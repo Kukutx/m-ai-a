@@ -2,8 +2,9 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
-import { field, narrow } from "../lib/form.js";
+import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { field, narrow, saveBar } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
@@ -315,7 +316,8 @@ export function weekBox(s, { write, changed }) {
           to.addEventListener("input", () => (r.to = to.value));
           return h(
             "span",
-            { class: "hours-range" },
+            // Its refusals are said and focused here (markIncomplete), not by the console's general handler (lib/ui.js).
+            { class: "hours-range", "data-own-validity": "" },
             from,
             h("span", { "aria-hidden": "true", text: "–" }),
             to,
@@ -407,10 +409,10 @@ export async function hours(main) {
   draw(box, view);
 }
 
-function draw(main, view, savedNotice = false) {
+function draw(main, view, savedAt = null) {
   const write = allowed("config:write");
   const s = stateOf(view.hours);
-  const msg = h("div", {}, savedNotice ? notice(tx("Saved.")) : null);
+  const msg = h("div");
   // Adding or removing a range is a change too (no input event): the form is made below, before any click.
   const changed = () => markUnsaved(form);
 
@@ -547,10 +549,18 @@ function draw(main, view, savedNotice = false) {
         busySubmit(e, async () => {
           try {
             const saved = await api("PUT", "/operator-hours", inputOf(s));
+            // Changed while it saved: not drawn again, so what was typed stays, unsaved.
+            if (changedWhileSaving(form)) {
+              done();
+              msg.replaceChildren();
+              bar?.saved();
+              return;
+            }
             done();
-            announce(tx("Saved."));
+            // Drawn again from what the server saved, with «Saved at …» by the button and the message at the bottom.
             main.replaceChildren();
-            draw(main, saved, true);
+            draw(main, saved, new Date());
+            toast(tx("Saved."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -568,9 +578,10 @@ function draw(main, view, savedNotice = false) {
       ),
     ),
     schedule,
-    msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
   );
+  // Save with its state, in view at the bottom while the week is longer than the window.
+  const bar = write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt }) : null;
+  form.append(bar ? bar.el : msg);
   const done = guardUnsaved(form);
   if (!write) readOnly(form);
   // Saving with a range left without its times: each one said under it, the first focused (markIncomplete). Only the
@@ -630,8 +641,9 @@ const escalationHint = () =>
 export function mailCard(saved) {
   const write = allowed("config:write");
   const card = h("div", { class: "card", id: "handoff-mail" });
-  const drawCard = (view, savedNotice = null) => {
-    const msg = h("div", {}, savedNotice ? notice(savedNotice) : null);
+  // `savedAt`: drawn again after its save, «Saved at …» by its button, as every console save says.
+  const drawCard = (view, savedAt = null) => {
+    const msg = h("div");
     const list = h("textarea", { name: "addresses", rows: 3, dir: "ltr", spellcheck: "false", autocomplete: "off", value: view.addresses.join("\n"), placeholder: tx("e.g. {0}", "ufficio@example.org") });
     const choices = [...new Set([...REMINDERS, ...(view.reminderMinutes ? [view.reminderMinutes] : [])])].sort((a, b) => a - b);
     const reminder = h(
@@ -674,9 +686,16 @@ export function mailCard(saved) {
           busySubmit(e, async () => {
             try {
               const next = await api("PUT", "/handoff-mail", { addresses: addressesOf(list.value), reminderMinutes: reminder.value ? Number(reminder.value) : null });
+              // Changed while it saved: not drawn again, so what was typed stays, unsaved.
+              if (changedWhileSaving(form)) {
+                done();
+                msg.replaceChildren();
+                bar?.saved();
+                return;
+              }
               done();
-              announce(tx("Saved."));
-              drawCard(next, tx("Saved."));
+              drawCard(next, new Date());
+              toast(tx("Saved."));
             } catch (err) {
               msg.replaceChildren(errorNotice(err, form));
             }
@@ -685,9 +704,10 @@ export function mailCard(saved) {
       // Two short fields, one under the other: each one column wide, as the time zone above.
       narrow(field(tx("Addresses (optional)"), list, tx("One per line. Empty: no e-mail."))),
       narrow(field(tx("Reminder if nobody takes the request"), reminder, escalationHint())),
-      msg,
-      write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), view.mailConfigured ? test : null) : null,
     );
+    // Its own Save with its state, the test beside it; not kept in view (the hours' bar above is).
+    const bar = write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt, sticky: false, extra: view.mailConfigured ? test : null }) : null;
+    form.append(bar ? bar.el : msg);
     const done = guardUnsaved(form);
     if (!write) readOnly(form);
     // replaceChildren() writes a null as the text "null": the warning is left out of the list instead.

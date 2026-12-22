@@ -62,7 +62,8 @@ export interface WidgetOptions {
   mode?: "light" | "dark" | "auto" | undefined;
   /**
    * Design preset (presets.ts): "default", "institutional" (public administration, Bootstrap Italia style),
-   * "minimal" or "rounded". Overrides the preset saved in the widget settings.
+   * "minimal", "rounded" or "mascot" (1.0.55). Overrides the preset saved in the widget settings; the server is asked
+   * for it too (its pictures for "mascot").
    */
   preset?: string | undefined;
   /** false hides the floating button; open the chat from your own UI. */
@@ -199,9 +200,6 @@ export const languages = (locale: string | null | undefined, widgetDefault?: str
 
 /** A locale's language alone, lowercase ("pt-BR" reads "pt"); "" for none. */
 export const baseLanguage = (locale: string | null | undefined): string => (locale ?? "").trim().toLowerCase().split(/[-_]/)[0]!;
-
-/** Languages written right to left: the panel mirrors for them, and so does a card in one of them in another panel. */
-export const RTL = new Set(["ar", "he", "fa", "ur", "yi", "ps", "ckb", "dv", "sd", "ug"]);
 
 /** What the choice of language reads from the public config (the last two are absent on older servers). */
 export interface LanguageConfig {

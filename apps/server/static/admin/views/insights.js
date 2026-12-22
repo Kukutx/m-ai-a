@@ -2,9 +2,10 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
+import { route } from "../lib/nav.js";
 import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
-import { verifyAnswerDialog, withoutCitations } from "./answers.js";
+import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
@@ -54,7 +55,7 @@ export async function insights(main) {
       stat(tx("Answered from knowledge"), pct(ins.questions - ins.unanswered, ins.questions)),
       stat(tx("Handoffs to people"), `${fmtNumber(ins.handoffs)} (${pct(ins.handoffs, ins.conversations)})`),
       stat(tx("Satisfaction"), rate(ins.satisfaction)),
-      stat(tx("Ratings"), `${fmtNumber(ins.feedbackUp)} 👍 · ${fmtNumber(ins.feedbackDown)} 👎`),
+      stat(tx("Positive / negative ratings"), `${fmtNumber(ins.feedbackUp)} / ${fmtNumber(ins.feedbackDown)}`),
     ),
     // Topic analyses cover every site's questions: not for people limited to some sites, who are told why.
     me?.widgetScope
@@ -69,18 +70,23 @@ export async function insights(main) {
         })
       : null,
     // Roles that cannot read conversations get the figures, not what visitors wrote.
-    ins.quotesWithheld ? withheldCard(ins) : quoteLists(ins, { list, question, act }),
-    list(
-      tx("Tools"),
-      null,
-      ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
-      tx("No tool calls in this period."),
-    ),
-    list(
-      tx("Guardrails"),
-      tx("Questions refused and answers replaced by the assistants' guardrails."),
-      ins.guardrails.map((g) => h("tr", {}, h("td", { text: GUARDRAIL_LABELS[g.kind] ?? g.kind }), h("td", { class: "small", text: `${fmtNumber(g.count)}×` }))),
-      tx("Nothing was blocked in this period."),
+    ins.quotesWithheld ? withheldCard(ins) : wideLayout(quoteLists(ins, { list, question, act })),
+    // Two short lists side by side on a wide screen (CSS .ins-pair).
+    h(
+      "div",
+      { class: "ins-pair" },
+      list(
+        tx("Tools"),
+        null,
+        ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
+        tx("No tool calls in this period."),
+      ),
+      list(
+        tx("Guardrails"),
+        tx("Questions refused and answers replaced by the assistants' guardrails."),
+        ins.guardrails.map((g) => h("tr", {}, h("td", { text: GUARDRAIL_LABELS[g.kind] ?? g.kind }), h("td", { class: "small", text: `${fmtNumber(g.count)}×` }))),
+        tx("Nothing was blocked in this period."),
+      ),
     ),
   ));
 }
@@ -99,30 +105,7 @@ function withheldCard(ins) {
 /** Knowledge gaps, searches without results, answers rated not helpful and top questions, as visitors wrote them. */
 function quoteLists(ins, { list, question, act }) {
   return [
-    list(
-      tx("Knowledge gaps"),
-      helpLine(
-        tx("Questions your knowledge does not answer: write or fix these documents."),
-        tx("Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most."),
-      ),
-      ins.knowledgeGaps.map((q) =>
-        h(
-          "tr",
-          {},
-          question(maskedText(q.question)),
-          h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
-          h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }),
-          h(
-            "td",
-            { class: "row" },
-            // Copies of a visitor's words: shown masked as on screen, and masked again by the server when saved.
-            allowed("knowledge:write") ? act(tx("Write the answer"), () => verifyAnswerDialog({ question: maskedText(q.question), fromVisitor: true })) : null,
-            allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
-          ),
-        ),
-      ),
-      tx("No gaps in this period."),
-    ),
+    gapsCard(ins.knowledgeGaps, { question, act, open: ins.knowledgeGapsOpen }),
     ins.searches?.count
       ? list(
           tx("Searches without results ({0} of {1} searches)", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
@@ -137,7 +120,7 @@ function quoteLists(ins, { list, question, act }) {
       ins.downvoted.map((d) =>
         h(
           "tr",
-          {},
+          { "data-rated": d.messageId },
           h(
             "td",
             {},
@@ -146,9 +129,20 @@ function quoteLists(ins, { list, question, act }) {
             d.comment ? h("div", { class: "small clamp", dir: "auto", title: d.comment.slice(0, 1000), text: `“${d.comment}”` }) : null,
           ),
           h("td", { class: "small muted", text: fmtDate(d.createdAt) }),
-          d.question && allowed("knowledge:write")
-            ? h("td", { class: "row" }, act(tx("Correct this answer"), () => verifyAnswerDialog({ question: maskedText(d.question), answer: withoutCitations(d.answer ?? ""), assistantId: d.assistantId ?? null, fromVisitor: true })))
-            : null,
+          // Corrected since (1.0.55): said, with the answer to open; else the button, which gives way to that mark once saved.
+          d.corrected
+            ? h("td", { class: "row" }, writtenMark(d.corrected, { corrected: true }))
+            : d.question && allowed("knowledge:write")
+              ? h("td", { class: "row" }, act(tx("Correct this answer"), () => verifyAnswerDialog({
+                  question: maskedText(d.question),
+                  answer: withoutCitations(d.answer ?? ""),
+                  assistantId: d.assistantId ?? null,
+                  fromVisitor: true,
+                  origin: { messageId: d.messageId },
+                  // Marked once the assistant that answered reads the answer, as the server will say.
+                  onSaved: (w, { inUse }) => inUse && document.querySelector(`[data-rated="${CSS.escape(d.messageId)}"] td.row`)?.replaceChildren(writtenMark(w, { corrected: true })),
+                })))
+              : null,
         ),
       ),
       tx("No negative ratings in this period."),
@@ -169,6 +163,107 @@ function quoteLists(ins, { list, question, act }) {
       tx("No questions yet."),
     ),
   ];
+}
+
+/**
+ * Knowledge gaps (1.0.55): the open ones, each with Write the answer; those a verified answer was saved for since go to
+ * «Answered», folded under the list, with the date and the answer to open. Writing one moves its row there at once
+ * (the server says the same the next time the page is read). Asked again without an answer after that, a gap is open again.
+ * `open`: how many gaps of the period are open, listed or not (the server's count): «every gap has an answer» only at
+ * none. When this console cannot tell whether the assistants read the answer, or the last open gap listed is answered
+ * while others are open, the page is read again.
+ */
+function gapsCard(gaps, { question, act, open: openTotal }) {
+  const openBody = h("tbody");
+  const doneBody = h("tbody");
+  const doneCount = h("span");
+  const done = h("details", { class: "gaps-done" }, h("summary", {}, doneCount), h("table", { class: "stacked gap-table" }, doneBody));
+  const empty = h("p", { class: "muted", text: tx("No gaps in this period.") });
+  const allDone = h("p", { class: "muted", text: tx("Every gap of this period has an answer.") });
+  const more = h("p", { class: "muted" });
+  const openTable = h("table", { class: "stacked gap-table" }, openBody);
+  // Open gaps not listed: asked less often than those listed (an older server says nothing of them).
+  let left = openTotal ?? gaps.filter((q) => !q.answer).length;
+  const refresh = () => {
+    const n = doneBody.children.length;
+    const listed = openBody.children.length;
+    doneCount.textContent = tx("Answered ({0})", fmtNumber(n));
+    done.hidden = !n;
+    openTable.hidden = !listed;
+    empty.hidden = !!(listed || n || left);
+    allDone.hidden = !!listed || !n || left > 0;
+    more.textContent = tx("Gaps still open, asked less often: {0}.", fmtNumber(left));
+    more.hidden = !!listed || left <= 0;
+  };
+  const answeredRow = (q, w) =>
+    h("tr", { "data-gap": q.gapKey ?? "" }, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "row" }, writtenMark(w)));
+  for (const q of gaps) {
+    if (q.answer) {
+      doneBody.append(answeredRow(q, q.answer));
+      continue;
+    }
+    const row = h(
+      "tr",
+      { "data-gap": q.gapKey ?? "" },
+      question(maskedText(q.question)),
+      h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
+      h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }),
+      h(
+        "td",
+        { class: "row" },
+        // Copies of a visitor's words: shown masked as on screen, and masked again by the server when saved.
+        allowed("knowledge:write")
+          ? act(tx("Write the answer"), () =>
+              verifyAnswerDialog({
+                question: maskedText(q.question),
+                fromVisitor: true,
+                ...(q.gapKey ? { origin: { gapKey: q.gapKey } } : {}),
+                askedIn: q.assistantIds ?? [],
+                // Answered once every assistant it was asked in reads the answer; otherwise it stays open (the toast says why).
+                onSaved: (w, { inUse }) => {
+                  // Not known here (a role that cannot read the assistants): as the server reads it.
+                  if (inUse === null) return route();
+                  if (!inUse) return;
+                  row.remove();
+                  doneBody.prepend(answeredRow(q, w));
+                  done.open = true;
+                  left = Math.max(0, left - 1);
+                  refresh();
+                  // The last open gap listed is answered while others are open: the next ones.
+                  if (!openBody.children.length && left > 0) route();
+                },
+              }),
+            )
+          : null,
+        allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+      ),
+    );
+    openBody.append(row);
+  }
+  refresh();
+  return h(
+    "div",
+    { class: "card" },
+    h("h2", { text: tx("Knowledge gaps") }),
+    helpLine(
+      tx("Questions your knowledge does not answer: write or fix these documents."),
+      tx("Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back."),
+    ),
+    empty,
+    allDone,
+    more,
+    openTable,
+    done,
+  );
+}
+
+/**
+ * The lists of what visitors wrote on a wide screen (CSS .ins-pair, .ins-read): knowledge gaps and answers rated not
+ * helpful side by side; the other lists across the page, their running text at a reading width.
+ */
+function wideLayout([gaps, searches, downvoted, top]) {
+  for (const card of [searches, top]) card?.classList.add("ins-read");
+  return [h("div", { class: "ins-pair" }, gaps, downvoted), searches, top];
 }
 
 /**

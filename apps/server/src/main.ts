@@ -13,7 +13,7 @@ import { purgeSessions } from "./auth/console.js";
 import { closeDatabase, createServices, serverVersion } from "./services.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
-import { deliverOperatorAlert } from "./inbox/alerts.js";
+import { deliverOperatorAlert, pushKeys } from "./inbox/alerts.js";
 import { deliverOperatorEscalation } from "./inbox/escalation.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
@@ -73,6 +73,16 @@ worker?.start();
 if (cfg.RUN_WORKER) s.channels?.start();
 // Secrets saved under another SECRET_KEY (a backup restored here, say): one warning each, at start.
 void logUnreadableSecrets(sql, s.secretsKey, log).catch((err: unknown) => log.warn({ err }, "stored secrets could not be checked"));
+// The key pair of operator alerts (1.0.55): made, or replaced when it cannot be read, here; reading the alerts' state
+// never writes, so a console offers push only once it exists. When it fails here (the database busy at start), tried
+// again after 30 s, then less often, up to every 5 minutes, until it is made; notifications in an open tab do not wait.
+const preparePushKeys = (wait = 30_000): void => {
+  void pushKeys({ sql, cfg, key: s.secretsKey, log }, { make: true }).catch((err: unknown) => {
+    log.warn({ err, retryInSeconds: wait / 1000 }, "the key pair of operator alerts could not be prepared");
+    setTimeout(() => preparePushKeys(Math.min(wait * 2, 300_000)), wait).unref();
+  });
+};
+preparePushKeys();
 /**
  * A periodic task that runs on one instance at a time: with several replicas, the one that
  * takes the task's advisory lock runs it and the others skip that round.

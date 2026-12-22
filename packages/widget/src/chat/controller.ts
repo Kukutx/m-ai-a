@@ -4,7 +4,7 @@
  */
 import type { ClientToolDef, Conversation, PageContext, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, pause, privacyAckVersion, type Client } from "../client.js";
-import { errorText, maskedData, uploadCode, uploadErrorText } from "../format.js";
+import { errorText, firstSentence, maskedData, uploadCode, uploadErrorText } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { plainText } from "../markdown.js";
 import { QUESTION_MAX_CHARS, type MountContext, type PageContextInput } from "../shared.js";
@@ -108,6 +108,8 @@ export interface ChatDeps {
 const PREVIOUS_RUN_WAIT_MS = 7 * 60_000;
 /** How often an answer this page cannot follow is checked. */
 const POLL_MS = 3000;
+/** How long an answer may show no words before screen readers hear that it is being prepared. */
+export const THINKING_SAID_MS = 1500;
 /** Notices kept per conversation, and conversations kept. */
 const NOTES_PER_CONVERSATION = 20;
 const NOTES_CONVERSATIONS = 5;
@@ -229,6 +231,7 @@ export class ChatController {
       () => {
         this.following = !!this.running?.runId;
         if (this.following) this.disconnect();
+        this.storedAtHide = this.d.client.get("conversation");
         this.away();
       },
       on,
@@ -238,9 +241,17 @@ export class ChatController {
       (e) => {
         if (!(e as PageTransitionEvent).persisted) return;
         this.back();
-        const id = this.following && this.conversationId;
+        const id = this.conversationId;
+        if (this.following && id) void this.load(id);
+        // Not following: the conversation may have gone on on another page of the site meanwhile (E13). What a reload would
+        // show, when this page shows one and sends nothing: the one stored for the site now (the view stays as it is), or
+        // the start screen when its own, stored as the page was left, was deleted or left for a new one there.
+        else if (id && this.messages.length && !this.held && !this.running && !this.sendWaiting && !this.creating) {
+          const stored = this.d.client.get("conversation");
+          if (stored) void this.load(stored, () => this.d.view.inChat());
+          else if (this.storedAtHide === id) this.reset(false);
+        }
         this.following = false;
-        if (id) void this.load(id);
       },
       on,
     );
@@ -279,6 +290,9 @@ export class ChatController {
   reread() {
     if (!this.running && !this.messages.length && !this.held) this.conversationId = this.d.client.get("conversation");
   }
+
+  /** The conversation stored for the site when this page was last put away (pagehide): null with storage blocked. */
+  private storedAtHide: string | null = null;
 
   /** The conversation put out of sight by putAside(), until the visitor chooses: its id. */
   private held: string | null = null;
@@ -361,10 +375,12 @@ export class ChatController {
     } catch (err) {
       if (seq !== this.loadSeq) return;
       if (err instanceof ApiError && err.status === 404) {
-        // Gone (deleted, or past the server's retention): this device keeps it no more either.
-        client.unkeep(id);
+        // Gone (deleted, or past the server's retention): nothing on this device leads to it any more. Said when the
+        // visitor opened it.
+        client.gone(id);
         this.reset(false);
         view.refreshHistory();
+        if (show === true) view.banner(this.d.env.t.conversationGone);
       } else if (needsSignIn(err)) view.signIn();
       else view.banner(errorText(this.d.env.t, err));
     }
@@ -622,6 +638,8 @@ export class ChatController {
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
+    // An answer being read aloud stops: the visitor has moved on (access.ts; no window where the chat runs without a page).
+    globalThis.window?.__mAiAAccess?.stop();
     // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
     // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
     const deciding = this.d.deciding?.();
@@ -698,6 +716,11 @@ export class ChatController {
     const left = () => this.resets !== gen;
     view.follow();
     view.busy();
+    // Still no words after a moment: screen readers hear once that the answer is on its way (the list is not read out
+    // while it changes; the answer is, once complete). Not while a step waits for the visitor: its card says it.
+    const waitSaid = setTimeout(() => {
+      if (!left() && this.running === run && vm.status === "streaming" && !vm.content && !vm.confirm) view.announce(vm.phase === "queued" ? this.d.env.t.waitingPrevious : this.d.env.t.thinking);
+    }, THINKING_SAID_MS);
 
     try {
       await this.d.ready();
@@ -863,6 +886,7 @@ export class ChatController {
         ...(err instanceof ApiError && err.requestId ? { requestId: err.requestId } : {}),
       });
     } finally {
+      clearTimeout(waitSaid);
       run.open = false;
       end();
       if (run.cancelTimer) clearTimeout(run.cancelTimer);
@@ -996,7 +1020,7 @@ export class ChatController {
       }
       if (m.status === "streaming") continue;
       vm.id = m.id;
-      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m) });
+      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m), lang: m.lang });
       if (m.status === "complete") this.answered(vm);
       return;
     }
@@ -1033,6 +1057,7 @@ export class ChatController {
       case "message.completed": {
         const m = e.data.message;
         Object.assign(vm, { id: m.id, content: m.content, citations: m.citations, status: m.status, phase: null, createdAt: m.createdAt, quotes: quotesOnly(m) });
+        if (m.lang) vm.lang = m.lang;
         // An offer of a person (1.0.47), also one whose event this page did not see: open while it is the conversation's
         // latest and nobody was asked for since it began (by the server's times, known now; not while the visitor waits).
         if (m.handoffProposed) vm.proposal ??= { open: true };
@@ -1154,8 +1179,9 @@ export class ChatController {
   private answered(vm: ViewMessage, replay = false, mode: "quotes" | "model" | null = writtenBy(vm)) {
     if (!replay) {
       if (mode) this.d.env.answers = mode;
-      // No text (e.g. only a request for a person): its notice is read out on its own. An open offer's heading follows.
-      const said = vm.content ? `${this.d.env.t.answerReady}. ${plainText(maskedData(this.d.env.t, vm.content))}` : "";
+      // No text (e.g. only a request for a person): its notice is read out on its own. An open offer's question follows.
+      // Its first sentence only (XC-21): the whole answer stays in the conversation, to be read at the visitor's pace.
+      const said = vm.content ? `${this.d.env.t.answerReady}. ${firstSentence(plainText(maskedData(this.d.env.t, vm.content)))}` : "";
       const ask = vm.proposal?.open ? cardTexts(this.d.env, vm.proposal.texts)?.question : "";
       if (said || ask) this.d.view.announce([said, ask].filter(Boolean).join(" "));
       this.emitMessage({ conversationId: this.conversationId, messageId: vm.id, content: vm.content, citations: vm.citations });
@@ -1326,10 +1352,22 @@ export class ChatController {
     return undefined;
   }
 
-  /** Built-in steps in the widget's language; the server's titles are in English. */
+  /**
+   * Built-in steps in the widget's language: the server's titles are in the answer's language (in English before
+   * 1.0.55), which a visitor who writes in another language than the widget's would see mixed with the widget's.
+   */
   private stepTitle(name: string, title: string): string {
     const t = this.d.env.t;
-    const builtin: Record<string, string> = { search_knowledge: t.stepSearch, handoff_to_human: t.stepHandoff, open_playbook: t.stepPlaybook, read_source_page: t.stepPage, remember: t.memoryUpdated, forget: t.memoryUpdated };
+    const builtin: Record<string, string> = {
+      search_knowledge: t.stepSearch,
+      handoff_to_human: t.stepHandoff,
+      open_playbook: t.stepPlaybook,
+      read_source_page: t.stepPage,
+      search_official_sources: t.stepOfficial,
+      read_law_article: t.stepLaw,
+      remember: t.memoryUpdated,
+      forget: t.memoryUpdated,
+    };
     return builtin[name] ?? title;
   }
 

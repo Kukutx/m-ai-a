@@ -52,7 +52,9 @@ test("the setting on Operator hours: checked, saved, a test e-mail to each saved
     await list.fill(`${office.toUpperCase()}\n${desk}, ${office}`);
     await card.getByRole("combobox", { name: "Promemoria se nessuno prende in carico la richiesta" }).selectOption("30");
     await card.getByRole("button", { name: "Salva" }).click();
-    await expect(card.getByRole("status")).toHaveText("Salvato.");
+    // As every console save: «Saved at …» by the button and «Saved.» at the bottom.
+    await expect(card.locator(".save-bar .save-status")).toHaveText(/^Salvato alle /);
+    await expect(page.locator(".toast-text")).toHaveText("Salvato.");
     await expect(list).toHaveValue(`${office}\n${desk}`);
     await expectAccessible(page, { include: "#handoff-mail" });
 
@@ -62,7 +64,7 @@ test("the setting on Operator hours: checked, saved, a test e-mail to each saved
     await expect(card.getByRole("alert")).toHaveText("Prima salva gli indirizzi: la prova va a quelli salvati.");
     await list.fill(`${office}\n${desk}`);
     await test.click();
-    await expect(card.getByRole("status")).toHaveText("E-mail di prova inviata a 2 indirizzi. Controlla la posta in arrivo e la cartella spam.");
+    await expect(card.locator(".notice").last()).toHaveText("E-mail di prova inviata a 2 indirizzi. Controlla la posta in arrivo e la cartella spam.");
     await expect.poll(() => mailsTo(office).length + mailsTo(desk).length).toBe(2);
     expect(mailsTo(office)[0].subject).toMatch(/^Test: e-mail to the office for /);
 

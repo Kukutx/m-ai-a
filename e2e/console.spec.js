@@ -916,7 +916,7 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await card.getByLabel("Hosting country").selectOption("IT");
   await expect(card).toContainText("In the European Union: models on your own network count as processing data in the EU.");
   await card.getByRole("button", { name: "Save" }).click();
-  await expect(card.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(card.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
   await expect(card).toContainText("Last saved by");
 
   // The automatic region follows the address as it is typed; a choice by hand is saved and shown in the list.
@@ -1693,7 +1693,7 @@ test("names the model of an answer in words, keeps long values inside their card
   const conn = await created.json();
   const question = "A che ora apre l'ufficio tributi?";
   // A user whose e-mail is longer than the menu is wide.
-  await signInAs(page, "admin", { lang: "it" });
+  const userId = await signInAs(page, "admin", { lang: "it" });
   await page.addStyleTag({ content: "body{font-family:Arial,'Liberation Sans',sans-serif}" });
   const runId = await page.evaluate(
     async ([widgetId, question]) => {
@@ -1717,13 +1717,21 @@ test("names the model of an answer in words, keeps long values inside their card
       finished_at = coalesce(started_at, created_at) + interval '754 seconds' WHERE id = ${runId}`,
   );
 
-  // The menu's footer: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  // The menu's footer names the person, the e-mail on hover.
   const name = page.locator(".side .who .name");
+  await expect(name).toHaveText("Admin Example");
+  await expect(page.locator(".side summary.who")).toHaveAttribute("title", /^Admin Example · admin-.*@example\.com\nAmministratore$/);
+  // Without a name, the e-mail: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  expect((await request.patch(`/v1/admin/users/${userId}`, { headers, data: { name: null } })).status()).toBe(200);
+  await page.reload();
+  await expect(title(page)).toBeVisible();
+  await page.addStyleTag({ content: "body{font-family:Arial,'Liberation Sans',sans-serif}" });
+  await expect(name).toHaveText(/@example\.com$/);
   const email = (await name.textContent()) ?? "";
   expect(email).toMatch(/@example\.com$/);
   const footer = await name.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), ellipsis: getComputedStyle(el).textOverflow }));
   expect(footer).toEqual({ cut: true, lines: 1, ellipsis: "ellipsis" });
-  await expect(page.locator(".side summary.who")).toHaveAttribute("title", email);
+  expect(await page.locator(".side summary.who").getAttribute("title")).toBe(`${email}\nAmministratore`);
 
   const details = page.getByRole("dialog", { name: "Dettagli della risposta" });
   const open = async () => {
@@ -1887,6 +1895,15 @@ test("says when a knowledge source that failed was never read, instead of saying
   }
 });
 
+/**
+ * Changes the name in the open editor, on its first category: a save needs a change (with none, Save says «No changes»
+ * and sends nothing, lib/saving.js). A mark is added, so a row or a title found by the old name still is.
+ */
+async function touchName(page) {
+  const field = page.locator("dialog[open]").getByRole("textbox", { name: /^Name\b/ });
+  await field.fill(`${await field.inputValue()} ·`);
+}
+
 test("shows the readiness check on Embed and after a save, and records a confirmation by hand", async ({ page }) => {
   const auth = { authorization: `Bearer ${seed().adminKey}` };
   // A name of its own per attempt: a retry finds the first attempt's rows in the shared database (the clean-up below
@@ -1922,6 +1939,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
 
     // Saving a widget with something blocking open shows what is missing, with a link to the fix.
     await row.getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     const after = page.locator("dialog[open]");
     await expect(after.locator("h2")).toContainText(`Readiness of ${name}`);
@@ -1933,6 +1951,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await openPage(page, "assistants");
     const assistantRow = page.locator("main tr", { hasText: name });
     await assistantRow.getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/readiness?assistantId=${a.id}`));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
@@ -2002,6 +2021,7 @@ test("shows the readiness again after a save when an item is open for another re
   const row = page.locator("main tr", { hasText: "Reason e2e" });
   const save = async (origins) => {
     await row.getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     if (origins !== undefined) await page.locator('dialog[open] [name="allowedOrigins"]').fill(origins);
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${widgetId}/readiness`));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
@@ -2056,6 +2076,7 @@ test("shows the readiness again after a save when an item opens again after the 
     const row = page.locator("main tr", { hasText: "Ready again e2e" });
     const save = async (disclaimer) => {
       await row.getByRole("button", { name: "Edit" }).click();
+      await touchName(page);
       if (disclaimer !== undefined) {
         await openCategory(page, "Texts for visitors");
         await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);
@@ -2171,6 +2192,7 @@ test("reports a failure to reload the readiness after a withdrawal in the after-
     await openPage(page, "assistants");
     const checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
     await page.locator("main tr", { hasText: "Withdraw reload e2e" }).getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
     const shown = page.locator("dialog[open]", { hasText: "Readiness of Withdraw reload e2e" });
@@ -2298,6 +2320,7 @@ test("shows an item again once its widget was found ready, also when that was re
     await openPage(page, "assistants");
     const save = async (disclaimer) => {
       await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+      await touchName(page);
       if (disclaimer !== undefined) {
         await openCategory(page, "Texts for visitors");
         await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);

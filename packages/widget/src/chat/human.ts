@@ -59,6 +59,9 @@ export function cardTexts(
 /** What stays of an answered card: the visitor asked for a person, left the request for the team, or said No. */
 export const saidText = (t: { offerYes: string; offerNo: string; offerLeft: string }, said: "y" | "n" | "l") => (said === "n" ? t.offerNo : said === "l" ? t.offerLeft : t.offerYes);
 
+/** Where a person moved the request (1.0.55): to a group, or to another person of the team. */
+const movedText = (t: { handoffMoved: string; handoffMovedQueue: string }, team?: string | null) => (team ? t.handoffMoved.replace("{team}", team) : t.handoffMovedQueue);
+
 /** The settings' texts of a request for a person in the language in use (1.0.47): `cancel`, `busy`; absent on older servers. */
 export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)[1]?.handoff;
 
@@ -147,10 +150,35 @@ export class Human {
   }
 
   /**
+   * Requests for a person begun in this page, by the visitor, the contact form or the assistant (1.0.55): a choice to keep
+   * the conversation made before one began holds no more, also once it failed, was cancelled or ended.
+   */
+  began = 0;
+  /** Requests for a person on their way to the server. */
+  private sending = 0;
+
+  /** A request for a person is on its way to the server: sent, not answered yet. */
+  get requesting(): boolean {
+    return this.sending > 0;
+  }
+
+  /** Sends a request for a person (`send`), counted from now (began, requesting). */
+  async sent<T>(send: () => Promise<T>): Promise<T> {
+    this.began++;
+    this.sending++;
+    try {
+      return await send();
+    } finally {
+      this.sending--;
+    }
+  }
+
+  /**
    * A new request for a person, by the visitor or the assistant; `r`: the server's answer, when this page asked (or the
    * run event's availability). Passed on outside operator hours: the request is kept until the team is back.
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
+    this.began++;
     if (this.mode === "human") return;
     if (!this.waiting) this.contactGiven = this.away = false;
     if (r?.available !== undefined) this.away = r.available === false;
@@ -257,9 +285,19 @@ export class Human {
    */
   private updated(conv: Conversation, key?: string) {
     const ended = conv.handoffEnded;
-    const once = (ended === "expired" || ended === "cancelled") && conv.handoffRequestedAt ? `end:${askedAt(conv)}` : key;
+    const assistant = conv.mode !== "human";
+    // A move (1.0.55) is told once per move, by when it was made, in every tab and after a reload.
+    const transfer = assistant && !ended ? conv.handoffTransfer : undefined;
+    const movedKey = transfer ? `moved:${transfer.at}` : undefined;
+    const once = (ended === "expired" || ended === "cancelled") && conv.handoffRequestedAt ? `end:${askedAt(conv)}` : this.mode === "human" && movedKey ? movedKey : key;
     const was = this.waiting;
+    const movedAt = this.moved?.at;
     this.moved = conv.handoffTransfer;
+    // A waiting request moved to another group: where it went, and it waits with no limit now. One a person had taken is
+    // told as it comes back from them (setMode).
+    if (transfer && movedKey && was && this.mode === "assistant" && transfer.at !== movedAt && !this.chat.noted(movedKey)) {
+      this.notice(movedText(this.d.env.t, transfer.team), movedKey);
+    }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
     // An offer made as the wait ended (the server offers once nothing waits; its event may come first): open now.
@@ -335,7 +373,7 @@ export class Human {
         joined
           ? t.agentJoined.replace("{name}", agentName ?? "")
           : moved
-            ? moved.team ? t.handoffMoved.replace("{team}", moved.team) : t.handoffMovedQueue
+            ? movedText(t, moved.team)
           : ended === "resolved"
             ? t.handoffClosed
             : ended === "released"
@@ -687,7 +725,7 @@ export class Human {
     if (left()) return false;
     let r: HandoffResult | null;
     try {
-      r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team)));
+      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team))));
     } catch (err) {
       // The group chosen is no longer offered (1.0.55): nobody was asked; the card asks again with the groups of now.
       if (!teamGone(err)) throw err;

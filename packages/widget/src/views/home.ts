@@ -6,6 +6,9 @@ import { plainText } from "../markdown.js";
 import { quotesNow, tabsOn, type Env } from "../state.js";
 import { searchForm } from "./help.js";
 
+/** How long after the start screen is drawn a picture that fails is still unseen (the panel opens in .18 s), in ms. */
+const UNSEEN_MS = 300;
+
 export interface HomeDeps {
   env: Env;
   chat: ChatController;
@@ -53,13 +56,16 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
   const intro = theme?.intro?.trim();
   if (chatStart) box.appendChild(greetingMessage(d, greeting, intro));
   else {
-    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative; one that cannot be loaded leaves
-    // nothing in its place. Long greetings read as a paragraph, so the suggestions stay in view.
+    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative. One refused at once (a site's rules, a
+    // missing file: while the panel opens, before anyone sees the screen) is left out; one that fails later keeps its
+    // room on the screen shown, so the greeting and the questions do not move under the visitor's pointer (1.0.55), and
+    // is left out when the start screen is drawn again. Long greetings read as a paragraph, so the suggestions stay in view.
+    const drawn = performance.now();
     box.appendChild(
       h(
         "div",
         { class: "ga-hello" },
-        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => img.remove()),
+        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => (performance.now() - drawn < UNSEEN_MS ? img.remove() : void (img.style.visibility = "hidden"))),
         h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null),
       ),
     );

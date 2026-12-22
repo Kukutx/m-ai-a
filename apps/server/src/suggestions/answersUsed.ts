@@ -1,7 +1,8 @@
 /**
  * The verified answers visitors use most, as suggested questions (1.0.43, opt-in per assistant): the answers cited
  * for the most visitors in the assistant's answers over the last 30 days, shown in the team's wording (the first
- * question line). Visitors, not messages: one person asking ten times counts once. An answer whose question is still
+ * question line). Visitors, not messages: one person asking ten times counts once, also under several anonymous ids of
+ * one tab (visitor_links). An answer whose question is still
  * a visitor's words (copied from Insights, not rewritten) is left out until a person edits that line. Only answers
  * anyone may read (a `public` source) are suggested: a staff-only or signed-in answer's question never is.
  */
@@ -36,9 +37,11 @@ export interface UsedAnswer {
 export async function mostUsedAnswers(sql: Tx, a: Pick<AssistantRow, "id" | "tenant_id" | "source_ids" | "main_language">): Promise<UsedAnswer[]> {
   if (!a.source_ids.length) return [];
   const rows = await sql<{ id: string; question: string; visitors: number }[]>`
-    SELECT va.id, va.question, count(DISTINCT c.subject_id)::int AS visitors
+    SELECT va.id, va.question, count(DISTINCT coalesce(vl.root_subject_id, c.subject_id))::int AS visitors
     FROM messages m
     JOIN conversations c ON c.id = m.conversation_id AND c.tenant_id = m.tenant_id
+    -- One visitor whose conversations each started under a new anonymous id (1.0.55) counts once.
+    LEFT JOIN visitor_links vl ON vl.tenant_id = c.tenant_id AND vl.widget_id = c.widget_id AND vl.subject_id = c.subject_id
     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.citations) = 'array' THEN m.citations ELSE '[]'::jsonb END) AS cited(x)
     JOIN verified_answers va ON va.tenant_id = m.tenant_id AND va.document_id = cited.x->>'documentId'
     JOIN knowledge_sources ks ON ks.id = va.source_id AND ks.tenant_id = va.tenant_id AND ${ACCESS_PUBLIC} = ANY(ks.access)
@@ -46,7 +49,7 @@ export async function mostUsedAnswers(sql: Tx, a: Pick<AssistantRow, "id" | "ten
       AND m.created_at > now() - make_interval(days => ${ANSWERS_DAYS})
       AND va.source_id = ANY(${a.source_ids}) AND NOT va.question_from_visitor
     GROUP BY va.id, va.question
-    HAVING count(DISTINCT c.subject_id) >= ${ANSWERS_MIN_VISITORS}
+    HAVING count(DISTINCT coalesce(vl.root_subject_id, c.subject_id)) >= ${ANSWERS_MIN_VISITORS}
     ORDER BY visitors DESC, va.id
     LIMIT ${ANSWERS_MAX}`;
   // A question line the detector is unsure of belongs to the main language.

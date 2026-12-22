@@ -52,9 +52,10 @@ import {
   WidgetTextVersion as WidgetTextVersionSchema,
 } from "@m-ai-a/protocol";
 import { storedText } from "../i18n/messages.js";
-import { refuseOlderRevision } from "../lib/errors.js";
+import { conflictBecause, refuseOlderRevision } from "../lib/errors.js";
 import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
+import { sha256 } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { eligible } from "../inbox/eligible.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
@@ -330,6 +331,8 @@ export interface ConversationRow {
   /** 057: when the visitor's latest wait for a person started (see askedAt). */
   handoff_asked_at?: Date | null;
   handoff_resolved_at?: Date | null;
+  /** 092: who closed it (a person's name in the console, or a key's); null when nobody did or it is open again. */
+  handoff_resolved_by?: string | null;
   handoff_released_at?: Date | null;
   mode: "assistant" | "human";
   assignee_id: string | null;
@@ -339,6 +342,8 @@ export interface ConversationRow {
   assignee_key_at?: Date | null;
   assignee_name: string | null;
   assigned_at?: Date | null;
+  /** 092: raised by every change of who handles it or of the request's state (see assignmentOf). */
+  assignment_rev?: number;
   /** The visitor's acknowledgement of the privacy notice (1.0.43): when, and which version. */
   privacy_ack_at?: Date | null;
   privacy_ack_version?: string | null;
@@ -360,6 +365,8 @@ export interface ConversationRow {
   handoff_transferred_at?: Date | null;
   /** The group's id and name, where read with teamColumn (channelProvider reads it); absent where not read. */
   team?: { id: string; name: string } | null;
+  /** 1.0.55: whether its group's history has any line (kept when the group is deleted). */
+  team_history?: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -383,6 +390,8 @@ export interface MessageRow {
   answer_mode?: AnswerMode | null;
   /** The message offers the visitor a person (the yes/no card; handoff_proposals, 057, read with proposalMark). */
   handoff_proposed?: boolean | null;
+  /** The language the answer is written in (1.0.55; message_languages, 106, read with langMark); null for quotes, replies by a person and older rows. */
+  lang?: string | null;
   created_at: Date;
 }
 
@@ -586,6 +595,12 @@ export function handoffEndedAt(r: Pick<ConversationRow, EndedFields>): Date | nu
   return ended === null ? null : ended === "released" ? r.handoff_released_at! : r.handoff_resolved_at!;
 }
 
+/**
+ * SQL on a conversations row: in the Inbox's «Waiting» list (asked for, not closed, nobody on it), also after a hand-back
+ * while the visitor talks to the assistant again. The list, its counts and the operators' alerts read it from here.
+ */
+export const INBOX_WAITING = "handoff_at IS NOT NULL AND handoff_resolved_at IS NULL AND mode = 'assistant'";
+
 /** SQL on a conversations row, before an UPDATE changes it: the visitor waits for a person (as visitorWaitingSince). */
 export const VISITOR_WAITING =
   "mode = 'assistant' AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL AND (handoff_released_at IS NULL OR handoff_released_at < handoff_at)";
@@ -608,6 +623,10 @@ export function waitedSeconds(r: Pick<ConversationRow, EndedFields | AskedFields
 /** SQL: whether the message `table` names (an alias or the table) offers the visitor a person, as handoff_proposed. */
 export const proposalMark = (sql: Tx, table = "messages") =>
   sql.unsafe(`EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = ${table}.id) AS handoff_proposed`);
+
+/** SQL: the language the message `table` names (an alias or the table) is written in, as lang (null: none stored). */
+export const langMark = (sql: Tx, table = "messages") =>
+  sql.unsafe(`(SELECT l.lang FROM message_languages l WHERE l.message_id = ${table}.id) AS lang`);
 
 /**
  * SQL: the wait limit of the conversation `table` names (an alias or the table), as handoff_expires_at. Only the wait
@@ -653,6 +672,7 @@ export const toMessage = (r: MessageRow): Message => ({
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),
+  ...(r.role === "assistant" && r.lang ? { lang: r.lang } : {}),
   createdAt: iso(r.created_at),
 });
 
@@ -833,6 +853,13 @@ const suggestsAny = (r: AssistantRow) => {
 };
 
 export async function createAssistant(sql: Tx, tenantId: string, given: AssistantInput, meta: ChangeMeta = {}): Promise<AssistantRow> {
+  // A suggested name is checked and inserted under one lock per tenant: two setups at once never get the same one.
+  if (given.nameIsSuggestion) {
+    if (!("savepoint" in sql)) return (sql as Sql).begin((tx) => createAssistant(tx, tenantId, given, meta));
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`assistant-name:${tenantId}`}, 0))`;
+    const taken = new Set((await sql<{ name: string }[]>`SELECT name FROM assistants WHERE tenant_id = ${tenantId}`).map((r) => r.name));
+    given = { ...given, name: freeName(given.name, taken) };
+  }
   const input = { ...given, handoff: storedHandoff(given.handoff), guardrails: storedGuardrails(given.guardrails) };
   const id = newId("ast");
   const rows = await sql<AssistantRow[]>`
@@ -852,6 +879,19 @@ export async function createAssistant(sql: Tx, tenantId: string, given: Assistan
   await recordVersion(sql, rows[0]!, meta);
   if (suggestsAny(rows[0]!)) await requestSuggestionCheck(sql, tenantId, id);
   return rows[0]!;
+}
+
+/** `name`, or when another has it the first free «name (n)», n from 2, as the console suggests; within 100 characters. */
+export function freeName(name: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(name)) return name;
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})`;
+    // Never half of a character such as an emoji: a lone surrogate is stored as U+FFFD, and the name would no longer match.
+    let stem = name.slice(0, 100 - suffix.length);
+    if (/[\uD800-\uDBFF]$/.test(stem)) stem = stem.slice(0, -1);
+    const next = `${stem.trimEnd()}${suffix}`;
+    if (!taken.has(next)) return next;
+  }
 }
 
 export async function updateAssistant(
@@ -1142,28 +1182,145 @@ export interface Owner {
   subjectId: string;
 }
 
-/** `privacyAckVersion`: the privacy notice the visitor acknowledged, recorded with the server's time (see lib/privacyAck.ts). */
+/** The lock an owner's conversations are created and its id closed under (closeIdentity), until the transaction ends. */
+const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0))`;
+
+/** The conversation an owner's id is closed to (closeIdentity), whatever its state; ended by the database's clock. */
+const closedTo = (tx: Tx, o: Owner) =>
+  tx<{ conversation_id: string; until: Date; ended: boolean }[]>`
+    SELECT conversation_id, until, (revoked_at IS NOT NULL OR until <= now()) AS ended FROM closed_identities
+    WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}`;
+
+/**
+ * `privacyAckVersion`: the privacy notice the visitor acknowledged, recorded with the server's time (see lib/privacyAck.ts).
+ * The only place a conversation is created (a test holds it so): an id closed to another conversation starts none
+ * (409 `identity_closed`, closeIdentity).
+ */
 export async function createConversation(
   sql: Tx,
   owner: Owner & { assistantId: string; subjectKind: "anonymous" | "user" },
   title: string | null,
   privacyAckVersion: string | null = null,
 ): Promise<ConversationRow> {
-  const id = newId("conv");
-  const rows = await sql<ConversationRow[]>`
-    INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, privacy_ack_at, privacy_ack_version)
-    VALUES (${id}, ${owner.tenantId}, ${owner.assistantId}, ${owner.widgetId}, ${owner.subjectId},
-            ${owner.subjectKind}, ${title}, ${privacyAckVersion ? sql`now()` : null}, ${privacyAckVersion})
-    RETURNING *`;
-  return rows[0]!;
+  return inTransaction(sql, async (tx) => {
+    await lockOwner(tx, owner);
+    if ((await closedTo(tx, owner)).length) throw conflictBecause("this visitor id is kept for one conversation: start a new session without it", "identity_closed");
+    const id = newId("conv");
+    const rows = await tx<ConversationRow[]>`
+      INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, privacy_ack_at, privacy_ack_version)
+      VALUES (${id}, ${owner.tenantId}, ${owner.assistantId}, ${owner.widgetId}, ${owner.subjectId},
+              ${owner.subjectKind}, ${title}, ${privacyAckVersion ? tx`now()` : null}, ${privacyAckVersion})
+      RETURNING *`;
+    return rows[0]!;
+  });
 }
+
+/**
+ * Closes an anonymous visitor id of a widget to its conversation `id` (1.0.55, migration 093), for `days` from now: the
+ * id starts no other conversation (createConversation) and reads no other (getOwnedConversation, listOwnedConversations).
+ * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes.
+ * Never lifted. Again for the same conversation: its end as set then. Null: the id owns another conversation too, or
+ * is closed to another one.
+ */
+export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<Date | null> {
+  return inTransaction(sql, async (tx) => {
+    await lockOwner(tx, owner);
+    const [closed] = await closedTo(tx, owner);
+    if (closed) return closed.conversation_id === id && !closed.ended ? closed.until : null;
+    const own = await tx<{ id: string }[]>`
+      SELECT id FROM conversations
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
+      LIMIT 2`;
+    if (own.length !== 1 || own[0]!.id !== id) return null;
+    const [row] = await tx<{ until: Date }[]>`
+      INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+      VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now() + make_interval(days => ${days}))
+      RETURNING until`;
+    return row!.until;
+  });
+}
+
+/**
+ * The conversation an owner's id is closed to, or null; `until`: the end of its days; ended: past them, or ended by
+ * the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
+ */
+export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversationId: string; until: Date; ended: boolean } | null> {
+  const [closed] = await closedTo(sql, owner);
+  return closed ? { conversationId: closed.conversation_id, until: closed.until, ended: closed.ended } : null;
+}
+
+/**
+ * The visitor ended their anonymous id with conversation `id`: deleted it from the device, or chose not to keep it.
+ * Ended from now on, closed or not: under the lock creation and closing take, a closure is marked ended, and an id
+ * never closed gets an ended one. Never lifted: the id gets no session, and the sessions it has are refused. Its links
+ * to and from other ids go (visitor_links), and none is made again (linkVisitor).
+ */
+export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<void> {
+  await inTransaction(sql, async (tx) => {
+    await lockOwner(tx, owner);
+    await tx`
+      INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
+      VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now())
+      ON CONFLICT (tenant_id, widget_id, subject_id) DO UPDATE SET revoked_at = coalesce(closed_identities.revoked_at, now())`;
+    await tx`
+      DELETE FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+        AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
+  });
+}
+
+/**
+ * Anonymous id `owner.subjectId` follows `previous`, an earlier anonymous id of the same widget the visitor's tab held
+ * (1.0.55, migration 100): it is linked to the first id of that chain, for counting visitors only (answersUsed.ts). The
+ * first link of an id holds; an id is never linked to itself, and no ended id (revokeIdentity, or past its days) is
+ * linked, linked to or linked through. Under the owner locks of all three, which revokeIdentity takes too: an end at the
+ * same time either sees the link (and deletes it) or is seen here.
+ */
+export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Promise<void> {
+  if (previous === owner.subjectId) return;
+  await inTransaction(sql, async (tx) => {
+    const rootOf = async () =>
+      (
+        await tx<{ id: string }[]>`
+          SELECT coalesce((SELECT root_subject_id FROM visitor_links
+                           WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${previous}), ${previous}) AS id`
+      )[0]!.id;
+    // The root read under its lock: once all three are held, no link of `previous` is made or deleted but by this
+    // transaction. A root that moved before the locks is locked too and read again (locks taken twice are held once).
+    let root = await rootOf();
+    for (let tries = 0; ; tries++) {
+      // In one order, so that two links taken at once never wait on each other.
+      for (const id of [...new Set([owner.subjectId, previous, root])].sort()) await lockOwner(tx, { ...owner, subjectId: id });
+      const now = await rootOf();
+      if (now === root) break;
+      if (tries === 3) return;
+      root = now;
+    }
+    await tx`
+      INSERT INTO visitor_links (tenant_id, widget_id, subject_id, root_subject_id)
+      SELECT ${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${root}
+      WHERE ${root}::text <> ${owner.subjectId}
+        AND NOT EXISTS (SELECT 1 FROM closed_identities ci
+                        WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
+                          AND ci.subject_id IN (${owner.subjectId}, ${previous}, ${root}) AND (ci.revoked_at IS NOT NULL OR ci.until <= now()))
+      ON CONFLICT (tenant_id, widget_id, subject_id) DO NOTHING`;
+  });
+}
+
+/**
+ * Another conversation than the one the owner's id is closed to (closeIdentity) is none of its own. `conv`: the
+ * conversation's id column in the query (a run's read joins its conversation as `cv`).
+ */
+export const notClosedAway = (sql: Tx, owner: Owner, conv = sql`conversations.id`) => sql`
+  AND NOT EXISTS (SELECT 1 FROM closed_identities ci
+                  WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
+                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id <> ${conv})`;
 
 /** Only the owning subject (same tenant + widget + subject) can see a conversation. */
 export async function getOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<ConversationRow | null> {
   const rows = await sql<ConversationRow[]>`
     SELECT *, ${waitExpiry(sql)}, ${sql.unsafe(teamColumn("conversations"))} FROM conversations
     WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL`;
+      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL ${notClosedAway(sql, owner)}`;
   return rows[0] ?? null;
 }
 
@@ -1176,7 +1333,7 @@ export async function listOwnedConversations(
   return sql<ConversationRow[]>`
     SELECT *, ${waitExpiry(sql)} FROM conversations
     WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL
+      AND subject_id = ${owner.subjectId} AND deleted_at IS NULL ${notClosedAway(sql, owner)}
       ${before ? sql`AND (updated_at, id) < (SELECT updated_at, id FROM conversations WHERE id = ${before} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId})` : sql``}
     ORDER BY updated_at DESC, id DESC
     LIMIT ${limit}`;
@@ -1201,7 +1358,7 @@ export async function listMessages(
 ): Promise<MessageRow[]> {
   // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
-    SELECT *, ${proposalMark(sql)} FROM messages
+    SELECT *, ${proposalMark(sql)}, ${langMark(sql)} FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
       ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC
@@ -1210,7 +1367,7 @@ export async function listMessages(
 }
 
 export async function getMessage(sql: Tx, tenantId: string, id: string): Promise<MessageRow | null> {
-  const rows = await sql<MessageRow[]>`SELECT *, ${proposalMark(sql)} FROM messages WHERE tenant_id = ${tenantId} AND id = ${id}`;
+  const rows = await sql<MessageRow[]>`SELECT *, ${proposalMark(sql)}, ${langMark(sql)} FROM messages WHERE tenant_id = ${tenantId} AND id = ${id}`;
   return rows[0] ?? null;
 }
 
@@ -1266,6 +1423,8 @@ export async function finishMessage(
    * written when the offer is made, by recordProposal).
    */
   proposal: { reason: string | null; only: boolean } | null = null,
+  /** The language the answer is written in (Message.lang, in message_languages), null when it has none of its own. */
+  lang: string | null = null,
 ): Promise<MessageRow> {
   const rows = await sql<MessageRow[]>`
     WITH offer AS (
@@ -1273,10 +1432,17 @@ export async function finishMessage(
       SELECT id, conversation_id, tenant_id, ${proposal?.reason ?? null}, ${proposal?.only ?? false} FROM messages
       WHERE ${proposal !== null} AND tenant_id = ${tenantId} AND id = ${id}
       ON CONFLICT (message_id) DO UPDATE SET reason = EXCLUDED.reason, offer_only = EXCLUDED.offer_only
-      RETURNING message_id)
+      RETURNING message_id),
+    language AS (
+      INSERT INTO message_languages (message_id, conversation_id, tenant_id, lang)
+      SELECT id, conversation_id, tenant_id, ${lang} FROM messages
+      WHERE ${lang !== null} AND tenant_id = ${tenantId} AND id = ${id}
+      ON CONFLICT (message_id) DO UPDATE SET lang = EXCLUDED.lang
+      RETURNING lang)
     UPDATE messages SET content = ${content}, citations = ${sql.json(citations as never)}, status = ${status}, answer_mode = ${mode}
     WHERE tenant_id = ${tenantId} AND id = ${id}
-    RETURNING *, EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = messages.id) AS handoff_proposed`;
+    RETURNING *, EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = messages.id) AS handoff_proposed,
+      coalesce((SELECT lang FROM language), (SELECT l.lang FROM message_languages l WHERE l.message_id = messages.id)) AS lang`;
   return rows[0]!;
 }
 
@@ -1312,7 +1478,8 @@ export const threadOfSubject = (subjectId: string) => (subjectId.startsWith("cha
  */
 /** The request's group as `team` ({ id, name }, null: the general queue), 1.0.55. Read with the channel columns. */
 export const teamColumn = (table: string) =>
-  `(SELECT json_build_object('id', tm.id, 'name', tm.name) FROM teams tm WHERE tm.tenant_id = ${table}.tenant_id AND tm.id = ${table}.team_id) AS team`;
+  `(SELECT json_build_object('id', tm.id, 'name', tm.name) FROM teams tm WHERE tm.tenant_id = ${table}.tenant_id AND tm.id = ${table}.team_id) AS team, ` +
+  `EXISTS (SELECT 1 FROM team_events te WHERE te.tenant_id = ${table}.tenant_id AND te.conversation_id = ${table}.id) AS team_history`;
 
 export const channelProvider = (sql: Tx, table = "c") =>
   sql.unsafe(
@@ -1323,6 +1490,17 @@ export const channelProvider = (sql: Tx, table = "c") =>
   );
 
 type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
+
+/**
+ * How the request is handled now, as an opaque token (1.0.55, AdminConversation `assignment`): who handles it (a person or
+ * a key), since when, when it was last asked for, handed back or closed, and the count of such changes (assignment_rev,
+ * raised under the row lock by each of them and by every take-over: two take-overs within one millisecond differ too).
+ */
+export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "assignment_rev">): string => {
+  const at = (d: Date | null | undefined) => (d ? String(d.getTime()) : "");
+  const parts = [r.mode, r.assignee_id ?? "", r.assignee_key_id ?? "", at(r.assigned_at), at(r.handoff_at), at(r.handoff_released_at), at(r.handoff_resolved_at), String(r.assignment_rev ?? 0)];
+  return sha256(parts.join("|")).subarray(0, 12).toString("base64url");
+};
 
 /**
  * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.54), for those who may
@@ -1339,6 +1517,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffRequestedAt: isoOrNull(r.handoff_at),
   handoffReason: r.handoff_reason ?? null,
   handoffResolvedAt: isoOrNull(r.handoff_resolved_at ?? null),
+  handoffResolvedBy: r.handoff_resolved_at ? (r.handoff_resolved_by ?? null) : null,
   handoffReleasedAt: isoOrNull(r.handoff_released_at ?? null),
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
@@ -1349,12 +1528,15 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffAskedAt: isoOrNull(askedAt(r)),
   mode: r.mode,
   assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
+  assignment: assignmentOf(r),
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
   channel:
     r.channel_provider && threadOfSubject(r.subject_id)
       ? { provider: r.channel_provider, threadId: threadOfSubject(r.subject_id)!, ...(contact ? { name: r.channel_person?.name ?? null, address: r.channel_person?.address ?? null } : {}) }
       : null,
   ...(r.team !== undefined ? { team: r.team } : {}),
+  // Its group's history, also once the group (or every group) is deleted: only when there is one.
+  ...(r.team_history ? { hasTeamHistory: true } : {}),
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -1435,7 +1617,7 @@ export async function adminListConversations(
     WHERE c.tenant_id = ${tenantId}
       ${page}
       ${h === "any" ? sql`AND c.handoff_at IS NOT NULL` : sql``}
-      ${h === "waiting" ? sql`AND c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL AND c.mode = 'assistant'` : sql``}
+      ${h === "waiting" ? sql`AND ${sql.unsafe(INBOX_WAITING)}` : sql``}
       ${h === "active" ? sql`AND c.mode = 'human'` : sql``}
       ${h === "resolved" ? sql`AND c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant'` : sql``}
       ${filter.assigneeId ? sql`AND (c.assignee_id = ${filter.assigneeId} OR (c.assignee_key_id = ${filter.assigneeId} AND c.assignee_key_at = c.assigned_at))` : sql``}
@@ -1454,7 +1636,7 @@ export async function inboxCounts(
   filter: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">,
 ): Promise<{ waiting: number; unanswered: number; active: number; mine: number; resolved: number; waitingBySite: Record<string, number>; staleHours: number }> {
   const hours = filter.staleHours ?? DEFAULT_STALE_HOURS;
-  const waiting = sql`c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL AND c.mode = 'assistant'`;
+  const waiting = sql.unsafe(INBOX_WAITING);
   const [[n], bySite] = await Promise.all([
     sql<{ waiting: string; unanswered: string; active: string; mine: string; resolved: string }[]>`
       SELECT

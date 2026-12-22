@@ -563,7 +563,7 @@ describe("base answering rules", () => {
       // The strip's cancel button in a request's language is the widget's own (1.0.54), the server's word for word.
       expect(STRINGS[l].cancelRequest, l).toBe(messages(l).handoffCard.cancel);
     }
-    expect(messages("it").handoffCard.leaveNote).toBe("Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile.");
+    expect(messages("it").handoffCard.leaveNote).toBe("Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.");
     expect(messages("it").handoffRecordedSoon).not.toMatch(/a breve|si collega/);
     expect(messages("en").handoffRecordedSoon).not.toMatch(/soon|comes online/);
     for (const text of [messages("zh").handoffCard.busy, messages("zh").handoffCard.none, messages("zh").handoffRecordedSoon]) expect([text.includes("您"), text.includes("你")], text).toEqual([true, false]);

@@ -245,8 +245,10 @@ export async function transferDialog(conv, done) {
           const body = {
             teamId: picked?.value || null,
             ...(note.value.trim() ? { note: note.value.trim() } : {}),
-            // As the caller saw it: nobody (waiting) or the person handling it; an API key's request is not checked.
+            // As the caller saw it: nobody (waiting) or the person handling it; an API key's request is not checked. And the
+            // group it was in: a colleague's move meanwhile stands.
             ...(conv.mode !== "human" ? { ifHandledBy: null } : conv.assignee?.id ? { ifHandledBy: conv.assignee.id } : {}),
+            fromTeamId: current,
           };
           try {
             await api("POST", `/conversations/${encodeURIComponent(conv.id)}/transfer`, body);
@@ -257,6 +259,8 @@ export async function transferDialog(conv, done) {
             done();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
+            // Moved or taken by a colleague meanwhile: the list behind shows it as it is now.
+            if (err.status === 409) done();
           }
         }),
     },

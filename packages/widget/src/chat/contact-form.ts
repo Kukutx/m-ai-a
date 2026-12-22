@@ -8,7 +8,7 @@
 import { ApiError, teamGone, type Client } from "../client.js";
 import { h, link } from "../dom.js";
 import { webUrl } from "../links.js";
-import { RTL } from "../shared.js";
+import { RTL } from "../rtl.js";
 import type { Env } from "../state.js";
 import type { ChatController } from "./controller.js";
 import type { ViewMessage } from "./model.js";
@@ -32,12 +32,16 @@ export interface ContactDeps {
 const forms = new WeakMap<ViewMessage, HTMLElement>();
 let ids = 0;
 
-/** What is wrong with the fields, as a text for the visitor, and the field to correct; null when they can be sent. */
-export function contactProblem(t: Env["t"], email: string, phone: string): [text: string, field: "email" | "phone"] | null {
-  if (!email && !phone) return [t.contactFormNeeded, "email"];
-  if (email && (email.length > 254 || !EMAIL.test(email))) return [t.contactFormEmailInvalid, "email"];
-  if (phone && (phone.length > 30 || !PHONE.test(phone) || phone.replace(/\D/g, "").length < 5)) return [t.contactFormPhoneInvalid, "phone"];
-  return null;
+/**
+ * What is wrong with each field, as a text for the visitor under it (1.0.55); empty when they can be sent. Neither given:
+ * said under the e-mail field, the first one.
+ */
+export function contactProblems(t: Env["t"], email: string, phone: string): { email?: string; phone?: string } {
+  if (!email && !phone) return { email: t.contactFormNeeded };
+  return {
+    ...(email && (email.length > 254 || !EMAIL.test(email)) ? { email: t.contactEmailInvalid } : {}),
+    ...(phone && (phone.length > 30 || !PHONE.test(phone) || phone.replace(/\D/g, "").length < 5) ? { phone: t.contactPhoneInvalid } : {}),
+  };
 }
 
 /**
@@ -53,15 +57,20 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
   // reload) wins over a form kept here.
   if (kept && (kept.tagName !== "FORM" || kept.getAttribute("aria-busy") === "true")) return kept;
   const lang = { lang: d.lang, dir: RTL.has(d.lang) ? "rtl" : "ltr" };
-  if (given !== undefined) return given ? h("p", { class: "ga-contact-sent", ...lang, text: t.contactFormSent }) : null;
+  // The contact itself is never sent back: the line without it.
+  if (given !== undefined) return given ? h("p", { class: "ga-contact-sent", ...lang, text: t.contactFormLeft }) : null;
   // Drawn again in the request's language once its texts are here (an untouched form).
   if (kept?.lang === d.lang) return kept;
   const n = ++ids;
-  const field = (name: string, label: string, input: HTMLElement) =>
-    h("label", { class: "ga-contact-field", for: `ga-cf${n}-${name}` }, h("span", { text: label }), input);
+  /** Each field with its label above and what is wrong with it right under it (1.0.55), marked and announced there. */
+  const field = (name: string, label: string, input: HTMLElement, error?: HTMLElement) =>
+    h("div", { class: "ga-contact-field" }, h("label", { for: `ga-cf${n}-${name}`, text: label }), input, error);
+  const fieldError = (name: string) => h("p", { id: `ga-cf${n}-${name}-error`, class: "ga-contact-error", role: "alert", hidden: true });
   const email = h("input", { id: `ga-cf${n}-email`, name: "email", type: "email", autocomplete: "email", inputmode: "email", maxlength: 254, dir: "ltr" });
   const phone = h("input", { id: `ga-cf${n}-phone`, name: "phone", type: "tel", autocomplete: "tel", inputmode: "tel", maxlength: 30, dir: "ltr" });
   const message = h("textarea", { id: `ga-cf${n}-message`, name: "message", rows: 2, maxlength: MESSAGE_MAX });
+  const errors = { email: fieldError("email"), phone: fieldError("phone") };
+  // What went wrong in sending (not with a field): by the button.
   const error = h("p", { id: `ga-cf${n}-error`, class: "ga-contact-error", role: "alert", hidden: true });
   const send = h("button", { type: "submit", class: "ga-btn ga-btn-primary", text: t.contactFormSend });
   const cfg = d.env.cfg;
@@ -72,38 +81,42 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
     { class: "ga-contact-form", novalidate: true, "aria-labelledby": `ga-cf${n}-title`, ...lang },
     h("b", { id: `ga-cf${n}-title`, text: t.contactFormTitle }),
     h("p", { text: t.contactFormIntro }),
-    field("email", t.contactFormEmail, email),
-    field("phone", t.contactFormPhone, phone),
+    field("email", t.contactFormEmail, email, errors.email),
+    field("phone", t.contactFormPhone, phone, errors.phone),
     field("message", t.contactFormMessage, message),
-    error,
     note,
+    error,
     send,
   );
-  // The error under the field to correct (1.0.54), which alone is marked and described by it; one that is no field's (not
-  // sent, refused by the server) is the form's, before its button, with no field marked.
-  const fail = (text: string, field: HTMLElement | null) => {
+  /** The problems shown, each under its field (none: all cleared); the focus on the first field to correct. */
+  const show = (problems: { email?: string; phone?: string }) => {
+    for (const [name, el] of [["email", email], ["phone", phone]] as const) {
+      const text = problems[name];
+      errors[name].textContent = text ?? "";
+      errors[name].hidden = !text;
+      el.setAttribute("aria-invalid", String(!!text));
+      if (text) el.setAttribute("aria-describedby", errors[name].id);
+      else el.removeAttribute("aria-describedby");
+    }
+    if (problems.email || problems.phone) (problems.email ? email : phone).focus();
+  };
+  // Read out by its role; the focus stays where the visitor sent from.
+  const fail = (text: string) => {
     error.textContent = text;
     error.hidden = false;
-    if (field) field.closest("label")!.after(error);
-    else note.before(error);
-    for (const el of [email, phone]) {
-      if (el === field) el.setAttribute("aria-describedby", error.id);
-      else el.removeAttribute("aria-describedby");
-      el.setAttribute("aria-invalid", String(el === field));
-    }
-    field?.focus();
   };
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     if (send.disabled) return;
     const body = { email: email.value.trim(), phone: phone.value.trim(), message: message.value.trim() };
-    const problem = contactProblem(t, body.email, body.phone);
-    if (problem) return fail(problem[0], problem[1] === "email" ? email : phone);
+    const problems = contactProblems(t, body.email, body.phone);
+    error.hidden = true;
+    show(problems);
+    if (problems.email || problems.phone) return;
     const id = d.chat.conversationId;
-    if (!id) return fail(t.contactFormFailed, null);
+    if (!id) return fail(t.contactFormFailed);
     send.disabled = true;
     form.setAttribute("aria-busy", "true");
-    error.hidden = true;
     // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
     // once, by the live region.
     const closed = (text: string) => {
@@ -120,9 +133,10 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
       ...(d.team !== undefined ? { teamId: d.team } : {}),
     };
     d.chat
-      .withAck(id, () => d.client.handoffContact(id, fields))
+      .withAck(id, () => d.chat.human.sent(() => d.client.handoffContact(id, fields)))
       .then((r) => {
-        closed(t.contactFormSent);
+        // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
+        closed(t.contactFormSent.replace("{contact}", body.email || body.phone));
         d.chat.human.contactLeft(id, r);
       })
       .catch((err: unknown) => {
@@ -138,7 +152,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
           forms.set(vm, gone);
           return void d.chat.human.regroup();
         }
-        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : t.contactFormFailed, null);
+        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : err instanceof ApiError && err.code === "rate_limited" ? t.handoffLimited : t.contactFormFailed);
       });
   });
   forms.set(vm, form);

@@ -10,7 +10,8 @@ import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
 import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
-import { RTL, safeImageUrl, type MountContext } from "../shared.js";
+import { RTL } from "../rtl.js";
+import { safeImageUrl, type MountContext } from "../shared.js";
 import { tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
@@ -18,6 +19,9 @@ import { contactForm } from "./contact-form.js";
 import { cardTexts, saidText } from "./human.js";
 import { handoffParts, langOf, type ContactNames, type Handoff, type ViewMessage } from "./model.js";
 import { openImage } from "../image-viewer.js";
+
+/** How long the thanks shows beside the rating icons (XC-24). */
+export const THANKS_MS = 3000;
 
 export interface MessageDeps {
   env: Env;
@@ -149,6 +153,9 @@ export class MessageView {
       this.body.scrollTop = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12;
     } else {
       this.scrollToEnd();
+      // A notice taller than the view (the leave-a-contact form under its explanation, XC-26) reads from its start.
+      const top = el.offsetTop - 12;
+      if (vm.role === "notice" && top < this.body.scrollTop) this.body.scrollTop = top;
     }
   }
 
@@ -227,7 +234,9 @@ export class MessageView {
     let question = top([...this.d.chat.messages].reverse().find((m) => m.role === "user"));
     // An answer that ends in an open card offering a person (1.0.54): its buttons stay in view, the card from its start
     // when it is taller than the panel, as the person button's.
-    const card = this.d.chat.messages.at(-1)?.proposal?.open ? this.els.get(this.d.chat.messages.at(-1)!)?.querySelector<HTMLElement>(".ga-propose") : null;
+    const { messages } = this.d.chat;
+    const end = messages[messages.length - 1];
+    const card = end?.proposal?.open ? this.els.get(end)?.querySelector<HTMLElement>(".ga-propose") : null;
     if (card) question = Math.max(question, Math.min(this.top(card), this.top(card) + 12 + card.offsetHeight - b.clientHeight + 12));
     if (question < target && !(written && target <= top(written))) {
       target = question;
@@ -271,7 +280,8 @@ export class MessageView {
 
   /** Where the latest message starts when it is such a card or notice (Infinity otherwise). */
   private cardTop(): number {
-    const last = this.d.chat.messages.at(-1);
+    const { messages } = this.d.chat;
+    const last = messages[messages.length - 1];
     const card = last?.role === "notice" && (last.proposal?.open || last.contacts || formAfter(last.handoff)) ? this.els.get(last) : undefined;
     return card ? this.top(card) : Infinity;
   }
@@ -371,13 +381,14 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const offer = (vm.proposal?.open || vm.proposal?.said) && done ? proposalCard(d, vm, kept) : null;
   const answered = offer && !vm.proposal!.open ? offer : null;
   const busyTool = vm.tools.some((x) => x.state === "running" || x.state === "waiting");
-  const content = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto" });
+  const content = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto", lang: vm.lang });
   const byIndex = new Map(vm.citations.map((c) => [c.index, c]));
   // One marker per source in a paragraph or list, numbered in the order they show (1.0.50).
   const md = collapseCitations(vm.content);
   const shown = citationNumbers(md, streaming ? undefined : new Set(byIndex.keys()));
   if (vm.content) {
-    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
+    // Numbers to call only once the answer is written: a number still being written would call a part of it.
+    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { phones: done, citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
@@ -636,8 +647,9 @@ function appendForm(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const given = d.chat.human.contactGiven ? vm === [...d.chat.messages].reverse().find((m) => m.contacts || formAfter(m.handoff)) : undefined;
   // In the request's language (1.0.54), as its notice; at the limit of a wait, the interface's, as its line.
   const [t, lang] = d.env.in(langOf(vm.handoff));
-  // To the group chosen on the card that led here (1.0.55), when one did.
-  const team = requestOf(d, vm)?.team;
+  // To the group chosen on the card that led here (1.0.55), only under a request not passed on (it makes the request):
+  // under one passed on, or at its limit, none is sent and the server keeps the request's own group, also after a move.
+  const team = vm.handoff?.recorded === false ? vm.handoff.team : undefined;
   const form = contactForm({ env: { ...d.env, t }, lang, client: d.client, chat: d.chat, announce: (text) => d.announce(text), ...(team !== undefined ? { team } : {}) }, vm, given);
   if (form) wrap.appendChild(form);
 }
@@ -753,7 +765,7 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
   const copy = h("button", { class: "ga-icon-btn ga-copy", type: "button", html: I.copy, "aria-label": t.copy, title: t.copy });
   copy.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(plainText(vm.content, { urls: true }));
+      await copyAnswer(vm.content);
       copy.innerHTML = I.check;
       copy.title = t.copied;
       d.announce(t.copied);
@@ -782,6 +794,13 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
       try {
         await d.client.feedback(vm.id!, rating);
         d.announce(asText ? t.feedbackThanks : t.thanks);
+        // Icons only fill when pressed: a thanks beside them for a few seconds says it was taken (XC-24); read out above.
+        if (!asText) {
+          row.querySelector(".ga-thanks")?.remove();
+          const thanks = h("span", { class: "ga-thanks", "aria-hidden": "true", text: t.thanks });
+          buttons[buttons.length - 1]!.after(thanks);
+          setTimeout(() => thanks.remove(), THANKS_MS);
+        }
         d.ctx.emit("feedback", { conversationId: d.chat.conversationId, messageId: vm.id, rating });
       } catch {
         vm.feedback = prev;
@@ -806,6 +825,22 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
   if (asText) row.appendChild(h("div", { class: "ga-copy-row" }, meta, copy));
   else row.appendChild(meta);
   return row;
+}
+
+/**
+ * Copies an answer as text (a table's cells apart by tabs) and, when it holds a table, also as a document's table: pasted
+ * into a mail or a document it stays a table (1.0.55). Built as nodes like the answer (never from markup), without its
+ * source numbers.
+ */
+function copyAnswer(md: string): Promise<void> {
+  const text = plainText(md, { urls: true });
+  if (!/\|.*\n\s*\|?\s*:?-{2,}/.test(md) || typeof ClipboardItem !== "function" || !navigator.clipboard.write) return navigator.clipboard.writeText(text);
+  const doc = h("div");
+  doc.appendChild(renderMarkdown(md.replace(/[ \t]*\[\d{1,2}\](?!\()/g, ""), { link: () => {} }));
+  // The tables' scrolling boxes have names for screen readers only: the copy keeps the tables.
+  doc.querySelectorAll(".ga-table").forEach((box) => box.replaceWith(...box.childNodes));
+  const blob = (type: string, body: string) => new Blob([body], { type });
+  return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob("text/plain", text), "text/html": blob("text/html", doc.innerHTML) })]);
 }
 
 /** Thumbnails and file cards on a user message; stored ones are fetched with the session token. */

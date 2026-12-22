@@ -1,4 +1,4 @@
-/** Text helpers for verified answers, free of database code so the prompt builder can use them. */
+/** Text helpers for verified answers and quotes, free of database code so the prompt builder can use them. */
 
 /** Question lines without blanks or repeats; the first is the question, the rest other ways to ask it. */
 export function questionLines(question: string): string[] {
@@ -66,4 +66,47 @@ export function answerPart(p: { title: string; content: string }): string {
 export function questionPart(p: { title: string; content: string }): string {
   const cut = questionsEnd(p);
   return cut > 0 ? p.content.slice(0, cut) : "";
+}
+
+/** A table's separator row: `| --- | :---: |`. */
+const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const cellsOf = (line: string) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
+
+/** A table row that starts with a pipe: a Markdown row, or a row as the page reader writes one (` | a | b`). */
+const PIPED = /^\s*\|/;
+
+/**
+ * Tables as sentences, for text flattened to one line (quotes, previews), where their pipes would show: Markdown tables,
+ * and the rows a web page's table is read into (each on a line of its own, starting with a pipe). A row under a header
+ * gives «First cell (Header: cell; Header: cell).», a row without one its cells, an empty one before the last as «—».
+ * A table goes on while its lines start with a pipe as its first did, or, one without outer pipes, have its header's
+ * cells. Other lines as they are.
+ */
+export function tablesAsText(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i]!;
+    const headed = line.includes("|") && SEPARATOR.test(lines[i + 1] ?? "") && (lines[i + 1] ?? "").includes("|");
+    if (!headed && !PIPED.test(line)) {
+      out.push(lines[i++]!);
+      continue;
+    }
+    const piped = PIPED.test(line);
+    const width = cellsOf(line).length;
+    const rows: string[] = headed ? [line, lines[i + 1]!] : [line];
+    for (i += rows.length; i < lines.length && lines[i]!.trim() && (piped ? PIPED.test(lines[i]!) : cellsOf(lines[i]!).length === width); i++) rows.push(lines[i]!);
+    const head = headed ? cellsOf(rows[0]!) : null;
+    const end = (t: string) => (/[.!?:;)]$/.test(t) ? t : `${t}.`);
+    const sentences = rows.slice(head ? 2 : 0).filter((r) => !SEPARATOR.test(r)).flatMap((r) => {
+      const cells = cellsOf(r);
+      // Without a header, an empty cell keeps its place: «Martedì; —; 15-17» is the afternoon.
+      if (!head) return cells.some(Boolean) ? [end(cells.slice(0, cells.findLastIndex(Boolean) + 1).map((c) => c || "—").join("; "))] : [];
+      const pairs = cells.slice(1).flatMap((c, k) => (c ? [head[k + 1] ? `${head[k + 1]}: ${c}` : c] : []));
+      if (!cells[0]) return pairs.length ? [end(pairs.join("; "))] : [];
+      return [pairs.length ? `${cells[0]} (${pairs.join("; ")}).` : end(cells[0])];
+    });
+    out.push(sentences.join(" "));
+  }
+  return out.join("\n");
 }

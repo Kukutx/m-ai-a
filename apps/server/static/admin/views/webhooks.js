@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field } from "../lib/form.js";
 import { secretBox } from "./widgets.js";
@@ -58,7 +59,7 @@ export async function webhooks(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Endpoint"), tx("Events"), ""),
             h(
               "tbody",
@@ -77,7 +78,7 @@ export async function webhooks(main) {
                     w.secretUnreadable ? h("div", { class: "small bad", text: tx("Signing secret not readable: rotate it.") }) : null,
                     testOut,
                   ),
-                  h("td", {}, w.events.map((e) => h("span", { class: "badge", title: e, text: eventLabel(e) }))),
+                  h("td", { "data-label": tx("Events") }, w.events.map((e) => h("span", { class: "badge", title: e, text: eventLabel(e) }))),
                   h(
                     "td",
                     { class: "row" },
@@ -160,7 +161,7 @@ function webhookForm(w) {
   const checks = WEBHOOK_EVENTS().map(([code, label]) =>
     check(h("input", { type: "checkbox", value: code, checked: w ? w.events.includes(code) : code === "handoff.requested" }), label, h("code", { text: code })),
   );
-  const events = h("fieldset", { class: "box", name: "events" }, h("legend", { text: tx("Events") }), checks);
+  const events = h("fieldset", { class: "fm-group", name: "events" }, h("legend", { text: tx("Events") }), checks);
   const msg = h("div");
   const form = h(
     "form",
@@ -173,7 +174,7 @@ function webhookForm(w) {
           const body = { url: url.value.trim(), description: description.value.trim(), enabled: enabled.checked, events: chosen };
           try {
             const r = await api(w ? "PATCH" : "POST", w ? `/webhooks/${w.id}` : "/webhooks", body);
-            if (w) return dlg.close(), route();
+            if (w) return dlg.close(), route(), toast(tx("Saved at {0}", clock()));
             // Saved: from here only the secret not copied asks before the dialog closes.
             saved();
             const secret = signingSecretBox(r.secret);
@@ -212,7 +213,7 @@ async function deliveries(w) {
       rows.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Event"), tx("Status"), tx("Attempts"), tx("Last error"), tx("Created")),
             h(
               "tbody",
@@ -222,10 +223,10 @@ async function deliveries(w) {
                   "tr",
                   {},
                   h("td", {}, h("div", { text: eventLabel(d.event) }), h("code", { class: "small muted", text: d.event })),
-                  h("td", {}, h("span", { class: `badge ${d.status === "succeeded" ? "ok" : d.status === "failed" ? "bad" : "warn"}`, text: DELIVERY_STATUS[d.status] ?? d.status })),
-                  h("td", { text: String(d.attempts) }),
-                  h("td", { class: "small" }, technicalDetails(d.lastError)),
-                  h("td", { class: "small", text: fmtDate(d.createdAt) }),
+                  h("td", { "data-label": tx("Status") }, h("span", { class: `badge ${d.status === "succeeded" ? "ok" : d.status === "failed" ? "bad" : "warn"}`, text: DELIVERY_STATUS[d.status] ?? d.status })),
+                  h("td", { "data-label": tx("Attempts"), text: String(d.attempts) }),
+                  h("td", { class: "small", "data-label": tx("Last error") }, technicalDetails(d.lastError)),
+                  h("td", { class: "small", "data-label": tx("Created"), text: fmtDate(d.createdAt) }),
                 ),
               ),
             ),

@@ -261,7 +261,8 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     other = createSql(DB!, 4);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0" });
+    // Every request for a person here comes from one address: the limit per address (visitorRotation.test.ts) stays out of the way.
+    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0", HANDOFFS_PER_HOUR_IP: "10000" });
     const models = new ModelRegistry(
       { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } },
       { onHelperUsage: (d, i, o) => noteHelperUsage(d, i, o), onFailover: (from, err, h) => noteFailover(from, err, h ? "helper" : "answer") },
@@ -321,12 +322,12 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
       expect(cfg.languages.it.handoff).toEqual({
         ...IT,
         away: "Per contattare direttamente l'ufficio:",
-        leave: "Lascia la richiesta al team",
-        stay: "Continua con l'assistente",
-        none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
-        leaveNote: "Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile.",
+        leave: "Lasciare la richiesta al team",
+        stay: "Continuare con l'assistente",
+        none: "Nessuno del team ha potuto rispondere in tempo. È possibile continuare a scrivere qui all'assistente.",
+        leaveNote: "Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.",
         // The office's contacts named in Italian too (1.0.54), so the card from these texts is in one language.
-        contacts: { page: "Pagina dei contatti", call: "Chiama", mail: "Scrivi un'e-mail", newTab: "(si apre in una nuova scheda)" },
+        contacts: { page: "Pagina dei contatti", call: "Telefono", mail: "E-mail", newTab: "(si apre in una nuova scheda)" },
       });
     });
 
@@ -494,11 +495,11 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     const NOBODY = "Al momento non c'è nessuno del team disponibile.";
     const AWAY = {
       away: "Per contattare direttamente l'ufficio:",
-      leave: "Lascia la richiesta al team",
-      stay: "Continua con l'assistente",
-      leaveNote: "Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile.",
+      leave: "Lasciare la richiesta al team",
+      stay: "Continuare con l'assistente",
+      leaveNote: "Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.",
       // The office's contacts named in the card's language, so the card is in one language throughout.
-      contacts: { page: "Pagina dei contatti", call: "Chiama", mail: "Scrivi un'e-mail", newTab: "(si apre in una nuova scheda)" },
+      contacts: { page: "Pagina dei contatti", call: "Telefono", mail: "E-mail", newTab: "(si apre in una nuova scheda)" },
     };
 
     it("within the hours with nobody online: the model offers no person, the card says so with what to do; Yes leaves the request, promising nothing", async () => {
@@ -517,7 +518,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
         expect(result).toMatch(/do not offer a person yourself/);
         const yes = await handoff(token, conv, { proposalId: messageId });
         expect(yes).toMatchObject({ recorded: true, available: false, opensAt: null, lang: "it" });
-        expect(yes.message).toMatch(/^Ho inoltrato la tua richiesta al team\. Al momento non c'è nessuno disponibile/);
+        expect(yes.message).toMatch(/^Ho inoltrato la richiesta al team\. Al momento non c'è nessuno disponibile/);
         // Nobody is waited for: no limit, the request stays in the Inbox until someone answers it.
         expect(yes.expiresAt).toBeNull();
         // A typed request: the same card, with no model call.
@@ -538,7 +539,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
           const own = await ask(token, await conversation(token), "I would like to talk to a person, please");
           expect(own.of("handoff.proposed")!.data).toMatchObject({ lang: "en", contacts: { page: "Request form", call: "Call" } });
           const main = await ask(token, await conversation(token), "operatore per favore");
-          expect(main.of("handoff.proposed")!.data).toMatchObject({ lang: "it", contacts: { page: "Modulo di richiesta", call: "Chiama" } });
+          expect(main.of("handoff.proposed")!.data).toMatchObject({ lang: "it", contacts: { page: "Modulo di richiesta", call: "Telefono" } });
           // Without an English version, an English card names the page in English, never by the Italian text.
           expect(a.texts.en?.handoffUrlLabel).toBeUndefined();
           await admin("PATCH", `/assistants/${sites.main!.assistantId}`, { texts: a.texts }, 200);

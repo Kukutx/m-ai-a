@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
-import { PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
+import { AnswerWritten, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
 import { Text } from "./text.js";
 
 export const PROTOCOL_VERSION = "1";
@@ -162,6 +162,11 @@ export const PublicTextVersion = z
     privacyUrl: z.string(),
     signInMessage: z.string(),
     signInUrl: z.string(),
+    keepAskQuestion: z.string(),
+    keepAskText: z.string(),
+    keepAskYes: z.string(),
+    keepAskNo: z.string(),
+    keepAskReplaces: z.string(),
   })
   .partial();
 export type PublicTextVersion = z.infer<typeof PublicTextVersion>;
@@ -316,10 +321,26 @@ export const PublicWidgetConfig = z.object({
     keep: z.boolean().optional(),
     keepDays: z.number().int().positive().optional(),
     /**
-     * The leave-a-contact form (1.0.49), with handoff on: offered with the office's contacts after the wait limit and
+     * With `keep` (1.0.55): ask once, at the first close of the panel or New conversation after a question and its
+     * answer, whether to keep the conversation on this device. Absent while off.
+     */
+    keepAsk: z.boolean().optional(),
+    /**
+     * The leave-a-contact form (1.0.49), with handoff on: offered with the contacts after the wait limit and
      * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
      */
     contactForm: z.boolean().optional(),
+    /**
+     * Larger text (1.0.55): the chat's menu offers a larger text size, which the widget keeps on the visitor's device.
+     * As saved; absent while not saved: offered with the institutional design in use (the embed's `data-preset`, else
+     * `theme.preset`), not with the others.
+     */
+    largerText: z.boolean().optional(),
+    /**
+     * Answers read aloud (1.0.55): a speaker button under each answer, read by a voice installed on the device (the
+     * browser's speech synthesis; nothing is sent anywhere). As saved; absent while not saved: as `largerText`.
+     */
+    readAloud: z.boolean().optional(),
   }),
   /**
    * `signed-in`: only users the site signs in may use the assistant (anonymous sessions get 403
@@ -434,8 +455,24 @@ export const CreateSessionRequest = z.object({
     .regex(/^[A-Za-z0-9_-]{22,64}$/)
     .optional(),
   locale: z.string().max(35).optional(),
+  /**
+   * 1.0.55: the session token of the anonymous id this tab used before `anonymousId` (each conversation under a new id,
+   * `features.keepAsk`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
+   */
+  previousSession: z.string().max(4096).optional(),
 });
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
+
+/**
+ * 1.0.55: end anonymous visitor id `anonymousId` of a widget, the one of conversation `conversationId` (POST
+ * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`).
+ */
+export const EndIdentityRequest = z.object({
+  widgetId: Id,
+  anonymousId: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/),
+  conversationId: Id,
+});
+export type EndIdentityRequest = z.infer<typeof EndIdentityRequest>;
 
 export const Subject = z.object({
   id: z.string(),
@@ -448,8 +485,23 @@ export const Session = z.object({
   token: z.string().describe("Bearer token for the /v1 chat endpoints"),
   expiresAt: Timestamp,
   subject: Subject,
+  /**
+   * The one conversation this anonymous visitor id is closed to (1.0.55, POST /v1/conversations/{id}/close-identity),
+   * else null. Absent from servers before 1.0.55.
+   */
+  closedTo: z.string().nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
+
+/**
+ * An anonymous visitor id closed to one conversation (1.0.55): it starts no other (409 `conflict`, `details.reason`
+ * `identity_closed`) and reads no other, until `until` (the widget's days kept on the device, as the server reads them).
+ */
+export const ClosedIdentity = z.object({
+  conversationId: Id,
+  until: Timestamp,
+});
+export type ClosedIdentity = z.infer<typeof ClosedIdentity>;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages
@@ -536,6 +588,14 @@ export const Message = z.object({
    * older answers). While `status` is `streaming`, follow it with GET /v1/runs/{runId}/events.
    */
   runId: Id.optional(),
+  /**
+   * The language an assistant answer is written in (1.0.55), stored with it: the language the model was asked to write
+   * in, or the server's own texts' language for an answer of the server's texts (the quoting mode's "nothing found"
+   * included). A client reads the answer aloud with a voice of that language and marks it so for screen readers. Absent
+   * on an answer that quotes the sources (they are in the sources' language), on replies by a person, on older answers
+   * and from older servers.
+   */
+  lang: z.string().optional(),
   createdAt: Timestamp,
 });
 export type Message = z.infer<typeof Message>;
@@ -623,6 +683,16 @@ export const MessageList = z.object({
   nextCursor: z.string().nullable(),
 });
 export type MessageList = z.infer<typeof MessageList>;
+
+/**
+ * A conversation as the console reads it (GET /v1/admin/conversations/{id}/messages): `corrections` (1.0.55) lists the
+ * assistant replies of this page that a verified answer was saved for afterwards, from «Correct this answer» or with
+ * the same question, so the console can say so. Absent when there are none, and from older servers.
+ */
+export const AdminMessageList = MessageList.extend({
+  corrections: z.array(AnswerWritten.extend({ messageId: z.string().min(1).max(64) })).optional(),
+});
+export type AdminMessageList = z.infer<typeof AdminMessageList>;
 
 /** Context the host page passes along (current page, product area...). */
 export const PageContext = z
@@ -793,11 +863,17 @@ export type PostMessageRequest = z.infer<typeof PostMessageRequest>;
  * Conversation events (Server-Sent Events on GET /v1/conversations/{id}/events):
  * messages written outside a run (by the visitor in another tab, or by a person
  * on the team) and changes to the conversation such as a person joining.
- * Each frame has `id: <event id>`; reconnect with Last-Event-ID to resume.
+ * Each frame has `id: <position>`, an opaque string; reconnect with Last-Event-ID to resume after it.
  */
+/**
+ * The event's own id: the same each time the event is sent (while the server's SECRET_KEY is unchanged), to keep each
+ * event once. An opaque string from servers of 1.0.55 on, which says nothing of order; a number from older servers.
+ * Resume with the frame's `id:` (preferably as Last-Event-ID), never with it.
+ */
+const ConversationEventId = z.union([z.string().min(1).max(64), z.number().int().positive()]);
 export const ConversationEvent = z.discriminatedUnion("type", [
-  z.object({ id: z.number().int().positive(), conversationId: Id, ts: Timestamp, type: z.literal("message.created"), data: z.object({ message: Message }) }),
-  z.object({ id: z.number().int().positive(), conversationId: Id, ts: Timestamp, type: z.literal("conversation.updated"), data: z.object({ conversation: Conversation }) }),
+  z.object({ id: ConversationEventId, conversationId: Id, ts: Timestamp, type: z.literal("message.created"), data: z.object({ message: Message }) }),
+  z.object({ id: ConversationEventId, conversationId: Id, ts: Timestamp, type: z.literal("conversation.updated"), data: z.object({ conversation: Conversation }) }),
 ]);
 export type ConversationEvent = z.infer<typeof ConversationEvent>;
 export type ConversationEventType = ConversationEvent["type"];
@@ -824,6 +900,14 @@ const HandoffAvailability = {
   opensAt: Timestamp.nullable().optional(),
 };
 
+/**
+ * A group request's own contacts (1.0.55): its phone and e-mail, each null when the group has none (then the
+ * assistant's). Sent with every answer for a request to a group that has some, also while someone of it can answer;
+ * a client shows them only when the request is not passed on (`recorded` false) or nobody can answer now (`available`
+ * false), and at the end of a wait that reached its limit. `url` is then the group's page, when it has one.
+ */
+export const HandoffContacts = z.object({ phone: z.string().nullable(), email: z.string().nullable() });
+
 export const HandoffResult = z.object({
   /** Text to show the visitor (configured per assistant). */
   message: z.string(),
@@ -833,11 +917,7 @@ export const HandoffResult = z.object({
   expiresAt: Timestamp.nullable().optional(),
   ...HandoffParts,
   ...HandoffAvailability,
-  /**
-   * The chosen group's own contacts (1.0.55), when it has some and nobody of it can answer now: shown in place of the
-   * assistant's `phone` and `email` (and `url` is its page, when it has one). Absent: the assistant's.
-   */
-  contacts: z.object({ phone: z.string().nullable(), email: z.string().nullable() }).optional(),
+  contacts: HandoffContacts.optional(),
 });
 export type HandoffResult = z.infer<typeof HandoffResult>;
 
@@ -983,7 +1063,7 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({
     ...base,
     type: z.literal("handoff.requested"),
-    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability }),
+    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability, contacts: HandoffContacts.optional() }),
   }),
 ]);
 export type RunEvent = z.infer<typeof RunEvent>;
@@ -1022,6 +1102,7 @@ export * from "./admin.js";
 export * from "./channels.js";
 export * from "./tools.js";
 export * from "./text.js";
+export * from "./consoleHelp.js";
 
 // ---------------------------------------------------------------------------
 // Long-term memory (signed-in users)

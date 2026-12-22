@@ -39,14 +39,25 @@ export interface Messages {
   draftFailed: string;
   /** Name visitors see for a person on the team who has none of their own. */
   teamName: string;
-  /** The step shown while the official-sites search runs (1.0.50; the widget shows the server's title for it). */
+  /**
+   * The steps shown while an answer is prepared, sent as each tool's title (tool.started) in the answer's language: the
+   * search of the sources, a whole page read, a person contacted, a playbook read, a fact remembered or forgotten (the
+   * widget's own memoryUpdated text). The widget shows its own texts for these (its stepSearch…), in its language;
+   * other clients and the transcripts get these.
+   */
+  searchStep: string;
+  pageStep: string;
+  handoffStep: string;
+  playbookStep: string;
+  memoryStep: string;
+  /** The step shown while the official-sites search runs (1.0.50; the widget shows its own stepOfficial since 1.0.55). */
   officialStep: string;
   /**
    * The clause an answer says before what it takes from an official website outside the organisation's own site
    * (1.0.50): the model fills in `{source}` (the body, e.g. Normattiva) and `{link}` (the page as a link).
    */
   officialNotOnSite: string;
-  /** The step shown while a law's article is read (1.0.54, read_law_article; the widget shows the server's title). */
+  /** The step shown while a law's article is read (1.0.54, read_law_article; the widget shows its own stepLaw since 1.0.55). */
   lawStep: string;
   /** Said when the answer check took out a part that relied on a law the run did not read (1.0.54). */
   lawNotRead: string;
@@ -135,6 +146,43 @@ export interface ChannelMessages {
   stopped: string;
   /** Whole messages that ask to receive nothing more (compared without case and surrounding spaces or punctuation). */
   stopWords: string[];
+  /** 1.0.55: waiting for a person on a channel, files to a person, and the person's copy and erasure by chat command. */
+  more: {
+    /** With «Waiting for a person» `queue`: the request waits until someone answers, in this chat. */
+    queued: string;
+    /** A photo or document for the person of the team that could not be taken (too large, of a kind not taken, gone). */
+    mediaFailed: string;
+    /** Whole messages that ask for a copy of the person's conversations, and for their erasure (compared as stopWords). */
+    exportWords: string[];
+    eraseWords: string[];
+    /** Before the copy: `{count}` messages of this chat from the last `{days}` days. */
+    exportHeader: string;
+    exportNone: string;
+    /** After a copy cut to the most recent `{count}` messages. */
+    exportRecent: string;
+    /** Instead of a copy when the person had the copies allowed today (exportsPerDay). */
+    exportLimit: string;
+    /** Who wrote each line of the copy: the person, the assistant (a person of the team by their name). */
+    you: string;
+    assistant: string;
+    /** A file in the copy: `{name}`. */
+    file: string;
+    /** Erasure asks first, with two options; then one line either way. */
+    eraseConfirm: string;
+    eraseYes: string;
+    eraseNo: string;
+    eraseKept: string;
+    erased: string;
+    /**
+     * Instead of the `unread` line, once per conversation for a kind not read that came with words (a caption): the
+     * words are answered or passed on, and this says only that the attachment is not opened.
+     */
+    captionOnly: string;
+    /** The button that opens a list of options (a WhatsApp list: at most 20 characters), and the list's title. */
+    menu: string;
+    /** A copy or an erasure asked in a group: only in a private chat, where nobody else reads it. */
+    privateOnly: string;
+  };
   /** Under options numbered on a channel without buttons. */
   chooseNumber: string;
   /** A group chosen on the card that is no longer offered (1.0.55): the card follows again. */
@@ -202,11 +250,16 @@ export type AddressForm = "formal" | "informal";
  * The form of address of a language's `messages` (1.0.47), and its texts in the other form where they differ (only the
  * keys that change). An assistant set to a form the language has no texts in gets `messages` as they are.
  */
+/** A language's texts in another form of address: only those that change; a channel's lines key by key (1.0.55). */
+export type AddressedMessages = Partial<Omit<Messages, "channel">> & {
+  channel?: Partial<Omit<ChannelMessages, "unread" | "more">> & { unread?: Partial<ChannelMessages["unread"]>; more?: Partial<ChannelMessages["more"]> };
+};
+
 export interface LanguageAddress {
   /** The form `messages` use; absent: the language has only one (English). */
   default?: AddressForm;
-  formal?: Partial<Messages>;
-  informal?: Partial<Messages>;
+  formal?: AddressedMessages;
+  informal?: AddressedMessages;
 }
 
 export interface ServerLanguage {

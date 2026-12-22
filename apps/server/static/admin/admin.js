@@ -7,8 +7,10 @@ import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
+import { mountHelp } from "./lib/help.js";
 import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
+import { resumeAlerts } from "./lib/alerts.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -195,10 +197,13 @@ function render(error) {
     .map(([label, ids]) => h("div", { class: "nav-group", role: "group", "aria-label": label ?? undefined }, label ? h("div", { class: "nav-label", "aria-hidden": "true", text: label }) : null, ids.map(item)));
   // A key shows its name, a key icon and "Admin key · Owner", so it does not read like a person.
   const isKey = me.type === "api_key";
-  const who = isKey ? (me.name ?? "—") : (me.email ?? me.name ?? "—");
+  // A person by their name (their e-mail address when the account has none; on hover always).
+  const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
-  // The organization open now (1.0.51), always in view under the person's name.
-  const org = me.tenantName || "";
+  // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
+  // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
+  const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
+  const roleLine = org ? `${role} · ${org}` : role;
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
   newConsoleOffered().then((offered) => (tryNew.hidden = !offered), () => {});
@@ -222,9 +227,10 @@ function render(error) {
           { class: "account" },
           h(
             "summary",
-            { class: "who", title: isKey ? `${who} · ${role}` : who },
+            // Both lines are cut at the card's edge: the whole of them in its tip, the e-mail beside a person's name.
+            { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: org ? `${role} · ${org}` : role })),
+            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine })),
             icon("chevron"),
           ),
           h(
@@ -237,7 +243,8 @@ function render(error) {
               ? h("button", { class: "btn ghost", type: "button", onclick: () => (document.querySelector("details.account")?.removeAttribute("open"), (location.hash = "#/account")) }, icon("account"), tx("My account"))
               : null,
             tryNew,
-            h("a", { class: "btn ghost", href: "/openapi.json", target: "_blank", rel: "noopener" }, icon("external"), tx("API reference (OpenAPI)")),
+            // For those who can make API keys (and the keys themselves): to others it is a developer's page.
+            isKey || allowed("security:manage") ? h("a", { class: "btn ghost", href: "/openapi.json", target: "_blank", rel: "noopener" }, icon("external"), tx("API reference (OpenAPI)")) : null,
             h("button", { class: "btn ghost", type: "button", onclick: signOut }, icon("signout"), tx("Sign out")),
             supportLine(),
             serverVersion(),
@@ -259,6 +266,10 @@ function render(error) {
   if (bar && typeof ResizeObserver === "function")
     new ResizeObserver(() => bar.offsetHeight && document.documentElement.style.setProperty("--mobilebar-h", `${bar.offsetHeight}px`)).observe(bar);
   watchWaiting();
+  // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
+  mountHelp();
+  // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
+  void resumeAlerts();
   route();
 }
 

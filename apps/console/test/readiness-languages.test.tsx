@@ -60,6 +60,15 @@ describe("readiness in words", () => {
     );
   });
 
+  it("names the widget editor's category of the privacy notice by the editor's own label", () => {
+    // The label of the category in the widget editor (the classic console's views/widgets.js): a renamed category fails here.
+    const widgets = readFileSync(join(import.meta.dirname, "../../server/static/admin/views/widgets.js"), "utf8");
+    expect(widgets).toMatch(/key: "texts",\s*label: tx\("Texts for visitors"\)/);
+    const missing = { id: "privacy_notice", reason: "missing", params: {}, state: "todo" as const };
+    expect(describeItem(en, installation, missing)).toBe("The chat links no privacy notice. Enter its address in the widget, under “Texts for visitors”.");
+    expect(describeItem(it_, installation, missing)).toBe("La chat non rimanda a nessuna informativa privacy. Inserisci l'indirizzo nel widget, in «Testi per i visitatori».");
+  });
+
   it("says what an item found, by its check and reason", () => {
     const item = (id: string, reason: string | null, params: Record<string, unknown> = {}, state: ReadinessItem["state"] = "todo") => ({ id, reason, params, state });
     expect(describeItem(en, installation, item("sources", "failed", { sources: ["Website", "Guide"] }))).toBe(

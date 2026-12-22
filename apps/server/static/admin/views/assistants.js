@@ -1,6 +1,7 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
@@ -193,7 +194,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
-    feedSource: choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? ""),
+    feedSource: namesSelect(choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? "")),
     verifiedAnswersSuggested: h("input", { type: "checkbox", checked: a?.suggestionSources?.verifiedAnswers ?? false }),
   };
   f.tone.value = a?.style?.tone ?? "neutral";
@@ -211,11 +212,13 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   };
   for (const [k, path] of Object.entries(PATHS)) f[k].name = path;
   // New assistants can start from a template for a common use; it only fills the fields below.
-  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("Blank assistant") }));
+  const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("General assistant") }));
+  // The template's name the form filled in: saved unchanged, it goes as a suggestion the server numbers when taken.
+  let filledName = null;
   // The field's hint (lib/form.js field), changed with the template chosen.
   const templateHint = h("span", { text: tx("Fills instructions, texts and settings for a common use. You can change everything afterwards.") });
   if (templatePick) {
-    // "Blank assistant" puts back what the form started with.
+    // "General assistant" puts back what the form started with.
     const blank = {
       name: f.name.value, mainLanguage: f.mainLanguage.value, instructions: f.instructions.value, greeting: f.greeting.value, suggestions: f.suggestions.value,
       placeholder: f.placeholder.value, disclaimer: f.disclaimer.value, handoffEnabled: f.handoffEnabled.checked,
@@ -242,6 +245,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             for (const k of ["mainLanguage", "instructions", "greeting", "suggestions", "placeholder", "disclaimer", "handoffMessage", "handoffAgentName", "tone", "length", "blockedTopics", "refusalMessage"]) f[k].value = blank[k];
             for (const k of ["handoffEnabled", "redactPii", "promptInjection", "moderation"]) f[k].checked = blank[k];
             if (names.has(f.name.value)) f.name.value = blank.name;
+            filledName = null;
             templateHint.textContent = blank.hint;
             templatePick.dispatchEvent(new Event("input", { bubbles: true }));
             return;
@@ -254,7 +258,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           // The main texts' language is the one the template's texts are in (English when it has none in the chosen one).
           f.mainLanguage.value = listed ? locale : LANG;
           const x = own.assistant;
-          if (!f.name.value.trim() || names.has(f.name.value)) f.name.value = own.name;
+          if (!f.name.value.trim() || names.has(f.name.value)) f.name.value = filledName = own.name;
           f.instructions.value = x.instructions;
           f.greeting.value = x.greeting;
           f.suggestions.value = x.suggestions.join("\n");
@@ -308,7 +312,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // A feed of suggested questions holds no knowledge: it is chosen under "Also show".
   const sourceChecks = sources.filter((s) => s.type !== "suggestions").map((s) => {
     const c = h("input", { type: "checkbox", name: "sourceIds", value: s.id, checked: a?.sourceIds.includes(s.id) });
-    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge", text: s.access.join(", ") }));
+    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge as-is", text: s.access.join(", ") }));
   });
   /** Assigned items the form has no box for that the server said no longer exist: left out of the next save. */
   const gone = new Set();
@@ -690,6 +694,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             ...(f.changeNote.value.trim() ? { changeNote: f.changeNote.value.trim() } : {}),
             // The template it starts from: the readiness check compares its safeguards with the template's.
             ...(templatePick?.value ? { templateId: templatePick.value } : {}),
+            ...(filledName && f.name.value.trim() === filledName ? { nameIsSuggestion: true } : {}),
           };
           if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
           if (JSON.stringify(body.handoff.messages) === openedMessages) delete body.handoff.messages;
@@ -706,6 +711,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             saved?.();
             dlg.close();
             done();
+            toast(a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name));
             // Another model alias: offer to run its quality tests again. Then what its widgets still need, when
             // something blocking is open (a new assistant has no widgets yet), unless the person has left this
             // page meanwhile (a link in the offer opens a test run). An offer that cannot load says why first.
@@ -737,6 +743,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
       // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone.
       field(tx("Note (optional)"), f.changeNote),
+      { create: !a },
     ),
   );
   // Tab names, counts and the notes follow the form.

@@ -190,7 +190,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     const v = await visitor();
     const r = await handoff(v);
     expect(r).toMatchObject({ recorded: true, available: false, opensAt, expiresAt: null });
-    expect(r.message).toMatch(/^Ho inoltrato la tua richiesta al team\. .+: il team torna .+ alle 9:00 e ti risponderà qui\.$/);
+    expect(r.message).toMatch(/^Ho inoltrato la richiesta al team\. .+\. Il team torna .+ alle 9:00: la risposta arriverà qui\.$/);
     const stored = await row(v.conv);
     expect(stored.handoff_at).not.toBeNull();
     expect(stored.handoff_outside_at).not.toBeNull();
