@@ -15,7 +15,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { forgetPushKeys, type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
+import { type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { deliverOperatorEscalation, dueAt, escalationRecipients, openFor, queueEscalation } from "../src/inbox/escalation.js";
 import { sendReminders } from "../src/inbox/reminders.js";
@@ -215,7 +215,6 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     app = createApp(s);
     deps = { sql, log, cfg, key: s.secretsKey };
     worker = new JobWorker(sql, log, { operator_escalation: (job) => deliverOperatorEscalation(deps, job).then(() => {}) });
-    forgetPushKeys();
     tenantId = await createTenant(sql, "Ente di prova");
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
@@ -476,6 +475,25 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
       await sql`DELETE FROM operator_reminders WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM operator_reads WHERE tenant_id = ${tenantId}`;
     }
+  });
+
+  it("where the key pair cannot be read, fails for a request that still waits and closes quietly for one already taken", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    const [job] = await sql<{ tenant_id: string; payload: Record<string, unknown> }[]>`
+      DELETE FROM jobs WHERE type = 'operator_escalation' AND payload->>'conversationId' = ${conv} RETURNING tenant_id, payload`;
+    const said: string[] = [];
+    const log = { ...deps.log, warn: (_: unknown, text: string) => void said.push(text) } as unknown as AlertDeps["log"];
+    const blind = { ...deps, log, key: randomBytes(32) };
+    received.length = 0;
+    await expect(deliverOperatorEscalation(blind, job!)).rejects.toThrow(/SECRET_KEY/);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/SECRET_KEY.*SECRET_KEY_PREVIOUS/);
+    // Alerts switched off on this server: not a failure.
+    expect(await deliverOperatorEscalation({ ...blind, cfg: { ...deps.cfg, WEB_PUSH: false } }, job!)).toBe(0);
+    await sql`UPDATE conversations SET mode = 'human', assignee_id = ${people.aldo.id} WHERE id = ${conv}`;
+    expect(await deliverOperatorEscalation(blind, job!)).toBe(0);
+    expect(said).toHaveLength(1);
+    expect(received).toEqual([]);
   });
 
   it("reads the request again before each batch of computers: one taken while slow push services answer sends no more", async () => {
