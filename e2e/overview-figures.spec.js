@@ -68,6 +68,8 @@ for (const [width, height, text, columns] of [
               }
             }
           }
+          const parts = [...tile.children].map((el) => el.getBoundingClientRect());
+          parts.forEach((r, i) => { if (i && r.top < parts[i - 1].bottom - 0.5) out.push(`«${tile.children[i].textContent}» lies on what stands above it`); });
           if (tile.scrollWidth > tile.clientWidth) out.push(`«${tile.querySelector(".k").textContent}» is wider than its tile`);
         }
         return out;
@@ -105,20 +107,25 @@ test("several are said as several", async ({ page }) => {
   });
 });
 
-test("a number of millions stays whole and inside its tile, and the tile does not scroll", async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await overview(page, { conversations: 1_234_567, handoffs: 112_345, questions: 2_345_678 });
-  const tile = page.locator(FIGURE).first();
-  await expect(tile.locator(".v")).toHaveText("1.234.567");
-  const seen = await tile.evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el.querySelector(".v"));
-    const [box, ...more] = [...range.getClientRects()];
-    const own = el.getBoundingClientRect();
-    return { lines: 1 + more.length, inside: box.right <= own.right, scrolls: !["visible", "clip"].includes(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth };
+// The second size is where the number is wider than the room its icon leaves it.
+for (const [width, text] of [[1366, 16], [1478, 20]]) {
+  test(`a number of millions stays whole and inside its tile, and the tile does not scroll: ${width} px, text at ${text} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    await overview(page, { conversations: 1_234_567, handoffs: 112_345, questions: 2_345_678 });
+    await page.evaluate(() => document.fonts.ready);
+    const tile = page.locator(FIGURE).first();
+    await expect(tile.locator(".v")).toHaveText("1.234.567");
+    const seen = await tile.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.querySelector(".v"));
+      const [box, ...more] = [...range.getClientRects()];
+      const own = el.getBoundingClientRect();
+      return { lines: 1 + more.length, inside: box.right <= own.right, scrolls: !["visible", "clip"].includes(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth };
+    });
+    expect(seen).toEqual({ lines: 1, inside: true, scrolls: false });
   });
-  expect(seen).toEqual({ lines: 1, inside: true, scrolls: false });
-});
+}
 
 test("who answered is a figure as the others: the most used kind's share, the other kinds under it", async ({ page }) => {
   await overview(page);
