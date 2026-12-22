@@ -1250,27 +1250,37 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
 /**
  * Anonymous id `owner.subjectId` follows `previous`, an earlier anonymous id of the same widget the visitor's tab held
  * (1.0.55, migration 100): it is linked to the first id of that chain, for counting visitors only (answersUsed.ts). The
- * first link of an id holds; an id is never linked to itself, nor to or through an ended id (revokeIdentity, or past
- * its days). Under the owner locks revokeIdentity takes: an end at the same time either sees the link (and deletes it)
- * or is seen here.
+ * first link of an id holds; an id is never linked to itself, and no ended id (revokeIdentity, or past its days) is
+ * linked, linked to or linked through. Under the owner locks of all three, which revokeIdentity takes too: an end at the
+ * same time either sees the link (and deletes it) or is seen here.
  */
 export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Promise<void> {
   if (previous === owner.subjectId) return;
   await inTransaction(sql, async (tx) => {
-    const rootOf = () => tx`
-      SELECT coalesce((SELECT root_subject_id FROM visitor_links
-                       WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${previous}), ${previous}) AS id`;
-    const [first] = await tx<{ id: string }[]>`${rootOf()}`;
-    // In one order, so that two links taken at once never wait on each other.
-    for (const id of [...new Set([previous, first!.id])].sort()) await lockOwner(tx, { ...owner, subjectId: id });
+    const rootOf = async () =>
+      (
+        await tx<{ id: string }[]>`
+          SELECT coalesce((SELECT root_subject_id FROM visitor_links
+                           WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${previous}), ${previous}) AS id`
+      )[0]!.id;
+    // The root read under its lock: once all three are held, no link of `previous` is made or deleted but by this
+    // transaction. A root that moved before the locks is locked too and read again (locks taken twice are held once).
+    let root = await rootOf();
+    for (let tries = 0; ; tries++) {
+      // In one order, so that two links taken at once never wait on each other.
+      for (const id of [...new Set([owner.subjectId, previous, root])].sort()) await lockOwner(tx, { ...owner, subjectId: id });
+      const now = await rootOf();
+      if (now === root) break;
+      if (tries === 3) return;
+      root = now;
+    }
     await tx`
-      WITH root AS (${rootOf()})
       INSERT INTO visitor_links (tenant_id, widget_id, subject_id, root_subject_id)
-      SELECT ${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, root.id FROM root
-      WHERE root.id <> ${owner.subjectId}
+      SELECT ${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${root}
+      WHERE ${root}::text <> ${owner.subjectId}
         AND NOT EXISTS (SELECT 1 FROM closed_identities ci
                         WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
-                          AND ci.subject_id IN (root.id, ${previous}) AND (ci.revoked_at IS NOT NULL OR ci.until <= now()))
+                          AND ci.subject_id IN (${owner.subjectId}, ${previous}, ${root}) AND (ci.revoked_at IS NOT NULL OR ci.until <= now()))
       ON CONFLICT (tenant_id, widget_id, subject_id) DO NOTHING`;
   });
 }
