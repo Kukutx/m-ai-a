@@ -171,13 +171,8 @@ export interface ChannelMessages {
     eraseWords: string[];
     /** The language's no, to that question: a message that is one of these, or begins with it, erases nothing (1.0.56). */
     noWords: string[];
-    /**
-     * Its wordings that name the deletion: they say no wherever they stand in the message (1.0.56). «/» parts words that
-     * stand for each other, «*» ends a word with any ending; in Chinese and Japanese the words are written together.
-     */
+    /** Its wordings that name the deletion: they say no wherever they stand in the message (1.0.56). */
     dontErase: string[];
-    /** The words that may stand inside such a wording: pronouns, «nothing», courtesies («non li cancellate»); «,dass» after a comma (1.0.57). */
-    dontEraseInside: string;
     /** Before the copy: `{count}` messages of this chat from the last `{days}` days. */
     exportHeader: string;
     exportNone: string;

@@ -184,53 +184,16 @@ export const isExportWord = (text: string | null) => !!text && EXPORT_WORDS.has(
 export const isEraseWord = (text: string | null) => !!text && ERASE_WORDS.has(asWords(text));
 /** A no longer than this, or with a question, says something else too. */
 const NO_MAX = 24;
-/**
- * The words of a text between single spaces, without accents or apostrophes: «dont delete», «nu stergeti», «l efface».
- * Where punctuation parts them stands a comma, or a semicolon for what ends a sentence («I'd rather not. Delete it»); dots
- * of hesitation part nothing.
- */
+/** The words of a text between spaces, without accents or apostrophes: «dont delete», «nu stergeti». */
 const plainWords = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/(?<![\p{L}\p{M}])(\p{L}\p{M}*)['`\u00b4\u02bc\u2018\u2019\u2032](?=\p{L})/gu, "$1 ")
-    .replace(/[\p{M}'`\u00b4\u02bc\u2018\u2019\u2032]/gu, "")
-    .replace(/\.{2,}|[…、]/g, " ")
-    .replace(/[،，]/g, ",")
-    .replace(/[.;:!?؛؟。；：！？–—]|\s-+\s/g, ";")
-    .replace(/[\s,;]*[,;][\s,;]*/g, (marks) => (marks.includes(";") ? " ; " : " , "))
-    .replace(/[^\p{L}\p{N},;]+/gu, " ")
-    .trim();
+  ` ${text.toLowerCase().normalize("NFD").replace(/[\p{M}'\u2018\u2019]/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 /** The wordings that name the deletion, of every language: whole words; in Chinese and Japanese, without spaces, as they are. */
-const DONT_ERASE = LANGUAGES.flatMap((l) => {
-  const { dontErase, dontEraseInside } = LANGUAGE_FILES[l].messages.channel.more;
-  const together = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(dontEraseInside);
-  // Each word once: a word that could be read in two ways makes a long message slow to compare.
-  const oneOf = (words: string[]) => `(?:${[...new Set(words.map((w) => plainWords(w) + (w.endsWith("*") ? "\\p{L}*" : "")))].join("|")})`;
-  const inside = oneOf(dontEraseInside.split(" "));
-  // Between two words: nothing else, words that may stand there, or some of them between commas («don't, please, delete»).
-  const between = together ? `${inside}*` : `(?:(?: ${inside})* | ,(?: ${inside})+ , )`;
-  return dontErase.map((wording) => {
-    const words = wording.split(" ").map((w) => oneOf(w.split("/"))).join(between);
-    return { together, words: new RegExp(together ? words : `(?<![^ ])${words}(?![^ ])`, "u") };
-  });
-});
-/** How much a message says besides a wording that asks not to delete; undefined without one. */
-function besidesDontErase(text: string): number | undefined {
-  const apart = plainWords(text);
-  const joined = apart.replaceAll(" ", "");
-  for (const { together, words } of DONT_ERASE) {
-    const said = together ? joined : apart;
-    const found = words.exec(said);
-    if (found) return said.length - found[0].length;
-  }
-  return undefined;
-}
+const DONT_ERASE = [...wordsOf((m) => m.dontErase)].map((w) => (/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(w) ? plainWords(w).trim() : plainWords(w)));
 /**
  * Whether a message is a no to the question whether to erase, asked in `lang` (1.0.56): a language's no alone, that of
  * `lang` as the first word («No grazie»; in Chinese and Japanese also written together with what follows), or anywhere in
- * it, in any language, a wording that names the deletion («Wait, don't delete them»), as long as no punctuation parts it.
- * `more`: it says something else too, which is answered as well.
+ * it, in any language, a wording that names the deletion («Wait, don't delete»). `more`: it says something else too,
+ * which is answered as well.
  */
 export function saysNo(text: string | null, lang: Language): { more: boolean } | null {
   const words = asWords((text ?? "").normalize("NFC").replace(/[\u2018\u2019]/g, "'").replace(/^[^\p{L}\p{N}]+/u, ""));
@@ -240,8 +203,11 @@ export function saysNo(text: string | null, lang: Language): { more: boolean } |
     .filter((no) => words.startsWith(no))
     .map((no) => ({ no, rest: words.slice(no.length) }))
     .find(({ no, rest }) => !/^[\p{L}\p{N}']/u.test(rest) || /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]{2,}$/u.test(no))?.rest;
-  const others = rest?.length ?? besidesDontErase(words);
-  return others === undefined ? null : { more: others > NO_MAX || /[?？؟]/.test(text!) };
+  const said = plainWords(words);
+  const dont = DONT_ERASE.find((w) => said.includes(w));
+  if (rest === undefined && dont === undefined) return null;
+  const others = rest?.length ?? said.length - dont!.length;
+  return { more: others > NO_MAX || /[?？؟]/.test(text!) };
 }
 /** The messages a copy carries at most: the most recent. */
 const EXPORT_MAX_MESSAGES = 300;

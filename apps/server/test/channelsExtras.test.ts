@@ -106,43 +106,6 @@ const DO: [Language, string][] = [
   ["ar", "احذف كل شيء"],
 ];
 
-/** Each wording of a language that names the deletion, as its words. */
-const wordings = (lang: Language): string[][] =>
-  messages(lang).channel.more.dontErase.flatMap((wording) =>
-    wording.replaceAll("*", "").split(" ").reduce<string[][]>((all, word) => all.flatMap((words) => word.split("/").map((w) => [...words, w])), [[]]));
-/** Not to delete, in the shapes a sentence gives it: a pronoun or a courtesy in between, «nothing», another verb, any mark for the apostrophe. */
-const KEEP: Record<Language, string[]> = {
-  it: ["Per favore non li cancellate", "Aspetta, non eliminarli", "Per favore non rimuovete niente", "Non voglio che i miei dati vengano cancellati"],
-  en: ["Don't remove anything", "Please don\u00b4t delete", "Please don`t delete", "Please do not ever delete them", "Please don't, please, delete them", "I don't want anything deleted", "Please delete nothing", "Wait, don't... delete it"],
-  de: ["Bitte löschen Sie nichts", "Bitte löschen Sie es nicht", "Bitte löschen Sie meine Daten nicht", "Ich möchte nicht, dass Sie etwas löschen", "Bitte keine Daten löschen"],
-  fr: ["Attendez, ne les supprimez pas", "S'il vous plaît, ne l'efface pas", "Attendez, ne supprimez rien", "Je ne veux pas que vous les supprimiez"],
-  es: ["Espera, no lo borres", "Por favor, no me los borren", "Espera, no borres nada", "Mejor que no se eliminen"],
-  pt: ["Espere, não os apague", "Por favor, não apague nada", "Espere, não quero apagá-los"],
-  ro: ["Vă rog nu mi le ștergeți", "Așteptați, nu o ștergeți", "Vă rog nu ștergeți nimic", "Stai, nu vreau să le ștergi"],
-  sl: ["Počakajte, ne jih izbrisati", "Prosim, ničesar ne izbrišite", "Počakajte, nočem, da jih izbrišete"],
-  sq: ["Prisni, mos i fshini", "Ju lutem mos m'i fshini", "Ju lutem mos fshini asgjë", "Prisni, nuk dua t'i fshij"],
-  uk: ["Зачекайте, не треба їх видаляти", "Будь ласка, нічого не видаляйте", "Я не хочу, щоб ви їх видаляли"],
-  ja: ["待って、何も削除しないで", "お願い、削除はしないでください", "待って、まだ消さないで", "やっぱり消してほしくないです"],
-  zh: ["请不要把它们删除", "等一下，别把数据删了", "请什么都别删", "请不要 删除"],
-  ar: ["انتظر، لا تحذفها", "من فضلك لا تحذف أي شيء", "انتظر، لا أريد حذفها", "أرجو عدم حذف بياناتي"],
-};
-/** A deletion that is wanted, after a no to something else that punctuation parts from it. */
-const ERASE: Record<Language, string[]> = {
-  it: ["Perché no? Cancellateli", "Non mi servono, cancellate tutto", "Perché non farlo? Per favore, eliminate tutto"],
-  en: ["I'd rather not. Delete it", "Why not? Delete them", "Why not? Please, delete them", "I don't need them - delete everything", "I do not need it, delete it"],
-  de: ["Warum nicht? Löschen Sie alles", "Ich brauche sie nicht, löschen Sie alles", "Löschen Sie alles, nichts behalten"],
-  fr: ["Pourquoi pas ? Supprimez tout", "Je n'en ai pas besoin, supprimez tout"],
-  es: ["¿Por qué no? Por favor, borra todo", "Ya no los necesito, borra todo"],
-  pt: ["Porque não? Apague tudo", "Já não preciso, apague tudo"],
-  ro: ["De ce nu? Ștergeți tot", "Datele nu îmi trebuie, ștergeți tot"],
-  sl: ["Zakaj ne? Izbrišite vse", "Tega ne potrebujem, izbrišite vse"],
-  sq: ["Pse mos? Fshini gjithçka", "Nuk më duhen, fshini gjithçka"],
-  uk: ["Чому ні? Видаліть усе", "Вони мені не потрібні, видаліть усе"],
-  ja: ["もう要らないので、削除してください", "何も残さず削除してください"],
-  zh: ["为什么不？删除吧", "把不要的都删除", "不好意思，请删除"],
-  ar: ["لم لا؟ احذف كل شيء", "البيانات لا تلزمني، احذف كل شيء"],
-};
-
 describe("a no to the question whether to erase", () => {
   /** In each language: what is a no, and what is not. */
   const SAID: Record<Language, [no: string[], other: string[]]> = {
@@ -174,34 +137,14 @@ describe("a no to the question whether to erase", () => {
     // Written without accents or apostrophes; and with a question of its own.
     for (const text of ["please dont delete", "va rog nu stergeti", "por favor nao apague", "I don\u2019t want to delete them"]) expect(saysNo(text, "de"), text).toEqual({ more: false });
     expect(saysNo("Wait, don't delete: when is the office open?", "en")).toEqual({ more: true });
-    // A doubt keeps the data, also where it is a question.
-    expect(saysNo("Why did you not delete it yet?", "en")).toEqual({ more: true });
-  });
-  it.each(LANGUAGES)("%s: counts with the words a sentence puts in between, and not across punctuation", (lang) => {
-    for (const text of KEEP[lang]) {
-      expect(saysNo(text, lang), text).toEqual({ more: false });
-      for (const l of LANGUAGES) expect(saysNo(text, l), `${text} (${l})`).not.toBeNull();
-    }
-    for (const text of ERASE[lang]) expect(saysNo(text, lang), text).toBeNull();
-    // Every wording of the list, as it is, with each word that may stand inside, and parted by a full stop.
-    const { dontEraseInside } = messages(lang).channel.more;
-    const together = lang === "ja" || lang === "zh";
-    for (const words of wordings(lang)) {
-      const said = (between: string) => `OK, ${words.join(between)}!`;
-      expect(saysNo(said(together ? "" : " "), "en"), words.join(" ")).toEqual({ more: false });
-      if (words.length === 1) continue;
-      for (const w of dontEraseInside.split(" ")) expect(saysNo(said(together ? w : ` ${w} `.replace(" ,", ", ")), "en"), `${words.join(" ")} (${w})`).toEqual({ more: false });
-      expect(saysNo(said(". "), "en"), words.join(". ")).toBeNull();
-    }
-  });
-  it("reads a long message with many courtesies at once", () => {
-    for (const [no, please] of [["não", " por favor"], ["non", " per favore"], ["nu", " vă rog"], ["不", "我的数据"]] as const) expect(saysNo(`OK, ${no}${please.repeat(500)} grazie`, "en"), no).toBeNull();
+    // Every wording of every language's list.
+    for (const l of LANGUAGES) for (const w of messages(l).channel.more.dontErase) expect(saysNo(`OK, ${w}!`, "en"), `${w} (${l})`).toEqual({ more: false });
   });
   it("is no part of a command or of the option that erases, in any language", () => {
     for (const l of LANGUAGES) {
       const { stopWords, more } = messages(l).channel;
       for (const text of [...stopWords, ...more.exportWords, ...more.eraseWords, more.eraseYes]) for (const chat of LANGUAGES) expect(saysNo(text, chat), `${text} (${l}, in ${chat})`).toBeNull();
-      for (const text of [...more.noWords, ...wordings(l).flatMap((words) => [words.join(" "), words.join("")])]) expect([isStopWord(text), isExportWord(text), isEraseWord(text)], text).toEqual([false, false, false]);
+      for (const text of [...more.noWords, ...more.dontErase]) expect([isStopWord(text), isExportWord(text), isEraseWord(text)], text).toEqual([false, false, false]);
     }
   });
   it("is also a sentence that begins with it, where no and not are one word", () => {
@@ -1752,11 +1695,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
   it("keeps a person's data when a message after the Yes asks anywhere not to delete them, and erases them otherwise", async () => {
     const w = await channelWidget("Second thoughts desk", { dataCommands: true });
-    const more = [
-      ...["Espera, no lo borres", "Per favore non li cancellate", "Attendez, ne les supprimez pas", "Espere, não os apague", "Bitte löschen Sie nichts", "Don't remove anything", "Please don\u00b4t delete"].map((text) => ({ text, keeps: true })),
-      ...["I'd rather not. Delete it", "Why not? Delete them"].map((text) => ({ text, keeps: false })),
-    ];
-    const said = [...DONT.map(([, text]) => ({ text, keeps: true })), ...DO.map(([, text]) => ({ text, keeps: false })), ...more].map((x, i) => ({ ...x, address: `+3912${10 + i}` }));
+    const said = [...DONT.map(([, text]) => ({ text, keeps: true })), ...DO.map(([, text]) => ({ text, keeps: false }))].map((x, i) => ({ ...x, address: `+3912${10 + i}` }));
     const one = async ({ text, keeps, address }: (typeof said)[number]) => {
       const { t, yes } = await askToErase(w, address);
       await play(w, [msg(address, yes, { kind: "choice", ...ago(2) }), msg(address, text, ago(1))]);
