@@ -285,6 +285,21 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     // Found by the visitor's id, as an erasure request names it.
     const found = await admin("GET", `/audit-log?targetId=${encodeURIComponent(v.subjectId)}`, undefined, 200);
     expect(found.items.map((e: { action: string }) => e.action).sort()).toEqual(["memories.erase", "subjects.erase"]);
+    // And by a search for that id, alone or with the id as the target too: under its hashed name, never in clear.
+    for (const query of [`q=${encodeURIComponent(v.subjectId)}`, `q=${encodeURIComponent(v.subjectId)}&targetId=${encodeURIComponent(v.subjectId)}`]) {
+      const searched = await admin("GET", `/audit-log?${query}`, undefined, 200);
+      expect(searched.items.map((e: { action: string }) => e.action).sort(), query).toEqual(["memories.erase", "subjects.erase"]);
+      expect(searched.items.every((e: { target: { id: string } }) => e.target.id === ref), query).toBe(true);
+      expect(JSON.stringify(searched), query).not.toContain(v.subjectId);
+    }
+    // Only the exact id finds them.
+    expect((await admin("GET", `/audit-log?q=${encodeURIComponent(v.subjectId.slice(0, -1))}`, undefined, 200)).items).toEqual([]);
+    // Another organisation searching for the same id finds none of them.
+    const otherTenant = await createTenant(sql, "Rotation other");
+    const otherKey = generateAdminKey();
+    await insertAdminKey(sql, otherTenant, "ci", otherKey.hash, otherKey.prefix);
+    const elsewhere = await json(req("GET", `/v1/admin/audit-log?q=${encodeURIComponent(v.subjectId)}`, { token: otherKey.key }), 200);
+    expect(elsewhere.items).toEqual([]);
     // The same id in another organisation has another name.
     expect(subjectRef(key, "tnt_other", v.subjectId)).not.toBe(ref);
   });

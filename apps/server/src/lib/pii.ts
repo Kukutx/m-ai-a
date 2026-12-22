@@ -179,13 +179,17 @@ function markdownLink(s: string, at: number, end: number, defined: Set<string>):
 
 /**
  * A label right before the detail itself («【电话】010-12345678», «[Telefon] +49 30 1234567», «[email]: info@example.org»):
- * the value is there, so the label is no placeholder in its place. A number counts as the detail only
- * with at least the 8 digits redactPii needs for a phone: «[phone]: 06 1234» stays a placeholder.
+ * the value is there, so the label is no placeholder in its place. What follows a phone label is its value only when
+ * redactPii takes it for a phone, so the two cannot drift apart: «[phone]: 06 1234» or a date after it stays a placeholder.
  */
-const LABELLED: Partial<Record<string, RegExp>> = {
-  "[phone]": /^[ \t]*[:：]?[ \t]*\+?\(?(?:\d[ \t./()-]{0,2}){7,}\d/,
-  "[email]": /^[ \t]*[:：]?[ \t]*[^\s@\]]+@[^\s@]+\.[^\s@]+/,
-};
+const LABELLED_EMAIL = /^[ \t]*[:：]?[ \t]*[^\s@\]]+@[^\s@]+\.[^\s@]+/;
+const LABELLED_PHONE = /^[ \t]*[:：]?[ \t]*([(+\d][\d ()./\t+-]{0,40})/;
+function labelled(hit: string, after: string): boolean {
+  if (hit === "[email]") return LABELLED_EMAIL.test(after);
+  if (hit !== "[phone]") return false;
+  const m = LABELLED_PHONE.exec(after);
+  return !!m && redactPii(`tel ${m[1]}`).startsWith("tel [phone]");
+}
 function placeholderInText(text: string): string | null {
   // URL-encoded (also more than once), HTML entities, escapes and other square brackets count too.
   let s = text;
@@ -198,7 +202,7 @@ function placeholderInText(text: string): string | null {
   let defined: Set<string> | null = null;
   for (const m of s.matchAll(BRACKETED)) {
     const hit = placeholderNamed(m[1]!);
-    if (!hit || LABELLED[hit]?.test(s.slice(m.index + m[0].length, m.index + m[0].length + 80))) continue;
+    if (!hit || labelled(hit, s.slice(m.index + m[0].length, m.index + m[0].length + 80))) continue;
     defined ??= new Set([...s.matchAll(LINK_DEFINITION)].map((d) => d[1]!.trim().toLowerCase()));
     if (!markdownLink(s, m.index, m.index + m[0].length, defined)) return hit;
   }
