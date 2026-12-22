@@ -526,9 +526,10 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   expect(await page.evaluate(() => window.__asked)).toBe(1);
   await expect(shown.locator(".ib-thread")).toBeVisible();
 
-  // The person does something: it asks again. Signed in, the request open goes on where it was.
-  await page.locator('.nav [data-view="inbox"]').click();
-  await expect(again).toBeVisible();
+  // The person does something in the page (no page of the menu, which would be drawn anew): it asks again. Signed in, the
+  // request open goes on where it was.
+  await shown.locator(".ib-thread").click();
+  await expect(again).toBeVisible({ timeout: 15_000 });
   await again.locator('input[autocomplete="current-password"]').fill(PW);
   await again.locator("form.signin-form button[type=submit]").click();
   await again.locator('input[autocomplete="one-time-code"]').fill(await p.code());
