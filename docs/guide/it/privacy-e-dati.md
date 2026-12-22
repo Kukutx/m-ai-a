@@ -73,7 +73,7 @@ I dati escono dal server solo verso i servizi configurati.
 
 | Destinatario | Che cosa riceve | Quando |
 | --- | --- | --- |
-| **Il fornitore del modello di IA che collegate** (ad esempio Anthropic, OpenAI o un altro servizio compatibile con l'interfaccia di OpenAI) | Le istruzioni dell'assistente, la conversazione, gli estratti trovati nelle fonti, indirizzo e titolo della pagina, data e ora, gli allegati (immagini, testo dei file), le informazioni in memoria | A ogni risposta e per i compiti di supporto: interpretazione delle domande successive, suggerimenti, riepiloghi per gli operatori, controllo degli argomenti bloccati, analisi per argomento, bozze per gli operatori, test di qualità |
+| **Il fornitore del modello di IA che collegate** (ad esempio Anthropic, OpenAI o un altro servizio compatibile con l'interfaccia di OpenAI) | Le istruzioni dell'assistente, la conversazione, gli estratti trovati nelle fonti, indirizzo e titolo della pagina, data e ora, gli allegati (immagini, testo dei file), le informazioni in memoria, le risposte delle azioni e dei server MCP | A ogni risposta e per i compiti di supporto: interpretazione delle domande successive, suggerimenti, riepiloghi per gli operatori, controllo degli argomenti bloccati, analisi per argomento, bozze per gli operatori, test di qualità |
 | **Un modello installato sui vostri server** («modello locale») | Gli stessi dati, che però restano nella vostra infrastruttura | Come sopra. **Non esce nulla dai vostri server** |
 | Modalità *Solo citazioni* (nessun modello) | Niente | — |
 
@@ -82,17 +82,19 @@ Solo se li attivate voi nella console o se li configura l'assistenza tecnica:
 | Destinatario | Che cosa riceve |
 | --- | --- |
 | Servizio per la ricerca «per significato» (embeddings) o per il riordino dei risultati (reranker), se distinto dal precedente | Estratti delle fonti, domande e ricerche. Può funzionare anche in locale. I vostri contenuti vanno al servizio di embeddings a ogni aggiornamento delle fonti, anche per gli assistenti che tengono i dati nella vostra rete: questi proteggono le domande dei visitatori, non i contenuti. Se nemmeno i contenuti devono uscire, fate funzionare questo servizio sui vostri server |
-| Webhook (ad esempio il vostro helpdesk) | Gli eventi scelti; le richieste di un operatore includono la conversazione e il recapito lasciato dal visitatore |
+| Webhook (ad esempio il vostro helpdesk) | Gli eventi scelti. Quelli su risposte, messaggi, valutazioni e protezioni includono le domande, le risposte e i commenti; le richieste di un operatore, la conversazione, la pagina e il recapito lasciato dal visitatore. Tutti questi dicono anche chi è l'utente, se ha effettuato l'accesso. Il riepilogo settimanale include alcune domande di esempio; il registro delle attività, il nome e l'indirizzo IP del personale |
 | Azioni e server MCP (altri vostri sistemi) | I dati che l'assistente compila per interrogarli (ad esempio un numero di pratica o d'ordine). Un'azione riservata agli utenti autenticati riceve anche chi è l'utente (identificativo, e-mail, nome, gruppi) |
 | Il servizio di messaggistica dei canali accesi: Telegram, Meta (WhatsApp, Messenger, Instagram) o, per WhatsApp, il gateway di un partner se il canale passa da lì | Tutti i messaggi nei due sensi, il numero o l'identificativo e il nome di chi scrive |
-| La ricerca sul web del fornitore del modello di IA, per gli assistenti che cercano nei siti ufficiali | Le parole cercate, senza indirizzi e-mail, numeri di telefono e altri dati personali riconoscibili |
+| La ricerca sul web del fornitore del modello di IA, per gli assistenti che cercano nei siti ufficiali | Le parole cercate, senza indirizzi e-mail, numeri di telefono, codici fiscali, IBAN, partite IVA e numeri di carta, e senza il nome dell'utente che ha effettuato l'accesso. Gli altri nomi scritti nella domanda possono restare |
+| Normattiva e i siti ufficiali, per gli assistenti che li consultano | La legge e l'articolo cercati, oppure la pagina da aprire. Nulla dei visitatori |
+| Il servizio di notifiche del browser (Google, Microsoft, Mozilla, Apple), quando un operatore attiva le notifiche sul suo computer | Una notifica cifrata, che il servizio non può leggere, e l'ora di invio. Nella notifica non c'è mai ciò che ha scritto il visitatore |
 | Sistema di single sign-on | Gli accessi del personale alla console |
 | Archivio dei backup fuori sede | Copie complete del database |
 | Pagina delle versioni del prodotto (per impostazione GitHub: `api.github.com` e `raw.githubusercontent.com`), solo se è attivo il controllo delle versioni nuove (`UPDATE_CHECK`, spento per impostazione predefinita) | Nulla delle organizzazioni né dei visitatori: una richiesta al giorno con il numero di versione del server. Come ogni connessione, mostra l'indirizzo IP del server e l'ora |
 | Tracciamento (monitoraggio) | Identificativi, nomi dei modelli, tempi; nessun testo dei messaggi |
 | Server di posta (`SMTP_URL`) | Le e-mail della console al personale, l'e-mail all'ufficio sulle richieste di un operatore (senza testo del visitatore) e, dove l'organizzazione risponde per e-mail (**Impostazioni → Risposta per e-mail**, attiva per impostazione predefinita), l'indirizzo e-mail del visitatore e la risposta scritta per lui |
 
-**Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal browser del visitatore; Chrome ed Edge inviano l'audio al servizio online del produttore. Il server riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
+**Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal servizio del browser del visitatore, che può inviare l'audio ai server del suo produttore (Chrome ed Edge lo fanno). Il server dell'assistente riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
 
 **Lettura ad alta voce delle risposte** (impostazione del widget, attiva di base con lo stile Istituzionale): la risposta viene letta da una voce installata sul dispositivo del visitatore; il widget non la invia altrove e, se il dispositivo ha solo voci online, il pulsante non compare. La dimensione del testo scelta dal visitatore nel menu della chat resta nel suo browser con gli altri dati del widget.
 
@@ -221,12 +223,12 @@ Nell'informativa privacy del sito serve una sezione sull'assistente: parti dal [
 | La ricerca nei siti ufficiali | Quando l'assistente cerca nei siti ufficiali, le parole cercate vengono inviate a [fornitore del modello di IA], che le usa per una ricerca sul web. |
 | **Allegati** | I visitatori possono allegare file e immagini: l'assistente li legge per rispondere e li conserva con la conversazione. |
 | **File agli operatori** | I file inviati a un operatore sono letti dal personale incaricato e conservati con la conversazione. |
-| **Dettatura vocale** | La voce viene riconosciuta dal browser: Chrome ed Edge inviano l'audio al servizio online del produttore. L'assistente riceve solo il testo. |
+| **Dettatura vocale** | La voce viene riconosciuta dal servizio del browser, che può inviare l'audio ai server del suo produttore (Chrome ed Edge lo fanno). L'assistente riceve solo il testo. |
 | **Ricorda gli utenti autenticati tra una conversazione e l'altra** | L'assistente ricorda brevi informazioni che l'utente condivide, per le conversazioni successive. L'utente può vederle e cancellarle nella chat. |
 | Il passaggio a un operatore | Se si chiede di parlare con un operatore, la conversazione viene letta dal personale incaricato. |
 | **Modulo per lasciare un recapito** | L'indirizzo e-mail o il numero di telefono lasciato serve al personale per rispondere. Nell'assistente viene cancellato con la conversazione. |
 | **Risposta per e-mail** a chi lascia un indirizzo (**attiva per impostazione predefinita**; si spegne in **Impostazioni**) | A chi lascia un indirizzo e-mail il personale può rispondere per e-mail. L'indirizzo e la risposta passano dal servizio di posta [fornitore]; l'e-mail inviata non viene cancellata con la conversazione. |
-| Un webhook, ad esempio verso il vostro helpdesk | Le richieste di un operatore, con la conversazione e il recapito lasciato, arrivano anche a [nome del sistema], che le conserva per [durata]. [Se invii altri eventi: indica quali dati.] |
+| Un webhook, ad esempio verso il vostro helpdesk | Le richieste di un operatore, con la conversazione, il recapito lasciato e, per chi ha effettuato l'accesso, il nome e l'e-mail, arrivano anche a [nome del sistema], che le conserva per [durata]. [Se invii anche gli eventi su risposte, messaggi, valutazioni o protezioni: Lo stesso sistema riceve anche le domande e le risposte.] [Se invii altri eventi: indica quali dati.] |
 | Azioni e server MCP | Per rispondere su [argomento, ad esempio lo stato di una pratica], l'assistente invia a [nome del sistema] i dati necessari, come [ad esempio il numero di pratica]. [Se l'azione è riservata agli utenti autenticati: Il sistema riceve anche l'identificativo, l'e-mail, il nome e i gruppi dell'utente.] |
 | I canali **Telegram**, **WhatsApp**, **Messenger** e **Instagram** | Chi scrive da [servizio] usa una piattaforma di [Telegram / Meta], che riceve tutti i messaggi e li conserva secondo le proprie condizioni. |
 | WhatsApp attraverso il gateway di un partner | I messaggi di WhatsApp passano anche da [nome del partner], che riceve il testo, il numero e il nome di chi scrive. |
@@ -234,7 +236,7 @@ Nell'informativa privacy del sito serve una sezione sull'assistente: parti dal [
 
 ### Testo di esempio
 
-Sostituisci le parti tra parentesi quadre e adatta il testo al vostro ente.
+Sostituisci le parti tra parentesi quadre e adatta il testo alla vostra organizzazione.
 
 > **Assistente virtuale**
 >
@@ -244,10 +246,10 @@ Sostituisci le parti tra parentesi quadre e adatta il testo al vostro ente.
 >
 > **Finalità e base giuridica.** Rispondere alle domande degli utenti e migliorare il servizio [base giuridica, ad esempio: esecuzione di un compito di interesse pubblico / legittimo interesse del titolare a offrire un servizio di informazione].
 >
-> **Destinatari.** Le domande sono elaborate da [fornitore del modello di IA], nominato responsabile del trattamento [luogo del trattamento; in caso di trasferimento fuori dallo Spazio economico europeo, le garanzie adottate]. [Se si chiede di parlare con un operatore: la conversazione viene letta dal personale incaricato.]
+> **Destinatari.** Le domande sono elaborate dai fornitori dei modelli di IA, nominati responsabili del trattamento: [nome di ogni fornitore collegato, compresi quelli di riserva, e luogo del trattamento; in caso di trasferimento fuori dallo Spazio economico europeo, le garanzie adottate]. [Se si chiede di parlare con un operatore: la conversazione viene letta dal personale incaricato.]
 >
 > **Conservazione.** Le conversazioni sono conservate per [numero] giorni e poi cancellate automaticamente.
 >
 > **Browser.** L'assistente non utilizza cookie. Conserva nella memoria locale del browser un identificativo casuale, il riferimento alla conversazione e alcune impostazioni necessarie al suo funzionamento (ad esempio la lingua scelta e la conferma di lettura di questa informativa). [Sui computer condivisi vengono cancellati alla chiusura della scheda.]
 >
-> **Diritti.** È possibile eliminare in qualsiasi momento una conversazione direttamente dall'assistente. Per accedere ai propri dati, chiederne la cancellazione o esercitare gli altri diritti previsti dal GDPR è possibile rivolgersi a [contatti del titolare] o al responsabile della protezione dei dati all'indirizzo [contatto del RPD/DPO]. È inoltre possibile proporre reclamo al Garante per la protezione dei dati personali [o all'autorità di controllo competente].
+> **Diritti.** È possibile eliminare in qualsiasi momento una conversazione direttamente dall'assistente. Per accedere ai propri dati, chiederne la cancellazione o esercitare gli altri diritti previsti dal GDPR è possibile rivolgersi a [contatti del titolare e, se nominato, del responsabile della protezione dei dati]. È inoltre possibile proporre reclamo al Garante per la protezione dei dati personali [o all'autorità di controllo competente].

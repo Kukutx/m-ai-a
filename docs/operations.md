@@ -870,12 +870,12 @@ A confirmation holds for what the item judged when it was given (its `covers` in
 fingerprint): the notice's text, the assistant and alias for quotes only, the safeguard settings and the
 template's, and for the manual items what the table says. When that changes, the item is open again and shows
 the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again; an item for later
-keeps its confirmation instead, says that settings have changed since, and *Update the confirmation…* gives it again
+keeps its confirmation instead, says that something has changed since, and *Update the confirmation…* gives it again
 as it is now (who, when and the note are replaced). Only an open item, or one for later whose confirmation is
 outdated, can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the
 person read: each item that can be confirmed now carries its `fingerprint`, sent back with the confirmation; when the
 item changed meanwhile (another tab or admin saved another text), nothing is recorded, the API answers `409` with
-`reason: "changed"` and the console shows the item again as it is now. A confirmation stored by someone else after
+`reason: "changed"` and the console shows the item again as it is now, with the note someone else saved meanwhile. A confirmation stored by someone else after
 the item was read is kept, never replaced (`409`: `not_open` when it covers the same, else `changed`); one sent
 while the widget is being deleted is not stored. Each item also carries a `revision`, which counts its
 confirmations and withdrawals and is sent back with both: once another one was recorded since the item was read

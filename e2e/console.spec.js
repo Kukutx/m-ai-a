@@ -1938,14 +1938,14 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     expect((await page.request.patch(`/v1/admin/widgets/${widgetId}`, { headers: auth, data: { features: { voice: true } } })).status()).toBe(200);
     await dialog.getByRole("button", { name: "Close" }).first().click();
     await row.getByRole("button", { name: "Embed", exact: true }).click();
-    await expect(review).toContainText("Some of the chat's settings have changed since.");
+    await expect(review).toContainText("Something in the chat has changed since.");
     await review.getByRole("button", { name: "Update the confirmation…" }).click();
     const update = page.locator("dialog[open]").last();
     await expect(update.getByLabel(/^Note/)).toHaveValue("DPO opinion of 3 December");
     await update.getByLabel(/^Note/).fill("DPO opinion of 20 December");
     await update.getByRole("button", { name: "Confirm", exact: true }).click();
     await expect(review).toContainText("Note: DPO opinion of 20 December");
-    await expect(review).not.toContainText("have changed since");
+    await expect(review).not.toContainText("has changed since");
     await review.getByRole("button", { name: "Withdraw" }).click();
     // Open again: for later by default (1.0.56; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»), in a group
     // of its own after the list.

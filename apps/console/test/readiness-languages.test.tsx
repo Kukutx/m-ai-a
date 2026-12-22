@@ -16,10 +16,10 @@ import { LanguageTabs, useLanguageTabs } from "../src/languages/LanguageTabs";
 import { languagesToAdd, missingTexts, versionNotes, versionTexts, versionValue } from "../src/languages/versions";
 import { CHECK_TITLES, describeItem } from "../src/readiness/readinessText";
 
-const api = vi.hoisted(() => vi.fn());
+const { api, rights } = vi.hoisted(() => ({ api: vi.fn(), rights: { write: true } }));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ can: () => true }),
+  useSession: () => ({ can: (p: string) => p !== "config:write" || rights.write }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { ReadinessList } = await import("../src/readiness/ReadinessList");
@@ -37,7 +37,10 @@ const installation = {
 const en = { t: (s: string, ...a: unknown[]) => format(s, a), plural: (n: number, one: string, other: string) => format(n === 1 ? one : other, [n]), lang: "en" as const };
 const it_ = { t: makeT("it", CATALOGS), plural: (n: number, one: string, other: string) => makeT("it", CATALOGS)(n === 1 ? one : other, n), lang: "it" as const };
 
-beforeEach(() => api.mockReset());
+beforeEach(() => {
+  api.mockReset();
+  rights.write = true;
+});
 afterEach(cleanup);
 
 describe("readiness in words", () => {
@@ -177,13 +180,62 @@ describe("readiness list", () => {
     show(<ReadinessList readiness={readiness([items[0]!, { severity: "advice", later: true, state: "confirmed", confirmation: outdated }])} />);
     const done = await screen.findByRole("group", { name: "When you sign the contract" });
     expect(within(done).getByText("Confirmed")).toBeTruthy();
-    expect(within(done).getByText(/^Confirmed by Ada on .+\. Some of the chat's settings have changed since\.$/)).toBeTruthy();
+    expect(within(done).getByText(/^Confirmed by Ada on .+\. Something in the chat has changed since\.$/)).toBeTruthy();
     expect(within(done).getByText("Note: Opinion 12")).toBeTruthy();
     expect(within(done).queryByRole("button", { name: "Confirm…" })).toBeNull();
     expect(done.textContent).not.toContain("confirm it again");
   });
 
-  it("updates in place a confirmation whose settings have changed since, from its own note", async () => {
+  it("offers neither the update nor the withdrawal to who may not change the configuration", async () => {
+    rights.write = false;
+    const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
+    show(<ReadinessList readiness={readiness([{ severity: "advice", later: true, state: "confirmed", confirmation }])} />);
+    const done = await screen.findByRole("group", { name: "When you sign the contract" });
+    expect(within(done).getByText("Note: Opinion 12")).toBeTruthy();
+    expect(within(done).queryAllByRole("button")).toEqual([]);
+  });
+
+  it("shows the note someone else saved meanwhile before replacing it, with who and when", async () => {
+    const by = (name: string, at: string, note: string) => ({ by: name, at, note, scope: "widget", outdated: true }) as ReadinessItem["confirmation"];
+    const review = { severity: "advice", later: true, state: "confirmed" } as const;
+    const mine = { ...review, confirmation: by("Ada", "2026-12-01T10:00:00Z", "Opinion 12"), revision: 3 };
+    // The list behind is read again while the dialog is open, as on a page: the item it was opened on becomes the new one.
+    let read: (r: WidgetReadiness) => void = () => {};
+    const Page = () => {
+      const [r, set] = React.useState(() => readiness([mine]));
+      read = set;
+      return <ReadinessList readiness={r} />;
+    };
+    show(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: "Update the confirmation…" }));
+    fireEvent.change(await screen.findByLabelText("Note (optional)"), { target: { value: "Opinion 14" } });
+    const intoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const meet = async (now: WidgetReadiness) => {
+      api.mockRejectedValueOnce(new ApiError(409, "conflict", "changed", undefined, "changed"));
+      api.mockResolvedValueOnce(now);
+      const calls = api.mock.calls.length;
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await waitFor(() => expect(api.mock.calls.length).toBe(calls + 2));
+      act(() => read(now));
+      expect(await screen.findByText(/^This item changed while you were reading it\./)).toBeTruthy();
+    };
+    // Only a setting changed: the saved note is still the one it started from.
+    await meet(readiness([{ ...mine, fingerprint: "fp-2" }]));
+    expect(screen.queryByText(/^Note saved meanwhile/)).toBeNull();
+    // A colleague confirmed with another note, and a setting changed again.
+    intoView.mockClear();
+    await meet(readiness([{ ...review, confirmation: by("Grace", "2026-12-05T10:00:00Z", "Opinion 13"), fingerprint: "fp-3", revision: 4 }]));
+    expect(await within(screen.getByRole("dialog")).findByText(/^Note saved meanwhile by Grace on .*2026.*: Opinion 13$/)).toBeTruthy();
+    expect((screen.getByLabelText("Note (optional)") as HTMLTextAreaElement).value).toBe("Opinion 14");
+    // Brought into view again: on a phone it opens below the fold.
+    expect((intoView.mock.contexts.at(-1) as Element | undefined)?.textContent).toContain("Opinion 13");
+    intoView.mockRestore();
+    api.mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(api.mock.calls.at(-1)![1].body).toEqual({ check: "privacy_review", note: "Opinion 14", fingerprint: "fp-3", revision: 4 }));
+  });
+
+  it("updates in place a confirmation once something has changed since, from its own note", async () => {
     const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
     show(<ReadinessList readiness={readiness([{ severity: "advice", later: true, state: "confirmed", confirmation, revision: 3 }])} />);
     fireEvent.click(await screen.findByRole("button", { name: "Update the confirmation…" }));

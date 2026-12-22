@@ -73,7 +73,7 @@ Data leaves the server only towards the services that are configured.
 
 | Recipient | What it receives | When |
 | --- | --- | --- |
-| **The AI model provider you connect** (for example Anthropic, OpenAI or another OpenAI-compatible service) | The assistant's instructions, the conversation, the passages found in your knowledge, page address and title, date and time, attachments (images, text of files), memory facts | For every answer, and for helper tasks: understanding follow-up questions, suggestions, summaries for operators, checks on blocked topics, topic analysis, operator drafts, quality tests |
+| **The AI model provider you connect** (for example Anthropic, OpenAI or another OpenAI-compatible service) | The assistant's instructions, the conversation, the passages found in your knowledge, page address and title, date and time, attachments (images, text of files), memory facts, the answers of actions and MCP servers | For every answer, and for helper tasks: understanding follow-up questions, suggestions, summaries for operators, checks on blocked topics, topic analysis, operator drafts, quality tests |
 | **A model on your own servers** ("local model") | The same, but it stays on your infrastructure | As above. **Nothing leaves your servers** |
 | *Quotes only* mode (no model) | Nothing | — |
 
@@ -82,17 +82,19 @@ Only if you turn them on in the console or technical support configures them:
 | Recipient | What it receives |
 | --- | --- |
 | Search service for "meaning-based" search (embeddings) or reordering (reranker), if separate from the above | Passages of your knowledge, questions and searches. It can also run locally. Your knowledge goes to the embeddings service every time sources are synced, also for assistants that keep the data in-house: those protect visitors' questions, not your knowledge. If the knowledge itself must not leave, have this service run on your servers |
-| Webhooks (for example your help desk) | Events you choose; requests for a person include the conversation and the contact the visitor left |
+| Webhooks (for example your help desk) | The events you choose. Those about answers, messages, ratings and guardrails include the questions, the answers and the comments; requests for a person include the conversation, the page and the contact the visitor left. All of these also say who the visitor is, if signed in. The weekly digest includes some example questions; the audit log, the names and IP addresses of your staff |
 | Actions and MCP servers (your other systems) | The data the assistant fills in to call them (for example an order number). An action for signed-in users only also receives who the user is (identifier, e-mail, name, groups) |
 | The messaging service of the channels that are on: Telegram, Meta (WhatsApp, Messenger, Instagram) or, for WhatsApp, a partner's gateway if the channel goes through one | Every message both ways, the number or identifier and the name of the person writing |
-| The AI model provider's web search, for assistants that search official websites | The words searched, without e-mail addresses, phone numbers and other recognizable personal data |
+| The AI model provider's web search, for assistants that search official websites | The words searched, without e-mail addresses, phone numbers, tax codes, IBANs, VAT numbers and card numbers, and without the name of a signed-in visitor. Other names written in the question may stay |
+| Normattiva (Italian national laws) and the official websites, for assistants that consult them | The law and article looked for, or the page to open. Nothing about the visitors |
+| The browser's notification service (Google, Microsoft, Mozilla, Apple), when an operator turns notifications on for their computer | An encrypted notification, which the service cannot read, and the time it is sent. The notification never holds what the visitor wrote |
 | Single sign-on provider | Staff console sign-ins |
 | Off-site backup storage | Full copies of the database |
 | The product's release page (GitHub by default: `api.github.com` and `raw.githubusercontent.com`), only when the check for newer versions is on (`UPDATE_CHECK`, off by default) | Nothing of the organizations or the visitors: one request a day with the server's version number. Like any connection, it shows the server's IP address and the time |
 | Tracing (monitoring) | Ids, model names, timings; no message text |
 | Mail server (`SMTP_URL`) | Console e-mails to staff, the e-mail to the office about requests for a person (no visitor text) and, where the organization replies by e-mail (**Settings → Replies by e-mail**, on by default), the visitor's e-mail address and the reply written to them |
 
-**Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
+**Voice input** (off by default): if the widget offers the microphone, speech is recognized by the service of the visitor's browser, which may send the audio to its maker's servers (Chrome and Edge do). The assistant's server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
 
 **Answers read aloud** (a widget setting, on by default with the Institutional style): the answer is read by a voice installed on the visitor's device; the widget sends it nowhere, and where the device has only online voices no button shows. The text size a visitor chooses in the chat's menu is kept in their browser with the widget's other data.
 
@@ -221,12 +223,12 @@ The privacy notice of your site needs a section about the assistant: start from 
 | The search of official websites | When the assistant searches official websites, the words searched are sent to [AI model provider], which uses them for a web search. |
 | **Attachments** | You can attach files and images: the assistant reads them to answer and keeps them with the conversation. |
 | **Files to the team** | Files sent to a person of our team are read by our staff and kept with the conversation. |
-| **Voice input** | Your browser recognizes the speech: Chrome and Edge send the audio to their maker's online service. The assistant receives only the text. |
+| **Voice input** | Your browser's own service recognizes the speech and may send the audio to its maker's servers (Chrome and Edge do). The assistant receives only the text. |
 | **Remember signed-in users across conversations** | The assistant remembers short facts that you share, for later conversations. You can see and delete them in the chat. |
 | Talking to a person | If you ask to talk to a person, our staff read the conversation. |
 | **Leave-a-contact form** | Our staff use the e-mail address or phone number you leave to reply to you. In the assistant it is deleted with the conversation. |
 | **Replies by e-mail** to people who leave an address (**on by default**; turned off under **Settings**) | If you leave an e-mail address, our staff may reply by e-mail. The address and the reply go through the mail service [provider]; the e-mail sent is not deleted with the conversation. |
-| A webhook, for example to your help desk | Requests for a person, with the conversation and the contact you leave, also reach [name of the system], which keeps them for [period]. [If you send other events: say which data.] |
+| A webhook, for example to your help desk | Requests for a person, with the conversation, the contact you leave and, if you are signed in, your name and e-mail address, also reach [name of the system], which keeps them for [period]. [If you also send the events about answers, messages, ratings or guardrails: The same system also receives the questions and answers.] [If you send other events: say which data.] |
 | Actions and MCP servers | To answer about [subject, for example the status of an order], the assistant sends [name of the system] the data it needs, such as [for example the order number]. [If the action is for signed-in users only: The system also receives your user identifier, e-mail address, name and groups.] |
 | The **Telegram**, **WhatsApp**, **Messenger** and **Instagram** channels | If you write from [service], you use a platform of [Telegram / Meta], which receives every message and keeps it by its own terms. |
 | WhatsApp through a partner's gateway | WhatsApp messages also go through [name of the partner], which receives the text and the number and name of the person writing. |
@@ -244,10 +246,10 @@ Replace the parts in square brackets and adapt the text to your organization.
 >
 > **Purpose and legal basis.** To answer your questions and improve the service [legal basis, for example: performance of a task in the public interest / our legitimate interest in offering an information service].
 >
-> **Recipients.** Your questions are processed by [AI model provider], which acts as a processor on our behalf [where it processes data; for transfers outside the European Economic Area, the safeguards in place]. [If you ask to talk to a person: our staff read the conversation.]
+> **Recipients.** Your questions are processed by the providers of the AI models, which act as processors on our behalf: [name of each connected provider, reserve ones included, and where it processes data; for transfers outside the European Economic Area, the safeguards in place]. [If you ask to talk to a person: our staff read the conversation.]
 >
 > **Retention.** Conversations are kept for [number] days and then deleted automatically.
 >
 > **Your browser.** The assistant uses no cookies. It keeps in your browser's local storage a random identifier, the reference to your conversation and a few settings needed for it to work (for example the language you chose and whether you confirmed reading this notice). [On shared computers they are deleted when you close the tab.]
 >
-> **Your rights.** You can delete a conversation from the assistant at any time. To access or erase your data, or for any other right under the GDPR, contact [controller's contact] or our data protection officer at [DPO contact]. You can also lodge a complaint with [supervisory authority].
+> **Your rights.** You can delete a conversation from the assistant at any time. To access or erase your data, or for any other right under the GDPR, contact [contact details of the controller and, if appointed, of the data protection officer]. You can also lodge a complaint with [supervisory authority].

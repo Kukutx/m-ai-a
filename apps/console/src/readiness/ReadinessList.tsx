@@ -153,7 +153,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
         ) : null}
         {c && item.state === "confirmed" ? (
           <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
-            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Some of the chat's settings have changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null)}
+            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Something in the chat has changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null)}
           </p>
         ) : null}
         {/* The person's own words, apart from the console's. */}
@@ -205,19 +205,26 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   );
 }
 
+/** What changed is read before confirming again: on a phone it opens below the fold, with Confirm still in reach. */
+const showChange = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 /** Asks for an optional note, then confirms the item as shown. */
 function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: ReadinessItem; onClose: () => void }) {
   const { t, plural, lang } = useI18n();
   const installation = useInstallation().data;
   const refresh = useRefreshReadiness();
   const id = React.useId();
-  const [note, setNote] = React.useState(item.confirmation?.note ?? "");
+  // The saved note the dialog starts from: `item` follows the list, which is read again while this is open.
+  const [saved] = React.useState(item.confirmation?.note ?? "");
+  const [note, setNote] = React.useState(saved);
   // What the person reads: the confirmation covers this (its fingerprint), never what was saved meanwhile.
   const [shown, setShown] = React.useState(item);
   const [changed, setChanged] = React.useState(false);
+  // Someone else's note since this opened: confirming replaces it, so it is read first.
+  const theirs = shown.confirmation?.note && shown.confirmation.note !== saved ? shown.confirmation : null;
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState<unknown>(null);
-  const guard = useUnsavedGuard(note !== (item.confirmation?.note ?? ""));
+  const guard = useUnsavedGuard(note !== saved);
   // While the confirmation is on its way, the dialog stays: it would be recorded all the same.
   const close = () => (busy ? undefined : guard.leave(onClose));
 
@@ -271,9 +278,16 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           </Field>
           <div aria-live="polite" className="empty:hidden">
             {changed ? (
-              <Alert>
+              <Alert key={shown.fingerprint} ref={showChange}>
                 <Info />
-                <AlertDescription>{t("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")}</AlertDescription>
+                <AlertDescription>
+                  <p>{t("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")}</p>
+                  {theirs ? (
+                    <p className="wrap-anywhere" dir="auto">
+                      {t("Note saved meanwhile by {0} on {1}: {2}", theirs.by ?? "—", dateTime(lang, theirs.at), theirs.note)}
+                    </p>
+                  ) : null}
+                </AlertDescription>
               </Alert>
             ) : null}
             {failed ? <ErrorNotice error={failed} /> : null}

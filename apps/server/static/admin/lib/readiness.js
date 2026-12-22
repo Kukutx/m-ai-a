@@ -457,7 +457,13 @@ function confirmDialog(widgetId, item) {
               // Still open: shown as it is now, to read before confirming.
               shown = now;
               text.textContent = describe(now);
-              msg.replaceChildren(notice(tx("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")));
+              const again = notice(tx("This item changed while you were reading it. It is shown again as it is now: read it, then confirm."));
+              // Someone else's note since this opened: confirming replaces it, so it is read first.
+              const c = now.confirmation;
+              if (c?.note && c.note !== item.confirmation?.note) again.append(h("div", { dir: "auto", text: tx("Note saved meanwhile by {0} on {1}: {2}", c.by ?? "—", fmtDate(c.at), c.note) }));
+              msg.replaceChildren(again);
+              // On a phone it opens below the fold, with Confirm still in reach.
+              again.scrollIntoView({ block: "nearest" });
             }
           }),
       },
@@ -526,7 +532,7 @@ export function readinessPanel(r, refresh) {
         item.manual ? h("span", { class: "muted small rd-who", text: `· ${tx("decided by a person")}` }) : null,
         found ? h("p", { class: "small", dir: "auto", text: found }) : null,
         c && item.state === "confirmed"
-          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.outdated ? tx("Some of the chat's settings have changed since.") : null, c.scope === "tenant" ? tx("Applies to every widget.") : null) })
+          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.outdated ? tx("Something in the chat has changed since.") : null, c.scope === "tenant" ? tx("Applies to every widget.") : null) })
           : null,
         // The person's own words, apart from the console's.
         c?.note && item.state === "confirmed" ? h("p", { class: "small muted", dir: "auto", text: tx("Note: {0}", c.note) }) : null,
