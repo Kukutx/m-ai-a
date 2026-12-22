@@ -1178,7 +1178,8 @@ export class Client {
   }
   /**
    * A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button;
-   * `teamId`: the group chosen on a card with groups (1.0.55; null: none), left out otherwise.
+   * `teamId`: the group chosen on a card with groups (1.0.55; null: none), left out otherwise. `ask`: the server's card first, where requests
+   * find their group by themselves (1.0.56).
    */
   handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: true): Promise<HandoffResult> {
     return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { ...(proposalId ? { proposalId } : {}), ...(teamId !== undefined ? { teamId } : {}), ask });
