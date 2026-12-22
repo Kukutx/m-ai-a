@@ -843,7 +843,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       const card = (await waitFor(() => sentTo("+390191", w.id).length === 2 && sentTo("+390191", w.id), 10_000, "card"))[1];
       expect(card).toContain("Handled by: Tax.");
       expect(card).not.toContain("Registry");
-      expect(optionsOf("+390191", w.id).map((c) => c.label)).toEqual([EN.handoffCard.yes, EN.handoffCard.no]);
+      // Another group before anyone is told: an option of the same message, whose answer lists them all by number.
+      expect(optionsOf("+390191", w.id).map((c) => c.label)).toEqual([EN.handoffCard.yes, EN.handoffCard.no, EN.teamAuto.change]);
       await pickOption("+390191", EN.handoffCard.yes, w);
       const sent = await waitFor(() => sentTo("+390191", w.id).length === 3 && sentTo("+390191", w.id), 10_000, "request");
       expect(sent[2]).toContain("Handled by: Tax. A person will write to you here.");
@@ -858,6 +859,30 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       const moved = (await waitFor(() => sentTo("+390191", w.id).length === 5 && sentTo("+390191", w.id), 10_000, "moved"))[4];
       expect(moved).toContain(T.moved.replace("{team}", "Registry"));
       expect(await teamOf("+390191")).toBe(registry.id);
+
+      // Once a person has it, the option is still in the chat and changes nothing: no list, and the request stays theirs.
+      const id = (await threadOf("+390191", w.id))!.conversation_id!;
+      const option = optionsOf("+390191", w.id).find((c) => c.label === EN.teamAuto.change)!;
+      await admin("POST", `/conversations/${id}/assign`, { displayName: "Marco" }, 200);
+      const joined = (await waitFor(() => sentTo("+390191", w.id).length === 6 && sentTo("+390191", w.id), 10_000, "joined"))[5];
+      expect(joined).toBe(T.joined.replace("{name}", "Marco"));
+      await play([msg("+390191", option.id, { kind: "choice" })], { widget: w.id, secret: w.secret });
+      await sleep(600);
+      expect(sentTo("+390191", w.id)).toHaveLength(6);
+      expect(await teamOf("+390191")).toBe(registry.id);
+
+      // Not the group the card names: the list, before the request is made; the number makes it.
+      await play([msg("+390194", "When is my tax bill due?")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390194", w.id).length === 1, 10_000, "answer");
+      await play([msg("+390194", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => optionsOf("+390194", w.id).some((c) => c.label === EN.teamAuto.change), 10_000, "card");
+      await pickOption("+390194", EN.teamAuto.change, w);
+      const every = (await waitFor(() => sentTo("+390194", w.id).length === 3 && sentTo("+390194", w.id), 10_000, "every group"))[2];
+      expect(every).toContain(`1. Tax\n2. Registry\n3. ${EN.teamCard.any}`);
+      expect((await sql`SELECT handoff_at FROM conversations WHERE id = ${(await threadOf("+390194", w.id))!.conversation_id!}`)[0]!.handoff_at).toBeNull();
+      await play([msg("+390194", "2")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390194", w.id).length === 4, 10_000, "asked");
+      expect(await teamOf("+390194")).toBe(registry.id);
 
       // Nothing to go by: the numbered groups, none marked.
       await play([msg("+390192", "I want to talk to a person")], { widget: w.id, secret: w.secret });

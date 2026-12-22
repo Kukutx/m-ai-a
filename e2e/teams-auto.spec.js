@@ -3,8 +3,8 @@ import { audit } from "./form-audit.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
 // Requests that find their group by themselves, by topic (1.0.56), in Italian: the setting and the topics on the
-// «Uffici» page, a visitor whose request goes to the office it concerns and who changes it with one tap until someone
-// takes it, the question when nothing is clear, and the same on a phone with larger text. The groups, the word and the
+// «Uffici» page, a visitor whose request goes to the office it concerns and who changes it with one tap, before anyone is
+// told or until someone takes it, the question when nothing is clear, and the same on a phone with larger text. The groups, the word and the
 // choice are the organization's: put back after each test, also one that failed.
 
 const CHANGE = "Cambiare destinatario";
@@ -87,10 +87,10 @@ test("a request goes to the office it concerns; the visitor reads which and chan
     await input.fill("Vorrei parlare con qualcuno per la TARI");
     await input.press("Enter");
 
-    // The card names the office and asks nothing else.
+    // The card names the office, and has a way to another one.
     const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
     await expect(card.getByText(/Se ne occupa: Tributi\.$/)).toBeVisible();
-    await expect(card.getByRole("button")).toHaveCount(2);
+    await expect(card.getByRole("button")).toHaveText(["Sì, parlare con un operatore", "No, continuare con l'assistente", CHANGE]);
     await card.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
     await expect(panel.locator(".ga-handoff")).toContainText("Se ne occupa: Tributi. Ho inoltrato la tua richiesta all'ufficio.");
     const id = await w.conversation(visitor);
@@ -138,7 +138,7 @@ test("a request goes to the office it concerns; the visitor reads which and chan
   }
 });
 
-test("the person button: nothing written, the offices at once; a clear question, the office named; two subjects, the offices with none marked", async ({ request, browser }) => {
+test("the person button: nothing written, the offices at once; a clear question, the office named, and another one chosen before anyone is told; a subject no office has, the question", async ({ request, browser }) => {
   test.setTimeout(90_000);
   const call = api(request);
   const w = await handoffWidget(request);
@@ -166,14 +166,30 @@ test("the person button: nothing written, the offices at once; a clear question,
     await expect(card.locator(".ga-teams")).toHaveCount(0);
     await card.getByRole("button", { name: "No, continuare con l'assistente" }).click();
 
-    // A second subject: the server does not choose. The offices the words point to come first, the latest one at the top.
-    await say("Cosa serve per la carta d'identità?", 2);
+    // A later subject no office has: never the office of the one before, which is only listed first.
+    await say("E per il rinnovo della patente?", 2);
     await person.click();
     await expect(card.getByText("A chi scrivere?")).toBeVisible();
-    expect((await names()).slice(0, 3)).toEqual(["Anagrafe", "Turismo", "Tributi"]);
+    expect((await names()).slice(0, 3)).toEqual(["Turismo", "Tributi", "Anagrafe"]);
     await expect(card.getByText("Consigliato")).toHaveCount(0);
     await expect(card.locator(".ga-teams .ga-btn-primary")).toHaveCount(0);
     await expectAccessible(visitor);
+    await card.getByRole("button", { name: "No, continuare con l'assistente" }).click();
+
+    // The newest subject names its office. Not that one: every office in the same card, with the focus on it, and nothing sent yet.
+    await say("Cosa serve per la carta d'identità?", 3);
+    await person.click();
+    await expect(card.getByText(/Se ne occupa: Anagrafe\.$/)).toBeVisible();
+    const id = await w.conversation(visitor);
+    await card.getByRole("button", { name: CHANGE }).click();
+    await expect(card.getByText("A chi scrivere?")).toBeVisible();
+    expect(await names()).toEqual(["Tributi", "Anagrafe", "Turismo", "Non so", "No, continuare con l'assistente"]);
+    await expect(card).toBeFocused();
+    await expectAccessible(visitor);
+    expect((await call("GET", `/conversations/${id}`)).handoffRequestedAt).toBeNull();
+    await card.getByRole("button", { name: "Turismo" }).click();
+    await expect(panel.locator(".ga-handoff")).toContainText("Ho inoltrato la tua richiesta all'ufficio.");
+    expect((await call("GET", `/conversations/${id}`)).team.name).toBe("Turismo");
   } finally {
     await visitorContext.close();
     await w.remove();
@@ -196,7 +212,6 @@ test("on a phone 390 px wide with the text at 125 % the card, the notice's butto
     const input = panel.locator(".ga-input");
     await input.fill("Vorrei parlare con qualcuno per la TARI");
     await input.press("Enter");
-    await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
     const change = panel.getByRole("button", { name: CHANGE });
     await expect(change).toBeVisible();
     const inside = async (locator, outer) => {
@@ -205,6 +220,11 @@ test("on a phone 390 px wide with the text at 125 % the card, the notice's butto
       expect(a.x).toBeGreaterThanOrEqual(b.x);
       expect(a.x + a.width).toBeLessThanOrEqual(b.x + b.width + 1);
     };
+    // On the card, before anyone is told; then under the notice.
+    const offer = panel.getByRole("group", { name: "Parlare con un operatore?" });
+    for (const b of await offer.getByRole("button").all()) await inside(b, offer);
+    await offer.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
+    await expect(panel.locator(".ga-handoff")).toBeVisible();
     await inside(change, panel.locator(".ga-handoff"));
     await change.click();
     const card = panel.getByRole("group", { name: CHANGE });

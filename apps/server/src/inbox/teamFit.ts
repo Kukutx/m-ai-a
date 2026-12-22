@@ -69,7 +69,9 @@ const AFTER_NAME = new Set(
   ("per for about regarding concerning su sul sulla sui sugli sulle sull riguardo circa pour sur concernant uber wegen fur bezuglich para sobre acerca respecto perche because weil parce porque " +
     "favore favor please pls grazie thanks thank bitte danke merci gracias obrigado obrigada s subito ora adesso now urgente urgently today oggi").split(" "),
 );
-/** Not between asking and the office's name («parlare dei tributi»). */
+/** Right after «parlare»: about it, not to it («parlare dei tributi»), as isAboutWord. */
+const ABOUT_IT = new Set("dei degli dello delle dell dos das".split(" "));
+/** Not between asking and the office's name («parlare con voi per i tributi»). */
 const ABOUT_ANYWHERE = new Set("about regarding riguardo uber sobre per for pour fur para".split(" "));
 
 /** Each word of a text, in lower case and without accents. */
@@ -142,15 +144,17 @@ function read(text: string): Message {
     }
     // The subject's words, without fixed phrases, those of a place apart. A place lasts for the next three words of the sentence.
     let hidden = 0;
+    let empty = 0;
     let beside = 0;
     for (let i = first; i < m.words.length; i++) {
       const word = m.words[i]!;
       hidden = Math.max(hidden, i + phraseAt("fixed", m.words, i, language));
+      empty = Math.max(empty, i + phraseAt("empty", m.words, i, language));
       const cue = phraseAt("beside", m.words, i, language);
       if (cue) beside = i + cue + 3;
       if (i < hidden || !isSubjectWord(word)) continue;
       add(i < beside && !cue ? m.aside : m.at, word, place);
-      if (own < 0 && !cue && !isRequestWord(word) && !phraseAt("empty", m.words, i, language)) own = place;
+      if (own < 0 && !cue && !isRequestWord(word) && i >= empty) own = place;
       place++;
     }
     if (own >= 0) m.last = own;
@@ -204,7 +208,7 @@ function askedByName(m: Message, team: TeamSubject): boolean {
     const verb = phraseAt("talk", words, i, language);
     if (!verb) continue;
     const start = i + verb;
-    if (ends.has(start) || isAboutWord(words[start]!)) continue;
+    if (ends.has(start) || isAboutWord(words[start]!) || ABOUT_IT.has(words[start]!)) continue;
     const end = clauseEnd(start);
     let k = start;
     let office = false;

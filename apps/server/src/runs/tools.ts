@@ -213,7 +213,8 @@ export function handoffToolFor(confirm: boolean, groups: { name: string; descrip
           description: `The group of the team that handles what the user needs, only when one clearly fits; "${NO_TEAM}" when unsure. The groups: ${list}.`,
         },
       },
-      required: ["reason", "team"],
+      // A model that leaves the group out is not refused: the visitor is asked.
+      required: ["reason"],
       additionalProperties: false,
     },
   };

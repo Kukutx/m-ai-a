@@ -332,13 +332,16 @@ export class Human {
     }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
-    // An offer made as the wait ended (the server offers once nothing waits; its event may come first): open now.
-    if (was && !this.waiting)
+    // The card to change the request's group (1.0.56) goes with the wait. An offer made as the wait ended (the server offers
+    // once nothing waits; its event may come first): open now.
+    if (was && !this.waiting) {
+      this.closeOffers();
       for (const m of this.chat.messages)
         if (m.proposal && !m.proposal.open && this.offered(m)) {
           m.proposal.open = true;
           this.d.view.changed(m);
         }
+    }
   }
 
   /**
@@ -353,9 +356,10 @@ export class Human {
     // A contact left in another tab: the line of thanks in place of the form here too.
     if (given !== this.contactGiven) for (const m of this.chat.messages) if (m.contacts || m.handoff) this.d.view.changed(m);
     this.contactGiven = given;
-    if (waiting) this.lastEnded = null;
-    // A wait that begins answers the open offers; one that ends takes the card to change its group (1.0.56) with it.
-    if (waiting !== this.waiting) this.closeOffers();
+    if (waiting && !this.waiting) {
+      this.lastEnded = null;
+      this.closeOffers();
+    }
     this.waiting = waiting;
     this.times(conv);
     this.sync();

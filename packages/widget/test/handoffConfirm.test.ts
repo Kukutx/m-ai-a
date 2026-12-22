@@ -2706,9 +2706,56 @@ describe("a request that finds its group by itself (1.0.56)", () => {
     expect(labels(w)).toEqual(["Anagrafe", WORDS.any, KEEP]);
     w.button("Anagrafe")!.click();
     await until(() => w.$$(".ga-handoff").length === 2);
-    expect(s.handoffs()[2]!.body).toEqual({ teamId: "team_a" });
+    // Only the request that waits: never a new one.
+    expect(s.handoffs()[2]!.body).toEqual({ teamId: "team_a", change: true });
     expect(w.$$(".ga-handoff")[1]!.textContent).toContain("La richiesta è stata passata a: Anagrafe.");
     expect(w.card()).toBeNull();
+  });
+
+  it("not the group they want: its card shows them all before anyone is told, and the one chosen is sent as the answer to the same card", async () => {
+    const named = {
+      line: `${HO.line} Se ne occupa: Tributi.`,
+      team: { id: "team_t", name: "Tributi" },
+      changeLabel: CHANGE,
+      change: { ...HO, lang: "it", teams: TEAMS, teamTexts: WORDS },
+    };
+    const { s, w } = await open(
+      answers(asked(named), () => json({ message: "Ho inoltrato la richiesta a: Anagrafe.", url: null, requestedAt: iso(-1000), expiresAt: iso(179_000), team: { id: "team_a", name: "Anagrafe" } })),
+    );
+    w.person()!.click();
+    await until(() => w.card());
+    expect(labels(w)).toEqual([HO.yes, HO.no, CHANGE]);
+    w.button(CHANGE)!.click();
+    await until(() => w.button("Anagrafe"));
+    // The card of a visitor who chooses, in its place: every group, none marked; nothing was sent for it.
+    expect(w.$$(".ga-propose")).toHaveLength(1);
+    expect(labels(w)).toEqual(["Anagrafe", "Tributi", WORDS.any, HO.no]);
+    expect(w.$$(".ga-teams .ga-btn-primary")).toEqual([]);
+    expect(w.card()!.textContent).not.toContain("Se ne occupa");
+    expect(s.handoffs()).toHaveLength(1);
+    const lines = w.notices().length;
+    w.button("Anagrafe")!.click();
+    await until(() => w.$(".ga-handoff"));
+    expect(s.handoffs()[1]!.body).toEqual({ teamId: "team_a" });
+    // The visitor's yes stays as a line, as after any card.
+    expect(w.notices().length).toBeGreaterThan(lines);
+  });
+
+  it("the request cancelled: the card to change its group goes with it", async () => {
+    const { s, w } = await open((path, method) =>
+      path === "/v1/conversations/conv_1/handoff" && method === "POST"
+        ? requested("team_t", "Tributi", "Ho inoltrato la richiesta a: Tributi.")
+        : path === "/v1/conversations/conv_1/handoff/cancel"
+          ? json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "assistant", handoffRequestedAt: iso(-1000), handoffAskedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null, handoffEnded: "cancelled" })
+          : undefined,
+    );
+    w.person()!.click();
+    await until(() => w.$(".ga-handoff > button"));
+    w.$<HTMLButtonElement>(".ga-handoff > button")!.click();
+    await until(() => w.button("Anagrafe"));
+    w.$<HTMLButtonElement>(".ga-wait button")!.click();
+    await until(() => !w.card());
+    expect(s.handoffs()).toHaveLength(1);
   });
 
   it("leaving the group as it is sends nothing and adds no line", async () => {

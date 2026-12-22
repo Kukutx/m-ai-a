@@ -27,7 +27,7 @@ export function teamWords(label = me?.teams?.label) {
         intro: tx("Each request for a person goes to one office and reaches its people. Without offices everything works as it does now."),
         choice: tx("Who chooses the office"),
         visitor: tx("The assistant shows the list of offices and marks one only when it clearly fits."),
-        auto: tx("The request goes to the office it clearly concerns. When it is not clear, the person who writes chooses."),
+        auto: tx("The request goes to the office it clearly concerns. When it is not clear, the person who writes chooses; with an assistant that does not ask first, it goes to the general queue."),
       }
     : {
         title: tx("Groups"),
@@ -42,7 +42,7 @@ export function teamWords(label = me?.teams?.label) {
         intro: tx("Each request for a person goes to one group and reaches its people. Without groups everything works as it does now."),
         choice: tx("Who chooses the group"),
         visitor: tx("The assistant shows the list of groups and marks one only when it clearly fits."),
-        auto: tx("The request goes to the group it clearly concerns. When it is not clear, the person who writes chooses."),
+        auto: tx("The request goes to the group it clearly concerns. When it is not clear, the person who writes chooses; with an assistant that does not ask first, it goes to the general queue."),
       };
 }
 
@@ -125,7 +125,7 @@ function choiceBox(list, W, write) {
     { class: "tm-choice" },
     h("legend", {}, h("h2", { text: W.choice })),
     choose("visitor", tx("The person who writes"), W.visitor),
-    choose("auto", tx("Automatic, by topic"), W.auto, tx("The person reads who got the request and can change it with one tap until someone answers. The topics count first, then the name and what it handles.")),
+    choose("auto", tx("Automatic, by topic"), W.auto, tx("Only the topics decide, or the name when the person asks for that one. The person reads where the request goes and can change it, also before sending it, until someone answers.")),
   );
   return box;
 }
@@ -217,7 +217,7 @@ function teamForm(t, list, onSaved) {
     field(
       tx("Topics (optional)"),
       topics,
-      tx("One per line, in a few words: identity card, residence, local taxes."),
+      tx("One per line. The more precise, the safer: “change of residence” rather than “residence”."),
       tx("When the choice is automatic, a request that names one of them comes here. When the person who writes chooses, they help the assistant suggest the right one. People who write do not see them."),
     ),
     members,

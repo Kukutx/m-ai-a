@@ -26,7 +26,7 @@ interface Row {
   fixed?: string;
   /** Asking to be put through, before (German: after) the office's name: «parlare con», «passatemi». */
   talk?: string;
-  /** Words of a request for a person that carry no subject and are in no stop list: «subito», "urgently". */
+  /** What carries no subject and is in no stop list: words of a request for a person («subito», "urgently") and short replies («va bene», "alles klar"). */
   empty: string;
   /** Words of the lists above that count only in a text clearly in this language. */
   own?: string;
@@ -51,7 +51,8 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     talk: "parlare, passarmi, passami, passatemi, mi passa, mi passi, mi passate, contattare, scrivere",
     empty:
       "aiuto, aiutarmi, aiutare, aiutami, aiutatemi, aiutate, passate, passatemi, passi, passa, rivolgo, rivolgermi, rivolgere, chiedo, dico, risponde, rispondere, risponda, rispondermi, rispondi, subito, urgente, " +
-      "urgentemente, responsabile, tecnico, contattare, contattarmi, sentire, dipendente, vero, vera, reale, collega, assistente, chat, bot, robot",
+      "urgentemente, responsabile, tecnico, contattare, contattarmi, sentire, dipendente, vero, vera, reale, collega, assistente, chat, bot, robot, " +
+      "bene, va bene, benissimo, perfetto, perfetta, ottimo, certo, certamente, d accordo, grazie mille, mille grazie, molte grazie, esatto, esattamente, giusto, capito, chiaro, pronto",
   },
   en: {
     deny:
@@ -67,7 +68,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     beside: "in front of, near, nearby, next to, beside, behind, opposite, outside, across from, close to, around, after, during, before, along",
     fixed: "in order to, in order for, in order that, out of order, in return",
     talk: "speak, talk, transfer, connect, contact, reach, write, put me through",
-    empty: "help, anyone, urgent, urgently, asap, contact, reach, manager, supervisor, transfer, connect, through, immediately, pls, plz, wanna, gimme, else, chat, bot",
+    empty: "help, anyone, urgent, urgently, asap, contact, reach, manager, supervisor, transfer, connect, through, immediately, pls, plz, wanna, gimme, else, chat, bot, great, perfect, alright, all right, sure, good, very good, nice, understand, a lot, very much, of course",
   },
   es: {
     deny: "no, nada, nunca, ningun, ninguno, ninguna, tampoco",
@@ -79,7 +80,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     settled: "entendido, claro, aclarado",
     beside: "delante, frente a, frente al, enfrente, cerca, junto a, junto al, al lado, detras, fuera, despues, durante, antes de, antes del, alrededor",
     talk: "hablar, paseme, pasame, paseenme, contactar, comunicarme, escribir",
-    empty: "ayuda, ayudarme, ayudar, urgente, urgentemente, responsable, encargado, paseme, pasame, contactar, inmediatamente",
+    empty: "ayuda, ayudarme, ayudar, urgente, urgentemente, responsable, encargado, paseme, pasame, contactar, inmediatamente, muchas gracias, mil gracias, vale, bien, muy bien, perfecto, de acuerdo, genial, entiendo, claro",
     own: "ya",
   },
   fr: {
@@ -92,7 +93,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     settled: "compris, clair",
     beside: "devant, pres, a cote, derriere, en face, dehors, apres, durant, pendant, avant, autour, le long, proche",
     talk: "parler, joindre, contacter, passez, transferez, ecrire",
-    empty: "aide, aider, aidez, urgent, responsable, joindre, contacter, passez, transferez, immediatement",
+    empty: "aide, aider, aidez, urgent, responsable, joindre, contacter, passez, transferez, immediatement, merci beaucoup, d accord, bien, tres bien, parfait, super, comprends",
   },
   de: {
     deny: "nicht, kein, keine, keinen, keinem, keiner, keines, nichts, nie, niemals, niemand, weder, nein",
@@ -104,7 +105,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     settled: "verstanden, klar",
     beside: "vor, neben, hinter, gegenuber, in der nahe, nahe, nach, wahrend, ausserhalb, entlang",
     talk: "sprechen, verbinden, kontaktieren, reden, schreiben, erreichen",
-    empty: "hilfe, helfen, jemand, dringend, sofort, kontaktieren, kontakt, verantwortlichen, zustandigen, weiterleiten",
+    empty: "hilfe, helfen, jemand, dringend, sofort, kontaktieren, kontakt, verantwortlichen, zustandigen, weiterleiten, vielen dank, gut, sehr gut, alles klar, in ordnung, super, genau, perfekt, prima, verstehe",
   },
   pt: {
     deny: "nao, nunca, nada, nenhum, nenhuma, nem, tampouco",
@@ -116,7 +117,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     settled: "entendi, percebi, claro",
     beside: "em frente, perto, ao lado, atras, fora, depois, durante, antes de, antes do, antes da, junto a, junto ao",
     talk: "falar, conversar, passe, contactar, contatar, escrever",
-    empty: "ajuda, ajudar, urgente, responsavel, contactar, contatar, imediatamente",
+    empty: "ajuda, ajudar, urgente, responsavel, contactar, contatar, imediatamente, muito obrigado, muito obrigada, tudo bem, esta bem, muito bem, perfeito, otimo, certo, entendo",
     own: "ja",
   },
   ro: {
@@ -125,7 +126,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     over: "deja, rezolvat, rezolvata, multumesc pentru, vorbit cu",
     beside: "in fata, langa, aproape, in spatele, dupa, inainte de",
     talk: "vorbi, vorbesc, contacta, contactez",
-    empty: "ajutor, ajuta, urgent, imediat",
+    empty: "ajutor, ajuta, urgent, imediat, multumesc, mersi, bine, foarte bine, buna, buna ziua, perfect, desigur",
     own: "alt, alta, alte",
   },
   sq: {
@@ -134,7 +135,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     over: "tashme, zgjidhur, faleminderit per",
     beside: "perballe, perpara, afer, prane, mbrapa",
     talk: "flas, kontaktoj, kontaktoje",
-    empty: "ndihme, urgjent, menjehere",
+    empty: "ndihme, urgjent, menjehere, faleminderit, shume, mire, dakord, pershendetje",
     own: "jo, mos, s",
   },
   sl: {
@@ -143,7 +144,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     over: "ze, reseno, hvala za, govoril z, govorila z",
     beside: "pred, blizu, poleg, zraven, nasproti, med",
     talk: "govoriti, govoril, govorila, kontaktirati",
-    empty: "pomoc, nujno, takoj",
+    empty: "pomoc, nujno, takoj, hvala, najlepsa, lepa, dobro, v redu, dober dan, zdravo",
     own: "ne, ni, ze, drug, druge, med",
   },
   uk: {
@@ -152,7 +153,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     over: "вже, уже, вирішено, дякую за",
     beside: "перед, біля, поруч, поряд, навпроти, після, поблизу",
     talk: "поговорити, говорити, зв'язатися, з'єднайте",
-    empty: "допомога, допоможіть, терміново",
+    empty: "допомога, допоможіть, терміново, дякую, добре, добрий день, вітаю, гаразд, зрозуміло",
   },
   ru: {
     deny: "не, нет, никогда, ничего, никакой, никакая",
@@ -160,7 +161,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     over: "уже, решено, спасибо за",
     beside: "перед, возле, около, рядом, напротив, после, вблизи",
     talk: "поговорить, говорить, связаться, соедините",
-    empty: "помощь, помогите, срочно",
+    empty: "помощь, помогите, срочно, спасибо, хорошо, здравствуйте, добрый день, ладно, понятно",
   },
   ar: {
     deny: "لا, ليس, ليست, لست, وليس, غير, لم, لن",
@@ -168,7 +169,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     over: "سبق, بالفعل, شكرا على",
     beside: "أمام, قرب, بجانب, خلف, بعد, مقابل",
     talk: "التحدث, التواصل, أتحدث, أتواصل",
-    empty: "مساعدة, عاجل, فورا",
+    empty: "مساعدة, عاجل, فورا, شكرا, حسنا, مرحبا, تمام",
   },
 };
 
