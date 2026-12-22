@@ -1,7 +1,7 @@
 /**
  * Every sign-in step in each of its states, without signing out: /console/gallery/sign-in?screen=<state>. For owners
  * and admins, as the gallery. The installation's sign-in page can be tried from the address, nothing saved: name,
- * subtitle, accent (#rrggbb), theme, returning=1, org (the organisation a set-password link names), and the page's
+ * subtitle, accent (#rrggbb), theme, org (the organisation a set-password link names), and the page's
  * texts and images (title, text, logo, logoName, mascot, background, serviceText, serviceLogo, poweredByName,
  * poweredByLogo; images only as addresses on this server).
  */
@@ -131,7 +131,7 @@ function Preview({ brand }: { brand: ConsoleBrand | null }) {
   const organisation = q.get("org") ?? t("Example organization");
   const none = () => undefined;
   return (
-    <SignInPreview value={{ brand: look, returning: q.get("returning") === "1" }}>
+    <SignInPreview value={{ brand: look }}>
       <Step key={screen} screen={screen} organisation={organisation} none={none} />
     </SignInPreview>
   );

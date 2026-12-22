@@ -12,19 +12,21 @@
  */
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest, type ConversationEvent } from "@m-ai-a/protocol";
+import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput, type ConversationEvent } from "@m-ai-a/protocol";
+import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { adminGetConversation, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
+import { adminGetConversation, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, teamColumn, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import type { StoredConversationEvent } from "../../runs/events.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
 import { eventCursor, lateEvents, newestEventId } from "../../inbox/eventCursor.js";
 import { greetingFor } from "../../inbox/greeting.js";
+import { heldTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
 import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { preferredLanguage } from "../../i18n/messages.js";
-import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
+import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { streamIds } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -410,5 +412,76 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         await queueOperatorAlert(sql, row!, "request", s.log, { entry: assignmentOf(row!), except: c.get("actor").id });
       }
       return c.json(toAdminConversation(row!, true));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/conversations/{id}/transfer", tag: A, summary: "Move a request to another group",
+      description:
+        "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
+        "history (`/teams`) for the next group to read. It waits in that group's queue without a limit (a person handling it leaves it; a limit set " +
+        "before no longer ends it), and the visitor reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
+        "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now; " +
+        "with `fromTeamId`, 409 `changed` (with `team`, where it is now) when someone moved it since. Both are checked under the row's lock.",
+      auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
+    },
+    async (c, { body }) => {
+      const actor = c.get("actor");
+      const { conv, row } = await locked(c, async (tx, conv) => {
+        // Checked under the row's lock, as release does: a colleague took it since the caller looked.
+        if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
+        // Moved by a colleague since the caller looked: their move stands; the caller reads where it is now.
+        if (body.fromTeamId !== undefined && (conv.team_id ?? null) !== body.fromTeamId) {
+          const [now] = conv.team_id ? await tx<{ id: string; name: string }[]>`SELECT id, name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
+          throw conflictBecause("the request was moved since it was read: read it again", "changed", { team: now ?? null });
+        }
+        const taken = conv.mode === "human";
+        const waiting = (await tx`SELECT 1 FROM conversations WHERE id = ${conv.id} AND ${tx.unsafe(VISITOR_WAITING)}`).length > 0;
+        if (!taken && !waiting) throw conflictBecause("this conversation has no open request to move", "not_open");
+        if ((conv.team_id ?? null) === body.teamId) throw badRequest("the request is already in this group", { reason: "same_team" });
+        // Held until the move is written: a group deleted meanwhile is not there (404), never a server error.
+        const team = body.teamId ? await heldTeam(tx, conv.tenant_id, body.teamId) : null;
+        if (body.teamId && !team) throw notFound("team");
+        const [from] = conv.team_id ? await tx<{ id: string; name: string }[]>`SELECT id, name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
+        // Handled by a person: it leaves them and waits again, from now, in the new group's queue (its place by the request's time).
+        const [row] = taken
+          ? await tx<ConversationRow[]>`
+              UPDATE conversations SET team_id = ${team?.id ?? null}, mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL,
+                assignee_name = NULL, assigned_at = NULL, handoff_transferred_at = now(), handoff_asked_at = now(), handoff_notified_at = now(),
+                handoff_wait_ended_at = NULL, updated_at = now()
+              WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`
+          : await tx<ConversationRow[]>`
+              UPDATE conversations SET team_id = ${team?.id ?? null}, handoff_transferred_at = now(), handoff_notified_at = now(), updated_at = now()
+              WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`;
+        // No limit on the new wait, taken or not: the request stays in that group's queue until someone answers or closes
+        // it, and a limit set for the first group never ends it with that group's contacts.
+        await endWait(tx, conv.id);
+        await logTeamEvent(tx, {
+          tenantId: conv.tenant_id,
+          conversationId: conv.id,
+          kind: "transferred",
+          team: team ? { id: team.id, name: team.name } : null,
+          from: from ?? null,
+          actor: { id: actor.type === "user" ? actor.id : null, name: actor.name ?? actor.email ?? actor.id },
+          note: body.note?.trim() || null,
+        });
+        return { conv, row: row! };
+      });
+      if (conv.mode === "human") await stopRuns(row.id);
+      // The visitor reads that it was passed on, and that the wait has no limit now.
+      await announce(row);
+      // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
+      await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });
+      return c.json(toAdminConversation(row, can(actor, "conversations:reply")));
+    });
+
+  route(app, {
+      method: "get", path: "/v1/admin/conversations/{id}/teams", tag: A, summary: "What happened to a request's group",
+      description: "1.0.55. Oldest first: the group the assistant proposed, the one the visitor chose, and each move by a person with its note.",
+      auth: "admin", response: { status: 200, schema: z.array(TeamEvent) },
+    },
+    async (c) => {
+      const conv = await adminGetConversation(sql, c.get("tenantId"), param(c, "id"));
+      if (!conv) throw notFound("conversation");
+      return c.json(await teamEvents(sql, conv.tenant_id, conv.id));
     });
 }

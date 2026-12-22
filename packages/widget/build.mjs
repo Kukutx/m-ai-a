@@ -367,9 +367,21 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
+// App 237 KB (2026-12-21, 1.0.55; measured 242,251 / 72,405 B gzip, 2,143 / 523 B more than 235 KB's 240,108 / 71,882):
+// the question at the first close whether to keep the conversation on this device (features.keepAsk), its English texts.
+// App 238 KB (2026-12-21, 1.0.55; measured 243,014 / 72,606 B gzip, 763 / 201 B more than 237 KB's 242,251 / 72,405):
+// that question's review fixes (focus, storage full, paused, inline) and the way back to the previous conversation kept
+// for the tab.
+// App 240 KB (2026-12-21, 1.0.55; measured 245,165 / 73,298 B gzip, 2,151 / 692 B more than 238 KB's 243,014 / 72,606):
+// each kept conversation kept on its own (a new anonymous id per conversation, the server's count before keeping), the
+// card's own-device line, the box emptied with Delete conversation.
 // App 280 KB (2026-12-21): 1.0.55 working value while the night lines land; measured release 244,261 B; the final value is
 // set at the cut.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 280 * 1024, look: 27.5 * 1024 };
+// App 290 KB (2026-12-22, 1.0.55; measured 287,316 B with release 37d1a6b3 and #280, 596 B over 280 KB; loader 21,376 B and
+// 9,091 B gzip, 22 B of gzip left): still the working value, with room for the lines behind it. The growth is features, no
+// library: #265 about 9.6 KB, #280 about 7 KB, #293 and #296 about 17 KB. The final value is set at the cut from the
+// measured bundle.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 290 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

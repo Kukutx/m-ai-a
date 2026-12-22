@@ -179,6 +179,12 @@ const EnvSchema = z.object({
   RATE_LIMIT_RUNS_PER_MINUTE: z.coerce.number().int().min(1).default(10),
   RATE_LIMIT_RUNS_PER_HOUR_IP: z.coerce.number().int().min(1).default(3000),
   RATE_LIMIT_SESSIONS_PER_HOUR_IP: z.coerce.number().int().min(1).default(1500),
+  /**
+   * Anonymous sessions per widget per client IP over the last hour (1.0.55): with the question at the first close each
+   * conversation starts under a new anonymous id, and so with fresh limits per visitor; this caps how often one address
+   * can do so on one widget, besides RATE_LIMIT_SESSIONS_PER_HOUR_IP.
+   */
+  RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET: z.coerce.number().int().min(1).default(600),
   /** Default daily model-token budget per widget (0 = unlimited). */
   DEFAULT_DAILY_TOKEN_BUDGET: z.coerce.number().int().min(0).default(2_000_000),
   /**
@@ -209,9 +215,17 @@ const EnvSchema = z.object({
    * visitor and 3 contacts per conversation per hour): each one notifies the team and writes a summary with a model.
    */
   CONTACTS_PER_HOUR_IP: z.coerce.number().int().min(1).default(20),
+  /**
+   * Per widget per client IP (1.0.55), besides the limits per visitor, which a new anonymous id starts afresh: requests
+   * for a person per hour (10 per visitor), messages to a person per minute (30 per visitor).
+   */
+  HANDOFFS_PER_HOUR_IP: z.coerce.number().int().min(1).default(30),
+  MESSAGES_PER_MINUTE_IP: z.coerce.number().int().min(1).default(120),
   /** Visitor uploads: per client IP per hour, bytes per visitor per day, bytes stored per tenant. */
   UPLOADS_PER_HOUR_IP: z.coerce.number().int().min(1).default(60),
   UPLOAD_BYTES_PER_DAY_SUBJECT: z.coerce.number().int().min(1).default(50 * 1024 * 1024),
+  /** Bytes per widget per client IP per day (1.0.55), besides the bytes per visitor. */
+  UPLOAD_BYTES_PER_DAY_IP: z.coerce.number().int().min(1).default(500 * 1024 * 1024),
   /**
    * 5 GiB by default (1.0.50; 0 before): a safety net so one site's visitors cannot fill the server's disk. The capacity
    * report warns at CAPACITY_ALERT_STORAGE_PERCENT of it. 0 = no cap.
