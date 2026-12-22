@@ -244,10 +244,10 @@ test.describe("the assistant editor on a phone with larger text", () => {
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
     // What to write is in its hint, not a placeholder that goes as one types (#260, point 8).
-    const note = dialog.getByRole("textbox", { name: "Change note (optional)", exact: true });
+    const note = dialog.getByRole("textbox", { name: "Note (optional)", exact: true });
     await expect(note).not.toHaveAttribute("placeholder");
     await expect(note).toHaveAccessibleDescription("What changed and why: shown in the history.");
-    const label = dialog.locator(".sf-foot .fm-label", { hasText: "Change note (optional)" });
+    const label = dialog.locator(".sf-foot .fm-label", { hasText: "Note (optional)" });
     expect(await label.evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
     const peek = dialog.getByRole("button", { name: "Try it", exact: true });
     if (await peek.isVisible()) await peek.click();

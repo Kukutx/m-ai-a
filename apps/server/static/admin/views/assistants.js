@@ -767,7 +767,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
       // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone. Not on
       // a new assistant: nothing has changed yet (its history starts with «Created»).
-      a ? field(tx("Change note (optional)"), f.changeNote, tx("What changed and why: shown in the history.")) : null,
+      a ? field(tx("Note (optional)"), f.changeNote, tx("What changed and why: shown in the history.")) : null,
       { create: !a },
     ),
   );
