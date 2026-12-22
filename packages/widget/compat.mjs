@@ -179,7 +179,8 @@ const RULE = {
       );
     };
     const strip = (n) => (n.type === "ChainExpression" ? n.expression : n);
-    const nullish = (n) => (n.type === "Literal" && n.value === null) || (n.type === "Identifier" && n.name === "undefined") || (n.type === "UnaryExpression" && n.operator === "void");
+    /** What a missing built-in compares equal to: `undefined` (also `void 0`), and `null` only with `==` and `!=`. */
+    const missing = (n, loose) => (loose && n.type === "Literal" && n.value === null) || (n.type === "Identifier" && n.name === "undefined") || (n.type === "UnaryExpression" && n.operator === "void");
     /**
      * What a check for this use looks like: `O.m` or `"m" in O` on the same receiver as the use (as the code writes it;
      * minifying keeps one name for one value in an expression), or on a prototype, for a method; the full name (owner and
@@ -218,11 +219,13 @@ const RULE = {
       if ((t.operator === ">" || t.operator === "<") && staticString(t.left) === "u" && t.right.type === "UnaryExpression" && t.right.operator === "typeof" && atom.typed(t.right.argument)) return t.operator === ">" ? 1 : -1;
       if (!["==", "!=", "===", "!=="].includes(t.operator)) return 0;
       const not = t.operator.startsWith("!");
+      const loose = t.operator.length === 2;
       for (const [a, b] of [[t.left, t.right], [t.right, t.left]]) {
         const s = staticString(b);
         // `typeof X === "function"` (there), `typeof X === "undefined"` (missing), and their `!==`.
         if (a.type === "UnaryExpression" && a.operator === "typeof" && s !== null && atom.typed(a.argument)) return (s !== "undefined") !== not ? 1 : -1;
-        if (atom(strip(a)) && nullish(b)) return not ? 1 : -1;
+        // `O.m === undefined` (missing), `O.m != null` (there); `O.m !== null` says nothing: a missing one is undefined.
+        if (atom(strip(a)) && missing(b, loose)) return not ? 1 : -1;
       }
       return 0;
     };
@@ -230,6 +233,7 @@ const RULE = {
     /**
      * Runs only where the thing is there: the branch of `if` or `? :` its check opens (the first for `O.m`, the second
      * for `!O.m`), the right of `check && …` or `!check || …`, or after `if (!check) return` (or `if (check) … else return`).
+     * A function declaration is not after anything: it is hoisted, so it may be called before the exit.
      */
     const guarded = (node, atom) => {
       for (let c = node, a = node.parent; a; c = a, a = a.parent) {
@@ -241,7 +245,7 @@ const RULE = {
           const p = polarity(a.left, atom);
           if ((a.operator === "&&" && p > 0) || (a.operator === "||" && p < 0)) return true;
         }
-        const body = a.type === "BlockStatement" || a.type === "Program" || a.type === "StaticBlock" ? a.body : a.type === "SwitchCase" ? a.consequent : [];
+        const body = c.type === "FunctionDeclaration" ? [] : a.type === "BlockStatement" || a.type === "Program" || a.type === "StaticBlock" ? a.body : a.type === "SwitchCase" ? a.consequent : [];
         const before = body.slice(0, Math.max(0, body.indexOf(c)));
         const leaves = (s) => s.type === "IfStatement" && ((exits(s.consequent) && polarity(s.test, atom) < 0) || (exits(s.alternate) && polarity(s.test, atom) > 0));
         if (before.some(leaves)) return true;
@@ -370,6 +374,8 @@ export const CHECKED = [
   "BroadcastChannel",
   // chat/controller.ts: `navigator.locks?.request(…)` and `!navigator.locks`, else the page's tools run at once.
   "navigator.locks",
+  // chat/message-view.ts: `typeof ClipboardItem !== "function"`, else the plain-text copy.
+  "ClipboardItem",
 ];
 
 /**

@@ -254,15 +254,18 @@ describe("client streams", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const done = `id: 1\ndata: ${JSON.stringify({ seq: 1, runId: "run_1", ts: "2026-01-01T00:00:00Z", type: "run.completed", data: { usage: null } })}\n\n`;
-      // Five drops in a row, then the answer: the fetch refused (TypeError), the body failing as it is read (TypeError,
-      // AbortError), the fetch refused again.
+      // Seven drops in a row, then the answer: the fetch refused (TypeError), the body failing as it is read (TypeError,
+      // then AbortError as many times as the read faults that end a stream), the fetch refused again.
       const opened = (error: Error) =>
         ({ ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start: (c) => c.error(error) }) }) as unknown as Response;
+      const aborted = () => Promise.resolve(opened(new DOMException("aborted", "AbortError")));
       const drops = [
         () => Promise.reject(new TypeError("Failed to fetch")),
         () => Promise.reject(new TypeError("Failed to fetch")),
         () => Promise.resolve(opened(new TypeError("network error"))),
-        () => Promise.resolve(opened(new DOMException("aborted", "AbortError"))),
+        aborted,
+        aborted,
+        aborted,
         () => Promise.reject(new TypeError("Failed to fetch")),
       ];
       let tries = 0;
@@ -279,7 +282,7 @@ describe("client streams", () => {
       await vi.advanceTimersByTimeAsync(120_000);
       await ended;
       expect(events).toEqual(["run.completed"]);
-      expect(calls(fetchMock, "/events")).toBe(6);
+      expect(calls(fetchMock, "/events")).toBe(8);
     } finally {
       vi.useRealTimers();
     }
