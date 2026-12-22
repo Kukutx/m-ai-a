@@ -734,7 +734,9 @@ environments), fully isolated in every query. The provider's staff, the
 | `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
 
 **Operators (1.0.55).** Operators are the people of one reserved organization,
-the *platform organization* (made on first need, named «Platform operators»).
+the *platform organization* (made on first need, named «Platform operators»;
+until it is renamed, its people read the console's name in their invitations,
+e-mails and authenticator app).
 They sign in to the console like anyone else, with a second factor (an
 authenticator app or a passkey; without one the platform API refuses them),
 and each holds one platform role: `platform_owner`, `operations`, `support`,

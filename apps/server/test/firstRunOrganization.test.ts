@@ -12,6 +12,7 @@ import { FIRST_RUN_ORGANIZATION, markFirstRunOrganization, organizationForPeople
 import { createLogger } from "../src/lib/log.js";
 import { writeSignInPage } from "../src/lib/signInPage.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { ensurePlatformOrganization, PLATFORM_ORGANIZATION_NAME } from "../src/platform/organization.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -128,5 +129,18 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     await sql`DELETE FROM tenants WHERE id = ${second}`;
     await sql`UPDATE tenants SET name = 'Comune di Esempio' WHERE id = ${first}`;
     expect(await named()).toBe("Comune di Esempio");
+  });
+
+  it("the provider's own organization is named the same way until it has a name of its own; a customer of that name keeps it", async () => {
+    await sql`DELETE FROM tenants`;
+    await writeSignInPage(sql, { logoName: null }, { name: "test", tenantId: null });
+    const customer = await createTenant(sql, PLATFORM_ORGANIZATION_NAME);
+    const platform = await ensurePlatformOrganization(sql);
+    expect(platform.name).toBe(PLATFORM_ORGANIZATION_NAME);
+    expect(await organizationForPeople(sql, platform, {})).toBe(PRODUCT_NAME);
+    await writeSignInPage(sql, { logoName: "Servizi digitali" }, { name: "test", tenantId: null });
+    expect(await organizationForPeople(sql, platform, {})).toBe("Servizi digitali");
+    expect(await organizationForPeople(sql, { id: customer, name: PLATFORM_ORGANIZATION_NAME }, {})).toBe(PLATFORM_ORGANIZATION_NAME);
+    expect(await organizationForPeople(sql, { ...platform, name: "Fornitore di esempio" }, {})).toBe("Fornitore di esempio");
   });
 });

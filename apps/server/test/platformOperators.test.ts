@@ -112,6 +112,10 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
     expect(first.status).toBe(201);
     expect(first.body.operator).toMatchObject({ email: "owner@example.org", role: "platform_owner", disabled: false, secondFactors: [], password: false });
     expect(first.body.invitation.url).toMatch(/^https:\/\/console\.example\.com\//);
+    // The link's page names the console, not the English name this organization is made with.
+    const token = new URL(first.body.invitation.url.replace("#/set-password", "set-password")).searchParams.get("token");
+    const link = await t.app.request("/auth/password-link/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+    expect(await link.json()).toMatchObject({ email: "owner@example.org", organisation: "M-AI-A" });
     const org = await t.sql<{ id: string; kind: string; name: string }[]>`SELECT id, kind, name FROM tenants WHERE kind = 'platform'`;
     expect(org).toHaveLength(1);
     platformId = org[0]!.id;
