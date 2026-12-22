@@ -3,7 +3,7 @@
 // first entry is at the top. Nothing in it scrolls by itself, however short the window is. The account card grows with a
 // long name or role.
 import { expect, expectAccessible, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, asPersonAnswering, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, longPage } from "./menu-place.js";
+import { CLASSIC, asPersonAnswering, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, longPage } from "./menu-place.js";
 
 const admin = (request, path, data) => request.fetch(`/v1/admin${path}`, { method: "PATCH", headers: { authorization: `Bearer ${seed().adminKey}` }, data });
 async function setFrame(request, enabled) {
@@ -48,6 +48,54 @@ test("a page opened from far down in the menu starts at its top, and the menu wi
   await expect(title(page)).toBeInViewport();
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(page.locator(CLASSIC.entries).first()).toBeInViewport({ ratio: 1 });
+});
+
+for (const frame of [true, false]) {
+  test(`with the frame ${frame ? "on" : "off"}, going from page to page moves nothing in the menu and nothing in the band`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, frame);
+    await page.addInitScript(() => localStorage.setItem("m-ai-a-admin-lang", "it"));
+    await signIn(page);
+    const drawn = (hash) => expect(page.locator("section.page:not(.pending):not([aria-busy])")).toHaveAttribute("data-route", new RegExp(`^${hash}`));
+    const views = await page.locator(".side .nav [data-view]").evaluateAll((els) => els.map((el) => el.dataset.view));
+    expect(views.length).toBeGreaterThan(8);
+    const pages = [
+      ...views.map((view) => [view, async () => (await page.locator(`.side .nav [data-view="${view}"]`).click(), await drawn(`#/${view}`))]),
+      // Pages without an entry of their own.
+      ...["replies", "account", "overview"].map((view) => [view, async () => (await page.evaluate((v) => (location.hash = `#/${v}`), view), await drawn(`#/${view}`))]),
+    ];
+    for (const [width, height] of [[1526, 780], [1366, 768], [2576, 1300]]) {
+      await page.setViewportSize({ width, height });
+      await expectNothingMoves(page, CLASSIC, pages, { label: `${width}x${height}` });
+    }
+  });
+}
+
+test("the Inbox's entry is as tall with a number as without, and says «99+» at most", async ({ page, request }) => {
+  await setFrame(request, false);
+  let waiting = 0;
+  await page.route(/\/v1\/admin\/conversations\?handoff=waiting/, async (route) => {
+    const res = await route.fetch();
+    const items = Array.from({ length: waiting }, (_, i) => ({ id: `cnv_E2E${i}`, handoff: { status: "waiting" } }));
+    await route.fulfill({ response: res, json: { ...(await res.json()), items, nextCursor: null } });
+  });
+  await page.setViewportSize({ width: 1526, height: 780 });
+  await signInAs(page, "owner", { lang: "it" });
+  const entry = page.locator('.side .nav [data-view="inbox"]');
+  const heights = [];
+  for (const [n, said] of [[0, null], [3, "3"], [12, "12"], [150, "99+"]]) {
+    waiting = n;
+    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("m-ai-a-admin-waiting")).forEach((k) => localStorage.removeItem(k)));
+    await page.reload();
+    if (said) await expect(entry.locator(".nav-count > [aria-hidden]")).toHaveText(said);
+    else await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
+    for (const view of ["overview", "inbox"]) {
+      await page.locator(`.side .nav [data-view="${view}"]`).click();
+      await expect(page.locator(`.side .nav [data-view="${view}"]`)).toHaveAttribute("aria-current", "page");
+      heights.push((await entry.boundingBox()).height);
+    }
+  }
+  expect(Math.max(...heights) - Math.min(...heights), heights.join(" ")).toBe(0);
 });
 
 for (const frame of [true, false]) {

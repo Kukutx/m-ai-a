@@ -47,7 +47,7 @@
 }
 
 /* menu-column: the side menu's column, as tall as the page (sidebar.tsx). In it the menu is at least as tall as the window
-   with the frame's band in sight (--cf-above, frame.css), or as the column, and its foot is never higher than the window's
+   with the frame's band in sight (--cf-top, frame.css), or as the column, and its foot is never higher than the window's
    bottom. One taller than the window (data-moves) is never lower than with its top at the window's either, and goes from
    one edge to the other with the page. --menu-h its height, --menu-at where it rests in the column: lib/moving-menu.ts.
    The place kept above it adds nothing to the column's height, so to the page's. As the classic console's .side-col
@@ -64,7 +64,7 @@
     flex: none;
     position: sticky;
     top: calc(100svh - var(--menu-h, 100svh));
-    min-height: min(100svh - var(--cf-above, 0rem), 100%);
+    min-height: min(100svh - var(--cf-top, 0rem), 100%);
   }
   &[data-moves] > * {
     bottom: calc(100svh - var(--menu-h));

@@ -60,7 +60,7 @@ function writeShared(state) {
   } catch {}
 }
 
-/** The count in the tab title and on the Inbox menu item; nothing when nobody waits. */
+/** The count in the tab title and on the Inbox menu item (there «99+» at most, and in full to a screen reader); nothing when nobody waits. */
 function show(state) {
   const n = watching() && state ? state.ids.length : 0;
   const text = n ? `${fmtNumber(n)}${state.more ? "+" : ""}` : "";
@@ -68,7 +68,7 @@ function show(state) {
   const item = document.querySelector('.nav [data-view="inbox"]');
   if (!item) return;
   item.querySelector(".nav-count")?.remove();
-  if (n) item.append(h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true", text }), srOnly(plural(n, tx("{0} request waiting", text), tx("{0} requests waiting", text)))));
+  if (n) item.append(h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true", text: n > 99 ? "99+" : text }), srOnly(plural(n, tx("{0} request waiting", text), tx("{0} requests waiting", text)))));
 }
 
 /** A short two-note chime, made in the browser (no sound file). */

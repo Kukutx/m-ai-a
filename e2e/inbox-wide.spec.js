@@ -8,6 +8,7 @@
 // dialogs end in Cancel and Save.
 import { randomBytes } from "node:crypto";
 import { adminKeyForm, expect, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
+import { expectPageStays } from "./menu-place.js";
 
 const MIN = 60_000;
 const SCREENS = [
@@ -17,6 +18,9 @@ const SCREENS = [
 ];
 // Wider than this the conversation does not grow (inbox.css: 52rem at the console's 16 px).
 const COLUMN = 52 * 16;
+
+/** What stays in sight of an open request while the page scrolls: «Take over» and the reply box. */
+const STAYS = { inSight: [".ib-actions .btn", ".ib-input", '.ib-tools [type="submit"]'], list: ".ib-list" };
 
 const id = (prefix) => `${prefix}_E2EB2${randomBytes(8).toString("hex").toUpperCase()}`;
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -421,13 +425,13 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
         send: r('.ib-tools [type="submit"]').bottom <= innerHeight,
         // The wait and the reason on one line, the «·» between them.
         dot: getComputedStyle(pane.querySelector(".ib-head-wait"), "::after").visibility,
-        // The Inbox fills the window: the page does not scroll.
-        scrolls: document.scrollingElement.scrollHeight > innerHeight,
       };
     });
     // As before 1.0.54 on this laptop: the title's row, then a line for who and one for why, nothing more (the pixels
     // depend on the fonts of the system: 194 and 233 px here on Windows against 195 and 234 before).
-    expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true, dot: "visible", scrolls: false });
+    expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true, dot: "visible" });
+    // The Inbox fills the window and stays where it is: the page scrolls only for a menu taller than the window.
+    await expectPageStays(page, shown, { ...STAYS, label: `${px} px` });
     expect(m.rowSpare, `${px} px: the title's row ends with the title or the buttons`).toBeLessThanOrEqual(2);
     expect(m.head, `${px} px: nothing but the row and the two lines`).toBeLessThanOrEqual(m.row + m.info + 32);
     expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 240 : 150);
@@ -447,6 +451,33 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
   expect(row.need, "room for the buttons beside 12em of title").toBeLessThanOrEqual(row.room);
   expect(row.inRow, "the buttons side by side").toBe(true);
 });
+
+for (const frame of [false, true]) {
+  test(`the Inbox stays where it is while the page scrolls for the menu, with the frame ${frame ? "on" : "off"}, short and long organization name`, async ({ page, request }) => {
+    test.slow();
+    const setFrame = async (enabled) => expect((await request.patch("/v1/admin/settings/console-frame", { headers: headers(), data: { enabled } })).status()).toBe(200);
+    let tenantName = "Comune di Esempio";
+    await page.route("**/v1/admin/me", async (route) => {
+      const res = await route.fetch();
+      return route.fulfill({ response: res, json: { ...(await res.json()), tenantName, tenantNameFromSetup: false } });
+    });
+    await setFrame(frame);
+    try {
+      await signInAs(page, "owner", { lang: "it" });
+      for (tenantName of ["Comune di Esempio", "Comune di Esempio della Val Lunga e delle Colline di Levante"]) {
+        await page.reload();
+        const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open.id}`);
+        await expect(page.locator(".side .who .place")).toHaveText(tenantName);
+        for (const [width, height] of [[1366, 768], [1526, 790], [1093, 614], [2576, 1300]]) {
+          await page.setViewportSize({ width, height });
+          await expectPageStays(page, shown, { ...STAYS, label: `${width}x${height}, «${tenantName}»` });
+        }
+      }
+    } finally {
+      await setFrame(false);
+    }
+  });
+}
 
 test("on a 2560 screen the request's details have a column beside the conversation, said once; narrower they are in the header", async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1440 });

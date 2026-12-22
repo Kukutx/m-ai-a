@@ -3,12 +3,13 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", card: ".side .account > .who", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
   head: "[data-sidebar=header]",
   entries: '[data-slot="sidebar-container"] nav a',
   card: '[data-slot="sidebar-footer"] button[aria-haspopup]',
+  help: '[data-slot="sidebar-footer"] button:not([aria-haspopup])',
   role: '[data-slot="sidebar-footer"] button[aria-haspopup] [dir="auto"] >> nth=0',
   lang: "m-ai-a-console-lang",
   box: ".cf-box",
@@ -203,6 +204,79 @@ export async function expectHelpAtEnd(bar, { label }) {
     }, name);
   expect(await read(), label).toEqual({ atEnd: true, over: 0, lines: 1, inside: true });
   expect(await read("Comune di Esempio della Val Lunga e delle Colline di Levante"), `${label}, a long name`).toEqual({ atEnd: true, over: 0, lines: 2, inside: true });
+}
+
+/**
+ * From page to page nothing moves in the menu and in the frame's band: the places and sizes of the first and last entry, of
+ * Help, the account card and the logos, read at every frame from before each page is asked for until it is drawn.
+ * `pages`: [name, open], where open() ends once the page is drawn whole.
+ */
+export async function expectNothingMoves(page, where, pages, { label }) {
+  const start = () =>
+    page.evaluate((at) => {
+      const places = () => {
+        const entries = [...document.querySelectorAll(at.entries)];
+        return [entries[0], entries.at(-1), ...document.querySelectorAll([at.help, at.card, ".cf-band", ".cf-band img"].join())]
+          .map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 4) / 4).join(); })
+          .join(" | ");
+      };
+      const watch = (window.menuWatch = { on: true, seen: new Set() });
+      const run = () => {
+        if (!watch.on) return;
+        watch.seen.add(places());
+        requestAnimationFrame(run);
+      };
+      run();
+    }, where);
+  const stop = () => page.evaluate(() => { window.menuWatch.on = false; return [...window.menuWatch.seen]; });
+  await start();
+  const [first] = await stop();
+  for (const [name, open] of pages) {
+    await start();
+    await open();
+    await page.waitForTimeout(150);
+    expect(await stop(), `${label}, to ${name}`).toEqual([first]);
+  }
+}
+
+/**
+ * A page that fills the window (the Inbox) stays where it is while the page scrolls for a menu taller than the window: its
+ * top and bottom edges move 0 px, the parts named in `inSight` stay in the window. In the frame the footer comes after the
+ * menu's end, and moves it up by what the footer takes.
+ */
+export async function expectPageStays(page, shown, { inSight, list, label }) {
+  const at = async (part) => {
+    await page.evaluate((p) => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * p), part);
+    return shown.evaluate(async (el, { inSight }) => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      const { top, bottom } = el.getBoundingClientRect();
+      const out = inSight.filter((s) => { const r = el.querySelector(s)?.getBoundingClientRect(); return !r || r.top < 0 || r.bottom > innerHeight; });
+      return { y: scrollY, top, bottom, out, end: document.querySelector(".side").parentElement.getBoundingClientRect().bottom, foot: document.querySelector(".cf-foot") !== null, more: document.documentElement.scrollHeight - innerHeight, window: innerHeight };
+    }, { inSight });
+  };
+  const start = await at(0);
+  expect(start.out, `${label}: in sight at the page's top`).toEqual([]);
+  expect(start.bottom, `${label}: it ends in the window`).toBeLessThanOrEqual(start.window);
+  // What the menu travels: its column goes on that much under the window's bottom.
+  const travel = Math.max(0, start.end - start.window);
+  if (!start.foot) expect(start.more, `${label}: the page scrolls for the menu alone`).toBeLessThanOrEqual(Math.ceil(travel));
+  const stays = (now, when) => {
+    const said = `${label}, ${when}: ${JSON.stringify({ start, now, travel })}`;
+    const up = Math.max(0, now.y - travel);
+    expect(Math.abs(now.top - (start.top - up)), said).toBeLessThanOrEqual(1);
+    expect(Math.abs(now.bottom - (start.bottom - up)), said).toBeLessThanOrEqual(1);
+    if (!up) expect(now.out, said).toEqual([]);
+  };
+  for (const part of [0.25, 0.5, 1]) stays(await at(part), `scrolled ${part * 100} %`);
+  if (start.more) stays(await at(Math.min(1, travel / start.more)), "at the menu's end");
+  // The wheel at the end of the list goes on to the page.
+  await at(0);
+  await shown.locator(list).evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await shown.locator(list).hover();
+  for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(60); }
+  const y = await page.evaluate(() => scrollY);
+  stays(await at(start.more ? y / start.more : 0), "with the wheel at the end of the list");
+  await at(0);
 }
 
 /** A page shorter than the menu is as tall as the menu, so all of it can be reached there too. */

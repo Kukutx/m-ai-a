@@ -62,12 +62,13 @@ test("off, nothing of the frame; on, band, box and footer, the Inbox fits, and s
   expect(side.x).toBeGreaterThanOrEqual(layout.x);
   expect(await noSideScroll(page)).toBe(true);
 
-  // The Inbox fills the window under the band: its bottom edge (the reply box's place) in view, near the box's own.
+  // The Inbox fills the window under the band: its bottom edge (the reply box's place) in view, near the box's own, which is
+  // at the window's bottom.
   await openPage(page, "inbox");
   const inbox = await rect(page, "section.page:not(.pending)");
   const boxed = await rect(page, "#app > .layout");
-  expect(boxed.bottom).toBeLessThanOrEqual(900);
-  expect(inbox.bottom).toBeLessThanOrEqual(boxed.bottom);
+  expect(Math.abs(boxed.bottom - 900)).toBeLessThanOrEqual(1);
+  expect(inbox.bottom).toBeLessThanOrEqual(900);
   expect(inbox.bottom).toBeGreaterThan(boxed.bottom - 40);
 
   // The organization's look saved in Settings: the frame stays (PATCH /settings answers no frame).

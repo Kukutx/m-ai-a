@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, longPage } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, longPage } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -48,6 +48,32 @@ for (const frame of [true, false]) {
     await expectFocusInSight(page, APP, { label: "1093x614" });
     await expectShortPageHoldsMenu(page, APP);
     await expectAccessible(page, { include: '[data-slot="sidebar"]' });
+  });
+}
+
+for (const frame of [true, false]) {
+  test(`with the frame ${frame ? "on" : "off"}, going from page to page moves nothing in the menu and nothing in the band`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, frame);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    // The entries that open a page of this console (the others go to the classic one).
+    const links = page.locator(`${APP.entries}[href^="/console"]`);
+    const hrefs = await links.evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+    expect(hrefs.length).toBeGreaterThan(4);
+    const pages = [...hrefs, hrefs[0]].map((href) => [
+      href,
+      async () => {
+        await page.locator(`${APP.entries}[href="${href}"]`).click();
+        await expect(page.locator(`${APP.entries}[href="${href}"]`)).toHaveAttribute("aria-current", "page");
+        await expect(page.locator("main h1")).toBeVisible();
+        await page.waitForLoadState("networkidle");
+      },
+    ]);
+    for (const [width, height] of [[1526, 780], [1366, 768], [2576, 1300]]) {
+      await page.setViewportSize({ width, height });
+      await expectNothingMoves(page, APP, pages, { label: `${width}x${height}` });
+    }
   });
 }
 
