@@ -2,7 +2,8 @@
 // every shadow and fill there and repaints the borders (packages/ui/src/styles.css). So only an outline shows where the
 // keyboard is: Tab through the kit's gallery, a field's own pages and an open menu; no control has an outline without the
 // focus, each has one with it, and on the screen it is a whole ring around the control. And what a fill or a colour said
-// is said another way: what is on or chosen, a button's shape, the lines of a chart; read on the screen in the gallery.
+// is said another way: what is on or chosen, the shape of a button, of a bar and of a box over the page, the lines of a
+// chart; read on the screen.
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -118,6 +119,33 @@ async function sidesShown(page, blank, control, undo) {
 
 /** The ring of the focused control. The focus is taken away to compare, and Tab goes on from there. */
 const ringShown = async (page, blank) => sidesShown(page, blank, await page.evaluateHandle(() => document.activeElement), (el) => el.blur());
+
+/**
+ * What is drawn along the middle of a mark or a bar, or along a chart's line: the share of it that stands out from the
+ * page, and the gaps between the parts that do.
+ */
+async function drawn(page, blank, mark) {
+  const points = await mark.evaluate((el) => {
+    el.scrollIntoView({ block: "center" });
+    const { x, y, width, height } = el.getBoundingClientRect();
+    if (!(el instanceof SVGPathElement)) return Array.from({ length: Math.ceil(width) }, (_, k) => [x + k, y + height / 2]);
+    const onScreen = el.getScreenCTM();
+    return Array.from({ length: Math.floor(el.getTotalLength()) }, (_, k) => {
+      const at = el.getPointAtLength(k).matrixTransform(onScreen);
+      return [at.x, at.y];
+    });
+  });
+  return blank.evaluate(
+    async ([a, points]) => {
+      const { picture, apart, ground } = globalThis;
+      const p = await picture(a);
+      const paper = ground(p);
+      const ink = points.map(([x, y]) => (apart(p.at(x, y), paper) ? "x" : " ")).join("");
+      return { share: ink.replaceAll(" ", "").length / ink.length, gaps: ink.trim().split(/ +/).length - 1 };
+    },
+    [await png(page), points],
+  );
+}
 
 /** The gallery's light and dark panels, each under a light and under a dark contrast theme: the person's choice of one does not follow the other. */
 async function* panels(page) {
@@ -280,37 +308,83 @@ test("a contrast theme: a trend's lines, and the marks that name them, are told 
   test.setTimeout(120_000);
   const blank = await reader(context);
   await signIn(page, "/console/gallery");
-  /** Along the middle of a mark, or along a line: the share that is drawn, and the gaps between the parts that are. */
-  const drawn = async (mark) => {
-    const points = await mark.evaluate((el) => {
-      el.scrollIntoView({ block: "center" });
-      const { x, y, width, height } = el.getBoundingClientRect();
-      if (!(el instanceof SVGPathElement)) return Array.from({ length: Math.floor(width) }, (_, k) => [x + k, y + height / 2]);
-      const onScreen = el.getScreenCTM();
-      return Array.from({ length: Math.floor(el.getTotalLength()) }, (_, k) => {
-        const at = el.getPointAtLength(k).matrixTransform(onScreen);
-        return [at.x, at.y];
-      });
-    });
-    return blank.evaluate(
-      async ([a, points]) => {
-        const { picture, apart, ground } = globalThis;
-        const p = await picture(a);
-        const paper = ground(p);
-        const ink = points.map(([x, y]) => (apart(p.at(x, y), paper) ? "x" : " ")).join("");
-        return { share: ink.replaceAll(" ", "").length / ink.length, gaps: ink.trim().split(/ +/).length - 1 };
-      },
-      [await png(page), points],
-    );
-  };
   const wrong = [];
   for await (const { panel, where } of panels(page)) {
     const mark = panel.locator('[data-slot="trend-legend"] li > span');
     const line = panel.locator('[data-slot="trend-chart"] svg path[fill="none"]');
     for (const [name, one, whole] of [["the first mark", mark.nth(0), true], ["the first line", line.nth(0), true], ["the second mark", mark.nth(1), false], ["the second line", line.nth(1), false]]) {
-      const { share, gaps } = await drawn(one);
+      const { share, gaps } = await drawn(page, blank, one);
       if (whole ? share < 0.9 || gaps : share < 0.3 || share > 0.9 || !gaps) wrong.push(`${name}, ${where}: ${share.toFixed(2)} drawn, ${gaps} gaps`);
     }
   }
+  expect(wrong).toEqual([]);
+});
+
+test("a contrast theme: a tooltip and the box of a chart's day have an edge", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const blank = await reader(context);
+  await signIn(page, "/console/gallery");
+  const wrong = [];
+  for await (const { panel, where } of panels(page))
+    // Each opens on the keyboard's focus.
+    for (const [name, opener, box] of [
+      ["the tooltip", panel.getByRole("button", { name: "Tooltip", exact: true }), panel.locator('[data-slot="tooltip-content"]')],
+      ["the day's box", panel.getByRole("group", { name: /^TrendChart/ }), panel.locator('[data-slot="trend-chart"] div[aria-hidden="true"]')],
+    ]) {
+      await opener.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await opener.focus();
+      await expect(box).toBeVisible();
+      const shown = await sidesShown(page, blank, box, (el) => (el.style.visibility = "hidden"));
+      if (shown < 0.6) wrong.push(`${name}, ${where}: ${shown.toFixed(2)} of its worst side`);
+    }
+  expect(wrong).toEqual([]);
+});
+
+test("a contrast theme: a bar shows its share, in Insights and in the provider's list of customers", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const blank = await reader(context);
+  const now = new Date().toISOString();
+  await page.route("**/v1/admin/insights?*", async (route) => {
+    const response = await route.fetch();
+    const topQuestions = [8, 2].map((count) => ({ question: `Question asked ${count} times`, count, lastAskedAt: now }));
+    await route.fulfill({ response, json: { ...(await response.json()), quotesWithheld: false, topQuestions } });
+  });
+  const wrong = [];
+  /** `shares`: what each bar of the page says, from the first one. */
+  const read = async (where, shares) => {
+    const bars = page.locator(':has(> [style*="--bar"])');
+    await expect(bars).toHaveCount(shares.length);
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ forcedColors: "active", colorScheme });
+      for (const [i, says] of shares.entries()) {
+        const { share, gaps } = await drawn(page, blank, bars.nth(i));
+        // Solid up to its share, then empty up to the frame's end.
+        if (Math.abs(share - says) > 0.06 || gaps !== (says < 1 ? 1 : 0)) wrong.push(`${where}, ${colorScheme}: ${share.toFixed(2)} drawn of ${says}, ${gaps} gaps`);
+      }
+    }
+  };
+  await signIn(page, "/console/insights?days=7");
+  await read("Insights", [1, 0.25]);
+
+  // The provider's console, from the platform API's answers (console-next-platform.spec.js).
+  const customer = {
+    id: "ten_e2e_bar", name: "Example customer", externalId: null, status: "active", metadata: {}, createdAt: now, updatedAt: now, suspendedAt: null, suspensionReason: null, deletion: null, dailyTokenCeiling: null, management: "status_only",
+    usage: { conversations: 10, inputTokens: 1000, outputTokens: 100 },
+    health: {
+      lastConversationAt: now, lastSignInAt: now, people: { active: 1, owners: 1, ownersWithoutSecondFactor: 0 }, sites: { total: 1, paused: 0, notReady: 0, blockingSteps: 0 }, tokensToday: 180_000, budgetUsedToday: 0.36, sitesOverBudget: 0,
+      failingSources: { count: 0, since: null }, handoffsWaiting: 0, computedAt: now,
+    },
+  };
+  await page.route("**/v1/admin/me", async (route) => {
+    const response = await route.fetch();
+    return response.ok() ? route.fulfill({ response, json: { ...(await response.json()), type: "operator" } }) : route.fulfill({ response });
+  });
+  await page.route("**/v1/platform/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/me")) return route.fulfill({ json: { kind: "operator", id: "usr_e2e_bar", name: "Example operator", email: "operator@example.org", role: "viewer", permissions: ["platform:tenants.read"], organization: { id: "ten_platform", name: "Example provider" } } });
+    return path.endsWith("/tenants") ? route.fulfill({ json: { items: [customer], nextCursor: null } }) : route.fallback();
+  });
+  await signIn(page, "/console/platform?view=list");
+  await read("the provider's customers", [0.36]);
   expect(wrong).toEqual([]);
 });

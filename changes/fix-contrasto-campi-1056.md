@@ -8,7 +8,9 @@
   switch looked the same on and off, the selected tab, the pressed button and the current page differed from the others
   only by bolder text, main buttons were bare words, and the marks beside the names of a chart's lines were missing. Now
   what is on or selected is filled with the theme's highlight colour, a switch shows its knob, buttons have a border, and
-  the chart's second line is dashed, as is its mark in the legend. Without a contrast theme nothing changes.
+  the chart's second line is dashed, as is its mark in the legend. The bars beside a figure, which were not drawn at
+  all, show their share, and tooltips and the box with a day's figures have an edge. Without a contrast theme nothing
+  changes.
 
 ## Per i clienti
 
@@ -19,4 +21,5 @@
   contrasto non cambia nulla.
 - **Nuova console (anteprima): con i temi a contrasto di Windows si distinguono stati, pulsanti e grafici.** Si vede se un
   interruttore è acceso o spento, quale scheda o pagina è aperta e dove sono i pulsanti; nei grafici la seconda linea è
-  tratteggiata, come il suo segno nella legenda. Senza un tema a contrasto non cambia nulla.
+  tratteggiata, come il suo segno nella legenda. Tornano visibili anche le barre accanto ai numeri e il bordo dei
+  riquadri di aiuto. Senza un tema a contrasto non cambia nulla.

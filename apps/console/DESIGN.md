@@ -185,7 +185,8 @@ organisation if it works with any accent; the contrast test runs every pair with
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **A Windows contrast theme** drops fills and the brand's colours too. What a fill says is said there with the theme's
   own colours and a shape: what is on, pressed, chosen or open is filled with `Highlight`, a switch shows its knob, a
-  button that is not plain text has a border, and a chart's second line is dashed, with its mark in the legend
+  button that is not plain text has a border, as have a tooltip and the box of a chart's day, a bar is a frame filled
+  as far as its share goes, and a chart's second line is dashed, with its mark in the legend
   (`packages/ui/src/styles.css`, same test). A new control whose state is only a fill or a colour needs the same.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a

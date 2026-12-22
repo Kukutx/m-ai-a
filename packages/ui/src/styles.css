@@ -139,6 +139,25 @@
     forced-color-adjust: none;
     background: linear-gradient(90deg, CanvasText 37.5%, transparent 0 62.5%, CanvasText 0);
   }
+  /* A bar is an empty frame, solid as far as its share goes. */
+  .bg-track:has(> .w-\(--bar\)) {
+    border: 1px solid CanvasText;
+  }
+  .w-\(--bar\) {
+    background-color: CanvasText;
+  }
+  /* A tooltip and the box of a chart's day lie over the page: an edge sets them off. The tooltip's arrow is a square on
+     its corner: the edge goes round the half that points out. */
+  [data-slot="tooltip-content"],
+  [data-slot="trend-chart"] div[aria-hidden="true"] {
+    border: 1px solid CanvasText;
+  }
+  [data-slot="tooltip-content"] > span > svg {
+    border: solid CanvasText;
+    border-width: 0 1px 1px 0;
+    background: Canvas;
+    fill: Canvas;
+  }
 }
 /* Inside menus and lists that clip their overflow (a contrast theme outlines the side menu's entries too, and an item
    the pointer gave the focus to). */
