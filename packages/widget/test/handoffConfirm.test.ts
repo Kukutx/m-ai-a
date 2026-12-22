@@ -13,6 +13,8 @@ const OLD = "2025-11-20T10:39:00.000Z";
 type Json = Record<string, unknown>;
 
 /** The server's texts of a request for a person, in Italian (languages.it.handoff). */
+/** The thanks after the leave-a-contact form, with the contact left (XC-26). */
+const SENT = IT.contactFormSent.replace("{contact}", "mario.rossi@example.com");
 const HO = {
   question: "Vuoi parlare con un operatore?",
   line: "La richiesta arriva al personale dell'ufficio.",
@@ -1053,8 +1055,10 @@ describe("the server's state and clock, the focus, the lines of an answered card
     // One link, one name: as at the limit, not its site's name nor its address.
     const a = w.$<HTMLAnchorElement>(".ga-handoff:not(.ga-busy) a")!;
     expect(a.getAttribute("href")).toBe(page);
-    expect(a.firstChild!.textContent).toBe(IT.contactPage);
+    expect(a.textContent!.replace(a.querySelector(".ga-sr")?.textContent ?? "", "")).toBe(IT.contactPage);
     expect(a.textContent).not.toContain("www.");
+    // Its icon stays on the line of the last word (XC-16).
+    expect(a.querySelector(".ga-link-end")!.firstChild!.textContent).toBe(IT.contactPage.split(" ").pop());
   });
 });
 
@@ -1495,18 +1499,27 @@ describe("operator hours (1.0.49)", () => {
       expect(form.querySelector(".ga-contact-privacy")!.textContent).toContain(IT.contactFormPrivacy);
       expect(form.querySelector<HTMLAnchorElement>(".ga-contact-privacy a")!.getAttribute("href")).toBe(PRIVACY);
       const submit = () => form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
-      const error = form.querySelector<HTMLElement>(".ga-contact-error")!;
+      // Each field's error right under it (1.0.55).
+      const errorOf = (field: HTMLElement) => field.parentElement!.querySelector<HTMLElement>(".ga-contact-error")!;
+      const error = errorOf(email);
       // Nothing: asks for an e-mail or a phone, on the e-mail field; nothing is sent.
       submit();
       await tick();
       expect([error.hidden, error.getAttribute("role"), error.textContent]).toEqual([false, "alert", IT.contactFormNeeded]);
       expect([email.getAttribute("aria-invalid"), email.getAttribute("aria-describedby")]).toEqual(["true", error.id]);
       expect(w.root.activeElement).toBe(email);
-      // A wrong phone: on the phone field.
+      // A wrong phone: said under the phone field, the e-mail's cleared.
       phone.value = "chiamatemi";
       submit();
       await tick();
-      expect([error.textContent, phone.getAttribute("aria-invalid"), w.root.activeElement]).toEqual([IT.contactFormInvalid, "true", phone]);
+      expect([errorOf(phone).textContent, phone.getAttribute("aria-invalid"), phone.getAttribute("aria-describedby"), w.root.activeElement]).toEqual([IT.contactPhoneInvalid, "true", errorOf(phone).id, phone]);
+      expect([error.hidden, email.getAttribute("aria-invalid"), email.hasAttribute("aria-describedby")]).toEqual([true, "false", false]);
+      // Both wrong: each under its own field, the focus on the first.
+      email.value = "mario@";
+      submit();
+      await tick();
+      expect([error.textContent, errorOf(phone).textContent, w.root.activeElement]).toEqual([IT.contactEmailInvalid, IT.contactPhoneInvalid, email]);
+      email.value = "";
       expect(sent()).toHaveLength(0);
       phone.value = "";
       email.value = " mario.rossi@example.com ";
@@ -1515,9 +1528,9 @@ describe("operator hours (1.0.49)", () => {
       await until(() => w.$(".ga-contact-sent"));
       expect(sent().map((r) => r.body)).toEqual([{ email: "mario.rossi@example.com", message: "Vorrei sapere lo stato della mia pratica." }]);
       const done = w.$(".ga-contact-sent")!;
-      expect([done.textContent, w.root.activeElement]).toEqual([IT.contactFormSent, done]);
+      expect([done.textContent, w.root.activeElement]).toEqual([SENT, done]);
       expect(w.$(".ga-contact-form")).toBeNull();
-      await until(() => w.said.join(" ").includes(IT.contactFormSent));
+      await until(() => w.said.join(" ").includes(SENT));
       // The request it made is waited for (no limit), as one passed on outside hours.
       await until(() => !w.waitBar().hidden);
     });
@@ -1542,7 +1555,7 @@ describe("operator hours (1.0.49)", () => {
       });
       fill(w);
       await until(() => w.$(".ga-contact-sent"));
-      expect(w.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
+      expect(w.$(".ga-contact-sent")!.textContent).toBe(SENT);
       expect(sent()).toHaveLength(2);
       expect(s.sent.map((r) => r.path).filter((p) => /privacy-ack|contact/.test(p))).toEqual([CONTACT, "/v1/conversations/conv_1/privacy-ack", CONTACT]);
     });
@@ -1569,7 +1582,7 @@ describe("operator hours (1.0.49)", () => {
       await until(() => w.$(".ga-contact-sent"));
       expect([w.$(".ga-contact-sent")!.textContent, w.$(".ga-contact-form")]).toEqual([IT.contactFormTaken, null]);
       await until(() => w.said.join(" ").includes(IT.contactFormTaken));
-      expect(w.said.join(" ")).not.toContain(IT.contactFormSent);
+      expect(w.said.join(" ")).not.toContain(SENT);
     });
   });
 
