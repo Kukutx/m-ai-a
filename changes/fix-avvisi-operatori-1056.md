@@ -1,6 +1,6 @@
 ### Changed
 
-- **A slow push service no longer holds back the other operators' notifications.** The browsers' push services are sent to side by side, and one that is slow or answers nothing makes neither the other computers nor the next notifications wait. A computer it takes nothing for now (429, or 503 with `Retry-After`) is left alone until then and sent to once more, and is never forgotten for it; an outage counts one failure a minute at most towards the ten after which a computer is forgotten. A notification not sent within 20 seconds is dropped; the log counts the computers left out.
+- **A slow push service no longer holds back the other operators' notifications.** The browsers' push services are sent to side by side, and one that is slow or answers nothing makes neither the other computers nor the next notifications wait. A computer it takes nothing for now (429, or 503 with `Retry-After`) is left alone until then and sent to once more, and is never forgotten for it, nor for an outage. A notification not sent within 20 seconds is dropped; the log counts the computers left out.
 - **A click on a notification brings the open console tab to the front, on the request.** With several tabs open it takes the one of the person the notification is for, the one in front first; a new tab opens only when there is none.
 
 ### Fixes

@@ -2930,6 +2930,8 @@
 "Request resolved: {0}.": "Richiesta risolta: {0}.",
 "{0} new request ↓": "{0} nuova richiesta ↓",
 "{0} new requests ↓": "{0} nuove richieste ↓",
+"{0} new requests": "{0} nuove richieste",
+"{0} requests to look at": "{0} richieste da vedere",
 "handled by {0}": "in carico a {0}",
 "handled by someone on the team": "in carico a un operatore",
 "Not resolved, a colleague took them over meanwhile: {0}.": "Non risolte, nel frattempo le ha prese in carico un collega: {0}.",
