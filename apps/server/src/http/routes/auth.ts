@@ -49,6 +49,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
+import { hasFirstRunName } from "../../lib/firstRunOrganization.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
@@ -275,7 +276,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({
         // An operator in the platform organization's own console says so (its platform role: GET /v1/platform/me).
         type: a.platformRole ? "operator" : a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: [...a.permissions], tenantId: a.tenantId,
-        tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
+        tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }, !!cfg.PLATFORM_ADMIN_TOKEN) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: await signInPageFor(sql, signInPage, a.tenantId) },
       });
     });

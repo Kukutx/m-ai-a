@@ -79,12 +79,25 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { answeredGaps, correctedReplies, GAPS_CHECKED, questionHash } from "../../knowledge/answerLinks.js";
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
+
+/**
+ * Knowledge gaps listed in Insights: the 20 open and the 20 answered most asked, found among the GAPS_CHECKED most asked
+ * after the answered ones are set apart (as the overview counts the open ones).
+ */
+const GAPS_SHOWN = 20;
+/** The first 20 open gaps and the first 20 answered ones (1.0.55), each in the order read (most asked first). */
+export function shownGaps<T extends { answer?: unknown }>(gaps: T[]): T[] {
+  let open = 0;
+  let answered = 0;
+  return gaps.filter((g) => (g.answer ? answered++ < GAPS_SHOWN : open++ < GAPS_SHOWN));
+}
 const Days = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
 /** Insights of one site or assistant (1.0.51); people limited to some sites always get only theirs. */
 const InsightsQuery = Days.extend({
@@ -515,10 +528,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     actorId: z.string().max(64).optional(),
     from: z.iso.datetime({ offset: true }).optional(),
     to: z.iso.datetime({ offset: true }).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
   });
   route(app, {
       method: "get", path: "/v1/admin/audit-log", tag: A, summary: "Audit log of admin changes",
-      description: "Newest first. `action` matches exactly (`widgets.update`) or by resource (`widgets`). Entries cannot be changed or deleted through the API.",
+      description:
+        "Newest first. `action` matches exactly (`widgets.update`) or by resource (`widgets`). Entries cannot be changed or deleted through the API. " +
+        "1.0.55: `q` finds the entries about something by its ID, or by part of its name, title or e-mail address, as it is named now " +
+        "(assistants, sites, sources, playbooks, test sets, actions, MCP servers, people, API keys) or as sent with the change. " +
+        `A search reads at most the ${AUDIT_SEARCH_WINDOW} newest entries the other filters leave: a page may hold fewer than \`limit\` entries, ` +
+        "or none, while `nextCursor` goes on.",
       auth: "admin", query: AuditQuery, response: { status: 200, schema: AuditEventList },
     },
     async (c, { query }) => {
@@ -766,8 +785,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const none = async (): Promise<never[]> => [];
       // A few at a time: the console shares the connection pool with visitors.
       const [counts, top, gaps, down, tools, guards, resolution, searchCounts, searchGaps] = await fewAtATime(REPORT_QUERY_WIDTH, [
-        () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string }[]>`
+        () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string; gaps: number }[]>`
           SELECT
+            (SELECT count(DISTINCT ${norm}) FROM runs r JOIN messages m ON m.id = r.user_message_id
+               WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)})::int AS gaps,
             (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS conversations,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}${ofConv(sql`r.conversation_id`)}) AS questions,
             (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}) AS unanswered,
@@ -778,13 +799,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
           FROM messages m WHERE m.tenant_id = ${tenantId} AND m.role = 'user' AND m.created_at >= ${from}${ofConv(sql`m.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
-        !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
-          SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
-          FROM runs r JOIN messages m ON m.id = r.user_message_id
+        !quotes ? none : () => sql<{ question: string; count: string; last: Date; assistants: string[] }[]>`
+          SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last, array_agg(DISTINCT cv.assistant_id) AS assistants
+          FROM runs r JOIN messages m ON m.id = r.user_message_id JOIN conversations cv ON cv.id = r.conversation_id
           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
-          GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
-        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null }[]>`
+          GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT ${GAPS_CHECKED}`,
+        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null; assistant_id: string }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,
+            (SELECT cv.assistant_id FROM conversations cv WHERE cv.id = a.conversation_id) AS assistant_id,
             (SELECT q.content FROM messages q WHERE q.conversation_id = a.conversation_id AND q.role = 'user'
                AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
           FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}${ofConv(sql`a.conversation_id`)}
@@ -821,6 +843,11 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           FROM searches x WHERE x.tenant_id = ${tenantId} AND x.created_at >= ${from} AND x.result_count = 0${siteIn(sql`x.widget_id`)}${assistantIs(sql`x.assistant_id`)}
           GROUP BY ${searchNorm} ORDER BY count(*) DESC, max(x.created_at) DESC LIMIT 20`,
       ]);
+      // Gaps and rated replies a verified answer was saved for since (1.0.55): moved out of the open list, marked corrected.
+      const [gapAnswers, fixedReplies] = await Promise.all([
+        answeredGaps(sql, tenantId, gaps.map((r) => ({ question: r.question, lastAskedAt: r.last, assistantIds: r.assistants }))),
+        correctedReplies(sql, tenantId, down.map((r) => ({ id: r.id, question: r.question, createdAt: r.created_at, assistantId: r.assistant_id }))),
+      ]);
       const k = counts[0]!;
       const rs = resolution[0]!;
       const sc = searchCounts[0]!;
@@ -837,8 +864,31 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         feedbackDown: dn,
         satisfaction: up + dn ? up / (up + dn) : null,
         topQuestions: top.map((r) => ({ question: r.question, count: Number(r.count), lastAskedAt: iso(r.last) })),
-        knowledgeGaps: gaps.map((r) => ({ question: r.question, count: Number(r.count), lastAskedAt: iso(r.last) })),
-        downvoted: down.map((r) => ({ conversationId: r.conversation_id, messageId: r.id, question: r.question ?? "", answer: r.answer, comment: r.comment, createdAt: iso(r.created_at) })),
+        knowledgeGaps: shownGaps(
+          gaps.map((r, i) => ({
+            question: r.question,
+            count: Number(r.count),
+            lastAskedAt: iso(r.last),
+            ...(questionHash(r.question) ? { gapKey: questionHash(r.question)! } : {}),
+            assistantIds: r.assistants,
+            ...(gapAnswers[i] ? { answer: gapAnswers[i] } : {}),
+          })),
+        ),
+        // Without the list (quotes withheld) nothing was checked: every gap counts as open.
+        knowledgeGapsOpen: Math.max(0, k.gaps - gapAnswers.filter(Boolean).length),
+        downvoted: down.map((r) => {
+          const corrected = fixedReplies.find((x) => x.messageId === r.id);
+          return {
+            conversationId: r.conversation_id,
+            messageId: r.id,
+            ...(r.assistant_id ? { assistantId: r.assistant_id } : {}),
+            question: r.question ?? "",
+            answer: r.answer,
+            comment: r.comment,
+            createdAt: iso(r.created_at),
+            ...(corrected ? { corrected: { sourceId: corrected.sourceId, answerId: corrected.answerId, at: corrected.at } } : {}),
+          };
+        }),
         tools: tools.map((r) => ({ name: r.name, calls: Number(r.calls), errors: Number(r.errors) })),
         guardrails: guards.map((r) => ({ kind: r.kind, count: Number(r.count) })),
         resolution: {

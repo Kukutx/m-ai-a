@@ -957,7 +957,7 @@ export class ModelRegistry {
 
   /**
    * This registry as configured, for what must not change with the state of the calls (the models a readiness
-   * confirmation covered): no model counts as refused by the address guard after a call, or as paused after
+   * confirmation covered): no model counts as refused by the address guard after a call, or as paused or down after
    * failures, and the data limit of `private` is the widest that a pause may open (as far as the least private
    * of its models, which answers first once those before it are paused). Shares all state with this registry.
    */
@@ -965,6 +965,7 @@ export class ModelRegistry {
     const view: ModelRegistry = Object.create(this, {
       cannotCall: { value: (d: ChatModel | undefined) => d?.refusedAddress ?? null },
       paused: { value: () => false },
+      down: { value: () => false },
       dataLimit: {
         value: (alias: string): PrivacyClass => {
           if (alias !== PRIVATE_ALIAS) return "external";

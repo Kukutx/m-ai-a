@@ -8,12 +8,15 @@ const bool = z
   .enum(["true", "false", "1", "0", "yes", "no"])
   .transform((v) => v === "true" || v === "1" || v === "yes");
 
-/** An https:// address with a host that parses (a port out of range, a bad host or `https:///x` refused here, by name). */
+/**
+ * An https:// address with a host that parses (a port out of range, a bad host or `https:///x` refused here, by name),
+ * without a user name or password (published to every site; browsers do not load such pictures) and not on port 0.
+ */
 function httpsAddress(v: string): boolean {
   if (!/^https:\/\/[^/\s]\S*$/.test(v)) return false;
   try {
     const url = new URL(v);
-    return url.protocol === "https:" && url.hostname !== "";
+    return url.protocol === "https:" && url.hostname !== "" && !url.username && !url.password && url.port !== "0";
   } catch {
     return false;
   }
