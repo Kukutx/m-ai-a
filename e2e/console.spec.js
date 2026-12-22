@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { adminKeyForm, allowConsoleError, expect, expectAccessible, menuViews, openCategory, openPage, seed, signIn, signInAs, storeUnreadableSecret, test, title, withTestDatabase } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 test("refuses a wrong admin key and stays on the sign-in page", async ({ page }) => {
   await page.goto("/admin/");
@@ -31,6 +32,8 @@ for (const lang of ["en", "it", "zh"]) {
 
 for (const colorScheme of ["light", "dark"]) {
   test(`every page meets WCAG 2.1 AA (axe, ${colorScheme} theme)`, async ({ page }) => {
+    // It opens every page of the menu and runs axe on each: 34-36 s on the test machine with nothing else running.
+    test.slow();
     await page.emulateMedia({ colorScheme });
     await page.goto("/admin/");
     await expectAccessible(page);
@@ -160,6 +163,8 @@ const adminApi = (page, method, path, body) =>
   );
 
 test("writes an assistant's texts in another language, under a language bar, and keeps them", async ({ page }) => {
+  // Long by nature (two languages written, saved and read back, the editor opened twice): 30 s is short on a busy machine.
+  test.setTimeout(60_000);
   const it = { greeting: "Ciao! Chiedimi pure del prodotto.", message: "Ho inoltrato la tua richiesta a un operatore: ti risponderemo presto." };
   await signIn(page);
   await openPage(page, "assistants");
@@ -1724,6 +1729,8 @@ test("keeps lists readable when the window is not wide (Italian)", async ({ page
       await openPage(page, view);
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 });
+        // At a phone's width the rows are closed: measured open.
+        for (const row of await page.locator("section.page:not(.pending) table").first().locator("tbody>tr").all()) await openRow(row);
         const { rows, fits } = await page.locator("section.page:not(.pending) table").first().evaluate(measureList);
         expect(rows.length).toBeGreaterThan(0);
         for (const row of rows) {
@@ -2501,4 +2508,62 @@ test("an action's timeout left empty is asked for in the form, not refused in mi
   const timeout = page.getByRole("dialog", { name: "New action" }).getByRole("spinbutton", { name: "Timeout (seconds)" });
   await timeout.fill("");
   expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);
+});
+
+test("a new action that writes asks the visitor first: the box follows the method until it is touched", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "actions");
+  await page.getByRole("button", { name: "New action" }).click();
+  const dialog = page.getByRole("dialog", { name: "New action" });
+  const asks = dialog.getByLabel("Ask the visitor before each call");
+  const method = dialog.locator("select[name=method]");
+  await expect(method).toHaveValue("POST");
+  await expect(asks).toBeChecked();
+  await method.selectOption("GET");
+  await expect(asks).not.toBeChecked();
+  await method.selectOption("DELETE");
+  await expect(asks).toBeChecked();
+  // Turned off by hand (a POST that only reads): the method no longer changes it.
+  await asks.uncheck();
+  await method.selectOption("GET");
+  await method.selectOption("PUT");
+  await expect(asks).not.toBeChecked();
+});
+
+test("a saved action asks once it is changed from a read into a write; the box can be cleared, and a write keeps its setting", async ({ page }) => {
+  await signIn(page);
+  const action = { name: "read_order", title: "Read an order", description: "Reads an order.", method: "GET", url: "https://api.example.com/orders" };
+  await page.evaluate(
+    async ([a, key]) => {
+      for (const body of [a, { ...a, name: "search_orders", title: "Search the orders", method: "POST", confirm: false }]) {
+        const r = await fetch("/v1/admin/actions", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(await r.text());
+      }
+    },
+    [action, seed().adminKey],
+  );
+  await openPage(page, "actions");
+  const open = async (title) => {
+    await page.getByRole("row", { name: title }).getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${title}` });
+    return { asks: dialog.getByLabel("Ask the visitor before each call"), method: dialog.locator("select[name=method]"), dialog };
+  };
+  const read = await open("Read an order");
+  await expect(read.asks).not.toBeChecked();
+  await read.method.selectOption("POST");
+  await expect(read.asks).toBeChecked();
+  // Back to a read: its own setting again.
+  await read.method.selectOption("GET");
+  await expect(read.asks).not.toBeChecked();
+  await read.method.selectOption("PUT");
+  await read.asks.uncheck();
+  await read.method.selectOption("DELETE");
+  await expect(read.asks).not.toBeChecked();
+  await read.dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Leave without saving" }).click();
+  // A write that was set not to ask keeps that with any method.
+  const post = await open("Search the orders");
+  await expect(post.asks).not.toBeChecked();
+  await post.method.selectOption("PUT");
+  await expect(post.asks).not.toBeChecked();
 });

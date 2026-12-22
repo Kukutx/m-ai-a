@@ -134,28 +134,28 @@ const pauseSince = (p, afterBadge) => {
 /** What each check looks at. A check this console does not know yet shows its id. */
 const TITLES = () => ({
   allowed_websites: tx("Allowed websites"),
-  channel: tx("Channel connected and on"),
-  model: tx("An AI model answers"),
+  channel: tx("Channel connection"),
+  model: tx("AI model"),
   privacy_notice: tx("Privacy notice"),
-  ai_disclosure: tx("Notice that answers come from AI"),
-  sources: tx("Knowledge synced"),
+  ai_disclosure: tx("Notice about AI"),
+  sources: tx("Knowledge sync"),
   retention: tx("Retention period for conversations"),
   safeguards: tx("Safeguards of the template"),
-  handoff: tx("Someone receives requests for a person"),
-  paused: tx("The chat is not paused"),
+  handoff: tx("Who receives requests for a person"),
+  paused: tx("Chat status"),
   model_expiry: tx("End dates of the AI models"),
-  output_marking: tx("Answers marked as AI-generated"),
-  official_sources: tx("Official websites can be searched"),
-  quality_tests: tx("Quality tests passed"),
+  output_marking: tx("Marking of AI-generated answers"),
+  official_sources: tx("Search of official websites"),
+  quality_tests: tx("Quality tests"),
   assistant_languages: tx("The assistant's texts in other languages"),
   widget_languages: tx("The widget's texts in other languages"),
   answer_languages: tx("Languages the widget answers in"),
-  suggestions_answered: tx("Suggested questions the sources answer"),
+  suggestions_answered: tx("Answers to the suggested questions"),
   suggestions_feed: tx("Feed of suggested questions"),
   suggestions_quotes: tx("Suggested questions while answers are only quotes"),
   privacy_review: tx("Review by the data protection officer"),
   minors_safeguards: tx("Visitors who may be minors"),
-  security_contact: tx("Security contact published"),
+  security_contact: tx("Security contact"),
 });
 
 /**
@@ -304,7 +304,7 @@ function describe(item) {
     case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
     // The alias is named in AI models, not here: office staff read this.
-    case "model:quotes_only": return tx("No AI model answers this assistant's questions: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
+    case "model:quotes_only": return tx("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok": return tx("A language model writes the answers.");
     // The category's own name in the widget editor, which the item's link opens (WIDGET_SECTIONS).
     case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", tx("Texts for visitors"));
@@ -419,6 +419,8 @@ const STATE = () => ({
 export const WIDGET_SECTIONS = { allowed_websites: "general", privacy_notice: "texts" };
 /** The field there, which the editor brings into view with the focus (views/widgets.js, showField). */
 const WIDGET_FIELDS = { allowed_websites: "origins", privacy_notice: "privacyUrl" };
+/** Where in the widget editor an item of that widget is fixed: its category and field, or null. */
+export const widgetFixPlace = (item) => (item.fix?.page === "widgets" && WIDGET_SECTIONS[item.id] ? { section: WIDGET_SECTIONS[item.id], field: WIDGET_FIELDS[item.id] ?? null } : null);
 
 /** Where the item is fixed: its page, the item opened there and, in the widget editor, the category with the field. */
 export function fixHref(fix, itemId = null) {
@@ -464,8 +466,7 @@ function confirmDialog(widgetId, item) {
       },
       text,
       field(tx("Note (optional)"), note, tx("Who decided, and on which document. Your name and today's date are recorded.")),
-      msg,
-      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") }), { msg }),
     );
     const dlg = modal(CONFIRM_TITLES()[item.id] ?? tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
     dlg.classList.add("narrow");
@@ -474,8 +475,12 @@ function confirmDialog(widgetId, item) {
   });
 }
 
-/** The list of one widget's items; `refresh` reloads it after a confirmation. */
-export function readinessPanel(r, refresh) {
+/**
+ * The list of one widget's items; `refresh` reloads it after a confirmation. `here`: the page it is shown on (in one of
+ * its dialogs), whose items get no link to it: the person is there already. `inPlace(item)`: for an item fixed in the
+ * form the list is shown over, { text, go }: its link keeps its address but acts there (go), so nothing typed is lost.
+ */
+export function readinessPanel(r, refresh, { here = null, inPlace = null } = {}) {
   const canWrite = allowed("config:write");
   const titles = TITLES();
   const pages = PAGES();
@@ -489,7 +494,9 @@ export function readinessPanel(r, refresh) {
     const href = fixHref(item.fix, item.id);
     const c = item.confirmation;
     const actions = [];
-    if (item.state === "todo" && href) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
+    const local = item.state === "todo" && href ? inPlace?.(item) : null;
+    if (local) actions.push(h("a", { class: "btn", href, text: local.text, onclick: (e) => (e.preventDefault(), local.go()) }));
+    else if (item.state === "todo" && href && item.fix.page !== here) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
     if (canWrite && item.state === "todo" && (item.manual || item.confirmable)) {
       actions.push(h("button", { class: "btn", type: "button", text: item.manual ? tx("Confirm…") : tx("Confirm as intended…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
     }
@@ -536,14 +543,14 @@ export function readinessPanel(r, refresh) {
 
 /**
  * A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. Its `loaded`
- * settles once the first check (or its error) is shown.
+ * settles once the first check (or its error) is shown. `here`: as for readinessPanel.
  */
-export function readinessBox(widgetId) {
+export function readinessBox(widgetId, { here = null, inPlace = null } = {}) {
   const box = h("div", { class: "rd-box", "aria-busy": "true" }, h("p", { class: "muted small", text: tx("Checking…") }));
   const load = async () => {
     try {
       const r = await readinessOf(widgetId);
-      box.replaceChildren(readinessPanel(r, load));
+      box.replaceChildren(readinessPanel(r, load, { here, inPlace }));
     } catch (err) {
       box.replaceChildren(errorNotice(err));
     } finally {

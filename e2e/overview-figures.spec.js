@@ -1,7 +1,7 @@
 // Overview's figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where five in
-// a row cut the Italian ones; the numbers of a row on one line whatever the length of their names; and one of something said
-// as one.
-import { expect, signIn, test } from "./helpers.js";
+// a row cut the Italian ones; the numbers of a row on one line whatever the length of their names; the chart's numbers and dates;
+// and one of something said as one.
+import { expect, openPage, signIn, test } from "./helpers.js";
 
 /** The five figures; the page's other tiles (System health) are drawn the same way, with no icon. */
 const TILES = "section.page:not(.pending) .grid>.kpi";
@@ -163,6 +163,46 @@ test("several are said as several", async ({ page }) => {
   });
 });
 
+test("the chart of the days: whole numbers on its lines, a date under its own bar", async ({ page }) => {
+  let days = [];
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const res = await route.fetch();
+    const daily = days.map((conversations, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), conversations, resolved: 0, handoffs: 0 }));
+    await route.fulfill({ response: res, json: { ...(await res.json()), daily } });
+  });
+  await signIn(page);
+  for (const [counts, scale, dates] of [
+    [[0, 1, 0, 0, 0, 0, 1], ["0", "1"], 7],
+    [[0, 0, 3, 0, 0, 0, 3], ["0", "1", "2", "3"], 7],
+    [[9, 4, 0, 0, 0, 1, 2], ["0", "5", "10"], 7],
+    [Array.from({ length: 30 }, (_, i) => i + 12), ["0", "20", "40", "60"], 6],
+    [Array.from({ length: 90 }, () => 100), ["0", "50", "100"], 6],
+  ]) {
+    days = counts;
+    await openPage(page, "insights");
+    await openPage(page, "overview");
+    const chart = page.locator("section.page:not(.pending) .chart-wrap");
+    await expect(chart.locator(".chart-scale>span")).toHaveText(scale);
+    await expect(chart.locator(".chart-ticks>span:visible")).toHaveCount(dates);
+    const off = await chart.evaluate((el) => {
+      const cols = [...el.querySelectorAll(".chart .hit")].map((c) => c.getBoundingClientRect()).map((b) => (b.left + b.right) / 2);
+      const middle = (b) => (b.left + b.right) / 2;
+      const names = [...el.querySelectorAll(".chart .col")].map((c) => c.getAttribute("aria-label").split(":")[0]);
+      return [...el.querySelectorAll(".chart-ticks>span")].map((t) => Math.abs(middle(t.getBoundingClientRect()) - cols[names.indexOf(t.textContent)]));
+    });
+    expect(Math.max(...off)).toBeLessThan(1);
+    // Each number on its line, and no bar above the last one.
+    const lines = await chart.evaluate((el) => {
+      const y = (all) => all.map((x) => x.getBoundingClientRect()).map((b) => (b.top + b.bottom) / 2).sort((a, b) => a - b);
+      const top = el.querySelector(".chart").getBoundingClientRect().top;
+      return { numbers: y([...el.querySelectorAll(".chart-scale>span")]), lines: y([...el.querySelectorAll(".chart .axis")]), over: Math.max(...[...el.querySelectorAll(".chart .bar")].map((b) => top - b.getBoundingClientRect().top)) };
+    });
+    expect(lines.lines).toHaveLength(scale.length);
+    lines.numbers.forEach((n, i) => expect(Math.abs(n - lines.lines[i]), `${scale} at ${i}`).toBeLessThan(1.5));
+    expect(lines.over).toBeLessThan(1);
+  }
+});
+
 for (const text of [16, 20]) {
   test(`a number of millions stays whole and inside its tile at any width, and no tile scrolls: text at ${text} px`, async ({ page }) => {
     test.slow(); // over a hundred widths
@@ -187,10 +227,89 @@ for (const text of [16, 20]) {
   });
 }
 
+test("the chart fills its card beside a list up to a height that reads as a chart, a long list goes across under it, and a phone keeps its height", async ({ page }) => {
+  let listed = 5;
+  let talks = true;
+  await page.route(/\/v1\/admin\/(readiness|mcp-servers)(\?|$)/, (route) => route.fulfill({ json: route.request().url().includes("readiness") ? { items: [] } : [] }));
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const daily = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${10 + i}`, conversations: talks ? 4 + i : 0, resolved: 0, handoffs: 0 }));
+    const mcp = Array.from({ length: listed }, (_, i) => ({ id: `mcp_${i}`, name: `Diary of the offices ${i + 1}`, error: "ENOTFOUND diary.invalid" }));
+    const none = { waitingHandoffs: 0, knowledgeGaps: 0, downvoted: 0, failedAnswers: 0, failedSources: [], expiringModels: [], pausedWidgets: [], nobodyAlerted: false };
+    await route.fulfill({ response, json: { ...body, daily, attention: { ...body.attention, ...none, failedMcpServers: mcp } } });
+  });
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await openPage(page, "overview");
+  const card = page.locator("section.page:not(.pending) .split>.card").first();
+  const room = () => card.evaluate((el) => ({ card: el.getBoundingClientRect().height, chart: el.querySelector(".chart").getBoundingClientRect().height, under: el.getBoundingClientRect().bottom - el.querySelector(".chart-ticks").getBoundingClientRect().bottom }));
+  const wide = await room();
+  expect(wide.chart, JSON.stringify(wide)).toBeGreaterThan(200);
+  expect(wide.under, JSON.stringify(wide)).toBeLessThan(40);
+  // Why, in the console's words, not the server's.
+  const list = page.locator("section.page:not(.pending) .attention");
+  await expect(list).toContainText("The server could not be reached, or it did not answer as an MCP server.");
+  await expect(list).not.toContainText("ENOTFOUND");
+  // Never taller than a chart reads, whatever the list, the window and the size of the text.
+  for (const [width, height, text] of [[1024, 768, "100%"], [1366, 768, "200%"], [1920, 1080, "100%"]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
+    expect((await room()).chart, `${width} px, ${text}`).toBeLessThan(height * 0.62);
+  }
+  await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+  // Ten things to look at: across the page under the chart, so nothing beside them stays empty.
+  listed = 10;
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await openPage(page, "webhooks");
+  await openPage(page, "overview");
+  await expect(list.locator(">li")).toHaveCount(10);
+  const [chart, things] = await page.locator("section.page:not(.pending) .split>.card").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })));
+  expect([chart.left, chart.right]).toEqual([things.left, things.right]);
+  expect(things.top).toBeGreaterThan(chart.bottom);
+  // No conversations: a sentence, in a card its size beside a long list too.
+  [talks, listed] = [false, 6];
+  await openPage(page, "webhooks");
+  await openPage(page, "overview");
+  await expect(card).toContainText("No conversations in this period yet.");
+  expect((await card.boundingBox()).height).toBeLessThan(200);
+  talks = true;
+  await openPage(page, "webhooks");
+  await openPage(page, "overview");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => Math.round((await room()).chart)).toBe(150);
+});
+
 test("who answered is a figure as the others: the most used kind's share, the other kinds under it", async ({ page }) => {
   await overview(page);
   const who = page.locator(TILES).filter({ hasText: "Chi ha risposto" });
   await expect(who.locator(".v")).toHaveText("90%");
   await expect(who.locator(".small.muted").first()).toHaveText("Modello cloud");
   await expect(who.locator("li")).toHaveText([/^Solo citazioni\s*10%$/, /^Non più configurato\s*1%$/]);
+});
+
+// «Needs attention» says a failing knowledge source and MCP server in the person's words, the same sentences as the pages
+// it leads to and «Health and forecast»; the server's own text (English, for whoever runs the server) stays on those
+// pages under «Technical details».
+test("Needs attention says a failing source and MCP server in the person's language, without the server's own text", async ({ page }) => {
+  const sourceError = "the site does not answer at https://example.org/ (the name was not found), so no page was read and nothing changed";
+  const mcpError = "The server could not be reached (ENOTFOUND): check the address and that the server is online.";
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const failedSources = [{ id: "src_e2e", name: "Sito informativo e2e", error: sourceError }];
+    const failedMcpServers = [{ id: "mcp_e2e", name: "Agenda degli uffici e2e", error: mcpError }];
+    await route.fulfill({ response, json: { ...body, attention: { ...body.attention, failedSources, failedMcpServers } } });
+  });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "overview");
+  const card = page.locator("section.page:not(.pending) .card").filter({ has: page.getByRole("heading", { name: "Da controllare", exact: true }) });
+  await expect(card.getByRole("link", { name: "Aggiornamento della fonte non riuscito: Sito informativo e2e", exact: true })).toBeVisible();
+  await expect(card.getByRole("link", { name: "Server MCP non raggiungibile: Agenda degli uffici e2e", exact: true })).toBeVisible();
+  await expect(card).toContainText("Apri Base di conoscenza e usa Aggiorna ora; se non riesce di nuovo, verifica che il sito o l'API siano raggiungibili.");
+  await expect(card).toContainText("Non è stato possibile raggiungere il server, oppure non ha risposto come un server MCP.");
+  const text = await card.innerText();
+  expect(text).not.toContain(sourceError);
+  expect(text).not.toContain(mcpError);
+  expect(text).not.toMatch(/ENOTFOUND|could not be reached|does not answer|nothing changed/);
 });

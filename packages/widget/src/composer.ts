@@ -211,8 +211,10 @@ export class Composer {
       // The window lost the focus (another window, another tab): the button keeps it within the page.
       if (!document.hasFocus() && (this.sendBtn.getRootNode() as ShadowRoot).activeElement === this.sendBtn) return;
       this.sendFocused = false;
+      this.sendBtn.classList.remove("ga-quiet");
       this.syncSendButton();
     });
+    this.sendBtn.addEventListener("keydown", () => this.sendBtn.classList.remove("ga-quiet"));
     this.micBtn.addEventListener("click", () => this.toggleVoice());
     this.dictDiscard.addEventListener("click", () => this.endVoice(false));
     this.dictKeep.addEventListener("click", () => this.endVoice(true));
@@ -278,6 +280,8 @@ export class Composer {
     // Focusable while it is still off, until the answer starts (see syncSendButton).
     this.sendFocused = true;
     this.syncSendButton();
+    // Moved here by the page, not by the person: no ring of its own beside the box's, until a key is pressed on it.
+    this.sendBtn.classList.add("ga-quiet");
     this.sendBtn.focus({ preventScroll: true });
   }
 

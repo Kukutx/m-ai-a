@@ -213,9 +213,10 @@ function Budgets({ budgets, f }: { budgets: CapacityBudget[]; f: Formats }) {
   const limited = budgets.filter((b): b is CapacityBudget & { budget: number } => b.budget !== null);
   const columns: Column<CapacityBudget & { budget: number }>[] = [
     { head: t("Widget"), cell: (b) => <span className="font-medium">{b.widgetName}</span> },
-    { head: t("Used today"), numeric: true, cell: (b) => t("{0} of {1} ({2})", f.num(b.usedToday), f.num(b.budget), f.share(b.usedToday, b.budget)) },
+    { head: t("Used today"), numeric: true, glance: "label", cell: (b) => t("{0} of {1} ({2})", f.num(b.usedToday), f.num(b.budget), f.share(b.usedToday, b.budget)) },
     {
       head: t("At this pace"),
+      glance: (b) => (b.usedUp ? <span className="font-medium text-destructive">{t("Used up until {0}", f.when(b.resetsAt))}</span> : null),
       cell: (b) =>
         b.usedUp ? (
           <span className="font-medium text-destructive">{t("Used up until {0}", f.when(b.resetsAt))}</span>
@@ -258,7 +259,7 @@ function WhoAnswered({ report, days, f }: { report: CapacityReport; days: Period
       ),
     },
     { head: t("Kind"), cell: (d) => <Badge variant="outline">{t(KIND[d.kind])}</Badge> },
-    { head: t("Answers"), numeric: true, cell: (d) => f.num(d.answers) },
+    { head: t("Answers"), numeric: true, glance: "label", cell: (d) => f.num(d.answers) },
     {
       head: t("Failed over"),
       numeric: true,

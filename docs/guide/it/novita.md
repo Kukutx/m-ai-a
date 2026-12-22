@@ -2,6 +2,203 @@
 
 Che cosa cambia, versione per versione, per chi usa l'assistente: amministratori, redattori dei contenuti e operatori. Per ogni versione trovi, quando serve, che cosa fare prima di aggiornare, poi le novità, le modifiche e le correzioni. L'elenco completo e tecnico, in inglese, è nel [registro delle modifiche](../../../CHANGELOG.md).
 
+## 1.0.56
+
+### Prima di aggiornare
+
+- **File della console modificati a mano sul server.** Se chi gestisce il server ha modificato a mano un file della
+  console, la modifica non ha più effetto dopo l'aggiornamento: va riportata nei sorgenti, oppure si imposta
+  `CONSOLE_BUNDLE=false`. Chi non ha modificato nulla non deve fare niente.
+- **Richieste agli uffici: nessuna azione necessaria.** Di base l'ufficio lo sceglie ancora chi scrive, come prima.
+- **Single sign-on (SSO) con un provider che non dice se l'indirizzo e-mail è verificato** (per esempio Microsoft Entra ID senza l'attestazione facoltativa `xms_edov`): chi non ha ancora fatto l'accesso viene rifiutato finché il provider non dice che il suo indirizzo è verificato. Vale per le persone invitate e, se gli account si creano al primo accesso, per ogni nuovo collega. Prima dell'aggiornamento chiedete al vostro reparto IT di inviare l'attestazione; oppure, subito dopo, un proprietario spunta **Il provider non indica mai se gli indirizzi e-mail sono verificati**. Chi ha già fatto l'accesso con SSO non è toccato.
+
+### Novità
+
+- **In Utenti e accesso vedi chi riceve gli avvisi delle richieste.** Per ogni persona che può rispondere leggi se gli avvisi con la console chiusa sono attivi. Lo vedono solo Proprietario e Amministratore.
+- **La Panoramica segnala quando una richiesta non arriverebbe a nessuno.** In **Da controllare** compare una riga se, nell'orario degli operatori, i visitatori possono chiedere un operatore ma, con la console chiusa, nessuno lo saprebbe: né dalle notifiche, né da un'e-mail, né da un helpdesk collegato.
+- **L'avviso sull'IA: si sceglie dove mostrarlo.** In *Widget → Modifica → Testi per i visitatori*, **Avviso sull'IA** ha tre scelte: **All'inizio della conversazione**, una volta, sotto il messaggio di benvenuto; **Sempre, in fondo alla chat**, sotto la casella di testo; **Non mostrato**. Un widget nuovo non lo mostra: al suo posto c'è la sigla «IA» accanto al nome dell'assistente, in alto nella chat, visibile da subito e tolta solo mentre risponde un operatore. L'anteprima accanto ai campi segue la scelta. I widget che avete già continuano a mostrarlo sotto la casella di testo. La sigla «IA» sotto le risposte resta sempre.
+- **Icona e logo predefiniti nuovi**: dove non è impostato un logo, la console mostra il marchio di M-AI-A.
+- **Le richieste possono arrivare da sole all'ufficio giusto.** Nella pagina **Uffici**, **Chi sceglie l'ufficio** può passare da **Chi scrive** ad **Automatico, per argomento**: la richiesta di parlare con una persona va all'ufficio che riguarda chiaramente. Il cittadino legge quale ufficio se ne occupa prima di confermare e può sceglierne un altro, prima che qualcuno venga avvisato e finché nessuno ha risposto. Se non è chiaro, se gli uffici adatti sono due o se si è passati a parlare d'altro, l'assistente non tira a indovinare: chiede. Vale nella chat del sito e nei canali di messaggistica.
+- **Gli argomenti di ogni ufficio.** Accanto alla frase che descrive l'ufficio si possono elencare gli argomenti di cui si occupa, uno per riga: «carta d'identità», «cambio di residenza», «TARI». Decidono solo questi, quindi conviene che siano precisi: «rimborso TARI» invece di «rimborso».
+- **Quante richieste sono arrivate subito al posto giusto.** Per ogni ufficio la pagina mostra quante delle richieste arrivate per prime lì ci sono rimaste, negli ultimi 7, 30 o 90 giorni.
+- **Ogni assistente può proporre solo alcuni uffici.** Di base li propone tutti, come prima. Per un assistente dedicato a un tema, per esempio il turismo, si possono scegliere i soli uffici che lo riguardano: vale nella chat del sito e nei canali di messaggistica. Le richieste già aperte restano nel loro ufficio e un operatore può sempre trasferirle a qualsiasi ufficio. Senza nessun ufficio scelto le richieste vanno alla coda generale; un ufficio eliminato nel frattempo viene indicato per nome, da togliere senza ricaricare la pagina.
+- **Le azioni delle righe sono icone, su ogni schermo e in ogni elenco della console.** Modifica, Cronologia, Incorpora, Documenti, Prova, Elimina e le altre erano parole e riempivano le righe. Ora ognuna è un'icona, la stessa in tutte le pagine, e il suo nome compare sopra quando ci si passa con il mouse, ci si arriva con la tastiera o ci si tiene sopra il dito. Quello che elimina o revoca diventa rosso e chiede sempre conferma. Nel menu «⋯» le stesse icone stanno accanto alle parole.
+- **Il nome sopra un'icona e i menu delle righe sono leggeri e lasciano intravedere la pagina,** con il testo sempre ben leggibile. Con le impostazioni del sistema per meno trasparenza o più contrasto sono pieni.
+
+### Modifiche
+
+- **L'avviso predefinito è più breve.** «L'IA può sbagliare»: un tocco mostra il testo completo. Quello del modello «Servizi pubblici», se non lo avete cambiato, diventa «L'IA può sbagliare. Non inserire dati personali.». Un avviso scritto da voi resta com'è, parola per parola.
+- **L'informativa privacy è sempre nel menu della chat** (⋯), ovunque sia l'avviso sull'IA.
+- **I nuovi widget creati dal modello «Servizi pubblici» chiedono alla chiusura se conservare la conversazione.** Se il cittadino sceglie «Sì», la ritrova sul proprio dispositivo per 7 giorni, anche dopo aver chiuso il browser; chiudendo la scheda, senza una scelta o dopo un «No», sul dispositivo non resta nulla della conversazione. «No» la cancella subito anche dalla scheda aperta, tranne quando il cittadino ha lasciato una richiesta al team: allora non cancella nulla, e la conversazione resta nella scheda, dove arriva la risposta e dove può leggerla anche chi usa il computer dopo di lui, finché la scheda non viene chiusa. I widget già creati restano come sono: per averlo, attivate le due opzioni in *Privacy e funzioni*.
+- **La conservazione sul dispositivo funziona allo stesso modo con e senza la domanda alla chiusura.** Se ne conserva una alla volta, e ciò che resta sul dispositivo apre solo quella. «Non conservare più» vale anche sul server: nella scheda aperta la conversazione continua, dal dispositivo non si riapre.
+- **La console si apre più in fretta.** Al primo accesso il browser scarica 8 file della console invece di 83 (in tutto
+  circa 380 KB invece di circa 2,2 MB), e li conserva fino alla versione successiva.
+- **Se il server è occupato o la connessione cade, la console riprova da sola.** Prima poteva restare una pagina bianca;
+  ora la console riprova fino a tre volte e, se non basta, lo dice e mostra il pulsante «Riprova». Un salvataggio
+  non viene mai inviato due volte: se il server non lo accetta, la console lo dice e quanto scritto resta nel modulo.
+- **Il colore predefinito è il verde acqua di M-AI-A, non più il blu.** Un widget nuovo, la pagina di prova e l'icona
+  della console nella scheda del browser hanno ora il colore di M-AI-A (`#0b7f86`), leggibile con il tema chiaro e con
+  quello scuro.
+  - **I widget che hai già restano del loro colore, anche se è il blu**: il colore è salvato in ogni widget da quando è
+    stato creato, e l'aggiornamento non lo cambia. Per passare al verde acqua, apri il widget e imposta **Colore
+    principale** su `#0b7f86`.
+  - **Se preferisci il blu in un widget nuovo**, imposta **Colore principale** su `#2563eb`. Se crei o modifichi i widget
+    con le API, indica sempre `accentColor`: un tema inviato senza colore prende il verde acqua.
+- **«Consigliato» compare solo quando l'ufficio è chiaramente quello giusto.** Prima bastava una parola in comune e a volte il segno era sull'ufficio sbagliato. Ora, se non è chiaro, nessun ufficio è segnato e i più probabili sono in cima all'elenco. La sola frase non basta più: per rivedere «Consigliato» vanno aggiunti gli argomenti. I nomi nell'elenco sono ora al centro del pulsante in altezza.
+- **Chi viene passato a un ufficio chiuso legge quando riprende.** Se una richiesta viene trasferita a un ufficio dove in quel momento non c'è nessuno disponibile, il cittadino legge anche quando quell'ufficio riprende il servizio, secondo i suoi orari, oltre ai contatti già mostrati.
+- **Impostazioni sul telefono: un elenco invece di una pagina lunga.** Ogni riquadro mostra il titolo e una riga con i valori principali, o con ciò che non va; con un tocco sul titolo si apre. Un riquadro che aspetta una risposta (una richiesta di accesso, il recupero di un account, un operatore al lavoro nella console) è già aperto e dice che cosa succede e quando; resta aperto anche un riquadro con modifiche non salvate.
+- **Menu laterale più comodo.** Le voci del menu, «Aiuto» e il riquadro dell'account scorrono insieme alla pagina, senza parti fisse, barre di scorrimento o spazi vuoti in fondo.
+- **Riquadro dell'account.** Mostra per intero nome, ruolo e organizzazione, anche quando sono lunghi. «Assente» compare accanto al ruolo.
+- **Richieste all'operatore.** L'elenco, la conversazione e la casella di risposta restano sempre visibili mentre il menu scorre.
+- **Dal telefono.** Un nome lungo dell'organizzazione prende due righe nella barra in alto, e «Aiuto» sta alla fine della barra.
+- **Widget e assistenti: le azioni di ogni riga sono le stesse a ogni larghezza.** Entrambi gli elenchi iniziano con
+  «Modifica»; ogni azione è un'icona che mostra il suo nome. «Elimina»
+  è l'ultima nella riga dell'assistente e sta nel menu «⋯» del widget. Sospendere e riprendere un widget
+  chiedono sempre conferma, e il widget sospeso lo dice nella sua riga. Se un widget è stato sospeso nel frattempo
+  con un avviso, «Sospendi» lo dice e conserva l'avviso.
+- **«Privacy e funzioni» dice cosa fa ogni scelta**, con un solo promemoria: indicare nell'informativa privacy quello
+  che si attiva. La dettatura vocale dice che Chrome ed Edge inviano l'audio al loro produttore; per i computer
+  condivisi si consiglia la domanda alla chiusura della chat. Nessuna impostazione predefinita cambia.
+- **Moduli di widget e assistenti più chiari.** Le spiegazioni seguono l'opzione scelta, il fuso orario si sceglie da
+  un elenco, l'accesso di una fonte si legge in parole («Tutti», «Chi ha effettuato l'accesso») e la nota della modifica
+  si chiama «Nota per la cronologia (facoltativa)».
+- **La verifica prima della pubblicazione aperta dal widget** porta al campo da correggere nello stesso modulo, senza
+  perdere quanto scritto; il confronto tra versioni mostra anche leggi e siti ufficiali.
+- **Console: il glossario di ricerca si salva come ogni altro modulo**, con lo stato del salvataggio accanto a «Salva».
+- **Risposte verificate di una fonte:** «Importa CSV» ed «Esporta CSV» restano affiancati; «Aggiungi una risposta» va
+  da solo sulla riga successiva quando i tre pulsanti non stanno su una riga.
+- **Canali su un telefono stretto, con il testo alla dimensione normale:** una parola lunga in un suggerimento non porta
+  più i campi della finestra fuori dal riquadro.
+- **Console: elenchi più ordinati.** Le azioni di ogni riga (Base di
+  conoscenza, Analisi, Chiavi API, Canali, Azioni, Server MCP, Procedure, Orari degli operatori) sono icone con il
+  loro nome, e ogni riga ha lo stesso aspetto. «Elimina» nella Base di conoscenza e «Rimuovi» nei Server MCP sono sotto «⋯», e
+  su tablet la Base di conoscenza vi mette anche «Carica file» e «Aggiorna ora», così l'elenco non scorre di lato. Le impostazioni decise dal gestore del server si leggono come testo invece che
+  come un modulo grigio. In «Analisi» un articolo suggerito mostra i primi due punti, gli altri con «Mostra tutto», e
+  sul telefono le domande si leggono per intero. Una nuova azione che modifica dati chiede conferma al visitatore
+  prima di ogni chiamata.
+- **Console: testi e stati più chiari.** Un server MCP collegato dice «Collegato»; un canale dice quali campi mancano
+  prima di poterlo accendere; negli orari degli operatori una fascia che si sovrappone a un'altra viene indicata con
+  il giorno e il numero; i controlli di prontezza hanno titoli che dicono di cosa parlano; gli esempi iniziano con
+  «ad es.». Caricando dei file, l'esito di ciascuno resta nella finestra.
+- **Sul telefono gli elenchi della console sono brevi.** Ogni riga mostra il nome, lo stato e il valore più utile (quando, quanti); con un tocco sulla riga si aprono gli altri valori e le azioni, con un altro tocco si richiude. Il pulsante «Dettagli» di «Utenti e accesso» e «Base di conoscenza» non serve più. Le righe aperte restano aperte quando l'elenco si aggiorna. Date e orari dicono a che cosa si riferiscono («Aggiornato: 14:49»; nel «Registro delle attività» «Oggi, 14:33» o il giorno).
+- **Nuova console: su un tablet, e su un computer con il testo più grande, gli elenchi restano tabelle,** anche in «Base di conoscenza», con le colonne che ci stanno e gli altri valori in una riga sotto, invece di schede alte o di nomi spezzati. Una tabella che ci sta non cambia.
+- **Conversazioni su uno schermo molto largo:** lo spazio in più è diviso fra le colonne, così titolo e valori si leggono su una riga.
+- **Le notifiche agli operatori arrivano senza aspettarsi a vicenda.** Se il servizio di notifiche di un browser è lento o non risponde, gli altri computer ricevono comunque subito l'avviso.
+- **Un clic sulla notifica porta in primo piano la console già aperta**, direttamente sulla richiesta. Una nuova scheda si apre solo se non ce n'è già una.
+- **Il promemoria agli amministratori per una richiesta arrivata da più di un'ora dice «Richiesta ancora in attesa»** invece di «Nuova richiesta», per esempio il lunedì mattina per una richiesta del venerdì sera.
+- **Le azioni di ogni riga sono uguali in tutti gli elenchi della console.** Sono icone (vedi «Le azioni delle righe sono icone»). Stanno su una sola riga e sono alte uguali.
+- **Impostazioni su uno schermo largo: i riquadri riempiono due o tre colonne che finiscono insieme,** senza spazi vuoti; un riquadro che si apre non sposta gli altri in un'altra colonna.
+- **La barra Salva resta in fondo allo schermo solo quando ci sono modifiche da salvare.** Senza modifiche sta alla fine del modulo e non copre i campi; dopo un salvataggio resta visibile cinque secondi con l'ora. Sul telefono è una sola riga e un errore non copre più di un terzo dello schermo.
+- **Test di qualità: una domanda senza controlli passa solo se l'assistente risponde davvero.** Non basta più un testo qualsiasi: non passa un rifiuto, né il passaggio a una persona, né, per un assistente con fonti, una risposta che non trova nulla e non cita nulla. La console dice perché la domanda non è passata. Dopo l'aggiornamento conviene eseguire di nuovo i test una volta.
+- **Le Richieste all'operatore si aprono sui propri uffici.** Chi fa parte di almeno un ufficio vede subito le
+  richieste dei suoi e quelle della coda generale; **Tutti gli uffici** è a un clic e dice quante persone attendono in
+  tutto. L'ultima scelta resta in quel browser. Restano sempre in vista anche le richieste che si sono prese in carico,
+  di qualunque ufficio siano, e quelle di un ufficio in cui nessuno può rispondere. Sotto **I miei uffici** è scritto che
+  ci sono anche quelle senza ufficio.
+- **Le Richieste all'operatore stanno intere nella finestra.** Scorrono solo l'elenco e la conversazione, ognuno con una
+  barra sottile, e la colonna di sinistra mostra sempre anche le sue ultime voci. Se i canali sono molti, restano in
+  vista quelli con richieste in attesa che ci stanno; gli altri sono in **Altri canali**, con il numero di chi attende.
+- **Su un portatile piccolo, su un tablet e sul telefono le viste si aprono dal titolo dell'elenco**, in un riquadro che
+  le mostra tutte: prima erano una barra tagliata sul bordo dello schermo.
+- **Sullo schermo di un portatile si leggono più messaggi**: l'intestazione della conversazione è più bassa, con i
+  pulsanti sempre in vista, e **Mostra tutto** apre le altre informazioni.
+- **Disponibile, Avvisi, Senza risposta dopo e Risposte rapide sono quattro righe uguali**, con il loro valore in fondo:
+  **Avvisi** dice se sono attivi su questo computer.
+- **Nelle Richieste all'operatore il titolo di una richiesta occupa fino a due righe** prima dei puntini: le richieste
+  che iniziano con le stesse parole si distinguono a colpo d'occhio. L'ufficio è scritto accanto al canale, e le righe
+  hanno la stessa altezza con titoli lunghi o corti, con o senza ufficio.
+- **Il server resta pronto anche quando il database è lento.** Un'operazione sul database che dura troppo viene fermata e la richiesta riceve un «riprova tra poco», invece di restare in attesa; il controllo di salute risponde comunque entro 2 secondi.
+- **La conferma nomina l'ufficio scelto.** Quando il cittadino sceglie un ufficio, la chat risponde «Ho inoltrato la richiesta a: Ufficio Anagrafe» invece di «al team», con l'orario in cui quell'ufficio riprende, e sopra il campo di scrittura si legge «Richiesta lasciata a: Ufficio Anagrafe», anche dopo aver chiuso e riaperto la scheda. Vale in tutte le lingue della chat.
+- **L'ufficio consigliato non sembra più già scelto quando è chiuso.** Se nessuno può rispondere, ha lo stesso aspetto degli altri, con le scritte «Consigliato» e «Non disponibile ora».
+- **Alla chiusura la chat chiede se conservare la conversazione anche quando c'è una richiesta in attesa.** Vale se la domanda alla chiusura è attiva e la richiesta è stata lasciata quando nessuno poteva rispondere: conservando la conversazione, il cittadino trova la risposta anche dopo aver chiuso il sito. Con «No» la richiesta resta al team, anche se è stata lasciata da un'altra scheda aperta sulla stessa conversazione.
+- **Un'azione di cui non si conosce l'esito non risulta più fallita.** Se non si può sapere se l'operazione è andata a buon fine, la chat scrive «Esito non confermato» accanto al passaggio.
+
+### Correzioni
+
+- **Niente più «·» isolato in fondo alla chat.** Quando l'avviso e il link all'informativa non stavano su una riga, il punto tra i due restava da solo.
+- **Se si cambia l'assistente di un sito, anche le conversazioni già aperte seguono subito quello nuovo.** Chi chiede una persona, lascia un contatto o invia un file trova i contatti, i tempi di attesa e le altre impostazioni del nuovo assistente.
+- **Collegamenti della schermata iniziale leggibili su portatile, tablet e telefono**, ogni campo con la sua
+  etichetta; il nome lungo di una fonte resta accanto alla sua casella sul telefono.
+- **Sul telefono le sezioni del widget e dell'assistente** sfumano dove la riga continua e la sezione scelta resta in
+  vista.
+- **L'avviso «… salvato alle …» resta sopra la verifica prima della pubblicazione**, invece di finire coperto.
+- **Console: moduli più chiari.** Il nome di un'azione dice sotto il campo come va scritto; «Dati del fornitore» dice
+  subito che ogni campo si può lasciare vuoto; aggiungere e modificare una fonte di conoscenza aprono una finestra
+  della stessa larghezza; in «Orari generali» ogni fascia oraria resta su una riga con il suo pulsante per toglierla,
+  anche sul telefono con il testo grande; nella finestra di un canale «Salva» è in fondo e non compare più il
+  collegamento «Apri Canali» alla pagina in cui ci si trova già.
+- Con una finestra aperta la pagina si scurisce fino al bordo destro.
+- Nel menu, chi accede con una chiave vede «Chiave · Proprietario» su una riga, e sui portatili il menu sta di nuovo tutto nella finestra.
+- Panoramica: un aggiornamento non riuscito è spiegato in italiano, con che cosa fare.
+- **Sul telefono i filtri sopra gli elenchi si leggono per intero:** il nome sta sopra il campo e tutti i campi sono larghi quanto l'elenco. Vale per «Registro delle attività», «Conversazioni», «Richieste all'operatore», «Analisi», «Consumi e prestazioni», i test di qualità, i documenti e le risposte verificate.
+- **Canali Messenger e Instagram:** in «Canali» e in «Richieste all'operatore» compaiono con il loro nome.
+- **Un solo orario per ogni richiesta.** Se gli uffici hanno orari diversi, la riga sopra il campo di scrittura indica quando riprende proprio l'ufficio a cui è andata la richiesta, o il team se non ne è stato scelto uno: prima poteva riportare l'orario di un altro ufficio.
+- **La riga sulla richiesta è nella lingua del cittadino**, anche su un sito con i soli testi in italiano.
+- **Chi riapre la chat dopo che la sua richiesta è stata passata a un altro ufficio lo legge subito.** Prima lo leggeva solo chi aveva la pagina aperta in quel momento.
+- **«No» alla chiusura elimina di nuovo la conversazione se la richiesta fatta da un'altra scheda non è andata a buon fine.**
+- **«No» alla chiusura non elimina la conversazione mentre un'altra scheda segnala che si sta chiedendo un operatore**, anche se la connessione è lenta o se la richiesta viene ripetuta.
+- **La chat rimasta aperta non annuncia più un orario di ritorno già passato.**
+- **Nella schermata iniziale, il cittadino legge nella propria lingua quando torna il team**, anche su un sito con i soli testi in italiano.
+- **La finestra «Accedi di nuovo» non ricompare da sola** dopo averla chiusa con Esc: torna solo quando invii, salvi, esporti o apri qualcosa. Non interrompe ciò che stai scrivendo: compare alla prima pausa. Dopo un nuovo accesso la console apre la pagina che avevi scelto e le richieste tornano ad aggiornarsi senza ricaricare la pagina.
+- **Il clic sulla notifica della richiesta già aperta** non chiede più se uscire senza salvare la risposta che stai scrivendo: porta solo la scheda in primo piano.
+- **Un codice sbagliato mentre si aggiunge un'app di autenticazione** viene segnalato accanto al campo e non fa più uscire dalla console.
+- **Le notifiche attivate su un computer restano attive** anche quando il server cambia la propria chiave di cifratura.
+- **Un avviso agli operatori non riuscito per un errore momentaneo del server viene ritentato**, invece di andare perso.
+- **Un avviso ancora sullo schermo non suona una seconda volta** quando la sua notifica arriva in ritardo.
+- **L'avviso arriva anche se sullo stesso computer è aperta la console di un'altra persona**, o la pagina di accesso.
+- **Panoramica: con il testo più grande le parole dei riquadri restano intere** e non finiscono sotto le icone.
+- **«1 conversazione», «1 domanda»:** Panoramica e Analisi usano il singolare quando si tratta di uno solo.
+- **Glossario di ricerca: «Rimuovi» sta nella riga del suo gruppo,** accanto alla lingua, e non più da solo sopra «Aggiungi gruppo».
+- **Chiavi API: Rinomina e Revoca stanno sulla stessa riga,** allineate con quelle delle altre chiavi.
+- **Panoramica: i numeri dei riquadri stanno tutti sulla stessa linea,** anche in «Stato e previsioni»; «Chi ha risposto» mostra per prima la quota più alta, con le altre sotto.
+- **Accesso unico (SSO): l'esempio dell'URL dell'emittente sta sotto il campo** e sul telefono si legge per intero.
+- **L'avviso «Salvato.» non copre più il pulsante Salva** né lo stato accanto: sta sopra la barra e sparisce alla modifica successiva.
+- **Utenti e accesso: la scelta dei siti di una persona non si perde più** chiudendo la finestra senza salvare: la console lo chiede prima.
+- **Nelle finestre di modifica la risposta di Salva si vede sempre,** sopra il pulsante: un errore non resta più nascosto in fondo al modulo.
+- **Nuova console (anteprima): con i temi a contrasto di Windows si vede dove si trova la tastiera.** Il campo, la voce
+  di menu o il pulsante su cui si trova la tastiera ha ora un contorno ben visibile, e solo quello. Senza un tema a
+  contrasto non cambia nulla.
+- **Nuova console (anteprima): con i temi a contrasto di Windows si distinguono stati, pulsanti e grafici.** Si vede se un
+  interruttore è acceso o spento, quale scheda o pagina è aperta e dove sono i pulsanti; nei grafici la seconda linea è
+  tratteggiata, come il suo segno nella legenda. Tornano visibili anche le barre accanto ai numeri e il bordo dei
+  riquadri di aiuto. Senza un tema a contrasto non cambia nulla.
+- **Tabelle della console più ordinate.** I valori e le azioni di ogni riga sono sulla stessa linea e le etichette non si
+  toccano più.
+- **I gruppi sono in una tabella** come gli altri elenchi: stato, persone e orari a colpo d'occhio, le azioni in un menu.
+- **Analisi** più ordinata: due colonne sugli schermi grandi, la data sotto ogni domanda, le azioni su una sola riga.
+- **Il grafico della Panoramica** ha i numeri accanto alle linee e ogni data sotto la sua barra, e resta di un'altezza
+  comoda da leggere anche accanto a un elenco lungo.
+- **Conversazioni**: l'elenco non si sposta più quando si sceglie un filtro.
+- **Il contorno intorno all'ultimo pulsante premuto** compare solo a chi usa la tastiera.
+- **Browser**: la console richiede Chrome o Edge 117, Firefox 128 o Safari 17, o versioni successive; con uno più vecchio
+  la pagina di accesso lo dice.
+- **Test di qualità: il voto del giudice è letto in modo più sicuro.** Se la risposta del giudice contiene più voti, vale il più basso. Il testo valutato non può più alterare le istruzioni date al giudice.
+- **Test di qualità: un'esecuzione annullata proprio mentre parte resta annullata,** e non fa più domande al modello.
+- **Canali: un messaggio già inviato non risulta più «non consegnato».** Poteva succedere quando due invii si accavallavano, e «Riprova» lo mandava una seconda volta.
+- **La conversazione aperta nelle Richieste all'operatore non trema più.** Con certe larghezze della finestra un motivo
+  della richiesta appena più lungo della riga faceva cambiare altezza di continuo all'intestazione, e con lei ai messaggi.
+- **Selezionare più richieste non sposta più l'elenco**: le azioni prendono il posto del titolo e della ricerca, e sul
+  telefono stanno in fondo allo schermo. Così il secondo clic cade sulla richiesta giusta.
+- **Una richiesta aperta da un collegamento o da un avviso è subito al suo posto**: prima, con la rete lenta, il riquadro
+  compariva più in basso e poi saliva.
+- **Prendere in carico una richiesta non sposta più la conversazione che si sta leggendo**: con la rete lenta il saluto
+  automatico la portava in fondo. I nuovi messaggi della persona e la risposta inviata restano sempre in vista.
+- **Le risposte rapide si aprono in un solo passo e «Mostra tutto» resta sotto il puntatore.**
+- **L'interruttore Disponibile è disegnato al centro e premerlo non sposta più nulla.** Mostra sempre lo stato salvato:
+  conta l'ultima pressione anche se la prima si sta ancora salvando, e se il salvataggio non riesce torna com'era.
+- **Dal telefono il «?» di un testo di aiuto si tocca più facilmente**, senza premere per errore il campo o il pulsante
+  accanto.
+- **Single sign-on (SSO) più sicuro.** Il primo accesso collega un invito o crea un account solo con un indirizzo e-mail che il provider dice verificato, e la risposta viene accettata solo dal provider a cui è stata chiesta. Se un proprietario cambia le impostazioni SSO mentre qualcuno sta accedendo, quella persona riceve l'invito a riprovare.
+- **Su WhatsApp e sugli altri canali di messaggistica, chi riscrive dopo più di un giorno riceve subito ciò che lo aspettava**: la risposta di un operatore, o l'avviso che qualcuno ha preso in carico la richiesta. Vale anche quando il messaggio arriva mentre il server sta già lavorando su quella chat.
+- **I numeri delle citazioni non cambiano a fine risposta.** In rari casi, con più citazioni separate da trattini o tra parentesi, un numero mostrato mentre la risposta veniva scritta cambiava quando la risposta era completa. In questi casi ora resta lo stesso.
+- **Gli indirizzi e-mail nelle risposte sono link.** Si toccano per scrivere, come i numeri di telefono per chiamare, e non vanno più a capo a metà parola.
+- **Telefono in orizzontale con testo grande.** Con la tastiera aperta e il testo al 200 % restano leggibili la riga «Richiesta lasciata al team» e il pulsante «Annulla la richiesta», e la scheda per parlare con un operatore mostra la sua domanda. Il pulsante tondo con la freccia non si sovrappone più a quello di chiusura.
+- **La copia di sicurezza notturna funziona anche con un database più recente.** Sui server installati in proprio che
+  tengono i dati in un PostgreSQL 17 o successivo separato, la copia di ogni notte non riusciva: ora usa da sola gli
+  strumenti della versione giusta. Sui server già installati l'aggiornamento non basta: chi li gestisce deve eseguire di
+  nuovo `install.sh`, che conserva impostazioni e dati. Se un'impostazione dell'indirizzo del database impedisce la copia,
+  il registro dice quale.
+
 ## 1.0.55
 
 ### Prima di aggiornare

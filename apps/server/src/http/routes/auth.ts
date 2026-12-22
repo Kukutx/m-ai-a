@@ -331,15 +331,16 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         shownFrame(a.tenantId),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
-        sql<{ label: "groups" | "offices" | null; count: number }[]>`
-          SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count`,
+        sql<{ label: "groups" | "offices" | null; count: number; mine: number }[]>`
+          SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count,
+            (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine`,
       ]);
       return c.json({
         // An operator in the platform organization's own console says so, with its platform role (its permissions: GET /v1/platform/me).
         type: a.platformRole ? "operator" : a.type, ...(a.platformRole ? { platformRole: a.platformRole } : {}), id: a.id, name: a.name, email: a.email, role: a.role, permissions: [...a.permissions], tenantId: a.tenantId,
         tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }, cfg) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
-        teams: { label: g?.label ?? "groups", count: g?.count ?? 0 },
+        teams: { label: g?.label ?? "groups", count: g?.count ?? 0, mine: g?.mine ?? 0 },
       });
     });
 

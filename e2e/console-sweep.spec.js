@@ -3,6 +3,7 @@
 // answers dialog with one title and its form at hand; Insights on a wide screen; dialog titles at most two lines; the
 // user menu's developer link only for those who can make API keys.
 import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -174,8 +175,8 @@ test("the verified answers dialog: one title with the source under it, plain wor
     // A phone, from here: the menu is folded away there, the page is already open.
     await page.setViewportSize({ width: 390, height: 844 });
     const row = page.locator("section.page:not(.pending) tr", { hasText: `Answers checked by the registry office ${t}` });
-    await expect(row.first()).toBeVisible();
-    // On a phone Answers is in the row, or behind its «⋯».
+    await openRow(row.first());
+    // On a phone Answers is in the row once open, or behind its «⋯».
     const answersButton = row.getByRole("button", { name: "Answers", exact: true }).locator("visible=true");
     if (await answersButton.count()) await answersButton.first().click();
     else {
@@ -268,47 +269,41 @@ test("«Add an answer» never saves over the answer open in the editor, and mark
   }
 });
 
-test("Insights on a wide screen: short lists side by side, the others across the page with text at a reading width, ratings without emoji", async ({ page }) => {
+test("Insights on a wide screen: the lists in two columns that end together, no hole beside a tall one, ratings without emoji", async ({ page }) => {
   await page.setViewportSize({ width: 2200, height: 1080 });
+  await page.route(/\/v1\/admin\/insights\?/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), resolution: { resolved: 7, engaged: 9, rate: 7 / 9, handedOff: 1, downvoted: 1, noKnowledge: 0 } } });
+  });
   await signIn(page);
   await openPage(page, "insights");
   const shown = page.locator("section.page:not(.pending)");
   const box = async (heading) => shown.locator(".card", { has: page.getByRole("heading", { name: heading, exact: true }) }).boundingBox();
-  const gaps = await box("Knowledge gaps");
-  const down = await box("Answers rated not helpful");
-  expect(Math.abs(gaps.y - down.y)).toBeLessThan(2);
-  expect(down.x).toBeGreaterThan(gaps.x + gaps.width - 1);
-  const tools = await box("Tools");
-  const guards = await box("Guardrails");
-  expect(Math.abs(tools.y - guards.y)).toBeLessThan(2);
-  // The top questions reach the gutter like the cards above them; only running text keeps a reading width.
-  const top = await box("Top questions");
-  expect(Math.abs(top.x + top.width - (down.x + down.width))).toBeLessThan(2);
-  // Running text in those lists (a paragraph put there by the test, whatever this database holds): 72ch of its font,
-  // measured beside it; the wide screens' 66ch of other cards' text does not apply here.
-  const widths = await shown.locator(".card.ins-read").evaluateAll((cards) =>
-    cards.map((card) => {
-      const p = document.createElement("p");
-      const probe = document.createElement("span");
-      probe.style.cssText = "display:inline-block;inline-size:72ch";
-      p.append(probe);
-      card.append(p);
-      const ch72 = probe.getBoundingClientRect().width;
-      const max = parseFloat(getComputedStyle(p).maxInlineSize);
-      p.remove();
-      return { max, ch72 };
-    }),
-  );
-  expect(widths.length).toBeGreaterThan(0);
-  for (const { max, ch72 } of widths) expect(Math.abs(max - ch72)).toBeLessThan(1);
+  await expect(shown.locator(".card-col")).toHaveCount(2);
+  // Topics go across; under them two columns, none more, each card right under the one before.
+  const topics = await box("Topics");
+  const columns = await shown.locator(".card-col").evaluateAll((all) => all.map((column) => [...column.children].map((card) => {
+    const r = card.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  })));
+  expect(Math.abs(columns[0][0].left - topics.x)).toBeLessThan(2);
+  expect(Math.abs(columns[1][0].right - (topics.x + topics.width))).toBeLessThan(2);
+  expect(Math.abs(columns[0][0].top - columns[1][0].top)).toBeLessThan(2);
+  for (const cards of columns) for (let i = 1; i < cards.length; i++) expect(cards[i].top - cards[i - 1].bottom).toBeLessThan(32);
+  // The note on what counts as resolved is right under the figures it explains, over the topics.
+  const figures = await shown.locator(".grid").first().boundingBox();
+  const at = await shown.locator(".content > p", { hasText: /^Conversations with an answer: 9, resolved: 7\./ }).boundingBox();
+  expect(at.y).toBeGreaterThan(figures.y + figures.height - 1);
+  expect(at.y + at.height).toBeLessThan(topics.y);
   await expect(shown.locator(".stat", { hasText: "Positive / negative ratings" }).locator(".v")).toHaveText(/^\d+ \/ \d+$/);
   await expect(shown).not.toContainText("👍");
 
-  // Narrower (1600 px: each would get less than 48rem), one under the other.
-  await page.setViewportSize({ width: 1600, height: 900 });
-  const gaps2 = await box("Knowledge gaps");
-  const down2 = await box("Answers rated not helpful");
-  expect(down2.y).toBeGreaterThan(gaps2.y + gaps2.height - 1);
+  // Narrower than 1600 px, one under the other in the page's order.
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await expect(shown.locator(".card-col")).toHaveCount(0);
+  const tops = [];
+  for (const heading of ["Topics", "Knowledge gaps", "Answers rated not helpful", "Top questions", "Tools", "Guardrails"]) tops.push((await box(heading)).y);
+  expect(tops).toEqual([...tops].sort((x, y) => x - y));
 });
 
 test("the user menu offers the API reference only to those who can make API keys", async ({ page, browser }) => {

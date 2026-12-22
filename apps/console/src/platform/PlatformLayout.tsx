@@ -36,8 +36,8 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { LogOut, ShieldAlert, UserRound } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { ExternalLink, LogOut, ShieldAlert, UserRound } from "lucide-react";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { NotFoundPage } from "../pages/ClassicPage";
 import { useThemeChoice } from "../prefs";
 import { ApiError, api } from "../session/api";
@@ -129,10 +129,12 @@ function SecondFactorFirst() {
           <EmptyDescription>{t("The provider console opens only for operators with an authenticator app: entering a customer's console and changing its management ask for its code. Set it up in My account, then come back.")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
+          {/* My account is still in the classic console (pages/ClassicPage.tsx): open it there directly. */}
           <Button asChild>
-            <Link to="/$pageId" params={{ pageId: "account" }}>
+            <a href="/admin/#/account" target="_blank" rel="noopener">
               {t("My account")}
-            </Link>
+              <ExternalLink aria-hidden="true" />
+            </a>
           </Button>
         </EmptyContent>
       </Empty>
@@ -183,7 +185,7 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const line = compact ? "truncate" : "wrap-anywhere";
   return (
     <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start"}`}>
-      <BrandMark sources={brandLogos({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
+      <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
       <div className="grid min-w-0 leading-tight">
         <span className={`${line} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
           {name}
@@ -239,10 +241,10 @@ function OperatorMenu({ platform }: { platform: PlatformMe }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
+              <a href="/admin/#/account" target="_blank" rel="noopener" onClick={() => setOpenMobile(false)}>
                 <UserRound aria-hidden="true" />
                 {t("My account")}
-              </Link>
+              </a>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <PrefsItems />

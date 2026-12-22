@@ -2,7 +2,7 @@
 import { registering } from "../lib/alerts.js";
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowDetails, rowMenu } from "../lib/ui.js";
+import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowMenu } from "../lib/ui.js";
 import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
@@ -89,7 +89,7 @@ function scopeDialog(u, widgets) {
   const all = h("input", { type: "radio", name: "scope", value: "all", checked: !u.widgetScope });
   const some = h("input", { type: "radio", name: "scope", value: "some", checked: !!u.widgetScope });
   const boxes = widgets.map((w) => h("input", { type: "checkbox", value: w.id, checked: !!u.widgetScope?.includes(w.id) }));
-  const list = h("div", { class: "scope-sites", style: "display:grid;gap:6px;margin-left:24px;max-height:280px;overflow:auto" }, widgets.map((w, i) => h("label", { class: "check" }, boxes[i], h("span", { dir: "auto", text: w.name }))));
+  const list = h("div", { class: "scope-sites" }, widgets.map((w, i) => h("label", { class: "check" }, boxes[i], h("span", { dir: "auto", text: w.name }))));
   const sync = () => boxes.forEach((b) => (b.disabled = all.checked));
   all.onchange = some.onchange = sync;
   boxes.forEach((b) => b.addEventListener("change", () => b.checked && ((some.checked = true), sync())));
@@ -135,6 +135,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   const link = passwords && !u.disabled && signInReset ? { glyph: mail ? "mail" : u.password ? "key" : "copy", label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
   const reset = u.secondFactors?.length && signInReset
     ? {
+        glyph: "shield",
         label: tx("Reset verification"),
         run: async () => {
           const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
@@ -147,6 +148,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
     : null;
   const unlock = u.signInHeld
     ? {
+        glyph: "unlock",
         label: tx("Unlock"),
         run: async () => {
           await api("POST", `/users/${u.id}/unlock`);
@@ -156,6 +158,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
       }
     : null;
   const toggle = {
+    glyph: "power",
     label: u.disabled ? tx("Enable") : tx("Disable"),
     run: async () => {
       // Nothing tells the person (no e-mail): the one who disables them does.
@@ -167,6 +170,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
     },
   };
   const remove = {
+    glyph: "trash",
     label: tx("Remove"),
     danger: true,
     run: async () => {
@@ -178,10 +182,10 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   };
   const main = unlock ?? (u.disabled ? toggle : link);
   // A menu item runs with its «⋯» as the button it was asked from (busy, and the focus after it).
-  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
+  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
   return [
     // Unlock and Enable keep their word: short, and what the person needs now.
-    !main ? null : main.glyph ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
+    !main ? null : main === link ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
     rowMenu(tx("More actions for {0}", who), items),
   ];
 }
@@ -257,7 +261,7 @@ export async function team(main) {
       h(
         "tr",
         { "data-user": u.id, tabindex: "-1" },
-        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
+        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto" }, u.name ?? address(u.email)), u.name ? h("div", { class: "small muted" }, address(u.email)) : null, self ? h("span", { class: "badge", text: tx("you") }) : null),
         h(
           "td",
           { "data-label": tx("Role") },
@@ -280,13 +284,13 @@ export async function team(main) {
         ),
         h(
           "td",
-          { class: "small", "data-label": tx("Sign-in"), "data-detail": "" },
+          { class: "small", "data-label": tx("Sign-in") },
           signInWay(u),
           // Who sends this person's link, when it is not whoever is looking.
           passwords && !u.password && !u.sso && !u.disabled && !signInReset ? h("div", { class: "muted", text: tx("An Owner sends the set-password link.") }) : null,
         ),
-        h("td", { class: "small", "data-label": tx("Two-step verification"), "data-detail": "", text: secondFactorCell(u) }),
-        h("td", { class: "small", "data-label": tx("Last sign-in"), "data-detail": "", text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
+        h("td", { class: "small", "data-label": tx("Two-step verification"), text: secondFactorCell(u) }),
+        h("td", { class: "small", "data-label": tx("Last sign-in"), text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
         h(
           "td",
           { class: "row keep-line" },
@@ -546,11 +550,15 @@ function ssoCard(sso, { passwords }) {
   if (!owner) readOnly(form);
   return h(
     "div",
-    { class: "card" },
-    h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
-    helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
-    helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    { class: "card card-split" },
+    h(
+      "div",
+      {},
+      h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
+      helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), "muted"),
+      helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
+      h("div", { class: "row readout-value", style: "margin-bottom:12px" }, h("code", { class: "mono", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    ),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),
   );

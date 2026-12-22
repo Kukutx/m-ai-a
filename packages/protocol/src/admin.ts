@@ -3949,6 +3949,11 @@ export const TenantSettings = z.object({
       dailyTokenBudget: z.number().int().nullable(),
       /** The installation's mascot pictures for the `mascot` design (1.0.55); absent from older servers. */
       mascot: MascotPictures.optional(),
+      /**
+       * The floor of answers that only quote passages (QUOTES_MIN_RELEVANCE), used by assistants that set none (1.0.56);
+       * absent from older servers.
+       */
+      quotesMinRelevance: z.number().min(0).max(1).optional(),
     })
     .optional(),
   /** How the admin console looks: name, logo, accent colour, support contact. */
@@ -4720,8 +4725,11 @@ export const Me = z.object({
    * an installation with one organization), else null; absent from older servers.
    */
   brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional(), frame: ConsoleFrameShown.nullable().optional() }),
-  /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
-  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
+  /**
+   * The organization's groups of people who answer requests (1.0.55): the word the console uses for them, how many there
+   * are and how many of them the caller belongs to (`mine`, 1.0.56; none for an API key).
+   */
+  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int(), mine: z.number().int().optional() }).optional(),
 });
 export type Me = z.infer<typeof Me>;
 

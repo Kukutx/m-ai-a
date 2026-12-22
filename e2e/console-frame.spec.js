@@ -4,6 +4,7 @@
 // frame, and a footer text of the longest length wraps instead of widening the page. Saving the organization's look keeps the frame; signing out leaves no
 // frame on the sign-in page. Settings → Console frame saves it.
 import { allowConsoleError, expect, openPage, seed, signIn, test, title } from "./helpers.js";
+import { openCards } from "./dialog-actions.js";
 import { barStates } from "./frame-bar.js";
 
 /** 8 by 8 pixels, generated: a plain colour for the logos, a plain pattern for the picture. */
@@ -141,6 +142,7 @@ test("on a phone the bar keeps one order, its logo before Help: at first, after 
   };
   await order("at first");
   await page.goto("/admin/#/settings");
+  await openCards(page);
   const look = page.locator("form:has(input[name='brand.name'])");
   for (const name of ["Example Office", ""]) {
     await look.locator("input[name='brand.name']").fill(name);
