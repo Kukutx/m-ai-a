@@ -220,6 +220,21 @@ export function assertDestinationAsRead(saved: Pick<ModelConnectionRow, "provide
 }
 
 /**
+ * A change of key (a new one, or `null` to remove it) that does not name the destination it is for is held to the one
+ * the request found (`read`, the row as the route read it): a move saved between that read and the lock is a 409
+ * `destination_changed`, as for a change that names it. The provider or address the change sets itself is not held to
+ * the row's, and what the client named stays as it is.
+ */
+export function heldToRead(read: Pick<ModelConnectionRow, "provider" | "base_url">, patch: ModelConnectionPatch): ModelConnectionPatch {
+  if (patch.apiKey === undefined) return patch;
+  return {
+    ...patch,
+    ...(patch.expectedProvider === undefined && patch.provider === undefined && { expectedProvider: read.provider }),
+    ...(patch.expectedBaseUrl === undefined && patch.baseUrl === undefined && { expectedBaseUrl: read.base_url }),
+  };
+}
+
+/**
  * A change sent with the key it was read with (`expectedApiKeyVersion`) is for that key: 409 `key_changed` once another
  * one, or none, is stored. One that approves (`trustedPrivate: true`) sent with the approval it was read with
  * (`expectedTrustedPrivate`): 409 `approval_changed` once that differs, so an approval taken back meanwhile is not given

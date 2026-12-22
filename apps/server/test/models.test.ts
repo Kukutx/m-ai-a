@@ -20,6 +20,7 @@ import { auxAlias } from "../src/runs/assist.js";
 import { draftReply } from "../src/runs/draft.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { lockWaiters } from "./fixtures/consoleApp.js";
 import { ON_NETWORK, OUTSIDE } from "./fixtures/locations.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -636,6 +637,49 @@ describe.skipIf(!DB)("model connections (postgres)", () => {
       details: { reason: "destination_changed", baseUrl: "https://third.example.com/v1" },
     });
     expect(await stored()).toEqual({ base_url: "https://third.example.com/v1", api_key_hint: "0004" });
+  });
+
+  it("holds a change of key that names no destination to the one the connection had when the request arrived", async () => {
+    const [A, B, C] = ["https://llm.example.com/v1", "https://other.example.com/v1", "https://third.example.com/v1"];
+    const c = await admin(keyB, "POST", "/model-connections", { name: "Rotated by a script", provider: "openai-compatible", baseUrl: A, model: "big", apiKey: KEY, aliases: ["standard"] }, 201);
+    const stored = async () =>
+      (await sql<{ name: string; provider: string; base_url: string | null; api_key_hint: string | null }[]>`SELECT name, provider, base_url, api_key_hint FROM model_connections WHERE id = ${c.id}`)[0];
+    const patch = (body: unknown, status: number) => admin(keyB, "PATCH", `/model-connections/${c.id}`, body, status);
+    /** Sends `body` while another save holds the row, which writes `other` and then ends. */
+    const during = async (other: Record<string, unknown>, body: unknown, status: number) => {
+      let answer: Promise<any> | undefined;
+      await sql.begin(async (tx) => {
+        await tx`UPDATE model_connections SET ${tx(other)} WHERE id = ${c.id}`;
+        answer = patch(body, status);
+        answer.catch(() => {});
+        await lockWaiters(sql, 1);
+      });
+      return answer;
+    };
+
+    // Nothing moved: a client that sends only the key saves it, also when another save changed something else meanwhile.
+    expect(await patch({ apiKey: "sk-only-the-key-0001" }, 200)).toMatchObject({ baseUrl: A, apiKeyHint: "0001" });
+    expect(await during({ name: "Renamed meanwhile" }, { apiKey: "sk-only-the-key-0002" }, 200)).toMatchObject({ name: "Renamed meanwhile", baseUrl: A, apiKeyHint: "0002" });
+
+    // Moved while the request was being served, with a key of its own: refused with where it calls now, nothing saved.
+    const moved = await during({ base_url: B, api_key_hint: "ofB1" }, { apiKey: "sk-given-for-a-0003", name: "Not saved" }, 409);
+    expect(moved.error).toMatchObject({ code: "conflict", details: { reason: "destination_changed", provider: "openai-compatible", baseUrl: B } });
+    expect(await stored()).toEqual({ name: "Renamed meanwhile", provider: "openai-compatible", base_url: B, api_key_hint: "ofB1" });
+    // Removing the key too: it would remove the other server's.
+    expect((await during({ base_url: A, api_key_hint: "ofA1" }, { apiKey: null }, 409)).error.details).toMatchObject({ reason: "destination_changed", baseUrl: A });
+    expect(await stored()).toMatchObject({ base_url: A, api_key_hint: "ofA1" });
+
+    // A change that sets the address itself says where its key goes; what it leaves out (the provider) is held.
+    expect(await during({ base_url: B }, { apiKey: "sk-given-for-c-0004", baseUrl: C }, 200)).toMatchObject({ baseUrl: C, apiKeyHint: "0004" });
+    expect((await during({ provider: "anthropic", api_key_hint: "ofC1" }, { apiKey: "sk-given-for-c-0005", baseUrl: C }, 409)).error.details).toMatchObject({
+      reason: "destination_changed",
+      provider: "anthropic",
+      baseUrl: C,
+    });
+    expect(await stored()).toMatchObject({ provider: "anthropic", base_url: C, api_key_hint: "ofC1" });
+
+    // A change without a key is not held: it leaves the key where it is.
+    expect(await during({ provider: "openai-compatible", base_url: B }, { name: "Renamed again" }, 200)).toMatchObject({ name: "Renamed again", baseUrl: B, apiKeyHint: "ofC1" });
   });
 
   it("tells the console where a connection would send the data, by the server's own rule", async () => {
