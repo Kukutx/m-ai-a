@@ -247,7 +247,9 @@ function StepFrame({
     <Dialog open onOpenChange={(o) => o || onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>
+            <span className="wrap-anywhere">{title}</span>
+          </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form

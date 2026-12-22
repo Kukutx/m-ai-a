@@ -447,13 +447,14 @@ test.describe("an operator's way in", () => {
     const card = page.getByRole("button", { name: /Maria Antonietta Operatrice di esempio/ });
     await expect(card).toContainText("Amministratore del fornitore");
     await page.evaluate(() => document.fonts.ready);
-    const cut = await card.evaluate((el) =>
-      [...el.querySelectorAll("span")]
-        // A card not on the screen measures 0 everywhere: nothing would seem cut.
-        .filter((s) => !s.clientWidth || s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
-        .map((s) => s.textContent),
-    );
-    expect(cut, "texts of the card that do not fit it").toEqual([]);
+    const cut = () =>
+      card.evaluate((el) =>
+        [...el.querySelectorAll("span")]
+          // A card not on the screen measures 0 everywhere: nothing would seem cut.
+          .filter((s) => !s.clientWidth || s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
+          .map((s) => s.textContent),
+      );
+    await expect.poll(cut, { message: "texts of the card that do not fit it" }).toEqual([]);
     await card.click();
     await step(page, "account-menu");
     const opened = context.waitForEvent("page");
@@ -861,7 +862,12 @@ test.describe("the provider's pages on a phone, text at 200 %", () => {
       await expect(dialog).toBeVisible();
       await settled(page);
       await step(page, `text-200-dialog-${name}`);
-      expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth), `${name}: wider than the dialog by`).toBeLessThanOrEqual(0);
+      const wide = await dialog.evaluate((d) => {
+        const inner = d.getBoundingClientRect().right;
+        const out = [...d.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > inner + 0.5 || el.scrollWidth > el.clientWidth + 1);
+        return d.scrollWidth > d.clientWidth ? out.map((el) => `${el.tagName} ${Math.round(el.getBoundingClientRect().right - inner)} ${(el.textContent ?? "").slice(0, 40)}`) : [];
+      });
+      expect.soft(wide, `${name}: wider than the dialog`).toEqual([]);
       // Lines of a name on two lines do not touch each other.
       const lines = await dialog.locator("label").evaluateAll((all) => all.filter((el) => parseFloat(getComputedStyle(el).lineHeight) < 1.2 * parseFloat(getComputedStyle(el).fontSize)).map((el) => el.textContent));
       expect(lines, `${name}: names whose lines touch`).toEqual([]);
