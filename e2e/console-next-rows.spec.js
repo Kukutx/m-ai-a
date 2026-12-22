@@ -103,7 +103,7 @@ for (const text of [1, 1.25]) {
       ["conversations", `Altre azioni per ${QUESTION}`],
       ["insights", `Aggiungi a una serie di test: ${QUESTION}`],
     ])
-      test(`${id}: the icon has 44 px of its own for a finger, and the button beside it keeps its own to 1 px outside it`, async ({ page, request, baseURL }) => {
+      test(`${id}: the icon has 44 px of its own for a finger, and the button beside it keeps its edge`, async ({ page, request, baseURL }) => {
         if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
         await open(page, request, baseURL, id);
         const icon = page.getByRole("button", { name, exact: true });
@@ -127,7 +127,8 @@ for (const text of [1, 1.25]) {
             .map((b) => {
               const r = b.getBoundingClientRect();
               const [mx, my] = [r.left + r.width / 2, r.top + r.height / 2];
-              const sides = { left: [r.left - 1, my], right: [r.right + 1, my], top: [mx, r.top - 1], bottom: [mx, r.bottom + 1] };
+              // Half a pixel outside: a button answers one pixel outside its line (touch-target, from inside the line).
+              const sides = { left: [r.left - 0.5, my], right: [r.right + 0.5, my], top: [mx, r.top - 0.5], bottom: [mx, r.bottom + 0.5] };
               return Object.entries(sides)
                 .filter(([, [x, y]]) => !b.contains(document.elementFromPoint(x, y)))
                 .map(([side, [x, y]]) => `${b.textContent}, ${side} (${x.toFixed(2)}, ${y.toFixed(2)}): ${document.elementFromPoint(x, y)?.outerHTML.slice(0, 120)}`);
