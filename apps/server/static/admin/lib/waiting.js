@@ -4,8 +4,8 @@
 // and, when they turned alerts on for this computer (alerts.js), a notification while the tab is not in front, or a short
 // message in it while it is, on any page but the Inbox: for a new request and for a visitor's message in a request they
 // handle; never with what the visitor wrote. The page shows it even where the browser's worker shows the same by push,
-// with the same tag (one notification), so an alert never depends on the push service alone. Open tabs share one check: the last answer is kept in localStorage, and a tab
-// asks the server only when it is old.
+// with the same tag (one notification), so an alert never depends on the push service alone. Open tabs share one check:
+// the last answer is kept in localStorage, and a tab asks the server only when it is old.
 import { alertsOn, answers, openAlert, requestHash, showAlert, whose } from "./alerts.js";
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
@@ -372,4 +372,5 @@ onIdentityChange(() => {
   stopWaiting();
   running = null;
   siteNames = null;
+  saidHere.clear();
 });
