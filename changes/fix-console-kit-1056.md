@@ -1,0 +1,45 @@
+### Changed
+
+- **The new console (preview): a row's actions are icons, at every size of screen.** In Conversations, Insights, a
+  conversation's messages, the verified answers and the documents each row had one or two outlined buttons with their
+  words, which filled the row on a computer and wrapped on a phone. What people do most is now an icon at the end of the
+  row, with its name under the pointer, on the keyboard's focus and for a screen reader; the rest is behind «⋯», each
+  with its icon and its word, a delete last and apart. One action has one icon everywhere. The room this leaves stays
+  empty. «Domande più frequenti» says in one line what its button does, a question already answered says so in words
+  with a tick, and a page's main button, a window's buttons and «Approva» keep their words.
+- **The new console (preview): what floats over the page is lighter.** A tooltip was a dark chip and a menu a flat card.
+  Both are now on the panel's colour with the page showing through a little, blurred, with a thin edge and a soft shadow, in
+  light and dark and in every theme. Their text keeps 4.5:1 over anything behind them, and they are solid for a person
+  who asks for less transparency, more contrast or a contrast theme, and where the browser cannot blur. A menu cut by
+  the screen shows a shade where more of it is hidden.
+- **The new console (preview): 44 px for a finger.** On a touch screen buttons with words, fields, lists to choose from and
+  toggles are 44 px tall; a button without words keeps its look and answers over 44 × 44 px; a tick box, a radio or a
+  switch answers over its whole row. With a mouse nothing changes.
+- **The new console (preview), Conversations on a phone: «Esporta» and an answer's details take the whole screen,** as
+  every other window with a form or a list.
+
+### Fixes
+
+- **The new console (preview): a tooltip never names another button.** When the pointer went quickly from a row's button to
+  the next, the first one's name stayed: over the bin it could say «Documenti». It now goes as soon as the pointer is
+  neither on its button nor on it, and Escape or a press takes it away. Where a tooltip covered a button of the row above
+  that button could not be pressed; now the tooltip gives way to it. After a menu closed with the pointer, its button's
+  name no longer comes up over the page.
+
+## Per i clienti
+
+### Modifiche
+
+- **Nuova console (anteprima): le azioni di una riga sono icone.** In Conversazioni, Analisi, risposte verificate e
+  documenti le righe hanno meno testo e più spazio: le azioni più usate sono icone, con il nome che compare passando con
+  il mouse o arrivando con la tastiera; le altre sono nel menu «⋯», ognuna con la sua icona e il suo nome.
+- **Nuova console (anteprima): suggerimenti e menu più leggeri.** Lo sfondo lascia intravedere la pagina,
+  leggermente sfocata, e segue il tema scelto. Chi nel proprio dispositivo ha chiesto meno trasparenza o più contrasto li vede con
+  lo sfondo pieno.
+- **Nuova console (anteprima): più comoda da usare con le dita.** Su telefono e tablet pulsanti, campi, caselle e
+  interruttori si toccano più facilmente. Con il mouse non cambia nulla.
+
+### Correzioni
+
+- **Nuova console (anteprima): il nome che compare su un pulsante è sempre il suo.** Passando in fretta da un pulsante a
+  quello accanto poteva restare il nome del primo, e il nome di un pulsante poteva coprire quello della riga sopra.

@@ -138,7 +138,8 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
             // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
             variant="outline"
             size={on.length ? "default" : "icon"}
-            className={`${on.length ? "h-9" : "size-9"} @lg/filters:hidden`}
+            // As tall as the search beside it, on a touch screen too.
+            className={`${on.length ? "h-9" : "size-9 pointer-coarse:size-(--target-touch)"} @lg/filters:hidden`}
             aria-label={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
             aria-expanded={folded}
             aria-controls={`${id}-filters`}
@@ -181,7 +182,7 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
             </ul>
           ) : null}
           <div id={`${id}-filters`} className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:contents`}>
-            {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 ${width}`} />) : null}
+            {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 pointer-coarse:h-(--target-touch) ${width}`} />) : null}
             {filters.map((f) => (
               <FilterSelect key={f.key} filter={f} className={width} />
             ))}

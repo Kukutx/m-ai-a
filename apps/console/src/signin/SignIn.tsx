@@ -369,7 +369,7 @@ function PasswordStep({
                 <Input id="signin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required />
                 {/* After the field, so Tab goes e-mail, password, then these. */}
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <div className="flex items-center gap-3">
+                  <div className="touch-option flex items-center gap-3">
                     <Checkbox id="signin-show-password" checked={showPassword} onCheckedChange={(v) => setShowPassword(v === true)} />
                     <Label htmlFor="signin-show-password" variant="option">
                       {t("Show password")}

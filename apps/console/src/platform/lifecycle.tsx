@@ -305,7 +305,7 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
     >
       <RadioGroup value={category} onValueChange={(v) => setCategory(v as SuspensionCategory)} aria-label={t("Reason")}>
         {SUSPENSION_CATEGORIES.map((v) => (
-          <div key={v} className="flex items-center gap-3">
+          <div key={v} className="touch-option flex items-center gap-3">
             <RadioGroupItem id={`suspend-${v}`} value={v} />
             <Label htmlFor={`suspend-${v}`}>{t(SUSPENSION_REASON[v])}</Label>
           </div>
@@ -446,11 +446,11 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
       onSubmit={() => save.mutate()}
     >
       <RadioGroup value={limited ? "on" : "off"} onValueChange={(v) => setLimited(v === "on")} aria-label={t("Daily ceiling for the whole organisation")}>
-        <div className="flex items-center gap-3">
+        <div className="touch-option flex items-center gap-3">
           <RadioGroupItem id="ceiling-off" value="off" />
           <Label htmlFor="ceiling-off">{t("None: each site's own daily budget applies")}</Label>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="touch-option flex items-center gap-3">
           <RadioGroupItem id="ceiling-on" value="on" />
           <Label htmlFor="ceiling-on">{t("A ceiling for the whole organisation")}</Label>
         </div>
@@ -601,7 +601,7 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
           {fresh ? t("An address not yet in the organisation: it becomes an owner once a second operator approves.") : t("An owner on record of the organisation.")}
         </FieldDescription>
       </Field>
-      <div className="flex items-start gap-3">
+      <div className="touch-option flex items-start gap-3">
         <Checkbox id="recovery-new" checked={fresh} onCheckedChange={(v) => setFresh(v === true)} className="mt-0.5" />
         <Label htmlFor="recovery-new">{t("A new address, asked for in writing by the organisation")}</Label>
       </div>

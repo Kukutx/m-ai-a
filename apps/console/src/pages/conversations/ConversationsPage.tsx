@@ -448,7 +448,7 @@ export function ExportDialog({ listed }: { listed: number }) {
             <FieldLegend variant="label">{t("Format")}</FieldLegend>
             <RadioGroup value={format} onValueChange={(v) => setFormat(v as "csv" | "ndjson")}>
               {FORMATS.map(([value, label, about]) => (
-                <div key={value} className="flex items-start gap-2">
+                <div key={value} className="touch-option flex items-start gap-2">
                   <RadioGroupItem id={`${id}-${value}`} value={value} aria-describedby={`${id}-${value}-about`} className="mt-0.5" />
                   <div className="flex flex-col gap-0.5">
                     <Label htmlFor={`${id}-${value}`} variant="option">

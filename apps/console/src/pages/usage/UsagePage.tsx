@@ -365,7 +365,7 @@ export function ExportDialog({ days }: { days: Period }) {
               {BUCKETS.map(([value, label]) => {
                 const off = value === "hour" && !hourly;
                 return (
-                  <div key={value} className="group flex items-center gap-2" data-disabled={off || undefined}>
+                  <div key={value} className="group touch-option flex items-center gap-2" data-disabled={off || undefined}>
                     <RadioGroupItem id={`${id}-bucket-${value}`} value={value} disabled={off} aria-describedby={off ? `${id}-hourly` : undefined} />
                     <Label htmlFor={`${id}-bucket-${value}`} variant="option">
                       {t(label)}
@@ -380,7 +380,7 @@ export function ExportDialog({ days }: { days: Period }) {
             <FieldLegend variant="label">{t("Split by")}</FieldLegend>
             <RadioGroup value={by} onValueChange={(v) => setBy(v as UsageGroup)}>
               {GROUPS.map(([value, label]) => (
-                <div key={value} className="flex items-center gap-2">
+                <div key={value} className="touch-option flex items-center gap-2">
                   <RadioGroupItem id={`${id}-by-${value}`} value={value} />
                   <Label htmlFor={`${id}-by-${value}`} variant="option">
                     {t(label)}

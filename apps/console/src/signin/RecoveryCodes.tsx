@@ -56,7 +56,7 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
             {copied ? t("Copied") : ""}
           </span>
         </div>
-        <div className="flex items-start gap-3 print:hidden">
+        <div className="touch-option flex items-start gap-3 print:hidden">
           <Checkbox id="codes-saved" checked={saved} onCheckedChange={(v) => setSaved(v === true)} className="mt-0.5" />
           <Label htmlFor="codes-saved" variant="option">
             {t("I have saved the recovery codes")}

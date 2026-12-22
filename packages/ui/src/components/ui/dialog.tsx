@@ -122,7 +122,7 @@ function DialogContent({
         {showCloseButton && !ownHeader && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="absolute touch-target touch-icon top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
             <span className="sr-only">{kitText("Close")}</span>
@@ -177,7 +177,7 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
       {slot?.close ? (
         <DialogPrimitive.Close
           data-slot="dialog-close"
-          className="col-start-2 row-start-1 -me-2 -my-[calc((--spacing(8)_-_1lh)/2)] inline-flex size-8 items-center justify-center self-start rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
+          className="col-start-2 row-start-1 -me-2 -my-[calc((--spacing(8)_-_1lh)/2)] relative touch-target touch-icon inline-flex size-8 items-center justify-center self-start rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
         >
           <XIcon />
           <span className="sr-only">{kitText("Close")}</span>

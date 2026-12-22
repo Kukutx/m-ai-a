@@ -366,7 +366,7 @@ function AccessField({
             ["groups", t("Only these groups")],
           ] as const
         ).map(([v, label]) => (
-          <div key={v} className="flex items-center gap-2">
+          <div key={v} className="touch-option flex items-center gap-2">
             <RadioGroupItem id={`source-access-${v}`} value={v} />
             <Label variant="option" htmlFor={`source-access-${v}`}>
               {label}

@@ -194,6 +194,11 @@ organisation if it works with any accent; the contrast test runs every pair with
   `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
   it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
   blur and where the person asks for less transparency, more contrast or a contrast theme.
+- **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse): a button with
+  words, a field, a menu's entry, a tab and a row of choice are that tall; an icon keeps its look and answers over
+  44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room; a tick box, a radio or a switch answers over
+  its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
+  pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
