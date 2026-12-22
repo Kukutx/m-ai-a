@@ -19,6 +19,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
+import { whenText } from "../src/i18n/phrases.js";
 import { forgetSector } from "../src/lib/sector.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { createLogger } from "../src/lib/log.js";
@@ -761,6 +762,57 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     } finally {
       await admin("PUT", "/operator-hours", { hours: null }, 200);
       await admin("DELETE", `/teams/${tax.id}`, undefined, 204);
+    }
+  });
+
+  it("offers only the groups the assistant is limited to; a request moved to a closed one says when it is back, with its contacts, once (1.0.56)", async () => {
+    const day = [{ from: "00:00", to: "24:00" }];
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day }, outsideHours: "contact" } }, 200);
+    const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const tours = await admin("POST", "/teams", { name: "Tours", description: "", hours: null, contacts: null, memberIds: [] }, 201);
+    const tax = await admin("POST", "/teams", { name: "Tax", description: "", hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date, ranges: [{ from: "09:00", to: "10:00" }] }] }, contacts: { url: "https://example.com/tax", phone: "+1 555 0199", email: null }, memberIds: [] }, 201);
+    const a = await admin(
+      "POST",
+      "/assistants",
+      { name: "Tourism", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, email: "office@example.com", teamIds: [tours.id] }, followUps: false, queryRewrite: false },
+      201,
+    );
+    const w = await channelWidget("Tourism desk", {}, a.id);
+    const user = await createUser(sql, tenantId, { email: "tourism-agent@example.com", name: "Agent", role: "agent" });
+    await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    const from = "+390081";
+    try {
+      await play([msg(from, "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [card] = await waitFor(() => sentTo(from, w.id).length === 1 && sentTo(from, w.id), 10_000, "card");
+      expect(card).toContain(`1. Tours\n2. ${EN.teamCard.any}\n3. ${EN.handoffCard.no}`);
+      expect(card).not.toContain("Tax");
+      // Chosen, then no longer offered: said so, with the groups of now (none: the card without them).
+      await admin("PATCH", `/assistants/${a.id}`, { handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, teamIds: [] } }, 200);
+      await play([msg(from, "1")], { widget: w.id, secret: w.secret });
+      const again = (await waitFor(() => sentTo(from, w.id).length === 2 && sentTo(from, w.id), 10_000, "asked again"))[1]!;
+      expect(again).toContain(T.teamGone);
+      expect(again).toContain(EN.handoffCard.question);
+      expect(again).not.toContain("Tours");
+      await pickOption(from, EN.handoffCard.yes, w);
+      await waitFor(() => sentTo(from, w.id).length === 3, 10_000, "asked");
+      const conv = (await threadOf(from, w.id))!.conversation_id!;
+      expect((await sql`SELECT team_id FROM conversations WHERE id = ${conv}`)[0]!.team_id).toBeNull();
+
+      // Moved by a person to a group this assistant never offers, closed for three days.
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: tax.id }, 200);
+      const moved = (await waitFor(() => sentTo(from, w.id).length === 4 && sentTo(from, w.id), 10_000, "moved"))[3]!;
+      const back = whenText("en", new Date(`${date}T09:00:00Z`), new Date(), "UTC");
+      expect(moved).toBe(`Your request has been passed to: Tax. Nobody there is available right now: they are back ${back} and will answer you here.\n\n${T.contactPage}: https://example.com/tax\n${T.phone}: +1 555 0199\n${T.email}: office@example.com`);
+      // Then to one someone can answer in: where it went, as before.
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: tours.id }, 200);
+      const open = (await waitFor(() => sentTo(from, w.id).length === 5 && sentTo(from, w.id), 10_000, "moved again"))[4]!;
+      expect(open).toBe(T.moved.replace("{team}", "Tours"));
+      await sleep(600);
+      expect(sentTo(from, w.id)).toHaveLength(5);
+    } finally {
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = ${user!.id}`;
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      for (const t of [tours, tax]) await admin("DELETE", `/teams/${t.id}`, undefined, 204);
     }
   });
 

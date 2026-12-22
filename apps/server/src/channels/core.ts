@@ -45,12 +45,12 @@ import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
 import { emitSubjectErased, emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
-import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
+import { movedAway, requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
 
 /** A group chosen on a card that is no longer offered (1.0.55, 409 team_not_offered): nothing was recorded. */
 const teamGone = (err: unknown): boolean =>
   err instanceof ApiError && err.code === ErrorCode.Conflict && (err.details as { reason?: unknown } | undefined)?.reason === "team_not_offered";
-import { contactsOfTeam, getTeam, hoursForTeam, listTeams, teamsNow } from "../inbox/teams.js";
+import { contactsOfTeam, getTeam, hoursForTeam, listTeams, offeredTeams, teamsNow } from "../inbox/teams.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { anyDestination, availabilityText, hoursStatus } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMedia, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
@@ -1313,10 +1313,9 @@ export class ChannelService {
     };
   }
 
-  /** The organization's groups as the card offers them, with whether someone of each can answer now (none without groups). */
+  /** The groups the assistant offers, as the card shows them, with whether someone of each can answer now (none without groups). */
   private async groupsNow(ctx: Ctx): Promise<PublicTeam[]> {
-    if (!handoffOf(ctx.assistant.handoff).confirm) return [];
-    const rows = await listTeams(this.s.sql, ctx.t.tenant_id);
+    const rows = await offeredTeams(this.s.sql, ctx.assistant);
     if (!rows.length) return [];
     const now = await teamsNow(this.s.sql, ctx.t.tenant_id, rows, new Date(), ctx.widget.id);
     return rows.map((r) => ({ id: r.id, name: r.name, open: now.get(r.id)?.open ?? true }));
@@ -1805,11 +1804,17 @@ export class ChannelService {
       return;
     }
     const ended = handoffEnded(conv);
-    // Moved to another group while a person had it (1.0.55): told once, with the group's name; the person waits for it.
+    // Moved to another group (1.0.55): told once, with the group's name; the person waits for it. While nobody of it can
+    // answer (1.0.56), when someone is back and the group's contacts too, as the widget.
     if (!ended && conv.handoff_transferred_at && visitorWaitingSince(conv)) {
-      const [g] = conv.team_id ? await this.s.sql<{ name: string }[]>`SELECT name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
-      const text = g ? t.moved.replace("{team}", g.name) : t.movedQueue;
-      await this.queue(ctx, { source: `moved:${conv.id}:${conv.handoff_transferred_at.getTime()}`, kind: "note", parts: [{ text, convert: plain }] });
+      const source = `moved:${conv.id}:${conv.handoff_transferred_at.getTime()}`;
+      // Each pass while they wait comes here: what the line says is read only for the first.
+      if ((await this.s.sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND source = ${source}`).length) return;
+      const g = conv.team_id ? await getTeam(this.s.sql, conv.tenant_id, conv.team_id) : null;
+      const away = await movedAway(this.s.sql, conv, g, await this.language(ctx));
+      const contacts = away ? await this.contactLines(ctx, t, away) : [];
+      const text = away?.message ?? (g ? t.moved.replace("{team}", () => g.name) : t.movedQueue);
+      await this.queue(ctx, { source, kind: "note", parts: [{ text, convert: plain }, ...(contacts.length ? [{ text: contacts.join("\n"), convert: plain }] : [])] });
       return;
     }
     if (!ctx.t.handoff_open || !ended) return;

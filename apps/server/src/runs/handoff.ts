@@ -12,9 +12,9 @@ import { forModel, visitorTurns } from "./visitorText.js";
 import { addressOf, handoffShown, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
-import { closedText, hoursStatus, recordedText, withPresence, type HoursState } from "./hours.js";
+import { closedText, hoursStatus, movedText, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause } from "../lib/errors.js";
-import { contactsOfTeam, hasTeams, heldTeam, hoursForTeam, logTeamEvent, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
+import { contactsOfTeam, heldTeam, hoursForTeam, logTeamEvent, mayOffer, offeredTeams, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -94,14 +94,49 @@ export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamR
   return { hours, scheduled, status, recorded: scheduled.open || hours.outsideHours !== "contact" };
 }
 
+/** What the visitor of a request moved to a group reads while nobody of it can answer (movedAway). */
+export interface MovedAway {
+  message: string;
+  lang: string;
+  available: false;
+  opensAt: string | null;
+  url: string | null;
+  contacts?: { phone: string | null; email: string | null };
+}
+
+/**
+ * A request just moved to `team` (null: the general queue) while nobody of it can answer now (1.0.55), for the widget
+ * and the channels alike: the group's page and contacts (none: the assistant's), as a request made then gets them, and
+ * (1.0.56) the line that says so, in `language` (else the conversation's): where the request went and, outside the hours that hold
+ * for that group, when someone is back; within them only that nobody is there now. Null while someone of it can answer,
+ * and without operator hours.
+ */
+export async function movedAway(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id" | "assistant_id">, team: TeamRow | null, language?: string): Promise<MovedAway | null> {
+  const now = new Date();
+  const at = await teamNow(sql, conv.tenant_id, now, team, conv.widget_id);
+  if (!at || at.status.open) return null;
+  const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
+  const lang = language ?? (await storedConversationLanguage(sql, conv)).language;
+  const own = team ? contactsOfTeam(team) : null;
+  return {
+    message: movedText(at.hours, at.status, lang, now, assistant ? addressOf(assistant) : undefined, team?.name),
+    lang,
+    available: false,
+    opensAt: at.status.opensAt?.toISOString() ?? null,
+    url: own?.url ?? null,
+    ...(own ? { contacts: { phone: own.phone, email: own.email } } : {}),
+  };
+}
+
 /** A group the assistant does not offer (1.0.55): nothing is recorded, and the visitor is asked again. */
 export const teamNotOffered = () => conflictBecause("the group chosen is not offered now: choose again", "team_not_offered");
 
 /**
  * The group of the request (1.0.55), read on the locked conversation. An open request: its own (a choice sent with it
  * changes nothing). A new one, or one back in the queue: the visitor's choice on the card, also with a contact left
- * after it (the card sends it with the form); only a group the assistant offers, one of the organization's while it
- * asks first (the card shows groups only then): another id, or a group deleted meanwhile, is refused (teamNotOffered).
+ * after it (the card sends it with the form); only a group the assistant offers (mayOffer: one of those it is limited
+ * to, 1.0.56, while it asks first): another id, or a group deleted meanwhile, is refused (teamNotOffered). An open request
+ * keeps its group also once the assistant no longer offers it.
  * Without a choice: back in the queue, its group; a contact after a request that ended at its limit (the form under that
  * end), that request's group; else the general queue. Nothing is guessed from earlier choices.
  */
@@ -113,7 +148,7 @@ async function requestTeam(
   if (!conv.fresh && !conv.released) return conv.team_id ? heldTeam(tx, p.tenantId, conv.team_id) : null;
   if (p.teamId !== undefined) {
     if (!p.teamId) return null;
-    const team = handoffOf(p.assistant.handoff).confirm ? await heldTeam(tx, p.tenantId, p.teamId) : null;
+    const team = mayOffer(p.assistant.handoff, p.teamId) ? await heldTeam(tx, p.tenantId, p.teamId) : null;
     if (!team) throw teamNotOffered();
     return team;
   }
@@ -154,7 +189,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const now = new Date();
   // An assistant that asks first offering groups (1.0.55): the card is offered also while the general queue is closed,
   // and the group chosen on it decides (some may be open; a closed one gives its contacts and the leave option).
-  const offersGroups = !!p.onlyOpen && handoffOf(p.assistant.handoff).confirm && (await hasTeams(sql, p.tenantId));
+  const offersGroups = !!p.onlyOpen && (await offeredTeams(sql, p.assistant)).length > 0;
   // What the request's destination is like now: the general queue's, or with a group (1.0.55) its hours and its people
   // on the request's site (eligible.ts). Set on the locked row below.
   // (Fields of one object: set in the transaction's callback, read after it.)

@@ -547,6 +547,7 @@ export function handoffOf(h: HandoffConfig): Assistant["handoff"] {
     phone: h.phone ?? null,
     email: h.email ?? null,
     urlLabel: h.urlLabel ?? null,
+    teamIds: h.teamIds ?? null,
   };
 }
 
@@ -846,7 +847,11 @@ const kept = <T extends object, K extends keyof T>(patch: T, current: T, keys: K
   Object.fromEntries(keys.filter((k) => patch[k] === undefined && current[k] !== undefined).map((k) => [k, current[k]])) as Partial<Pick<T, K>>;
 
 /** Built-in and template texts are stored in English: each visitor gets theirs (see localizedDefault). */
-const storedHandoff = <H extends { message: string }>(h: H): H => ({ ...h, message: storedText(h.message, "handoff") });
+const storedHandoff = <H extends { message: string; teamIds?: string[] | null | undefined }>(h: H): H => ({
+  ...h,
+  message: storedText(h.message, "handoff"),
+  ...(h.teamIds ? { teamIds: [...new Set(h.teamIds)] } : {}),
+});
 const storedGuardrails = (g: GuardrailConfig): GuardrailConfig => ({
   ...g,
   refusalMessage: storedText(g.refusalMessage, "guardrailRefusal"),
@@ -933,7 +938,7 @@ export async function updateAssistant(
           ...patch.handoff,
           agentName: patch.handoff.agentName !== undefined ? patch.handoff.agentName : (current.handoff.agentName ?? null),
           messages: patch.handoff.messages ?? current.handoff.messages ?? {},
-          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email", "urlLabel"]),
+          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email", "urlLabel", "teamIds"]),
         })
       : current.handoff,
     followUps: patch.followUps ?? current.follow_ups,
@@ -1017,6 +1022,18 @@ async function detachFeed(sql: Tx, tenantId: string, sourceId: string, meta: Cha
     await recordVersion(sql, r, meta);
     if (suggestsAny(r)) await requestSuggestionCheck(sql, tenantId, r.id);
   }
+}
+
+/**
+ * Take a deleted group (1.0.56) off the assistants limited to some, each a new version. The last one gone leaves an empty
+ * list (no group is offered), never null: every group would then be offered, also those the limit left out.
+ */
+export async function detachTeam(sql: Tx, tenantId: string, teamId: string, meta: ChangeMeta): Promise<void> {
+  const rows = await sql<AssistantRow[]>`
+    UPDATE assistants SET handoff = jsonb_set(handoff, '{teamIds}', (handoff->'teamIds') - ${teamId}::text), version = version + 1, updated_at = now()
+    WHERE tenant_id = ${tenantId} AND jsonb_typeof(handoff->'teamIds') = 'array' AND handoff->'teamIds' ? ${teamId}::text
+    RETURNING *`;
+  for (const r of rows.sort((x, y) => (x.id < y.id ? -1 : 1))) await recordVersion(sql, r, meta);
 }
 
 export async function deleteAssistant(sql: Tx, tenantId: string, id: string): Promise<boolean> {
