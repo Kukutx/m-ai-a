@@ -195,7 +195,8 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
       } catch (err) {
         if (!meanwhile || err.status !== 409 || err.details?.reason !== "not_paused") throw err;
         await done(await readItem(`/widgets/${w.id}`, ...gone(w)));
-        showError(tx("Someone resumed this widget meanwhile, so it is not paused any more: nothing was changed."));
+        // Not a failure: the list shows it running again, and the toast says why nothing changed.
+        toast(tx("Someone resumed this widget meanwhile, so it is not paused any more: nothing was changed."), { tone: "warn" });
         return;
       }
       await done(paused);

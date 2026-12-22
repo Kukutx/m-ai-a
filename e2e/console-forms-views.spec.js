@@ -1274,3 +1274,53 @@ test("a widget with the AI notice off keeps it off when its name is changed and 
     await own.done();
   }
 });
+
+// Pause asks with the widget as it is now: a notice written meanwhile is what the question says visitors read; a widget
+// deleted meanwhile is said at once, before any question.
+test("Pause reads the widget again: a notice written meanwhile is said, a widget deleted meanwhile is said at once", async ({ page, request }) => {
+  const own = await ownAssistant(request);
+  const w = await own.widget({ name: `Avviso dopo e2e ${Date.now() % 100000}` });
+  const gone = await own.widget({ name: `Eliminato dopo e2e ${Date.now() % 100000}` });
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers: auth(), data: { theme: { notice: "Per urgenze rivolgersi allo sportello." } } })).ok()).toBe(true);
+    await page.locator(`tr[data-widget="${w.id}"]`).getByRole("button", { name: "Pause", exact: true }).click();
+    const question = page.getByRole("dialog", { name: "Pause the widget" });
+    await expect(question.getByText("shows the widget's notice", { exact: false })).toBeVisible();
+    await expect(question.getByRole("button", { name: "Pause and add a notice" })).toHaveCount(0);
+    await question.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    expect((await request.delete(`/v1/admin/widgets/${gone.id}`, { headers: auth() })).ok()).toBe(true);
+    await page.locator(`tr[data-widget="${gone.id}"]`).getByRole("button", { name: "Pause", exact: true }).click();
+    const said = page.getByRole("dialog", { name: "No longer available" });
+    await expect(said).toContainText(`The widget “${gone.name}” was deleted meanwhile.`);
+    await expect(page.getByRole("dialog", { name: "Pause the widget" })).toHaveCount(0);
+  } finally {
+    await own.done();
+  }
+});
+
+// Paused meanwhile, then resumed while the question is open: Save changes nothing and does not pause it again.
+test("Pause on a widget paused meanwhile and resumed while asked does not pause it again", async ({ page, request }) => {
+  const own = await ownAssistant(request);
+  const w = await own.widget({ name: `Ripreso intanto e2e ${Date.now() % 100000}` });
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator(`tr[data-widget="${w.id}"]`);
+    expect((await request.post(`/v1/admin/widgets/${w.id}/pause`, { headers: auth(), data: { mode: "notice" } })).ok()).toBe(true);
+    await row.getByRole("button", { name: "Pause", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Change what visitors see" });
+    await expect(dialog).toBeVisible();
+    expect((await request.post(`/v1/admin/widgets/${w.id}/resume`, { headers: auth() })).ok()).toBe(true);
+    await dialog.getByRole("radio", { name: /^Hide the chat/ }).check();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator(".toast-text")).toHaveText("Someone resumed this widget meanwhile, so it is not paused any more: nothing was changed.");
+    const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
+    expect((after.widget ?? after).paused ?? null).toBeNull();
+    await expect(row.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  } finally {
+    await own.done();
+  }
+});
