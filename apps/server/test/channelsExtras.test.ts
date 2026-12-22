@@ -1211,6 +1211,38 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${photo.conversation_id} AND content = 'Here it is'`).toHaveLength(1);
     await expectStopped("+391121", photo);
 
+    // Fetched by the pass that took the chat over, while this pass's own try ends in an error.
+    const failing = await askPerson(w, "+391126");
+    await reply(failing, "Send me the document.");
+    await waitFor(() => sentTo(w, "+391126").length === 4, 10_000, "the person's reply");
+    let tries = 0;
+    const breaking = vi.spyOn(adapter, "fetchMedia").mockImplementation(async () => {
+      if (++tries > 1) return { data: PNG, mime: "image/png" };
+      await leaseOut(failing.id);
+      expect(await other.pass(failing.id)).toBe(true);
+      throw new Error("the connection was reset");
+    });
+    try {
+      await play(w, [msg("+391126", "Here is the form", { kind: "image", media: { ref: "photo-4", mime: "image/png" } })]);
+      await waitFor(() => tries === 2, 10_000, "both passes fetching it");
+      await s.channels!.idle();
+    } finally {
+      breaking.mockRestore();
+    }
+    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${failing.conversation_id} AND content = 'Here is the form'`).toHaveLength(1);
+    expect(sentTo(w, "+391126")).toHaveLength(4);
+    // With the chat still its own, the pass says that the file was not received, and the words reach the team.
+    const broken = vi.spyOn(adapter, "fetchMedia").mockRejectedValue(new Error("the connection was reset"));
+    try {
+      await play(w, [msg("+391126", "And the second page", { kind: "image", media: { ref: "photo-5", mime: "image/png" } })]);
+      await waitFor(() => sentTo(w, "+391126").length > 4, 10_000, "the line about the file");
+      await s.channels!.idle();
+    } finally {
+      broken.mockRestore();
+    }
+    expect(sentTo(w, "+391126").slice(4)).toEqual([T.more.mediaFailed]);
+    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${failing.conversation_id} AND content = 'And the second page'`).toHaveLength(1);
+
     // A save writes its own fields only: here, how far the conversation was followed.
     const own = await askPerson(w, "+391122");
     await before("collect", own.id, () => reply(own, "Your document is ready."), () => sql`UPDATE channel_threads SET opted_out_at = now() WHERE id = ${own.id}`, replied(own));
@@ -1483,18 +1515,25 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     const kept = async (t: { id: string }) => expect([await conversationsOf(t.id), await erasuresOf(t.id)]).toEqual([1, 0]);
     const erased = async (t: { id: string }) => expect([await conversationsOf(t.id), await erasuresOf(t.id)]).toEqual([0, 1]);
 
-    // Not asked as well, with the moment of quiet after it over.
-    const plain = await askToErase(w, "+391130");
+    const adapter = adapterOf("simulator") as unknown as { pressesUntimed?: boolean };
+    // Not asked as well, with the moment of quiet after it over: also with a line of the server's own (about a photo)
+    // since the question, and with the No read before the Yes (whose press has no time of its own).
     const { timing } = s.channels!;
-    s.channels!.timing = { ...timing, quietMs: 0 };
-    try {
-      await play(w, [press("+391130", plain.yes, ago(2)), msg("+391130", "No thanks", ago(1))]);
-      expect(await lines("+391130", 1)).toEqual([T.more.eraseKept]);
-    } finally {
-      s.channels!.timing = timing;
+    for (const [address, photo, first] of [["+391130", false, "yes"], ["+391145", true, "yes"], ["+391146", true, "no"]] as const) {
+      const { t, yes } = await askToErase(w, address);
+      s.channels!.timing = { ...timing, quietMs: 0 };
+      if (first === "no") adapter.pressesUntimed = true;
+      try {
+        const answers = [press(address, yes, ago(first === "yes" ? 2 : 1)), msg(address, "No thanks", ago(first === "yes" ? 1 : 2))];
+        await play(w, [...(photo ? [msg(address, null, { kind: "image", ...ago(3) })] : []), ...answers]);
+        expect(await lines(address, photo ? 2 : 1), address).toEqual([...(photo ? [T.unread.image] : []), T.more.eraseKept]);
+      } finally {
+        s.channels!.timing = timing;
+        delete adapter.pressesUntimed;
+      }
+      expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${t.conversation_id} AND content = 'No thanks'`, address).toHaveLength(0);
+      await kept(t);
     }
-    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${plain.t.conversation_id} AND content = 'No thanks'`).toHaveLength(0);
-    await kept(plain.t);
     // A question with it is answered too.
     const asking = await askToErase(w, "+391131");
     await play(w, [press("+391131", asking.yes, ago(2)), msg("+391131", "No, when is the office open?", ago(1))]);
@@ -1552,7 +1591,6 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await erased(late.t);
 
     // Where a press has the time it arrived (Telegram), a typed No sent before that may still have followed it.
-    const adapter = adapterOf("simulator") as unknown as { pressesUntimed?: boolean };
     adapter.pressesUntimed = true;
     try {
       const both = await askToErase(w, "+391138");

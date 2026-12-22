@@ -270,7 +270,7 @@ interface Ctx {
   exportsPerDay: number;
   /** The person's data was erased in this pass: nothing more is done with the thread. */
   erased?: boolean;
-  /** Messages of this pass that said no to an erasure confirmed before them, and nothing else: answered with it. */
+  /** Messages of this pass that said no next to a Yes to an erasure, and nothing else: answered together with it. */
   answered?: Set<string>;
   conv: ConversationRow | null;
   /** The widget's privacy acknowledgement, null when it asks for none. */
@@ -777,7 +777,7 @@ export class ChannelService {
     }
     const conv = await this.currentConversation(ctx);
     const needsAck = () => !!ctx.ack && !ackHeld(ctx.conv!, ctx.ack);
-    const texts: { row: InboundRow; text: string }[] = [];
+    let texts: { row: InboundRow; text: string }[] = [];
     for (const [i, r] of rows.entries()) {
       if (ctx.answered?.has(r.id)) continue;
       if (late(r)) {
@@ -884,6 +884,8 @@ export class ChannelService {
       }
       await this.mark([r.id], "told");
     }
+    // A no that was read before the Yes, and answered together with it, is not asked as well.
+    texts = texts.filter((x) => !ctx.answered?.has(x.row.id));
     if (!texts.length) return;
     const ids = texts.map((x) => x.row.id);
 
@@ -1631,7 +1633,8 @@ export class ChannelService {
         });
       }
     } catch (err) {
-      if (err instanceof ChatLost) throw err;
+      // Also when the download failed: with the chat lost meanwhile, the file is for the pass that has it now.
+      if (!(await this.renew(ctx))) throw new ChatLost();
       // The reason only: a provider's address or a token never goes to the log.
       this.log.info({ widgetId: ctx.widget.id, threadId: ctx.t.id, kind: r.kind, reason: err instanceof Error ? err.constructor.name : "error" }, "a file sent on a channel was not taken");
     }
