@@ -8,7 +8,8 @@ import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import type { SendResult } from "../src/channels/adapter.js";
-import { simulator, simulatorLog } from "../src/channels/adapters/simulator.js";
+import { adapterOf } from "../src/channels/adapters/index.js";
+import { simulatorLog } from "../src/channels/adapters/simulator.js";
 import { ChannelService } from "../src/channels/core.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -795,7 +796,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
   it("leaves a text as sent when another pass sent it while this one's try was failing", async () => {
     const w = await channelWidget("Two passes desk", { reopen: true });
-    const adapter = simulator as unknown as Record<"send" | "reopen", (...args: unknown[]) => Promise<SendResult>>;
+    const adapter = adapterOf("simulator") as unknown as Record<"send" | "reopen", (...args: unknown[]) => Promise<SendResult>>;
     /** Another process, which takes a thread over once its lease has run out. */
     const other = new ChannelService(s) as unknown as { pass(threadId: string): Promise<boolean> };
     const warn = vi.spyOn(s.log, "warn");
