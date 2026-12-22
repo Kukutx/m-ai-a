@@ -608,6 +608,25 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { enabled: before.enabled, bandColor: before.bandColor, footerText: before.footerText })).status).toBe(200);
   });
 
+  it("keeps the operator's frame when an organization is deleted, and records its pictures in the audit log by type and size only", async () => {
+    const before = (await call(platformApp, PLATFORM, "GET", "/v1/platform/console-frame")).body.frame;
+    const mine = { enabled: true, bandLogo: png, bandLogoName: "Installation mark", footerText: "The installation's footer" };
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", mine)).status).toBe(200);
+    // The entry names the picture's type and size, nothing of its bytes.
+    const entry = (await call(platformApp, adminKey, "GET", "/v1/admin/audit-log?action=console-frame.update")).body.items[0];
+    expect(entry.changes).toMatchObject({ bandLogoName: "Installation mark", bandLogo: expect.stringMatching(/^data:image\/png;base64,… \(\d+ bytes\)$/) });
+    expect(JSON.stringify(entry)).not.toContain(png.slice(png.indexOf(",") + 1, png.indexOf(",") + 24));
+    // Another organization is deleted: the operator's frame stays as it is.
+    const other = await createTenant(sql, "Another Closed Example");
+    expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${other}`, { status: "suspended" })).status).toBe(200);
+    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${other}`)).status).toBe(204);
+    const kept = (await call(platformApp, PLATFORM, "GET", "/v1/platform/console-frame")).body;
+    expect(kept).toMatchObject({ frame: { enabled: true, bandLogoName: "Installation mark", footerText: "The installation's footer" }, updatedBy: "platform operator" });
+    expect(kept.frame.bandLogo).toMatch(URL_OF("band-logo"));
+    expect((await picture("/auth/frame/band-logo")).status).toBe(200);
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandLogo: null, bandLogoName: null, footerText: before.footerText })).status).toBe(200);
+  });
+
   it("serves the version a picture's address names, also when another instance changed it, and never keeps another version under it", async () => {
     const bytes2 = Buffer.from(png2.slice(png2.indexOf(",") + 1), "base64");
     const hash2 = createHash("sha256").update(bytes2).digest("base64url").slice(0, 16);
