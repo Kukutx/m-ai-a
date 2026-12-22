@@ -77,6 +77,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/me",
   // Whether alerts on this computer apply (1.0.55): `answers` false for a viewer; turning them on needs the reply right.
   "GET /v1/admin/me/alerts",
+  // Whether the e-mail reminder applies (1.0.55): `answers` false for a viewer; turning it on needs the reply right.
+  "GET /v1/admin/me/reminders",
   "GET /v1/admin/me/security",
   // The console's help (1.0.55): the shipped user guide and an answer from it, and the notes of the version installed.
   "POST /v1/admin/help/search",

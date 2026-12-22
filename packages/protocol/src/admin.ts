@@ -3022,6 +3022,37 @@ export const MyAlertsDevice = z.object({
   language: z.string().min(2).max(10).optional(),
 });
 
+/** The signed-in person's e-mail reminder for requests they have not opened (1.0.55). */
+export const MyReminders = z.object({
+  /** Whether this server sends reminders (mail set up, OPERATOR_REMINDER_MINUTES not 0). */
+  available: z.boolean(),
+  /**
+   * Why not, when not: `mail_off`, the server sends no e-mail (SMTP_URL unset; the console shows the switch off and
+   * disabled, and says so); `reminders_off`, an administrator turned reminders off (OPERATOR_REMINDER_MINUTES=0; the
+   * console does not show them). null when available.
+   */
+  reason: z.enum(["mail_off", "reminders_off"]).nullable(),
+  /** Whether this person turned the reminder on (off unless they did). */
+  on: z.boolean(),
+  /** After how many minutes of waiting a request they have not opened is e-mailed to them. */
+  minutes: z.number().int(),
+  /** Whether this person may answer requests (reminders are only for them). */
+  answers: z.boolean(),
+});
+export type MyReminders = z.infer<typeof MyReminders>;
+
+export const MyRemindersInput = z.object({
+  on: z.boolean(),
+  /** The language of the e-mails (the console's language); others fall back to English. */
+  language: z.string().min(2).max(10).optional(),
+});
+
+/** What the console showed the signed-in person of a conversation, up to the time of the newest thing in it (1.0.55). */
+export const ReadMark = z.object({
+  conversationId: z.string().min(1).max(100),
+  at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i, "a moment with its offset, RFC 3339").refine((v) => !Number.isNaN(Date.parse(v)), "a moment with its offset, RFC 3339"),
+});
+
 export const UsageSummary = z.object({
   /** Midnight UTC: the period is whole UTC days, today the last (1.0.45). */
   from: Timestamp,

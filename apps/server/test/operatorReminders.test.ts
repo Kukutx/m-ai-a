@@ -1,0 +1,495 @@
+/**
+ * The e-mail reminder (1.0.55, inbox/reminders.ts): off for each person until they turn it on, offered only with mail
+ * set up; one e-mail per person for the requests that have waited, nobody took and they have not opened (their read
+ * position, sent by the console), never with what the visitor wrote; once per request and wait; the alerts' rule of who
+ * may answer; never another organization's requests, nothing from a suspended one, nothing outside operator hours.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { OperatorHours } from "@m-ai-a/protocol";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createTenant, insertAdminKey, saveOperatorHours } from "../src/db/store.js";
+import { createLogger } from "../src/lib/log.js";
+import { newId } from "../src/lib/ids.js";
+import { claimReminder, markRead, reminderLink, sendReminders } from "../src/inbox/reminders.js";
+import { consoleApp, TestMailer, type ConsoleApp } from "./fixtures/consoleApp.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const SECRET = "Mario Rossi, codice fiscale RSSMRA80A01H501U";
+
+describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
+  let t: ConsoleApp;
+  let assistantId: string;
+  let siteA: string;
+  let siteB: string;
+  const log = createLogger("silent");
+  const round = () => sendReminders({ sql: t.sql, mailer: t.mail, log, cfg: t.s.cfg });
+
+  beforeAll(async () => {
+    t = await consoleApp(DB!);
+    assistantId = (await t.admin("POST", "/assistants", { name: "Reminders" })).body.id;
+    siteA = (await t.admin("POST", "/widgets", { assistantId, name: "Front desk" })).body.widget.id;
+    siteB = (await t.admin("POST", "/widgets", { assistantId, name: "Second site" })).body.widget.id;
+  });
+  afterAll(async () => {
+    await t?.close();
+  });
+  beforeEach(async () => {
+    t.mail.sent = [];
+    t.mail.fail = false;
+    await t.sql`DELETE FROM conversations`;
+    await t.sql`DELETE FROM operator_reminders`;
+    await saveOperatorHours(t.sql, t.tenantId, null);
+  });
+
+  /** A request for a person that has waited `minutes`, with what the visitor wrote in its title and a message. */
+  const waiting = async (minutes: number, widgetId = siteA, tenantId = t.tenantId, assistant = assistantId) => {
+    const id = newId("conv");
+    await t.sql`
+      INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, handoff_at)
+      VALUES (${id}, ${tenantId}, ${assistant}, ${widgetId}, 'anon:visitor', 'anonymous', ${SECRET}, now() - make_interval(mins => ${minutes}))`;
+    await t.sql`INSERT INTO messages ${t.sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: id, role: "user", content: SECRET, status: "complete" })}`;
+    return id;
+  };
+  /** A person who turned the reminder on in the console, as if an hour ago (only requests waiting since then count). */
+  const remindedPerson = async (role: "agent" | "admin" | "owner" = "agent") => {
+    const u = await t.user(role);
+    const r = await t.call(u.token, "PUT", "/me/reminders", { on: true, language: "en" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ on: true, available: true, reason: null, minutes: 5, answers: true });
+    await t.sql`UPDATE operator_reminders SET since = now() - interval '1 hour' WHERE user_id = ${u.id}`;
+    return u;
+  };
+
+  it("is off until the person turns it on, and then reminds once, without the visitor's words", async () => {
+    const u = await t.user("agent");
+    expect((await t.call(u.token, "GET", "/me/reminders")).body).toEqual({ available: true, reason: null, on: false, minutes: 5, answers: true });
+    const id = await waiting(10);
+    expect(await round()).toBe(0);
+    expect(t.mail.sent).toHaveLength(0);
+
+    await t.call(u.token, "PUT", "/me/reminders", { on: true, language: "it" });
+    // Turned on now: a request already waiting is not mailed about (the person is looking at the console).
+    expect(await round()).toBe(0);
+    await t.sql`UPDATE operator_reminders SET since = now() - interval '1 hour' WHERE user_id = ${u.id}`;
+    expect(await round()).toBe(1);
+    const [mail] = t.mail.to(u.email);
+    expect(mail!.subject).toBe("Una richiesta in attesa: console di Acme");
+    expect(mail!.text).toContain("Front desk");
+    expect(mail!.text).toContain(reminderLink(t.s.cfg.PUBLIC_BASE_URL, id));
+    expect(mail!.text).toContain("https://console.example.com/admin/#/inbox?tab=waiting&c=");
+    expect(`${mail!.subject}\n${mail!.text}`).not.toContain("Mario");
+    expect(`${mail!.subject}\n${mail!.text}`).not.toContain("RSSMRA");
+    // Once per request.
+    expect(await round()).toBe(0);
+    expect(t.mail.sent).toHaveLength(1);
+
+    // Turned off: nothing more.
+    expect((await t.call(u.token, "PUT", "/me/reminders", { on: false })).body.on).toBe(false);
+    await waiting(10);
+    expect(await round()).toBe(0);
+  });
+
+  it("waits for the delay, or less when the wait ends sooner, and forgets requests past a day", async () => {
+    const u = await remindedPerson();
+    const fresh = await waiting(2);
+    await waiting(60 * 25);
+    expect(await round()).toBe(0);
+    // A wait with a limit that ends within the minute: reminded now.
+    await t.sql`INSERT INTO handoff_waits (conversation_id, tenant_id, requested_at, expires_at) VALUES (${fresh}, ${t.tenantId}, now() - interval '2 minutes', now() + interval '30 seconds')`;
+    expect(await round()).toBe(1);
+    expect(t.mail.to(u.email)[0]!.subject).toBe("A request is waiting: Acme console");
+  });
+
+  it("merges the requests due for a person into one e-mail", async () => {
+    const u = await remindedPerson();
+    await waiting(10);
+    await waiting(12, siteB);
+    expect(await round()).toBe(1);
+    const mails = t.mail.to(u.email);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.subject).toBe("2 requests are waiting: Acme console");
+    expect(mails[0]!.text).toContain("Front desk");
+    expect(mails[0]!.text).toContain("Second site");
+    // Several requests: the link opens the waiting list.
+    expect(mails[0]!.text).toContain("/admin/#/inbox?tab=waiting\n");
+  });
+
+  it("never reminds a person of what they opened, nor anyone of a request taken", async () => {
+    const reader = await remindedPerson();
+    const other = await remindedPerson();
+    const read = await waiting(10);
+    const taken = await waiting(10);
+    // The console showed the reader the request (the time of the newest thing on the page).
+    const r = await t.call(reader.token, "POST", "/me/reads", { conversationId: read, at: new Date().toISOString() });
+    expect(r.body).toEqual({ read: true });
+    await t.sql`UPDATE conversations SET mode = 'human', assignee_id = ${other.id}, assigned_at = now() WHERE id = ${taken}`;
+    expect(await round()).toBe(1);
+    expect(t.mail.to(reader.email)).toHaveLength(0);
+    expect(t.mail.to(other.email)).toHaveLength(1);
+    expect(t.mail.to(other.email)[0]!.subject).toBe("A request is waiting: Acme console");
+
+    // Handed back after it was read: it waits again, and what was read before does not count.
+    t.mail.sent = [];
+    await t.sql`UPDATE operator_reads SET read_at = now() - interval '9 minutes' WHERE user_id = ${reader.id} AND conversation_id = ${read}`;
+    await t.sql`UPDATE conversations SET handoff_released_at = now() - interval '6 minutes' WHERE id = ${read}`;
+    expect(await round()).toBe(1);
+    expect(t.mail.to(reader.email)).toHaveLength(1);
+  });
+
+  it("a read position only moves forward, is never later than now, and is only for what the person may see", async () => {
+    const u = await t.user("agent");
+    const scoped = await t.user("agent");
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteB]} WHERE id = ${scoped.id}`;
+    const id = await waiting(10);
+    const at = async (who: string) => (await t.sql<{ read_at: Date }[]>`SELECT read_at FROM operator_reads WHERE user_id = ${who} AND conversation_id = ${id}`)[0]?.read_at ?? null;
+    await t.call(u.token, "POST", "/me/reads", { conversationId: id, at: new Date(Date.now() + 3600_000).toISOString() });
+    expect((await at(u.id))!.getTime()).toBeLessThanOrEqual(Date.now());
+    const first = (await at(u.id))!.getTime();
+    await t.call(u.token, "POST", "/me/reads", { conversationId: id, at: new Date(Date.now() - 3600_000).toISOString() });
+    expect((await at(u.id))!.getTime()).toBe(first);
+    expect((await t.call(scoped.token, "POST", "/me/reads", { conversationId: id, at: new Date().toISOString() })).status).toBe(404);
+    expect(await at(scoped.id)).toBeNull();
+    // Not a person: refused.
+    expect((await t.admin("POST", "/me/reads", { conversationId: id, at: new Date().toISOString() })).status).toBe(403);
+    expect((await t.call(u.token, "POST", "/me/reads", { conversationId: id, at: "yesterday" })).status).toBe(400);
+  });
+
+  it("goes only to those an alert would go to: who may answer, on that site, not disabled", async () => {
+    const onSite = await remindedPerson();
+    const elsewhere = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteB]} WHERE id = ${elsewhere.id}`;
+    const disabled = await remindedPerson();
+    await t.sql`UPDATE console_users SET disabled = true WHERE id = ${disabled.id}`;
+    // A role that may not answer cannot turn it on, and a row for one is not used.
+    const editor = await t.user("editor");
+    expect((await t.call(editor.token, "PUT", "/me/reminders", { on: true })).status).toBe(403);
+    expect((await t.call(editor.token, "GET", "/me/reminders")).body).toMatchObject({ answers: false, on: false });
+    await t.sql`INSERT INTO operator_reminders (user_id, tenant_id, since) VALUES (${editor.id}, ${t.tenantId}, now() - interval '1 hour')`;
+    await waiting(10);
+    expect(await round()).toBe(1);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([onSite.email]);
+  });
+
+  it("never mails another organization's requests, and nothing from a suspended one", async () => {
+    const mine = await remindedPerson();
+    const otherTenant = await createTenant(t.sql, "Other org");
+    const k = generateAdminKey();
+    await insertAdminKey(t.sql, otherTenant, "bootstrap", k.hash, k.prefix);
+    const otherAssistant = (await t.call(k.key, "POST", "/assistants", { name: "Theirs" })).body.id;
+    const otherSite = (await t.call(k.key, "POST", "/widgets", { assistantId: otherAssistant, name: "Their site" })).body.widget.id;
+    const theirs = await t.user("agent", undefined, otherTenant);
+    await t.call(theirs.token, "PUT", "/me/reminders", { on: true });
+    await t.sql`UPDATE operator_reminders SET since = now() - interval '1 hour' WHERE user_id = ${theirs.id}`;
+    const theirRequest = await waiting(10, otherSite, otherTenant, otherAssistant);
+
+    // Their request is not ours to read either.
+    expect((await t.call(mine.token, "POST", "/me/reads", { conversationId: theirRequest, at: new Date().toISOString() })).status).toBe(404);
+    expect(await round()).toBe(1);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([theirs.email]);
+    expect(t.mail.sent[0]!.text).toContain("Their site");
+    expect(t.mail.sent[0]!.subject).toContain("Other org");
+
+    t.mail.sent = [];
+    await t.sql`UPDATE tenants SET status = 'suspended' WHERE id = ${otherTenant}`;
+    await waiting(10, otherSite, otherTenant, otherAssistant);
+    expect(await round()).toBe(0);
+    expect(t.mail.sent).toHaveLength(0);
+  });
+
+  it("sends nothing outside the operator hours", async () => {
+    const u = await remindedPerson();
+    await waiting(10);
+    // Open only on another day of the week than today (in UTC).
+    const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    const other = days[(new Date().getUTCDay() + 3) % 7]!;
+    await saveOperatorHours(t.sql, t.tenantId, OperatorHours.parse({ timeZone: "UTC", weekly: { [other]: [{ from: "09:00", to: "17:00" }] } }));
+    expect(await round()).toBe(0);
+    await saveOperatorHours(t.sql, t.tenantId, null);
+    expect(await round()).toBe(1);
+    expect(t.mail.to(u.email)).toHaveLength(1);
+  });
+
+  /** Another organization with a site and a person who turned the reminder on an hour ago. */
+  const otherOrg = async () => {
+    const tenant = await createTenant(t.sql, `Other org ${newId("x")}`);
+    const k = generateAdminKey();
+    await insertAdminKey(t.sql, tenant, "bootstrap", k.hash, k.prefix);
+    const assistant = (await t.call(k.key, "POST", "/assistants", { name: "Theirs" })).body.id;
+    const site = (await t.call(k.key, "POST", "/widgets", { assistantId: assistant, name: "Their site" })).body.widget.id;
+    const person = await t.user("agent", undefined, tenant);
+    await t.call(person.token, "PUT", "/me/reminders", { on: true });
+    await t.sql`UPDATE operator_reminders SET since = now() - interval '1 hour' WHERE user_id = ${person.id}`;
+    return { tenant, assistant, site, person };
+  };
+  /** `n` requests that have waited `minutes`, at once; their ids. */
+  const manyWaiting = async (n: number, minutes: number, widgetId = siteA, tenantId = t.tenantId, assistant = assistantId) =>
+    (
+      await t.sql<{ id: string }[]>`
+        INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, handoff_at)
+        SELECT 'conv_' || md5(random()::text || g), ${tenantId}, ${assistant}, ${widgetId}, 'anon:visitor', 'anonymous', 'x',
+          now() - make_interval(mins => ${minutes})
+        FROM generate_series(1, ${n}) g
+        RETURNING id`
+    ).map((r) => r.id);
+
+  it("requests nobody can be reminded of never hold up a newer one, in any organization", async () => {
+    // Each kind alone fills a round (200): reminded already, opened, waiting since before the person turned it on, on a
+    // site the only person does not work on, in a group whose member may answer it without the reminder on (alerts go to
+    // that member alone), and an organization outside its operator hours.
+    const u = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${u.id}`;
+    const reminded = await manyWaiting(200, 30);
+    await t.sql`
+      INSERT INTO operator_reads (user_id, conversation_id, tenant_id, reminded_at)
+      SELECT ${u.id}, id, tenant_id, now() FROM conversations WHERE id = ANY(${reminded})`;
+    const opened = await manyWaiting(200, 30);
+    await t.sql`
+      INSERT INTO operator_reads (user_id, conversation_id, tenant_id, read_at)
+      SELECT ${u.id}, id, tenant_id, now() FROM conversations WHERE id = ANY(${opened})`;
+    await manyWaiting(200, 90);
+    await manyWaiting(200, 30, siteB);
+    const member = await t.user("agent");
+    const team = `team_${Date.now()}`;
+    await t.sql`INSERT INTO teams (id, tenant_id, name) VALUES (${team}, ${t.tenantId}, ${team})`;
+    await t.sql`INSERT INTO team_members (tenant_id, team_id, user_id) VALUES (${t.tenantId}, ${team}, ${member.id})`;
+    await t.sql`UPDATE conversations SET team_id = ${team} WHERE id = ANY(${await manyWaiting(200, 30)})`;
+    const other = await otherOrg();
+    const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    const closed = days[(new Date().getUTCDay() + 3) % 7]!;
+    await saveOperatorHours(t.sql, other.tenant, OperatorHours.parse({ timeZone: "UTC", weekly: { [closed]: [{ from: "09:00", to: "17:00" }] } }));
+    await manyWaiting(200, 30, other.site, other.tenant, other.assistant);
+
+    const fresh = await waiting(6);
+    expect(await round()).toBe(1);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([u.email]);
+    expect(t.mail.sent[0]!.text).toContain(reminderLink(t.s.cfg.PUBLIC_BASE_URL, fresh));
+  });
+
+  it("only of requests that began to wait after the person turned it on, whoever else has it on", async () => {
+    const before = await remindedPerson();
+    await waiting(10);
+    // Turned on now, while the request has waited 10 minutes: only the colleague who had it on is reminded.
+    const now = await t.user("agent");
+    expect((await t.call(now.token, "PUT", "/me/reminders", { on: true, language: "en" })).status).toBe(200);
+    expect(await round()).toBe(1);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([before.email]);
+  });
+
+  it("claims a reminder once, and only while the request still waits as read, unopened, with the reminder on", async () => {
+    const u = await remindedPerson();
+    const asRead = async (id: string) =>
+      (
+        await t.sql<{ id: string; tenant_id: string; queued_at: Date }[]>`
+          SELECT id, tenant_id, date_trunc('milliseconds', GREATEST(handoff_at, handoff_released_at)) AS queued_at
+          FROM conversations WHERE id = ${id}`
+      )[0]!;
+    const claim = (req: { id: string; tenant_id: string; queued_at: Date }, who = u.id) => claimReminder(t.sql, who, req, new Date());
+
+    // Already claimed for this wait: not again (another round, or another instance).
+    const once = await asRead(await waiting(10));
+    expect(await claim(once)).toBe(true);
+    expect(await claim(once)).toBe(false);
+
+    // Taken, or closed, since it was read.
+    const taken = await asRead(await waiting(10));
+    await t.sql`UPDATE conversations SET mode = 'human', assignee_id = ${u.id} WHERE id = ${taken.id}`;
+    expect(await claim(taken)).toBe(false);
+    const closed = await asRead(await waiting(10));
+    await t.sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${closed.id}`;
+    expect(await claim(closed)).toBe(false);
+
+    // Handed back since it was read: it waits again from a later time, and that wait is the next round's.
+    const back = await asRead(await waiting(10));
+    await t.sql`UPDATE conversations SET handoff_released_at = now() - interval '1 minute' WHERE id = ${back.id}`;
+    expect(await claim(back)).toBe(false);
+    expect(await claim(await asRead(back.id))).toBe(true);
+
+    // Opened since it was read.
+    const seen = await asRead(await waiting(10));
+    expect(await markRead(t.sql, { tenantId: t.tenantId, userId: u.id, widgetScope: null }, seen.id, new Date())).toBe(true);
+    expect(await claim(seen)).toBe(false);
+
+    // The reminder turned off since.
+    const off = await asRead(await waiting(10));
+    expect((await t.call(u.token, "PUT", "/me/reminders", { on: false })).status).toBe(200);
+    expect(await claim(off)).toBe(false);
+  });
+
+  it("an address the mail server refuses holds up nobody else; a round stops after three refusals", async () => {
+    const refused = await remindedPerson();
+    const fine = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${fine.id}`;
+    // Only the refused person works on the older request's site, so they come first in the round.
+    await waiting(20, siteB);
+    await waiting(10);
+    const mailer = {
+      configured: true,
+      send: async (m: { to: string }) => {
+        if (m.to === refused.email) throw new Error("recipient refused");
+        await t.mail.send(m as never);
+      },
+    };
+    expect(await sendReminders({ sql: t.sql, mailer, log, cfg: t.s.cfg })).toBe(1);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([fine.email]);
+    // Given back: tried again next round.
+    expect((await t.sql`SELECT 1 FROM operator_reads WHERE user_id = ${refused.id} AND reminded_at IS NOT NULL`).length).toBe(0);
+
+    // Four people with something due (the refused one is held back for now) and a mail server that refuses everything:
+    // three tries, then the round stops.
+    for (let i = 0; i < 4; i++) await remindedPerson();
+    let tries = 0;
+    const down = {
+      configured: true,
+      send: async () => {
+        tries++;
+        throw new Error("mail server down");
+      },
+    };
+    expect(await sendReminders({ sql: t.sql, mailer: down, log, cfg: t.s.cfg })).toBe(0);
+    expect(tries).toBe(3);
+  });
+
+  /** A mail server that refuses these addresses and delivers the rest to the test mailbox; `tries` counts per address. */
+  const refusing = (bad: Set<string>) => {
+    const tries = new Map<string, number>();
+    return {
+      tries,
+      mailer: {
+        configured: true,
+        send: async (m: { to: string }) => {
+          tries.set(m.to, (tries.get(m.to) ?? 0) + 1);
+          if (bad.has(m.to)) throw new Error("recipient refused");
+          await t.mail.send(m as never);
+        },
+      },
+    };
+  };
+  const roundWith = (mailer: { configured: boolean; send: (m: never) => Promise<void> }) =>
+    sendReminders({ sql: t.sql, mailer: mailer as never, log, cfg: t.s.cfg });
+
+  it("an address refused every time holds up nobody: neither with 200 requests only it could be told of, nor three of them", async () => {
+    const bad = await remindedPerson();
+    const good = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${good.id}`;
+    await manyWaiting(200, 30, siteB);
+    await waiting(6);
+    const server = refusing(new Set([bad.email]));
+    for (let i = 0; i < 3; i++) await roundWith(server.mailer);
+    expect(t.mail.to(good.email)).toHaveLength(1);
+    expect(server.tries.get(bad.email)).toBe(1);
+
+    await t.sql`DELETE FROM conversations`;
+    await t.sql`DELETE FROM operator_reminders`;
+    t.mail.sent = [];
+    const bads = [await remindedPerson(), await remindedPerson(), await remindedPerson()];
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteB]} WHERE id = ANY(${bads.map((b) => b.id)})`;
+    const fine = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${fine.id}`;
+    await waiting(30, siteB);
+    await waiting(6);
+    const three = refusing(new Set(bads.map((b) => b.email)));
+    for (let i = 0; i < 3; i++) await roundWith(three.mailer);
+    expect(t.mail.to(fine.email)).toHaveLength(1);
+  });
+
+  it("stops a round only after three refusals in a row: one sent in between starts the count again", async () => {
+    // One site and one request each, oldest first, so the round goes: refused, sent, refused, refused, sent.
+    const sites = [siteA, siteB];
+    for (const name of ["Third site", "Fourth site", "Fifth site"]) sites.push((await t.admin("POST", "/widgets", { assistantId, name })).body.widget.id);
+    const people = [];
+    for (const [i, site] of sites.entries()) {
+      const u = await remindedPerson();
+      await t.sql`UPDATE console_users SET widget_scope = ${[site]} WHERE id = ${u.id}`;
+      await waiting(50 - i * 10, site);
+      people.push(u);
+    }
+    const server = refusing(new Set([people[0]!.email, people[2]!.email, people[3]!.email]));
+    expect(await roundWith(server.mailer)).toBe(2);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([people[1]!.email, people[4]!.email]);
+  });
+
+  it("holds a refused address back for longer after each refusal, at most an hour", async () => {
+    const bad = await remindedPerson();
+    const good = await remindedPerson();
+    const server = refusing(new Set([bad.email]));
+    const tried = () => server.tries.get(bad.email) ?? 0;
+    const backdate = (minutes: number) =>
+      t.sql`UPDATE operator_reminders SET refused_at = now() - make_interval(mins => ${minutes}) WHERE user_id = ${bad.id}`;
+    await waiting(10);
+    await roundWith(server.mailer);
+    expect([tried(), t.mail.to(good.email).length]).toEqual([1, 1]);
+    // A newer request a colleague is reminded of: the held-back person is not tried for it.
+    await waiting(8);
+    await roundWith(server.mailer);
+    expect([tried(), t.mail.to(good.email).length]).toEqual([1, 2]);
+    // 2 minutes after the first refusal: tried again; then 4 minutes.
+    await backdate(3);
+    await roundWith(server.mailer);
+    expect(tried()).toBe(2);
+    await backdate(3);
+    await roundWith(server.mailer);
+    expect(tried()).toBe(2);
+    await backdate(5);
+    await roundWith(server.mailer);
+    expect(tried()).toBe(3);
+    // However many refusals, never longer than an hour.
+    await t.sql`UPDATE operator_reminders SET refusals = 12, refused_at = now() - interval '61 minutes' WHERE user_id = ${bad.id}`;
+    await roundWith(server.mailer);
+    expect(tried()).toBe(4);
+  });
+
+  it("organizations take turns in a round, and a long list is cut in the e-mail", async () => {
+    const p = await remindedPerson();
+    await manyWaiting(250, 30);
+    const other = await otherOrg();
+    await waiting(6, other.site, other.tenant, other.assistant);
+    expect(await round()).toBe(2);
+    expect(t.mail.to(other.person.email)).toHaveLength(1);
+    const [mail] = t.mail.to(p.email);
+    expect(mail!.subject).toBe("199 requests are waiting: Acme console");
+    expect(mail!.text.split("\n").filter((l) => l.includes(": waiting since "))).toHaveLength(20);
+    expect(mail!.text).toContain("- and 179 more");
+  });
+
+  it("tries again next round when the mail server refuses, without sending twice", async () => {
+    const u = await remindedPerson();
+    await waiting(10);
+    t.mail.fail = true;
+    expect(await round()).toBe(0);
+    expect((await t.sql`SELECT 1 FROM operator_reads WHERE user_id = ${u.id} AND reminded_at IS NOT NULL`).length).toBe(0);
+    t.mail.fail = false;
+    // Held back for 2 minutes after a refusal, then tried again; a reminder sent clears the count.
+    expect(await round()).toBe(0);
+    await t.sql`UPDATE operator_reminders SET refused_at = now() - interval '3 minutes' WHERE user_id = ${u.id}`;
+    expect(await round()).toBe(1);
+    expect(await round()).toBe(0);
+    expect(t.mail.to(u.email)).toHaveLength(1);
+    expect((await t.sql<{ refusals: number }[]>`SELECT refusals FROM operator_reminders WHERE user_id = ${u.id}`)[0]!.refusals).toBe(0);
+  });
+});
+
+describe.skipIf(!DB)("e-mail reminders without mail, or turned off (postgres)", () => {
+  it("are not offered without mail, nor sent; an administrator can turn them off for everyone", async () => {
+    const noMail = await consoleApp(DB!, {}, { mail: new TestMailer(false) });
+    try {
+      const u = await noMail.user("agent");
+      expect((await noMail.call(u.token, "GET", "/me/reminders")).body).toMatchObject({ available: false, reason: "mail_off", on: false });
+      const r = await noMail.call(u.token, "PUT", "/me/reminders", { on: true });
+      expect(r.status).toBe(409);
+      expect(r.body.error.details.reason).toBe("mail_off");
+      // A row left from when mail was set up sends nothing.
+      await noMail.sql`INSERT INTO operator_reminders (user_id, tenant_id, since) VALUES (${u.id}, ${noMail.tenantId}, now() - interval '1 hour')`;
+      expect(await sendReminders({ sql: noMail.sql, mailer: noMail.mail, log: createLogger("silent"), cfg: noMail.s.cfg })).toBe(0);
+    } finally {
+      await noMail.close();
+    }
+    const off = await consoleApp(DB!, { OPERATOR_REMINDER_MINUTES: "0" });
+    try {
+      const u = await off.user("agent");
+      expect((await off.call(u.token, "GET", "/me/reminders")).body).toMatchObject({ available: false, reason: "reminders_off", minutes: 0 });
+      expect((await off.call(u.token, "PUT", "/me/reminders", { on: true })).status).toBe(409);
+    } finally {
+      await off.close();
+    }
+  });
+});

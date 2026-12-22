@@ -10,6 +10,7 @@ import { refreshLater, route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
+import { readMarker, readPosition, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
@@ -257,6 +258,7 @@ function alertsBody() {
     { class: "ib-more-body" },
     answers() ? alertsPanel({ onChange: () => (checkWaitingNow(), drawBells()) }) : null,
     h("label", { class: "check" }, sound, tx("Sound when a request comes, while the console is open")),
+    answers() ? reminderSwitch() : null,
   );
 }
 
@@ -1397,6 +1399,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const answerActions = (...buttons) => (present(buttons).length ? h("span", { class: "ib-msg-acts" }, buttons) : null);
   // Who wrote: a person on a channel by name, else as the list says it («Anonymous person»); a team member by name.
   const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
+  // What this person has seen of it, for the e-mail reminder (lib/reminders.js): sent while the page is in front of them.
+  const seen = readMarker(id, () => pane.isConnected && live());
   const draw = async () => {
     const [msgs] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), loadMarkdown()]);
     const key = `${msgs.items.length}:${msgs.items.at(-1)?.id ?? ""}`;
@@ -1445,6 +1449,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       if (first ? scroller() === thread : live()) toNewest();
       chanUntil = Date.now() + 15_000;
     }
+    seen.mark(readPosition(state, msgs.items));
     if (provider) {
       if (changed || !chan || chan.kept || chan.waiting || Date.now() < chanUntil) await loadChannel();
       // The window closes with time alone.
