@@ -287,6 +287,28 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     expect(w.root.activeElement!.closest(".ga-history-item")!.textContent).toContain("Orari");
   });
 
+  it("History's delete confirmed: the focus stays on its button while it deletes, and after a delete the server refuses", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const w = mount(undefined, {}, (path, method) => {
+      if (path === "/v1/conversations" && method === "GET") return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+      if (path === "/v1/conversations/conv_2" && method === "DELETE") return new Promise<Response>((r) => (answer = r));
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history-item"));
+    const del = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.deleteConversation}"]`)!;
+    del.click();
+    (w.$$(".ga-banner-text button")[0] as HTMLButtonElement).click();
+    await tick();
+    expect(w.root.activeElement).toBe(del);
+    answer(json({ error: { code: "forbidden", message: "no" } }, 403));
+    await until(() => w.$(".ga-banner"));
+    expect(w.$$(".ga-history-item")).toHaveLength(1);
+    expect(w.root.activeElement).toBe(del);
+  });
+
   it("delete asks first: Annulla has the focus and keeps the conversation; the message box has the focus after it", async () => {
     const w = mount(undefined);
     await ask(w);

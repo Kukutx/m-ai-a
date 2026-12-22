@@ -40,6 +40,8 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
       const del = h("button", { class: "ga-icon-btn ga-history-del", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
       const row = h("div", { class: "ga-history-item" }, open, del);
       const remove = async () => {
+        // The focus on its button while it deletes (the notice that asked is gone), and so after a failure.
+        del.focus();
         try {
           await client.deleteConversation(conv.id);
           client.unkeep(conv.id);
