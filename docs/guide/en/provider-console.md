@@ -11,9 +11,11 @@ Contents: [Opening it](#opening-it) · [Customers](#customers) · [A customer's 
 ## Opening it
 
 Sign in on the console's usual sign-in page with your operator account: the **Provider console** opens on
-**Customers**. If it asks you to set up an authenticator app first (a passkey alone is not enough: entering a customer's console and
-changing its management ask for the app's code), do it in **My account** and come back. The menu
-shows only the pages your role may open; your name, e-mail and role are at the bottom of the menu, with **Sign out**.
+**Customers**. The first time, open the link of your invitation (it works for 72 hours): choose your password, set up
+the authenticator app, save the recovery codes, and you are at **Customers**. Every operator needs the authenticator app
+(a passkey alone is not enough: entering a customer's console and changing its management ask for the app's code); if you
+do not have it yet, you set it up there, right after signing in. The menu shows only the pages your role may open; your
+name and role are at the bottom of the menu, with **Sign out**.
 
 | Role | Can |
 | --- | --- |

@@ -4,6 +4,11 @@
   addresses, is at the list of customers. Without an authenticator app, its set-up comes first, in the same console:
   the password again, the QR code, a code, the recovery codes, then the customers. Before, the platform's pages stayed
   closed until the app had been set up in the classic console.
+- **Provider console: an operator's link opens it.** The invitation, a new link or a password reset sent by an
+  administrator, and the command line's `password-link`, open the new console for the provider's operators where it is
+  served to them (`CONSOLE_PREVIEW` `platform` or `true`): from the link to the customers without the classic console. A
+  reset asked for on a sign-in page opens the console it was asked from, now with `platform` too. Everyone else's links,
+  and every link with `false`, open the classic console, as before; links sent before the update still work.
 - **New console: the sign-in looks and works like the classic one.** The same panel, words, fields with their icons,
   "Show" inside the password field, and the admin key under "Other ways to sign in"; the same steps after the password:
   the code, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
