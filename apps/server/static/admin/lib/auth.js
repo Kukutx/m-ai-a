@@ -4,7 +4,7 @@ import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
-import { WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
+import { WAY_KEY, passwordForm, signInCard, signInErrorText, stepHead } from "./signin.js";
 import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, writing } from "./ui.js";
 
@@ -321,10 +321,12 @@ onConfirmRequired(({ method, path, body, methods }) => {
               dlg.close();
               return;
             }
-            const data = await res?.json().catch(() => null);
+            const err = new ApiError(res?.status ?? 0, await res?.json().catch(() => null));
             input.setAttribute("aria-invalid", "true");
             input.select();
-            msg.replaceChildren(res?.status === 403 && data?.error?.details?.reason === "step_up" ? notice(wrong, true) : errorNotice(new ApiError(res?.status ?? 0, data)));
+            // Why, when the server says it (a code already used, too many of them); else that it is wrong.
+            const why = err.details?.reason ? (signInErrorText(err) ?? (err.details.reason === "step_up" ? wrong : null)) : null;
+            msg.replaceChildren(why ? notice(why, true) : errorNotice(err));
           }),
       },
       notice(tx("This action gives access to the console or to restricted content: confirm it is you to go on.")),

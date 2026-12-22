@@ -47,7 +47,8 @@ export const passkeyCancelText = (err) =>
 
 /** The sign-in failures this page explains itself; others go to errorNotice. */
 export function signInErrorText(err) {
-  switch (reason(err)) {
+  // An action confirmed with a code names what is wrong with it as the refusal's cause.
+  switch (reason(err) === "step_up" ? err.details.cause : reason(err)) {
     case "sign_in_failed":
       return tx("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.");
     // Only after the right password (the server says so for no one else).
@@ -71,6 +72,8 @@ export function signInErrorText(err) {
       return tx("The code is wrong. Check that your phone's time is correct.");
     case "code_used":
       return tx("This code was already used. Wait for the next code (at most 30 seconds).");
+    case "code_limit":
+      return tx("Too many codes or passwords in a short time. Wait a few minutes and try again.");
     case "too_many_codes":
       return tx("Too many wrong codes. For your safety, sign in again from the start.");
     case "held":

@@ -2141,6 +2141,7 @@
 "The ways to sign in could not be loaded. Check the connection and try again.": "Non è stato possibile caricare i modi per accedere. Controlla la connessione e riprova.",
 "To sign in with single sign-on or as someone else, go to the sign-in page. Changes not saved yet are lost.": "Per accedere con il single sign-on o come un'altra persona, vai alla pagina di accesso. Le modifiche non ancora salvate andranno perse.",
 "This code was already used. Wait for the next code (at most 30 seconds).": "Questo codice è già stato usato. Attendi il codice successivo (al massimo 30 secondi).",
+"Too many codes or passwords in a short time. Wait a few minutes and try again.": "Troppi codici o password in poco tempo. Attendi qualche minuto e riprova.",
 "Too many wrong codes. For your safety, sign in again from the start.": "Troppi codici errati. Per sicurezza ricomincia l'accesso dall'inizio.",
 "Last try: if the next code is wrong too, you will have to start the sign-in again.": "Ultimo tentativo: se anche il prossimo codice è errato, dovrai ricominciare l'accesso.",
 "You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.": "Hai effettuato l'accesso con un codice di recupero, che ora non vale più. Codici di recupero rimasti: {0}.",

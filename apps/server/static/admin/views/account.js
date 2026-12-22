@@ -17,7 +17,7 @@ const codeOnly = (sec) => !!sec.totp && !!cookieSession();
 
 /** An error in words: the sign-in reasons first, then the console's usual texts. */
 const errorBox = (err, form) => {
-  const text = err instanceof ApiError ? (err.details?.reason === "step_up" ? tx("The current password or code is wrong.") : signInErrorText(err)) : passkeyCancelText(err);
+  const text = err instanceof ApiError ? (signInErrorText(err) ?? (err.details?.reason === "step_up" ? tx("The current password or code is wrong.") : null)) : passkeyCancelText(err);
   return text ? notice(text, true) : errorNotice(err, form);
 };
 

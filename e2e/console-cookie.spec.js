@@ -218,6 +218,29 @@ test("a password sign-in moves into the cookie; a copy of its tab goes on there;
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => window.__marked)).toBe("refused");
+
+  // A person with an authenticator app confirms with a code. Refused, it says why (the server's answers, given here).
+  allowConsoleError(page, /status of 429 .*\/v1\/admin\/session\/confirm/);
+  marked.error.details.methods = ["totp"];
+  const refusals = [
+    [403, { reason: "step_up", cause: "code_used", methods: ["totp"] }, "This code was already used. Wait for the next code (at most 30 seconds)."],
+    [403, { reason: "step_up", cause: "code_wrong", methods: ["totp"] }, "The code is wrong. Check that your phone's time is correct."],
+    [429, { reason: "code_limit", limit: 10, windowSeconds: 900 }, "Too many codes or passwords in a short time. Wait a few minutes and try again."],
+  ];
+  let answer = null;
+  await page.route(/\/v1\/admin\/session\/confirm$/, (route) => route.fulfill({ status: answer[0], json: { error: { code: answer[0] === 429 ? "rate_limited" : "forbidden", message: "refused", details: answer[1] } } }));
+  await page.evaluate(() => {
+    window.__marked = import("/admin/lib/ui.js").then((ui) => ui.api("POST", "/assistants", { name: "Not made" })).then(() => "made", () => "refused");
+  });
+  for (const refusal of refusals) {
+    answer = refusal;
+    await dialog.locator('input[name="code"]').fill("123456");
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await expect(dialog.locator(".notice.error")).toHaveText(refusal[2]);
+  }
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await page.unroute(/\/v1\/admin\/session\/confirm$/);
   await page.unroute(/\/v1\/admin\/assistants$/);
 
   // Signed out, then in again with the password: the browser chose the new console, so the sign-in goes there.

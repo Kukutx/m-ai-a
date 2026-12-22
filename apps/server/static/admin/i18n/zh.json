@@ -2141,6 +2141,7 @@
 "The ways to sign in could not be loaded. Check the connection and try again.": "无法加载登录方式。请检查网络连接后重试。",
 "To sign in with single sign-on or as someone else, go to the sign-in page. Changes not saved yet are lost.": "如需使用单点登录或以其他身份登录，请前往登录页面。尚未保存的更改将会丢失。",
 "This code was already used. Wait for the next code (at most 30 seconds).": "此验证码已被使用。请等待下一个验证码（最多 30 秒）。",
+"Too many codes or passwords in a short time. Wait a few minutes and try again.": "短时间内输入的验证码或密码过多。请等几分钟后再试。",
 "Too many wrong codes. For your safety, sign in again from the start.": "错误的验证码过多。为了安全，请从头重新登录。",
 "Last try: if the next code is wrong too, you will have to start the sign-in again.": "最后一次尝试：如果下一个验证码仍然错误，需要重新开始登录。",
 "You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.": "你已使用恢复码登录，该恢复码现已失效。剩余恢复码：{0} 个。",

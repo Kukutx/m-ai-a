@@ -404,8 +404,20 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await stepUp("Replace");
     const secret = ((await dialog.locator("code.key").textContent()) ?? "").replace(/\s/g, "");
     expect(secret).not.toBe(op.secret);
-    await dialog.locator('input[name="code"]').fill(codeFor(secret));
+    const used = codeFor(secret);
+    await dialog.locator('input[name="code"]').fill(used);
     await dialog.getByRole("button", { name: "Confirm" }).click();
+    await expect(dialog).toHaveCount(0);
+    // Straight on with the code still on the phone: it was used, which is not the same as wrong.
+    await card(account, "Two-step verification").getByRole("button", { name: "Make new recovery codes" }).click();
+    await dialog.locator('input[name="code"]').fill(used);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(dialog.locator(".notice.error")).toHaveText("This code was already used. Wait for the next code (at most 30 seconds).");
+    await dialog.locator('input[name="current"]').fill(next);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(dialog.locator("ol.codes li")).toHaveCount(10);
+    await dialog.getByLabel("I have saved them").check();
+    await dialog.getByRole("button", { name: "Continue" }).click();
     await expect(dialog).toHaveCount(0);
 
     // Their session ends from elsewhere: "Sign in again" asks for the password and a code, not for an admin key.
