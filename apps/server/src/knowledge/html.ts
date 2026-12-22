@@ -214,6 +214,10 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Every table of the content, those in hidden tab or accordion panels or a script's template too (DROP removes them
   // below), and every list of links with the elements around it (a hidden one is cut off from them by DROP).
   const allTables = totals ? main.querySelectorAll("table") : [];
+  // A count line only for a table shown as it is: no part of it styled, hidden or classed (but for striping), and no
+  // style block of the page hiding table parts.
+  const unseen = new Set(allTables.filter((t) => !plainLayout(t)));
+  if (totals && hidesTableParts(html)) totals = false;
   const allLists = totals
     ? main
         .querySelectorAll("ul, ol")
@@ -228,7 +232,7 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // its own rows, columns, panel or place (around this one or inside it), may be another part; a total for one part
   // would read as the list's.
   if (totals) {
-    const listed = main.querySelectorAll("table").filter((t) => tableTotal(t, lang, stated) !== null);
+    const listed = main.querySelectorAll("table").filter((t) => !unseen.has(t) && tableTotal(t, lang, stated, baseUrl) !== null);
     if (listed.length > 1 || listed.some((t) => allTables.some((o) => sameList(t, o) || (o !== t && listLike(o))))) totals = false;
     // A list of links beside it (the rest as "M-Z" items, cards in a list) may be another part too.
     if (listed.some((t) => { const r = region(t, main); return allLists.some((l) => l.content && !l.around.includes(t) && l.around.includes(r)); })) totals = false;
@@ -239,7 +243,7 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
     if (listed.some((t) => { const rows = rowLinks(t, baseUrl); return allLists.some((l) => !l.around.includes(t) && l.items.filter(({ a }) => { const p = pathOf(a, baseUrl); return p !== null && !rows.paths.has(p) && rows.folders.has(folderOf(p)); }).length >= 2); })) totals = false;
   }
   const out = new Written();
-  walk(main, out, { ...ctx, lang, totals, stated });
+  walk(main, out, { ...ctx, lang, totals, stated, unseen, pageUrl: baseUrl });
   // A run of spaces is matched from its start only: tried from each of its spaces, a long run took quadratic time.
   const text = out
     .text()
@@ -539,6 +543,10 @@ interface LinkContext {
   totals?: boolean | undefined;
   /** The counts of items the page states ("57 risultati", "11 di 57"): a table of another number of rows is a part. */
   stated?: number[] | undefined;
+  /** Tables whose parts were not plain before hidden elements were dropped (plainLayout): no count line. */
+  unseen?: Set<HTMLElement> | undefined;
+  /** The page's address, for a table's links. */
+  pageUrl?: string | undefined;
 }
 
 function linkContext(root: HTMLElement, baseUrl: string): LinkContext {
@@ -677,7 +685,7 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
   // A table that lists things (a catalogue of services, offices, documents) states how many rows this page lists and
   // how they group: "how many are there?" is answered from this line as what the page lists, not from the few rows a
   // search returns.
-  const total = tag === "table" && ctx.totals ? tableTotal(el, ctx.lang, ctx.stated) : null;
+  const total = tag === "table" && ctx.totals && !ctx.unseen?.has(el) ? tableTotal(el, ctx.lang, ctx.stated, ctx.pageUrl) : null;
   if (total) out.push(`\n\n${total}\n\n`);
   const block = /^(p|div|section|article|ul|ol|table|tr|blockquote|dl|dt|dd|figure|main)$/.test(tag);
   if (block) out.push("\n\n");
@@ -1112,33 +1120,47 @@ function numberLike(v: string): boolean {
   return /^[\d\s.,:;/\-–—+%()°'’]*$/u.test(bare) || /^\d{1,2}\s+\p{L}+\.?\s+\d{2,4}$/u.test(v);
 }
 
-/** Classes that hide an element until a script shows it. */
-const HIDING_CLASS = /^(?:d-none|hidden|is-hidden|u-hidden|visually-hidden|sr-only|screen-reader-text|invisible|hide|collapse)$/i;
+/** Classes that only style a table, its parts or rows (striping, borders, a CMS's names): anything else may hide. */
+const PLAIN_CLASS = /^(?:odd|even|first|last|alt|alternate|striped|riga|pari|dispari|row-\d+|views-row(?:-[\w-]+)?|views-table|cols-\d+|table(?:-(?:striped|hover|bordered|borderless|sm|condensed|light|dark|responsive))?|sticky-enabled|responsive-enabled|wp-block-table|has-fixed-layout|tabella)$/i;
 
-/** Whether a row is hidden by its style or a class (a collapsed row shown is not). */
-function hiddenRow(tr: HTMLElement): boolean {
-  if (/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(tr.getAttribute("style") ?? "")) return true;
-  const classes = (tr.getAttribute("class") ?? "").split(/\s+/);
-  return classes.some((c) => HIDING_CLASS.test(c) && !(c.toLowerCase() === "collapse" && classes.includes("show")));
+/** Whether a table and its own parts and rows carry no style, no hidden or aria-hidden, and only plain classes. */
+function plainLayout(table: HTMLElement): boolean {
+  const parts = [table, ...table.querySelectorAll("thead, tbody, tfoot, tr").filter((e) => e.closest("table") === table)];
+  return parts.every((e) => !e.hasAttribute("style") && !e.hasAttribute("hidden") && !e.hasAttribute("aria-hidden") && (e.getAttribute("class") ?? "").split(/\s+/).every((c) => !c || PLAIN_CLASS.test(c)));
 }
 
-/** Whether two columns link, in every row, to two pages of one folder: each row lists several items. */
-function itemsInRow(data: HTMLElement[], cells: (tr: HTMLElement) => HTMLElement[], own: (el: HTMLElement) => boolean): boolean {
-  const folder = (cell: HTMLElement) => {
-    const a = cell.querySelectorAll("a[href]").find((x) => own(x) && !/^\s*(#|mailto:|tel:|javascript:)/i.test(x.getAttribute("href")!));
-    if (!a) return null;
-    try {
-      const u = new URL(a.getAttribute("href")!.trim(), "https://page.invalid/");
-      return { folder: u.origin + u.pathname.slice(0, u.pathname.lastIndexOf("/") + 1), page: u.origin + u.pathname.replace(/\/+$/, "") };
-    } catch {
-      return null;
-    }
-  };
-  const byRow = data.map((tr) => cells(tr).map(folder));
-  const width = byRow[0]?.length ?? 0;
-  for (let a = 0; a < width; a++)
-    for (let b = a + 1; b < width; b++) if (byRow.every((r) => { const x = r[a], y = r[b]; return !!x && !!y && x.folder === y.folder && x.page !== y.page; })) return true;
+/** Whether a style block of the page hides table parts (a rule naming a table, its part or rows, with display: none or visibility: hidden or collapse). */
+function hidesTableParts(html: string): boolean {
+  for (const block of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))
+    for (const rule of block[1]!.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      if (/(?:^|[\s,>~+(])(?:table|thead|tbody|tfoot|tr)(?![\w-])/i.test(rule[1]!) && /\b(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))/i.test(rule[2]!)) return true;
   return false;
+}
+
+/** Files a row may link to beside its item (a form, an attachment). */
+const FILE_LINK = /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|zip|rar|7z|p7m|csv|txt|xml|jpe?g|png|gif|svg)$/i;
+
+/** Whether each row has exactly one link to a page of the site that no other row links to (its item); its other links go to pages every row shares (an office) or to its item's page ("Scheda"), or to files. */
+function oneItemPerRow(data: HTMLElement[], own: (el: HTMLElement) => boolean, baseUrl: string): boolean {
+  const origin = new URL(baseUrl).origin;
+  const pages = data.map((tr) => {
+    const out = new Set<string>();
+    for (const a of tr.querySelectorAll("a[href]")) {
+      const href = a.getAttribute("href")!.trim();
+      if (!own(a) || /^(#|mailto:|tel:|javascript:)/i.test(href)) continue;
+      let u: URL;
+      try {
+        u = new URL(href, baseUrl);
+      } catch {
+        continue;
+      }
+      if (u.origin === origin && !FILE_LINK.test(u.pathname)) out.add((u.pathname.replace(/\/+$/, "") || "/") + u.search);
+    }
+    return out;
+  });
+  const rows = new Map<string, number>();
+  for (const set of pages) for (const p of set) rows.set(p, (rows.get(p) ?? 0) + 1);
+  return pages.every((set) => [...set].filter((p) => rows.get(p) === 1).length === 1);
 }
 
 /** The days of the week, whole or short (an opening-hours table has them as rows or columns). */
@@ -1153,12 +1175,12 @@ const WEEKDAY =
  * head), no total row, no days of the week (opening hours), not a page's worth of rows (PAGE_SIZES), no count the page
  * states otherwise (`stated`: "Mostrati 11 di 57"), no row headed otherwise or empty where its column is filled (a
  * section, an item to come), and every row linking to a page of its own. Rows without text are left out; the rows of a
- * table inside it are its own; a foot's rows are not counted. No row hidden by a style or a class (shown later by a
- * script: a visitor sees fewer), no second column linking into the rows' folder in every row (several items a row).
+ * table inside it are its own; a foot's rows are not counted. Each row has exactly one link to a page of the site no
+ * other row links to (its item; oneItemPerRow). readPage writes it only for a table shown as it is (plainLayout).
  * A column groups the rows when every row has a value, its
  * values repeat and none is a number, an amount, a date or a time, so the groups add up to the total.
  */
-export function tableTotal(table: HTMLElement, lang: string | undefined, stated: number[] = []): string | null {
+export function tableTotal(table: HTMLElement, lang: string | undefined, stated: number[] = [], baseUrl = "https://page.invalid/"): string | null {
   const own = (el: HTMLElement) => el.closest("table") === table;
   const cells = (tr: HTMLElement) => tr.childNodes.filter((n): n is HTMLElement => n.nodeType === NodeType.ELEMENT_NODE && /^(td|th)$/i.test((n as HTMLElement).tagName));
   const part = (tr: HTMLElement) => (tr.parentNode as HTMLElement | null)?.tagName?.toLowerCase() ?? "";
@@ -1182,11 +1204,8 @@ export function tableTotal(table: HTMLElement, lang: string | undefined, stated:
   if (data.length < TABLE_TOTAL_MIN || PAGE_SIZES.has(data.length) || data.some((tr) => cells(tr).length !== width)) return null;
   // The page states another count: the table is a part of the list ("Mostrati 11 di 57").
   if (stated.some((n) => n !== data.length)) return null;
-  // Rows hidden by a style or a class (a script's pages or filter): a visitor sees fewer than the rows.
-  if (data.some(hiddenRow)) return null;
-  // Several items a row: another column links, in every row, to another page of the same folder ("Uffici A-L" |
-  // "Uffici M-Z"). A column linking elsewhere (an office, a PDF) or to the row's own page ("Scheda") is the item's.
-  if (itemsInRow(data, cells, own)) return null;
+  // One item a row: exactly one link to a page of the site that no other row links to.
+  if (!oneItemPerRow(data, own, baseUrl)) return null;
   // A row headed otherwise than the first (a section's heading, "Altri servizi") is no item.
   const kind = (tr: HTMLElement) => cells(tr)[0]!.tagName.toLowerCase();
   if (data.some((tr) => headerRow(tr) || kind(tr) !== kind(data[0]!))) return null;

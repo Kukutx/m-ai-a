@@ -516,9 +516,72 @@ describe("a total only when nothing on the page can make it wrong", () => {
       expect(at(page(T11.replace(/<td>(Tributi|Anagrafe|Ambiente)<\/td>/g, '<td>$1 <a href="/sites/default/files/m.pdf">PDF</a></td>')), B)).toBe(11);
       expect(at(page(T11.replace(/<td>(Tributi|Anagrafe|Ambiente)<\/td>/g, (_, c: string) => `<td><a href="/uffici/${c.toLowerCase()}">${c}</a></td>`)), B)).toBe(11);
       expect(at(page(table(1, 11, cats3, "<th>Nome</th><th>Categoria</th><th>Scheda</th>").replace(/<a href="(\/servizi\/x\/s\d+)">([^<]+)<\/a><\/td><td>([^<]+)<\/td>/g, '<a href="$1">$2</a></td><td>$3</td><td><a href="$1">Vedi</a></td>')), B)).toBe(11);
-      expect(at(page(T11.replace(/<tr><td>/g, '<tr class="collapse show"><td>')), B)).toBe(11);
-      expect(at(page(T11.replace("</tbody>", `${[12, 13, 14].map((i) => `<tr hidden><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`).join("")}</tbody>`)), B)).toBe(11);
+      // Classes that may hide a row, even when shown now, give no line (a wrong number is worse than none).
+      expect(at(page(T11.replace(/<tr><td>/g, '<tr class="collapse show"><td>')), B)).toBeNull();
+      expect(at(page(T11.replace("</tbody>", `${[12, 13, 14].map((i) => `<tr hidden><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`).join("")}</tbody>`)), B)).toBeNull();
       expect(at(page(sel("jahr", "<option>2025</option><option selected>Beliebig</option>") + T11, "de"), B)).toBe(11);
+    });
+
+    it("writes the line only when the table is shown as it is and lists one item a row", () => {
+      const xr = (i: number, attrs = "") => `<tr${attrs}><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`;
+      const extra = (attrs: string) => [12, 13, 14].map((i) => xr(i, attrs)).join("");
+      const pair = (n: number, h1: (k: number) => string, h2: (k: number) => string | null, head = "<th>Uffici A-L</th><th>Uffici M-Z</th>", t2 = "&nbsp;") =>
+        `<table><thead><tr>${head}</tr></thead><tbody>${Array.from({ length: n }, (_, k) => { const b = h2(k); return `<tr><td><a href="${h1(k)}">Ufficio A${k}</a></td><td>${b ? `<a href="${b}">Ufficio M${k}</a>` : t2}</td></tr>`; }).join("")}</tbody></table>`;
+      const U = "https://comune.example.it/uffici";
+      const headStyle = (body: string, style: string) => `<!doctype html><html lang="it"><head><title>Servizi</title><style>${style}</style></head><body><main><h1>Elenco servizi</h1>${body}</main></body></html>`;
+      const svc = (k: number) => `/servizi/x/s${k}`;
+      const tri = (n: number, c2: (k: number) => string, c3: (k: number) => string, head: string) =>
+        `<table><thead><tr>${head}</tr></thead><tbody>${Array.from({ length: n }, (_, j) => { const k = j + 1; return `<tr><td><a href="${svc(k)}">Servizio ${k}</a></td><td>${c2(k)}</td><td>${c3(k)}</td></tr>`; }).join("")}</tbody></table>`;
+      const side = (items: string) => `<div class="row"><div class="col-9">${T11}</div><aside class="col-3"><h3>In evidenza</h3><ul>${items}</ul></aside></div>`;
+      const Q: Record<string, [string, string, string]> = {
+        Q1_tbody_style_display_none: [page(T11.replace("</table>", `<tbody style="display:none">${extra("")}</tbody></table>`)), B, "11"],
+        Q2_tbody_collapse: [page(T11.replace("</table>", `<tbody class="collapse" id="altri">${extra("")}</tbody></table>`)), B, "11"],
+        Q2b_tbody_collapse_toggler: [page(T11.replace("</table>", `<tbody class="collapse" id="altri">${extra("")}</tbody></table>`) + `<a href="#altri" data-bs-toggle="collapse" role="button" aria-expanded="false">Vedi tutti</a>`), B, "11"],
+        Q3_tbody_d_none: [page(T11.replace("</table>", `<tbody class="d-none">${extra("")}</tbody></table>`)), B, "11"],
+        Q4_rows_visibility_collapse: [page(T11.replace("</tbody>", `${extra(' style="visibility:collapse"')}</tbody>`)), B, "11"],
+        Q5_rows_class_hidden_by_style_block: [headStyle(T11.replace("</tbody>", `${extra(' class="altro"')}</tbody>`), "tr.altro{display:none}"), B, "11"],
+        Q6_tbody_hidden_attr: [page(T11.replace("</table>", `<tbody hidden>${extra("")}</tbody></table>`)), B, "11"],
+        Q7_rows_aria_hidden: [page(T11.replace("</tbody>", `${extra(' aria-hidden="true"')}</tbody>`)), B, "14"],
+        Q8_mixed_collapse_show_and_collapse: [page(T11.replace(/<tr><td>/g, '<tr class="collapse show"><td>').replace("</tbody>", `${extra(' class="collapse"')}</tbody>`)), B, "11"],
+        Q9_show_collapse_order: [page(T11.replace(/<tr><td>/g, '<tr class="show collapse"><td>')), B, "11"],
+        Q10_bs3_collapse_in: [page(T11.replace(/<tr><td>/g, '<tr class="collapse in"><td>')), B, "11"],
+        Q11_d_none_d_md_table_row: [page(T11.replace("</tbody>", `${extra(' class="d-none d-md-table-row"')}</tbody>`)), B, "14"],
+        Q12_hidden_xs: [page(T11.replace("</tbody>", `${extra(' class="hidden-xs"')}</tbody>`)), B, "14"],
+        Q13_display_none_important: [page(T11.replace("</tbody>", `${extra(' style="display: none !important;"')}</tbody>`)), B, "11"],
+        Q20_two_items_trailing_slash: [page(pair(11, (k) => `/uffici/a${k}/`, (k) => `/uffici/m${k}/`)), U, "22"],
+        Q21_two_items_query_id: [page(pair(11, (k) => `/uffici.php?id=${k}`, (k) => `/uffici.php?id=${100 + k}`)), U, "22"],
+        Q21b_two_items_joomla: [page(pair(11, (k) => `/index.php?option=com_content&view=article&id=${k}`, (k) => `/index.php?option=com_content&view=article&id=${100 + k}`)), U, "22"],
+        Q22_two_items_sibling_folders: [page(pair(11, (k) => `/scuole/infanzia/s${k}`, (k) => `/scuole/primarie/p${k}`, "<th>Scuole dell'infanzia</th><th>Scuole primarie</th>")), "https://comune.example.it/scuole", "22"],
+        Q23_some_rows_second_link: [page(pair(11, (k) => `/uffici/a${k}`, (k) => (k < 7 ? `/uffici/m${k}` : null))), U, "18"],
+        Q23b_last_row_one_item: [page(pair(11, (k) => `/uffici/a${k}`, (k) => (k < 10 ? `/uffici/m${k}` : null))), U, "21"],
+        Q23c_some_rows_dash: [page(pair(11, (k) => `/uffici/a${k}`, (k) => (k < 7 ? `/uffici/m${k}` : null), undefined, "-")), U, "18"],
+        Q24_two_links_one_cell: [page(`<table><thead><tr><th>Uffici</th><th>Piano</th></tr></thead><tbody>${Array.from({ length: 11 }, (_, k) => `<tr><td><a href="/uffici/a${k}">Ufficio A${k}</a><br><a href="/uffici/m${k}">Ufficio M${k}</a></td><td>Piano ${["terra", "primo", "secondo"][k % 3]}</td></tr>`).join("")}</tbody></table>`), U, "22"],
+        Q25_scheda_and_ufficio: [page(tri(11, (k) => `<a href="/uffici/${cats3(k).toLowerCase()}">${cats3(k)}</a>`, (k) => `<a href="${svc(k)}">Scheda</a>`, "<th>Servizio</th><th>Ufficio</th><th>Scheda</th>")), B, "11"],
+        Q25b_scheda_trailing_slash: [page(tri(11, (k) => cats3(k), (k) => `<a href="${svc(k)}/">Scheda</a>`, "<th>Servizio</th><th>Area</th><th>Scheda</th>")), B, "11"],
+        Q25c_scheda_query: [page(tri(11, (k) => cats3(k), (k) => `<a href="${svc(k)}?vista=scheda">Scheda</a>`, "<th>Servizio</th><th>Area</th><th>Scheda</th>")), B, "11"],
+        Q26_drupal_node_office: [page(`<table><thead><tr><th>Servizio</th><th>Ufficio</th></tr></thead><tbody>${Array.from({ length: 11 }, (_, k) => `<tr><td><a href="/node/${k + 1}">Servizio ${k + 1}</a></td><td><a href="/node/${200 + (k % 3)}">${cats3(k)}</a></td></tr>`).join("")}</tbody></table>`), B, "11"],
+        Q27_modulo_same_folder: [page(tri(11, (k) => cats3(k), (k) => `<a href="${svc(k)}-modulo">Modulo</a>`, "<th>Servizio</th><th>Area</th><th>Modulo</th>")), B, "11"],
+        Q28_wp_single_trailing_slash: [page(`<table><thead><tr><th>Servizio</th><th>Categoria</th></tr></thead><tbody>${Array.from({ length: 11 }, (_, k) => `<tr><td><a href="/servizio/s${k}/">Servizio ${k}</a></td><td>${cats3(k)}</td></tr>`).join("")}</tbody></table>`), "https://comune.example.it/servizi/", "11"],
+        Q30_aside_new_items_two_links: [page(side([20, 21, 22].map((i) => `<li><a href="/servizi/x/s${i}">Servizio ${i}</a> <a href="/uffici/tributi">Ufficio</a></li>`).join(""))), B, "11+3"],
+        Q31_aside_repeat_rows_two_links: [page(side([1, 2, 3].map((i) => `<li><a href="/servizi/x/s${i}">Servizio ${i}</a> <a href="/servizi/x/s${i}#prenota">Prenota</a></li>`).join(""))), B, "11"],
+        Q32_aside_one_new_item_two_links: [page(side(`<li><a href="/servizi/x/s20">Servizio 20</a> <a href="/servizi/x/s20/prenota">Prenota</a></li>`)), B, "11+1"],
+        Q33_aside_one_new_item_link_same_folder: [page(side(`<li><a href="/servizi/x/s20">Servizio 20</a> <a href="/servizi/x/s20-modulo">Modulo</a></li>`)), B, "11+1"],
+      };
+      // No line: rows hidden by their body, by visibility: collapse, by a style block, or visible but aria-hidden;
+      // two items a row however their links are written, in sibling folders, in some rows, or in one cell.
+      for (const name of ["Q1_tbody_style_display_none", "Q2_tbody_collapse", "Q3_tbody_d_none", "Q4_rows_visibility_collapse", "Q5_rows_class_hidden_by_style_block", "Q7_rows_aria_hidden", "Q20_two_items_trailing_slash", "Q21_two_items_query_id", "Q21b_two_items_joomla", "Q22_two_items_sibling_folders", "Q23_some_rows_second_link", "Q23c_some_rows_dash", "Q24_two_links_one_cell"])
+        expect(at(Q[name]![0], Q[name]![1]), name).toBeNull();
+      // A line: a plain table, an office column, a «Scheda» column, a PDF column.
+      expect(at(page(T11), B)).toBe(11);
+      expect(at(...(Q.Q25_scheda_and_ufficio!.slice(0, 2) as [string, string]))).toBe(11);
+      expect(at(page(T11.replace(/<td>(Tributi|Anagrafe|Ambiente)<\/td>/g, (_, c: string) => `<td><a href="/uffici/${c.toLowerCase()}">${c}</a></td>`)), B)).toBe(11);
+      expect(at(page(T11.replace(/<a href="\/servizi\/x\/s(\d+)">([^<]+)<\/a><\/td><td>([^<]+)<\/td>/g, '<a href="/servizi/x/s$1">$2</a></td><td>$3 <a href="/sites/default/files/modulo-$1.pdf">Modulo</a></td>')), B)).toBe(11);
+      expect(at(...(Q.Q25b_scheda_trailing_slash!.slice(0, 2) as [string, string]))).toBe(11);
+      // Items told apart by their query (a script's page of each).
+      expect(at(page(T11.replace(/\/servizi\/x\/s(\d+)/g, "/scheda.php?id=$1")), B)).toBe(11);
+      // A style block hiding rows of a plain table gives no line.
+      expect(at(headStyle(T11.replace("</tbody>", `${extra("")}</tbody>`), "tbody tr:nth-child(n+12) { display: none }"), B)).toBeNull();
+      expect(at(page(T11.replace("<table>", '<table class="table table-striped">').replace(/<tr><td>/g, '<tr class="odd"><td>')), B)).toBe(11);
     });
 
     it("reads «all» in more words, and no prompt, order or language as a filter", () => {
