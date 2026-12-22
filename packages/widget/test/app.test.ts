@@ -7,6 +7,7 @@ import { IDENTIFY_GRACE_MS } from "../src/client.js";
 import { I } from "../src/dom.js";
 import { STRINGS, type Locale } from "../src/i18n/index.js";
 import { STYLES } from "../src/styles.js";
+import { FOLD_CHARS, foldWidth } from "../src/composer.js";
 import { IDLE_MS } from "../src/views/end.js";
 
 const PAGE = "https://www.comune.example.com/servizi/anagrafe?pratica=123&token=abc";
@@ -5671,6 +5672,136 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     await until(() => w.$<HTMLTextAreaElement>(".ga-input")!.placeholder === IT.messagePerson);
     await new Promise((r) => setTimeout(r, 50));
     expect(w.$(".ga-end")).toBeNull();
+  });
+
+  it("an answer left alone: the row comes by itself IDLE_MS later", async () => {
+    const w = mount(undefined, {}, answeredAt(Date.now()));
+    await ask(w);
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      // Looked at again (a vote), its timer now a fake one.
+      w.$<HTMLButtonElement>(".ga-actions button[data-rating=down]")!.click();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(w.$(".ga-end")).toBeNull();
+      await vi.advanceTimersByTimeAsync(IDLE_MS);
+      expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("no row under the question whether to continue, even for an answer the visitor said helped", async () => {
+    const w = mount(undefined, { resumeConversation: "ask" }, answeredAt(Date.now()));
+    await ask(w);
+    w.$<HTMLButtonElement>(".ga-actions button[data-rating=up]")!.click();
+    await until(() => w.$(".ga-end"));
+    w.handle.close();
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-end")).toBeNull();
+  });
+
+  it("the widget's own notice saved in the console as it is (a seeded setup) folds like the default; any other text stays whole", async () => {
+    const w = noticed(IT.disclaimerDefault);
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(w.$(".ga-disclaimer")!.classList.contains("ga-foldable")).toBe(true);
+    const other = noticed(`${IT.disclaimerDefault} `.replace("errori.", "errori!"));
+    other.handle.open();
+    await until(() => other.$(".ga-suggestion"));
+    expect(other.$(".ga-disclaimer")!.classList.contains("ga-foldable")).toBe(false);
+  });
+
+  it("wide characters count double: the Japanese default folds, the Chinese one is a line and stays", async () => {
+    expect(foldWidth(STRINGS.ja.disclaimerDefault)).toBeGreaterThan(FOLD_CHARS);
+    expect(foldWidth(STRINGS.zh.disclaimerDefault)).toBeLessThanOrEqual(FOLD_CHARS);
+    expect(foldWidth("abc")).toBe(3);
+  });
+
+  it("an opened notice stays open, the focus on it, when a conversation event draws the notice again", async () => {
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const item = (m: Json) => ({ conversationId: "conv_1", citations: [], status: "complete", feedback: null, createdAt: at, ...m });
+    let push: (frames: string) => void = () => undefined;
+    const w = mount(undefined, {}, (path, method, body, init) => {
+      if (path.endsWith("/config")) return json({ ...config(), assistant: { ...(config().assistant as Json), disclaimer: null } });
+      if (path === "/v1/conversations/conv_1/events") {
+        const enc = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) {
+            push = (frames) => c.enqueue(enc.encode(frames));
+            push(": ready\nid: 7\n\n");
+            init!.signal!.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+          },
+        });
+        return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
+      }
+      if (path === "/v1/conversations/conv_1/messages") return json({ items: [item({ id: "msg_u", role: "user", content: "Orari?" }), item({ id: "msg_a", role: "assistant", content: ANSWER })], nextCursor: null });
+      if (path === "/v1/conversations/conv_1") return json({ id: "conv_1", title: null, createdAt: at, updatedAt: at, handoffRequestedAt: null, mode: "assistant", agentName: null });
+      return answeredAt(Date.now())(path, method, body, init);
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant .ga-actions") && w.$(".ga-disclaimer.ga-foldable"));
+    w.$<HTMLButtonElement>(".ga-disclaimer-short")!.click();
+    const text = w.$(".ga-disclaimer-text");
+    expect(w.root.activeElement).toBe(text);
+    const conv = { id: "conv_1", title: null, createdAt: at, updatedAt: at, handoffRequestedAt: null, mode: "assistant", agentName: null };
+    push(`id: 8\ndata: ${JSON.stringify({ id: 8, conversationId: "conv_1", ts: at, type: "conversation.updated", data: { conversation: conv } })}\n\n`);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(w.$(".ga-disclaimer")!.classList.contains("ga-full")).toBe(true);
+    expect(w.$(".ga-disclaimer-text")).toBe(text);
+    expect(w.root.activeElement).toBe(text);
+  });
+
+  it("a tab restored 20 minutes after the visitor last used it: the row at once under its last answer, by the visitor's clock", async () => {
+    sessionStorage.clear();
+    sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1", "m-ai-a:wgt_1:active": `${Date.now() - 20 * 60_000}c` }));
+    const at = new Date().toISOString();
+    const item = (m: Json) => ({ conversationId: "conv_1", citations: [], status: "complete", feedback: null, createdAt: at, ...m });
+    const w = mount(undefined, {}, (path) => {
+      if (path === "/v1/conversations/conv_1/messages") return json({ items: [item({ id: "msg_u", role: "user", content: "Orari?" }), item({ id: "msg_a", role: "assistant", content: ANSWER })], nextCursor: null });
+      if (path === "/v1/conversations/conv_1") return json({ id: "conv_1", title: null, createdAt: at, updatedAt: at, handoffRequestedAt: null, mode: "assistant", agentName: null });
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    await until(() => w.$(".ga-end"));
+    expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
+  });
+
+  it("History's delete runs once however often it is pressed, and moves the focus only from its own row", async () => {
+    let deletes = 0;
+    let answer: (r: Response) => void = () => undefined;
+    const w = mount(undefined, {}, (path, method) => {
+      if (path === "/v1/conversations" && method === "GET")
+        return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }, { id: "conv_3", title: "Orari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+      if (path === "/v1/conversations/conv_2" && method === "DELETE") return (deletes++, new Promise<Response>((r) => (answer = r)));
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    w.$$<HTMLButtonElement>("[role=menuitem]").find((b) => b.textContent === IT.history)!.click();
+    await until(() => w.$(".ga-history-item"));
+    const del = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.deleteConversation}"]`)!;
+    del.click();
+    (w.$$(".ga-banner-text button")[0] as HTMLButtonElement).click();
+    await tick();
+    expect(del.getAttribute("aria-busy")).toBe("true");
+    // Pressed again while it deletes: nothing asked, nothing sent.
+    del.click();
+    expect(w.$(".ga-banner")).toBeNull();
+    // The visitor moves on to the menu meanwhile: the focus stays there after the delete.
+    const other = w.$<HTMLButtonElement>(".ga-menu-wrap > button")!;
+    other.focus();
+    answer(json(undefined, 204));
+    await until(() => w.$$(".ga-history-item").length === 1);
+    expect(deletes).toBe(1);
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(w.root.activeElement).toBe(other);
   });
 
   it("an AI notice the site wrote stays whole after the first answer, however long", async () => {

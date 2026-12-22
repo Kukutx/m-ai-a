@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ViewMessage } from "../src/chat/model.js";
-import { IDLE_MS, overAt } from "../src/views/end.js";
+import { IDLE_MS, lookAgainIn, overAt } from "../src/views/end.js";
 
 /** When the page first had the answer whole, by the visitor's clock. */
 const SINCE = 1_000_000;
@@ -21,6 +21,12 @@ describe("when a conversation counts as over", () => {
     expect(overAt([answer()], false, SINCE)).toBe(SINCE + IDLE_MS);
     expect(overAt([answer({ feedback: "up" })], false, SINCE)).toBe(0);
     expect(overAt([answer({ feedback: "down" })], false, SINCE)).toBe(SINCE + IDLE_MS);
+  });
+
+  it("looked at again at the time, never later than IDLE_MS (a clock set back)", () => {
+    expect(lookAgainIn(SINCE + 1000, SINCE)).toBe(1000);
+    expect(lookAgainIn(SINCE + IDLE_MS, SINCE)).toBe(IDLE_MS);
+    expect(lookAgainIn(SINCE + IDLE_MS + 3 * 3600_000, SINCE)).toBe(IDLE_MS);
   });
 
   it("the team closed the request (its notice marked so, in any language): now; another notice, even with those words: not over", () => {

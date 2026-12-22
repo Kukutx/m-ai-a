@@ -120,7 +120,16 @@ export interface ComposerDeps {
 /** The widget's own notice longer than this (about one line of the footer on a phone at 125 % text) folds after the first answer. */
 export const FOLD_CHARS = 60;
 
+/** A text's width in FOLD_CHARS units: a wide character (Chinese, Japanese, Korean, full-width forms) counts as two. */
+export function foldWidth(text: string): number {
+  let n = 0;
+  for (const ch of text) n += ch.charCodeAt(0) >= 0x2e80 ? 2 : 1;
+  return n;
+}
+
 export class Composer {
+  /** What syncNotice last drew. */
+  private noticeShown = "";
   readonly footer: HTMLDivElement;
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
@@ -305,13 +314,19 @@ export class Composer {
   syncNotice() {
     const { cfg, t } = this.d.env;
     // Not set in the console: the widget's own notice, in the visitor's language.
-    const own = cfg?.assistant.disclaimer?.trim() || "";
-    const text = this.d.chat.human.mode === "human" ? "" : own || (cfg ? t.disclaimerDefault : "");
+    const set = cfg?.assistant.disclaimer?.trim() || "";
+    const text = this.d.chat.human.mode === "human" ? "" : set || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     const d = this.disclaimer;
+    // The same notice again (each event of the conversation looks): as it is, opened or not, the focus where it was.
+    const shown = `${text}\n${privacy ?? ""}\n${t.disclaimerShort}\n${t.privacy}`;
+    if (shown === this.noticeShown) return;
+    this.noticeShown = shown;
     d.classList.remove("ga-full");
-    // Only the widget's own notice, longer than a line: the site's stays whole, a line already stays as it is.
-    d.classList.toggle("ga-foldable", !own && text.length > FOLD_CHARS);
+    // Only the widget's own notice (none set, or the stock text saved as it is), longer than a line: a text the site
+    // wrote stays whole, a line already stays as it is.
+    const own = !!set && set !== t.disclaimerDefault;
+    d.classList.toggle("ga-foldable", !own && foldWidth(text) > FOLD_CHARS);
     d.replaceChildren();
     if (text) {
       const full = h("span", { class: "ga-disclaimer-text", id: "ga-notice-full", tabindex: "-1", text });

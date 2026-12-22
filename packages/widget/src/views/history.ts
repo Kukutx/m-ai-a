@@ -40,21 +40,28 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
       const del = h("button", { class: "ga-icon-btn ga-history-del", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
       const row = h("div", { class: "ga-history-item" }, open, del);
       const remove = async () => {
-        // The focus on its button while it deletes (the notice that asked is gone), and so after a failure.
+        // Once (a press while it deletes does nothing); the focus on its button meanwhile (the notice that asked is gone).
+        if (del.getAttribute("aria-busy")) return;
+        del.setAttribute("aria-busy", "true");
         del.focus();
         try {
           await client.deleteConversation(conv.id);
           client.unkeep(conv.id);
-          // The focus to the conversation after it (else before it), else the list's first button.
+          // The focus to the conversation after it (else before it), else the list's first button; only from this row.
           const near = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLButtonElement>(".ga-history-open");
+          const had = row.contains((row.getRootNode() as Document | ShadowRoot).activeElement);
           row.remove();
           if (chat.conversationId === conv.id) chat.reset(false);
-          if (nav.view === "history") (near ?? list.querySelector<HTMLButtonElement>("button"))?.focus();
+          if (had && nav.view === "history") (near ?? list.querySelector<HTMLButtonElement>("button"))?.focus();
         } catch (err) {
           s.banner(errorText(env.t, err));
+        } finally {
+          del.removeAttribute("aria-busy");
         }
       };
-      del.addEventListener("click", () => s.ask(t.deleteConfirm, t.deleteConversation, () => void remove(), () => del.focus()));
+      del.addEventListener("click", () => {
+        if (!del.getAttribute("aria-busy")) s.ask(t.deleteConfirm, t.deleteConversation, () => void remove(), () => del.focus());
+      });
       // Saved as a text file (1.0.55), read from the server as the chat would show it; nothing new is stored.
       const save = h("button", { class: "ga-icon-btn", type: "button", html: I.download, "aria-label": t.download, title: t.download });
       save.addEventListener("click", () => {

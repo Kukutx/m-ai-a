@@ -25,6 +25,12 @@ export function overAt(messages: readonly ViewMessage[], busy: boolean, since: n
   return last.feedback === "up" ? 0 : since + IDLE_MS;
 }
 
+/**
+ * How long until `at` is looked at again: never longer than IDLE_MS, as a clock set back would make it hours (and a
+ * timer longer than 2^31 ms runs at once, again and again).
+ */
+export const lookAgainIn = (at: number, now: number): number => Math.min(at - now, IDLE_MS);
+
 /** The row with the button, under the conversation. */
 export function endRow(t: Pick<Strings, "newChat">, start: () => void): HTMLElement {
   const b = h("button", { class: "ga-btn ga-end-btn", type: "button", html: I.compose }, h("span", { text: t.newChat }));

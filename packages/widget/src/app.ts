@@ -50,7 +50,7 @@ import {
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
-import { IDLE_MS, endRow, overAt } from "./views/end.js";
+import { endRow, lookAgainIn, overAt } from "./views/end.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -133,6 +133,8 @@ class App {
   private endTimer = 0;
   /** The last answer whole, and when this page first had it so (Date.now()), for the idle time of syncEnd. */
   private endSince: [string, number] = ["", 0];
+  /** The visitor's last activity before this open (`active`, their own clock), for an answer the open finds there. */
+  private restored = 0;
 
   // Built on first open
   private composer!: Composer;
@@ -1665,10 +1667,12 @@ class App {
     const now = Date.now();
     const last = chat.messages[chat.messages.length - 1];
     const key = last?.status === "complete" ? `${last.id}|${last.createdAt}` : "";
-    if (key !== this.endSince[0]) this.endSince = [key, now];
+    // An answer this open found (a tab restored, a conversation kept): from the visitor's last activity before it.
+    if (key !== this.endSince[0]) this.endSince = [key, key && this.restored ? Math.min(now, this.restored) : now];
+    if (key || chat.running) this.restored = 0;
     const at = overAt(chat.messages, busy, this.endSince[1]);
     // Looked at again then, never later than IDLE_MS (a timer longer than 2^31 ms would run at once, again and again).
-    if (at !== null && at > now) this.endTimer = window.setTimeout(() => this.syncEnd(), Math.min(at - now, IDLE_MS));
+    if (at !== null && at > now) this.endTimer = window.setTimeout(() => this.syncEnd(), lookAgainIn(at, now));
     if (at === null || at > now) return void row?.remove();
     // The label in the language now shown (a switch keeps the conversation on screen).
     const label = row?.querySelector(".ga-end-btn > span");
@@ -1793,6 +1797,7 @@ class App {
     const theme = this.env.cfg?.theme;
     const id = chat.conversationId;
     const at = parseInt(this.client.get("active") ?? "", 10) || 0;
+    this.restored = at;
     // This tab had the chat open on its last page, or the visitor chose to keep this conversation on the device (1.0.49,
     // where its notice says that anyone using this browser can open it): shown as before.
     const leftOpen = this.client.get("open", "session") === "1" || (!!id && this.client.keptUntil(id) !== null);
