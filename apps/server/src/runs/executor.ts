@@ -189,10 +189,17 @@ const CHANGED_MEANWHILE =
 /**
  * The language an answer is written in (Message.lang, 1.0.55): for a model's answer the question's own language when it
  * shows one (the model is told to answer in it), else `language`, the server's; `language` for the server's own texts
- * (no model asked); none for quotes from the sources, which stay in the sources' language.
+ * (no model asked, or the quoting mode's "nothing found", which cites nothing); none for quotes from the sources (`cited`),
+ * which stay in the sources' language.
  */
-export function answerTextLanguage(mode: "quotes" | "model" | null, question: string, language: string, ...locales: (string | null | undefined)[]): string | null {
-  if (mode === "quotes") return null;
+export function answerTextLanguage(
+  mode: "quotes" | "model" | null,
+  cited: boolean,
+  question: string,
+  language: string,
+  ...locales: (string | null | undefined)[]
+): string | null {
+  if (mode === "quotes") return cited ? null : language;
   return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
 }
 
@@ -1097,7 +1104,7 @@ export class RunExecutor {
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
-      const lang = answerTextLanguage(answerMode, job.userMessage.content, language, job.context?.locale, job.locale);
+      const lang = answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
       const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
       answered = true;

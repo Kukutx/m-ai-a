@@ -23,12 +23,14 @@ const RUSSIAN = "Какие документы нужны для паспорт�
 
 describe("an answer's language (read aloud with its voice)", () => {
   it("the language the model was asked to write in, the question's own beyond the server's texts; none for quotes", () => {
-    expect(answerTextLanguage("model", RUSSIAN, "it", "it")).toBe("ru");
-    expect(answerTextLanguage("model", "Quali documenti servono per il passaporto?", "it", "it")).toBe("it");
+    expect(answerTextLanguage("model", true, RUSSIAN, "it", "it")).toBe("ru");
+    expect(answerTextLanguage("model", false, "Quali documenti servono per il passaporto?", "it", "it")).toBe("it");
     // Quotes from the sources are in the sources' language, whatever the question's.
-    expect(answerTextLanguage("quotes", RUSSIAN, "it", "it")).toBeNull();
+    expect(answerTextLanguage("quotes", true, RUSSIAN, "it", "it")).toBeNull();
+    // The quoting mode's "nothing found" cites nothing: the server's text, in its language.
+    expect(answerTextLanguage("quotes", false, "What documents do I need to renew my passport?", "en", "it")).toBe("en");
     // The server's own texts: their language.
-    expect(answerTextLanguage(null, RUSSIAN, "it", "it")).toBe("it");
+    expect(answerTextLanguage(null, false, RUSSIAN, "it", "it")).toBe("it");
   });
 });
 

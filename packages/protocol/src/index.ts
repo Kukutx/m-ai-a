@@ -492,9 +492,10 @@ export const Message = z.object({
   runId: Id.optional(),
   /**
    * The language an assistant answer is written in (1.0.55), stored with it: the language the model was asked to write
-   * in, or the server's own texts' language for an answer of the server's texts. A client reads the answer aloud with a
-   * voice of that language and marks it so for screen readers. Absent on an answer of quotes from the sources (they are
-   * in the sources' language), on replies by a person, on older answers and from older servers.
+   * in, or the server's own texts' language for an answer of the server's texts (the quoting mode's "nothing found"
+   * included). A client reads the answer aloud with a voice of that language and marks it so for screen readers. Absent
+   * on an answer that quotes the sources (they are in the sources' language), on replies by a person, on older answers
+   * and from older servers.
    */
   lang: z.string().optional(),
   createdAt: Timestamp,
