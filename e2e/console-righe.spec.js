@@ -683,7 +683,7 @@ test("Quick setup: «Create» with no choice says so on a line above the cards; 
   }
 });
 
-test("A long dialog saved from its end with its first field empty: the field shows with its name, at 1526x790, text 100 and 125 %", async ({ page }) => {
+test("A dialog saved with its first field empty and half out of sight: the field shows with its name, at 1526x790, text 100 and 125 %", async ({ page }) => {
   await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page);
   const cdp = await page.context().newCDPSession(page);
@@ -694,7 +694,12 @@ test("A long dialog saved from its end with its first field empty: the field sho
       await shownPage(page).getByRole("button", { name: open }).click();
       const dialog = page.locator("dialog[open]");
       const body = dialog.locator(".dlg-body");
-      await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      // Half of the first field under the dialog's head: focusing it scrolls it by the least (a field out of sight is
+      // centred instead, and one in sight does not move).
+      await body.evaluate((el) => {
+        const first = el.querySelector("form :invalid");
+        el.scrollTop += first.getBoundingClientRect().top - el.getBoundingClientRect().top + first.offsetHeight / 2;
+      });
       await dialog.locator(".form-actions button[type=submit]").click();
       // The console focuses the first refused field once the browser has named them all, then fits it above the footer.
       await expect(dialog.locator(":is(input, textarea, select):focus")).toHaveCount(1);
