@@ -152,9 +152,9 @@ test("Operator hours: one line on what they apply to, button names that start wi
   const zone = await page.evaluate(async () => {
     const m = await import("/admin/lib/timezones.js");
     const el = m.zoneSelect("Europe/Rome", { name: "zone" }, { empty: "None" });
-    return { value: el.value, first: [el.options[0].value, el.options[0].text], rome: [...el.options].find((o) => o.value === "Europe/Rome")?.text, utc: m.offsetOf("UTC") };
+    return { value: el.value, first: [el.options[0].value, el.options[0].text], rome: [...el.options].find((o) => o.value === "Europe/Rome")?.text, utc: m.offsetOf("UTC"), kolkata: m.offsetOf("Asia/Kolkata") };
   });
-  expect(zone).toEqual({ value: "Europe/Rome", first: ["", "None"], rome: expect.stringMatching(/^Europe\/Rome \(UTC\+0[12]:00\)$/), utc: expect.stringMatching(/^UTC[±+]00:00$/) });
+  expect(zone).toEqual({ value: "Europe/Rome", first: ["", "None"], rome: expect.stringMatching(/^Europe\/Rome \(UTC\+[12]\)$/), utc: "UTC+0", kolkata: "UTC+5:30" });
   await expect(card.getByRole("combobox", { name: "Time zone" })).toHaveValue("Europe/Rome");
 });
 
@@ -190,12 +190,25 @@ const hoursLayout = (page) =>
         const cs = getComputedStyle(el);
         const ctx = document.createElement("canvas").getContext("2d");
         ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
+        // Chromium keeps about 4 px before the text and draws its arrow mostly over the padding after it (the 1.0.56
+        // shots at 3x): the text has the inner width less about 10 px.
+        const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 10;
         return ctx.measureText(el.selectedOptions[0]?.textContent ?? "").width > room;
       })
       .map((el) => `${name(el)}: ${el.selectedOptions[0]?.textContent}`);
+    // A × on a line of its own, away from the end time it goes with.
+    const alone = [...root.querySelectorAll(".hours-range")]
+      .filter(shown)
+      .filter((r) => {
+        const x = r.querySelector("button");
+        const end = [...r.querySelectorAll("select, .hours-typed")].filter(shown).at(-1);
+        if (!x || !end) return false;
+        const mid = (el) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
+        return Math.abs(mid(x) - mid(end)) > 4;
+      })
+      .map((r) => name(r.querySelector("select")));
     const ranges = root.querySelectorAll(".hours-range").length;
-    return { ranges, split, outside, cut };
+    return { ranges, split, outside, cut, alone };
   });
 
 test("Operator hours on a phone with larger text, in Italian: each range on one line with its remove button, its times whole", async ({ page }) => {
@@ -207,17 +220,21 @@ test("Operator hours on a phone with larger text, in Italian: each range on one 
   // 390 px: each range, a special day's too, on one line, and nothing past its group's border.
   const at390 = await hoursLayout(page);
   expect(at390.ranges).toBeGreaterThan(2);
-  expect(at390).toMatchObject({ split: [], outside: [], cut: [] });
+  expect(at390).toMatchObject({ split: [], outside: [], cut: [], alone: [] });
   // Narrower, and with text twice as large: a range that has not the room wraps, each time's text still within its
   // list's inner width, the week's and a special day's alike, and nothing past the border.
   const cdp = await page.context().newCDPSession(page);
-  for (const [width, text] of [[375, 20], [360, 20], [390, 32]]) {
+  // One line also at 412 px with 125 % and at 360 px with the usual text, as on 1.0.56-g.
+  for (const [width, text, oneLine] of [[412, 20, true], [360, 16, true], [375, 20, false], [360, 20, false], [390, 32, false]]) {
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
     await page.setViewportSize({ width, height: 800 });
     const size = `${width} px, text ${(text / 16) * 100} %`;
     await expect.poll(async () => (await hoursLayout(page)).outside, size).toEqual([]);
     const now = await hoursLayout(page);
     expect(now.cut, size).toEqual([]);
+    // Where a range wraps, its end goes under its start with the × beside it, never the × alone.
+    expect(now.alone, size).toEqual([]);
+    if (oneLine) expect(now.split, size).toEqual([]);
     expect(now.ranges, size).toBe(at390.ranges);
     const over = await shownPage(page).evaluate((el) => [...el.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).length);
     expect(over, size).toBe(0);
@@ -258,8 +275,10 @@ test("Channels: what Save answers shows in the dialog's foot, in sight where Sav
   try {
     expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "whatsapp", settings: {} } })).status()).toBe(200);
     // Saved, and the provider refused the new settings: the longest answer Save has, with the provider's own words.
+    let puts = 0;
     await page.route(`**/v1/admin/widgets/${widget.id}/channel`, async (route) => {
       if (route.request().method() !== "PUT") return route.fallback();
+      puts += 1;
       const response = await route.fetch();
       const detail = "The provider answered: (#100) Invalid parameter. The phone number ID does not belong to this business account. ".repeat(3);
       await route.fulfill({ response, json: { ...(await response.json()), register: { ok: false, code: "refused", detail } } });
@@ -272,9 +291,16 @@ test("Channels: what Save answers shows in the dialog's foot, in sight where Sav
       if (size.phone) await phone(page);
       await shownPage(page).locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
       const dlg = page.locator("dialog[open]");
+      // The fields the browser requires, filled (WhatsApp saves without calling Meta), so that Save sends the form.
+      const number = dlg.locator('input[name="settings.phoneNumberId"]');
+      if (!(await number.inputValue())) await number.fill("123456789012345");
+      const token = dlg.locator('input[name="secrets.accessToken"]');
+      if (await token.evaluate((i) => i.required)) await token.fill("forms-g-test-token");
       // Pressed from the top of the form, as after changing its first fields.
       await dlg.locator(".dlg-body").evaluate((b) => b.scrollTo(0, 0));
+      const sent = puts;
       await dlg.getByRole("button", { name: "Save", exact: true }).click();
+      await expect.poll(() => puts, `${size.width} px: Save sent the form`).toBe(sent + 1);
       const said = dlg.getByRole("alert");
       await expect(said).toContainText("Saved, but the provider did not accept the new settings");
       // Inside the dialog's foot with Save, and within what the dialog shows.

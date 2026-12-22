@@ -203,3 +203,279 @@ test("Analytics' top questions: «Add» under the heading «Suggested questions�
   await page.setViewportSize({ width: 1366, height: 900 });
   expect((await drawn(card.locator("tbody tr").first()))[0]).toMatchObject({ word: false, icon: true });
 });
+
+/** A schedule with two special days, one closed and one with a range, as the page reads it (answered here). */
+async function hoursWithSpecialDays(page) {
+  const weekly = { mon: [{ from: "09:00", to: "13:00" }, { from: "14:00", to: "17:30" }], tue: [{ from: "09:00", to: "17:00" }], wed: [], thu: [], fri: [], sat: [], sun: [] };
+  const exceptions = [
+    { date: "2026-12-25", yearly: true, ranges: [], note: "Christmas" },
+    { date: "2026-12-31", yearly: false, ranges: [{ from: "09:00", to: "12:00" }], note: "" },
+  ];
+  await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly, exceptions, outsideHours: "contact", message: null }, status: null } }) : route.fallback()));
+}
+
+/** In `root`: controls past their group's padding edge, times cut in their list, and «Add a range» words on two lines. */
+const scheduleFit = (root) =>
+  root.evaluate((r) => {
+    const shown = (el) => el.getClientRects().length > 0;
+    const name = (el) => el.getAttribute("aria-label") ?? el.getAttribute("name") ?? el.textContent.trim().slice(0, 40);
+    const outside = [];
+    for (const box of [...r.querySelectorAll("fieldset.box")].filter(shown)) {
+      const b = box.getBoundingClientRect();
+      const cs = getComputedStyle(box);
+      const left = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      const right = b.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      for (const el of [...box.querySelectorAll("input:not([type=checkbox],[type=radio]), select, textarea, button")].filter(shown)) {
+        const e = el.getBoundingClientRect();
+        if (e.right > right + 1 || e.left < left - 1) outside.push(`${name(el)}: ${Math.round(e.left - left)}..${Math.round(e.right - right)} px`);
+      }
+    }
+    // The times, and the time zone's name with its offset.
+    const cut = [...r.querySelectorAll('.hours-range select, select[name="hours.timeZone"]')]
+      .filter(shown)
+      .filter((el) => {
+        const cs = getComputedStyle(el);
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        // As console-forms-g's hoursLayout: the inner width less about 10 px (Chromium's room before the text and its arrow).
+        return ctx.measureText(el.selectedOptions[0]?.textContent ?? "").width > el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 10;
+      })
+      .map((el) => `${name(el)}: ${el.selectedOptions[0]?.textContent}`);
+    const twoLines = [...r.querySelectorAll(".hours-ranges > .row-act")]
+      .filter(shown)
+      .filter((b) => {
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        return new Set([...range.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size > 1;
+      })
+      .map(name);
+    // A button's words past its own border («Add a range» in a column too narrow for them).
+    const spill = [...r.querySelectorAll("button")].filter(shown).filter((b) => b.scrollWidth > b.clientWidth + 1).map(name);
+    return { outside, cut, twoLines, spill, ranges: r.querySelectorAll(".hours-range").length };
+  });
+
+test("Operator hours: a day's name on its first range's baseline; special days in the same columns, one line where there is room", async ({ page }) => {
+  await hoursWithSpecialDays(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  await openPage(page, "hours");
+  const card = shownPage(page).locator(".card").first();
+  await expect(card.locator(".hours-special")).toHaveCount(2);
+  for (const width of [1366, 1526, 1920, 2576]) {
+    await page.setViewportSize({ width, height: 1100 });
+    const at = await card.evaluate((c) => {
+      // The baseline of a text: the bottom of its first line's box, read from a range around it.
+      const base = (el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        const rects = [...r.getClientRects()].filter((x) => x.width > 0);
+        return rects.length ? rects[0].bottom : el.getBoundingClientRect().bottom;
+      };
+      // A select draws its text centred: where a line of its font ends, from its middle.
+      const selectBase = (s) => {
+        const b = s.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(s).fontSize) * 1.2;
+        return b.top + b.height / 2 + lh / 2;
+      };
+      const days = [...c.querySelectorAll('fieldset[name="hours.weekly"] .hours-day')]
+        .filter((d) => d.querySelector(".hours-range select"))
+        .map((d) => Math.round(Math.abs(base(d.querySelector("strong")) - selectBase(d.querySelector(".hours-range select")))));
+      const left = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null);
+      const rows = [...c.querySelectorAll(".hours-special")].map((r) => ({
+        date: left(r.querySelector("input[type=date]")),
+        hours: left(r.querySelector(".hours-ranges")),
+        note: left(r.querySelector(".hours-note")),
+        remove: left(r.querySelector(".hours-remove")),
+        oneLine: Math.abs(r.querySelector(".hours-note").getBoundingClientRect().top - r.querySelector("input[type=date]").getBoundingClientRect().top) < 2,
+      }));
+      return { days, rows };
+    });
+    const size = `${width} px`;
+    expect(Math.max(...at.days), `${size}: ${at.days}`).toBeLessThanOrEqual(3);
+    const [a, b] = at.rows;
+    expect({ date: b.date, hours: b.hours, note: b.note, remove: b.remove }, size).toEqual({ date: a.date, hours: a.hours, note: a.note, remove: a.remove });
+    if (width === 1526 || width === 2576) expect(at.rows.every((r) => r.oneLine), `${size}: one line each`).toBe(true);
+    expect(await scheduleFit(card), size).toMatchObject({ outside: [], cut: [], twoLines: [], spill: [] });
+  }
+});
+
+test("Operator hours: a range that overlaps another is refused with its day and number, and gets the focus", async ({ page }) => {
+  await hoursWithSpecialDays(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  await openPage(page, "hours");
+  const second = shownPage(page).getByRole("group", { name: "Monday, range 2", exact: true });
+  await second.getByRole("combobox", { name: "Monday, range 2: from" }).selectOption("12:00");
+  // The server refuses it (the page's PUT is not answered here): nothing is saved.
+  await shownPage(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(shownPage(page).getByRole("alert")).toContainText("Monday, range 2: overlaps another range of the same day.");
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute("aria-invalid", "true");
+  await expect(second.locator("xpath=following-sibling::*[1]")).toContainText("overlaps another range");
+});
+
+test("Operator hours on a wide screen: two columns that end close together, the two choices over them, the e-mail's words beside its fields", async ({ page }) => {
+  await hoursWithSpecialDays(page);
+  await page.setViewportSize({ width: 1920, height: 1100 });
+  await signIn(page);
+  await openPage(page, "hours");
+  await expect(shownPage(page).locator(".hours-special")).toHaveCount(2);
+  for (const width of [1920, 2576]) {
+    await page.setViewportSize({ width, height: 1300 });
+    const at = await shownPage(page).evaluate((p) => {
+      const r = (sel) => p.querySelector(sel).getBoundingClientRect();
+      const week = r('fieldset[name="hours.weekly"]');
+      const special = r('fieldset[name="hours.exceptions"]');
+      const outside = r(".hours-schedule > fieldset:not([name])");
+      const zone = r(".hours-schedule > :first-child");
+      const choices = [...p.querySelectorAll(".hours-mode label.choice")].map((c) => c.getBoundingClientRect());
+      const mail = p.querySelector("#handoff-mail");
+      return {
+        widths: [Math.round(week.width), Math.round(special.width)],
+        ends: [Math.round(week.bottom), Math.round(outside.bottom)],
+        tops: [Math.round(zone.top), Math.round(special.top)],
+        choicesOver: [Math.round(choices[0].left - week.left), Math.round(choices[1].right - special.right)],
+        mailSide: Math.round(mail.querySelector("form").getBoundingClientRect().left - mail.querySelector("h2").getBoundingClientRect().left),
+        mailTop: Math.round(mail.querySelector("form").getBoundingClientRect().top - mail.querySelector("h2").getBoundingClientRect().top),
+      };
+    });
+    const size = `${width} px: ${JSON.stringify(at)}`;
+    expect(Math.abs(at.widths[0] - at.widths[1]), size).toBeLessThanOrEqual(2);
+    // The special days start level with the time zone, and neither column ends far below the other.
+    expect(Math.abs(at.tops[0] - at.tops[1]), size).toBeLessThanOrEqual(24);
+    expect(Math.abs(at.ends[0] - at.ends[1]), size).toBeLessThanOrEqual(220);
+    expect(at.choicesOver.map((d) => Math.abs(d) <= 2), size).toEqual([true, true]);
+    expect(at.mailSide, size).toBeGreaterThan(200);
+    expect(Math.abs(at.mailTop), size).toBeLessThanOrEqual(12);
+  }
+  // Two columns from a 1600 px window, as on 1.0.55; one column below (a 1526 px window).
+  const sideBySide = () => shownPage(page).evaluate((p) => p.querySelector('fieldset[name="hours.exceptions"]').getBoundingClientRect().top < p.querySelector('fieldset[name="hours.weekly"]').getBoundingClientRect().bottom);
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await expect.poll(sideBySide, "1600 px").toBe(true);
+  await page.setViewportSize({ width: 1526, height: 1100 });
+  await expect.poll(sideBySide, "1526 px").toBe(false);
+});
+
+test("A group's own hours, in Italian: one column in its dialog, each range on one line, every control inside its box, each time whole, phone to 2576 px", async ({ page, request }) => {
+  expect((await request.put("/v1/admin/team-settings", { headers: auth(), data: { label: "groups" } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "teams");
+  await shownPage(page).getByRole("button", { name: "Nuovo gruppo" }).click();
+  const dlg = page.getByRole("dialog", { name: "Nuovo gruppo" });
+  await dlg.getByRole("radio", { name: "Orari propri" }).check();
+  const box = dlg.locator("fieldset.box", { has: page.getByRole("combobox", { name: "Fuso orario" }) });
+  await expect(box.locator(".hours-range").first()).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, text] of [[390, 20], [768, 16], [1366, 16], [1920, 16], [2576, 16]]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+    await page.setViewportSize({ width, height: 900 });
+    const size = `${width} px, text ${(text / 16) * 100} %`;
+    await expect.poll(async () => (await scheduleFit(box)).outside, size).toEqual([]);
+    expect(await scheduleFit(box), size).toMatchObject({ cut: [], twoLines: [], spill: [] });
+    const at = await box.evaluate((b) => {
+      const s = b.querySelector(".hours-schedule");
+      const week = s.querySelector('fieldset[name="hours.weekly"]');
+      // Each range with its × on one line: the × level with the end time.
+      const split = [...week.querySelectorAll(".hours-range")].filter((r) => {
+        const [from] = r.querySelectorAll("select");
+        const x = r.querySelector("button");
+        return Math.abs(from.getBoundingClientRect().top - x.getBoundingClientRect().top) > from.getBoundingClientRect().height / 2;
+      }).length;
+      return { columns: getComputedStyle(s).gridTemplateColumns.split(" ").length, split, week: Math.round(week.getBoundingClientRect().width), room: Math.round(s.getBoundingClientRect().width), framed: getComputedStyle(week).borderTopWidth };
+    });
+    // The week alone: one column across the dialog's room, at every width, without a frame inside the group's.
+    expect(at.columns, size).toBe(1);
+    expect(at.week, size).toBe(at.room);
+    expect(at.framed, size).toBe("0px");
+    expect(at.split, size).toBe(0);
+  }
+});
+
+test("Playbooks: «3 steps» on one line at 1526 px", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/playbooks", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Righe playbook with a longer title", description: "When someone asks to change an appointment they booked on the website or by phone, and gives its number.", instructions: "1. Ask for the number.\n2. Look it up.\n3. Offer the new times." } })).json();
+  try {
+    await page.setViewportSize({ width: 1526, height: 900 });
+    await signIn(page);
+    await openPage(page, "playbooks");
+    const cell = shownPage(page).locator("tr", { hasText: "Righe playbook" }).locator('td[data-label="Steps"]');
+    await expect(cell).toHaveText("3 steps");
+    const lines = await cell.evaluate((td) => {
+      const r = document.createRange();
+      r.selectNodeContents(td);
+      return new Set([...r.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size;
+    });
+    expect(lines).toBe(1);
+  } finally {
+    if (made?.id) await request.delete(`/v1/admin/playbooks/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Channels: «Switch on» is quiet while fields are missing and the main action once they are typed; the missing line has no gap of its own", async ({ page, request }) => {
+  const name = `Righe channel ${stamp()}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "telegram", settings: {} } })).status()).toBe(200);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    const row = shownPage(page).locator("tr", { hasText: name });
+    // In the list: the badge says what is missing; «Switch on» is a quiet button until it can work.
+    await expect(row.getByText("Off: fields to fill in")).toBeVisible();
+    await expect(row.getByRole("button", { name: "Switch on" })).not.toHaveClass(/primary/);
+    // Find a person: its label says what it takes, no placeholder repeats it.
+    const find = shownPage(page).getByRole("searchbox", { name: "Number or chat id" });
+    if (await find.count()) expect(await find.getAttribute("placeholder")).toBeNull();
+    await row.getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    await expect(on).not.toHaveClass(/primary/);
+    const missing = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(missing).toBeVisible();
+    // The group's own gap to the next line: no margins of the line's own.
+    const gap = await missing.evaluate((p) => p.nextElementSibling.getBoundingClientRect().top - p.getBoundingClientRect().bottom);
+    expect(gap).toBeLessThanOrEqual(12);
+    const token = dlg.locator('input[name="secrets.botToken"]');
+    await token.fill("123456:righe-test-token");
+    await expect(on).toHaveClass(/primary/);
+    await token.fill("");
+    await expect(on).not.toHaveClass(/primary/);
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});
+
+test("Knowledge on a wide screen: Test search beside the search glossary, the sources' list across both; Analytics' cards keep one gap", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe files ${stamp()}`, type: "manual" } })).json();
+  try {
+    await page.setViewportSize({ width: 1920, height: 1100 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const tester = shownPage(page).locator(".card", { has: page.getByRole("heading", { name: "Test search" }) });
+    const glossary = shownPage(page).locator(".card", { has: page.getByRole("heading", { name: "Search glossary" }) });
+    await expect(tester).toBeVisible();
+    await expect(glossary).toBeVisible();
+    for (const width of [1920, 2576]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await expect.poll(async () => Math.round((await tester.boundingBox()).y - (await glossary.boundingBox()).y), `${width} px: side by side`).toBe(0);
+      expect((await glossary.boundingBox()).x).toBeGreaterThan((await tester.boundingBox()).x + 200);
+      const list = shownPage(page).locator(".card", { has: page.locator("table") }).first();
+      expect((await list.boundingBox()).width, `${width} px: the sources across both`).toBeGreaterThan((await tester.boundingBox()).width * 1.8);
+    }
+    // Read and reached with Tab in the page's order: Test search, then the glossary.
+    const order = await shownPage(page).evaluate((p) => [...p.querySelectorAll(".card h2")].map((h) => h.textContent).filter((t) => t === "Test search" || t === "Search glossary"));
+    expect(order).toEqual(["Test search", "Search glossary"]);
+    // Below 1600 px: one under the other, as before.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await expect.poll(async () => (await glossary.boundingBox()).y >= (await tester.boundingBox()).y + (await tester.boundingBox()).height).toBe(true);
+  } finally {
+    await request.delete(`/v1/admin/sources/${made.id}`, { headers: auth() });
+  }
+  // Analytics: every card of the page has the same gap under it, the topics' included.
+  await openPage(page, "insights");
+  const cards = shownPage(page).locator(".content > .card");
+  await expect(cards.first()).toBeVisible();
+  const gaps = await cards.evaluateAll((els) => [...new Set(els.map((c) => getComputedStyle(c).marginBottom))]);
+  expect(gaps).toHaveLength(1);
+});
