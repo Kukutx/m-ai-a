@@ -83,7 +83,7 @@ function openDialog(path, shown, status, input) {
   text.value = fromBox;
   const msg = h("div");
   const toLine = () => (status?.from ? tx("To {0}, from {1}, in the person's language.", to, status.from) : tx("To {0}, in the person's language.", to));
-  const line = h("p", { class: "muted", dir: "auto", text: toLine() });
+  const line = h("p", { class: "muted", style: "margin:0", dir: "auto", text: toLine() });
   const form = h(
     "form",
     {
@@ -118,11 +118,16 @@ function openDialog(path, shown, status, input) {
           announce(tx("Sent by e-mail to {0}.", sent?.viaAddress ?? to));
         }),
     },
-    line,
-    h("p", { class: "muted", dir: "auto", text: tx("The address was typed by the person and is not verified: write only what answers the request.") }),
-    status?.replyTo
-      ? h("p", { class: "muted", dir: "auto", text: tx("Answers go to {0}.", status.replyTo) })
-      : notice(tx("Answers to this e-mail are not read: it asks the person to come back to the site. To receive them, set the office e-mail in the assistant's handoff settings or in the group's contacts.")),
+    // Where it goes, that the address is the person's own, where answers go: read together, so set close.
+    h(
+      "div",
+      { style: "display:grid;gap:6px" },
+      line,
+      h("p", { class: "muted", style: "margin:0", dir: "auto", text: tx("The address was typed by the person and is not verified: write only what answers the request.") }),
+      status?.replyTo
+        ? h("p", { class: "muted", style: "margin:0", dir: "auto", text: tx("Answers go to {0}.", status.replyTo) })
+        : notice(tx("Answers to this e-mail are not read: it asks the person to come back to the site. To receive them, set the office e-mail in the assistant's handoff settings or in the group's contacts.")),
+    ),
     field(tx("Reply"), text, tx("It ends with a line saying it answers the request left on the site. It is also kept in this conversation; the request stays as it is.")),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Send by e-mail") })),
