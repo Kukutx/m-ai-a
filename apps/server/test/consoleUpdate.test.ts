@@ -112,7 +112,7 @@ describe("a newer console on the server", () => {
     await settle();
     const ask = document.querySelector("dialog[open]")!;
     expect(ask.textContent).toContain("Leave without saving your changes?");
-    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Keep editing")!.click();
     await settle();
     expect(reload).not.toHaveBeenCalled();
     expect(ui.hasUnsaved()).toBe(true);
