@@ -371,7 +371,7 @@ const read = (page, parts, which) =>
           const b = svg.getBoundingClientRect();
           // Its own drawing has a margin inside the box the classic console's fills.
           const m = parseFloat(getComputedStyle(svg).marginLeft);
-          return { box: { x: b.x - m, y: b.y + scrollY - m, width: b.width + 2 * m, height: b.height + 2 * m }, text: ICONS.find((i) => svg.classList.value.includes(i[1]))?.[2] ?? svg.classList.value, look: null, words: 0, colors: { text: drawn(getComputedStyle(svg).color) }, corner: 0 };
+          return { box: { x: b.x - m, y: b.y + scrollY - m, width: b.width + 2 * m, height: b.height + 2 * m }, text: ICONS.find((i) => new RegExp(`${i[1]}(?!-[a-z])`).test(svg.classList.value))?.[2] ?? svg.classList.value, look: null, words: 0, colors: { text: drawn(getComputedStyle(svg).color) }, corner: 0 };
         }
         const s = getComputedStyle(label, "::after");
         if (s.content === "none" || s.maskImage === "none") return null;

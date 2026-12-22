@@ -15,7 +15,7 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Clock, Info, KeyRound } from "lucide-react";
+import { Clock, Info, Key } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
 import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, SignInForm, StartAgain, passwordChecks } from "./parts";
@@ -49,7 +49,7 @@ function KeyForm({ primary, given = true, error, busy, onSubmit }: { primary: bo
       <FieldGroup spacing="tight">
         <Field>
           <FieldLabel variant="strong" htmlFor="signin-key">{t("Admin key")}</FieldLabel>
-          <InputGroup icon={<KeyRound />}>
+          <InputGroup icon={<Key />}>
             <Input
               ref={field}
               id="signin-key"

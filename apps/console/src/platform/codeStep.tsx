@@ -49,7 +49,7 @@ export function CodeInput({ id, value, onChange, refused }: { id: string } & Cod
         autoComplete="one-time-code"
         pattern="[0-9]{6}"
         required
-        className="w-40"
+        className="w-40 max-w-full"
         value={value}
         onChange={(e) => onChange(codeOf(e.target.value))}
         aria-invalid={refused ? true : undefined}

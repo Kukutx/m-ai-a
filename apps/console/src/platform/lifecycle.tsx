@@ -479,7 +479,7 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
           <Input
             id="ceiling-value"
             inputMode="numeric"
-            className="w-48"
+            className="w-48 max-w-full"
             value={value}
             onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0, 10))}
             aria-describedby="ceiling-value-hint"
@@ -503,8 +503,8 @@ const RECOVERY_STATUS: Record<RecoveryStatus, string> = {
 /** A recovery's state as a badge, with when its link goes while it waits. */
 function RecoveryBadge({ r }: { r: Recovery }) {
   const { t, lang } = useI18n();
-  if (r.status === "waiting") return <Badge variant="warning">{t(RECOVERY_STATUS.waiting, r.sendAfter ? fullTime(lang, r.sendAfter) : "")}</Badge>;
-  return <Badge variant={r.status === "sent" ? "success" : r.status === "awaiting_approval" ? "warning" : "neutral"}>{t(RECOVERY_STATUS[r.status])}</Badge>;
+  if (r.status === "waiting") return <Badge wrap variant="warning">{t(RECOVERY_STATUS.waiting, r.sendAfter ? fullTime(lang, r.sendAfter) : "")}</Badge>;
+  return <Badge wrap variant={r.status === "sent" ? "success" : r.status === "awaiting_approval" ? "warning" : "neutral"}>{t(RECOVERY_STATUS[r.status])}</Badge>;
 }
 
 /**

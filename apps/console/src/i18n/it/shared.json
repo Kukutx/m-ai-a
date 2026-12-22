@@ -99,6 +99,8 @@
   "Files cannot be added here.": "Qui non si possono aggiungere file.",
   "Fill in the required fields before switching the channel on.": "Compila i campi obbligatori prima di attivare il canale.",
   "Filter": "Filtra",
+  "Filters": "Filtri",
+  "Filters ({0})": "Filtri ({0})",
   "For a custom font, write the font names.": "Per un carattere personalizzato, scrivi i nomi dei caratteri.",
   "Frequency": "Frequenza",
   "Greeting": "Messaggio di benvenuto",

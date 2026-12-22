@@ -10,7 +10,7 @@ import { FieldError } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, Building2, ChevronDown, CircleCheck, Circle, KeyRound, Lock, Mail } from "lucide-react";
+import { AlertCircle, Building2, ChevronDown, CircleCheck, Circle, Key, Lock, Mail } from "lucide-react";
 import { TechnicalDetails } from "../shell/ErrorNotice";
 import { lastTry, signInWords } from "./errors";
 
@@ -238,7 +238,7 @@ export function OtherWays({ open, children }: { open?: boolean; children: React.
     <details open={open} className="signin-other group">
       <summary className="cursor-pointer list-none rounded-md font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="signin-other-icon text-primary">
-          <KeyRound className="size-4" />
+          <Key className="size-4" />
         </span>
         {t("Other ways to sign in")}
         <ChevronDown aria-hidden="true" className="ms-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />

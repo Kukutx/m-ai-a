@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils"
 import { Slot } from "radix-ui"
 
 const badgeVariants = cva(
-  "inline-flex min-h-5.5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden border border-transparent px-2.25 py-0.5 text-2xs font-semibold whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
+  "inline-flex min-h-5.5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-pill border border-transparent px-2.25 py-0.5 text-2xs font-semibold whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
   {
     variants: {
       variant: {
@@ -32,10 +32,10 @@ const badgeVariants = cva(
         tally: "min-h-5 min-w-5 px-1.5 bg-current/15 tabular-nums",
       },
       // m-ai-a: a label with a reason or a date in it wraps where it has no room (large text, phones) instead of running
-      // off the page: a pill on one line, a rounded box on more.
+      // off the page; on a phone, where it may, it is a rounded box and not a two-line pill.
       wrap: {
-        true: "max-w-full shrink rounded-[min(var(--pill-radius),calc(var(--spacing)*3))] text-start whitespace-normal",
-        false: "rounded-pill",
+        true: "max-w-full shrink text-start whitespace-normal max-sm:rounded-xl",
+        false: "",
       },
     },
     defaultVariants: {
