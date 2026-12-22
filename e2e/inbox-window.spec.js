@@ -233,6 +233,7 @@ test("with the browser's text at 125 % no word of the views is broken, and where
     [3840, 2160, 40, true],
     [1440, 900, 16, true],
     [1280, 720, 16, true],
+    [944, 656, 16, false],
   ]) {
     const what = `${width} × ${height}, text at ${px} px`;
     await textAt(page, px);
