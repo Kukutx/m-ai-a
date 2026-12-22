@@ -65,6 +65,21 @@ const PLATFORM_ORGANIZATION_ROUTES = [
   "PUT /v1/admin/sso",
 ];
 
+/** The other `/me` routes, refused: for people who answer requests, and the platform organization has none. */
+const NOT_FOR_OPERATORS = [
+  "DELETE /v1/admin/me/alerts/device",
+  "GET /v1/admin/me/alerts",
+  "GET /v1/admin/me/presence",
+  "GET /v1/admin/me/reminders",
+  "POST /v1/admin/me/alerts/test",
+  "POST /v1/admin/me/reads",
+  "PUT /v1/admin/me/alerts/device",
+  "PUT /v1/admin/me/presence",
+  "PUT /v1/admin/me/reminders",
+];
+
+const isMe = (path: string) => /^\/v1\/admin\/me(\/|$)/.test(path);
+
 describe("the platform routes", () => {
   it("declare a platform permission each, and the platform organization's console lists what it answers", () => {
     // Registering the routes needs no database.
@@ -76,6 +91,27 @@ describe("the platform routes", () => {
     expect(own, "a route the platform organization's console reaches is checked first: operators act on customers only through /v1/platform").toEqual(
       [...PLATFORM_ORGANIZATION_ROUTES].sort(),
     );
+    const refused = routes.filter((r) => r.auth === "admin" && isMe(r.path) && !platformOrganizationAllows(r.method, r.path)).map(name).sort();
+    expect(refused, "decide on a new /me route: in PLATFORM_ORGANIZATION_ME (auth/permissions.ts) and the list above when operators use it, here when they do not").toEqual(
+      [...NOT_FOR_OPERATORS].sort(),
+    );
+  });
+
+  it("let the platform organization's console reach a /me route by its method and path, never by being under /me", () => {
+    for (const [method, path] of [
+      ["GET", "/v1/admin/me/added-later"],
+      ["POST", "/v1/admin/me/added-later"],
+      ["GET", "/v1/admin/me/security/added-later"],
+      ["DELETE", "/v1/admin/me/passkeys/{id}/added-later"],
+      ["DELETE", "/v1/admin/me"],
+      ["PUT", "/v1/admin/me/security"],
+      ["GET", "/v1/admin/me/passkeys"],
+    ] as const) {
+      expect(platformOrganizationAllows(method, path), `${method} ${path}`).toBe(false);
+    }
+    // The router's own way of writing a parameter, and any case of the method.
+    expect(platformOrganizationAllows("delete", "/v1/admin/me/passkeys/:id")).toBe(true);
+    expect(platformOrganizationAllows("PATCH", "/me/passkeys/{id}")).toBe(true);
   });
 });
 
@@ -157,6 +193,18 @@ describe.skipIf(!DB)("who reaches /v1/admin and /v1/platform (postgres)", () => 
       const mcp = await t.app.request("/mcp", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" });
       expect(mcp.status).toBe(401);
     }
+  });
+
+  it("answers an operator on every /me route listed for the platform organization, whatever their platform role", async () => {
+    const wrong: string[] = [];
+    for (const r of adminRoutes().filter((x) => isMe(x.path) && PLATFORM_ORGANIZATION_ROUTES.includes(name(x)))) {
+      for (const role of PlatformRole.options) {
+        // A new operator each time: the call acts on their own account.
+        const res = await call(await operator(role), r);
+        if (res.reason === "platform_route" || res.status === 401 || res.status >= 500) wrong.push(`${name(r)} as ${role} → ${res.status} ${res.reason}`);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 
   it("lets each platform role, key role and the token past a route's check exactly when they hold its permission", async () => {

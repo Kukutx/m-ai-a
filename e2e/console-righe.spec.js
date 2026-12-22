@@ -234,7 +234,8 @@ const scheduleFit = (root) =>
       const probe = sel.cloneNode(false);
       for (const a of ["id", "name", "aria-label", "required"]) probe.removeAttribute(a);
       for (const o of sel.options) if (/^\d{2}:\d{2}$/.test(o.textContent) || o === sel.selectedOptions[0]) probe.append(new Option(o.textContent));
-      Object.assign(probe.style, { width: "auto", minWidth: "0", maxWidth: "none", flex: "none" });
+      // Its own width whatever its container does (a grid or a column stretches a child to the line).
+      Object.assign(probe.style, { width: "max-content", minWidth: "0", maxWidth: "none", flex: "none", justifySelf: "start", alignSelf: "start" });
       sel.after(probe);
       const w = probe.getBoundingClientRect().width;
       probe.remove();
@@ -767,7 +768,8 @@ test("Times: every list holds its longest time at 390 and 360 px, text 100 and 1
         const probe = sel.cloneNode(false);
         for (const a of ["id", "name", "aria-label", "required"]) probe.removeAttribute(a);
         for (const o of sel.options) if (/^\d{2}:\d{2}$/.test(o.textContent)) probe.append(new Option(o.textContent));
-        Object.assign(probe.style, { width: "auto", minWidth: "0", maxWidth: "none", flex: "none" });
+        // Its own width whatever its container does (a grid or a column stretches a child to the line).
+        Object.assign(probe.style, { width: "max-content", minWidth: "0", maxWidth: "none", flex: "none", justifySelf: "start", alignSelf: "start" });
         sel.after(probe);
         const w = probe.getBoundingClientRect().width;
         probe.remove();
@@ -817,6 +819,13 @@ test("Times: every list holds its longest time at 390 and 360 px, text 100 and 1
     m = await measure(shownPage(page));
     expect(m.count, `settings, ${size}`).toBe(2);
     expect(m.cut, `settings, ${size}`).toEqual([]);
+    // The measure tells: a list made too narrow on purpose is found.
+    if (width === 390 && text === 16) {
+      const night = shownPage(page).locator("select.hours-time").first();
+      await night.evaluate((el) => (el.style.width = "60px"));
+      expect((await measure(shownPage(page))).cut, "a list of 60 px").toHaveLength(1);
+      await night.evaluate((el) => el.style.removeProperty("width"));
+    }
   }
 });
 
@@ -840,6 +849,55 @@ test("Actions on a phone: a name of 64 characters wraps inside its card", async 
     }
   } finally {
     await request.delete(`/v1/admin/actions/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Code names: whole in a table at 1366 and 1526 px (an MCP tool of 24 letters, an action's name), never under Actions' pinned buttons at 1024 px, inside the card at 390 px", async ({ page, request }) => {
+  const tool = "cerca_pratica_anagrafica";
+  const short = `righe_${stamp()}_polifunzionale`;
+  const long = `righe_${stamp()}_`.padEnd(64, "polifunzionale");
+  const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `tools${stamp().slice(-6)}`, title: "Righe tools desk", url: "http://127.0.0.1:9/mcp" } })).json();
+  const actions = [];
+  for (const name of [short, long]) actions.push(await (await request.post("/v1/admin/actions", { headers: auth(), data: { name, title: `Righe ${name.length}`, description: "Finds a request by its number.", url: "https://api.example.com/requests/{requestId}", method: "GET" } })).json());
+  try {
+    await page.route("**/v1/admin/mcp-servers", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      const list = (await res.json()).map((x) => (x.id === server.id ? { ...x, allowedTools: null, tools: [{ name: tool, description: "Looks up a file." }, { name: "stato", description: "Says how a file stands." }] } : x));
+      await route.fulfill({ response: res, json: list });
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    const lines = (code) => code.evaluate((el) => el.getClientRects().length);
+    for (const width of [1366, 1526]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openPage(page, "mcp");
+      await expect.poll(() => lines(shownPage(page).locator("code", { hasText: tool })), `MCP tool, ${width} px`).toBe(1);
+      await openPage(page, "actions");
+      await expect.poll(() => lines(shownPage(page).locator("code", { hasText: short })), `action, ${width} px`).toBe(1);
+    }
+    // A narrow card: the long name wraps, and neither name passes under the row's pinned buttons.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    for (const name of [short, long]) {
+      const row = shownPage(page).locator("tr", { has: page.locator("code", { hasText: name }) });
+      const under = await row.evaluate((tr, n) => {
+        const code = [...tr.querySelectorAll("code")].find((c) => c.textContent === n);
+        const pinned = tr.querySelector("td:last-child").getBoundingClientRect().left;
+        return Math.round(Math.max(...[...code.getClientRects()].map((r) => r.right), tr.querySelector("strong").getBoundingClientRect().right) - pinned);
+      }, name);
+      expect(under, `${name.length} characters at 1024 px`).toBeLessThanOrEqual(0);
+    }
+    // A phone: inside the card, on both pages.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [view, name] of [["actions", long], ["mcp", tool]]) {
+      await openPage(page, view);
+      const code = shownPage(page).locator("code", { hasText: name });
+      await expect(code).toBeVisible();
+      expect(await code.evaluate((el) => Math.round(Math.max(...[...el.getClientRects()].map((r) => r.right)) - el.closest(".card").getBoundingClientRect().right)), `${view} at 390 px`).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
+    for (const a of actions) await request.delete(`/v1/admin/actions/${a.id}`, { headers: auth() });
   }
 });
 

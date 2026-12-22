@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { audit } from "./form-audit.js";
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, fromSources, openPage, seed, signIn, test } from "./helpers.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -167,6 +167,8 @@ test("Knowledge: Test search's examples say they are examples, «ad es.» in Ita
 
 test("Operator hours: one line on what they apply to, button names that start with what they show, the zone picker shared", async ({ page }) => {
   await stubHours(page, HOURS);
+  // It reads the zone picker's module itself: the console from its sources, not a second copy beside the bundle.
+  await fromSources(page);
   await signIn(page);
   await openPage(page, "hours");
   const card = shownPage(page).locator(".card", { has: page.locator("legend", { hasText: "When requests for a person are answered" }) });

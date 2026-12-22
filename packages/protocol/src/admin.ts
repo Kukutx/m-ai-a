@@ -2808,7 +2808,8 @@ export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
  * out, no check, as before. Otherwise 409 `conflict` and nothing is saved:
  * - `expectedProvider` and `expectedBaseUrl` (as read; null for the provider's own API): where its calls go. Another
  *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
- *   never lands on a server it was not given for.
+ *   never lands on a server it was not given for. A change of `apiKey` that leaves them out is held to where the calls
+ *   went when the request arrived (1.0.56).
  * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
  *   `details: { reason: "key_changed" }`.
  * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
