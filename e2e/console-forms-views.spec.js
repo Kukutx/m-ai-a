@@ -328,17 +328,15 @@ for (const size of [
     }
   });
 
-// In a narrow card (768 and 1024 px) a row shows its main action and «⋯» with the rest, safe first, destructive last
-// (GitHub, Linear); the wide set is out of the accessibility tree and the tab order (display:none).
+// On a narrow window (768 and 1024 px) a row keeps the actions of a wide one, as icons on one line (1.0.56, lib/ui.js
+// rowAction): nothing moves into «⋯» there, which holds the test page and, after a line, what cannot be undone.
 for (const width of [1024, 768])
-  test(`the widget and assistant lists at ${width} px: Edit and «⋯» on one line, the other actions in the menu`, async ({ page }) => {
+  test(`the widget and assistant lists at ${width} px: the same actions as on a wide screen, on one line`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page);
-    await page.goto("/admin/#/widgets");
-    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-    for (const [view, more, safe, risky] of [
-      ["widgets", ["Embed", "Pause", "Resume"], ["Embed", "Try", /^(Pause|Resume)$/], ["Rotate secret", "Delete"]],
-      ["assistants", ["History", "Delete"], ["History"], ["Delete"]],
+    for (const [view, own, menuItems] of [
+      ["widgets", ["Embed", "Edit", /^(Pause|Resume)$/], ["Try", "Rotate secret", "Delete"]],
+      ["assistants", ["Edit", "History", "Delete"], null],
     ]) {
       await page.goto(`/admin/#/${view}`);
       await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"] .loading`)).toHaveCount(0);
@@ -348,21 +346,17 @@ for (const width of [1024, 768])
         const cell = row.locator("td.row");
         const tops = await cell.evaluate((td) => [...new Set([...td.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().top)))]);
         expect(tops, `${view}: actions on one line`).toHaveLength(1);
-        await expect(cell.getByRole("button", { name: /^(Edit|View)$/ })).toBeVisible();
-        for (const name of more) await expect(cell.getByRole("button", { name, exact: true }), `${view}: ${name} only in «⋯»`).toHaveCount(0);
+        for (const name of own) await expect(cell.getByRole("button", { name, exact: true })).toBeVisible();
         const trigger = cell.getByRole("button", { name: /^More actions for/ });
-        await expect(trigger).toHaveCount(1);
+        await expect(trigger).toHaveCount(menuItems ? 1 : 0);
+        if (!menuItems) continue;
         await trigger.click();
         // The menu this «⋯» opened, once open (allInnerTexts does not wait).
         const menu = page.locator(".row-menu:popover-open");
         await expect(menu).toHaveCount(1);
         await expect(menu.getByRole("menuitem").first()).toBeVisible();
-        const texts = await menu.getByRole("menuitem").allInnerTexts();
-        // The safe ones first, then the destructive ones (Delete only for an Owner) after a line.
-        expect(texts.slice(0, safe.length).map((t, i) => (safe[i] instanceof RegExp ? safe[i].test(t) : t === safe[i]))).toEqual(safe.map(() => true));
-        const rest = texts.slice(safe.length);
-        expect(rest.every((t) => risky.includes(t)), `${view}: ${texts.join(", ")}`).toBe(true);
-        await expect(menu.getByRole("separator")).toHaveCount(rest.length ? 1 : 0);
+        expect(await menu.getByRole("menuitem").allInnerTexts()).toEqual(menuItems);
+        await expect(menu.getByRole("separator")).toHaveCount(1);
         await page.keyboard.press("Escape");
         await expect(trigger).toBeFocused();
       }

@@ -9,7 +9,7 @@ import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
-import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -237,11 +237,13 @@ function render(error) {
   const isKey = me.type === "api_key";
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
-  // A «·» goes to the next line with its word, never left at a line's end.
-  const role = isKey ? `${tx("Admin key")} ·\u00a0${roleName(me.role)}` : roleName(me.role);
+  // An operator of the provider by their platform role alone: their base role (always Viewer) says nothing true, and the
+  // provider's own organization is the only one they are in. A «·» goes to the next line with its word, never left at a
+  // line's end.
+  const role = isKey ? `${tx("Admin key")} ·\u00a0${roleName(me.role)}` : me.platformRole ? platformRoleName(me.platformRole) : roleName(me.role);
   // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
   // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
-  const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
+  const org = me.platformRole || me.tenantNameFromSetup ? "" : me.tenantName || "";
   const roleLine = (org ? `${role} · ${org}` : role).replace("\u00a0", " ");
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW). On the browser's own session,
   // which both consoles share, it is the way back instead, always in sight beside «Help»: the new console's menu opens this
