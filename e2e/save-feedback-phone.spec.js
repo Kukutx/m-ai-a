@@ -1,9 +1,9 @@
-// On a phone 390 px wide with the text at 125 % (1.0.55): a Team or Knowledge row shows its name, its status and its
-// actions, the rest after «Details»; every control there is big enough for a finger; nothing is wider than the screen;
-// a long page form keeps Save at the bottom of the screen, in one row with its state, and an error there takes a third of
-// the screen at most.
+// On a phone 390 px wide with the text at 125 % (1.0.55): a Team row says who, the state and the role, and opens the
+// rest; every control there is big enough for a finger; nothing is wider than the screen; a long page form keeps Save at
+// the bottom of the screen, in one row with its state, and an error there takes a third of the screen at most. The rows of
+// every list: rows-phone.spec.js.
 import { allowConsoleError, expect, seed, signIn, test } from "./helpers.js";
-import { goTo } from "./dialog-actions.js";
+import { goTo, openCards, openRow } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -19,56 +19,40 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 const small = (row) =>
   row.locator("button:visible").evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height < 44).map((el) => el.getAttribute("aria-label") ?? el.textContent));
 
-test("a Team row on a phone: name, status and actions; the rest after «Details»; big enough for a finger", async ({ page }) => {
+test("a Team row on a phone: the name opens it, and every control is big enough for a finger", async ({ page }) => {
   const email = `phone-row-${Date.now()}@example.com`;
   const user = await (await page.request.post("/v1/admin/users", { headers: headers(), data: { email, name: "Phone row e2e", role: "viewer" } })).json();
   try {
     await signIn(page);
     await goTo(page, "team");
     const person = shown(page).getByRole("row").filter({ hasText: email });
-    const details = person.getByRole("button", { name: "Details of Phone row e2e" });
+    // Closed: who, the state and the role; the actions and the other values under them once it is open.
+    const head = person.getByRole("button", { name: /^Phone row e2e/ });
     const signInCell = person.locator('td[data-label="Last sign-in"]');
-    await expect(details).toBeVisible();
-    await expect(details).toHaveAttribute("aria-expanded", "false");
+    await expect(head).toHaveAttribute("aria-expanded", "false");
+    await expect(head).toContainText("invited");
+    await expect(head).toContainText("Viewer");
     await expect(signInCell).toBeHidden();
-    // Its main action and «⋯» stay on the row.
+    await expect(person.getByRole("button", { name: "More actions for Phone row e2e" })).toBeHidden();
+    expect(await small(person)).toEqual([]);
+    await head.click();
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+    await expect(signInCell).toBeVisible();
     await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
     await expect(person.getByRole("button", { name: "More actions for Phone row e2e" })).toBeVisible();
     expect(await small(person)).toEqual([]);
-    await details.click();
-    await expect(details).toHaveAttribute("aria-expanded", "true");
-    await expect(signInCell).toBeVisible();
-    await details.click();
-    await expect(signInCell).toBeHidden();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await head.click();
+    await expect(signInCell).toBeHidden();
   } finally {
     await page.request.delete(`/v1/admin/users/${user.id}`, { headers: headers() });
-  }
-});
-
-test("a Knowledge source row on a phone: the rest after «Details», nothing wider than the screen", async ({ page }) => {
-  const name = `Phone source ${Date.now()}`;
-  const source = await (await page.request.post("/v1/admin/sources", { headers: headers(), data: { name, type: "answers", url: null, access: ["public"], maxPages: 1 } })).json();
-  try {
-    await signIn(page);
-    await goTo(page, "knowledge");
-    const row = shown(page).getByRole("row").filter({ hasText: name });
-    const details = row.getByRole("button", { name: `Details of ${name}` });
-    const access = row.locator('td[data-label="Access"]');
-    await expect(details).toBeVisible();
-    await expect(access).toBeHidden();
-    expect(await small(row)).toEqual([]);
-    await details.click();
-    await expect(access).toBeVisible();
-    expect(await overflow(page)).toBeLessThanOrEqual(0);
-  } finally {
-    await page.request.delete(`/v1/admin/sources/${source.id}`, { headers: headers() });
   }
 });
 
 test("a long page form on a phone keeps Save at the bottom of the screen once it has a change", async ({ page }) => {
   await signIn(page);
   await goTo(page, "settings");
+  await openCards(page);
   const forms = shown(page).locator("form:has(.save-bar.sticky)");
   const heights = await forms.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   const longest = forms.nth(heights.indexOf(Math.max(...heights)));
@@ -84,9 +68,64 @@ test("a long page form on a phone keeps Save at the bottom of the screen once it
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
+test("a widget's window on a phone: its title, its parts and its fields start together, and a choice's circle keeps its size", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "widgets");
+  await (await openRow(shown(page).locator("tbody tr").first())).getByRole("button", { name: /^Edit/ }).click();
+  const dlg = page.locator("dialog[open]");
+  await dlg.getByRole("tab", { name: "Texts for visitors" }).click();
+  const choices = dlg.locator("label.choice:visible");
+  await expect(choices.first()).toBeVisible();
+  const at = await choices.evaluateAll((all) => all.map((el) => ({ width: el.querySelector("input").getBoundingClientRect().width, words: el.querySelector("span").getBoundingClientRect().left })));
+  expect(at.length).toBeGreaterThan(1);
+  // One of them has a long explanation: it squeezed its circle, and its words started before the other's.
+  for (const x of at) expect(x.width, JSON.stringify(at)).toBe(20);
+  expect(new Set(at.map((x) => Math.round(x.words))).size, JSON.stringify(at)).toBe(1);
+  const left = (selector) => dlg.locator(selector).first().evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().left; });
+  expect(Math.abs((await left(":scope > .top h2")) - (await left(".sf-panel:not([hidden]) h3, .sf-panel:not([hidden]) h2")))).toBeLessThan(1.1);
+});
+
+test("what unfolds on a phone is big enough for a finger, and a second line starts under the first", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "mcp");
+  const summary = shown(page).locator("details.fold>summary").first();
+  await expect(summary).toBeVisible();
+  const lines = await summary.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const box = el.getBoundingClientRect();
+    return { height: box.height, starts: [...new Set([...range.getClientRects()].filter((r) => r.width > 20).map((r) => Math.round(r.left)))] };
+  });
+  // The words take two lines here («Use this knowledge from other AI tools» with large text).
+  expect(lines.starts, JSON.stringify(lines)).toHaveLength(1);
+  expect(lines.height).toBeGreaterThanOrEqual(44);
+  await goTo(page, "settings");
+  await openCards(page);
+  const advanced = shown(page).locator(".fm-more:not(.fm-more-inline)>summary:visible");
+  await expect(advanced.first()).toBeVisible();
+  expect(Math.min(...(await advanced.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
+});
+
+test("a conversation's title and its «⋯» stand on one line on a phone", async ({ page }) => {
+  await page.route(/\/v1\/admin\/conversations(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const at = new Date().toISOString();
+    const row = { id: "conv_e2e_line", title: "Good morning", messageCount: 2, createdAt: at, updatedAt: at, lastMessageAt: at, subjectId: "anon:e2e-line", subjectKind: "anonymous" };
+    await route.fulfill({ response, json: { ...json, items: [{ ...(json.items?.[0] ?? {}), ...row }] } });
+  });
+  await signIn(page);
+  await goTo(page, "conversations");
+  const row = shown(page).locator("tbody tr").filter({ hasText: "Good morning" });
+  await expect(row).toHaveCount(1);
+  const middle = (el) => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; };
+  expect(Math.abs((await row.locator(".cell-btn").evaluate(middle)) - (await row.locator("td.row .btn").last().evaluate(middle)))).toBeLessThan(1.1);
+});
+
 test("the bar at the bottom of a phone's screen is one row, the state and Save; what else a form offers is at its end, and an error takes a third of the screen at most", async ({ page }) => {
   await signIn(page);
   await goTo(page, "settings");
+  await openCards(page);
   const form = shown(page).locator('form:has(input[name="brand.name"])');
   const bar = form.locator(".save-bar");
   const restore = form.getByRole("button", { name: "Restore the default look" });

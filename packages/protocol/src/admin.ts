@@ -2808,7 +2808,8 @@ export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
  * out, no check, as before. Otherwise 409 `conflict` and nothing is saved:
  * - `expectedProvider` and `expectedBaseUrl` (as read; null for the provider's own API): where its calls go. Another
  *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
- *   never lands on a server it was not given for.
+ *   never lands on a server it was not given for. A change of `apiKey` that leaves them out is held to where the calls
+ *   went when the request arrived (1.0.56).
  * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
  *   `details: { reason: "key_changed" }`.
  * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
@@ -3948,6 +3949,11 @@ export const TenantSettings = z.object({
       dailyTokenBudget: z.number().int().nullable(),
       /** The installation's mascot pictures for the `mascot` design (1.0.55); absent from older servers. */
       mascot: MascotPictures.optional(),
+      /**
+       * The floor of answers that only quote passages (QUOTES_MIN_RELEVANCE), used by assistants that set none (1.0.56);
+       * absent from older servers.
+       */
+      quotesMinRelevance: z.number().min(0).max(1).optional(),
     })
     .optional(),
   /** How the admin console looks: name, logo, accent colour, support contact. */
@@ -4211,6 +4217,12 @@ export const Overview = z.object({
      * `kind`: a `channel` is paused while it is switched off (1.0.53; absent before: read it as `website`).
      */
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
+    /**
+     * A request for a person made now, within the operator hours, would be heard by nobody with the console closed
+     * (1.0.56): no alert on a computer, no webhook, no e-mail. Always false outside the hours and while requests are off.
+     * Only for those who manage people, never through support access; absent for others and when the server sends no alerts.
+     */
+    nobodyAlerted: z.boolean().optional(),
   }),
 });
 export type Overview = z.infer<typeof Overview>;
@@ -4581,6 +4593,12 @@ export const ConsoleUser = z.object({
    */
   widgetScope: z.array(Id).nullable().optional(),
   /**
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a computer
+   * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
+   * there arrived). Never through support access; absent when the server sends no alerts.
+   */
+  alertsOn: z.boolean().optional(),
+  /**
    * Only for the platform organization's people (1.0.56): the platform role they hold, which `role` does not say (it is
    * always `viewer` for them). Read-only here: `PATCH /v1/platform/operators/{id}` changes it.
    */
@@ -4707,8 +4725,11 @@ export const Me = z.object({
    * an installation with one organization), else null; absent from older servers.
    */
   brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional(), frame: ConsoleFrameShown.nullable().optional() }),
-  /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
-  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
+  /**
+   * The organization's groups of people who answer requests (1.0.55): the word the console uses for them, how many there
+   * are and how many of them the caller belongs to (`mine`, 1.0.56; none for an API key).
+   */
+  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int(), mine: z.number().int().optional() }).optional(),
 });
 export type Me = z.infer<typeof Me>;
 

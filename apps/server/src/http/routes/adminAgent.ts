@@ -60,6 +60,7 @@ import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
 import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
+import { nobodyAlerted, toldOfAlerts } from "../../inbox/alertsState.js";
 import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
@@ -391,7 +392,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       dailyTokenBudget: t?.daily_token_budget ?? null,
       weeklyDigest: t?.weekly_digest ?? false,
       // What applies when a value is null; 0 in the configuration means none.
-      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg) },
+      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg), quotesMinRelevance: s.cfg.QUOTES_MIN_RELEVANCE },
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
@@ -791,11 +792,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "Conversations, resolved by the assistant, handoffs, unanswered questions and ratings for the last `days` calendar days " +
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
         "a daily series and what needs a person. " +
-        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay.",
+        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay. " +
+        "`attention.nobodyAlerted` (1.0.56), for those who manage people: a request for a person made now, within the operator hours, would be, with the console closed, " +
+        "heard by nobody: no computer of those who answer gets alerts, no enabled webhook takes `handoff.requested`, and no e-mail goes to the office or as a reminder (or the mail server does not work).",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
     },
-    async (c, { query }) =>
-      c.json(await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null)));
+    async (c, { query }) => {
+      const o = await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null);
+      const nobody = toldOfAlerts(c.get("actor")) ? await nobodyAlerted({ sql, cfg: s.cfg, key: s.secretsKey, log: s.log, mailer: s.mailer }, tid(c)) : null;
+      return c.json(nobody === null ? o : { ...o, attention: { ...o.attention, nobodyAlerted: nobody } });
+    });
 
   route(app, {
       method: "get", path: "/v1/admin/capacity", tag: A, summary: "Health and forecast",

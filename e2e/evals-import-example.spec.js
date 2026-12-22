@@ -12,7 +12,7 @@ test("the import example of a test set is in the console's language, with the fo
     await page.goto(`/admin/#/evals/${suite.id}`);
     await page.locator("main").getByRole("button", { name: "Importa", exact: true }).click();
     const example = await page.getByRole("dialog", { name: "Importa le domande" }).locator('textarea[name="cases"]').getAttribute("placeholder");
-    expect(example).toBe('es. \nQuali sono gli orari di apertura?\n{"question": "Posso prenotare un appuntamento online?", "mustInclude": ["appuntamento"], "expectedOutcome": "answer"}');
+    expect(example).toBe('ad es. \nQuali sono gli orari di apertura?\n{"question": "Posso prenotare un appuntamento online?", "mustInclude": ["appuntamento"], "expectedOutcome": "answer"}');
     // The second line is an item as the import reads it.
     expect(JSON.parse(example.split("\n")[2])).toEqual({ question: "Posso prenotare un appuntamento online?", mustInclude: ["appuntamento"], expectedOutcome: "answer" });
   } finally {

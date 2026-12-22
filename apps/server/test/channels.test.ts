@@ -965,6 +965,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await pickOption(from, EN.handoffCard.yes, w);
       await waitFor(() => label(EN.handoffCard.cancel), 10_000, "asked");
       const t = (await threadOf(from, w.id))!;
+      // No pass still has the chat with the time before this.
+      await s.channels!.idle();
       await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
       return { from, w, thread: t.id, conv: t.conversation_id!, before: sentTo(from, w.id).length };
     };
@@ -1527,12 +1529,13 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     other.channels!.start({ timing: { quietMs: 250, batchMaxMs: 1200 } });
     model.requests = [];
     await Promise.all([play([msg("+390016", "Part one")]), play([msg("+390016", "part two")], { app: otherApp })]);
-    await waitFor(() => sentTo("+390016").length === 1);
+    // Asked as one question, or as two when the second message arrives after the moment of quiet: each part once.
+    const asked = () => model.requests.flatMap((r) => r.question.split("\n")).sort();
+    await waitFor(() => asked().length >= 2 && sentTo("+390016").length === model.requests.length);
     await sleep(600);
     expect(await sql`SELECT 1 FROM channel_threads WHERE address = '+390016'`).toHaveLength(1);
     expect(await sql`SELECT 1 FROM conversations WHERE subject_id = (SELECT 'channel:' || id FROM channel_threads WHERE address = '+390016')`).toHaveLength(1);
-    expect(model.requests).toHaveLength(1);
-    expect(model.requests[0]!.question.split("\n").sort()).toEqual(["Part one", "part two"]);
+    expect(asked()).toEqual(["Part one", "part two"]);
     await other.channels!.stop();
     await other.executor.shutdown(100);
   });

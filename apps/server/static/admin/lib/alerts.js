@@ -49,14 +49,26 @@ function setOn(on) {
 
 let pushing = false;
 let connecting = null;
+let resuming = null;
 let checkedAt = 0;
 /** Whether push is registered here with this sign-in, as last checked (the server may forget it since: see refreshPush). */
 export const pushActive = () => pushing && alertsOn();
 onIdentityChange(() => {
   pushing = false;
   connecting = null;
+  resuming = null;
   checkedAt = 0;
 });
+
+/**
+ * This computer being registered with this sign-in (1.0.56), for a page that says who gets alerts: what the server knows
+ * meanwhile is from before it, so the page reads it again once this ends. It ends when the registration does, well or
+ * badly, or after half a minute (a network that blocks the push service can keep a browser trying); null: none is under way.
+ */
+export function registering() {
+  const now = alertsOn() ? (resuming ?? connecting) : null;
+  return now && Promise.race([now, new Promise((resolve) => setTimeout(resolve, 30_000))]);
+}
 
 const keyBytes = (key) => Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(key.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
 const sameKey = (sub, key) => {
@@ -70,6 +82,8 @@ const sameKey = (sub, key) => {
 /** The worker's registration, once it is active (its scope holds no page, so `ready` would never come). */
 async function worker() {
   const reg = await navigator.serviceWorker.register(WORKER, { scope: SCOPE, updateViaCache: "none" });
+  // Registering a worker the browser already has asks the server for nothing: after an update it would keep the old one.
+  if (reg.active) reg.update().catch(() => {});
   const w = reg.installing ?? reg.waiting ?? reg.active;
   if (w && w.state !== "activated") {
     await new Promise((resolve, reject) => {
@@ -220,15 +234,18 @@ function forgetOldNotification() {
  * Once signed in (each page load): another person's subscription held by this browser is dropped; this person's alerts,
  * when on here, are registered with this sign-in (a new one each day).
  */
-export async function resumeAlerts() {
-  if (!me) return;
-  let owner = null;
-  try {
-    owner = localStorage.getItem(OWNER);
-  } catch {}
-  if (owner && owner !== ownerId()) await dropSubscription();
-  forgetOldNotification();
-  if (alertsOn()) await connectPush();
+export function resumeAlerts() {
+  if (!me) return Promise.resolve();
+  const run = (async () => {
+    let owner = null;
+    try {
+      owner = localStorage.getItem(OWNER);
+    } catch {}
+    if (owner && owner !== ownerId()) await dropSubscription();
+    forgetOldNotification();
+    if (alertsOn()) await connectPush();
+  })().finally(() => resuming === run && (resuming = null));
+  return (resuming = run);
 }
 
 /** Signing out: this browser keeps no subscription, so nobody signing in after gets this person's alerts. */

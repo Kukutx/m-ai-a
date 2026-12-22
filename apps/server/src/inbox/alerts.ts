@@ -23,7 +23,7 @@ import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.j
 import { enqueueJob, held, NotThisServer, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
 import { retryAfterMs } from "../channels/adapters/http.js";
-import { eligible, eligibleUsers } from "./eligible.js";
+import { eligible, eligibleUsers, nobodyInGroup } from "./eligible.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { isoOrNull } from "../lib/time.js";
@@ -67,9 +67,7 @@ export const alertedOf = (sql: Tx): Fragment =>
   sql`${eligible(sql, "u", sql`c.widget_id`)}
     AND (c.team_id IS NULL
       OR u.id IN (SELECT m.user_id FROM team_members m WHERE m.tenant_id = c.tenant_id AND m.team_id = c.team_id)
-      OR NOT EXISTS (
-        SELECT 1 FROM console_users u JOIN team_members m ON m.user_id = u.id AND m.tenant_id = c.tenant_id AND m.team_id = c.team_id
-        WHERE u.tenant_id = c.tenant_id AND ${eligible(sql, "u", sql`c.widget_id`)}))` as Fragment;
+      OR ${nobodyInGroup(sql)})` as Fragment;
 
 /**
  * Queues the alert about a conversation: a new request, or one handed back to the Inbox's waiting list, or a visitor's
@@ -726,11 +724,13 @@ export async function pushToDevices(
   return sent;
 }
 
-/** The devices of these people whose console sign-in still lasts. */
-export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string })[]> {
+/** The devices of these people whose console sign-in still lasts; `failing`: something was sent there and nothing ever arrived. */
+export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string; failing?: boolean })[]> {
   if (!users.length) return [];
-  return sql<(DeviceRow & { user_id: string })[]>`
-    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id, d.tenant_id || ':' || d.user_id AS who FROM operator_push_devices d
+  return sql<(DeviceRow & { user_id: string; failing?: boolean })[]>`
+    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id, d.tenant_id || ':' || d.user_id AS who,
+      d.last_sent_at IS NULL AND d.failures > 0 AS failing
+    FROM operator_push_devices d
     JOIN console_sessions s ON s.token_hash = d.session_hash AND s.user_id = d.user_id
     JOIN tenants t ON t.id = d.tenant_id AND t.status = 'active'
     WHERE d.tenant_id = ${tenantId} AND d.user_id = ANY(${users}) AND s.expires_at > now()

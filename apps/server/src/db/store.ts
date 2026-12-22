@@ -57,7 +57,7 @@ import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { sha256 } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
-import { eligible } from "../inbox/eligible.js";
+import { eligible, nobodyInGroup } from "../inbox/eligible.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
@@ -1723,8 +1723,12 @@ export interface ConversationFilter {
   scope?: string[] | null | undefined;
   /** With the person's name and address on a channel and the contact a visitor left (toAdminConversation). */
   contact?: boolean | undefined;
-  /** Only requests of these groups (1.0.55), and with `none` those of the general queue too. */
-  teams?: { ids: string[]; none: boolean } | undefined;
+  /**
+   * Only requests of these groups (1.0.55), and with `none` those of the general queue too. With `caller` (1.0.56, the
+   * groups are the caller's) also what the caller must not miss: the requests they handle, whatever the group, and those
+   * of a group where nobody may answer, which alert everybody (nobodyInGroup).
+   */
+  teams?: { ids: string[]; none: boolean; caller?: string | undefined } | undefined;
 }
 
 /** The organization's hours after which a request nobody took is unanswered (1.0.51). */
@@ -1744,14 +1748,34 @@ const QUEUED_SINCE = "GREATEST(c.handoff_at, c.handoff_released_at)";
 const siteScope = (sql: Tx, scope: string[] | null | undefined) =>
   scope ? sql`AND c.widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``;
 
+/** Handled by `by`, a console user or an API key. */
+const handledBy = (sql: Tx, by: string) => sql`(c.assignee_id = ${by} OR (c.assignee_key_id = ${by} AND c.assignee_key_at = c.assigned_at))`;
+
+/**
+ * The filter by group (ConversationFilter.teams). The groups where nobody may answer are found once per query, for each
+ * of the organization's sites, not once per conversation.
+ */
+const inTeams = (sql: Tx, tenantId: string, f: NonNullable<ConversationFilter["teams"]>) => sql`AND (
+      c.team_id IN ${f.ids.length ? sql(f.ids) : sql`(NULL)`}
+      ${f.none ? sql`OR c.team_id IS NULL` : sql``}
+      ${
+        f.caller
+          ? sql`OR ${handledBy(sql, f.caller)}
+            OR (c.team_id, c.widget_id) IN (
+              SELECT c.team_id, c.widget_id
+              FROM (SELECT t.tenant_id, t.id AS team_id, w.id AS widget_id FROM teams t JOIN widgets w ON w.tenant_id = t.tenant_id WHERE t.tenant_id = ${tenantId}) c
+              WHERE ${nobodyInGroup(sql)})`
+          : sql``
+      })`;
+
 /** The filters other than the inbox state, shared by the list and the counts. Every column is of `c`. */
-export function conversationWhere(sql: Tx, f: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">) {
+export function conversationWhere(sql: Tx, tenantId: string, f: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">) {
   const q = f.q?.trim();
   return sql`
     ${siteScope(sql, f.scope)}
     ${f.widgetId ? sql`AND c.widget_id = ${f.widgetId}` : sql``}
     ${f.assistantId ? sql`AND c.assistant_id = ${f.assistantId}` : sql``}
-    ${f.teams ? sql`AND (c.team_id IN ${f.teams.ids.length ? sql(f.teams.ids) : sql`(NULL)`} ${f.teams.none ? sql`OR c.team_id IS NULL` : sql``})` : sql``}
+    ${f.teams ? inTeams(sql, tenantId, f.teams) : sql``}
     ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q})` : sql``}`;
 }
 
@@ -1786,9 +1810,9 @@ export async function adminListConversations(
       ${h === "waiting" ? sql`AND ${sql.unsafe(INBOX_WAITING)}` : sql``}
       ${h === "active" ? sql`AND c.mode = 'human'` : sql``}
       ${h === "resolved" ? sql`AND c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant'` : sql``}
-      ${filter.assigneeId ? sql`AND (c.assignee_id = ${filter.assigneeId} OR (c.assignee_key_id = ${filter.assigneeId} AND c.assignee_key_at = c.assigned_at))` : sql``}
+      ${filter.assigneeId ? sql`AND ${handledBy(sql, filter.assigneeId)}` : sql``}
       ${stale}
-      ${conversationWhere(sql, filter)}
+      ${conversationWhere(sql, tenantId, filter)}
     ${waitingOldest ? sql`ORDER BY GREATEST(c.handoff_at, c.handoff_released_at), c.id` : sql`ORDER BY c.updated_at DESC, c.id DESC`}
     LIMIT ${limit}`;
   return rows.map((r) => toAdminConversation(r, !!filter.contact));
@@ -1809,13 +1833,13 @@ export async function inboxCounts(
         count(*) FILTER (WHERE ${waiting}) AS waiting,
         count(*) FILTER (WHERE ${waiting} AND ${sql.unsafe(QUEUED_SINCE)} < now() - make_interval(hours => ${hours})) AS unanswered,
         count(*) FILTER (WHERE c.mode = 'human') AS active,
-        count(*) FILTER (WHERE c.mode = 'human' AND (c.assignee_id = ${me} OR (c.assignee_key_id = ${me} AND c.assignee_key_at = c.assigned_at))) AS mine,
+        count(*) FILTER (WHERE c.mode = 'human' AND ${handledBy(sql, me)}) AS mine,
         count(*) FILTER (WHERE c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant' AND c.handoff_resolved_at >= now() - interval '30 days') AS resolved
       FROM conversations c
-      WHERE c.tenant_id = ${tenantId} AND (c.handoff_at IS NOT NULL OR c.mode = 'human') ${conversationWhere(sql, filter)}`,
+      WHERE c.tenant_id = ${tenantId} AND (c.handoff_at IS NOT NULL OR c.mode = 'human') ${conversationWhere(sql, tenantId, filter)}`,
     sql<{ widget_id: string; n: string }[]>`
       SELECT c.widget_id, count(*) AS n FROM conversations c
-      WHERE c.tenant_id = ${tenantId} AND ${waiting} ${conversationWhere(sql, { ...filter, widgetId: undefined })}
+      WHERE c.tenant_id = ${tenantId} AND ${waiting} ${conversationWhere(sql, tenantId, { ...filter, widgetId: undefined })}
       GROUP BY c.widget_id`,
   ]);
   return {

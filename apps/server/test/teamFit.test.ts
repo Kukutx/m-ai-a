@@ -81,15 +81,46 @@ describe("what the request is not about, in every language, in full and as chats
     expect(LANGUAGES.filter((l) => !DENIALS[l]?.denied.length)).toEqual([]);
   });
 
-  it.each(Object.entries(DENIALS))("%s: never the office the visitor rules out, also when the assistant names it", (_language, { topic, denied, about }) => {
+  it.each(Object.entries(DENIALS))("%s: never the office the visitor rules out or is done with, also when the assistant names it", (_language, { topic, denied, aside, about }) => {
     const sent = (said: string) => fitTeam(offices(topic), { now: [said], before: [] }).team ?? fitTeam(offices(topic), { now: [], before: [said] }).team ?? fitTeam(offices(topic), { now: [said], before: [] }, "ruled out").team;
-    expect(denied.filter(sent)).toEqual([]);
+    expect([...denied, ...aside].filter(sent)).toEqual([]);
     // The same words where they deny nothing, or only that something works or came.
     expect(about.filter((said) => sent(said) !== "ruled out")).toEqual([]);
   });
 
-  it("a short form of «not» is no subject", () => {
-    for (const word of ["nn", "dnt", "nix", "нету"]) expect(fit([g("x", [word])], `${word}, vorrei un operatore`), word).toEqual({ team: null, likely: [], by: null, topic: null });
+  it("thanks and «now»: a courtesy around the request, a question where they thank for the subject or stand between it and the asking", () => {
+    const teams = offices("TARI");
+    for (const said of ["Grazie, vorrei un operatore per la TARI", "Vorrei un operatore per la TARI ora, grazie", "Ora vorrei un operatore per la TARI"]) expect(fit(teams, said), said).toMatchObject({ team: "ruled out" });
+    for (const said of ["Grazie infinite dei chiarimenti sulla TARI, un operatore", "Letta la TARI, ora un operatore", "Tutta la TARI, grazie, un operatore"]) expect(fit(teams, said), said).toMatchObject({ team: null, likely: ["ruled out"] });
+  });
+
+  it("«so», «then» between the subject and the asking turn away from nothing", () => {
+    for (const said of [
+      "La TARI è doppia, quindi vorrei parlare con qualcuno",
+      "La TARI è doppia, allora vorrei un operatore",
+      "La TARI è doppia, dunque vorrei un operatore",
+      "My TARI bill is doubled, so I want to talk to someone",
+      "My TARI bill is doubled, then let me talk to a person",
+      "La TARI está duplicada, entonces quiero hablar con una persona",
+      "La TARI está duplicada, pues quiero hablar con una persona",
+      "La TARI est en double, donc je voudrais parler à quelqu'un",
+      "Die TARI ist doppelt, also möchte ich mit jemandem sprechen",
+      "Die TARI ist doppelt, dann möchte ich mit jemandem sprechen",
+      "A TARI está em duplicado, então quero falar com uma pessoa",
+      "TARI este dublă, atunci vreau să vorbesc cu cineva",
+      "TARI është e dyfishtë, prandaj dua të flas me dikë",
+      "TARI je dvojna, torej bi rad govoril z nekom",
+      "TARI подвійна, отже хочу поговорити з людиною",
+      "TARI двойная, тогда хочу поговорить с человеком",
+      "TARI مضاعفة، لذلك أريد التحدث مع شخص",
+      "TARI 重复了，所以我想找人工",
+      "TARI が二重です、それでは担当者と話したいです",
+    ])
+      expect(fit(offices("TARI"), said), said).toMatchObject({ team: "ruled out" });
+  });
+
+  it("a short form of «not» is never taken for a topic in a text of its language", () => {
+    for (const said of ["nn, vorrei un operatore", "dnt, I want to talk to a person", "nix, ich will einen Menschen sprechen", "нету, хочу поговорить с человеком"]) expect(fit([g("x", [said.split(",")[0]!])], said), said).toMatchObject({ team: null, topic: null });
   });
 });
 
@@ -116,6 +147,8 @@ describe("what makes a group fit", () => {
       ["Vorrei parlare con l'ufficio personale", "e"],
     ] as const)
       expect(fit(named, said), said).toMatchObject({ team, by: "name", topic: null });
+    // Whatever is denied, also only that something works.
+    for (const said of ["Non riesco a parlare con l'ufficio tributi", "Non ho capito, vorrei parlare con l'ufficio tributi"]) expect(fit(named, said), said).toMatchObject({ ...ASKED, likely: ["t"] });
     for (const said of ["Tasse comunali: vorrei una persona", "Vorrei affittare un locale, con chi parlo?", "C'è un lampione rotto davanti alla scuola, vorrei un operatore", "Vorrei parlare con il personale", "Vorrei parlare dei tributi", "Vorrei parlare con la scuola media"])
       expect(fit(named, said), said).toMatchObject(ASKED);
     expect(fit(named, "Tasse comunali: vorrei una persona").likely).toEqual(["t"]);
@@ -178,6 +211,13 @@ describe("what makes a group fit", () => {
     // Over.
     "Ho già parlato con l'ufficio della TARI, vorrei un operatore",
     "Grazie per la TARI, ora vorrei un operatore",
+    "La TARI è apposto, vorrei un operatore",
+    "TARI egal, ich möchte mit jemandem sprechen",
+    // «Né» in each way it is written, and «ß».
+    "Né per la TARI né per la multa, vorrei un operatore",
+    "Nè la TARI nè la multa, un operatore",
+    "NE' LA TARI NE' LA MULTA, UN OPERATORE",
+    "Alles außer TARI, ich möchte mit jemandem sprechen",
   ])("denied, left aside or over is a question: %s", (said) => {
     expect(fit(teams, said)).toMatchObject(ASKED);
   });
@@ -187,10 +227,37 @@ describe("what makes a group fit", () => {
       expect(fit(teams, said), said).toMatchObject({ team: "t" });
   });
 
+  it("«né» is «born» in French, «ne» is «of it» in Italian, and «ß» is «ss»", () => {
+    expect(fit([g("c", ["cantine"])], "Mon fils né le 3 mai va à la cantine, je veux parler à quelqu'un")).toMatchObject({ team: "c" });
+    expect(fit([g("m", ["multa"])], "Ne ho due di multe, vorrei un operatore")).toMatchObject({ team: "m" });
+    for (const [topic, said] of [["Straßenreinigung", "Strassenreinigung"], ["Strassenreinigung", "Straßenreinigung"]]) expect(fit([g("s", [topic!])], `Frage zur ${said}, bitte einen Mitarbeiter`)).toMatchObject({ team: "s" });
+  });
+
+  it("a topic that is itself a word of denial is read before the denials, which still deny", () => {
+    const two = [g("b", ["PAS", "nulla osta", "CILA"]), g("f", ["NIE", "NDA", "dopo scuola", "不要品"]), g("t", ["TARI"])];
+    for (const said of ["Vorrei parlare con qualcuno per la PAS", "Mi serve il nulla osta, vorrei un operatore", "NULLA-OSTA, UN OPERATORE PER FAVORE"]) expect(fit(two, said), said).toMatchObject({ team: "b", by: "topic" });
+    for (const said of ["Necesito el NIE, quiero hablar con una persona", "I need to sign an NDA, can I talk to someone?", "Vorrei iscrivere mio figlio al dopo scuola, un operatore", "不要品の回収について担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ team: "f", by: "topic" });
+    // What rules them out, and the same word where it is only a word of the visitor's language.
+    for (const said of ["Non è per la PAS, vorrei un operatore", "nn mi serve il nulla osta, un operatore", "Ce n'est PAS pour ça, je veux parler à quelqu'un", "je ne veux pas ça, une personne svp"]) expect(fit(two, said), said).toMatchObject({ ...ASKED, likely: ["b"] });
+    for (const said of ["Das war nie so, ich will einen Menschen sprechen", "不要品ではなく、担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ ...ASKED, likely: ["f"] });
+    expect(fit(two, "Nulla per la TARI, vorrei un operatore")).toMatchObject({ ...ASKED, likely: ["t"] });
+  });
+
+  it("a newest message that only denies does not fall back on the subject before it", () => {
+    for (const said of ["Non è per questo, un operatore", "No, un operatore", "Not that, a person please"]) expect(fit(teams, "Quando si paga la TARI?", said), said).toMatchObject(ASKED);
+  });
+
   it("what stands after a place or a time word is not the subject", () => {
     const two = [g("s", ["scuola"]), g("l", ["lampioni"])];
     expect(fit(two, "Lampione rotto davanti alla scuola, vorrei un operatore")).toMatchObject({ team: "l" });
     expect(fit(two, "Il cane abbaia davanti alla scuola, vorrei un operatore")).toMatchObject({ ...ASKED, likely: ["s"] });
+    // A topic with a small word in it, and one with a word of the table, too.
+    for (const [topic, said] of [
+      ["casa della cultura", "Hanno rubato la bici davanti alla casa della cultura, vorrei un operatore"],
+      ["Haus der Jugend", "Müll vor dem Haus der Jugend, ich möchte mit jemandem sprechen"],
+      ["dopo scuola", "Hanno rubato la bici davanti al dopo scuola, vorrei un operatore"],
+    ] as const)
+      expect(fit([g("h", [topic]), g("l", ["lampioni"])], said), said).toMatchObject({ ...ASKED, likely: ["h"] });
   });
 
   it("the assistant's own choice never decides alone: another one than the words show, or none, is a question", () => {
@@ -216,18 +283,19 @@ describe("the time it takes", () => {
     const message = (m: number) => `Vorrei parlare con qualcuno per ${Array.from({ length: 900 }, (_, k) => w(m * 900 + k)).join(" ")}`.slice(0, 4000);
     return { groups, said: { now: [message(0)], before: [1, 2, 3, 4].map(message) } };
   };
-  // On a server the same thread answers everyone.
-  it.each([["the person button and a message that asks", true], ["an offer of the assistant, also where the visitor chooses (sentences only)", false]])("at the most that may be saved and written, under 50 ms: %s", (_name, topics) => {
+  // On a server the same thread answers everyone. Measured on GitHub's machines; one shared with other work gets four times as long.
+  const LIMIT = process.env.GITHUB_ACTIONS ? 50 : 200;
+  it.each([["the person button and a message that asks", true], ["an offer of the assistant, also where the visitor chooses (sentences only)", false]])("at the most that may be saved and written, under 50 ms on GitHub: %s", (_name, topics) => {
     // The best of several, each with new words: other tests may run on the same machine, and a single one measures those.
     let best = Infinity;
-    for (let run = 1; run <= 25 && best >= 50; run++) {
+    for (let run = 1; run <= 25 && best >= LIMIT; run++) {
       const { groups, said } = most(run + (topics ? 0 : 50));
       const teams = topics ? groups : groups.map((t) => ({ ...t, topics: [] }));
       const start = performance.now();
       expect(fitTeam(teams, said, topics ? undefined : null).team).toBeNull();
       best = Math.min(best, performance.now() - start);
     }
-    expect(best).toBeLessThan(50);
+    expect(best).toBeLessThan(LIMIT);
   });
 });
 
@@ -242,7 +310,9 @@ describe("topics as they are saved", () => {
   });
 
   it("one that names no subject has no words to compare", () => {
-    expect(["informazioni", "un operatore", "???"].map(topicWords)).toEqual([[], [], []]);
+    expect(["informazioni", "un operatore", "???", "INFO", "HELP", "SI", "pas"].map(topicWords)).toEqual([[], [], [], [], [], [], []]);
+    // An everyday word of another language, in capitals, is a name.
+    expect(topicWords("PAS")).toEqual(["pas"]);
     expect(topicWords("carta d'identità").length).toBeGreaterThan(0);
   });
 

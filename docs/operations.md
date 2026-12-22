@@ -529,7 +529,10 @@ indexes). The usual procedure:
 In production the server keeps the files of the widget and the consoles in
 memory once read, until it restarts: files replaced by hand while it runs are
 served only after a restart. An upgrade that starts a new process needs nothing
-more.
+more. Since 1.0.56 the console at `/admin/` is served from the files the build
+makes (`dist/admin/`): a file changed by hand in `static/admin/` has no effect
+until the server is built again, or runs with `CONSOLE_BUNDLE=false`
+([configuration](configuration.md)). Look for such changes before upgrading.
 
 All pending migrations run in one transaction, and every table lock they take
 is held until the last one commits. A migration that alters a busy table (or
@@ -805,6 +808,11 @@ counts as one more tenant; operators cannot use the platform API (only the
 token works).
 
 ## Console access
+
+Both consoles need Chrome or Edge 117, Firefox 128 or Safari 17 (iOS 17), or
+later: they use `:has()`, container queries, subgrid, `color-mix()`,
+`@property` and the Popover API. An older browser gets a notice on the
+sign-in page. The chat widget runs from Chrome 90, Firefox 90 and Safari 15.
 
 People sign in to the console with single sign-on or with a password of the
 console's own ([access.md](access.md)). For the e-mails that passwords need

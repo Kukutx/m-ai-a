@@ -23,6 +23,7 @@ import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { cn } from "@m-ai-a/ui/lib/utils";
 import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
@@ -35,7 +36,7 @@ import { FORM_STACK, FormField } from "../../shell/form";
 import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
-import { dateTime, maskedText, sentences } from "../../words";
+import { dateTime, maskedText, sentences, shortTime } from "../../words";
 import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, requestState, visitorKind } from "./conversationText";
 import { Transcript } from "./Transcript";
 
@@ -130,23 +131,50 @@ export function ConversationsPage() {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
               {/* A visitor's words: cut to its lines, whole on hover; a long one (an address) breaks anywhere, so it
-                  never sets the table's width. */}
-              <span dir="auto" className="line-clamp-3 wrap-anywhere sm:line-clamp-2">
+                  never sets the table's width. On a phone a row is three lines at most: the title, the site, and when
+                  with how a request for a person stands; a line cut ends where the room does, not at its last whole
+                  word, so titles that start alike differ as far as they can. */}
+              <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1 @max-lg/rows:break-all">
                 {c.title ? maskedText(t, c.title) : t("(untitled)")}
               </span>
             </Button>
-            <RequestBadge conversation={c} />
+            <RequestBadge conversation={c} className="@max-lg/rows:hidden" />
           </div>
-          <p className="truncate text-sm text-muted-foreground" dir="ltr" title={c.subjectId}>
+          <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>
             {visitorKind(t, c) ? `${visitorKind(t, c)} · ` : null}
             <span className="font-mono">{c.subjectId}</span>
           </p>
         </div>
       ),
     },
-    { head: t("Site"), stack: true, cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span> },
-    { head: t("Messages"), numeric: true, cell: (c) => f.num(c.messageCount) },
-    { head: t("Last activity"), cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
+    {
+      head: t("Site"),
+      stack: true,
+      wide: true,
+      glance: (c) => (
+        <>
+          <span className="sr-only">{t("Site")}: </span>
+          <span dir="auto" className="line-clamp-1 break-all">
+            {sources.siteName.get(c.widgetId) || fromText(sources, c) || "—"}
+          </span>
+        </>
+      ),
+      cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span>,
+    },
+    { head: t("Messages"), numeric: true, wide: true, cell: (c) => f.num(c.messageCount) },
+    {
+      head: t("Last activity"),
+      wide: true,
+      // A long state (who handles it) gives way to the time, on one line.
+      glance: (c) => (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <RequestBadge conversation={c} className="max-w-fit min-w-0 grow basis-36" />
+          <span className="sr-only">{t("Last activity")}: </span>
+          {shortTime(lang, c.updatedAt)}
+        </span>
+      ),
+      cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span>,
+    },
     // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
     // conversation is not deleted by a click meant for it (as the Knowledge page's sources).
     ...(can("conversations:delete")
@@ -157,12 +185,10 @@ export function ConversationsPage() {
             cell: (c: AdminConversation) => {
               const more = t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"));
               return (
-                // In the table the dots, not the button's box, start under the column's heading, on a touch screen too:
-                // no button stands before them there.
                 <DropdownMenu>
                   <IconTip name={more}>
                     <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={`${TOUCH_ICON} @4xl/rows:-ms-2 pointer-coarse:@4xl/rows:-ms-2`}>
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={TOUCH_ICON}>
                         <Ellipsis aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -247,7 +273,7 @@ export function ConversationsPage() {
         ) : (
           <>
             {shown.length ? (
-              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} wide fill />
+              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} fill />
             ) : (
               <Empty variant="outline">
                 <EmptyHeader>
@@ -287,12 +313,12 @@ export function ConversationsPage() {
 }
 
 /** A request for a person beside the title: how it stands. A long name of who handles it is cut, whole on hover. */
-function RequestBadge({ conversation }: { conversation: AdminConversation }) {
+function RequestBadge({ conversation, className }: { conversation: AdminConversation; className?: string }) {
   const { t } = useI18n();
   const request = requestState(t, conversation);
   if (!request) return null;
   return (
-    <Badge variant={request.tone} className="max-w-full" title={request.text}>
+    <Badge variant={request.tone} className={cn("max-w-full", className)} title={request.text}>
       <span dir="auto" className="truncate">
         {request.text}
       </span>

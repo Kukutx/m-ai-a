@@ -3,7 +3,8 @@
 // on a long page form and in a dialog; leaving a changed form offers Save. A knowledge gap answered moves to «Answered»
 // and a corrected reply says so in Conversations, also once the page is read again, its toast usable in the open dialog.
 // An Inbox view is said saved only once stored. A Team row shows one action and «⋯».
-import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openCards } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -166,6 +167,27 @@ test("the type of organization is saved as the other forms of Settings are, with
   await expect(toast(page)).toHaveText("Saved.");
 });
 
+test("a message goes with its page, not with the page's filters; one with a button stays", async ({ page }) => {
+  await fromSources(page);
+  await signIn(page);
+  await openPage(page, "insights");
+  /** What the message says right after the address changes to `hash`. */
+  const after = (hash, action = false) =>
+    page.evaluate(async ([hash, action]) => {
+      const { toast, toastText } = await import("/admin/lib/saving.js");
+      toast("Saved.", action ? { action: { label: "See the answer", run: () => {} } } : {});
+      await new Promise((changed) => {
+        addEventListener("hashchange", () => setTimeout(changed), { once: true });
+        location.hash = hash;
+      });
+      return toastText();
+    }, [hash, action]);
+  expect(await after("#/insights?days=30")).toBe("Saved.");
+  expect(await after("#/hours")).toBe("");
+  await expect(shown(page)).toHaveAttribute("data-route", /^#\/hours/);
+  expect(await after("#/settings", true)).toBe("Saved.");
+});
+
 test("leaving a changed form offers Save: a refused save stays on the page with the reason, Save saves and leaves", async ({ page }) => {
   const before = await adminApi(page, "GET", "/settings");
   const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
@@ -208,6 +230,8 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     answer();
     await expect(wait).toHaveCount(0);
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+    // Said on the next page: the message belongs to the save made on the way out.
+    await expect(toast(page)).toHaveText("Saved.");
     await expect(page).toHaveURL(/#\/overview$/);
     expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
   } finally {
@@ -488,6 +512,7 @@ for (const [width, height, text, frame] of [
 ])
   test(`the message of a save covers no bar, stays where it is when the bar comes and goes, and goes at the next change: ${width} px`, async ({ page }) => {
     test.setTimeout(120_000);
+    await fromSources(page);
     const settings = await adminApi(page, "GET", "/settings");
     const hours = await adminApi(page, "GET", "/operator-hours");
     await page.setViewportSize({ width, height });
@@ -505,6 +530,7 @@ for (const [width, height, text, frame] of [
         await page.evaluate((v) => (location.hash = `#/${v}`), view);
         await expect(shown(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
         await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+        if (view === "settings") await openCards(page);
         const form = formOf(page);
         const bar = form.locator(".save-bar");
         // Saved, and changed again while the message shows: the state beside Save is read the whole time, and «Saved.»
