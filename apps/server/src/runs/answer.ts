@@ -267,7 +267,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       const q = await contextualQuery(helpers, { alias: aux, question, history, useModel: a.query_rewrite, signal });
       // As a widget run: a short follow-up is searched with the previous question too, by its words only, in the
       // history as a run reads it.
-      const turn = await turnPassages((x) => find(x), (x) => find(x, [], { embeddings: null }), { query: q, question, history: trimHistory(history), log: deps.log });
+      const turn = await turnPassages((x) => find(x), (x) => find(x, [], { embeddings: null }), { query: q, question, history: trimHistory(history), log: deps.log, forModel: deps.models.hasLanguageModel(a.model_alias) });
       searched = quotesQueryOf(turn, q, question);
       return turn.sources;
     })(),

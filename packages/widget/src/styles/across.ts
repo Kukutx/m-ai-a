@@ -6,7 +6,7 @@ export const ACROSS = /* css */ `
 .ga-panel[dir=rtl] :is(.ga-suggestion,.ga-link-card,.ga-notice,.ga-source,.ga-help-row,.ga-menu-item,.ga-content a) svg.ga-dir{transform:scaleX(-1)}
 
 /* Phones zoom into fields under 16px: at least 16px on touch and small screens. After the rules of every area, which reset the font. */
-@media (pointer:coarse),(max-width:640px){.ga-input,.ga-search-input{font-size:max(16px,1em)}}
+@media (pointer:coarse),(max-width:640px){.ga-input,.ga-search-input,.ga-contact-field :is(input,textarea){font-size:max(16px,1em)}}
 
 .ga-panel[dir=rtl] :is(p,h1,h2,h3,h4,li,b,span,small,input,textarea){unicode-bidi:plaintext}
 

@@ -90,6 +90,9 @@ export function privacyAckVersion(err: unknown): string | null {
 /** The server says the conversation is gone or not this visitor's (not a sign-in, an origin or a network matter). */
 export const notTheirs = (err: unknown): boolean => err instanceof ApiError && (err.status === 404 || err.code === "forbidden");
 
+/** The group chosen on a card is no longer offered (1.0.55, 409 `team_not_offered`): nothing was recorded, the visitor chooses again. */
+export const teamGone = (err: unknown): boolean => err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "team_not_offered";
+
 /** Why the server refused the page's user token (`error.details.reason`), for the site's developer. */
 const TOKEN_REASONS: Record<string, string> = {
   token_expired: "it has expired: return a fresh token from identify()",
@@ -1173,12 +1176,18 @@ export class Client {
   toolResult(runId: string, body: { callId: string; approved?: boolean; output?: unknown; isError?: boolean }): Promise<void> {
     return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/tool-results`, body);
   }
-  /** A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button. */
-  handoff(conversationId: string, proposalId?: string): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, proposalId ? { proposalId } : {});
+  /**
+   * A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button;
+   * `teamId`: the group chosen on a card with groups (1.0.55; null: none), left out otherwise.
+   */
+  handoff(conversationId: string, proposalId?: string, teamId?: string | null): Promise<HandoffResult> {
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { ...(proposalId ? { proposalId } : {}), ...(teamId !== undefined ? { teamId } : {}) });
   }
-  /** A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message. */
-  handoffContact(conversationId: string, body: { email?: string; phone?: string; message?: string }): Promise<HandoffResult> {
+  /**
+   * A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message; `teamId`: the
+   * group chosen on the card whose answer offered the form (1.0.55; null: none), left out otherwise.
+   */
+  handoffContact(conversationId: string, body: { email?: string; phone?: string; message?: string; teamId?: string | null }): Promise<HandoffResult> {
     return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/contact`, body);
   }
   /** The visitor cancels their waiting request (1.0.47): the conversation as it is now (unchanged when nothing waits). */

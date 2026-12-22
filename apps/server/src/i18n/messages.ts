@@ -160,7 +160,13 @@ export function messages(language: string | null | undefined, address?: AddressF
   if (!address || address === "default" || address === forms.default || !forms[address]) return MESSAGES[l];
   const key = `${l}:${address}`;
   let texts = ADDRESSED.get(key);
-  if (!texts) ADDRESSED.set(key, (texts = { ...MESSAGES[l], ...forms[address] }));
+  if (!texts) {
+    const own = forms[address]!;
+    const base = MESSAGES[l];
+    // A channel's lines change one by one (1.0.55): the others stay the language's usual ones.
+    const channel = { ...base.channel, ...own.channel, unread: { ...base.channel.unread, ...own.channel?.unread }, more: { ...base.channel.more, ...own.channel?.more } };
+    ADDRESSED.set(key, (texts = { ...base, ...own, channel }));
+  }
   return texts;
 }
 

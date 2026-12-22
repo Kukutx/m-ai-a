@@ -14,7 +14,9 @@ export function quoteSettingsOf(
 
 /** The passages an answer that only quotes may quote for a request, in order (the checks of suggested questions make the same call). */
 export function quotedPassages(req: Pick<ChatRequest, "sources" | "question" | "quotesQuery" | "quotesFloor" | "quotesMinSimilarity">): SourcePassage[] {
-  return quotablePassages(req.sources, { query: req.quotesQuery ?? req.question, floor: req.quotesFloor ?? 0, minSimilarity: req.quotesMinSimilarity ?? 0 });
+  // A passage given to a model as context only is never quoted.
+  const sources = req.sources.filter((x) => !x.context);
+  return quotablePassages(sources, { query: req.quotesQuery ?? req.question, floor: req.quotesFloor ?? 0, minSimilarity: req.quotesMinSimilarity ?? 0 });
 }
 
 /**

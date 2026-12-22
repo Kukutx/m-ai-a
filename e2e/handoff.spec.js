@@ -167,7 +167,7 @@ test("at the limit two pages on the conversation show the busy text and the cont
       const busy = panel.locator(".ga-busy");
       await expect(busy).toHaveCount(1, { timeout: 15_000 });
       await expect(busy.locator("> span")).toHaveText(BUSY);
-      await expect(busy.locator("a")).toHaveText([/Pagina dei contatti/, /Chiama.*\+39 06 1234 5678/, /Scrivi un'e-mail.*urp@comune\.example\.it/]);
+      await expect(busy.locator("a")).toHaveText([/Pagina dei contatti/, /Telefono.*\+39 06 1234 5678/, /E-mail.*urp@comune\.example\.it/]);
       await expect(busy.locator("a").nth(1)).toHaveAttribute("href", "tel:+390612345678");
       await expect(busy.locator("a").nth(2)).toHaveAttribute("href", "mailto:urp@comune.example.it");
       await expect(panel.locator(".ga-wait")).toBeHidden();
@@ -338,7 +338,7 @@ for (const [clock, behind] of [["", 0], [" with the device's clock 3 minutes beh
 
 test("asked again some minutes after a hand-back, the wait ends while no page is open: the next page shows the busy text and no card", async ({ page, request }) => {
   // Asked first at the next page (resumeConversation "ask"; the default since 1.0.54 starts a new conversation).
-  const w = await handoffWidget(request, {}, { resumeConversation: "ask" });
+  const w = await handoffWidget(request, {}, { theme: { resumeConversation: "ask" } });
   try {
     const { panel, person } = await openChat(page, w.widget.id);
     await person.click();

@@ -303,6 +303,22 @@ Every text size is also multiplied by the visitor's own browser text size: the b
 `--ga-heading-size`. A value that changes nothing (`preset`, `normal`, a `fontStack` without `custom`) is left out
 of the public config, so the config of a widget without them is as before.
 
+### Larger text chosen by the visitor
+
+With `features.largerText` (1.0.55; console: *Widgets → Edit → Messages → Reading aids*; not saved, it is on with the
+`institutional` preset the widget shows, the embed's `data-preset` or else the saved one, and off with the others), the
+chat's menu offers **Text size**, before the languages: normal, large (×1.15) or extra large (×1.3). The choice is kept
+on the visitor's device with the widget's other data (in the tab only with `storage: "session"`; for the page only
+where the browser blocks the site's data) and applies on the next pages too. It sets `data-ga-text` (`large`, `larger`; absent for normal)
+on the host and `--ga-reader` to the factor, which multiplies the panel's text sizes (`--ga-fs`, `--ga-fs-sm`,
+`--ga-fs-xs`, `--ga-fs-heading`) on top of `--ga-text-scale`, and the few sizes set in pixels (the AI notice's cap,
+the Help article's and the memory's headings); the header's title, the button and its hint keep their size. A menu
+taller than the room under the header scrolls inside the panel.
+Its code, with that of answers read aloud (`features.readAloud`: a speaker button beside each answer's copy button,
+read by a voice installed on the device, in the answer's language when the server says it), is a file of its own,
+`access.<hash>.js` (about 8 KB, 3.5 KB gzip), which
+the chat UI fetches only for a widget that offers one of them.
+
 ## Stylesheets
 
 All widget CSS lives in its Shadow DOM, written as constructed stylesheets (`adoptedStyleSheets`), so a strict
