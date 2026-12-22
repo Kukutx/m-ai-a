@@ -497,6 +497,13 @@ from `SECRET_KEY`: under another key they stop working too. People who have
 neither a readable authenticator app nor a working code need **Reset
 verification**; a person who also used passkeys signs in with one.
 
+Operators' notifications need nothing entered: the server uses another key
+pair, says so once in the log, and each computer registers again when its
+person next opens the console there. Until then it gets none, unless the old
+key is in `SECRET_KEY_PREVIOUS`, which reaches every computer again. If the
+server went back to 1.0.55 after that and was then upgraded again, a computer
+registered in between gets none until its person opens the console there.
+
 The server says which ones: at start the log has one warning per secret
 (`a saved secret cannot be read`, with its kind in `secret`, its `id` and
 `name`; a webhook's description, else its host), the overview shows a
@@ -662,7 +669,8 @@ schedule. No downtime, no lost sessions:
 1. Deploy with the new key as `SECRET_KEY` and the old one in
    `SECRET_KEY_PREVIOUS`. New secrets use the new key; existing ones still
    decrypt; session tokens signed with the old key stay valid.
-2. Re-encrypt everything stored:
+2. Once every instance runs with the new key, re-encrypt everything stored,
+   the computers registered for operators' notifications included:
    ```bash
    node dist/cli/rotateSecrets.js --dry-run   # what would change
    node dist/cli/rotateSecrets.js
