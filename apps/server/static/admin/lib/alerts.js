@@ -5,7 +5,7 @@
 // with push (where the server and the browser offer it) the browser's worker (alerts/sw.js) says it also while every
 // console tab is closed, for as long as this sign-in lasts. Both show one notification per request (the same tag).
 // Opening the console again on another day registers the computer again with the new sign-in, without asking.
-import { allowed, me } from "./auth.js";
+import { allowed, askToSignInAgain, me } from "./auth.js";
 import { LANG, tx } from "./i18n.js";
 import { identitySignal, onIdentityChange } from "./session.js";
 import { api, fmtDate, h, signedInHere } from "./ui.js";
@@ -164,7 +164,7 @@ export async function showAlert(title, { body = "", conversationId = "", view = 
     const n = new Notification(title, { body, tag });
     n.onclick = () => {
       window.focus();
-      location.hash = hash;
+      openAlert(hash);
       n.close();
     };
     return true;
@@ -270,6 +270,13 @@ function whose(who) {
   return signedInHere() ? "mine" : "out";
 }
 
+/** Opens an alert's request, from a click on it. One this tab shows already stays as it is, with the reply being written. */
+function openAlert(hash) {
+  const request = (at) => (at.startsWith("#/inbox?") ? new URLSearchParams(at.slice(8)).get("c") : null);
+  if (!request(hash) || request(hash) !== request(location.hash)) location.hash = hash;
+  else if (!signedInHere()) askToSignInAgain();
+}
+
 // A click on a notification shown by the worker, with a console tab open: the worker asks each tab whose it is, and the
 // one it picks goes to the request. The browser replaced or ended this computer's subscription (the worker says so):
 // registered again at once.
@@ -285,7 +292,7 @@ if ("serviceWorker" in navigator) {
       return;
     }
     const hash = e.data?.type === "m-ai-a-open" ? e.data.hash : null;
-    if (typeof hash === "string" && /^#\/inbox(?:\?[\w=&%.-]*)?$/.test(hash)) location.hash = hash;
+    if (typeof hash === "string" && /^#\/inbox(?:\?[\w=&%.-]*)?$/.test(hash)) openAlert(hash);
   });
 }
 

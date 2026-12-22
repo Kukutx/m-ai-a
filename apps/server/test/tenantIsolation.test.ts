@@ -19,7 +19,7 @@
  * Then every route is called as A with A's own ids, which must not be refused: so a 404 above came from the
  * organisation's filter, not from a call that could never work. Needs TEST_DATABASE_URL.
  */
-import { createHmac, randomBytes } from "node:crypto";
+import { createECDH, createHmac, randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SignJWT } from "jose";
@@ -84,7 +84,7 @@ const NOT_AN_ORGANISATIONS: Partial<Record<Kind, string>> = {
 const FIELD: Record<string, Kind> = {
   assistantId: "assistant", widgetId: "widget", sourceId: "source", sourceIds: "source", feedSourceId: "source", actionIds: "action",
   mcpServerIds: "mcp", playbookIds: "playbook", attachmentIds: "attachment", connectionId: "connection", targetId: "assistant", actorId: "user",
-  teamId: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
+  teamId: "team", teamIds: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
   "PUT /v1/admin/sources/{id}/answers id": "answer",
@@ -357,7 +357,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     // Alerts on the owner's computer, where the app has them: what GET /v1/admin/me/alerts lists.
     if (hasRoute("PUT /v1/admin/me/alerts/device")) {
       const b64 = (n: number) => randomBytes(n).toString("base64url");
-      await ok(side, "PUT", "/me/alerts/device", { subscription: { endpoint: `https://push.example.com/send/${M}`, keys: { p256dh: b64(65), auth: b64(16) } }, language: "en" });
+      await ok(side, "PUT", "/me/alerts/device", { subscription: { endpoint: `https://push.example.com/send/${M}`, keys: { p256dh: createECDH("prime256v1").generateKeys("base64url"), auth: b64(16) } }, language: "en" });
     }
     ids.key = (await ok(side, "GET", "/keys"))[0].id;
     // The owner signs in with a password (a person of the identity provider has no passkeys of ours to manage).

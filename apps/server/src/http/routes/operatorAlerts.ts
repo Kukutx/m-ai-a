@@ -10,7 +10,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
-import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, reachOf, sealSubscription, type AlertDeps } from "../../inbox/alerts.js";
+import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, reachOf, sealSubscription, usableKeys, type AlertDeps } from "../../inbox/alerts.js";
 import { eventCursor, lateEvents, newestEventId, resumeAfter } from "../../inbox/eventCursor.js";
 import { sha256 } from "../../lib/crypto.js";
 import { streamIds } from "../../lib/streamIds.js";
@@ -74,7 +74,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.55. Registers this browser's push subscription for the caller and their current sign-in, replacing the one this sign-in had and taking the " +
         "subscription over from any other sign-in. Alerts say «New request» or «New message in a request» and the site's name, never a visitor's words. " +
         "They end when this sign-in ends (signing out included). 409 `push_off` when the server sends no alerts while the console is closed; " +
-        "400 `push_service` for an address that is not a browser's push service.",
+        "400 `push_service` for an address that is not a browser's push service, `push_keys` for keys no push can be encrypted with (`p256dh` is a point of " +
+        "P-256, `auth` 16 bytes).",
       auth: "admin", body: MyAlertsDevice, response: { status: 200, schema: MyAlerts },
     },
     async (c, { body }) => {
@@ -84,6 +85,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!keys) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
       const sub = body.subscription;
       if (!pushEndpointAllowed(sub.endpoint, cfg)) throw badRequest("the address is not one of a browser's push service", { reason: "push_service" });
+      if (!usableKeys(sub.keys)) throw badRequest("no push can be encrypted with these keys", { reason: "push_keys" });
       const endpointHash = sha256(sub.endpoint);
       const stored = sealSubscription(s.secretsKey, sub, keys);
       await sql.begin(async (tx) => {

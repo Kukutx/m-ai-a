@@ -7,11 +7,11 @@ import type { Context, Hono } from "hono";
 import { MAX_TEAMS, Team, TeamInput, TeamList, TeamOrder, TeamSettingsInput } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { REPLY_ROLES } from "../../db/store.js";
+import { detachTeam, REPLY_ROLES } from "../../db/store.js";
 import { getTeam, listTeams, teamLabel, teamsNow, toTeam, type TeamRow } from "../../inbox/teams.js";
 import { badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
-import { param, REVISION_CHECK, route } from "../define.js";
+import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -122,12 +122,18 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "delete", path: "/v1/admin/teams/{id}", tag: A, summary: "Delete a group",
-      description: "1.0.55. Its requests go back to the general queue; their history keeps the group's name.",
+      description:
+        "1.0.55. Its requests go back to the general queue; their history keeps the group's name. An assistant limited to some groups " +
+        "(`handoff.teamIds`, 1.0.56) loses it from its list, saved as a new version; with none left it offers no group.",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {
-      const rows = await sql`DELETE FROM teams WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING id`;
-      if (!rows.length) throw notFound("team");
+      const id = param(c, "id");
+      await sql.begin(async (tx) => {
+        const [gone] = await tx<{ name: string }[]>`DELETE FROM teams WHERE tenant_id = ${tid(c)} AND id = ${id} RETURNING name`;
+        if (!gone) throw notFound("team");
+        await detachTeam(tx, tid(c), id, { by: actorName(c), note: `Removed with the deleted group "${gone.name}"` });
+      });
       return c.body(null, 204);
     });
 
