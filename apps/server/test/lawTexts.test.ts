@@ -593,7 +593,8 @@ describe("the check of an article another article read refers to", () => {
     kept("- nei rapporti con la pubblica amministrazione e con i concessionari di pubblici servizi, stati, qualità personali e fatti che non rientrano tra quelli previsti dall'articolo 46 (l'autocertificazione).", [OWN_OFFICE, ART47]);
     kept("Il Comune può rifiutare o limitare l'accesso nei casi previsti dall'art. 24 della legge, con provvedimento motivato.", [OWN_OFFICE, ART22, ART25]);
     kept("- la demolizione e ricostruzione, o il ripristino di edifici crollati o demoliti, in aree tutelate (articoli 136, comma 1, lettere c) e d), e 142 del D.Lgs. 42/2004), quando cambiano sagoma, prospetti, sedime o caratteristiche planivolumetriche e tipologiche, oppure aumenta la volumetria.", [OWN_OFFICE, ART10]);
-    kept("Il diritto può essere limitato per tutelare interessi giuridicamente rilevanti, come previsto dall'articolo 5-bis, che non ho letto.", [OWN_OFFICE, ART5]);
+    // What may be done stands only on a line that says it may: «nel rispetto dei limiti» says no «può».
+    gone("Il diritto può essere limitato per tutelare interessi giuridicamente rilevanti, come previsto dall'articolo 5-bis, che non ho letto.", [OWN_OFFICE, ART5]);
     kept("Per il diritto di accesso ai documenti amministrativi in generale, la legge 241/1990 stabilisce che tutti i documenti amministrativi sono accessibili, salvo le eccezioni previste dall'art. 24, e che il diritto spetta agli interessati, cioè ai soggetti con un interesse diretto, concreto e attuale legato al documento [6].", [OWN_OFFICE, ART22]);
     kept("L'art. 47 richiama l'art. 46 [2].", [OWN_OFFICE, ART47]);
     // The article read names the other act's article without its act («del medesimo codice»): the act it named before.
@@ -1017,10 +1018,31 @@ describe("what may or must be done, said of what the article says it of (one cas
     // «va», a few words, then its participle: a duty.
     [`${P} la domanda può essere presentata oralmente [9].`, line("la domanda va, di norma, presentata per iscritto.")],
     [`${P} le domande possono essere presentate oralmente [9].`, line("le domande vanno, a pena di inammissibilità, presentate per iscritto.")],
-    // «presso», «tutto», «questo», «giusto» are no participle: «va presso l'ufficio» is no duty.
-    [`${P} il modulo deve essere presso l'ufficio protocollo [9].`, line("il modulo va presso l'ufficio protocollo.")],
+    // «presso», «tutto», «questo» are no participle: «va presso l'ufficio» is no duty, nor known to be none.
+    [`${P} il modulo è obbligatorio [9].`, line("il modulo va presso l'ufficio protocollo.")],
+    [`${P} il fascicolo è obbligatorio [9].`, line("il fascicolo va tutto all'ufficio protocollo.")],
+    [`${P} la domanda è obbligatoria [9].`, line("la domanda va questo mese all'ufficio.")],
     // Nor one after another noun phrase: «va il giorno indicato».
     [`${P} il richiedente deve essere indicato [9].`, line("il richiedente va il giorno indicato all'ufficio.")],
+    // Backed only when the line's clause says the same class, verb and object or subject; whatever is not known backs
+    // nothing: an object pronoun, a modal not read, a «va» whose participle is not found.
+    [`${P} il rifiuto, il Comune può limitarlo [7].`, ART25],
+    [`${P} il rifiuto, il Comune lo può differire [7].`, ART25],
+    [`${P} occorre limitare il rifiuto [7].`, ART25],
+    [`${P} è possibile rifiutare l'esame dei documenti [7].`, ART25],
+    [`${P} l'amministrazione è tenuta a motivare l'esame dei documenti [7].`, ART25],
+    [`${P} bisogna differire la limitazione dell'accesso [7].`, ART25],
+    [`${P} è necessario differire la limitazione dell'accesso [7].`, ART25],
+    [`${P} l'amministrazione può limitare [7].`, ART25],
+    [`${P} il rifiuto dell'accesso è consentito [9].`, line("il Comune lo può differire; il rifiuto dell'accesso è consentito.")],
+    [`${P} il rifiuto dell'accesso è consentito [9].`, line("il Comune può limitarlo; il rifiuto dell'accesso è consentito.")],
+    [`${P} il rifiuto deve essere notificato [9].`, line("Il rifiuto deve essere motivato; chi riceve la comunicazione deve essere notificato.")],
+    [`${P} il rifiuto dell'accesso è consentito [9].`, line("la domanda va di norma presentata per iscritto; il rifiuto dell'accesso è consentito.")],
+    [`${P} il rifiuto deve essere notificato [9].`, line("Il rifiuto deve essere motivato; è consentito il differimento e deve essere notificato nei casi previsti dall'articolo 24.")],
+    [`${P} il procedimento deve essere motivato [9].`, line("il procedimento va avanti fino alla decisione motivata.")],
+    [`${P} il procedimento può proseguire [9].`, line("il procedimento va avanti fino alla decisione motivata.")],
+    [`${P} la domanda può essere presentata oralmente [9].`, line("la domanda va, a pena di inammissibilità e decadenza, presentata per iscritto.")],
+    [`${P} la domanda può essere presentata oralmente [9].`, line("la domanda va, nel termine di trenta giorni dalla comunicazione, presentata per iscritto.")],
   ];
   for (const [text, art] of goneCases) it(`takes out «${text}»`, () => gone(text, [OWN_OFFICE, art]));
   const keptCases: [string, SourcePassage][] = [
@@ -1036,6 +1058,11 @@ describe("what may or must be done, said of what the article says it of (one cas
     [`${P} il differimento deve essere notificato [9].`, line("Il rifiuto deve essere motivato. Il differimento è comunicato al richiedente e deve essere notificato nei casi previsti dall'articolo 24.")],
     [`${P} è ammesso ricorso al TAR [9].`, line("avverso il rifiuto è ammesso ricorso al TAR.")],
     [`${P} la copia deve essere allegata [9].`, line("la copia va tutta allegata alla domanda.")],
+    [`${P} il differimento deve essere notificato [9].`, line("Il rifiuto deve essere motivato; è consentito il differimento e deve essere notificato nei casi previsti dall'articolo 24.")],
+    [`${P} è possibile rifiutare l'accesso [7].`, ART25],
+    [`${P} l'amministrazione è tenuta a motivare il rifiuto [7].`, ART25],
+    [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, a pena di inammissibilità e decadenza, presentata per iscritto.")],
+    [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, di regola, presentata per iscritto.")],
   ];
   for (const [text, art] of keptCases) it(`keeps «${text}»`, () => kept(text, [OWN_OFFICE, art]));
 });

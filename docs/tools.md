@@ -222,11 +222,17 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   subject may follow its participle, «può essere differito il rifiuto», and a noun with no article after the word is
   one, «è ammesso ricorso»; a noun after a preposition, «avverso il rifiuto», never); each claim with
   its own subject, in order; a modal of the line permits or obliges its verb, not its subject; a passive modal of the
-  sentence stands only on one of the line with the same verb, with or without a subject («va presentata», «va
-  sempre trasmessa», «vanno richiesti», «va, di norma, presentata» are one; «va presso l'ufficio», «va il giorno
-  indicato» are none); a line clause that names no subject takes the one of the clause right before, which may be the
-  noun phrase that clause starts with («Il differimento è comunicato … e deve essere notificato»), and none past it;
-  «non» turns
+  sentence stands only on one of the line with the same verb and subject («va presentata», «va
+  sempre trasmessa», «vanno richiesti», «va, a pena di inammissibilità e decadenza, presentata» are one); a clause
+  that names no subject takes the one of the word or clause right before, its subject after the word included («è
+  consentito il differimento»), or the noun phrase that clause starts with («Il differimento è comunicato … e deve
+  essere notificato»), and none past it. «occorre», «bisogna», «è necessario», «è possibile», «è tenuto a», «ha
+  l'obbligo / la facoltà di» govern an infinitive as «deve», «può» do. What may or must be done is backed only when one
+  clause of the line says the same class, verb and object or subject; whatever the check cannot establish backs
+  nothing: an object pronoun («può limitarlo», «lo può differire», «lo consente») or a «va» whose participle is not
+  found («va avanti fino alla decisione motivata», «va presso l'ufficio») in the line or the sentence, a line with no
+  word for what may be done («nel rispetto dei limiti» backs no «può essere limitato»), an active verb whose object is
+  not found. «non» turns
   «obbligatorio» into «facoltativo» and back; the period of «art.», «D.P.R.» and the like ends no clause. A sentence
   whose subject is not found is not backed. An article of a decree written «decreto N/YYYY» («art. 5 del decreto
   445/2000», «art. 7 del decreto 37/2008») is checked as the same article with the decree's kind; only a «decreto
