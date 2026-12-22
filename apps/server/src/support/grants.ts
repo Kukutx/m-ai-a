@@ -417,7 +417,8 @@ export async function revoke(tx: Tx, p: { tenantId: string; grantId: string; by:
   // The customer first, then the grants, in the order an entry takes them (managedGrant): never waiting on each other.
   await tx`SELECT 1 FROM tenants WHERE id = ${p.tenantId} FOR NO KEY UPDATE`;
   // The grant and every open grant the management approved here, in one go and in id order, as an operator being
-  // disabled or removed takes theirs (endOperatorSupport): neither holds one the other waits for.
+  // disabled or removed takes theirs (endOperatorSupport): neither holds a grant the other waits for. Both take the
+  // grants before their support sessions.
   await tx`
     SELECT g.id FROM support_grants g
     WHERE g.tenant_id = ${p.tenantId} AND (g.id = ${p.grantId} OR (g.instruction->>'by' = 'management' AND
