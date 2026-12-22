@@ -284,8 +284,10 @@ for (const frame of [true, false]) {
       expect(t.x, name).toBeLessThan(end + 12);
       expect(Math.abs(t.y + t.height / 2 - (e.y + e.height / 2)), name).toBeLessThanOrEqual(1);
     }
-    // With the keyboard at once; none while the menu is open.
+    // With the keyboard at once: the focus was on the button, the account's card is after it.
     await page.keyboard.press("Tab");
+    await expect(tip).toContainText("Admin Example");
+    await page.keyboard.press("Shift+Tab");
     await expect(tip).toHaveText("Espandi il menu");
 
     // The number is whole, over the rail; the entry of the page open now has a ground of its own.
