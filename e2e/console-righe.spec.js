@@ -696,6 +696,9 @@ test("A long dialog saved from its end with its first field empty: the field sho
       const body = dialog.locator(".dlg-body");
       await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
       await dialog.locator(".form-actions button[type=submit]").click();
+      // The console focuses the first refused field once the browser has named them all, then fits it above the footer.
+      await expect(dialog.locator(":is(input, textarea, select):focus")).toHaveCount(1);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       const at = await dialog.evaluate((d) => {
         const el = document.activeElement;
         const field = el.closest(".fm-field") ?? el.labels?.[0] ?? null;
