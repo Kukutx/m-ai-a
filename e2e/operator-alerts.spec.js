@@ -496,9 +496,10 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   const before = await devices();
   expect(before).toHaveLength(1);
 
-  // A request in the waiting list (put there directly: no alert leaves this test's server), open in the Inbox.
+  // A request a key handles (a helpdesk's: it has no computer, so no alert leaves this test's server), open in the Inbox.
   const v = await visitor(page);
   await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${v.id}`);
+  expect((await request.post(`/v1/admin/conversations/${v.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Giulia", force: true } })).status()).toBe(200);
   const stream = (r) => r.url().endsWith(`/v1/admin/conversations/${v.id}/events`) && r.status() === 200;
   const opened = page.waitForResponse(stream);
   const hash = `#/inbox?tab=waiting&c=${v.id}`;
