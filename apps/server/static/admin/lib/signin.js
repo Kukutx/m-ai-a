@@ -2,6 +2,7 @@
 // Single sign-on and admin keys stay in auth.js; every way ends in the same session token in tab storage.
 import { signInBrand, signedIn } from "./auth.js";
 import { brandName, currentBrand, signInTexts } from "./brand.js";
+import { fetchRead } from "./busy.js";
 import { tx } from "./i18n.js";
 import { render } from "./nav.js";
 import { ApiError, KEY, announce, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
@@ -986,7 +987,7 @@ function linkInvalidView(leave) {
     next.onclick = () => leave(forgot ? () => forgotView("") : render);
     next.hidden = false;
   };
-  fetch("/auth/methods")
+  fetchRead("/auth/methods")
     .then((r) => (r.ok ? r.json() : null))
     .then((o) => offer(!!o?.password?.forgotPassword), () => offer(false));
 }
