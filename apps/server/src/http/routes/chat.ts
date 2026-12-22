@@ -476,7 +476,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const sess = c.get("session");
       const widget = c.get("widget");
       const conv = await ownedConversationOr404(c, param(c, "id"));
-      const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
+      // The site's assistant of now: the one whose model reads the files, and the one the widget's settings offer them for.
+      const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
       // While a person handles the conversation, with files to a person on (1.0.50), the person sees what is sent: no
       // model has to read it.
       const toPerson = conv.mode === "human" && widget.features.attachmentsToPerson === true;
@@ -898,7 +899,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const sess = c.get("session");
       const widget = c.get("widget");
       const conv = await ownedConversationOr404(c, param(c, "id"));
-      const assistant = await getAssistant(sql, widget.tenant_id, conv.assistant_id);
+      // The site's assistant of now, whose card and groups the visitor sees, not the one the conversation started with.
+      const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
       if (!assistant?.handoff.enabled) throw badRequest("human handoff is not enabled for this assistant");
       requireAck(c, conv);
       await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
@@ -976,7 +978,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const widget = c.get("widget");
       const conv = await ownedConversationOr404(c, param(c, "id"));
       if (widget.features.contactForm !== true) throw forbidden("the leave-a-contact form is off for this widget", { reason: "contact_form_off" });
-      const assistant = await getAssistant(sql, widget.tenant_id, conv.assistant_id);
+      const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
       if (!assistant?.handoff.enabled) throw badRequest("human handoff is not enabled for this assistant");
       requireAck(c, conv);
       if (conv.mode === "human") throw handoffTaken();
