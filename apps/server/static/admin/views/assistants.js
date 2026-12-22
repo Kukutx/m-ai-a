@@ -90,7 +90,7 @@ export async function assistants(main) {
       // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
       { class: "row keep-line" },
       rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(a, signal), forms) }),
-      rowAction("audit", tx("History"), { onclick: history }),
+      rowAction("history", tx("History"), { onclick: history }),
       canDelete ? rowAction("trash", tx("Delete"), { danger: true, onclick: (e) => busy(e.currentTarget, remove) }) : null,
     );
   };

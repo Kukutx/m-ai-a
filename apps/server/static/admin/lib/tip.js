@@ -32,6 +32,8 @@ let closedAt = Number.NEGATIVE_INFINITY;
 let focusedAt = Number.NEGATIVE_INFINITY;
 /** Where the pointer was last: a page that scrolls under a pointer at rest tells of it as if it had come over something. */
 let restsAt = "";
+/** The button just pressed: its name stays away until the pointer has left it. */
+let pressed = null;
 /** The button a finger is held on whose name shows: its press is not carried out. */
 let held = null;
 
@@ -116,6 +118,8 @@ export function startTips() {
       if (still && owner && owner === document.activeElement) return;
       if (tip?.contains(e.target)) return giveWay(e) || clearTimeout(timer);
       const el = e.target.closest(WITH_TIP);
+      if (el && el === pressed) return;
+      pressed = null;
       if (el && el === owner) return clearTimeout(timer);
       // Nothing to press here: the tip goes, unless the pointer is on its way to it.
       if (!el) return owner ? later(hide, LEAVE) : clearTimeout(timer);
@@ -145,7 +149,9 @@ export function startTips() {
     (e) => {
       hide();
       held = null;
-      const el = e.pointerType === "touch" && e.target instanceof Element ? e.target.closest(WITH_TIP) : null;
+      const on = e.target instanceof Element ? e.target.closest(WITH_TIP) : null;
+      pressed = e.pointerType === "touch" ? null : on;
+      const el = e.pointerType === "touch" ? on : null;
       if (el && !el.disabled && textOf(el))
         later(() => {
           show(el);
