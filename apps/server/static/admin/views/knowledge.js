@@ -460,6 +460,31 @@ export async function topicsCard(days) {
   return card;
 }
 
+/**
+ * A suggested article's outline: its first two points, the rest behind «Show all» (aria-expanded, the focus staying on
+ * it), so one long article does not make its row many times taller than the others.
+ */
+function outline(points) {
+  const SHOWN = 2;
+  const items = points.map((o, i) => h("li", { text: o, hidden: i >= SHOWN }));
+  const list = h("ul", { class: "small" }, ...items);
+  const all = points.length > SHOWN
+    ? h("button", {
+        class: "link-btn small",
+        type: "button",
+        "aria-expanded": "false",
+        text: tx("Show all"),
+        onclick: (e) => {
+          const open = e.currentTarget.getAttribute("aria-expanded") !== "true";
+          items.slice(SHOWN).forEach((li) => (li.hidden = !open));
+          e.currentTarget.setAttribute("aria-expanded", String(open));
+          e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
+        },
+      })
+    : null;
+  return [list, all];
+}
+
 function topicsTable(r) {
   const pctOf = (x) => `${Math.round(x * 100)}%`;
   return h(
@@ -519,7 +544,7 @@ function topicsTable(r) {
                         "div",
                         { dir: "auto" },
                         h("strong", { text: `${t.suggestion.action === "update" ? tx("Update") : tx("Write")}: ${t.suggestion.title}` }),
-                        t.suggestion.outline.length ? h("ul", { class: "small", "data-detail": "" }, ...t.suggestion.outline.map((o) => h("li", { text: o }))) : null,
+                        t.suggestion.outline.length ? outline(t.suggestion.outline) : null,
                       )
                     : h("span", { class: "muted small", text: "—" }),
                 ),
