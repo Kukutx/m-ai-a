@@ -99,6 +99,8 @@ export default {
         mediaFailed: "Fișierul nu a putut fi primit. Puteți trimite fotografii și documente PDF, Word sau text de până la 10 MB.",
         exportWords: ["exportă", "exportă datele mele", "copie a datelor mele"],
         eraseWords: ["șterge datele mele", "șterge-mi datele"],
+        noWords: ["nu", "ba nu"],
+        dontErase: ["nu șterge", "nu ștergeți", "nu le șterge", "nu le ștergeți", "nu vreau să șterg"],
         exportHeader: "Copia conversațiilor dvs. din acest chat din ultimele {days} zile ({count} mesaje):",
         exportNone: "Nu există conversații păstrate pentru acest contact.",
         exportRecent: "Acestea sunt cele mai recente {count} mesaje.",
