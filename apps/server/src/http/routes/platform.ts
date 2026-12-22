@@ -234,7 +234,8 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "The band, background picture and footer around both consoles (1.0.55), by the rules of " +
         "`PATCH /v1/admin/settings/console-frame`. A change is recorded in every tenant's audit log as `console-frame.update` (pictures shortened); " +
-        "a request that changes nothing records nothing and keeps `updatedAt`.",
+        "a request that changes nothing records nothing and keeps `updatedAt`. When the frame was an organization's (saved while it was the only one), " +
+        "its pictures, their names and its footer text are cleared unless sent: they never show in other organizations' consoles.",
       auth: "platform", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
     },
     async (c, { body }) => {

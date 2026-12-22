@@ -46,6 +46,11 @@ export const EMPTY_FRAME: StoredFrame = {
 };
 const FIELDS = Object.keys(EMPTY_FRAME) as (keyof StoredFrame)[];
 
+/** What an organization puts in its frame that is its own: its pictures, their names and its footer. */
+const ORGANIZATION_FIELDS = [
+  "background", "backgroundDark", "bandLogo", "bandLogoName", "bandLogo2", "bandLogo2Name", "footerText", "footerLogo", "footerLogoName",
+] as const satisfies readonly (keyof StoredFrame)[];
+
 /** The largest size of each picture. */
 export const IMAGE_LIMITS: Record<FrameImageSlot, number> = {
   background: FRAME_PICTURE_MAX_BYTES,
@@ -161,8 +166,15 @@ export async function writeConsoleFrame(
 ): Promise<(StoredConsoleFrame & { changed: boolean }) | null> {
   const write = async (tx: Tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`instance-settings:${KEY}`}, 0))`;
-    checkFramePatch((await readConsoleFrame(tx)).frame, patch);
-    const kept = picturesWithoutMetadata(patch);
+    const current = await readConsoleFrame(tx);
+    // An organization's frame taken over by someone else (the operator, or the organization left after its saver was
+    // deleted): what that organization put in it goes unless sent again, so it never shows in other consoles. The
+    // operator keeps the rest (on or off, colour, width); an organization starts from nothing, as its Settings show.
+    const theirs = current.updatedAt !== null && !savedByOperator(current) && current.updatedByTenant !== by.tenantId;
+    const base: Partial<StoredFrame> | null = !theirs ? null : by.tenantId === null ? Object.fromEntries(ORGANIZATION_FIELDS.map((k) => [k, null])) : EMPTY_FRAME;
+    const full: ConsoleFramePatch = base ? { ...base, ...patch } : patch;
+    checkFramePatch(base ? { ...current.frame, ...base } : current.frame, patch);
+    const kept = picturesWithoutMetadata(full);
     // Off is the default, stored as nothing, like every field left empty.
     const change = Object.fromEntries(FIELDS.filter((k) => kept[k] !== undefined).map((k) => [k, k === "enabled" ? kept.enabled || null : kept[k]]));
     return writeInstanceSetting(tx, KEY, change, by);
@@ -217,15 +229,13 @@ export function readyFrame(s: StoredConsoleFrame): ReadyFrame {
 }
 
 /**
- * Whether a signed-in console of `tenantId` shows the frame: only the installation's own or this organization's (saved by
- * the platform operator, by this organization, or on an installation with one organization), as the sign-in page's mark
- * (signInPageFor). Another organization's frame, saved while it was the only one (also one since deleted, whose save
- * keeps no author), never shows in this console: its logos, their names and its footer are that organization's.
+ * Whether a signed-in console of `tenantId` shows the frame: only the installation's own (never saved, or saved by the
+ * platform operator) or this organization's. Another organization's frame, saved while it was the only one, never shows
+ * here, nor one whose saver was deleted (its save keeps no author): its logos, their names and its footer are that
+ * organization's.
  */
-export async function frameShownTo(sql: Tx, s: Pick<StoredSetting, "updatedAt" | "updatedBy" | "updatedByTenant">, tenantId: string): Promise<boolean> {
-  if (!s.updatedAt || savedByOperator(s) || s.updatedByTenant === tenantId) return true;
-  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
-  return r!.n <= 1;
+export function frameShownTo(s: Pick<StoredSetting, "updatedAt" | "updatedBy" | "updatedByTenant">, tenantId: string): boolean {
+  return !s.updatedAt || savedByOperator(s) || s.updatedByTenant === tenantId;
 }
 
 export const consoleFrameView = (r: ReadyFrame, editable: boolean, viewer: string | null): ConsoleFrameView => ({

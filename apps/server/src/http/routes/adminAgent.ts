@@ -65,7 +65,7 @@ import { CSV_BOM, CSV_EOL } from "../../lib/csv.js";
 import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
-import { consoleFrameView, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
+import { consoleFrameView, EMPTY_FRAME, frameShownTo, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
 import {
   createWebhook,
   deleteWebhook,
@@ -512,10 +512,17 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/settings/console-frame", tag: A, summary: "The consoles' frame",
       description:
         "A band on top, the content in a box on a background picture and a footer, around both consoles (1.0.55; the sign-in page never shows it); off " +
-        "until `enabled`. Pictures are addresses on this server (GET /auth/frame/{slot}); `limits` gives their largest sizes. `editable` as for the sign-in page.",
+        "until `enabled`. Pictures are addresses on this server (GET /auth/frame/{slot}); `limits` gives their largest sizes. `editable` as for the sign-in page. " +
+        "Another organization's frame (saved while it was the only one, or by one since deleted) is answered as the empty frame, with no author.",
       auth: "admin", response: { status: 200, schema: ConsoleFrameView },
     },
-    async (c) => c.json(consoleFrameView(readyFrame(await readConsoleFrame(sql)), await tenantMayChangeVendor(sql, platformApi), tid(c))));
+    async (c) => {
+      const stored = await readConsoleFrame(sql);
+      const editable = await tenantMayChangeVendor(sql, platformApi);
+      if (frameShownTo(stored, tid(c))) return c.json(consoleFrameView(readyFrame(stored), editable, tid(c)));
+      // Nothing of another organization's frame: not its texts, nor its pictures' addresses (which serve them while it is off).
+      return c.json(consoleFrameView(readyFrame({ frame: EMPTY_FRAME, updatedAt: null, updatedBy: null, updatedByTenant: null }), editable, tid(c)));
+    });
 
   route(app, {
       method: "patch", path: "/v1/admin/settings/console-frame", tag: A, summary: "Change the consoles' frame",

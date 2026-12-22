@@ -138,7 +138,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
    */
   const shownFrame = async (tenantId: string) => {
     const ready: ReadyFrame = await cachedConsoleFrame(sql);
-    if (!ready.frame.enabled || !(await frameShownTo(sql, ready.stored, tenantId))) return null;
+    if (!ready.frame.enabled || !frameShownTo(ready.stored, tenantId)) return null;
     return { ...ready.frame, legalName: (await readVendor(sql)).vendor.legalName };
   };
 
