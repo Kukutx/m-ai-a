@@ -1627,25 +1627,36 @@ export class RunExecutor {
         const words = withoutStepsLine(text, toolLog);
         try {
           const total = withHelpers(usage, timings);
-          // The run and its answer end together: where the database refuses one, the reaper ends both.
-          const { ended, stands } = await sql.begin(async (tx) => {
-            // Only while no other instance ended the run (e.g. marked it lost after a database stall).
-            const [ended] = await tx`
-              UPDATE runs SET status = ${status}, finished_at = now(), error_code = ${code},
-                error_message = ${(err as Error).message?.slice(0, 1000) ?? null}, deployment_id = ${deploymentId},
-                input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
-                timings = ${tx.json(timings as never)}
-              WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;
-            // A complete answer stays as it is (the run ended while adding suggestions), also one stored that
-            // could not be read again after an error (store). Stored without citations, so without their markers too.
-            if (!ended || !assistantMsg || answered) return { ended, stands: null };
-            const content = withSteps(citedAnswer(lawGate && words.trim() ? lawGate(words) : words, passages, false).text, steps);
-            const [stopped] = await tx`
-              UPDATE messages SET content = ${content}, status = ${status}
-              WHERE tenant_id = ${job.tenantId} AND id = ${assistantMsg.id} AND status = 'streaming' RETURNING id`;
-            return { ended, stands: stopped ? null : await getMessage(tx, job.tenantId, assistantMsg.id) };
-          });
-          if (ended) {
+          // The run and its answer end together: where the database refuses one, the reaper ends both. The answer first, as
+          // the deletion of a conversation takes them: in the other order each would wait for the other.
+          const end = await sql
+            .begin(async (tx) => {
+              let stands: MessageRow | null = null;
+              // A complete answer stays as it is (the run ended while adding suggestions), also one stored that
+              // could not be read again after an error (store). Stored without citations, so without their markers too.
+              if (assistantMsg && !answered) {
+                const content = withSteps(citedAnswer(lawGate && words.trim() ? lawGate(words) : words, passages, false).text, steps);
+                const [stopped] = await tx`
+                  UPDATE messages SET content = ${content}, status = ${status}
+                  WHERE tenant_id = ${job.tenantId} AND id = ${assistantMsg.id} AND status = 'streaming' RETURNING id`;
+                if (!stopped) stands = await getMessage(tx, job.tenantId, assistantMsg.id);
+              }
+              const [ended] = await tx`
+                UPDATE runs SET status = ${status}, finished_at = now(), error_code = ${code},
+                  error_message = ${(err as Error).message?.slice(0, 1000) ?? null}, deployment_id = ${deploymentId},
+                  input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
+                  timings = ${tx.json(timings as never)}
+                WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;
+              // Another instance ended the run (e.g. marked it lost after a database stall): nothing of this is kept.
+              if (!ended) throw new RunTakenOver("finished");
+              return { stands };
+            })
+            .catch((failed: unknown) => {
+              if (failed instanceof RunTakenOver) return null;
+              throw failed;
+            });
+          if (end) {
+            const { stands } = end;
             usageCounted = true;
             this.logEnd(job, status, code, deploymentId, timings, cancelled ? undefined : err);
             if (stands) steps = "";

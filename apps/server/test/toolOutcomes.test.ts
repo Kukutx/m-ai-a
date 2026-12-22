@@ -1295,20 +1295,20 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   });
 
   describe("an answer the database does not store, or stores without the server hearing so", () => {
-    /** While `work` runs, the database refuses the first `times` writes that would make an answer `status`. */
-    const refusing = async <T>(status: "complete" | "failed", times: number, work: () => Promise<T>): Promise<T> => {
+    /** While `work` runs, the database refuses the first `times` writes that would make an answer (or a run) `status`. */
+    const refusing = async <T>(status: "complete" | "failed", times: number, work: () => Promise<T>, table: "messages" | "runs" = "messages"): Promise<T> => {
       await sql.unsafe(`
         CREATE SEQUENCE refusals;
-        CREATE FUNCTION refuse_answer() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE FUNCTION refuse_state() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
           IF nextval('refusals') <= ${times} THEN RAISE EXCEPTION 'refused'; END IF;
           RETURN NEW;
         END $$;
-        CREATE TRIGGER refusal BEFORE UPDATE OF status ON messages FOR EACH ROW WHEN (NEW.status = '${status}') EXECUTE FUNCTION refuse_answer();`);
+        CREATE TRIGGER refusal BEFORE UPDATE OF status ON ${table} FOR EACH ROW WHEN (NEW.status = '${status}') EXECUTE FUNCTION refuse_state();`);
       try {
         return await work();
       } finally {
-        await sql.unsafe("DROP TRIGGER refusal ON messages; DROP FUNCTION refuse_answer; DROP SEQUENCE refusals;");
+        await sql.unsafe(`DROP TRIGGER refusal ON ${table}; DROP FUNCTION refuse_state; DROP SEQUENCE refusals;`);
       }
     };
     const failed = async (v: { token: string; conv: string }, question: string) => {
@@ -1387,24 +1387,52 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       expect(hits).toEqual(["/ok/A-1"]);
     });
 
-    it("leaves a run whose failure the database refuses too to the reaper, which ends it with its answer", async () => {
-      hits.length = 0;
+    /** Waits until the server has no answer in progress. */
+    const idle = async () => {
+      for (const end = Date.now() + 8000; s.executor.activeCount && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
+      expect(s.executor.activeCount).toBe(0);
+    };
+
+    it("leaves a run whose failure the database refuses too, its own or its answer's, to the reaper, which ends both", async () => {
+      for (const table of ["messages", "runs"] as const) {
+        hits.length = 0;
+        const v = await visitor();
+        const runId = await refusing(
+          "failed",
+          99,
+          async () => {
+            const id = await ask(v, "fail after acting");
+            await reached("/ok/A-1");
+            await idle();
+            return id;
+          },
+          table,
+        );
+        expect((await answer(runId)).status, table).toBe("streaming");
+        await sql`UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = ${runId}`;
+        expect(await other.executor.reapStale(), table).toBe(1);
+        expect((await waitEvent(runId, "run.failed")).message, table).toContain(BOOKED_NOT_REFUND);
+        expect(await answer(runId), table).toMatchObject({ status: "failed", content: BOOKED_NOT_REFUND });
+        hits.length = 0;
+        await failed(v, "fail after acting");
+        // Only the read.
+        expect(hits, table).toEqual(["/fail/A-1"]);
+      }
+    });
+
+    it("writes nothing to the answer of a run another server is ending", async () => {
       const v = await visitor();
-      const runId = await refusing("failed", 99, async () => {
-        const id = await ask(v, "fail after acting");
-        await reached("/ok/A-1");
-        for (const end = Date.now() + 8000; s.executor.activeCount && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
-        expect(s.executor.activeCount).toBe(0);
-        return id;
-      });
-      await sql`UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = ${runId}`;
-      expect(await other.executor.reapStale()).toBe(1);
-      expect((await waitEvent(runId, "run.failed")).message).toContain(BOOKED_NOT_REFUND);
-      expect(await answer(runId)).toMatchObject({ status: "failed", content: BOOKED_NOT_REFUND });
-      hits.length = 0;
-      await failed(v, "fail after acting");
-      // Only the read.
-      expect(hits).toEqual(["/fail/A-1"]);
+      let started!: (id: string) => void;
+      const id = new Promise<string>((r) => (started = r));
+      // The other server's first write; the answer is its next.
+      model.before = async () => void (await sql`UPDATE runs SET status = 'failed', finished_at = now() WHERE id = ${await id}`);
+      model.start = "down";
+      const runId = await ask(v, "just book");
+      started(runId);
+      await waitEvent(runId, "message.started");
+      await idle();
+      expect(await answer(runId)).toMatchObject({ status: "streaming", content: "" });
+      expect(await sql`SELECT 1 FROM run_events WHERE run_id = ${runId} AND type = 'run.failed'`).toHaveLength(0);
     });
   });
 
