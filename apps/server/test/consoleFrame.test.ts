@@ -579,6 +579,35 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     expect(entries.body.items[0]).toMatchObject({ route: "/v1/platform/console-frame", changes: { footerText: "Both" } });
   });
 
+  it("drops what a deleted organization put in the frame, and never hands such a frame on to other consoles when the operator changes it", async () => {
+    const before = (await call(platformApp, PLATFORM, "GET", "/v1/platform/console-frame")).body.frame;
+    const theirs = { enabled: true, bandLogo: png, bandLogoName: "Closed mark", footerText: "A project of the closed one", footerLogo: png, footerLogoName: "Closed footer" };
+    const gone = { bandLogo: null, bandLogoName: null, footerText: null, footerLogo: null, footerLogoName: null };
+    const savedBy = async (tenant: string | null, by: string | null) => {
+      expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", theirs)).status).toBe(200);
+      await sql`UPDATE instance_settings SET updated_by_tenant = ${tenant}, updated_by = ${by} WHERE key = 'console-frame'`;
+      forgetConsoleFrame();
+    };
+    // An organization's frame (saved while it was the only one); the organization is then deleted: what it put in goes too.
+    const closed = await createTenant(sql, "Closed Example");
+    await savedBy(closed, "owner user");
+    expect((await picture("/auth/frame/band-logo")).status).toBe(200);
+    expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${closed}`, { status: "suspended" })).status).toBe(200);
+    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${closed}`)).status).toBe(204);
+    expect((await call(platformApp, PLATFORM, "GET", "/v1/platform/console-frame")).body).toMatchObject({ frame: { enabled: true, ...gone }, updatedBy: null });
+    for (const slot of ["band-logo", "footer-logo"]) expect((await picture(`/auth/frame/${slot}`)).status, slot).toBe(404);
+    expect((await me(adminKey)).frame).toBeNull();
+    // One deleted before 1.0.55 still holds them, without an author: the operator changing only the band's colour takes
+    // it over without them, and its audit entry says what went.
+    await savedBy(null, null);
+    const taken = await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandColor: "#0a3d62" });
+    expect(taken.body.frame).toMatchObject({ enabled: true, bandColor: "#0a3d62", ...gone });
+    expect((await me(adminKey)).frame).toMatchObject({ enabled: true, bandColor: "#0a3d62", ...gone });
+    const entries = await call(platformApp, adminKey, "GET", "/v1/admin/audit-log?action=console-frame.update");
+    expect(entries.body.items[0]).toMatchObject({ route: "/v1/platform/console-frame", changes: { bandColor: "#0a3d62", ...gone } });
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { enabled: before.enabled, bandColor: before.bandColor, footerText: before.footerText })).status).toBe(200);
+  });
+
   it("serves the version a picture's address names, also when another instance changed it, and never keeps another version under it", async () => {
     const bytes2 = Buffer.from(png2.slice(png2.indexOf(",") + 1), "base64");
     const hash2 = createHash("sha256").update(bytes2).digest("base64url").slice(0, 16);
