@@ -122,7 +122,7 @@ it("does not say again in what a row opens what its head says: the cell goes, or
       actions(button("Edit")),
     ),
     tr(td("Name", ui.h("strong", { text: "Two" })), td("Channel", line("Telegram"), line("@office")), td("Tools", "runs ", badge("warn", "without asking")), td("Status", badge("ok", "ready"), line("Checked today")), td("Steps", ui.fmtDate(PAST)), td("Last run", "never"), actions(button("Edit"))),
-    tr(td("Name", ui.h("strong", { text: "Telegram" })), td("Channel", line("Telegram")), td("Tools", line("book")), td("Status", badge("ok", "ready")), td("Steps", "—"), td("Last run", "never"), actions(button("Edit"))),
+    tr(td("Name", ui.h("strong", { text: "Telegram" })), td("Channel", line("Telegram")), td("Tools", line("book")), td("Status", badge("ok", "ready"), ui.h("div", { style: "display:none", text: "Last update: 14:49" })), td("Steps", "—"), td("Last run", "never"), actions(button("Edit"))),
     tr(td("Name", ui.h("strong", { text: "Three" })), td("Channel", "—"), td("Tools", line("book")), td("Status", ui.h("div", { class: "bad" }, "It did not answer.", ui.h("details", {}, ui.h("summary", { text: "Technical details" }), "Error 502"))), td("Steps", "—"), td("Last run", "never"), actions(button("Edit"))),
   );
   const [one, two, named, three] = table.querySelectorAll<HTMLTableRowElement>("tbody tr");
@@ -140,6 +140,7 @@ it("does not say again in what a row opens what its head says: the cell goes, or
   expect(opens(two!)).toEqual(["@office", "runs without asking", "Checked today", ui.fmtDate(PAST), "never", "Edit"]);
   // A row called as its channel says it once.
   expect(said(named!)).toBe("Telegram ready");
+  // What its status says on wider screens only leaves no name without a value here.
   expect(opens(named!)).toEqual(["book", "never", "Edit"]);
   // What is wrong stays where its technical details are.
   expect(said(three!)).toBe("Three It did not answer.");

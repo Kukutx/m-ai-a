@@ -225,7 +225,7 @@ test("Settings: the Console look's defaults follow the installation's mark, also
   }
 });
 
-test("Settings: a sign-in page set by the operator is only shown: no language is added or removed", async ({ page }) => {
+test("Settings: a sign-in page set by the operator is only shown: its title in each language reads as text, nothing to add, change or remove", async ({ page }) => {
   await page.route("**/v1/admin/settings/sign-in-page", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch();
@@ -234,10 +234,14 @@ test("Settings: a sign-in page set by the operator is only shown: no language is
   });
   await signIn(page);
   await openPage(page, "settings");
-  const form = page.locator("form:has(select[name=language])");
-  await expect(form.getByRole("tab", { name: /^English\b/ })).toBeVisible();
-  await expect(form.getByRole("button", { name: "+ Add a language" })).toBeHidden();
-  await form.getByRole("tab", { name: /^English\b/ }).click();
-  await expect(form.locator('input[name="texts.en.title"]')).toHaveValue("Title");
-  await expect(form.getByRole("button", { name: "Remove this language" })).toHaveCount(0);
+  // The card as text (views/appearanceSettings.js signInReadout): each setting's name and value.
+  const card = page.locator("section.set-signin");
+  await expect(card).toContainText("Set by the operator of this server.");
+  const value = (name) => card.locator("dl.readout > div", { has: page.locator("dt", { hasText: new RegExp(`^${name}$`) }) }).locator("dd");
+  await expect(value("Language of these texts")).toHaveText("Italiano");
+  await expect(value("Title")).toHaveText("Titolo");
+  await expect(value("Texts in English")).toHaveText("Title");
+  // Nothing to add, change or remove.
+  await expect(card.locator("form, input, select, textarea")).toHaveCount(0);
+  await expect(card.getByRole("button")).toHaveCount(0);
 });
