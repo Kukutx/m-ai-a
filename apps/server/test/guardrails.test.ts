@@ -84,9 +84,10 @@ describe("evaluation scoring", () => {
     expect(bad.map((x) => [x.name, x.passed])).toEqual([["must_include", false], ["must_not_include", false], ["sources", false], ["outcome", false]]);
     expect(bad[0]!.score).toBe(0.5);
     expect(bad[3]!.detail).toBe("expected answer, got handoff");
-    expect(summarize(bad, null, "x").passed).toBe(false);
-    expect(summarize([], null, "an answer")).toEqual({ passed: true, score: 1 });
-    expect(summarize(ok, "timed out", "x")).toEqual({ passed: false, score: 0 });
+    expect(summarize(bad, null, true).passed).toBe(false);
+    expect(summarize([], null, true)).toEqual({ passed: true, score: 1 });
+    expect(summarize([], null, false)).toEqual({ passed: false, score: 0 });
+    expect(summarize(ok, "timed out", true)).toEqual({ passed: false, score: 0 });
   });
 
   it("falls back to key-term recall without a judge model", () => {

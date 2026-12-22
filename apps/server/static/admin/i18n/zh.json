@@ -880,6 +880,7 @@
 "I have saved them": "我已保存",
 "The current password or code is wrong.": "当前密码或验证码错误。",
 "You are signed in with an admin key: it has no account of its own.": "你使用管理员密钥登录：该密钥没有自己的账户。",
+"You work here for the provider: your own password and two-step verification are in the provider's console.": "你在这里代表服务商工作：你自己的密码和两步验证在服务商的控制台中管理。",
 "Password and two-step verification": "密码和两步验证",
 "Your organization's sign-in service handles your password and two-step verification.": "你的密码和两步验证由你所在组织的登录服务管理。",
 "Current password": "当前密码",
@@ -3709,5 +3710,9 @@
 "Recovery of access approved": "已批准访问恢复",
 "Recovery of access: link sent": "访问恢复：链接已发送",
 "Recovery of access cancelled": "访问恢复已取消",
-"Daily token ceiling changed": "已修改每日 token 上限"
+"Daily token ceiling changed": "已修改每日 token 上限",
+"Not answered: it refused.": "未作答：助手拒绝了。",
+"Not answered: it handed over to a person.": "未作答：已转交给人工。",
+"Not answered: no answer.": "未作答：没有回答。",
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "未作答：没有找到内容，或没有引用任何来源，按「洞察」的算法属于未回答的问题。"
 }

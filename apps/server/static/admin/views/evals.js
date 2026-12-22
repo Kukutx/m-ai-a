@@ -540,6 +540,14 @@ function checkProblem(c) {
   }
 }
 
+/** Why a case with no checks failed: it passes only when the assistant answered. */
+function notAnswered(r) {
+  if (r.outcome === "refuse") return tx("Not answered: it refused.");
+  if (r.outcome === "handoff") return tx("Not answered: it handed over to a person.");
+  if (!r.answer?.trim()) return tx("Not answered: no answer.");
+  return tx("Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.");
+}
+
 async function evalRunDialog(runId) {
   const run = await api("GET", `/eval-runs/${runId}`);
   const failedFirst = [...run.results].sort((a, b) => Number(a.passed) - Number(b.passed));
@@ -603,6 +611,7 @@ async function evalRunDialog(runId) {
                   "div",
                   { class: "row small", style: "margin-top:4px" },
                   r.checks.map(check),
+                  !r.passed && !r.error && !r.checks.length ? h("span", { class: "bad", text: notAnswered(r) }) : null,
                   r.guardrail ? h("span", { class: "badge warn", text: tx("guardrail: {0}", GUARDRAIL_LABELS[r.guardrail] ?? r.guardrail) }) : null,
                   r.citations.length ? h("span", { class: "muted", text: tx("cites {0}", r.citations.map((c) => c.title).join(", ")) }) : null,
                 ),
