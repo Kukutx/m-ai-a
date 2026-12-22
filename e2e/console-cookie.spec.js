@@ -283,6 +283,7 @@ test("the same person signed in again after their role or sites were lowered: an
  * sites become `next` and they sign in again; the tab is looked at again. Returns the browser's prompts and the field.
  */
 async function sitesChangedWhileTyping({ page, context, request, baseURL }, scope, next, leave) {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
