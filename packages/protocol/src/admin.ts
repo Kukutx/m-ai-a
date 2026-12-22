@@ -947,8 +947,29 @@ export const WidgetIcon = z.enum(["chat", "help", "support", "sparkle"]);
 export const WidgetIconChoice = z.enum([...WidgetIcon.options, "brand"]);
 /** The icon a widget shows when `brand` is chosen and the organization has no logo. */
 export const BRAND_ICON_FALLBACK = "chat";
-/** Widget design: default; institutional (public administration, Bootstrap Italia look, the site's brand colour); minimal; rounded. */
-export const WidgetPreset = z.enum(["default", "institutional", "minimal", "rounded"]);
+/**
+ * Widget design: default; institutional (public administration, Bootstrap Italia look, the site's brand colour); minimal;
+ * rounded; mascot (1.0.55: a character as the button's picture, a mark in the header and beside the answers, the
+ * character above the greeting; the pictures are the widget's own, else the installation's `WIDGET_MASCOT_*`).
+ */
+export const WidgetPreset = z.enum(["default", "institutional", "minimal", "rounded", "mascot"]);
+/**
+ * The installation's mascot pictures (1.0.55), which the `mascot` design shows where a widget sets none of its own:
+ * absolute addresses, null where the installation has none.
+ */
+export const MascotPictures = z.object({
+  /** The still picture on the button. */
+  button: z.string().nullable(),
+  /** Its moving version, played once when a page opens. */
+  buttonMoving: z.string().nullable(),
+  /** The mark in the chat's header. */
+  header: z.string().nullable(),
+  /** The mark beside the assistant's answers. */
+  message: z.string().nullable(),
+  /** The character above the greeting. */
+  welcome: z.string().nullable(),
+});
+export type MascotPictures = z.infer<typeof MascotPictures>;
 /** Icon of a start-screen link. */
 export const LinkIcon = z.enum(["link", "doc", "calendar", "user", "alert", "phone", "mail", "pin"]);
 /** Where the widget keeps the visitor's conversation and session: `session` forgets them when the tab closes (shared PCs). */
@@ -2052,8 +2073,30 @@ export const VerifiedAnswerInput = z.object({
   questionFromVisitor: z.boolean().optional(),
   /** With `id`: the answer's `revision` as it was read (see Revision). Not read for a new answer. */
   ...EditRevision,
+  /**
+   * What the answer is written for (1.0.55), so Insights and the conversation can say it was done: `messageId`, the
+   * assistant reply it corrects (and so the question before it); `gapKey`, the `gapKey` of a knowledge gap of Insights.
+   * Kept as a link to the answer; an id of another organisation or an unknown key links nothing. Not part of the answer.
+   */
+  origin: z.object({ messageId: Id.optional(), gapKey: z.string().regex(/^[0-9a-f]{1,64}$/).optional() }).optional(),
 });
 export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
+
+/**
+ * A verified answer as a save returns it. `origin` (1.0.55), with an `origin` sent: `linked`, whether the answer was
+ * linked to it (false: the answer is saved, the link is not; saving it again with the same `origin` tries again);
+ * `corrected`, for a `messageId`, whether that reply counts as corrected now, as the conversation will say (its
+ * assistant reads the answer's source).
+ */
+export const VerifiedAnswerSaved = VerifiedAnswer.extend({ origin: z.object({ linked: z.boolean(), corrected: z.boolean().optional() }).optional() });
+export type VerifiedAnswerSaved = z.infer<typeof VerifiedAnswerSaved>;
+
+/**
+ * A verified answer written for a question or a reply (1.0.55): the source and answer to open, and when it took
+ * effect (saved, or linked when saved again unchanged). Verified answers are used from the moment they are saved.
+ */
+export const AnswerWritten = z.object({ sourceId: Id, answerId: Id, at: Timestamp });
+export type AnswerWritten = z.infer<typeof AnswerWritten>;
 
 /**
  * Bulk import (e.g. from a spreadsheet), saved whole or not at all. A row whose first question line
@@ -2345,6 +2388,11 @@ export const ModelConnection = z.object({
   /** Saved under another SECRET_KEY, so it cannot be read: enter it again (the model is left out meanwhile). Left out before 1.0.43. */
   apiKeyUnreadable: z.boolean().optional(),
   /**
+   * Saved before AWS Bedrock's address rules, which refuse it now (the reason a save gets): it answers no calls until its
+   * address or key is changed (1.0.55). Absent when they allow it.
+   */
+  addressRefused: z.enum(["bedrock_address_required", "bedrock_address_path", "bedrock_address_https"]).optional(),
+  /**
    * The stored key's version: the random IV of its encryption (nothing of the key), drawn anew whenever a key is saved;
    * null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
    */
@@ -2400,7 +2448,7 @@ const ModelConnectionFields = {
   name: z.string().min(1).max(100),
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable(),
-  model: z.string().min(1).max(200),
+  model: z.string().trim().min(1).max(200),
   /** Write-only. On update: omit to keep the stored key, null to remove it. */
   apiKey: z.string().min(1).max(4096).nullable(),
   aliases: z.array(ModelAliasName).min(1).max(10),
@@ -2466,7 +2514,7 @@ export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 export const ModelConnectionProbe = z.object({
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable().default(null),
-  model: z.string().min(1).max(200).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
   apiKey: z.string().min(1).max(4096).nullable().optional(),
   connectionId: Id.optional(),
 });
@@ -2519,6 +2567,12 @@ export const AdminConversation = z.object({
   handoffRequestedAt: Timestamp.nullable().optional(),
   handoffReason: z.string().nullable().optional(),
   handoffResolvedAt: Timestamp.nullable().optional(),
+  /**
+   * Who closed the request (1.0.55): the name in the console of the person on the team, or the name of the key, that
+   * closed it. Null when nobody did (nobody joined in time, the person cancelled, an idle channel), while it is open
+   * again, and for requests closed before 1.0.55.
+   */
+  handoffResolvedBy: z.string().nullable().optional(),
   /** When a person last handed the conversation back to the assistant without closing it (1.0.42); a new request or a take-over clears it. */
   handoffReleasedAt: Timestamp.nullable().optional(),
   /** Since when the request has been waiting for a person (1.0.42): the last hand-back after it, else the request; null when not waiting. */
@@ -2547,6 +2601,11 @@ export const AdminConversation = z.object({
   mode: z.enum(["assistant", "human"]).optional(),
   /** The person handling the conversation in `human` mode. */
   assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
+  /**
+   * How the request is handled, as read now (1.0.55): an opaque token that every take-over (forced, by a key, or by the
+   * same person again), hand-back, close and new request changes. Send it back as the release's `ifAssignment`.
+   */
+  assignment: z.string().optional(),
   /** When the visitor acknowledged the widget's privacy notice here (1.0.43); null = not asked or not given. */
   privacyAcknowledgedAt: Timestamp.nullable().optional(),
   /** The channel the conversation came from (1.0.52); null for a website widget. Its details: GET /v1/admin/conversations/{id}/channel. */
@@ -2618,6 +2677,49 @@ export const AgentReplyRequest = z.object({
 export const ReleaseRequest = z.object({
   /** Mark the handoff as resolved (default) or put it back in the waiting queue. */
   resolve: z.boolean().default(true),
+  /**
+   * Only if it is still handled as the caller saw it (1.0.55): the conversation's `assignment` as read. Otherwise nothing
+   * changes and the answer is 409: `already_handled`, with who handles it now, when someone else does; `request_changed`
+   * when it was handed back, closed or asked for again meanwhile. A close does not close a request a colleague took
+   * meanwhile, a key's included. Left out: no check with an admin key (as before 1.0.55); 409 `refresh` from a console session.
+   */
+  ifAssignment: z.string().max(64).optional(),
+});
+
+/** A browser's push subscription, as PushSubscription.toJSON() gives it (1.0.55). */
+export const PushSubscriptionInput = z.object({
+  endpoint: z.string().url().max(2048),
+  keys: z.object({
+    /** The browser's P-256 public key, base64url (65 bytes). */
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{86,88}={0,2}$/),
+    /** The browser's auth secret, base64url (16 bytes). */
+    auth: z.string().regex(/^[A-Za-z0-9_-]{22,24}={0,2}$/),
+  }),
+  expirationTime: z.number().nullable().optional(),
+});
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
+
+/** Alerts on this computer for the signed-in person (1.0.55). */
+export const MyAlerts = z.object({
+  /** Whether the server sends alerts while the console is closed (Web Push); false: only while a console tab is open. */
+  push: z.boolean(),
+  /** The server's public key, for PushManager.subscribe; null without push. */
+  publicKey: z.string().nullable(),
+  /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
+  device: z.boolean(),
+  /** When the push service last accepted an alert for that computer; null: none yet, or none registered. */
+  lastSentAt: Timestamp.nullable(),
+  /** Alerts in a row its push service did not accept (unreachable from the server, or refused); 0 after one it accepts. */
+  failures: z.number().int(),
+  /** Whether this person may answer requests (alerts are only for them). */
+  answers: z.boolean(),
+});
+export type MyAlerts = z.infer<typeof MyAlerts>;
+
+export const MyAlertsDevice = z.object({
+  subscription: PushSubscriptionInput,
+  /** The language of the alerts' words (the console's language); others fall back to English. */
+  language: z.string().min(2).max(10).optional(),
 });
 
 export const UsageSummary = z.object({
@@ -3302,7 +3404,14 @@ export const TenantSettings = z.object({
   /** Analyse the last 7 days every week and send the `insights.digest` webhook. */
   weeklyDigest: z.boolean(),
   /** Read-only: the server's defaults, used when the values above are null. null = none (keep forever, no daily limit). */
-  serverDefaults: z.object({ retentionDays: z.number().int().nullable(), dailyTokenBudget: z.number().int().nullable() }).optional(),
+  serverDefaults: z
+    .object({
+      retentionDays: z.number().int().nullable(),
+      dailyTokenBudget: z.number().int().nullable(),
+      /** The installation's mascot pictures for the `mascot` design (1.0.55); absent from older servers. */
+      mascot: MascotPictures.optional(),
+    })
+    .optional(),
   /** How the admin console looks: name, logo, accent colour, support contact. */
   brand: ConsoleBrand,
   /**
@@ -3390,6 +3499,13 @@ export const VendorSettingsView = z.object({
 export type VendorSettingsView = z.infer<typeof VendorSettingsView>;
 
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
+/**
+ * A knowledge gap (1.0.55): `gapKey` names its question (send it as a verified answer's `origin.gapKey`); `assistantIds`,
+ * the assistants it was asked in; `answer`, a verified answer saved for it after it was last asked, read by all of
+ * them, linked or the only one with the same question. Asked again without an answer after that: open again, without
+ * `answer`.
+ */
+const GapQuestion = CountedQuestion.extend({ gapKey: z.string().optional(), assistantIds: z.array(Id).optional(), answer: AnswerWritten.optional() });
 
 export const Insights = z.object({
   from: Timestamp,
@@ -3404,10 +3520,21 @@ export const Insights = z.object({
   /** Share of rated answers that were rated up (0..1), null without ratings. */
   satisfaction: z.number().nullable(),
   topQuestions: z.array(CountedQuestion),
-  /** Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. */
-  knowledgeGaps: z.array(CountedQuestion),
-  /** Answers rated down, most recent first. */
-  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp })),
+  /**
+   * Questions without an answer (as `unanswered`), most frequent first: write or fix these docs first. From 1.0.55 the
+   * 20 most asked open ones and the 20 most asked answered ones (with `answer`), among the 500 most asked.
+   */
+  knowledgeGaps: z.array(GapQuestion),
+  /**
+   * Knowledge gaps of the period still open (1.0.55): all of them, less those of the 500 most asked a verified answer was
+   * saved for since (as the overview counts them). More than the open ones in `knowledgeGaps` when not all are listed.
+   */
+  knowledgeGapsOpen: z.number().int().optional(),
+  /**
+   * Answers rated down, most recent first; `assistantId` (1.0.55), the assistant that answered; `corrected` (1.0.55): a
+   * verified answer saved for it since, read by that assistant (see AdminMessageList).
+   */
+  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, assistantId: Id.optional(), question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp, corrected: AnswerWritten.optional() })),
   tools: z.array(z.object({ name: z.string(), calls: z.number().int(), errors: z.number().int() })),
   /** Questions refused or answers replaced by guardrails, by rule. */
   guardrails: z.array(z.object({ kind: GuardrailKind, count: z.number().int() })),
@@ -3970,6 +4097,11 @@ export const Me = z.object({
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
   tenantName: z.string().optional(),
+  /**
+   * True while the organization has the name the installation's first setup gave it ("Default", 1.0.55): the console
+   * does not show that name. False once it is renamed, and for every other organization.
+   */
+  tenantNameFromSetup: z.boolean().optional(),
   /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
   widgetScope: z.array(Id).nullable().optional(),
   /** The name visitors see when this person answers, as they set it in My account (1.0.51); null: none set. Null for an API key. */

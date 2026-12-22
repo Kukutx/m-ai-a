@@ -9,6 +9,7 @@ import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
+import { resumeAlerts } from "./lib/alerts.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -198,8 +199,9 @@ function render(error) {
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
-  // The organization open now (1.0.51), always in view under the person's name.
-  const org = me.tenantName || "";
+  // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
+  // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
+  const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
   const roleLine = org ? `${role} · ${org}` : role;
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
@@ -263,6 +265,8 @@ function render(error) {
   if (bar && typeof ResizeObserver === "function")
     new ResizeObserver(() => bar.offsetHeight && document.documentElement.style.setProperty("--mobilebar-h", `${bar.offsetHeight}px`)).observe(bar);
   watchWaiting();
+  // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
+  void resumeAlerts();
   route();
 }
 
