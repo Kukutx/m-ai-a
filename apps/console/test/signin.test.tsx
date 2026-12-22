@@ -173,10 +173,11 @@ describe("code field", () => {
 });
 
 describe("the account at the code step", () => {
-  it("has the letters the classic console gives an address, whole on hover", () => {
+  it("has the letters the classic console gives an address, and the address whole", () => {
     expect(["anna.rossi@example.org", "sara@example.org", "m_bianchi-verdi@example.org", ""].map(initials)).toEqual(["AR", "SE", "MB", "?"]);
     wrap(<AccountChip email="anna.rossi@example.org" onChange={() => undefined} />);
-    expect(screen.getByText("anna.rossi@example.org").getAttribute("title")).toBe("anna.rossi@example.org");
+    // One place to go on under itself: before the "@".
+    expect(screen.getByText("anna.rossi@example.org").innerHTML).toBe("anna.rossi<wbr>@example.org");
     expect(screen.getByText("AR")).toBeTruthy();
   });
 });
