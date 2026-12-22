@@ -93,6 +93,11 @@ export default {
     availableUntil: "Una persona del team è disponibile fino alle {time}.",
     handoffRecorded: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna {when}: la risposta arriverà qui.",
     handoffRecordedSoon: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.",
+    handoffTo: {
+      sent: "Ho inoltrato la richiesta a: {team}. La risposta arriverà il prima possibile.",
+      back: "Ho inoltrato la richiesta a: {team}. Al momento non c'è nessuno disponibile. Il servizio riprende {when}: la risposta arriverà qui.",
+      soon: "Ho inoltrato la richiesta a: {team}. Al momento non c'è nessuno disponibile. La risposta arriverà qui quando qualcuno sarà disponibile.",
+    },
     when: {
       at: { today: "oggi alle {time}", tomorrow: "domani alle {time}", weekday: "{weekday} alle {time}", date: "{weekday} {date} alle {time}" },
       atOne: { today: "oggi all'{time}", tomorrow: "domani all'{time}", weekday: "{weekday} all'{time}", date: "{weekday} {date} all'{time}" },
