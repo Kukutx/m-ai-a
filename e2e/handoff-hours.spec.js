@@ -130,9 +130,9 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await expect(form.getByRole("alert")).toHaveText("Verificare il numero di telefono.");
     await expect(phone).toBeFocused();
     await expect(phone).toHaveAccessibleDescription("Verificare il numero di telefono.");
-    // The phone's own error, the one its description names (each field has one, the e-mail's hidden now).
     const below = await form.evaluate((f) => {
       const field = f.querySelector('input[type="tel"]');
+      // The phone's own error, the one its description names (each field has one, the e-mail's hidden now).
       const alert = f.querySelector(`#${field.getAttribute("aria-describedby")}`).getBoundingClientRect();
       return Math.round(alert.top - field.getBoundingClientRect().bottom);
     });
