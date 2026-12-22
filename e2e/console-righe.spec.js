@@ -336,6 +336,30 @@ test("Operator hours: a range that overlaps another is refused with its day and 
   await expect(second.locator("xpath=following-sibling::*[1]")).toContainText("overlaps another range");
 });
 
+test("Operator hours: a special day saved without its date says so right under the date, at 1526, 1024 and 390 px", async ({ page }) => {
+  await hoursWithSpecialDays(page);
+  await page.setViewportSize({ width: 1526, height: 900 });
+  await signIn(page);
+  await openPage(page, "hours");
+  await shownPage(page).getByRole("button", { name: "Add a special day" }).click();
+  const date = shownPage(page).locator("input[type=date]").last();
+  await expect(date).toHaveValue("");
+  for (const width of [1526, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    // The browser refuses the empty date: nothing is sent.
+    await shownPage(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(date).toHaveAttribute("aria-invalid", "true");
+    const at = await date.evaluate((el) => {
+      const msg = document.getElementById(el.dataset.errorId) ?? el.closest(".hours-special").querySelector("[data-field-error]");
+      const [d, m] = [el.getBoundingClientRect(), msg.getBoundingClientRect()];
+      return { left: Math.round(m.left - d.left), below: Math.round(m.top - d.bottom) };
+    });
+    expect(at.left, `${width} px: from the date's left edge`).toBe(0);
+    expect(at.below, `${width} px: right under the date`).toBeGreaterThanOrEqual(0);
+    expect(at.below, `${width} px: right under the date`).toBeLessThanOrEqual(8);
+  }
+});
+
 test("Operator hours on a wide screen: two columns that end close together, the two choices over them, the e-mail's words beside its fields", async ({ page }) => {
   await hoursWithSpecialDays(page);
   await page.setViewportSize({ width: 1920, height: 1100 });
