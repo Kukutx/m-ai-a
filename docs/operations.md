@@ -816,6 +816,11 @@ token works).
 
 ## Console access
 
+Both consoles need Chrome or Edge 117, Firefox 128 or Safari 17 (iOS 17), or
+later: they use `:has()`, container queries, subgrid, `color-mix()`,
+`@property` and the Popover API. An older browser gets a notice on the
+sign-in page. The chat widget runs from Chrome 90, Firefox 90 and Safari 15.
+
 People sign in to the console with single sign-on or with a password of the
 console's own ([access.md](access.md)). For the e-mails that passwords need
 (set-password links, forgot password, notices) and the e-mail to the office

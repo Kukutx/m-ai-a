@@ -84,6 +84,59 @@ test("a long page form on a phone keeps Save at the bottom of the screen once it
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
+test("a widget's window on a phone: its title, its parts and its fields start together, and a choice's circle keeps its size", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "widgets");
+  await shown(page).getByRole("button", { name: /^Edit/ }).first().click();
+  const dlg = page.locator("dialog[open]");
+  await dlg.getByRole("tab", { name: "Texts for visitors" }).click();
+  const choices = dlg.locator("label.choice:visible");
+  await expect(choices.first()).toBeVisible();
+  const at = await choices.evaluateAll((all) => all.map((el) => ({ width: el.querySelector("input").getBoundingClientRect().width, words: el.querySelector("span").getBoundingClientRect().left })));
+  expect(at.length).toBeGreaterThan(1);
+  // One of them has a long explanation: it squeezed its circle, and its words started before the other's.
+  for (const x of at) expect(x.width, JSON.stringify(at)).toBe(20);
+  expect(new Set(at.map((x) => Math.round(x.words))).size, JSON.stringify(at)).toBe(1);
+  const left = (selector) => dlg.locator(selector).first().evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().left; });
+  expect(Math.abs((await left(":scope > .top h2")) - (await left(".sf-panel:not([hidden]) h3, .sf-panel:not([hidden]) h2")))).toBeLessThan(1.1);
+});
+
+test("what unfolds on a phone is big enough for a finger, and a second line starts under the first", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "mcp");
+  const summary = shown(page).locator("details.fold>summary").first();
+  await expect(summary).toBeVisible();
+  const lines = await summary.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const box = el.getBoundingClientRect();
+    return { height: box.height, starts: [...new Set([...range.getClientRects()].filter((r) => r.width > 20).map((r) => Math.round(r.left)))] };
+  });
+  // The words take two lines here («Use this knowledge from other AI tools» with large text).
+  expect(lines.starts, JSON.stringify(lines)).toHaveLength(1);
+  expect(lines.height).toBeGreaterThanOrEqual(44);
+  await goTo(page, "settings");
+  const advanced = shown(page).locator(".fm-more:not(.fm-more-inline)>summary:visible");
+  await expect(advanced.first()).toBeVisible();
+  expect(Math.min(...(await advanced.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
+});
+
+test("a conversation's title and its «⋯» stand on one line on a phone", async ({ page }) => {
+  await page.route(/\/v1\/admin\/conversations(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const at = new Date().toISOString();
+    const row = { id: "conv_e2e_line", title: "Good morning", messageCount: 2, createdAt: at, updatedAt: at, lastMessageAt: at, subjectId: "anon:e2e-line", subjectKind: "anonymous" };
+    await route.fulfill({ response, json: { ...json, items: [{ ...(json.items?.[0] ?? {}), ...row }] } });
+  });
+  await signIn(page);
+  await goTo(page, "conversations");
+  const row = shown(page).locator("tbody tr").filter({ hasText: "Good morning" });
+  await expect(row).toHaveCount(1);
+  const middle = (el) => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; };
+  expect(Math.abs((await row.locator(".cell-btn").evaluate(middle)) - (await row.locator("td.row .btn").last().evaluate(middle)))).toBeLessThan(1.1);
+});
+
 test("the bar at the bottom of a phone's screen is one row, the state and Save; what else a form offers is at its end, and an error takes a third of the screen at most", async ({ page }) => {
   await signIn(page);
   await goTo(page, "settings");

@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ settings: the installation's language and the organization's name
 import { LANG, LANGS, setLang, tx } from "../lib/i18n.js";
 import { allowed } from "../lib/auth.js";
-import { api, busySubmit, errorNotice, guardUnsaved, h, helpLine, notice } from "../lib/ui.js";
-import { field, row } from "../lib/form.js";
+import { api, busySubmit, errorNotice, guardUnsaved, h, helpLine } from "../lib/ui.js";
+import { field, row, saveBar } from "../lib/form.js";
+import { readout } from "../lib/readout.js";
 
 /** GET /settings/installation; null when it cannot be read (an older server has none). */
 export const readInstallation = () =>
@@ -17,6 +18,24 @@ export const readInstallation = () =>
  * Settings card, read-only when the operator of the server sets them.
  */
 export function installationCard(view, { firstRun = false } = {}) {
+  // Set by the operator of the server: the two values as text.
+  if (!view.editable && !firstRun) {
+    return h(
+      "section",
+      { class: "card set-installation", "aria-labelledby": "installation-title" },
+      h("h2", { id: "installation-title", text: tx("Language and organization") }),
+      helpLine(
+        tx("The language of this installation and your organization's name."),
+        tx("New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language."),
+        "muted",
+      ),
+      h("p", { class: "notice small", text: tx("Set by the operator of this server.") }),
+      readout([
+        [tx("Installation language"), view.languages.find((l) => l.code === view.language)?.name ?? view.language],
+        [tx("Organization name"), view.organization],
+      ]),
+    );
+  }
   const ro = !view.editable;
   const language = h(
     "select",
@@ -38,7 +57,8 @@ export function installationCard(view, { firstRun = false } = {}) {
             if (firstRun && next.language !== LANG && next.language in LANGS) return setLang(next.language);
             // The organization's name is in the menu and the organization switcher: shown again from the start.
             if (firstRun || next.organization !== view.organization) return location.reload();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            bar.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -54,9 +74,11 @@ export function installationCard(view, { firstRun = false } = {}) {
     ),
     ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
     row(field(tx("Installation language"), language), field(tx("Organization name"), organization, tx("Shown in the console and in its e-mails."))),
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: firstRun ? tx("Save and start") : tx("Save") })),
+    // The first run asks once and has nothing saved to compare with: its button can always be pressed.
+    firstRun ? [msg, h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save and start") }))] : null,
   );
+  const bar = firstRun || ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  if (bar) form.append(bar.el);
   const done = guardUnsaved(form);
   const id = firstRun ? "first-run-title" : "installation-title";
   // A named region, so assistive technology (and tests) find it by its title.

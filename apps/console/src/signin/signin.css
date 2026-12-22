@@ -87,15 +87,11 @@
   display: flex;
   align-items: flex-start;
   gap: 0.625rem;
-  & > :is(img, span) {
+  & > img {
     width: var(--mark);
     height: var(--mark);
     margin-top: calc((2.775rem - var(--mark)) / 2);
     border-radius: var(--radius);
-  }
-  & svg {
-    width: 1.125rem;
-    height: 1.125rem;
   }
   & > div {
     min-width: 0;

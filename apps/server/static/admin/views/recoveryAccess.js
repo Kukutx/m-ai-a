@@ -34,7 +34,8 @@ export function recoveryCard() {
     card.hidden = false;
     card.replaceChildren(...draw(list.items, load));
   };
-  void load();
+  // The page waits for it with the rest of its data (supportAccess.js).
+  card.ready = load();
   return card;
 }
 

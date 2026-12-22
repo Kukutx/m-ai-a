@@ -47,7 +47,7 @@ export async function evals(main) {
                   h("td", { "data-label": tx("Questions"), text: fmtNumber(x.caseCount) }),
                   h("td", { "data-label": tx("Last run") }, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted", text: fmtDate(x.lastRun.createdAt) }) : null),
                   h("td", { "data-label": tx("Score"), text: pctOf(x.lastRun?.score) }),
-                  h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: tx("Open"), onclick: () => (location.hash = `#/evals/${x.id}`) })),
+                  h("td", { class: "row" }, rowAction("open", tx("Open"), { onclick: () => (location.hash = `#/evals/${x.id}`) })),
                 ),
               ),
             ),
@@ -460,10 +460,8 @@ async function evalSuite(main, id) {
                         "td",
                         { class: "row" },
                         rowAction("edit", tx("Edit"), { onclick: () => caseForm(id, c, reload) }),
-                        h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                        rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             const question = c.question.length > 80 ? `${c.question.slice(0, 80)}…` : c.question;
                             if (!(await confirmAction(ask(tx("Delete the question \"{0}\" from this test set?"), question), tx("Delete")))) return;

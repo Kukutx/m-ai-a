@@ -15,10 +15,9 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { ChevronLeft } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { api } from "../session/api";
-import { MenuMark } from "../shell/MenuMark";
 import { PrefsMenu } from "../shell/PrefsMenu";
 import { SupportLine } from "../shell/SupportLine";
 
@@ -38,7 +37,8 @@ export function useSignInBrand() {
 
 /**
  * The logo beside the name, drawn as it comes (a mark with its own shape): the first of `sources` that loads (the
- * organisation's, then the installation's mark, brandLogos). Without one, nothing here (MenuMark: the product's own).
+ * organisation's, the installation's mark, the product's: brandLogos, brandMarks). With none, nothing: the name stands
+ * alone and the layout closes up (no letter in a box).
  */
 export function BrandMark({ sources, className = "size-10", alt = "", onMissing }: { sources: readonly string[]; className?: string; alt?: string; onMissing?: () => void }) {
   const [failed, setFailed] = React.useState(0);
@@ -147,7 +147,7 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
     </div>
   ) : (
     <div className="signin-product">
-      {orgLogo ? <BrandMark sources={[orgLogo]} className="" alt={orgLogoAlt} onMissing={() => setOrgLogoMissing(true)} /> : <MenuMark sources={[]} className="" />}
+      <BrandMark sources={orgLogo ? [orgLogo] : brandMarks(null)} className="" alt={orgLogo ? orgLogoAlt : ""} onMissing={() => setOrgLogoMissing(true)} />
       <div>
         <div className="font-heading font-bold text-heading">{name}</div>
         <div className="font-medium text-muted-foreground">{subtitle}</div>
