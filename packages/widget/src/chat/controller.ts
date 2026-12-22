@@ -403,7 +403,7 @@ export class ChatController {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
       // What another tab said was of the one left: the server says how this one stands.
-      this.human.elsewhere = false;
+      this.human.elsewhere = null;
     }
     this.conversationId = id;
     this.d.client.set("conversation", id);

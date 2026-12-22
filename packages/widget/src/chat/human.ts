@@ -89,7 +89,7 @@ export function availability(env: { cfg?: PublicWidgetConfig | null; lang?: stri
   const a = env.cfg?.handoff?.enabled ? env.cfg.handoff.availability : undefined;
   const [lang, l] = language(env);
   const text = a && l?.availability?.trim();
-  const own = a?.open === false && env.cfg!.handoff!.returns?.find((r) => r.at === a.opensAt)?.texts[env.lang!];
+  const own = a && !a.open && env.cfg!.handoff!.returns?.find((r) => r.at === a.opensAt)?.texts[env.lang!];
   return a && text ? { open: a.open, text: own || text, lang: own ? env.lang : lang } : null;
 }
 
@@ -185,16 +185,10 @@ export class Human {
    * the conversation made before one began holds no more, also once it failed, was cancelled or ended.
    */
   began = 0;
-  /** Another tab asks for a person in this conversation (1.0.56), until the server says here how that stands. */
-  elsewhere = false;
-  private tabTimer?: number;
-  /** Requests for a person on their way to the server. */
-  private sending = 0;
-
-  /** A request for a person is on its way to the server: sent, not answered yet. */
-  get requesting(): boolean {
-    return this.sending > 0;
-  }
+  /** Another tab asks for a person in this conversation (1.0.56), until the server says here how that stands: the timer that asks it (heard). */
+  elsewhere: number | null = null;
+  /** Requests for a person on their way to the server: sent, not answered yet. */
+  requesting = 0;
 
   /**
    * Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting). The other tabs hear
@@ -203,14 +197,14 @@ export class Human {
   async sent<T>(id: string, send: () => Promise<T>): Promise<T> {
     const say = () => this.d.view.asks(id);
     this.began++;
-    this.sending++;
+    this.requesting++;
     say();
     const again = setInterval(say, TAB_SAYS_MS);
     try {
       return await send();
     } finally {
       clearInterval(again);
-      this.sending--;
+      this.requesting--;
     }
   }
 
@@ -221,14 +215,14 @@ export class Human {
    */
   heard(id: unknown) {
     if (id !== this.chat.conversationId) return;
-    this.elsewhere = true;
+    // Only the latest word's timer asks.
+    const timer = setTimeout(() => {
+      if (this.elsewhere === timer && !this.chat.destroyed) this.reread().catch((err) => notTheirs(err) || this.heard(id));
+    }, TAB_ASK_MS);
+    this.elsewhere = timer;
     // An answer of the server still on its way is older than this.
     this.seen++;
     this.d.view.syncHandoff();
-    clearTimeout(this.tabTimer);
-    this.tabTimer = setTimeout(() => {
-      if (this.elsewhere && !this.chat.destroyed) this.reread().catch((err) => notTheirs(err) || this.heard(id));
-    }, TAB_ASK_MS);
   }
 
   /**
@@ -345,7 +339,7 @@ export class Human {
    * another tab, a check or a reload sees it too; `key` otherwise.
    */
   private updated(conv: Conversation, key?: string) {
-    this.elsewhere = false;
+    this.elsewhere = null;
     const ended = conv.handoffEnded;
     const assistant = conv.mode !== "human";
     // A move (1.0.55) is told once per move, by when it was made, in every tab and after a reload.
@@ -660,8 +654,8 @@ export class Human {
     this.unfollow();
     this.waiting = false;
     this.lastEnded = null;
-    this.waitingSince = this.expiresAt = this.askedAt = null;
-    this.contactGiven = this.away = this.elsewhere = false;
+    this.waitingSince = this.expiresAt = this.askedAt = this.elsewhere = null;
+    this.contactGiven = this.away = false;
     this.team = undefined;
     this.setMode("assistant", null, false);
   }

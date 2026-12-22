@@ -790,13 +790,13 @@ class App {
    */
   private helped(): boolean {
     const { human } = this.chat;
-    return human.mode === "human" || human.requesting || (human.pending && !human.left);
+    return human.mode === "human" || human.requesting > 0 || (human.pending && !human.left);
   }
 
   /** A request for a person is open in this tab's conversation, also one left or on its way, or a person answers. */
   private personHere(): boolean {
     const { human, conversationId } = this.chat;
-    return human.mode === "human" || human.pending || human.requesting || (!!conversationId && human.note()?.c === conversationId);
+    return human.mode === "human" || human.pending || human.requesting > 0 || (!!conversationId && human.note()?.c === conversationId);
   }
 
   /** The question removed with the banners of a view the visitor left: a Yes still waiting writes nothing. */
@@ -1656,8 +1656,8 @@ class App {
     // When someone is back where the request went, by its own hours and in its language (1.0.56): the server's line; no
     // other one's, and not once that time has passed with the chat open. For a request left only with an opening known: its
     // notice says the rest.
-    const back = this.env.cfg?.handoff?.returns?.find((r) => r.teams.includes(human.team ?? null));
-    const more = (back && (back.at ? Date.parse(back.at) > this.client.now() : !left) && back.texts[l]) || (left ? "" : t.handoffMeanwhile);
+    const back = this.env.cfg?.handoff?.returns?.find((r) => r.teams.includes(human.team ?? null) && (r.at ? Date.parse(r.at) > this.client.now() : !left));
+    const more = back?.texts[l] || (left ? "" : t.handoffMeanwhile);
     this.waitMore.textContent = more;
     this.waitMore.hidden = !more || this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;

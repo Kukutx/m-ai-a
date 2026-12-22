@@ -2,7 +2,7 @@
 import type { Conversation, ConversationEvent, Message, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
-import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS } from "../src/chat/human.js";
+import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS, TAB_ASK_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
 import { STRINGS, type Strings } from "../src/i18n/index.js";
 import type { ToolRegistration } from "../src/shared.js";
@@ -199,20 +199,35 @@ describe("what another tab said of a conversation (1.0.56)", () => {
     const s = setup();
     await s.chat.load("conv_1");
     s.chat.human.heard("conv_1");
-    expect(s.chat.human.elsewhere).toBe(true);
+    expect(s.chat.human.elsewhere).toBeTruthy();
     // The same one read again: not left.
     await s.chat.load("conv_1");
-    expect(s.chat.human.elsewhere).toBe(true);
+    expect(s.chat.human.elsewhere).toBeTruthy();
     await s.chat.load("conv_2");
     await s.chat.load("conv_1");
-    expect(s.chat.human.elsewhere).toBe(false);
+    expect(s.chat.human.elsewhere).toBeNull();
     // A new chat too; what is said of the one left is not about this one.
     s.chat.human.heard("conv_1");
     s.chat.reset();
-    expect(s.chat.human.elsewhere).toBe(false);
+    expect(s.chat.human.elsewhere).toBeNull();
     s.chat.human.heard("conv_1");
-    expect(s.chat.human.elsewhere).toBe(false);
+    expect(s.chat.human.elsewhere).toBeNull();
     s.chat.destroy();
+  });
+
+  it("goes when the conversation is put aside behind the question whether to continue: the server is asked nothing meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ stored: "conv_1" });
+      s.chat.human.heard("conv_1");
+      expect(s.chat.human.elsewhere).toBeTruthy();
+      s.chat.putAside();
+      await vi.advanceTimersByTimeAsync(TAB_ASK_MS + 1000);
+      expect(s.client.getConversation).not.toHaveBeenCalled();
+      s.chat.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
