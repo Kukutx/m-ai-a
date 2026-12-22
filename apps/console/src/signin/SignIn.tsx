@@ -1,44 +1,41 @@
 /**
- * Signing in, on today's routes (row 45, design §7.2): e-mail and password, the second factor (authenticator code
- * or recovery code), setting up the authenticator app with its QR code, recovery codes shown once, the admin key,
- * forgotten password, and a set-password link (`#/set-password?token=…`, from "Forgot password?" asked here). Each step
- * is a state here, never an address: a pending sign-in stays out of the URL, and a link's token leaves the address
- * bar as soon as the page opens.
+ * Signing in, joined to the server: e-mail and password, single sign-on, the admin key under "Other ways to sign in",
+ * the second factor (authenticator code or recovery code), setting up the authenticator app with its QR code, recovery
+ * codes shown once, forgotten password, and a set-password link (`#/set-password?token=…`, from "Forgot password?"
+ * asked here). The steps are drawn in screens.tsx, as the classic console's. Each step is a state here, never an
+ * address: a pending sign-in stays out of the URL, and a link's token leaves the address bar as soon as the page opens.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AuthMethods, PasswordLinkInfo, SignInStep, TotpSetup } from "@m-ai-a/protocol";
+import type { AuthMethods, PasswordLinkInfo, SignInStep as SignInAnswer, TotpSetup } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Checkbox } from "@m-ai-a/ui/components/checkbox";
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@m-ai-a/ui/components/field";
-import { Input } from "@m-ai-a/ui/components/input";
-import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, KeyRound } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useSession } from "../session/session";
 import { AuthLayout } from "./AuthLayout";
-import { CodeField } from "./CodeField";
-import { AccountChip } from "./parts";
+import { FormError } from "./parts";
 import { RecoveryCodesView } from "./RecoveryCodes";
-import { LinkInvalidStep, SetPasswordStep } from "./screens";
+import { CodesLeftStep, ForgotSentStep, ForgotStep, LinkInvalidStep, SecondFactorStep, SetPasswordStep, SetupStep, SignInStep, type SignInOrganization } from "./screens";
 import { TotpEnrolment } from "./TotpEnrolment";
 import { mustRestart, signInMessage } from "./errors";
 
+/** The answer that ends a sign-in, with its session. */
+type Done = Extract<SignInAnswer, { next: "done" }>;
+
 type Step =
-  | { kind: "password"; notice?: string }
-  | { kind: "key" }
-  | { kind: "forgot" }
-  | { kind: "forgot-sent" }
-  | { kind: "second-factor"; pending: string; methods: string[]; mode: "totp" | "recovery"; email: string | null }
+  | { kind: "sign-in"; notice?: string; email?: string }
+  | { kind: "forgot"; email: string }
+  | { kind: "forgot-sent"; email: string }
+  | { kind: "second-factor"; pending: string; methods: string[]; mode: "totp" | "recovery"; email: string }
   | { kind: "set-password"; token: string }
-  | { kind: "setup"; pending: string; postponable: boolean; dueAt: string | null; afterReset: boolean }
-  | { kind: "totp"; pending: string; setup: TotpSetup; postponable: boolean }
-  | { kind: "codes"; codes: string[]; token: string }
-  | { kind: "codes-left"; left: number; token: string };
+  | { kind: "setup"; pending: string; postponable: boolean; dueAt: string | null; afterReset: boolean; email: string }
+  | { kind: "totp"; pending: string; setup: TotpSetup; email: string }
+  | { kind: "codes"; answer: Done; codes: string[] }
+  | { kind: "codes-left"; answer: Done; left: number };
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar (as the classic console). */
 const LINK_KEY = "m-ai-a-set-password";
@@ -86,15 +83,18 @@ function forgetLinkToken() {
 
 /** `ended`: the session ended (it says so); `kept`: over the pages, which keep what was typed (SignInAgain). */
 export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?: boolean }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const session = useSession();
+  // Every sign-in ends in one of these two, wherever it went through: the server's last answer, or the admin key.
+  const enter = (answer: Done) => session.signedIn(answer.token);
+  const enterWithKey = (key: string) => session.signedIn(key);
+
   const methods = useQuery({ queryKey: ["auth", "methods"], queryFn: () => api<AuthMethods>("/auth/methods") });
   // A set-password link opens its own step; not over the pages (kept), which only sign the same person in again.
-  const [step, setStep] = React.useState<Step | null>(() => {
+  const [step, setStep] = React.useState<Step>(() => {
     const token = kept ? null : takeLinkToken();
-    return token ? { kind: "set-password", token } : null;
+    return token ? { kind: "set-password", token } : { kind: "sign-in" };
   });
-  const current: Step = step ?? (methods.data?.keyFirst ? { kind: "key" } : { kind: "password" });
 
   // A link opened in a tab that already shows the sign-in (pasted in its address bar) changes only the fragment.
   React.useEffect(() => {
@@ -107,45 +107,47 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     return () => removeEventListener("hashchange", onHash);
   }, [kept]);
 
-  const restart = (notice?: string) => setStep({ kind: "password", notice });
+  /** Back to the first step: with the address typed before, unless the person asked for another account. */
+  const restart = (email = "", notice?: string) => setStep({ kind: "sign-in", email, notice });
 
-  // The admin key and forgotten-password screens get an entry in the browser's history, so Back (also Android's)
-  // returns to the sign-in instead of leaving the console. Not over the pages (kept): the history is theirs, and it
-  // stays as it is while the sign-in covers them (their Back does nothing then).
+  // "Forgot password?" gets an entry in the browser's history, so Back (also Android's) returns to the sign-in instead
+  // of leaving the console. Not over the pages (kept): the history is theirs, and it stays as it is while the sign-in
+  // covers them (their Back does nothing then).
   const pushed = React.useRef(false);
-  const openSub = (next: Step) => {
+  const openForgot = (email: string) => {
     if (!kept && !pushed.current) {
       history.pushState(history.state, "");
       pushed.current = true;
     }
-    setStep(next);
+    setStep({ kind: "forgot", email });
   };
-  const backFromSub = () => {
+  const closeForgot = () => setStep((s) => ({ kind: "sign-in", email: s.kind === "forgot" || s.kind === "forgot-sent" ? s.email : "" }));
+  const leaveForgot = () => {
     if (pushed.current) history.back();
-    else restart();
+    else closeForgot();
   };
   React.useEffect(() => {
     const onPop = () => {
       if (!pushed.current) return;
       pushed.current = false;
-      setStep({ kind: "password" });
+      closeForgot();
     };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
   }, []);
 
-  /** Where a sign-in answer leads; `email`: the account's, shown on the code step. */
-  const follow = async (answer: SignInStep, email: string | null = null) => {
+  /** Where the server's answer leads; `email`: the account's, shown on the code step. */
+  const follow = async (answer: SignInAnswer, email: string) => {
     if (answer.next === "second-factor") {
       setStep({ kind: "second-factor", pending: answer.pending, methods: answer.methods, mode: answer.methods.includes("totp") ? "totp" : "recovery", email });
     } else if (answer.next === "setup") {
-      setStep({ kind: "setup", pending: answer.pending, postponable: answer.postponable, dueAt: answer.dueAt, afterReset: answer.afterReset ?? false });
+      setStep({ kind: "setup", pending: answer.pending, postponable: answer.postponable, dueAt: answer.dueAt, afterReset: answer.afterReset ?? false, email });
     } else if (answer.recoveryCodes?.length) {
-      setStep({ kind: "codes", codes: answer.recoveryCodes, token: answer.token });
+      setStep({ kind: "codes", answer, codes: answer.recoveryCodes });
     } else if (answer.recoveryCodesLeft !== undefined) {
-      setStep({ kind: "codes-left", left: answer.recoveryCodesLeft, token: answer.token });
+      setStep({ kind: "codes-left", answer, left: answer.recoveryCodesLeft });
     } else {
-      await session.signedIn(answer.token);
+      await enter(answer);
     }
   };
 
@@ -165,81 +167,73 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           <AlertCircle />
           <AlertDescription>{t("The ways to sign in could not be loaded. Check the connection and try again.")}</AlertDescription>
         </Alert>
-        <Button wrap className="mt-4 w-full" variant="outline" onClick={() => void methods.refetch()}>
+        <Button wrap variant="flat" size="xl" className="mt-4 w-full" onClick={() => void methods.refetch()}>
           {t("Try again")}
         </Button>
       </AuthLayout>
     );
   }
 
-  switch (current.kind) {
-    case "password":
+  switch (step.kind) {
+    case "sign-in":
       return (
-        <PasswordStep
+        <FirstStep
           methods={methods.data}
+          email={step.email}
           notice={
-            current.notice ??
-            (kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : undefined)
+            step.notice ??
+            (kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : null)
           }
-          onAnswer={follow}
           losesTyped={kept && hasUnsavedChanges()}
-          onKey={() => openSub({ kind: "key" })}
-          onForgot={() => openSub({ kind: "forgot" })}
+          onAnswer={follow}
+          onKey={enterWithKey}
+          onForgot={openForgot}
         />
       );
-    case "key":
-      return <KeyStep methods={methods.data} onBack={methods.data.keyFirst && !methods.data.password.enabled ? undefined : backFromSub} />;
     case "forgot":
-      return <ForgotStep onSent={() => setStep({ kind: "forgot-sent" })} onBack={backFromSub} />;
+      return <Forgot email={step.email} onSent={(email) => setStep({ kind: "forgot-sent", email })} onBack={leaveForgot} />;
     case "forgot-sent":
-      return (
-        <AuthLayout title={t("Check your e-mail")} description={t("If the address belongs to an account that signs in with a password, a link to set a new one is on its way. It works for 30 minutes.")}>
-          <Button wrap className="w-full" variant="outline" onClick={backFromSub}>
-            {t("Back to sign-in")}
-          </Button>
-        </AuthLayout>
-      );
+      return <ForgotSentStep email={step.email} onResend={() => setStep({ kind: "forgot", email: step.email })} onBack={leaveForgot} />;
     case "second-factor":
-      return <SecondFactorStep step={current} onAnswer={follow} onRestart={restart} onMode={(mode) => setStep({ ...current, mode })} />;
+      return <SecondFactor step={step} onAnswer={(answer) => follow(answer, step.email)} onRestart={restart} onMode={(mode) => setStep({ ...step, mode })} />;
     case "set-password":
       return (
         <SetPasswordLink
           // A new link pasted in this tab starts clean: nothing of the previous one (refused, its pending save) carries over.
-          key={current.token}
-          token={current.token}
+          key={step.token}
+          token={step.token}
           forgotPassword={methods.data.password.forgotPassword}
           onAnswer={follow}
           onLeave={(next) => {
             forgetLinkToken();
-            setStep(next === "forgot" ? { kind: "forgot" } : { kind: "password" });
+            setStep(next === "forgot" ? { kind: "forgot", email: "" } : { kind: "sign-in" });
           }}
         />
       );
     case "setup":
       return (
-        <SetupStep
-          step={current}
-          onTotp={(setup) => setStep({ kind: "totp", pending: current.pending, setup, postponable: current.postponable })}
-          onAnswer={follow}
+        <Setup
+          step={step}
+          due={step.dueAt ? new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(step.dueAt)) : null}
+          onTotp={(setup) => setStep({ kind: "totp", pending: step.pending, setup, email: step.email })}
+          onAnswer={(answer) => follow(answer, step.email)}
           onRestart={restart}
         />
       );
     case "totp":
-      return <TotpEnrolment pending={current.pending} setup={current.setup} onAnswer={follow} onRestart={restart} onBack={() => restart()} />;
-    case "codes":
-      return <RecoveryCodesView codes={current.codes} onDone={() => session.signedIn(current.token)} />;
-    case "codes-left":
       return (
-        <AuthLayout title={t("You used a recovery code")}>
-          <div className="flex flex-col gap-4">
-            <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", current.left)}</p>
-            <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
-            <Button wrap className="w-full" onClick={() => void session.signedIn(current.token)}>
-              {t("Continue")}
-            </Button>
-          </div>
-        </AuthLayout>
+        <TotpEnrolment
+          pending={step.pending}
+          setup={step.setup}
+          onAnswer={(answer) => follow(answer, step.email)}
+          onRestart={(notice) => restart(step.email, notice)}
+          onBack={() => restart(step.email)}
+        />
       );
+    case "codes":
+      return <RecoveryCodesView codes={step.codes} onDone={() => enter(step.answer)} />;
+    case "codes-left":
+      return <CodesLeftStep left={step.left} onContinue={() => void enter(step.answer)} />;
   }
 }
 
@@ -281,361 +275,208 @@ function useSubmit() {
   return { busy, error, setError, run, quiet };
 }
 
-/** Puts focus back in a field after a refused try, its text selected for retyping. */
+/** Puts focus back in a field after a refused try, its text selected for retyping, or on the first choice of a list. */
 function refocus(id: string) {
   const el = document.getElementById(id);
-  if (el instanceof HTMLInputElement) {
-    el.focus();
-    el.select();
-  }
+  el?.focus();
+  if (el instanceof HTMLInputElement) el.select();
 }
 
-function FormError({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <Alert variant="destructive" role="alert">
-      <AlertCircle />
-      <AlertDescription>{message}</AlertDescription>
-    </Alert>
-  );
-}
-
-function PasswordStep({
+/** The first step's two forms, each with its own request: e-mail and password, and the admin key. */
+function FirstStep({
   methods,
+  email,
   notice,
+  losesTyped,
   onAnswer,
-  losesTyped = false,
   onKey,
   onForgot,
 }: {
   methods: AuthMethods;
-  notice?: string;
-  onAnswer: (a: SignInStep, email: string) => Promise<void>;
+  email?: string;
+  notice: string | null;
   /** Over pages holding typed text: single sign-on leaves the page, so it says that text is lost. */
-  losesTyped?: boolean;
-  onKey: () => void;
-  onForgot: () => void;
+  losesTyped: boolean;
+  onAnswer: (a: SignInAnswer, email: string) => Promise<void>;
+  onKey: (key: string) => Promise<void>;
+  onForgot: (email: string) => void;
 }) {
   const { t } = useI18n();
-  const { busy, error, setError, run } = useSubmit();
-  const [askTenant, setAskTenant] = React.useState(methods.sso.tenantRequired);
-  const [showPassword, setShowPassword] = React.useState(false);
-  const passwordOn = methods.password.enabled;
+  const password = useSubmit();
+  const key = useSubmit();
+  // The organizations this e-mail and password open, to choose by name; an older server only asks which one.
+  const [organizations, setOrganizations] = React.useState<SignInOrganization[] | null>(null);
+  const [askTenant, setAskTenant] = React.useState(false);
 
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const tenant = String(f.get("tenant") ?? "").trim();
-    const email = String(f.get("email") ?? "");
-    void run(
-      async () => onAnswer(await api<SignInStep>("/auth/password", { method: "POST", body: { email, password: String(f.get("password") ?? ""), ...(tenant ? { tenant } : {}) } }), email.trim()),
-      (err) => {
-        if (err instanceof ApiError && err.reason === "tenant_required") {
-          setAskTenant(true);
-          setError(t("Your account is in more than one organization: write the one to sign in to."));
+  const submit = (v: { email: string; password: string; tenant: string }) => {
+    // Back to the field to correct, its text selected, instead of the top of the page.
+    let correct = "signin-password";
+    void password
+      .run(
+        async () => {
+          const answer = await api<SignInAnswer>("/auth/password", { method: "POST", body: { email: v.email, password: v.password, ...(v.tenant ? { tenant: v.tenant } : {}) } });
+          await onAnswer(answer, v.email.trim());
+        },
+        (err) => {
+          if (!(err instanceof ApiError && err.reason === "tenant_required")) return false;
+          const offered = organizationsOf(err);
+          if (offered.length) setOrganizations(offered);
+          else setAskTenant(true);
+          correct = "signin-tenant";
           return true;
-        }
-        return false;
-      },
-    ).then((ok) => {
-      // Back to the field to correct, its text selected, instead of the top of the page.
-      if (!ok) requestAnimationFrame(() => refocus(tenant || !askTenant ? "signin-password" : "signin-tenant"));
-    });
+        },
+      )
+      .then((ok) => {
+        if (!ok) requestAnimationFrame(() => refocus(correct));
+      });
   };
-
-  const sso = () => {
-    const tenant = (document.getElementById("signin-tenant") as HTMLInputElement | null)?.value.trim() ?? "";
-    location.href = `/auth/oidc/start${methods.sso.tenantRequired && tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`;
+  const submitKey = (value: string) => {
+    void key
+      .run(
+        () => onKey(value),
+        (err) => {
+          if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) return false;
+          key.setError(t("This key is not valid, or it was revoked."));
+          return true;
+        },
+      )
+      .then((ok) => {
+        if (!ok) requestAnimationFrame(() => refocus("signin-key"));
+      });
   };
 
   return (
-    <AuthLayout title={t("Sign in")} description={passwordOn ? t("Use the e-mail address and password of your account.") : undefined}>
-      <div className="flex flex-col gap-6">
-        {notice ? (
-          <Alert>
-            <AlertCircle />
-            <AlertDescription>{notice}</AlertDescription>
-          </Alert>
-        ) : null}
-        {passwordOn ? (
-          <form onSubmit={submit} noValidate={false}>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="signin-email">{t("E-mail")}</FieldLabel>
-                <Input id="signin-email" name="email" type="email" autoComplete="username" required autoFocus inputMode="email" />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="signin-password">{t("Password")}</FieldLabel>
-                <Input id="signin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required />
-                {/* After the field, so Tab goes e-mail, password, then these. */}
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <div className="flex items-center gap-3">
-                    <Checkbox id="signin-show-password" checked={showPassword} onCheckedChange={(v) => setShowPassword(v === true)} />
-                    <Label htmlFor="signin-show-password" variant="option">
-                      {t("Show password")}
-                    </Label>
-                  </div>
-                  {methods.password.forgotPassword ? (
-                    <Button wrap type="button" variant="link" size="inline" onClick={onForgot}>
-                      {t("Forgot password?")}
-                    </Button>
-                  ) : null}
-                </div>
-              </Field>
-              {askTenant ? (
-                <Field>
-                  <FieldLabel htmlFor="signin-tenant">{t("Organization")}</FieldLabel>
-                  <Input id="signin-tenant" name="tenant" autoComplete="organization" required />
-                  <FieldDescription>{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
-                </Field>
-              ) : null}
-              <FormError message={error} />
-              <Button wrap type="submit" className="w-full" disabled={busy}>
-                {busy ? <Spinner /> : null}
-                {t("Sign in")}
-              </Button>
-            </FieldGroup>
-          </form>
-        ) : null}
-        {methods.sso.enabled ? (
-          <>
-            {passwordOn ? <FieldSeparator>{t("or")}</FieldSeparator> : null}
-            {!passwordOn && methods.sso.tenantRequired ? (
-              <Field>
-                <FieldLabel htmlFor="signin-tenant">{t("Organization")}</FieldLabel>
-                <Input id="signin-tenant" name="tenant" autoComplete="organization" />
-              </Field>
-            ) : null}
-            <div className="flex flex-col gap-2">
-              <Button wrap type="button" variant="outline" className="w-full" onClick={sso} aria-describedby={losesTyped ? "signin-sso-loses" : undefined}>
-                {t("Sign in with single sign-on")}
-              </Button>
-              {losesTyped ? (
-                <p id="signin-sso-loses" className="text-sm text-muted-foreground">
-                  {t("Single sign-on reloads the page: what you typed is lost.")}
-                </p>
-              ) : null}
-            </div>
-          </>
-        ) : null}
-        {/* A flex box, not a line of text: the button's top meets the padding instead of following the text's baseline. */}
-        <div className="flex flex-col items-center border-t pt-4">
-          <Button wrap type="button" variant="quiet" size="sm" onClick={onKey}>
-            <KeyRound aria-hidden="true" />
-            {t("Sign in with the admin key")}
-          </Button>
-        </div>
-      </div>
-    </AuthLayout>
+    <SignInStep
+      methods={methods}
+      notice={notice}
+      email={email}
+      error={password.error}
+      keyError={key.error}
+      busy={password.busy ? "password" : key.busy ? "key" : null}
+      askTenant={askTenant}
+      organizations={organizations}
+      ssoLosesTyped={losesTyped}
+      onSubmit={submit}
+      onForgot={onForgot}
+      onSso={(tenant) => {
+        location.href = `/auth/oidc/start${methods.sso.tenantRequired && tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`;
+      }}
+      onKey={submitKey}
+    />
   );
 }
 
-function KeyStep({ methods, onBack }: { methods: AuthMethods; onBack?: () => void }) {
-  const { t } = useI18n();
-  const session = useSession();
-  const { busy, error, setError, run } = useSubmit();
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const key = String(new FormData(e.currentTarget).get("key") ?? "").trim();
-    void run(
-      () => session.signedIn(key),
-      (err) => {
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          setError(t("This key is not valid, or it was revoked."));
-          return true;
-        }
-        return false;
-      },
-    ).then((ok) => {
-      if (!ok) requestAnimationFrame(() => refocus("signin-key"));
-    });
-  };
-  return (
-    <AuthLayout
-      title={t("Sign in with the admin key")}
-      description={methods.keyFirst ? t("No account has a password yet: sign in with the admin key. The installation guide says where to find it.") : t("For administrators of this installation.")}
-    >
-      <form onSubmit={submit}>
-        <FieldGroup>
-          <Field data-invalid={error ? true : undefined}>
-            <FieldLabel htmlFor="signin-key">{t("Admin key")}</FieldLabel>
-            <Input id="signin-key" name="key" type="password" autoComplete="off" spellCheck={false} required autoFocus aria-invalid={error ? true : undefined} />
-            <FieldDescription>{t("The key is sent to the server once and is not kept in this browser.")}</FieldDescription>
-          </Field>
-          <FormError message={error} />
-          <Button wrap type="submit" className="w-full" disabled={busy}>
-            {busy ? <Spinner /> : null}
-            {t("Sign in")}
-          </Button>
-          {onBack ? (
-            <Button wrap type="button" variant="ghost" className="w-full" onClick={onBack}>
-              {t("Back to sign-in")}
-            </Button>
-          ) : null}
-        </FieldGroup>
-      </form>
-    </AuthLayout>
-  );
+/** The organizations in a `tenant_required` answer, by id and name; none from a server that does not say. */
+function organizationsOf(err: ApiError): SignInOrganization[] {
+  const list = err.details?.organizations;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((o: { id?: unknown; name?: unknown }) => (typeof o?.id === "string" ? [{ id: o.id, name: typeof o.name === "string" && o.name ? o.name : o.id }] : []));
 }
 
-function ForgotStep({ onSent, onBack }: { onSent: () => void; onBack: () => void }) {
-  const { t } = useI18n();
+function Forgot({ email, onSent, onBack }: { email: string; onSent: (email: string) => void; onBack: () => void }) {
   const { busy, error, run } = useSubmit();
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const email = String(new FormData(e.currentTarget).get("email") ?? "");
-    void run(async () => {
-      // The link in the e-mail opens this console (the server sends the classic one's while this one is a preview off).
-      await api("/auth/forgot-password", { method: "POST", body: { email, console: "new" } });
-      onSent();
-    });
-  };
   return (
-    <AuthLayout title={t("Set a new password")} description={t("We send a link to your e-mail address. It works for 30 minutes.")}>
-      <form onSubmit={submit}>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="forgot-email">{t("E-mail")}</FieldLabel>
-            <Input id="forgot-email" name="email" type="email" autoComplete="username" required autoFocus />
-          </Field>
-          <FormError message={error} />
-          <Button wrap type="submit" className="w-full" disabled={busy}>
-            {busy ? <Spinner /> : null}
-            {t("Send the link")}
-          </Button>
-          <Button wrap type="button" variant="ghost" className="w-full" onClick={onBack}>
-            {t("Back to sign-in")}
-          </Button>
-        </FieldGroup>
-      </form>
-    </AuthLayout>
+    <ForgotStep
+      email={email}
+      error={error}
+      busy={busy}
+      onSubmit={(address) =>
+        void run(async () => {
+          // The link in the e-mail opens this console (the server sends the classic one's while this one is a preview off).
+          await api("/auth/forgot-password", { method: "POST", body: { email: address, console: "new" } });
+          onSent(address.trim());
+        })
+      }
+      onBack={onBack}
+    />
   );
 }
 
-function SecondFactorStep({
+function SecondFactor({
   step,
   onAnswer,
   onRestart,
   onMode,
 }: {
   step: Extract<Step, { kind: "second-factor" }>;
-  onAnswer: (a: SignInStep) => Promise<void>;
-  onRestart: (notice?: string) => void;
+  onAnswer: (a: SignInAnswer) => Promise<void>;
+  onRestart: (email?: string, notice?: string) => void;
   onMode: (mode: "totp" | "recovery") => void;
 }) {
   const { t } = useI18n();
   const { busy, error, setError, run, quiet } = useSubmit();
-  const recovery = step.mode === "recovery";
   const submit = (code: string) =>
     run(
       async (live) => {
-        const answer = await api<SignInStep>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } });
+        const answer = await api<SignInAnswer>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } });
         // "Change account" or "Back to sign-in" meanwhile: this sign-in is over, its answer goes nowhere.
         if (live()) await onAnswer(answer);
       },
       (err) => {
         if (mustRestart(err)) {
-          onRestart(signInMessage(err, t));
+          onRestart(step.email, signInMessage(err, t));
           return true;
         }
-        if (recovery && err instanceof ApiError && err.reason === "code_wrong") {
+        if (step.mode === "recovery" && err instanceof ApiError && err.reason === "code_wrong") {
           setError(t("This recovery code is wrong or was already used."));
           return true;
         }
         return false;
       },
     );
-  // The other way starts clean: an app code's error says nothing about a recovery code, and the other way round, also
-  // when it comes late. A code under way that the server accepts still signs in: the same sign-in, now done.
-  const switchTo = (mode: "totp" | "recovery") => {
-    quiet();
-    onMode(mode);
-  };
   return (
-    <AuthLayout
-      title={t("Two-step verification")}
-      description={recovery ? t("Enter one of the recovery codes you saved when you set up two-step verification.") : t("Open your authenticator app and enter the 6-digit code it shows.")}
-    >
-      {/* Whose sign-in this is, with the way back to another account (as the classic console). */}
-      {step.email ? <AccountChip email={step.email} onChange={() => onRestart()} /> : null}
-      <div className="flex flex-col gap-4">
-        <CodeField key={step.mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={submit} submitLabel={t("Verify")} />
-        {recovery && step.methods.includes("totp") ? (
-          <Button wrap type="button" variant="ghost" onClick={() => switchTo("totp")}>
-            {t("Use the authenticator app")}
-          </Button>
-        ) : null}
-        {!recovery && step.methods.includes("recovery") ? (
-          <Button wrap type="button" variant="ghost" onClick={() => switchTo("recovery")}>
-            {t("Use a recovery code")}
-          </Button>
-        ) : null}
-        <Button wrap type="button" variant="ghost" onClick={() => onRestart()}>
-          {t("Back to sign-in")}
-        </Button>
-      </div>
-    </AuthLayout>
+    <SecondFactorStep
+      // Whose sign-in this is, with the way back to another account.
+      email={step.email}
+      methods={step.methods}
+      mode={step.mode}
+      busy={busy}
+      error={error}
+      onSubmit={(code) => void submit(code)}
+      // The other way starts clean: an app code's error says nothing about a recovery code, and the other way round,
+      // also when it comes late. A code under way that the server accepts still signs in: the same sign-in, now done.
+      onMode={(mode) => {
+        quiet();
+        onMode(mode);
+      }}
+      onRestart={() => onRestart(step.email)}
+      onChangeAccount={() => onRestart()}
+    />
   );
 }
 
-function SetupStep({
+function Setup({
   step,
+  due,
   onTotp,
   onAnswer,
   onRestart,
 }: {
   step: Extract<Step, { kind: "setup" }>;
+  due: string | null;
   onTotp: (setup: TotpSetup) => void;
-  onAnswer: (a: SignInStep) => Promise<void>;
-  onRestart: (notice?: string) => void;
+  onAnswer: (a: SignInAnswer) => Promise<void>;
+  onRestart: (email?: string, notice?: string) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const { busy, error, run } = useSubmit();
   const restartOn = (err: unknown) => {
-    if (mustRestart(err)) {
-      onRestart(signInMessage(err, t));
-      return true;
-    }
-    return false;
+    if (!mustRestart(err)) return false;
+    onRestart(step.email, signInMessage(err, t));
+    return true;
   };
-  const due = step.dueAt ? new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(step.dueAt)) : null;
+  const body = { pending: step.pending };
   return (
-    <AuthLayout title={t("Set up two-step verification")} description={t("Owners and admins must use two-step verification when they sign in with a password.")}>
-      <div className="flex flex-col gap-4">
-        {step.afterReset ? (
-          <Alert>
-            <AlertCircle />
-            <AlertDescription>{t("An owner or an administrator reset your two-step verification: set it up again.")}</AlertDescription>
-          </Alert>
-        ) : null}
-        <p className="text-sm">{t("You need an app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
-        <FormError message={error} />
-        <Button wrap
-          className="w-full"
-          disabled={busy}
-          onClick={() => void run(async () => onTotp(await api<TotpSetup>("/auth/setup/totp", { method: "POST", body: { pending: step.pending } })), restartOn)}
-        >
-          {busy ? <Spinner /> : null}
-          {t("Set up the authenticator app")}
-        </Button>
-        {step.postponable ? (
-          <>
-            <Button wrap
-              variant="outline"
-              className="w-full"
-              disabled={busy}
-              onClick={() => void run(async () => onAnswer(await api<SignInStep>("/auth/setup/postpone", { method: "POST", body: { pending: step.pending } })), restartOn)}
-            >
-              {t("Later")}
-            </Button>
-            {due ? <FieldDescription className="text-center">{t("You can postpone it until {0}.", due)}</FieldDescription> : null}
-          </>
-        ) : null}
-        <Button wrap type="button" variant="ghost" className="w-full" disabled={busy} onClick={() => onRestart()}>
-          {t("Back to sign-in")}
-        </Button>
-      </div>
-    </AuthLayout>
+    <SetupStep
+      afterReset={step.afterReset}
+      postponable={step.postponable}
+      due={due}
+      error={error}
+      busy={busy}
+      onTotp={() => void run(async () => onTotp(await api<TotpSetup>("/auth/setup/totp", { method: "POST", body })), restartOn)}
+      onLater={() => void run(async () => onAnswer(await api<SignInAnswer>("/auth/setup/postpone", { method: "POST", body })), restartOn)}
+      onRestart={() => onRestart(step.email)}
+    />
   );
 }
 
@@ -652,7 +493,7 @@ function SetPasswordLink({
 }: {
   token: string;
   forgotPassword: boolean;
-  onAnswer: (a: SignInStep, email: string) => Promise<void>;
+  onAnswer: (a: SignInAnswer, email: string) => Promise<void>;
   /** Away from the link: to the sign-in, or to "Forgot password?" for a new link. */
   onLeave: (to?: "forgot") => void;
 }) {
@@ -683,7 +524,7 @@ function SetPasswordLink({
     return (
       <AuthLayout title={t("Set your password")} back={{ onClick: () => onLeave() }}>
         <FormError message={signInMessage(info.error, t)} />
-        <Button wrap className="mt-4 w-full" variant="outline" onClick={() => void info.refetch()}>
+        <Button wrap size="xl" className="mt-4 w-full" variant="outline" onClick={() => void info.refetch()}>
           {t("Try again")}
         </Button>
       </AuthLayout>
@@ -693,7 +534,7 @@ function SetPasswordLink({
   const submit = (password: string) =>
     void run(
       async (live) => {
-        const answer = await api<SignInStep>("/auth/password-link", { method: "POST", body: { token, password } });
+        const answer = await api<SignInAnswer>("/auth/password-link", { method: "POST", body: { token, password } });
         // Left meanwhile (another link, back to the sign-in): this answer is not for the screen now.
         if (!live()) return;
         forgetLinkToken();

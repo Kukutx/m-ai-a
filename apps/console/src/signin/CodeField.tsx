@@ -102,7 +102,7 @@ export function CodeField({
             {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
           </FieldDescription>
         </Field>
-        <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
+        <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
           {busy ? <Spinner /> : null}
           {submitLabel}
         </Button>

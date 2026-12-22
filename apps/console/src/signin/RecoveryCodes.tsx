@@ -29,7 +29,6 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
     <AuthLayout
       title={t("Save your recovery codes")}
       description={t("If you lose your phone, each code lets you sign in once. They are shown only now: keep them somewhere safe, away from this computer.")}
-      wide
     >
       <div className="flex flex-col gap-5">
         <ul className="grid grid-cols-1 gap-2 rounded-xl border bg-muted/50 p-4 font-mono text-sm sm:grid-cols-2" aria-label={t("Recovery codes")}>
@@ -64,6 +63,7 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
         </div>
         <Button
           wrap
+          variant="flat"
           size="xl"
           className="w-full print:hidden"
           disabled={!saved || busy}

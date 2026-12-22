@@ -82,7 +82,7 @@ describe("the code step", () => {
     const code = await screen.findByLabelText("Verification code");
     expect(screen.getByText("sam@example.com")).toBeTruthy();
     fireEvent.change(code, { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
     await screen.findByText(/Check that the time on your phone is correct/);
     expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBe("true");
 
@@ -107,7 +107,7 @@ describe("an answer that comes late", () => {
     signIn();
     await passwordSignIn();
     fireEvent.change(await screen.findByLabelText("Verification code"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
   };
 
   it("for an app code does not put its error on the recovery code chosen meanwhile", async () => {
@@ -116,7 +116,7 @@ describe("an answer that comes late", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
     const recovery = await screen.findByLabelText("Recovery code");
     slow.send(refused(401, "code_wrong"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Verify" }).hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Verify and sign in" }).hasAttribute("disabled")).toBe(false));
     expect(screen.queryByText(/Check that the time on your phone is correct/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(recovery.getAttribute("aria-invalid")).toBeNull();
@@ -157,6 +157,71 @@ describe("focus", () => {
     fireEvent.click(setUp);
     const heading = await screen.findByRole("heading", { level: 1, name: "Set up the authenticator app" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+});
+
+describe("the first step", () => {
+  const described = (el: HTMLElement) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent);
+
+  it("has the admin key folded under the other ways, its line read with its field, and says there when it is refused", async () => {
+    const calls = server({ "/v1/admin/me": () => refused(401, "unauthorized") });
+    signIn();
+    const key = await screen.findByLabelText("Admin key");
+    const fold = key.closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(described(key)).toEqual(["The key is sent to the server once and is not kept in this browser."]);
+    fold.open = true;
+    fireEvent.change(key, { target: { value: "ga_admin_wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with key" }));
+    const alert = await screen.findByText("This key is not valid, or it was revoked.");
+    expect(fold.contains(alert)).toBe(true);
+    expect(fold.open).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(key));
+    expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
+  });
+
+  it("offers the organizations one password opens, to choose by name", async () => {
+    let first = true;
+    const calls = server({
+      "/auth/password": () => {
+        if (!first) return json({ next: "second-factor", pending: "p1", methods: ["totp"] });
+        first = false;
+        return json({ error: { code: "x", message: "x", details: { reason: "tenant_required", organizations: [{ id: "ten_1", name: "Example" }, { id: "ten_2", name: "Example Two" }] } } }, 409);
+      },
+    });
+    signIn();
+    await passwordSignIn();
+    const two = await screen.findByRole("radio", { name: "Example Two" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Example" })));
+    fireEvent.click(two);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByLabelText("Verification code");
+    expect(calls.filter((c) => c.path === "/auth/password").map((c) => c.body.tenant)).toEqual([undefined, "ten_2"]);
+  });
+
+  it("asks an older server's organization once, with the field's own line, and goes to that field", async () => {
+    server({ "/auth/password": () => refused(400, "tenant_required") });
+    signIn();
+    await passwordSignIn();
+    const org = await screen.findByLabelText("Organization");
+    expect(described(org)).toEqual(["Your account is in more than one organization: write the one to sign in to."]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(org));
+  });
+
+  it("has the address again after Back to sign-in, and none after Change account", async () => {
+    server({ "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp"] }) });
+    signIn();
+    await passwordSignIn();
+    await screen.findByLabelText("Verification code");
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign-in" }));
+    expect(((await screen.findByLabelText("E-mail")) as HTMLInputElement).value).toBe("sam@example.com");
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByLabelText("Verification code");
+    fireEvent.click(screen.getByRole("button", { name: "Change account" }));
+    expect(((await screen.findByLabelText("E-mail")) as HTMLInputElement).value).toBe("");
   });
 });
 
@@ -298,5 +363,33 @@ describe("the page around the steps", () => {
     for (const text of ["Welcome!", "Welcome back!", "One more step"]) expect(screen.queryByText(text)).toBeNull();
     expect(document.querySelector('[data-slot="badge"]')).toBeNull();
     expect(document.querySelector('[data-slot="icon-tile"]')).toBeNull();
+  });
+
+  it("puts the installation's background in the panel beside the form, with or without a picture, never on the page", () => {
+    const BACK = "/immagini/sfondo.png";
+    const page = () => document.querySelector(".signin-page")!;
+    show(look({ background: BACK, mascot: MASCOT }));
+    expect(page().querySelector(".signin-panel img")?.getAttribute("src")).toBe(MASCOT);
+    expect((page() as HTMLElement).style.getPropertyValue("--signin-background")).toContain(BACK);
+    expect([...page().classList].filter((c) => c.includes("bg-"))).toEqual([]);
+    cleanup();
+    show(look({ background: BACK }));
+    expect(page().querySelector(".signin-panel")).toBeTruthy();
+    cleanup();
+    // Neither: no empty panel.
+    show(look({}));
+    expect(page().querySelector(".signin-panel")).toBeNull();
+    expect(page().hasAttribute("data-panel")).toBe(false);
+  });
+
+  it("goes without a picture that does not load: its background stays, or the panel goes", () => {
+    show(look({ background: "/immagini/sfondo.png", mascot: MASCOT }));
+    fireEvent.error(document.querySelector(".signin-panel img")!);
+    expect(document.querySelector(".signin-panel")).toBeTruthy();
+    expect(document.querySelector(".signin-panel img")).toBeNull();
+    cleanup();
+    show(look({ mascot: MASCOT }));
+    fireEvent.error(document.querySelector(".signin-panel img")!);
+    expect(document.querySelector(".signin-panel")).toBeNull();
   });
 });

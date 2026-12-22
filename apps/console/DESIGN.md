@@ -244,7 +244,6 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Alert`: `variant="warning"` (a session that ended: her warning colour with a line at the start) and
   `variant="info"` (the tint, text in the primary).
 - `Badge`: `variant="eyebrow"` (the line above the sign-in page's title: the primary, upper case, label tracking).
-- `IconTile`: a step's icon on a soft square (`brand`, `success`, `warning`, `destructive`; `size="sm"` in a row).
 - `Empty`: `variant="outline"` (the dashed frame).
 - `Card`: `size="sm"` (less space inside, for a figure; as shadcn's newer card); `CardTitle variant="figure"` (a
   large figure with digits of equal width) and `variant="figure-fit"` (a long figure, such as two numbers, kept on one

@@ -80,7 +80,7 @@ export function TotpEnrolmentView({
   const { t } = useI18n();
   const [copied, copy] = useCopy();
   return (
-    <AuthLayout title={t("Set up the authenticator app")} back={{ onClick: onBack }} wide>
+    <AuthLayout title={t("Set up the authenticator app")} back={{ onClick: onBack }}>
       <ol className="flex flex-col gap-6">
         <li className="flex flex-col gap-3">
           <StepTitle n={1}>{t("Scan the QR code with your authenticator app")}</StepTitle>

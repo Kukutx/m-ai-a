@@ -1,20 +1,28 @@
 /**
- * The sign-in steps in the designer's sign-in design, the same as the classic console's (same texts, same order):
- * drawn from what they are given and saying what the person did through callbacks, with no session or server calls
- * of their own. SignIn.tsx joins them to the session; the gallery shows each state (/console/gallery/sign-in).
+ * The sign-in steps, the same as the classic console's (same texts, order, places and sizes: signin.css holds the
+ * measures, e2e/console-next-signin-parity.spec.js compares the two): drawn from what they are given and saying what
+ * the person did through callbacks, with no session or server calls of their own. SignIn.tsx joins them to the
+ * session; the gallery shows each state (/console/gallery/sign-in).
  */
 import * as React from "react";
 import type { AuthMethods } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@m-ai-a/ui/components/field";
-import { Input } from "@m-ai-a/ui/components/input";
+import { Label } from "@m-ai-a/ui/components/label";
+import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Clock, Info, KeyRound, TriangleAlert } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
-import { AccountChip, EmailInput, FormError, OtherWays, PasswordInput, PasswordRules, passwordChecks } from "./parts";
+import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, passwordChecks } from "./parts";
+
+/** An organization the e-mail and password open. */
+export interface SignInOrganization {
+  id: string;
+  name: string;
+}
 
 const strong = (text: string) => <strong className="font-semibold text-heading">{text}</strong>;
 
@@ -34,7 +42,7 @@ function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: 
           <PasswordInput id="signin-key" name="key" icon={<KeyRound />} showName={t("Show the key")} autoComplete="off" required autoFocus={primary} aria-invalid={error ? true : undefined} aria-describedby="signin-key-hint" />
           <FieldDescription id="signin-key-hint">{t("The key is sent to the server once and is not kept in this browser.")}</FieldDescription>
         </Field>
-        <Button wrap type="submit" variant={primary ? "default" : "outline"} size="xl" className="w-full" disabled={busy}>
+        <Button wrap type="submit" variant={primary ? "flat" : "outline"} size="xl" className="w-full" disabled={busy}>
           {busy ? <Spinner /> : null}
           {t("Sign in with key")}
         </Button>
@@ -50,11 +58,13 @@ function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: 
  */
 export function SignInStep({
   methods,
-  ended = false,
+  notice = null,
   error = null,
   keyError = null,
   busy = null,
   askTenant = false,
+  organizations = null,
+  ssoLosesTyped = false,
   email = "",
   otherOpen = false,
   onSubmit,
@@ -64,19 +74,23 @@ export function SignInStep({
 }: {
   /** The ways this installation offers (GET /auth/methods). */
   methods: AuthMethods;
-  /** The session ended (inactivity, signed out elsewhere): a warning above the form, not an error. */
-  ended?: boolean;
+  /** Why the sign-in shows again (the session ended, the code expired): a warning above the form, not an error. */
+  notice?: string | null;
   error?: string | null;
   keyError?: string | null;
   /** Which form waits for the server: only its button spins. */
   busy?: "password" | "key" | null;
-  /** The account is in more than one organisation: which one. */
+  /** The account is in more than one organisation: which one, chosen from `organizations` or written. */
   askTenant?: boolean;
+  organizations?: readonly SignInOrganization[] | null;
+  /** Over pages holding typed text: single sign-on leaves the page, so its button says that text is lost. */
+  ssoLosesTyped?: boolean;
   /** The address typed before ("Change account" brings it back). */
   email?: string;
   otherOpen?: boolean;
   onSubmit: (v: { email: string; password: string; tenant: string }) => void;
-  onForgot: () => void;
+  /** With the address typed so far. */
+  onForgot: (email: string) => void;
   onSso: (tenant: string) => void;
   onKey: (key: string) => void;
 }) {
@@ -84,10 +98,11 @@ export function SignInStep({
   const ways = { password: methods.password.enabled, forgotPassword: methods.password.forgotPassword, sso: methods.sso.enabled, ssoTenant: methods.sso.tenantRequired };
   const keyFirst = methods.keyFirst;
   const keyPage = keyFirst || (!ways.password && !ways.sso);
+  const [organization, setOrganization] = React.useState("");
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    onSubmit({ email: String(f.get("email") ?? ""), password: String(f.get("password") ?? ""), tenant: String(f.get("tenant") ?? "").trim() });
+    onSubmit({ email: String(f.get("email") ?? ""), password: String(f.get("password") ?? ""), tenant: organizations ? organization : String(f.get("tenant") ?? "").trim() });
   };
   const ssoSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -97,6 +112,13 @@ export function SignInStep({
     <form key="password" onSubmit={submit}>
       <FieldGroup spacing="tight">
         <FormError message={error} />
+        {/* Choosing is the next step, not a mistake. */}
+        {organizations && !error ? (
+          <Alert variant="info" role="status">
+            <Info aria-hidden="true" />
+            <AlertDescription>{t("This e-mail and password work in more than one organization: choose one, then sign in.")}</AlertDescription>
+          </Alert>
+        ) : null}
         <Field>
           <FieldLabel variant="strong" htmlFor="signin-email">{t("E-mail")}</FieldLabel>
           <EmailInput id="signin-email" name="email" required autoFocus={!keyPage && !email} defaultValue={email} />
@@ -104,22 +126,38 @@ export function SignInStep({
         <Field>
           <FieldLabel variant="strong" htmlFor="signin-password">{t("Password")}</FieldLabel>
           <PasswordInput id="signin-password" name="password" showName={t("Show password")} autoComplete="current-password" required autoFocus={!keyPage && !!email} />
-          {ways.forgotPassword ? (
-            <div className="flex justify-end">
-              <Button wrap type="button" variant="link" size="inline" onClick={onForgot}>
-                {t("Forgot password?")}
-              </Button>
-            </div>
-          ) : null}
         </Field>
-        {askTenant ? (
+        {ways.forgotPassword ? (
+          <div className="signin-forgot">
+            <Button wrap type="button" variant="link" size="inline" onClick={(e) => onForgot(String(new FormData(e.currentTarget.form!).get("email") ?? "").trim())}>
+              {t("Forgot password?")}
+            </Button>
+          </div>
+        ) : null}
+        {organizations ? (
+          <div className="flex flex-col gap-1.75">
+            <Label variant="strong" id="signin-tenant-name">
+              {t("Organization")}
+            </Label>
+            <RadioGroup value={organization} onValueChange={setOrganization} aria-labelledby="signin-tenant-name">
+              {organizations.map((o, i) => (
+                <div key={o.id} className="flex min-h-(--target-touch) items-center gap-3 rounded-lg border border-input px-3.5 has-data-[state=checked]:border-primary has-data-[state=checked]:bg-accent">
+                  <RadioGroupItem id={i ? `signin-tenant-${i}` : "signin-tenant"} value={o.id} />
+                  <Label variant="option" htmlFor={i ? `signin-tenant-${i}` : "signin-tenant"} className="min-w-0 grow">
+                    <span dir="auto">{o.name}</span>
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          </div>
+        ) : askTenant ? (
           <Field>
             <FieldLabel variant="strong" htmlFor="signin-tenant">{t("Organization")}</FieldLabel>
-            <Input id="signin-tenant" name="tenant" autoComplete="organization" inputSize="lg" required />
-            <FieldDescription>{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
+            <OrganizationInput id="signin-tenant" name="tenant" required aria-describedby="signin-tenant-hint" />
+            <FieldDescription id="signin-tenant-hint">{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
           </Field>
         ) : null}
-        <Button wrap type="submit" size="xl" className="w-full" disabled={busy === "password"}>
+        <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy === "password"}>
           {busy === "password" ? <Spinner /> : null}
           {t("Sign in")}
         </Button>
@@ -132,12 +170,13 @@ export function SignInStep({
         {ways.ssoTenant ? (
           <Field>
             <FieldLabel variant="strong" htmlFor="signin-sso-tenant">{t("Organization")}</FieldLabel>
-            <Input id="signin-sso-tenant" name="tenant" autoComplete="organization" inputSize="lg" />
+            <OrganizationInput id="signin-sso-tenant" name="tenant" />
           </Field>
         ) : null}
-        <Button wrap type="submit" variant={ways.password || keyPage ? "outline" : "default"} size="xl" className="w-full">
+        <Button wrap type="submit" variant={ways.password || keyPage ? "outline" : "flat"} size="xl" className="w-full" aria-describedby={ssoLosesTyped ? "signin-sso-loses" : undefined}>
           {t("Sign in with single sign-on")}
         </Button>
+        {ssoLosesTyped ? <FieldDescription id="signin-sso-loses">{t("Single sign-on reloads the page: what you typed is lost.")}</FieldDescription> : null}
       </FieldGroup>
     </form>
   ) : null;
@@ -145,10 +184,10 @@ export function SignInStep({
   return (
     <AuthLayout title={t("Sign in")} description={ways.password && !keyPage ? t("Enter the details of your account.") : undefined}>
       <div className="flex flex-col gap-5">
-        {ended ? (
-          <Alert variant="warning" role="status">
+        {notice ? (
+          <Alert variant="warning" role="alert">
             <Clock aria-hidden="true" />
-            <AlertDescription>{t("Your session ended. Sign in again to go on.")}</AlertDescription>
+            <AlertDescription>{notice}</AlertDescription>
           </Alert>
         ) : null}
         {keyPage ? (
@@ -200,6 +239,7 @@ export function SecondFactorStep({
   onSubmit,
   onMode,
   onRestart,
+  onChangeAccount = onRestart,
 }: {
   email?: string;
   methods: string[];
@@ -210,7 +250,10 @@ export function SecondFactorStep({
   code?: string;
   onSubmit: (code: string) => void;
   onMode: (mode: "totp" | "recovery") => void;
+  /** Back to the first step, the same address in it. */
   onRestart: () => void;
+  /** Back to the first step for someone else. */
+  onChangeAccount?: () => void;
 }) {
   const { t } = useI18n();
   const recovery = mode === "recovery";
@@ -221,7 +264,7 @@ export function SecondFactorStep({
       description={recovery ? t("Enter one of the recovery codes you saved.") : t("Open the authenticator app on your phone and enter the 6-digit code it shows.")}
       back={{ onClick: onRestart }}
     >
-      {email ? <AccountChip email={email} onChange={onRestart} /> : null}
+      {email ? <AccountChip email={email} onChange={onChangeAccount} /> : null}
       <CodeField key={mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={onSubmit} submitLabel={t("Verify and sign in")} initial={code} />
       {both ? (
         <p className="mt-4.5 text-center">
@@ -271,7 +314,7 @@ export function SetupStep({
         ) : null}
         <p className="text-sm">{t("You need an app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
         <FormError message={error} />
-        <Button wrap size="xl" className="w-full" disabled={busy} onClick={onTotp}>
+        <Button wrap variant="flat" size="xl" className="w-full" disabled={busy} onClick={onTotp}>
           {busy ? <Spinner /> : null}
           {t("Set up the authenticator app")}
         </Button>
@@ -308,7 +351,7 @@ export function ForgotStep({ email = "", error = null, busy = false, onSubmit, o
             <FieldLabel variant="strong" htmlFor="forgot-email">{t("E-mail")}</FieldLabel>
             <EmailInput id="forgot-email" name="email" required autoFocus defaultValue={email} />
           </Field>
-          <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
+          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
             {busy ? <Spinner /> : null}
             {t("Send the link")}
           </Button>
@@ -474,7 +517,7 @@ export function SetPasswordStep({
             />
           </Field>
           <PasswordRules id={rulesId} checks={checks} />
-          <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
+          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
             {busy ? <Spinner /> : null}
             {invite ? t("Activate the account") : t("Save the password")}
           </Button>
@@ -493,7 +536,7 @@ export function LinkInvalidStep({ forgotPassword, onNew, onBack }: { forgotPassw
       description={t("It has expired, was already used or was replaced by a newer one.")}
       back={{ onClick: onBack }}
     >
-      <Button wrap type="button" size="xl" className="w-full" onClick={onNew}>
+      <Button wrap type="button" variant="flat" size="xl" className="w-full" onClick={onNew}>
         {forgotPassword ? t("Ask for a new link") : t("Go to the sign-in page")}
       </Button>
       <p className="mt-4.5 text-center text-sm text-muted-foreground">{t("If it was an invitation, ask whoever invited you to send a new one.")}</p>
@@ -509,7 +552,7 @@ export function CodesLeftStep({ left, onContinue }: { left: number; onContinue: 
       <div className="flex flex-col gap-4">
         <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", left)}</p>
         <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
-        <Button wrap size="xl" className="w-full" onClick={onContinue}>
+        <Button wrap variant="flat" size="xl" className="w-full" onClick={onContinue}>
           {t("Continue")}
         </Button>
       </div>

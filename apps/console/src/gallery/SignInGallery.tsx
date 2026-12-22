@@ -155,7 +155,7 @@ function Step({ screen, organisation, none }: { screen: Screen; organisation: st
                 ? { password: { enabled: false, forgotPassword: false }, sso: { enabled: false, tenantRequired: false }, keyFirst: true }
                 : METHODS
           }
-          ended={screen === "ended"}
+          notice={screen === "ended" ? t("Your session ended. Sign in again to go on.") : null}
           otherOpen={screen === "other"}
           email={screen === "error" ? EMAIL : ""}
           error={screen === "error" ? t("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.") : null}
