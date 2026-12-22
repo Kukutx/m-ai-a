@@ -42,7 +42,7 @@
 - **Fields, lists and buttons side by side have one height** (they differed by one or two pixels), a form's bar ends its
   card with the card's own space, and a picture's button stands level with the field beside it.
 - **The Overview's chart** has whole numbers on its lines and each date under its own bar (it showed two dates at the two
-  ends and lines without a number).
+  ends and lines without a number), and fills its card when the list beside it is long.
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
   On a phone it is big enough for a finger, a title of two lines starts both at the same place, and a conversation's

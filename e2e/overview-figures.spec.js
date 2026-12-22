@@ -227,6 +227,26 @@ for (const text of [16, 20]) {
   });
 }
 
+test("the chart fills its card however long the list beside it is, and keeps its height on a phone", async ({ page }) => {
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const daily = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${10 + i}`, conversations: 4 + i, resolved: 1, handoffs: 0 }));
+    const mcp = Array.from({ length: 6 }, (_, i) => ({ id: `mcp_${i}`, name: `Diary of the offices ${i + 1}`, error: "The server could not be reached: check the address and that the server is online." }));
+    await route.fulfill({ response, json: { ...body, daily, attention: { ...body.attention, failedMcpServers: mcp } } });
+  });
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await openPage(page, "overview");
+  const card = page.locator("section.page:not(.pending) .split>.card").first();
+  const room = () => card.evaluate((el) => ({ card: el.getBoundingClientRect().height, chart: el.querySelector(".chart").getBoundingClientRect().height, under: el.getBoundingClientRect().bottom - el.querySelector(".chart-ticks").getBoundingClientRect().bottom }));
+  const wide = await room();
+  expect(wide.card, JSON.stringify(wide)).toBeGreaterThan(400);
+  expect(wide.under, JSON.stringify(wide)).toBeLessThan(40);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => Math.round((await room()).chart)).toBe(150);
+});
+
 test("who answered is a figure as the others: the most used kind's share, the other kinds under it", async ({ page }) => {
   await overview(page);
   const who = page.locator(TILES).filter({ hasText: "Chi ha risposto" });

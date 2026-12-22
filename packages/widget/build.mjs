@@ -410,7 +410,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // 9,091 B gzip, 22 B of gzip left): still the working value, with room for the lines behind it. The growth is features, no
 // library: #265 about 9.6 KB, #280 about 7 KB, #293 and #296 about 17 KB. The final value is set at the cut from the
 // measured bundle.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 302 * 1024, look: 27.5 * 1024 };
+// App 303 KB (2026-12-22, 1.0.56; measured 309,451 B, 861 B more than release 548067b3's 308,590): a request that finds its
+// group by itself: the server's card for the person button, the card with every group in its place, the button that changes
+// the group while the request waits.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 303 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
