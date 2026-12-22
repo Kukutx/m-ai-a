@@ -39,8 +39,18 @@ export class HelpView {
   from: "help" | "chat" = "help";
   /** The article shown last (see article). */
   shown = "";
+  /** A search on screen waits for the acknowledgement of the privacy notice (see show). */
+  private waiting = false;
 
   constructor(private readonly s: Screen) {}
+
+  /**
+   * The acknowledgement a search waits for was given elsewhere (another tab) (1.0.55): the search goes on here, where it
+   * waits. The focus stays where it is.
+   */
+  resume() {
+    if (this.waiting && this.s.nav.view === "help" && this.s.searchAck.el.hidden) void this.show();
+  }
 
   /** Opens the Help tab on a search (empty: its start). */
   open(q: string) {
@@ -73,15 +83,25 @@ export class HelpView {
     s.nav.tab = "help";
     const st = this.st;
     const seq = ++st.seq;
+    this.waiting = false;
     const list = h("div", { class: "ga-help-list" }, loading());
     const form = searchForm(s.env.t, st.q, (q) => {
       st.q = q;
       void this.show();
     });
+    // A search from the box keeps the focus there (1.0.55), drawn again; on a touch screen the view takes it, so the
+    // keyboard goes down over the results.
+    const root = s.body.getRootNode() as Document | ShadowRoot;
+    const typing = (root.activeElement as HTMLElement | null)?.classList.contains("ga-search-input") ?? false;
     s.body.replaceChildren(h("div", { class: "ga-help" }, form, list));
     s.body.scrollTop = 0;
     s.chrome();
-    const empty = () => h("div", { class: "ga-empty", text: s.env.t.noArticles });
+    if (typing) {
+      if (window.matchMedia?.("(pointer: coarse)")?.matches) s.body.focus({ preventScroll: true });
+      else form.querySelector("input")!.focus({ preventScroll: true });
+    }
+    const t = s.env.t;
+    const empty = () => h("div", { class: "ga-empty", text: t.noArticles });
     /** The acknowledgement sent with the search. */
     let ack: string | null = null;
     try {
@@ -89,7 +109,10 @@ export class HelpView {
         ack = s.ackVersion();
         const r = await s.client.helpArticles({ q: st.q, ack });
         if (seq !== this.st.seq) return;
-        list.replaceChildren(...(r.items.length ? r.items.map((a) => this.articleRow(a)) : [empty()]));
+        const n = r.items.length;
+        list.replaceChildren(...(n ? r.items.map((a) => this.articleRow(a)) : [empty()]));
+        // Read out politely, in place of what was said before (1.0.55).
+        s.announce(n > 1 ? t.searchCount.replace("{n}", new Intl.NumberFormat(s.env.lang).format(n)) : n ? t.searchOne : t.noArticles);
         return;
       }
       st.collections ??= (await s.client.helpCollections()).items;
@@ -125,6 +148,7 @@ export class HelpView {
         if (!s.searchAck.el.hidden) {
           const why = s.env.t.privacyAckSearch;
           list.before(h("div", { class: "ga-status", text: why }));
+          this.waiting = true;
           return s.announce(why);
         }
         // Given already (in another tab, or a newer notice read meanwhile): searched again, once, with it.
