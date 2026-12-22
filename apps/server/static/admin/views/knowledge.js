@@ -43,12 +43,24 @@ export async function knowledge(main) {
         : s.type === "suggestions"
           ? null
           : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
+    const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
+    const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
+    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
+    // A menu item runs with its «⋯» as the button it was asked from.
+    const menu = (items, cls) => {
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
+      box?.classList.add(cls);
+      return box;
+    };
+    // The main action and Edit always; Upload and Sync beside them in a wide card, under «⋯» with Delete in a narrow
+    // one (a tablet: admin.css .row-wide, .row-narrow), so the row's buttons never push its columns past the card.
     return [
       main,
-      s.type === "manual" && canEdit() ? rowAction("upload", tx("Upload files"), { onclick: () => uploadDialog(s) }) : null,
+      upload ? rowAction(upload.glyph, upload.label, { class: "row-wide", onclick: upload.run }) : null,
       editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
-      sync ? rowAction("refresh", tx("Sync"), { onclick: (e) => runSync(e), disabled: syncing }) : null,
-      canEdit() ? rowMenu(tx("More actions for {0}", s.name), [{ label: tx("Delete"), danger: true, run: (trigger) => remove({ currentTarget: trigger }) }]) : null,
+      syncIt ? rowAction(syncIt.glyph, syncIt.label, { class: "row-wide", onclick: syncIt.run, disabled: syncIt.disabled }) : null,
+      del ? menu([del], "row-wide") : null,
+      menu([upload, syncIt, del], "row-narrow"),
     ];
   };
   const badge = (src) => {

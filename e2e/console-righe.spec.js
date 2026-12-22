@@ -579,3 +579,47 @@ test("Operator hours: every choice's radio the same size and on one axis, phone 
     for (const key of ["w", "h", "x", "text"]) expect(new Set(radios.map((r) => r[key])).size, `${size}: ${key} ${JSON.stringify(radios)}`).toBe(1);
   }
 });
+
+test.describe("on a tablet, upright and sideways", () => {
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
+
+  test("Knowledge: the main action, Edit and «⋯» with Upload and Sync; no list scrolls sideways", async ({ page, request }) => {
+    const made = [
+      `/actions/${(await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `tablet_${stamp()}`, title: "Look up a request", description: "Finds a request by its number.", url: "https://api.example.com/requests" } })).json()).id}`,
+      `/mcp-servers/${(await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `tab${stamp().slice(-6)}`, title: "Tablet desk", url: "http://127.0.0.1:9/mcp" } })).json()).id}`,
+    ];
+    try {
+      await signIn(page);
+      const go = async (view) => {
+        await page.evaluate((v) => (location.hash = `#/${v}`), view);
+        await expect(shownPage(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
+        await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      };
+      for (const [width, height] of [[768, 1024], [1024, 768]]) {
+        await page.setViewportSize({ width, height });
+        await go("knowledge");
+        const source = shownPage(page).locator("tbody tr").first();
+        await expect(source).toBeVisible();
+        const shown = await source.locator("td.row button:visible").evaluateAll((els) => els.map((b) => (b.matches(".row-more") ? "⋯" : b.querySelector(".row-act-name")?.textContent)));
+        // At most the main action, Edit and «⋯»; Upload and Sync in the menu, with Delete last.
+        expect(shown.length, `${width} px: ${shown}`).toBeLessThanOrEqual(3);
+        expect(shown.at(-1), `${width} px`).toBe("⋯");
+        expect(shown, `${width} px`).not.toContain("Upload files");
+        expect(shown, `${width} px`).not.toContain("Sync");
+        await source.getByRole("button", { name: /^More actions for / }).click();
+        await expect(page.getByRole("menuitem").last()).toHaveText("Delete");
+        await page.keyboard.press("Escape");
+        for (const view of ["knowledge", "actions", "channels", "mcp", "playbooks"]) {
+          await go(view);
+          const wide = await shownPage(page).evaluate((el) =>
+            [...el.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => `${c.querySelector("h2")?.textContent ?? "card"}: ${c.scrollWidth} in ${c.clientWidth}`),
+          );
+          expect(wide, `${view}, ${width} px`).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${view}, ${width} px`).toBeLessThanOrEqual(0);
+        }
+      }
+    } finally {
+      for (const path of made) await request.delete(`/v1/admin${path}`, { headers: auth() });
+    }
+  });
+});
