@@ -20,6 +20,12 @@
    screen (180 px) does not. */
 @custom-variant tall (@media (min-height: 18rem));
 
+/* roomy: a screen with room for a dialog to keep its header in view as well (dialog.tsx): its header and footer
+   together take up to about 16rem (a title and a description on two lines each, the buttons stacked on a phone), so at
+   30rem the fields keep about half. 480 px at 16 px text, 600 px at 20 px (125 %): a phone held upright (844 px) keeps
+   the header, the same phone at 200 % text (960 px) and a short window do not. */
+@custom-variant roomy (@media (min-height: 30rem));
+
 /* touch-target: on a touch screen a button also answers a finger just outside it, by half of gap-1: the smallest gap
    the kit and the pages put between two controls, so the areas of two neighbours never meet (e2e touch check). It
    looks the same. Its box must be positioned (relative). Rows and segments are taller there instead (min-h of
@@ -112,7 +118,104 @@
   outline: var(--focus-width) solid var(--ring);
   outline-offset: var(--focus-offset);
 }
-/* Inside menus and lists that clip their overflow. */
-:is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]):focus-visible {
+/* Windows contrast themes (forced colours) drop every shadow and repaint the borders: the rings of the fields and of the
+   side menu's entries, shadows, go with them, and only an outline shows where the keyboard is. There every control takes
+   one, in the contrast theme's own highlight colour, whatever the brand. None has one without the focus: Tailwind's
+   outline-hidden draws its own there all the time, so every entry of a menu would look focused. */
+@media (forced-colors: active) {
+  .outline-hidden:not(:focus) {
+    outline-style: none;
+  }
+  :focus-visible:not([tabindex="-1"]) {
+    outline: var(--focus-width) solid Highlight;
+    outline-offset: var(--focus-offset);
+  }
+  /* Fills go too. A button that is not plain text has a border there, whatever its variant, in the colour the browser
+     gives it. */
+  :is(button, a)[data-variant][data-size]:not([data-variant="ghost"], [data-variant="link"], [data-variant="quiet"], [data-slot="toggle-group-item"]) {
+    border-width: var(--control-border);
+  }
+  /* What is on, pressed, chosen or open is filled with the highlight colour, and what is not is empty: light against
+     dark, so it reads without telling colours apart. A switch also has its knob on one side or the other, a ring when
+     it is off. */
+  [data-slot="switch-thumb"] {
+    border: calc(var(--spacing) * 0.5) solid ButtonText;
+  }
+  [data-slot="switch"][data-state="checked"] {
+    border-color: Highlight;
+    background-color: Highlight;
+    [data-slot="switch-thumb"] {
+      border-color: HighlightText;
+      background-color: HighlightText;
+    }
+  }
+  :is([data-slot="toggle"], [data-slot="toggle-group-item"])[data-state="on"],
+  [data-slot="tabs-trigger"][data-state="active"],
+  [data-sidebar][data-active="true"] {
+    /* Without this the browser paints the words on a plate of its own, over the fill. */
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    box-shadow: none;
+    color: HighlightText;
+    * {
+      border-color: currentColor;
+      background: none;
+      color: inherit;
+    }
+  }
+  /* Its ring runs inside the fill: at the edge it would only make the fill look smaller. */
+  [data-sidebar][data-active="true"]:focus {
+    outline-color: HighlightText;
+    outline-offset: calc(var(--focus-width) * -2);
+  }
+  /* A radio's dot is drawn in the brand's colour, which may be close to the contrast theme's ground. */
+  [data-slot="radio-group-indicator"] svg {
+    fill: currentColor;
+  }
+  /* A trend's two series are told apart by their colours only: there the second line is dashed, and so is its mark in
+     the legend. */
+  [data-slot="trend-chart"] svg {
+    color: CanvasText;
+  }
+  .stroke-chart-1,
+  .stroke-chart-2 {
+    stroke: CanvasText;
+  }
+  path.stroke-chart-2 {
+    stroke-dasharray: 6 7;
+  }
+  .bg-chart-1 {
+    background-color: CanvasText;
+  }
+  .bg-chart-2 {
+    forced-color-adjust: none;
+    background: linear-gradient(90deg, CanvasText 37.5%, transparent 0 62.5%, CanvasText 0);
+  }
+  /* A bar is an empty frame, solid as far as its share goes. */
+  .bg-track:has(> .w-\(--bar\)) {
+    border: var(--control-border) solid CanvasText;
+  }
+  .w-\(--bar\) {
+    background-color: CanvasText;
+  }
+  /* A tooltip and the box of a chart's day lie over the page: an edge sets them off. The tooltip's arrow is a square on
+     its corner: only the half that points out shows, with its own edge. */
+  [data-slot="tooltip-content"],
+  [data-slot="trend-chart"] div[aria-hidden="true"] {
+    border: var(--control-border) solid CanvasText;
+  }
+  [data-slot="tooltip-content"] > span > svg {
+    border: solid CanvasText;
+    border-width: 0 var(--control-border) var(--control-border) 0;
+    border-radius: 0;
+    background: Canvas;
+    fill: Canvas;
+    clip-path: polygon(100% 15%, 100% 100%, 15% 100%);
+  }
+}
+/* Inside menus and lists that clip their overflow (a contrast theme outlines the side menu's entries too, and an item
+   the pointer gave the focus to). */
+:is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [data-sidebar="menu-button"]):focus {
   outline-offset: calc(var(--focus-width) * -1);
 }
