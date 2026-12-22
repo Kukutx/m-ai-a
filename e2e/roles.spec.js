@@ -112,9 +112,12 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
     const sso = page.locator("form", { has: page.locator('input[name="issuer"]') });
     await expect(sso.locator('input[name="issuer"]')).toHaveValue("https://login.example.com");
     for (const name of ["issuer", "clientId", "allowedDomains"]) await expect(sso.locator(`input[name="${name}"]`)).toHaveAttribute("readonly", "");
-    await expect(sso.locator('input[name="clientSecret"], select, input[type="checkbox"]')).toHaveCount(3);
+    // The secret, the accounts at first sign-in, the provider that never marks addresses as verified, and the switch.
+    await expect(sso.locator('input[name="clientSecret"], select, input[type="checkbox"]')).toHaveCount(4);
     for (const el of await sso.locator('input[name="clientSecret"], select, input[type="checkbox"]').all()) await expect(el).toBeDisabled();
-    await expect(sso.getByRole("button")).toHaveCount(0);
+    // Nothing to save or remove: the only button is the «?» that opens a setting's explanation.
+    await expect(sso.getByRole("button")).toHaveCount(1);
+    await expect(sso.getByRole("button", { name: "Read more" })).toBeEnabled();
     await expect(sso.locator(".owner-note")).toHaveText("Only an Owner can change single sign-on: a wrong setting can lock everyone out of signing in with it.");
     await expectAccessible(page);
     // An owner can change and remove it.
