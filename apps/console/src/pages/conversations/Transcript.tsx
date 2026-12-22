@@ -4,11 +4,12 @@
  * (AnswerDetails). The look is the designer's conversation (her "Richieste" screen): the visitor on the left on the
  * card surface, the assistant on the left on its tinted well with its label and Details above the text, a person of
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
- * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it.
+ * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
+ * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AdminConversation, Message, RunTrace } from "@m-ai-a/protocol";
+import type { AdminConversation, AdminMessageList, AnswerWritten, Message, RunTrace } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
@@ -16,15 +17,17 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Check } from "lucide-react";
+import { PageLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { fromText, type Sources } from "../../sites";
 import { actionName, dateTime, maskedText } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
+import { SeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { SUBJECT_KINDS, answerState, correction, handedOver, offeredPerson, waitState } from "./conversationText";
+import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, visitorKind, waitState } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -41,7 +44,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const id = encodeURIComponent(c.id);
   const messages = useQuery({
     queryKey: key("conversation", c.id, "messages"),
-    queryFn: ({ signal }) => api<{ items: Message[] }>(`/v1/admin/conversations/${id}/messages?limit=200`, { signal }),
+    queryFn: ({ signal }) => api<AdminMessageList>(`/v1/admin/conversations/${id}/messages?limit=200`, { signal }),
   });
   // Without the details the messages still show, as in the classic console.
   const runs = useQuery({
@@ -52,11 +55,13 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const [details, setDetails] = React.useState<RunTrace | null>(null);
   const { can } = useSession();
   const corrects = can("knowledge:write");
-  /** The reply being corrected, and those whose answer was saved in this visit (each says so on its button). */
+  /** The reply being corrected, and what was saved for the others in this visit (each says so on its button). */
   const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
-  const [saved, setSaved] = React.useState<ReadonlySet<string>>(new Set());
+  const [saved, setSaved] = React.useState<ReadonlyMap<string, SavedHere>>(new Map());
+  const corrected = new Map(messages.data?.corrections?.map((x) => [x.messageId, x]));
+  const tab = inboxTab(c);
   const wait = waitState({ t, lang }, c);
-  const visitor = `${SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · ${c.subjectId}`;
+  const visitor = [visitorKind(t, c), c.subjectId].filter(Boolean).join(" · ");
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -67,6 +72,14 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             {[fromText(sources, c), visitor].filter(Boolean).join(" · ")}
             {wait ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
           </DialogDescription>
+          {/* An open request is handled in the Inbox: one step there, on this request. */}
+          {tab ? (
+            <p className="text-sm">
+              <PageLink pageId="inbox" query={{ tab, c: c.id }} className="text-primary underline underline-offset-4">
+                {t("Open in the Inbox")}
+              </PageLink>
+            </p>
+          ) : null}
         </DialogHeader>
         {messages.isPending || runs.isPending ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading…")}>
@@ -89,7 +102,9 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
                   trace={traces.get(m.id)}
                   conversationId={c.id}
                   onDetails={setDetails}
-                  correct={fix && { question: fix.question, saved: saved.has(m.id), open: () => setCorrecting({ id: m.id, ...fix }) }}
+                  corrected={corrected.get(m.id)}
+                  question={questionBefore(t, messages.data.items, i)}
+                  correct={fix && { question: fix.question, saved: saved.get(m.id), open: () => setCorrecting({ id: m.id, ...fix }) }}
                 />
               );
             })}
@@ -101,8 +116,9 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             question={correcting.question}
             answer={correcting.answer}
             assistantId={c.assistantId}
+            origin={{ messageId: correcting.id }}
             fromVisitor
-            onSaved={() => setSaved((was) => new Set(was).add(correcting.id))}
+            onSaved={(written, { inUse }) => setSaved((was) => new Map(was).set(correcting.id, { written, inUse: inUse === true }))}
             onClose={() => setCorrecting(null)}
           />
         ) : null}
@@ -116,10 +132,16 @@ function Who({ children, className }: { children: React.ReactNode; className?: s
   return <p className={cn("text-2xs font-semibold tracking-label uppercase", className)}>{children}</p>;
 }
 
-/** "Correct this answer" on a reply: the question it starts from (for the button's name), and whether it was saved. */
+/** An answer saved in this visit, and whether the assistant that gave the reply reads it (then the reply is corrected). */
+interface SavedHere {
+  written: AnswerWritten;
+  inUse: boolean;
+}
+
+/** "Correct this answer" on a reply: the question it starts from (for the button's name), and what was saved for it. */
 interface Correct {
   question: string;
-  saved: boolean;
+  saved: SavedHere | undefined;
   open: () => void;
 }
 
@@ -128,12 +150,18 @@ function MessageItem({
   trace,
   conversationId,
   onDetails,
+  corrected,
+  question,
   correct,
 }: {
   message: Message;
   trace: RunTrace | undefined;
   conversationId: string;
   onDetails: (tr: RunTrace) => void;
+  /** The verified answer saved for this reply before (the server's word). */
+  corrected: AnswerWritten | undefined;
+  /** The visitor's question the reply answers, which names its link. */
+  question: string;
   correct: Correct | null;
 }) {
   const { t, lang } = useI18n();
@@ -141,6 +169,8 @@ function MessageItem({
   const assistant = m.role !== "user" && !m.author;
   // A message's state; on a visitor's message, its question's run's when that ended without an answer.
   const state = m.status !== "complete" ? m.status : m.role === "user" && trace ? trace.status : null;
+  const savedWords = correct?.saved?.inUse ? t("Corrected on {0}", dateTime(lang, correct.saved.written.at)) : t("Saved as a verified answer");
+  const written = correct?.saved?.written ?? corrected;
   const who = m.role === "user" ? t("Visitor") : m.author ? m.author.name : t("Assistant");
   const marks = (
     <>
@@ -152,18 +182,19 @@ function MessageItem({
         </Button>
       ) : null}
       {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
-      {correct ? (
-        correct.saved ? (
-          <Button type="button" variant="ghost" size="xs" wrap className="max-w-full" aria-disabled="true" aria-label={actionName(t("Saved as a verified answer"), correct.question)}>
-            <Check aria-hidden="true" />
-            {t("Saved as a verified answer")}
-          </Button>
-        ) : (
-          <Button type="button" variant="outline" size="xs" wrap className="max-w-full" aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open}>
-            {t("Correct this answer")}
-          </Button>
-        )
+      {correct?.saved ? (
+        <Button type="button" variant="ghost" size="xs" wrap className="max-w-full" aria-disabled="true" aria-label={actionName(savedWords, correct.question)}>
+          <Check aria-hidden="true" />
+          {savedWords}
+        </Button>
+      ) : corrected ? (
+        <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark>
+      ) : correct ? (
+        <Button type="button" variant="outline" size="xs" wrap className="max-w-full" aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open}>
+          {t("Correct this answer")}
+        </Button>
       ) : null}
+      {written ? <SeeAnswer key="see" written={written} question={question} className="text-xs" /> : null}
     </>
   );
   return (

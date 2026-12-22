@@ -3,40 +3,43 @@
  * found, and what to do. The server decides the items; this file words them by check id and reason, as the classic
  * console's lib/readiness.js. A check this console does not know yet shows its id.
  */
-import type { AdminDefaults, ReadinessItem } from "@m-ai-a/protocol";
+import { AssistantInput, type AdminDefaults, type ReadinessItem } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import { languageName } from "../languages/installation";
 import { calendarDay, dateTime, isOne, listOf, pauseText, sentences } from "../words";
 
 export type Words = Pick<I18n, "t" | "plural" | "lang">;
 
-/** What each check looks at. */
+/** The model alias every assistant starts with (the protocol's default). */
+const DEFAULT_ALIAS: string = AssistantInput.shape.modelAlias.parse(undefined);
+
+/** What each check looks at, named so that it reads right beside "To do" and "Done" alike. */
 export const CHECK_TITLES: Record<string, string> = {
   allowed_websites: msg("Allowed websites"),
-  model: msg("An AI model answers"),
+  model: msg("AI model"),
   privacy_notice: msg("Privacy notice"),
-  ai_disclosure: msg("Notice that answers come from AI"),
-  sources: msg("Knowledge synced"),
+  ai_disclosure: msg("Notice about AI"),
+  sources: msg("Knowledge sync"),
   retention: msg("Retention period for conversations"),
   safeguards: msg("Safeguards of the template"),
-  handoff: msg("Someone receives requests for a person"),
-  paused: msg("The chat is not paused"),
-  actions_confirm: msg("Actions that may change data ask the visitor first"),
-  actions_channel: msg("Actions can be performed on this channel"),
+  handoff: msg("Who receives requests for a person"),
+  paused: msg("Chat status"),
+  actions_confirm: msg("Actions that may change data"),
+  actions_channel: msg("Actions on this channel"),
   model_expiry: msg("End dates of the AI models"),
-  output_marking: msg("Answers marked as AI-generated"),
-  official_sources: msg("Official websites can be searched"),
-  quality_tests: msg("Quality tests passed"),
+  output_marking: msg("Marking of AI-generated answers"),
+  official_sources: msg("Search of official websites"),
+  quality_tests: msg("Quality tests"),
   assistant_languages: msg("The assistant's texts in other languages"),
   widget_languages: msg("The widget's texts in other languages"),
   answer_languages: msg("Languages the widget answers in"),
-  suggestions_answered: msg("Suggested questions the sources answer"),
+  suggestions_answered: msg("Answers to the suggested questions"),
   suggestions_feed: msg("Feed of suggested questions"),
   suggestions_quotes: msg("Suggested questions while answers are only quotes"),
   privacy_review: msg("Review by the data protection officer"),
   minors_safeguards: msg("Visitors who may be minors"),
-  security_contact: msg("Security contact published"),
-  channel: msg("Channel connected and on"),
+  security_contact: msg("Security contact"),
+  channel: msg("Channel connection"),
 };
 
 export const checkTitle = (t: I18n["t"], id: string): string => (CHECK_TITLES[id] ? t(CHECK_TITLES[id]) : id);
@@ -63,7 +66,7 @@ const CHANNEL_FIELDS: Record<string, string> = {
   botToken: msg("Bot token"),
 };
 
-const SAFEGUARDS: Record<string, string> = {
+export const SAFEGUARDS: Record<string, string> = {
   moderation: msg("refuse harmful requests"),
   promptInjection: msg("refuse attempts to override the instructions"),
   redactPii: msg("mask personal data"),
@@ -156,7 +159,10 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "allowed_websites:ok":
       return t("Websites allowed: {0}.", str(p.count));
     case "model:quotes_only":
-      return t("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", str(p.alias));
+      // The alias is named only when the assistant uses another one than the one every assistant starts with.
+      return str(p.alias) && str(p.alias) !== DEFAULT_ALIAS
+        ? t("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", str(p.alias))
+        : t("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok":
       return t("A language model writes the answers.");
     case "privacy_notice:missing":
