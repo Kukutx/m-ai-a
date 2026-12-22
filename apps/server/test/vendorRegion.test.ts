@@ -17,6 +17,7 @@ import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { ENDPOINT_FAMILIES } from "../src/models/endpointRegions.js";
 import { defaultRegion, euSettingUntrue, regionOf } from "../src/models/region.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -583,12 +584,15 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
       // The operator's change names the operator to every tenant.
       await call(platformApp, PLATFORM, "PATCH", "/v1/platform/vendor", { hostingProvider: "Operator cloud" });
       expect((await call(app, otherOwner, "GET", "/v1/admin/settings/vendor")).body).toMatchObject({ updatedBy: "platform operator", vendor: { hostingProvider: "Operator cloud" } });
-      const logs = await sql`SELECT tenant_id FROM audit_log WHERE action = 'vendor.update' AND actor_type = 'system' AND changes->>'hostingProvider' = 'Operator cloud'`;
-      expect(logs.map((r) => r.tenant_id).sort()).toEqual([tenantId, other].sort());
+      // In each customer's own log (1.0.55: and once in the platform log).
+      const logs = await sql`SELECT a.tenant_id, t.kind FROM audit_log a JOIN tenants t ON t.id = a.tenant_id WHERE a.action = 'vendor.update' AND a.actor_type = 'system' AND a.changes->>'hostingProvider' = 'Operator cloud'`;
+      expect(logs.filter((r) => r.kind === "customer").map((r) => r.tenant_id).sort()).toEqual([tenantId, other].sort());
+      expect(logs.filter((r) => r.kind === "platform")).toHaveLength(1);
       // A deleted organisation takes the name of its person who saved them last with it.
       await sql`UPDATE instance_settings SET updated_by = 'Altro owner', updated_by_tenant = ${other} WHERE key = 'vendor'`;
       await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${other}`, { status: "suspended" });
-      expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${other}`)).status).toBe(204);
+      // Deleted as its scheduled deletion does (1.0.55: DELETE schedules it; platformLifecycle.test.ts).
+      expect(await deleteTenant(sql, other)).toBe("deleted");
       expect((await call(platformApp, PLATFORM, "GET", "/v1/platform/vendor")).body).toMatchObject({ updatedBy: null, vendor: { hostingProvider: "Operator cloud" } });
       // A person's name left without their organisation is not shown to a tenant; only the operator's is.
       await sql`UPDATE instance_settings SET updated_by = 'Altro owner', updated_by_tenant = NULL WHERE key = 'vendor'`;

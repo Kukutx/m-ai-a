@@ -45,7 +45,8 @@ const DOTTED = /"([a-z][a-z-]*\.[a-z][a-z-]*)"/g;
 
 /**
  * Actions written outside the middleware, read from the code: the names in calls of an audit helper
- * (`audit(…)`, `accounts.audit(…)`, `keyAudit(…)`, `recordAudit(…)`) and in `action` values and variables.
+ * (`audit(…)`, `accounts.audit(…)`, `keyAudit(…)`, `recordAudit(…)`, `auditAll(…)` for every tenant, and the
+ * platform log's `platformLog(…)` and `recordPlatformLog(…)`) and in `action` values and variables.
  * A step's confirmation (`confirm: { action: … }`) is not an audit entry.
  */
 function writtenActions(): Set<string> {
@@ -53,9 +54,9 @@ function writtenActions(): Set<string> {
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
   for (const f of files) {
     const text = readFileSync(join(SRC, f), "utf8");
-    if (!/recordAudit|\baudit\(|keyAudit\(/.test(text)) continue;
+    if (!/recordAudit|\baudit\(|keyAudit\(|auditAll\(|platformLog\(|recordPlatformLog\(/.test(text)) continue;
     const pieces = [
-      ...[...text.matchAll(/\b(?:audit|keyAudit|recordAudit)\(([^;]*?)\)\s*[;,)]/gs)].map((m) => m[1]!),
+      ...[...text.matchAll(/\b(?:audit|keyAudit|recordAudit|auditAll|platformLog|recordPlatformLog)\(([^;]*?)\)\s*[;,)]/gs)].map((m) => m[1]!),
       ...[...text.matchAll(/(?<!confirm: \{ )\baction: ([^,}\n]+)/g)].map((m) => m[1]!),
       ...[...text.matchAll(/\bconst action = ([^;]+);/g)].map((m) => m[1]!),
     ];

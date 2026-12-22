@@ -1136,11 +1136,15 @@ export type UserTokenClaims = z.infer<typeof UserTokenClaims>;
 export const ACCESS_PUBLIC = "public";
 export const ACCESS_USERS = "users";
 
+export * from "./lifecycle.js";
 export * from "./admin.js";
 export * from "./channels.js";
 export * from "./tools.js";
 export * from "./text.js";
+export * from "./platform.js";
+export * from "./support.js";
 export * from "./consoleHelp.js";
+export * from "./updates.js";
 
 // ---------------------------------------------------------------------------
 // Long-term memory (signed-in users)

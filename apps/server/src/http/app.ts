@@ -24,6 +24,8 @@ import { operatorReminderRoutes } from "./routes/operatorReminders.js";
 import { readinessRoutes } from "./routes/readiness.js";
 import { evalRoutes } from "./routes/evals.js";
 import { platformAuth, platformRoutes } from "./routes/platform.js";
+import { platformLifecycleRoutes } from "./routes/platformLifecycle.js";
+import { platformRuleRefusal } from "../platform/organization.js";
 import { adminAgentRoutes } from "./routes/adminAgent.js";
 import { mcpRoutes } from "../mcp/server.js";
 import { adminMcpRoutes } from "./routes/adminMcp.js";
@@ -38,14 +40,19 @@ import { chatRoutes } from "./routes/chat.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { helpRoutes } from "./routes/help.js";
 import { consoleHelpRoutes } from "./routes/consoleHelp.js";
+import { updatesRoutes } from "./routes/updates.js";
 import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
+import { supportRoutes } from "./routes/support.js";
+import { supportGuard } from "../support/guard.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { securityRoutes } from "./routes/security.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
+import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
+import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { serveDir, widgetCacheControl } from "./static.js";
@@ -63,6 +70,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   searchRoutes(app, s);
   helpRoutes(app, s);
   consoleHelpRoutes(app, s);
+  updatesRoutes(app, s);
   adminRoutes(app, s, widgets);
   adminAgentRoutes(app, s);
   adminMcpRoutes(app, s);
@@ -87,7 +95,9 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   evalRoutes(app, s);
   readinessRoutes(app, s);
   playbookRoutes(app, s);
+  supportRoutes(app, s);
   platformRoutes(app, s);
+  platformLifecycleRoutes(app, s);
   mcpRoutes(app, s);
 }
 /** apps/server/{src,dist}/http -> repository root */
@@ -192,6 +202,11 @@ export function createApp(s: Services): Hono<AppEnv> {
       const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: err.message, requestId, details: { reason: err.code } } };
       return c.json(body, 400);
     }
+    const rule = platformRuleRefusal(err);
+    if (rule) {
+      const body: ErrorBody = { error: { code: ErrorCode.Conflict, message: rule.message, requestId, details: { reason: rule.reason } } };
+      return c.json(body, 409);
+    }
     if (retryableDbError(err)) {
       s.log.warn({ requestId, route: c.req.routePath, code: (err as { code?: string }).code }, "a database transaction was ended to let another go on; the client may try again");
       c.header("Retry-After", "1");
@@ -269,7 +284,11 @@ export function createApp(s: Services): Hono<AppEnv> {
   const gate = consoleSessionGate(s);
   for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
   app.use("/v1/admin/*", adminAuth(s));
+  // CONSOLE_PREVIEW=platform: the new console's calls only from the provider's operators and their support sessions.
+  app.use("/v1/admin/*", platformConsoleOnly(s));
   app.use("/v1/admin/*", (c, next) => adminBodyLimit(c.req.path).afterSignIn(c, next));
+  // Support sessions: their scope's allow-list before anything else, their reads recorded (support/guard.ts).
+  app.use("/v1/admin/*", supportGuard(s));
   app.use("/v1/admin/*", siteScope(s));
   app.use("/v1/admin/*", auditTrail(s));
 
@@ -312,6 +331,8 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!serveFonts || !/^[\w.-]+\.(?:woff2|css)$/.test(rel)) return c.notFound();
       return (await serveFonts(c, rel)) ?? c.notFound();
     });
+    // A picture on another site in the widget editor's preview, in a frame of its own (previewPicture.ts).
+    app.get(PREVIEW_PICTURE_PATH, previewPicture);
     // The frame's stylesheet, the same file the new console builds in.
     const frameCss = resolveFrameCss();
     if (!frameCss) s.log.warn("the frame stylesheet of @m-ai-a/tokens was not found (/admin/frame.css answers 404)");

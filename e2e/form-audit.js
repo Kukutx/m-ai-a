@@ -47,7 +47,8 @@ export const audit = (root, { only = null } = {}) =>
         const kid = [...short.children].find(shown);
         if (!kid) continue;
         const r = kid.getBoundingClientRect();
-        const pair = sideBySide.find((k) => Math.abs(k[0].getBoundingClientRect().left - r.left) <= 1);
+        // Its own form's columns: the forms of one page (Settings' cards) have different widths.
+        const pair = sideBySide.find((k) => k[0].closest("form") === kid.closest("form") && Math.abs(k[0].getBoundingClientRect().left - r.left) <= 1);
         if (pair && Math.abs(pair[0].getBoundingClientRect().right - r.right) > 1) out.push(`short field not one column: ${labelOf(kid.querySelector(CONTROL) ?? kid)} ends at ${Math.round(r.right)}, a column at ${Math.round(pair[0].getBoundingClientRect().right)}`);
       }
       // A tick box's hint starts where its text starts.

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
 import { because, isStorableText, OneLine, STORABLE_TEXT_HINT, VisibleLine } from "./text.js";
 import { ChannelConnection, ChannelMark, WidgetKind } from "./channels.js";
+import { TenantLifecycleFields, TenantLifecyclePatch } from "./lifecycle.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -4405,8 +4406,8 @@ export const TopicReportRequest = z.object({
 export const AuditEvent = z.object({
   id: Id,
   at: Timestamp,
-  /** Who made the change. `api_key` today; console users come later. */
-  actor: z.object({ type: z.enum(["api_key", "user", "system"]), id: z.string().nullable(), name: z.string().nullable() }),
+  /** Who made the change: a key, a person, the installation (`system`), the provider's staff (`operator`, 1.0.55) or support access (`support`, with `grantId`). */
+  actor: z.object({ type: z.enum(["api_key", "user", "system", "operator", "support"]), id: z.string().nullable(), name: z.string().nullable(), grantId: z.string().nullable().optional() }),
   /** Dotted action name, e.g. `widgets.update`, `keys.create`, `sources.sync`. */
   action: z.string(),
   method: z.string(),
@@ -4601,7 +4602,7 @@ export type PublicNameInput = z.infer<typeof PublicNameInput>;
 
 /** Who is calling the admin API. */
 export const Me = z.object({
-  type: z.enum(["api_key", "user"]),
+  type: z.enum(["api_key", "user", "operator", "support"]),
   id: Id,
   name: z.string().nullable(),
   email: z.string().nullable(),
@@ -4857,6 +4858,13 @@ export const ConfirmAction = z.enum([
   "me.passkeys",
   "me.recovery-codes",
   "platform.key",
+  "platform.operator",
+  "platform.tenant-delete",
+  "platform.tenant-suspend",
+  "platform.recovery",
+  "platform.support",
+  "support.approve",
+  "support.policy",
 ]);
 export type ConfirmAction = z.infer<typeof ConfirmAction>;
 
@@ -5067,6 +5075,7 @@ export const Tenant = z.object({
   suspendedAt: Timestamp.nullable(),
   /** Usage over the last 30 days: conversations stored; tokens of the last 30 UTC days from the usage ledger, deleted conversations included. */
   usage: z.object({ conversations: z.number().int(), inputTokens: z.number().int(), outputTokens: z.number().int() }),
+  ...TenantLifecycleFields,
 });
 export type Tenant = z.infer<typeof Tenant>;
 export const TenantList = z.object({ items: z.array(Tenant), nextCursor: z.string().nullable() });
@@ -5084,6 +5093,7 @@ export const TenantPatch = z.object({
   metadata: Metadata,
   /** Suspended tenants' widgets, admin API, console and MCP endpoint stop working; their data is kept. */
   status: TenantStatus,
+  ...TenantLifecyclePatch,
 }).partial();
 export const CreatedTenant = z.object({ tenant: Tenant, adminKey: z.string() });
 export const PlatformKeyInput = z.object({ name: z.string().trim().min(1).max(100).default("break-glass") });

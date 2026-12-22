@@ -72,7 +72,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const tid = (c: Context<AppEnv>) => c.get("tenantId");
   const deps = () => connectionDeps(s);
   /** Only people who may reply to visitors see a person's address (a phone number). */
-  const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
+  const mayReply = (c: Context<AppEnv>) => can(c.get("actor"), "conversations:reply");
   const toThread = (r: ThreadRowLite, showAddress: boolean): ChannelThread => ({
     id: r.id,
     widgetId: r.widget_id,

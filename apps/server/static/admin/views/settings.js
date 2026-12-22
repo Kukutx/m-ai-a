@@ -10,9 +10,12 @@ import { vendorCard } from "./vendorSettings.js";
 import { appearanceCards } from "./appearanceSettings.js";
 import { installationCard, readInstallation } from "./installationSettings.js";
 import { frameCard } from "./frameSettings.js";
+import { updatesCard } from "./updateSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
+import { supportCard } from "./supportAccess.js";
+import { recoveryCard } from "./recoveryAccess.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
@@ -22,7 +25,7 @@ const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an A
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
-  const [st, keys, vendor, theme, signInPage, installed, frame] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, installed, frame, updates] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
@@ -31,6 +34,8 @@ export async function settings(main) {
     // The installation's language and the organization's name (none from an older server).
     readInstallation(),
     api("GET", "/settings/console-frame"),
+    // The page stays usable when a server cannot say (an older one behind a newer console).
+    api("GET", "/settings/updates").catch(() => null),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
   ]);
@@ -139,6 +144,9 @@ export async function settings(main) {
     // append() would write null as the text "null".
     ...(installed ? [installationCard(installed)] : []),
     frameCard(frame),
+    ...(updates?.night ? [updatesCard(updates)] : []),
+    supportCard(),
+    recoveryCard(),
     keysCard(keys),
     eraseCard(),
   );

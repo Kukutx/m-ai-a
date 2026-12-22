@@ -8,12 +8,14 @@ import { JobWorker } from "./knowledge/jobs.js";
 import { metrics } from "./lib/metrics.js";
 import { compactRunEvents, purgeExpired } from "./lib/retention.js";
 import { withMaintenanceLock } from "./lib/maintenance.js";
+import { refreshUpdateCheck } from "./updates/releases.js";
 import { purgeAudit } from "./lib/audit.js";
 import { purgeSessions } from "./auth/console.js";
 import { closeDatabase, createServices, serverVersion } from "./services.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
 import { deliverOperatorAlert, pushKeys } from "./inbox/alerts.js";
+import { deliverOperatorEscalation } from "./inbox/escalation.js";
 import { remindersAvailable, sendReminders } from "./inbox/reminders.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
@@ -21,6 +23,7 @@ import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
+import { lifecycleRound } from "./platform/lifecycleJobs.js";
 import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
@@ -62,6 +65,7 @@ const worker = cfg.RUN_WORKER
       analyze_topics: (job) => analyzeTopicsJob({ sql, models: s.models, log, publicBaseUrl: cfg.PUBLIC_BASE_URL }, job),
       check_suggestions: (job) => checkSuggestionsJob({ sql, models: s.models, log }, job),
       operator_alert: (job) => deliverOperatorAlert({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
+      operator_escalation: (job) => deliverOperatorEscalation({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
     }, undefined, undefined, {
       maxRunMs: cfg.JOB_MAX_RUN_MS,
       gaveUp: {
@@ -111,6 +115,14 @@ backfill();
 const suggestionChecks = () => withMaintenanceLock(sql, "suggestion-checks", () => scheduleSuggestionChecks(sql));
 if (worker) void suggestionChecks().catch((err) => log.warn({ err }, "suggestion checks could not be scheduled"));
 
+// Whether a newer version is published (1.0.55): asked at most once a day per installation (the answer is kept in the
+// database), at start and then every hour to see whether the day has passed; one instance at a time.
+const updateCheck = () =>
+  withMaintenanceLock(sql, "update-check", () =>
+    refreshUpdateCheck(sql, { url: cfg.UPDATE_CHECK_URL, notesUrl: cfg.UPDATE_NOTES_URL, version: s.version }, log),
+  ).catch((err) => log.debug({ err }, "update check failed"));
+if (cfg.UPDATE_CHECK) void updateCheck();
+
 /** Waits for a person past their limit (1.0.47): one round at a time here; other instances skip what one holds. */
 let expiring = false;
 const expireDue = () => {
@@ -157,6 +169,9 @@ const timers = [
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),
   maintenance("session-purge", 3600_000, () => purgeSessions(sql, cfg.CONSOLE_IDLE_MINUTES)),
   maintenance("suggestion-checks", 3600_000, () => scheduleSuggestionChecks(sql)),
+  ...(cfg.UPDATE_CHECK ? [setInterval(() => void updateCheck(), 3600_000)] : []),
+  // Organizations whose scheduled deletion is due, and recovery links whose wait has passed (1.0.55).
+  maintenance("tenant-lifecycle", 5 * 60_000, lifecycleRound(s)),
   // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
   maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),
   // E-mail reminders of requests nobody took and a person has not opened (1.0.55): only with mail set up.
