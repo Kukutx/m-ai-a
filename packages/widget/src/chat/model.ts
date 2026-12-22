@@ -72,6 +72,8 @@ export interface ViewMessage {
   proposal?: Proposal | null;
   /** A notice followed by the office's contacts from the settings (a wait that ended at its limit, 1.0.47). */
   contacts?: boolean;
+  /** A notice that the team closed the request (1.0.55): the conversation is over, in whatever language it was said. */
+  resolved?: boolean;
 }
 
 /**

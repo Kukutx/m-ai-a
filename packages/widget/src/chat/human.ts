@@ -299,8 +299,8 @@ export class Human {
               // (nothing for a request nobody took, handed back: the paused text says it all).
               this.d.view.readPaused().then((said): Notice => (said === null ? text : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said])),
         key,
-        // At the limit: the office's contacts after the text.
-        !joined && ended === "expired" ? { contacts: true } : undefined,
+        // At the limit: the office's contacts after the text. Closed by the team: marked so (views/end.ts), not by its words.
+        !joined && ended === "expired" ? { contacts: true } : !joined && ended === "resolved" && (!!key || !this.d.view.pausedOnScreen()) ? { resolved: true } : undefined,
       );
       // Its text is news like a person's reply: a badge on the closed chat's button.
       if (!joined && ended === "expired") this.d.view.unread(this.busyText());

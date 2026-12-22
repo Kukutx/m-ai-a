@@ -1249,7 +1249,8 @@ describe("a person on the team", () => {
     s.conversation.push(closed);
     expect(s.chat.human).toMatchObject({ mode: "assistant", pending: false });
     expect(s.view.modeChanged).toHaveBeenCalled();
-    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed }));
+    // Marked as the team's close (views/end.ts reads the mark, not the words).
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffClosed, resolved: true }));
     expect(s.view.announce).toHaveBeenLastCalledWith(T.handoffClosed);
     // The same state again (after a reconnect): nothing new.
     s.conversation.push(closed);
@@ -1268,6 +1269,7 @@ describe("a person on the team", () => {
     expect(s.chat.human.pending).toBe(true);
     // Its text once the settings are read again (a pause since the chat opened changes it).
     await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.handoffReleased }));
+    expect(s.chat.messages.at(-1)!.resolved).toBeUndefined();
     expect(s.view.readPaused).toHaveBeenCalledOnce();
     // The same state again (after a reconnect): nothing new.
     s.conversation.push(released);

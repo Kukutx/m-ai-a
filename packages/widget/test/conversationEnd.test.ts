@@ -18,30 +18,31 @@ const answer = (over: Partial<ViewMessage> = {}): ViewMessage =>
 
 describe("when a conversation counts as over", () => {
   it("a whole answer left alone: after IDLE_MS; a thumbs-up: now", () => {
-    expect(overAt(T, [answer()], false, SINCE)).toBe(SINCE + IDLE_MS);
-    expect(overAt(T, [answer({ feedback: "up" })], false, SINCE)).toBe(0);
-    expect(overAt(T, [answer({ feedback: "down" })], false, SINCE)).toBe(SINCE + IDLE_MS);
+    expect(overAt([answer()], false, SINCE)).toBe(SINCE + IDLE_MS);
+    expect(overAt([answer({ feedback: "up" })], false, SINCE)).toBe(0);
+    expect(overAt([answer({ feedback: "down" })], false, SINCE)).toBe(SINCE + IDLE_MS);
   });
 
-  it("the team closed the request: now; another notice: not over", () => {
-    const notice = (content: string) => ({ role: "notice", content, createdAt: AT }) as ViewMessage;
-    expect(overAt(T, [answer(), notice(T.handoffClosed)], false, SINCE)).toBe(0);
-    expect(overAt(T, [answer(), notice(T.handoffClosedPaused)], false, SINCE)).toBe(0);
-    expect(overAt(T, [answer(), notice("Un operatore risponderà presto.")], false, SINCE)).toBeNull();
+  it("the team closed the request (its notice marked so, in any language): now; another notice, even with those words: not over", () => {
+    const notice = (content: string, more: Partial<ViewMessage> = {}) => ({ role: "notice", content, createdAt: AT, ...more }) as ViewMessage;
+    expect(overAt([answer(), notice(T.handoffClosed, { resolved: true })], false, SINCE)).toBe(0);
+    expect(overAt([answer(), notice("Request closed.", { resolved: true })], false, SINCE)).toBe(0);
+    expect(overAt([answer(), notice(T.handoffClosed)], false, SINCE)).toBeNull();
+    expect(overAt([answer(), notice("Un operatore risponderà presto.")], false, SINCE)).toBeNull();
   });
 
   it("not over while busy, empty, or with something left to answer", () => {
-    expect(overAt(T, [answer({ feedback: "up" })], true, SINCE)).toBeNull();
-    expect(overAt(T, [], false, SINCE)).toBeNull();
-    expect(overAt(T, [answer({ status: "streaming" as ViewMessage["status"] })], false, SINCE)).toBeNull();
-    expect(overAt(T, [answer({ error: "Errore" })], false, SINCE)).toBeNull();
-    expect(overAt(T, [answer({ author: "Mario" })], false, SINCE)).toBeNull(); // a person's reply
-    expect(overAt(T, [answer({ confirm: { runId: "r", callId: "c", title: "Invia", input: {}, busy: false } })], false, SINCE)).toBeNull();
-    expect(overAt(T, [answer({ proposal: { open: true } as ViewMessage["proposal"] })], false, SINCE)).toBeNull();
-    expect(overAt(T, [answer(), { role: "user", content: "E poi?", createdAt: AT } as ViewMessage], false, SINCE)).toBeNull();
+    expect(overAt([answer({ feedback: "up" })], true, SINCE)).toBeNull();
+    expect(overAt([], false, SINCE)).toBeNull();
+    expect(overAt([answer({ status: "streaming" as ViewMessage["status"] })], false, SINCE)).toBeNull();
+    expect(overAt([answer({ error: "Errore" })], false, SINCE)).toBeNull();
+    expect(overAt([answer({ author: "Mario" })], false, SINCE)).toBeNull(); // a person's reply
+    expect(overAt([answer({ confirm: { runId: "r", callId: "c", title: "Invia", input: {}, busy: false } })], false, SINCE)).toBeNull();
+    expect(overAt([answer({ proposal: { open: true } as ViewMessage["proposal"] })], false, SINCE)).toBeNull();
+    expect(overAt([answer(), { role: "user", content: "E poi?", createdAt: AT } as ViewMessage], false, SINCE)).toBeNull();
     // The server's time of the answer is another clock: the idle time counts from SINCE whatever it says.
-    expect(overAt(T, [answer({ createdAt: "not a date" })], false, SINCE)).toBe(SINCE + IDLE_MS);
-    expect(overAt(T, [answer({ createdAt: new Date(SINCE - 10 * IDLE_MS).toISOString() })], false, SINCE)).toBe(SINCE + IDLE_MS);
+    expect(overAt([answer({ createdAt: "not a date" })], false, SINCE)).toBe(SINCE + IDLE_MS);
+    expect(overAt([answer({ createdAt: new Date(SINCE - 10 * IDLE_MS).toISOString() })], false, SINCE)).toBe(SINCE + IDLE_MS);
   });
 });
 

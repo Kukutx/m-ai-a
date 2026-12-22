@@ -166,6 +166,8 @@ interface Note {
   k?: string;
   /** The office's contacts follow its text (a wait that ended at its limit, 1.0.47). */
   x?: 1;
+  /** The team closed the request (1.0.55, views/end.ts). */
+  r?: 1;
 }
 
 /** An upload refused for a reason that is not the file's: a retry may pass (the network, a busy server). A full storage stays full for a while. */
@@ -467,7 +469,7 @@ export class ChatController {
    */
   append(vm: ViewMessage, key?: string) {
     const prev = this.messages.at(-1);
-    if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined });
+    if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });
     if (vm.role !== "notice") this.human.closeOffers();
     this.messages.push(vm);
     if (prev?.suggestions.length) this.d.view.changed(prev);
@@ -1292,7 +1294,7 @@ export class ChatController {
     const vm = this.messages.at(-1);
     const before = this.messages.slice(0, -1);
     const a = [...before].reverse().find((m) => m.id)?.id ?? null;
-    if (vm?.role === "notice") this.keepNote({ a, t: vm.content || undefined, k: key, x: vm.contacts ? 1 : undefined });
+    if (vm?.role === "notice") this.keepNote({ a, t: vm.content || undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });
   }
 
   private notes(): Record<string, Note[]> {
@@ -1331,7 +1333,7 @@ export class ChatController {
       }
       let i = at + 1;
       while (i < list.length && list[i]!.role === "notice") i++;
-      list.splice(i, 0, localMessage("notice", typeof n.t === "string" ? n.t : "", { ...(n.h ? { handoff: n.h } : {}), ...(n.x ? { contacts: true } : {}) }));
+      list.splice(i, 0, localMessage("notice", typeof n.t === "string" ? n.t : "", { ...(n.h ? { handoff: n.h } : {}), ...(n.x ? { contacts: true } : {}), ...(n.r ? { resolved: true } : {}) }));
     }
     return list;
   }

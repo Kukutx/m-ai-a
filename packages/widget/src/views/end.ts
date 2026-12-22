@@ -15,11 +15,11 @@ export const IDLE_MS = 5 * 60_000;
  * question whether to continue is on screen. `since`: when this page first had the last answer whole, by the visitor's
  * own clock (the server's time of the answer is another clock, which can be minutes or days apart).
  */
-export function overAt(t: Pick<Strings, "handoffClosed" | "handoffClosedPaused">, messages: readonly ViewMessage[], busy: boolean, since: number): number | null {
+export function overAt(messages: readonly ViewMessage[], busy: boolean, since: number): number | null {
   const last = messages[messages.length - 1];
   if (busy || !last) return null;
   // The team closed the request: its notice is the last word.
-  if (last.role === "notice") return last.content === t.handoffClosed || last.content === t.handoffClosedPaused ? 0 : null;
+  if (last.role === "notice") return last.resolved ? 0 : null;
   // An answer of the assistant, whole, with nothing left to answer in it (an offer of a person, an approval).
   if (last.role !== "assistant" || last.author || last.status !== "complete" || last.error || last.confirm || last.proposal?.open) return null;
   return last.feedback === "up" ? 0 : since + IDLE_MS;

@@ -1666,7 +1666,7 @@ class App {
     const last = chat.messages[chat.messages.length - 1];
     const key = last?.status === "complete" ? `${last.id}|${last.createdAt}` : "";
     if (key !== this.endSince[0]) this.endSince = [key, now];
-    const at = overAt(this.env.t, chat.messages, busy, this.endSince[1]);
+    const at = overAt(chat.messages, busy, this.endSince[1]);
     // Looked at again then, never later than IDLE_MS (a timer longer than 2^31 ms would run at once, again and again).
     if (at !== null && at > now) this.endTimer = window.setTimeout(() => this.syncEnd(), Math.min(at - now, IDLE_MS));
     if (at === null || at > now) return void row?.remove();
