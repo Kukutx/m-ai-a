@@ -25,8 +25,8 @@ test("Team says of each person who may answer whether alerts are on, with the da
   await signIn(page, { lang: "it" });
   await openPage(page, "team");
   const status = (id) => page.locator(`section.page:not(.pending) tr[data-user="${id}"] td[data-label="Stato"]`);
-  const day = await page.evaluate((at) => new Date(at).toLocaleDateString("it", { year: "numeric", month: "numeric", day: "numeric" }), LAST);
-  await expect(status(on)).toContainText(`Avvisi attivi, ultimo computer aggiunto il ${day}`);
+  const day = await page.evaluate((at) => new Date(at).toLocaleDateString("it"), LAST);
+  await expect(status(on)).toContainText(`Avvisi attivi, ultimo computer: ${day}`);
   await expect(status(off)).toContainText("Avvisi non attivi");
   await expect(status(viewer)).toContainText("invitato");
   await expect(status(viewer)).not.toContainText("Avvisi");
@@ -49,7 +49,7 @@ test("the Overview says that nobody who answers has alerts on, and opens the peo
   await openPage(page, "overview");
   const line = page.locator("section.page:not(.pending) ul.attention li", { hasText: "nessuno di chi risponde alle richieste ha gli avvisi attivi" });
   await expect(line).toHaveCount(1);
-  await expect(line).toContainText("Ognuno attiva gli avvisi dal proprio computer");
+  await expect(line).toContainText("Ognuno li attiva dal proprio computer");
   await line.getByRole("link").click();
   await expect(page).toHaveURL(/#\/team$/);
   nobody = false;

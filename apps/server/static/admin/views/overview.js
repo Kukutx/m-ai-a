@@ -211,7 +211,7 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
     a.nobodyAlerted
-      ? item("!", tx("Nobody who answers requests has alerts on now"), "#/team", tx("With the console closed, no computer says that a request came. Each person turns alerts on from their own computer and gets them while signed in there."))
+      ? item("!", tx("Nobody who answers requests has alerts on now"), "#/team", tx("Each person turns them on from their own computer and gets them while signed in there."))
       : null,
     ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", x.error)),
     ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", x.error)),

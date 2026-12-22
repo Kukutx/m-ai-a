@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
-import { plural, tx } from "../lib/i18n.js";
+import { LANG, plural, tx } from "../lib/i18n.js";
 import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowDetails, rowMenu } from "../lib/ui.js";
 import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
@@ -252,7 +252,7 @@ export async function team(main) {
           u.disabled ? h("span", { class: "badge bad", text: tx("disabled") }) : u.lastLoginAt ? h("span", { class: "badge ok", text: tx("active") }) : h("span", { class: "badge warn", text: tx("invited") }),
           u.signInHeld ? [h("span", { class: "badge warn", text: tx("sign-in held") }), h("div", { class: "small muted", text: tx("Unlock lets them try again at once.") })] : null,
           // Alerts with the console closed (1.0.56): only for who may answer requests.
-          u.alerts ? h("div", { class: "small muted", text: u.alerts.on ? tx("Alerts on, last computer added on {0}", fmtDate(u.alerts.lastComputerAt)) : tx("Alerts off") }) : null,
+          u.alerts ? h("div", { class: "small muted", text: u.alerts.on ? tx("Alerts on, last computer: {0}", new Date(u.alerts.lastComputerAt).toLocaleDateString(LANG)) : tx("Alerts off") }) : null,
         ),
         h(
           "td",
