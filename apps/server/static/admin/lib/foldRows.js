@@ -79,6 +79,19 @@ const acts = (cell, label) => controls(cell).length > 0 && (cell.matches(".row")
 function glance(row, cells, nameCell, name, kinds) {
   const others = cells.filter((c) => c.cell !== nameCell && !c.actions);
   const said = new Set(others.map((c) => c.cell).filter(empty));
+  const word = others.find((c) => kinds.word.includes(c.label) && !empty(c.cell));
+  const wordNode = word && !word.cell.querySelector("select") ? firstNode(word.cell) : null;
+  // What the head says is not said again in what the row opens: the part goes, and its cell once nothing else is left
+  // there. A part of a sentence or of a list's item stays with the words it belongs to.
+  const once = (cell, part) => {
+    if (part.querySelector?.("details,button,a[href],select,input")) return;
+    if (part !== cell) {
+      while (part.parentNode !== cell && squeeze(part.parentNode.textContent) === squeeze(part.textContent)) part = part.parentNode;
+      if (part.parentNode !== cell || [...cell.childNodes].some((n) => isText(n) && n.data.trim() && n !== wordNode)) return;
+      if (isElement(part)) said.add(part);
+    }
+    if (cell !== nameCell && (part === cell || [...cell.childNodes].every((n) => said.has(n) || n === part || !n.textContent.trim()))) said.add(cell);
+  };
   const badges = (c) => [...c.cell.querySelectorAll(".badge")].filter((b) => !b.closest(".row-head") && !name.includes(b));
   const toned = (list, tone) => list.find((b) => b.matches(`.${tone}:not(.as-is)`));
   const states = others.filter((c) => kinds.state.includes(c.label));
@@ -98,8 +111,7 @@ function glance(row, cells, nameCell, name, kinds) {
   const line = [];
   for (const mark of [state, caution].filter(Boolean)) {
     const from = cells.find((c) => c.cell.contains(mark));
-    const alone = squeeze(from.cell.textContent) === squeeze(mark.textContent) && !controls(from.cell).length;
-    if (alone && (states.includes(from) || !from.label) && from.cell !== nameCell) said.add(from.cell);
+    once(from.cell, mark);
     if (kinds.named.includes(from.label)) line.push(h("span", { text: `${from.label}:` }));
     line.push(mark === from.cell ? h("span", { dir: "auto", text: textOf(mark) }) : copyOf(mark));
   }
@@ -114,8 +126,8 @@ function glance(row, cells, nameCell, name, kinds) {
     facts.push(h("span", { class: cls, dir: "auto", text }));
     if (c.cell.matches(".bad")) facts.at(-1).classList.add("bad");
   };
-  const word = others.find((c) => kinds.word.includes(c.label) && !empty(c.cell));
   if (word) add(word, wordOf(word.cell), "row-head-word");
+  if (wordNode) once(word.cell, wordNode);
   const labelled = (names) => names.map((label) => others.find((c) => c.label === label && !said.has(c.cell) && /\d/.test(textOf(c.cell)))).find(Boolean);
   const figure = labelled(kinds.figure);
   const time = figure ? null : labelled(kinds.time);
@@ -123,9 +135,10 @@ function glance(row, cells, nameCell, name, kinds) {
     add(figure, `${figure.label}: ${textOf(figure.cell)}`, "row-head-fact");
     said.add(figure.cell);
   } else if (time) {
-    // It stays among the row's values too, whole, with its hour.
+    // A date stays among the row's values too, whole and with its label; «3 steps» says it all.
     const when = shortDate(textOf(time.cell));
     add(time, kinds.named.includes(time.label) ? `${time.label}: ${when}` : when, "row-head-fact");
+    if (/^\d+ \p{L}{3}/u.test(when)) once(time.cell, time.cell);
   }
   // Short figures of a list without headings («3×», a day): they need no label, so they show here.
   for (const c of others) {
@@ -137,6 +150,7 @@ function glance(row, cells, nameCell, name, kinds) {
   // What the row says is wrong, or waits, in words, unless its badge says so.
   const tell = (selector) => [...row.querySelectorAll(selector)].find((el) => !el.closest(".row-head,details") && !el.matches("td,.badge") && textOf(el));
   const trouble = state?.matches(".badge.bad") ? null : (tell(".bad,.notice.error") ?? tell(".warn,.notice"));
+  if (trouble) once(trouble.closest("td,th"), trouble);
   return {
     said,
     line: line.length ? h("span", { class: "row-head-line" }, line.flatMap((x, i) => (i ? [" ", x] : [x]))) : null,
@@ -148,9 +162,10 @@ function glance(row, cells, nameCell, name, kinds) {
 function wordOf(cell) {
   const select = cell.querySelector("select");
   if (select) return squeeze([...select.options].find((o) => o.selected)?.textContent ?? "");
-  const first = [...cell.childNodes].find((n) => n.textContent.trim());
+  const first = firstNode(cell);
   return first && isElement(first) ? textOf(first) : textOf(cell);
 }
+const firstNode = (cell) => [...cell.childNodes].find((n) => n.textContent.trim());
 
 /** A mark of the row, drawn again in its head. */
 function copyOf(badge) {

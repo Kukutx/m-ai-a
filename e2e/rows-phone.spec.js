@@ -180,3 +180,65 @@ test("a name that is a link keeps its link, and a wider screen shows the table a
     await sources.remove();
   }
 });
+
+test("what a row opens reads as pairs: a label by its value, a long name and its state whole, one left edge", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "knowledge");
+  // A list drawn by the console's own helpers, with a value of each kind.
+  await shown(page).evaluate(async (section) => {
+    const { h, headRow } = await import("/admin/lib/ui.js");
+    const line = (...kids) => h("div", {}, ...kids);
+    const chip = (tone, text) => h("span", { class: `badge ${tone}`, text });
+    const table = h("table", { class: "stacked" }, headRow("Name", "Channel", "Scope", "Tools", "Status", ""), h("tbody", {}, h("tr", {},
+      h("td", { "data-label": "Name" }, h("strong", { text: "The portal of the online services, the payments and the appointments of every office of the town" }), h("div", { class: "small muted", "data-label": "Assistant", text: "Front office" })),
+      h("td", { "data-label": "Channel" }, line("The messaging service that people of the town use most on their phones"), line(chip("ok", "on"))),
+      h("td", { "data-label": "Scope" }, chip("", "Every setting of the organization, its people and its data")),
+      h("td", { "data-label": "Tools" }, line(h("code", { text: "look_up" }), chip("warn", "answers without asking the person who writes first")), line(h("code", { text: "book" }))),
+      h("td", { "data-label": "Status" }, h("button", { class: "link-btn", type: "button", text: "Show all" })),
+      h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: "Edit" })),
+    )));
+    table.id = "drawn";
+    section.append(h("div", { class: "card" }, table));
+  });
+  const row = page.locator("#drawn tbody tr");
+  const head = row.locator("button.row-head");
+  const cut = () => head.locator(".row-head-name, .row-head-word").evaluateAll((els) => els.map((el) => el.scrollHeight > el.clientHeight + 1 || (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)));
+  await expect(head).toBeVisible();
+  expect(await cut(), "closed, two lines of the name and one of the rest").toEqual([true, true]);
+  await head.click();
+  expect(await cut(), "open, all of it").toEqual([false, false]);
+  const seen = await row.evaluate((tr) => {
+    const rects = (node) => {
+      const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      const out = [];
+      while (texts.nextNode()) {
+        const r = document.createRange();
+        r.selectNodeContents(texts.currentNode);
+        out.push(...[...r.getClientRects()].filter((x) => x.width));
+      }
+      return out;
+    };
+    const cell = (label) => [...tr.cells].find((c) => c.dataset.label === label);
+    const [scope, tools, status] = ["Scope", "Tools", "Status"].map(cell);
+    const label = (td) => { const top = td.getBoundingClientRect().top + parseFloat(getComputedStyle(td).paddingTop); return { top, bottom: top + parseFloat(getComputedStyle(td, "::before").height) }; };
+    const value = (td) => ({ top: Math.min(...rects(td).map((x) => x.top)), bottom: Math.max(...rects(td).map((x) => x.bottom)), left: Math.min(...rects(td).map((x) => x.left)) });
+    const mark = tools.querySelector(".badge");
+    const [first, second] = tools.children;
+    return {
+      hidden: getComputedStyle(cell("Channel")).display,
+      above: label(tools).top - value(scope).bottom,
+      below: value(tools).top - label(tools).bottom,
+      items: second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+      scope: { lines: new Set(rects(scope).map((x) => Math.round(x.top))).size, ground: getComputedStyle(scope.firstElementChild).backgroundColor },
+      mark: { tall: mark.getBoundingClientRect().height, corner: parseFloat(getComputedStyle(mark).borderTopLeftRadius) },
+      edges: [scope, status].map((td) => Math.round(value(td).left - td.getBoundingClientRect().left)),
+    };
+  });
+  // Said whole by the head: not again below.
+  expect(seen.hidden).toBe("none");
+  expect(seen.above).toBeGreaterThan(seen.below + 6);
+  expect(seen.items).toBeGreaterThanOrEqual(8);
+  expect(seen.scope).toEqual({ lines: 2, ground: "rgba(0, 0, 0, 0)" });
+  expect(seen.mark.tall).toBeGreaterThan(seen.mark.corner * 3);
+  expect(seen.edges).toEqual([0, 0]);
+});
