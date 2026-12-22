@@ -3,7 +3,7 @@
 - **Every organization that exists before 1.0.55 is set to «Public administration».** Migration 104 adds `tenants.sector` (`general` or `public`) and sets it to `public` on every existing organization, so what its visitors and its team read stays word for word as before. A new organization starts as `general`. A rollback loses only the choice made afterwards in the console (older versions ignore the column).
 - **The privacy review no longer blocks going live by default.** The readiness item where a person confirms the data-protection officer's review is a recommendation unless the installation sets `READINESS_PRIVACY_REVIEW=block`, which keeps it blocking as before. Who decides: the data-protection officer or a manager, per installation.
 
-### Changes
+### New
 
 - **Built-in texts in neutral words, the public-administration wording as a choice.** Settings → Organization → «Type of organization»: «Company or other organization» (`general`, the default of a new organization) or «Public administration» (`public`). It is in `GET/PATCH /v1/admin/settings` as `sector`, audited as a settings change. An assistant created from the public-services template sets it to `public`. With `general`:
   - the widget's links title is «Useful links» (not «Online services»), and a verified answer's mark reads «Verified by the team» in every language (Italian «Verificata dal team»); the public config carries `sector: "public"` only for a public administration, and a page that overrides `strings` sets `usefulLinks` and `verifiedTeam` for the others;
