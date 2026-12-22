@@ -22,10 +22,11 @@ import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { ModelError, WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
-import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearch, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { countryOfDomains, OFFICIAL_CITE, OFFICIAL_LINK, OFFICIAL_TOOL, officialNote, officialSearch, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { lawNote } from "../src/runs/lawArticles.js";
 import { metrics } from "../src/lib/metrics.js";
 import { messages } from "../src/i18n/messages.js";
-import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
+import { buildSystemPrompt, OWN_PART_ONLY, sourcesBlock, toCitation } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
 import { officialSearchState, contexts as readinessContexts } from "../src/readiness/readiness.js";
 import { refusedDomains } from "../src/assistants/refs.js";
@@ -785,7 +786,7 @@ describe("how the model sees and cites them", () => {
     expect(def).toContain("when the sources (and search_knowledge, when you have it) answer it only in part or not at all");
     expect(def).toMatch(/typically the documents needed, the cost, the time it takes, the steps or who issues it\. Search for the missing part\./);
     expect(def).toContain("Do not use it when the sources already answer everything the question asks.");
-    expect(def).toContain("Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees).");
+    expect(def).toContain("Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees), nor when");
     expect(def).not.toMatch(/only when the sources .*do not answer/);
     const base = { assistantName: "Comune", instructions: "", groundedOnly: true };
     for (const search of [false, true]) {
@@ -794,7 +795,7 @@ describe("how the model sees and cites them", () => {
       expect(rule).toContain("call search_official_sources for the missing part before answering or saying you don't know");
       expect(rule).toContain("Keep this organization's own part (booking, offices, local fees and local steps) from its sources.");
       expect(rule).toContain("Do not call it when the sources already answer everything the question asks");
-      expect(rule).toContain("never for this organization's own facts (its offices, opening hours, local services, events, people)");
+      expect(rule).toContain("never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), nor when");
       // «Not on this site» is said of the official part only, and the two fees are never one sum.
       expect(rule).toContain("for what you take from them, say that it is not on this organization's site");
       expect(rule).toContain("that sentence is not about what comes from this organization's own sources");
@@ -804,6 +805,48 @@ describe("how the model sees and cites them", () => {
     }
     expect(officialNote("it")).toContain("That sentence is about what you take from these passages only");
     expect(officialNote("it")).toContain("put the sentence before the part taken from these passages, not before the whole answer");
+  });
+
+  it("leaves to the organization's sources a question about only its own part of a national procedure", () => {
+    // «How much are the municipality's secretarial fees for the identity card?» asks for a local fee: no official
+    // website states it, though the card is national. Searched before: the rule's list of the organization's own facts
+    // had no local fees, and nothing said that a question about only its part of a national procedure is about them.
+    // The card's cost, documents, time and booking (asked whole) still open a search.
+    expect(OWN_PART_ONLY).toMatch(/^nor when the question asks only for a fee or charge this organization sets in a national procedure \(such as its secretarial fees for a document\): /);
+    // Only fees and charges: the identity card is booked on the Ministry's platform, which an official website states.
+    expect(OWN_PART_ONLY).not.toMatch(/booking|appointment|its office/);
+    expect(OWN_PART_ONLY).toContain("an official website cannot state it, so answer from the sources, and if they do not state it, say so and name the office to ask.");
+    expect(officialToolDef(["interno.gov.it"]).description).toContain(`(its offices, opening hours, local services, events, people, local fees), ${OWN_PART_ONLY} Write the query`);
+    const base = { assistantName: "Comune", instructions: "", groundedOnly: true };
+    for (const search of [false, true]) {
+      const rule = buildSystemPrompt({ ...base, tools: { search, handoff: false, actions: false, official: true } });
+      expect(rule).toContain(`never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ${OWN_PART_ONLY} Its passages carry official_site`);
+      // A partial answer of a national question still searches.
+      expect(rule).toContain("call search_official_sources for the missing part before answering");
+    }
+  });
+
+  it("links the page under its own name and cites its passages with their numbers", () => {
+    // Told «{link} the page's address as a Markdown link», answers wrote [https://…](https://…); told only «cite the
+    // passages as usual» after the clause, answers whose facts all came from an official website had no [n] at all.
+    for (const l of ["it", "en", "ro"]) {
+      const note = officialNote(l);
+      expect(note, l).toContain(`and {link} ${OFFICIAL_LINK}. ${OFFICIAL_CITE} `);
+      expect(note, l).not.toContain("the page's address as a Markdown link");
+    }
+    // Told to write the name in the answer's language, with an example, an Italian answer named an English page in
+    // Italian, and another copied the example: the passage's title, word for word, and no example to copy.
+    expect(OFFICIAL_LINK).toBe("a Markdown link to that page whose text is the passage's title attribute, word for word: never its address, nor a name of your own or a translation");
+    expect(officialNote("it")).not.toMatch(/e\.g\. \[[A-Z]/);
+    expect(OFFICIAL_CITE).toMatch(/^That sentence does not replace the citations: cite the passages you use with their index numbers \(e\.g\. \[12\]\), as for any source, /);
+    expect(OFFICIAL_CITE).toContain("every paragraph or list with facts from them carries the number of the passage they come from");
+    const rule = buildSystemPrompt({ assistantName: "Comune", instructions: "", groundedOnly: true, tools: { search: true, handoff: false, actions: false, official: true } });
+    expect(rule).toContain("with a link to the page under the page's name, in the words its result gives, and cite them with their numbers like any source (that sentence does not replace the numbers);");
+    expect(rule).not.toContain("with the page's link,");
+    // An article of a law the same way: its link under the act's and the article's name.
+    const law = lawNote("it", { site: "normattiva.it", authority: "published in the Gazzetta Ufficiale" });
+    expect(law).toContain("{link} a Markdown link to the article (its url) whose text names the act and the article as the passage's title gives them, never the address;");
+    expect(law).not.toContain("the article's link (its url) as a Markdown link");
   });
 });
 
