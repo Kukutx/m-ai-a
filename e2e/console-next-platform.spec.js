@@ -6,7 +6,10 @@
 // each page is photographed there. How we look after each customer («Managed by us» or «Status only») shows on the
 // customers' board and changes with the operator's code; entering a managed customer's console opens a new tab that
 // signs in from the page that opened it, under a banner that says so. A customer's lifecycle: suspending and
-// scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value.
+// scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value. An operator's way
+// in: every address of the console leads to the provider's pages, first through the authenticator app's set-up where
+// there is none; the card names the person and their platform role, whole. The customers' names never break inside a
+// word, and on a phone the first customer is on the first screen.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test as base } from "./helpers.js";
@@ -354,6 +357,8 @@ const PAGES = [
 ];
 
 const SIZES = [
+  // A 1366×768 window under Windows' 125 %.
+  ["1093", { viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 }],
   ["1366", { viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 }],
   ["1920", { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }],
   ["2576", { viewport: { width: 2576, height: 1449 }, deviceScaleFactor: 1 }],
@@ -393,6 +398,166 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
   }
 }
 
+/** With PLATFORM_SHOTS: a picture of what is on the screen, in its folder's "steps". */
+const step = async (page, name) => {
+  if (!SHOTS) return;
+  mkdirSync(join(SHOTS, "steps"), { recursive: true });
+  // What is still fading in would be photographed half-transparent.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
+};
+
+test.describe("an operator's way in", () => {
+  test.use({ locale: "it-IT", viewport: { width: 1366, height: 768 } });
+  const CUSTOMERS_URL = /\/console\/platform\/?$/;
+  const title = (page, name) => page.getByRole("heading", { level: 1, name });
+
+  for (const [from, url, name] of [
+    ["/console/", CUSTOMERS_URL, "Clienti"],
+    ["/console/overview", CUSTOMERS_URL, "Clienti"],
+    ["/console/team", /\/console\/platform\/operators$/, "Operatori del fornitore"],
+  ]) {
+    test(`signing in at ${from} opens «${name}»`, async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, from);
+      await expect(title(page, name)).toBeVisible();
+      await expect(page).toHaveURL(url);
+      await expect(page.getByRole("navigation").getByRole("link", { name: "Clienti", exact: true })).toBeVisible();
+    });
+  }
+
+  test("the card names the person and their platform role, whole; My account opens the classic console's page beside", async ({ page, context }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const card = page.getByRole("button", { name: /Operatrice di esempio/ });
+    await expect(card).toContainText("Proprietario della piattaforma");
+    const cut = await card.evaluate((el) => [...el.querySelectorAll("span")].filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent));
+    expect(cut, "texts of the card that do not fit it").toEqual([]);
+    await card.click();
+    await step(page, "account-menu");
+    const opened = context.waitForEvent("page");
+    await page.getByRole("menuitem", { name: "Il mio account" }).click();
+    await expect.poll(async () => (await opened).url()).toMatch(/\/admin\/#\/account$/);
+    await expect(page).toHaveURL(CUSTOMERS_URL);
+  });
+
+  test("without an authenticator app its set-up comes first, here, and goes on to the customers", async ({ page }) => {
+    // The server's refusals of a wrong password and a wrong code, and of the platform API until the app is there.
+    allowConsoleError(page, /status of 40[13] .*\/v1\/(platform\/me|admin\/me\/totp)/);
+    await asOperator(page);
+    let app = false;
+    const refuse = (route, status, reason) => route.fulfill({ status, json: { error: { code: "refused", message: reason, details: { reason } } } });
+    await page.route("**/v1/platform/me", (route) => (app ? route.fallback() : refuse(route, 403, "second_factor_required")));
+    await page.route("**/v1/admin/me/security", (route) =>
+      route.fulfill({ json: { password: true, localPasswords: true, sso: false, totp: null, secondFactors: [], passkeys: [], recoveryCodesLeft: 0, sessions: [] } }),
+    );
+    await page.route("**/v1/admin/me/totp", (route) =>
+      route.request().postDataJSON().current === "example password"
+        ? route.fulfill({
+            json: {
+              secret: "ABCD EFGH IJKL MNOP",
+              uri: "otpauth://totp/example",
+              qrSvg: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h3v3H0zM5 0h3v3H5zM0 5h3v3H0zM4 4h2v2H4z"/></svg>')}`,
+            },
+          })
+        : refuse(route, 403, "step_up"),
+    );
+    await page.route("**/v1/admin/me/totp/confirm", (route) => {
+      if (route.request().postDataJSON().code !== "123456") return refuse(route, 401, "code_wrong");
+      app = true;
+      return route.fulfill({ json: { recoveryCodes: Array.from({ length: 10 }, (_, i) => `ab${i}d-ef${i}h`) } });
+    });
+
+    await signIn(page, "/console/");
+    await expect(title(page, "Attiva la verifica in due passaggi")).toBeVisible();
+    const password = page.getByLabel("Password", { exact: true });
+    await step(page, "second-factor-1-password");
+    await password.fill("not this one");
+    await password.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("La password non è corretta.");
+    await password.fill("example password");
+    await password.press("Enter");
+
+    await expect(title(page, "Configura l'app di autenticazione")).toBeVisible();
+    await fits(page, "the app's step");
+    await step(page, "second-factor-2-app");
+    const code = page.getByLabel("Codice di verifica");
+    await code.fill("000000");
+    await page.getByRole("button", { name: "Conferma e continua" }).click();
+    // A wrong code keeps the step and the session.
+    await expect(page.getByRole("alert")).toContainText("Il codice è errato.");
+    await expect(page.getByText("ABCD EFGH IJKL MNOP")).toBeVisible();
+    await code.fill("123456");
+    await page.getByRole("button", { name: "Conferma e continua" }).click();
+
+    await expect(page.getByText("ab0d-ef0h")).toBeVisible();
+    await step(page, "second-factor-3-codes");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Continua" }).click();
+    await expect(title(page, "Clienti")).toBeVisible();
+    await expect(page).toHaveURL(CUSTOMERS_URL);
+  });
+});
+
+/** The words of the customers' names that are split over two lines, and how far the list scrolls sideways. */
+const namesAndList = (page) =>
+  page.evaluate(() => {
+    const broken = [];
+    for (const link of document.querySelectorAll('main a[href*="/platform/customers/"]')) {
+      const walk = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode())
+        for (const word of node.data.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const tops = new Set([...range.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top)));
+          if (tops.size > 1) broken.push(word[0]);
+        }
+    }
+    const list = document.querySelector('main [data-slot="table-container"]');
+    return { broken, sideways: list ? list.scrollWidth - list.clientWidth : 0 };
+  });
+
+for (const [size, use] of SIZES.filter(([s]) => ["1093", "1366", "1920"].includes(s))) {
+  test.describe(`the customers' names, ${size}`, () => {
+    test.use({ ...use, locale: "it-IT" });
+
+    test("never break inside a word, and the list needs no sideways scrolling", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      for (const [view, path] of [["board", "/console/platform"], ["list", "/console/platform?view=list"]]) {
+        await go(page, path);
+        await expect(page.getByRole("link", { name: "Azienda sanitaria di esempio", exact: true })).toBeVisible();
+        expect(await namesAndList(page), view).toEqual({ broken: [], sideways: 0 });
+      }
+    });
+  });
+}
+
+test.describe("the customers on a phone, text at 125 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], locale: "it-IT" });
+
+  test("the first customer is on the first screen; the filters open on request and say how many are on", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const first = page.locator('main a[href*="/platform/customers/"]').first();
+    await expect(first).toBeVisible();
+    const box = await first.boundingBox();
+    expect(box.y + box.height, "the first customer's name, from the top of the page").toBeLessThan(page.viewportSize().height);
+    const filters = page.getByRole("button", { name: /^Filtri/ });
+    const statusOnly = page.getByRole("radio", { name: "Solo stato" });
+    await expect(statusOnly).toBeHidden();
+    await step(page, "phone-customers");
+    await filters.click();
+    await expect(filters).toHaveAttribute("aria-expanded", "true");
+    await statusOnly.click();
+    await expect(page).toHaveURL(/management=status_only/);
+    await expect(filters).toHaveText("Filtri (1)");
+    await fits(page, "the filters");
+    await step(page, "phone-filters");
+  });
+});
+
 test.describe("the provider console's customers", () => {
   test.use({ locale: "it-IT" });
 
@@ -414,14 +579,6 @@ test.describe("the provider console's customers", () => {
 test.describe("how the provider looks after each customer", () => {
   test.use({ locale: "it-IT" });
   const CODE = "Codice dell'app di autenticazione";
-  /** With PLATFORM_SHOTS: a picture of this step, in its folder's "steps". */
-  const shot = async (page, name) => {
-    if (!SHOTS) return;
-    mkdirSync(join(SHOTS, "steps"), { recursive: true });
-    // A dialog that is still fading in would be photographed half-transparent.
-    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
-    await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
-  };
 
   test("the board shows the customers we manage apart from the others, and the filter keeps one column", async ({ page }) => {
     await asOperator(page);
@@ -459,7 +616,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(save).toBeDisabled();
     await dialog.getByLabel(CODE).fill("12 34 56");
     await expect(save).toBeEnabled();
-    await shot(page, "management-dialog");
+    await step(page, "management-dialog");
     await save.click();
     await expect(dialog).toBeHidden();
     expect(sent.changed).toEqual([{ id: "ten_e2e_2", body: { management: "managed" }, code: "123456" }]);
@@ -513,7 +670,7 @@ test.describe("how the provider looks after each customer", () => {
     const enterNow = dialog.getByRole("button", { name: "Entra", exact: true });
     await expect(enterNow).toBeDisabled();
     await dialog.getByLabel(CODE).fill("654321");
-    await shot(page, "enter-dialog");
+    await step(page, "enter-dialog");
     const opened = page.waitForEvent("popup");
     await enterNow.click();
     const tab = await opened;
@@ -524,7 +681,7 @@ test.describe("how the provider looks after each customer", () => {
     // The person at the foot of the menu is the operator, as the banner and the customer's audit log say.
     const person = tab.getByRole("button", { name: /Operatrice di esempio/ });
     await expect(person).toContainText("Assistenza del fornitore");
-    await shot(tab, "support-tab");
+    await step(tab, "support-tab");
     await expect(dialog).toBeHidden();
     expect(sent.entered).toEqual([{ id: "ten_e2e_1", body: { scope: "write", reason: "Gestione per conto del cliente" }, code: "654321" }]);
     // The token passed between the two pages only: never in the address.
@@ -574,7 +731,7 @@ test.describe("how the provider looks after each customer", () => {
     const over = tab.getByRole("dialog", { name: "La sessione di assistenza è terminata" });
     await expect(over).toBeVisible();
     await expect(over.getByRole("button", { name: "Chiudi questa scheda" })).toBeVisible();
-    await shot(tab, "support-ended");
+    await step(tab, "support-ended");
     await expect(tab.locator("#signin-key")).toHaveCount(0);
     await tab.close();
     await context.unrouteAll({ behavior: "ignoreErrors" });
@@ -615,14 +772,14 @@ test.describe("how the provider looks after each customer", () => {
     await alertInView(dialog);
     // The tab opened for nothing is closed.
     await expect.poll(() => tab.isClosed()).toBe(true);
-    await shot(page, "enter-paused");
+    await step(page, "enter-paused");
   });
 
   test("the entry tab opened on its own signs nobody in and says where to start", async ({ page }) => {
     await page.goto("/console/assistenza");
     await expect(page.getByText("Questa pagina si apre dalla console del fornitore")).toBeVisible();
     await expect(page.getByRole("link", { name: "Vai alla console" })).toBeVisible();
-    await shot(page, "entry-alone");
+    await step(page, "entry-alone");
   });
 });
 

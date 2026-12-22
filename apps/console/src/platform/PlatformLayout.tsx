@@ -10,7 +10,7 @@
  * call is refused to anyone else, and an operator's session reaches no customer's /v1/admin.
  */
 import * as React from "react";
-import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, useMatches, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { Me, PlatformMe, PlatformRole } from "@m-ai-a/protocol";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
@@ -88,7 +88,8 @@ const PLATFORM_PAGE_FOR: Readonly<Record<string, string>> = { team: "operators",
 export function OperatorElsewhere({ missing = false }: { missing?: boolean }) {
   const { state } = useSession();
   const me = state.status === "signed-in" ? state.me : null;
-  const id = useRouterState({ select: (s) => s.location.pathname.replace(/^\/(console\/)?/, "").split("/")[0] ?? "" });
+  // The page shown, not the address: that already names the next page while its file loads.
+  const id = useMatches({ select: (shown) => (shown.at(-1)?.pathname ?? "").replace(/^\/(console\/)?/, "").split("/")[0] ?? "" });
   if (!me) return null;
   return <OperatorArea me={me}>{missing ? <NotFoundPage /> : id === ACCOUNT_PAGE.id ? <ClassicPage page={ACCOUNT_PAGE} /> : <ToPlatformPage id={PLATFORM_PAGE_FOR[id]} />}</OperatorArea>;
 }
