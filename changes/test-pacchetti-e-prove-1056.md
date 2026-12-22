@@ -20,7 +20,9 @@
 - **Tests that failed now and then on a busy machine.** Two console tests met the Inbox count that the console reads on
   its own in the moment a session or an organization had just ended, and two channel tests revoked a bot's token before
   the answer already on its way had gone out. The passkey sign-out test compared the order of two answers; it now reads
-  the order from the database.
+  the order from the database. The tests of pausing a widget and of the channel's reveal took their starting time to the
+  millisecond, so an audit entry the test before wrote in that same millisecond counted too; they now keep the
+  database's whole time.
 - **The widget's unit tests send nothing to the network.** A widget removed at the end of a test asked the server to stop
   its answer after the test's own replies were gone, and the machine looked up `api.example`; such a request is now
   answered on the spot as by a server that is down.
