@@ -325,9 +325,11 @@ test.describe("on a phone, the text at 125 %", () => {
     expect(await lastLineWords(sets.locator('[data-slot="dialog-title"]'))).not.toBe(1);
     await sets.getByRole("button", { name: "Annulla" }).click();
     await expect(sets).toBeHidden();
-    const suggest = page.getByRole("button", { name: /^Aggiungi alle domande suggerite/ }).first();
+    const top = page.locator('main [data-slot="card"]').filter({ has: page.getByRole("heading", { name: "Domande più frequenti", exact: true }) });
+    const suggest = top.getByRole("button", { name: /^Altre azioni per / }).first();
     await suggest.scrollIntoViewIfNeeded();
     await suggest.click();
+    await page.getByRole("menuitem", { name: "Aggiungi alle domande suggerite" }).click();
     const suggested = page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" });
     await expect(suggested).toBeVisible();
     expect(await lastLineWords(suggested.locator('[data-slot="dialog-title"]'))).not.toBe(1);

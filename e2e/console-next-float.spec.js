@@ -2,7 +2,7 @@
 // e2e/preview.js), read on the screen in the kit's gallery: the page shows through it a little, evened out, and what is
 // written on it keeps 4.5:1 over anything behind it, in every theme, light and dark; it is solid for a person who asks
 // for less transparency, more contrast or a contrast theme. And how it comes and goes: at once on the keyboard's focus,
-// away with Escape, there while the pointer is on it, not again on the focus a closed menu gives back; and always the
+// away with Escape, there while the pointer is on it, not again on the focus a closed menu or panel gives back; and always the
 // name of the button under the pointer, however the pointer came to it.
 import { clearSignInLimits, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
@@ -10,8 +10,8 @@ import { preview } from "./preview.js";
 test.beforeEach(() => clearSignInLimits(preview.database));
 test.use({ viewport: { width: 1366, height: 768 } });
 
-async function openGallery(page) {
-  await page.goto("/console/gallery");
+async function enter(page, path, title) {
+  await page.goto(path);
   const field = page.locator("#signin-key");
   const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
   // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
@@ -19,8 +19,9 @@ async function openGallery(page) {
   if (!(await field.isVisible())) await keyWay.click();
   await field.fill(seed(preview.state).adminKey);
   await page.locator('form:has(#signin-key) button[type="submit"]').click();
-  await expect(page.getByRole("heading", { level: 1, name: "Components" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
+const openGallery = (page) => enter(page, "/console/gallery", "Components");
 
 const panel = (page, scheme) => page.locator(`section[aria-labelledby="gallery-${scheme}"]`);
 const tooltip = (page) => page.locator('[data-slot="tooltip-content"]');
@@ -321,7 +322,7 @@ test("a menu cut by the screen scrolls, and shows a shade only where more of it 
 test("Help and its panel's Close say their names as a row's button does; one Escape still closes the panel", async ({ page }) => {
   // The bar at the top, and the panel beside the page.
   await page.setViewportSize({ width: 820, height: 800 });
-  await openGallery(page);
+  await enter(page, "/console/knowledge", "Knowledge");
   const help = page.locator("header").getByRole("button", { name: "Help", exact: true });
   const side = page.getByRole("complementary", { name: "Help" });
   const shut = side.getByRole("button", { name: "Close", exact: true });
@@ -341,5 +342,12 @@ test("Help and its panel's Close say their names as a row's button does; one Esc
   await expect(tooltip(page)).toHaveText("Close");
   await page.keyboard.press("Escape");
   await expect(side).toBeHidden();
+  // The page gives the focus back: the name does not come over it, until the keyboard reaches the button again.
   await expect(help).toBeFocused();
+  await page.waitForTimeout(600);
+  await expect(tooltip(page)).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(help).toBeFocused();
+  await expect(tooltip(page)).toHaveText("Help");
 });

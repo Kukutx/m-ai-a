@@ -303,7 +303,7 @@ function AnswerList({
                       <RowAction action="edit" name={t("Edit")} data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)} />
                       <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete the answer to {0}", main)} onClick={() => setDeleting(a)} />
                       <RowMenu
-                        phoneOnly
+                        touchOnly
                         label={t("More actions for {0}", shortQuestion(main))}
                         actions={[
                           { id: "edit", action: "edit", name: t("Edit"), onSelect: () => onEdit(a) },

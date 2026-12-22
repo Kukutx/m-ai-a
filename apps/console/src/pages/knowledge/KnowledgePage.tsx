@@ -372,16 +372,11 @@ function SourceActions({ source: s, show }: { source: KnowledgeSource; show: Sho
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const trigger = React.useRef<HTMLButtonElement>(null);
-  const syncButton = React.useRef<HTMLButtonElement>(null);
   const sync = useMutation({
     mutationFn: () => api(`/v1/admin/sources/${s.id}/sync`, { method: "POST" }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: key("sources") }),
   });
   const syncOff = busy(s) || sync.isPending;
-  // Sync switched off while it has the focus (pressed, or a sync seen under way): the row's other control takes it.
-  React.useLayoutEffect(() => {
-    if (syncOff && document.activeElement === syncButton.current) trigger.current?.focus();
-  }, [syncOff]);
   const fromMenu = (kind: "documents" | "answers" | "upload" | "edit" | "delete") => show({ kind, source: s }, trigger.current);
   // What reads the source comes first: it is the icon outside.
   const actions: RowMenuAction[] = [
@@ -398,16 +393,15 @@ function SourceActions({ source: s, show }: { source: KnowledgeSource; show: Sho
       <RowActions className="justify-end">
         {main ? (
           <RowAction
-            ref={main.id === "sync" ? syncButton : undefined}
             action={main.action}
             name={main.name}
             aria-label={actionName(main.name, s.name)}
-            disabled={main.disabled}
+            off={main.disabled ? t("A sync is already under way") : null}
             busy={main.id === "sync" && sync.isPending}
             onClick={(e) => (main.id === "sync" ? sync.mutate() : show({ kind: main.id as "answers" | "documents", source: s }, e.currentTarget))}
           />
         ) : null}
-        {actions.length > 1 || !main ? <RowMenu ref={trigger} label={t("More actions for {0}", s.name)} actions={actions} /> : null}
+        <RowMenu ref={trigger} touchOnly={Boolean(main) && actions.length === 1} label={t("More actions for {0}", s.name)} actions={actions} />
       </RowActions>
       {sync.isError ? (
         <div className="max-w-72 text-left whitespace-normal">

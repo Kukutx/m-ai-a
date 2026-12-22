@@ -131,12 +131,12 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
           {describeItem({ t, plural, lang }, installation, item)}
         </p>
         {c && item.state === "confirmed" ? (
-          <p className="text-sm text-muted-foreground" dir="auto">
+          <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
             {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.scope === "tenant" ? t("Applies to every widget.") : null, c.note)}
           </p>
         ) : null}
         {c?.outdated && item.state === "todo" ? (
-          <p className="text-sm text-attention" dir="auto">
+          <p className="text-sm wrap-anywhere text-attention" dir="auto">
             {t("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", dateTime(lang, c.at))}
           </p>
         ) : null}

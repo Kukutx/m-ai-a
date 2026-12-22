@@ -161,13 +161,13 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                       className="px-3 py-3"
                       name={
                         d.url ? (
-                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium break-words text-primary underline-offset-4 hover:underline" dir="auto">
+                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium wrap-anywhere text-primary underline-offset-4 hover:underline" dir="auto">
                             {d.title}
                             <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
                             <span className="sr-only">{t("(opens in a new tab)")}</span>
                           </a>
                         ) : (
-                          <span className="font-medium break-words" dir="auto">
+                          <span className="font-medium wrap-anywhere" dir="auto">
                             {d.title}
                           </span>
                         )

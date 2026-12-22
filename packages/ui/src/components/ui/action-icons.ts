@@ -11,7 +11,6 @@ import {
   ListPlus,
   MessageSquarePlus,
   MessageSquareText,
-  MessagesSquare,
   Pause,
   Pencil,
   Play,
@@ -63,9 +62,8 @@ export const ACTION_ICONS = {
   sendTest: Send,
 
   // What opens
-  /** The page of what the row is about. */
+  /** What the row is about: its page or its window. */
   open: ArrowRight,
-  conversation: MessagesSquare,
   /** Read an answer someone wrote. */
   see: Eye,
   details: Info,
@@ -83,5 +81,5 @@ export const ACTION_ICONS = {
 
 export type ActionName = keyof typeof ACTION_ICONS
 
-/** Clear without its name: a phone has no hover to say it, and shows only one of these outside a row's menu. */
-export const CLEAR_ALONE: ReadonlySet<ActionName> = new Set<ActionName>(["edit", "sync", "upload"])
+/** Clear without its name: where nothing hovers to say it, a row shows one of these outside its menu, and no other. */
+export const CLEAR_ALONE: ReadonlySet<ActionName> = new Set<ActionName>(["edit", "sync", "upload", "delete", "see"])

@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOAT } from "@m-ai-a/tokens";
+import type { ActionName } from "../src/components/ui/action-icons";
 import { IconButton } from "../src/components/ui/icon-button";
 import { ACTION_ICONS, RowAction, RowActions, RowMenu, type RowMenuAction } from "../src/components/ui/row-actions";
 import { TooltipProvider } from "../src/components/ui/tooltip";
@@ -210,6 +211,42 @@ describe("a row's action", () => {
     expect(tip()).toBeNull();
   });
 
+  it("comes only as the keyboard reaches the button, not as what Escape or Enter closed gives the focus back", () => {
+    render(<TooltipProvider>{row}</TooltipProvider>);
+    focusShown(true);
+    const reach = (key: string) => {
+      fireEvent.keyDown(document.body, { key });
+      act(() => button("Sync").focus());
+      const name = tip();
+      act(() => button("Sync").blur());
+      return name;
+    };
+    expect(["Tab", "Escape", "Enter", " ", "ArrowDown", "Escape", "Tab"].map(reach)).toEqual(["Sync", null, null, null, "Sync", null, "Sync"]);
+  });
+
+  it("says why it is off, keeps the focus and does nothing", () => {
+    const click = vi.fn();
+    const at = (off: string | null) => <RowAction action="sync" name="Sync" aria-label="Sync: Opening hours" off={off} onClick={click} />;
+    const { rerender } = render(at(null));
+    focusShown(true);
+    const sync = button("Sync: Opening hours");
+    act(() => sync.focus());
+    fireEvent.click(sync);
+    rerender(at("A sync is already under way"));
+    expect(document.activeElement).toBe(sync);
+    expect([sync.getAttribute("aria-disabled"), sync.hasAttribute("disabled")]).toEqual(["true", false]);
+    fireEvent.click(sync);
+    expect(click).toHaveBeenCalledTimes(1);
+    act(() => sync.blur());
+    act(() => sync.focus());
+    // In sight the name and the reason; for a screen reader the reason, after the button's name.
+    expect(words().textContent).toContain("Sync");
+    expect(words().textContent).toContain("A sync is already under way");
+    expect(document.getElementById(sync.getAttribute("aria-describedby")!)!.textContent).toBe("A sync is already under way");
+    rerender(at(null));
+    expect([sync.getAttribute("aria-disabled"), sync.getAttribute("aria-describedby")]).toEqual([null, null]);
+  });
+
   it("says while it is under way, and once done, on the same button, in words", () => {
     const click = vi.fn();
     const at = (props: object) => <RowAction action="edit" name="Write the answer" onClick={click} {...props} />;
@@ -276,6 +313,18 @@ describe("a row's other actions", () => {
     rerender(<RowMenu label="More actions for Site" actions={[]} />);
     expect(container.innerHTML).toBe("");
   });
+
+  it("where a pointer hovers they are icons outside: the menu is for a finger, unless the one action is clear alone", () => {
+    const menu = (...names: ActionName[]) => {
+      const { container, unmount } = render(<RowMenu touchOnly actions={names.map((action) => ({ id: action, action, name: action, onSelect: vi.fn() }))} />);
+      const drawn = container.querySelectorAll("button").length;
+      unmount();
+      return drawn;
+    };
+    for (const clear of ["edit", "sync", "upload", "delete", "see"] as const) expect(menu(clear), clear).toBe(0);
+    for (const unclear of ["details", "documents", "answers", "suggest", "addToTestSet"] as const) expect(menu(unclear), unclear).toBe(1);
+    expect(menu("edit", "delete")).toBe(1);
+  });
 });
 
 describe("a button that is only an icon, outside a row", () => {
@@ -290,5 +339,20 @@ describe("a button that is only an icon, outside a row", () => {
     expect(tip()).toBe("Help");
     for (const twice of ["title", "aria-describedby"]) expect(button("Help").getAttribute(twice)).toBeNull();
     expect(["id", "type", "aria-expanded"].map((a) => button("Help").getAttribute(a))).toEqual(["help", "button", "false"]);
+  });
+
+  it("says why it is off as a row's does", () => {
+    const click = vi.fn();
+    render(
+      <IconButton name="Send" off="Write a question first" onClick={click}>
+        <svg />
+      </IconButton>,
+    );
+    focusShown(true);
+    act(() => button("Send").focus());
+    fireEvent.click(button("Send"));
+    expect(click).not.toHaveBeenCalled();
+    expect(button("Send").getAttribute("aria-disabled")).toBe("true");
+    expect(tip()).toBe("Write a question first");
   });
 });

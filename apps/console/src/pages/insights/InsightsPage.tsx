@@ -312,8 +312,8 @@ function Asked({ text, className }: { text: string; className?: string }) {
 
 /**
  * A row about a visitor's question, the same in each list: the question as wide as the row, what else is said of it
- * (`children`), then a line with its date and figures and, at its end, what can be done; in a wide list that stands beside
- * all of it.
+ * (`children`), then a line with its date and figures and, at its end, what can be done, or under them where the date does
+ * not fit beside it; in a wide list that stands beside all of it.
  */
 function QuestionRow({ question, figures, actions, className, children }: { question: string; figures: React.ReactNode; actions?: React.ReactNode; className?: string; children?: React.ReactNode }) {
   return (
@@ -323,20 +323,20 @@ function QuestionRow({ question, figures, actions, className, children }: { ques
           <Asked text={question} className={className} />
           {children}
         </div>
-        <div className="flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-3 gap-y-1 @lg/list:flex-none">{figures}</div>
+        <div className="flex min-w-0 flex-1 basis-[min-content] flex-wrap items-center gap-x-3 gap-y-1 @lg/list:flex-none">{figures}</div>
       </div>
       {actions}
     </li>
   );
 }
 
-/** When a question was asked, or its answer rated. */
+/** When a question was asked, or its answer rated. The date breaks only where it is wider than the row. */
 function When({ at }: { at: string }) {
   const { lang } = useI18n();
-  return <p className="text-sm text-muted-foreground">{dateTime(lang, at)}</p>;
+  return <p className="min-w-0 text-sm wrap-break-word text-muted-foreground">{dateTime(lang, at)}</p>;
 }
 
-/** A gap with an answer: under the question one line, on a phone too: the count, the tick, the words and the date. */
+/** A gap with an answer: under the question the count, the tick, the words and the date, which goes under them if it must. */
 function AnsweredGap({ question, count, written, f }: { question: string; count: number; written: AnswerWritten; f: Formats }) {
   const { t, lang } = useI18n();
   const see = useSeeAnswer(written, question);
@@ -357,6 +357,9 @@ interface GapAction {
   open: () => void;
 }
 
+/** A row's actions in a list of questions: beside a wide row's text they take half of it at most, and wrap. */
+const ACTIONS = "ms-auto justify-end @lg/list:max-w-1/2";
+
 /**
  * What can be done with a gap: a question to write the answer of, or to add to a set of tests. Copies of a visitor's
  * words, saved as such (fromVisitor), so the server masks them again.
@@ -365,25 +368,19 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
   const { t } = useI18n();
   const see = useSeeAnswer(write?.saved, question);
   const [writes, tests] = [t("Write the answer"), t("Add to a test set")];
+  const actions: RowMenuAction[] = [
+    ...(write && (test || !write.done) ? [{ id: "write", action: "edit" as const, name: writes, disabled: Boolean(write.done), onSelect: write.open }] : []),
+    ...see.menu,
+    ...(test ? [{ id: "test", action: "addToTestSet" as const, name: tests, disabled: Boolean(test.done), onSelect: test.open }] : []),
+  ];
   return (
-    <RowActions className="ms-auto">
+    <RowActions className={ACTIONS}>
       {write ? <RowAction action="edit" name={writes} done={write.done} aria-label={actionName(write.done ?? writes, question)} onClick={write.open} /> : null}
       {see.icon}
       {see.rest}
       {test && !write ? <RowAction action="addToTestSet" name={tests} done={test.done} aria-label={actionName(test.done ?? tests, question)} onClick={test.open} /> : null}
-      {test && write ? (
-        <>
-          {test.done ? <WrittenMark className="text-xs">{test.done}</WrittenMark> : null}
-          <RowMenu
-            label={t("More actions for {0}", shortQuestion(question))}
-            actions={[
-              { id: "write", action: "edit", name: writes, disabled: Boolean(write.done), onSelect: write.open },
-              ...see.menu,
-              { id: "test", action: "addToTestSet", name: tests, disabled: Boolean(test.done), onSelect: test.open },
-            ]}
-          />
-        </>
-      ) : null}
+      {test && write && test.done ? <WrittenMark className="text-xs">{test.done}</WrittenMark> : null}
+      <RowMenu touchOnly={!(test && write)} label={t("More actions for {0}", shortQuestion(question))} actions={actions} />
     </RowActions>
   );
 }
@@ -509,7 +506,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                   </>
                 }
                 actions={
-                  <RowActions className="ms-auto empty:hidden">
+                  <RowActions className={cn(ACTIONS, "empty:hidden")}>
                     {/* From the reply without its citation marks, as in the classic console. */}
                     {asked && corrects && !d.corrected ? (
                       <RowAction
@@ -531,7 +528,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 </p>
                 {d.comment ? (
                   <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
-                    «{d.comment}»
+                    {t("“{0}”", d.comment)}
                   </p>
                 ) : null}
               </QuestionRow>
@@ -541,6 +538,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
         <ListCard key="top" title={t("Top questions")} hint={config ? t("A question added to the suggested ones shows on the chat's start screen.") : undefined} empty={t("No questions yet.")} rows={cn(BARS.questions.list, config && BARS.questions.action)}>
           {ins.topQuestions.map((q, i) => {
             const text = maskedText(t, q.question);
+            const added = said(`suggestion:${text}`);
+            const add = () => setOpen({ kind: "suggestion", question: text });
             return (
               <li key={i} className={BARS.questions.row}>
                 <Asked text={text} className="basis-full" />
@@ -548,13 +547,14 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 <Times count={q.count} f={f} />
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
-                  <RowAction
-                    action="suggest"
-                    name={t("Add to suggested questions")}
-                    done={said(`suggestion:${text}`)}
-                    aria-label={actionName(said(`suggestion:${text}`) ?? t("Add to suggested questions"), text)}
-                    onClick={() => setOpen({ kind: "suggestion", question: text })}
-                  />
+                  <RowActions>
+                    <RowAction action="suggest" name={t("Add to suggested questions")} done={added} aria-label={actionName(added ?? t("Add to suggested questions"), text)} onClick={add} />
+                    <RowMenu
+                      touchOnly
+                      label={t("More actions for {0}", shortQuestion(text))}
+                      actions={[{ id: "suggest", action: "suggest", name: t("Add to suggested questions"), disabled: Boolean(added), onSelect: add }]}
+                    />
+                  </RowActions>
                 ) : null}
               </li>
             );

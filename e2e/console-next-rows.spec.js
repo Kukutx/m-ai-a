@@ -1,6 +1,7 @@
 // The actions of a row in Conversations and Insights (the new console, preview at /console/, e2e/preview.js; the kit's
 // row-actions.tsx): icons at every size of screen, each of which says its name on hover and on keyboard focus and has it
-// for a screen reader, 36 px, and 44 px of its own for a finger, none of them a neighbour's. The menu says them in words.
+// for a screen reader, 36 px, and 44 px of its own for a finger, none of them a neighbour's. The menu says them in words;
+// where nothing hovers, whatever the width, only an icon clear alone is outside it.
 import { devices } from "@playwright/test";
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
@@ -9,11 +10,13 @@ const OPENER = /^(Open the menu|Apri il menu)$/;
 const PAGES = /^(Pages|Pagine)$/;
 const device = ({ defaultBrowserType: _browser, ...use }) => use;
 const QUESTION = "Orari della biblioteca?";
+/** Among the top questions, and rated: each with one action, the first not clear alone. */
+const [FREQUENT, RATED] = ["Quando apre la piscina comunale?", "Posso prenotare un appuntamento?"];
 const now = new Date().toISOString();
 
 test.beforeEach(() => clearSignInLimits(preview.database));
 
-/** One conversation and three gaps, whatever the database holds; the admin key's sign-in; then the page by its menu entry. */
+/** One conversation, three gaps, a frequent question and a rated answer, whatever the database holds; the admin key's sign-in; then the page by its menu entry. */
 async function open(page, request, baseURL, id) {
   const headers = { origin: baseURL };
   const { token } = await (await request.post("/v1/sessions", { headers, data: { widgetId: seed(preview.state).widgetId, anonymousId: `e2e-rows-${Date.now()}` } })).json();
@@ -26,7 +29,16 @@ async function open(page, request, baseURL, id) {
   await page.route("**/v1/admin/insights?*", async (route) => {
     const res = await route.fetch();
     const gap = (question, i) => ({ question, count: 3 - i, lastAskedAt: now });
-    await route.fulfill({ response: res, json: { ...(await res.json()), quotesWithheld: undefined, knowledgeGaps: [QUESTION, "Come pago la mensa?", "Dove si buttano gli ingombranti?"].map(gap) } });
+    await route.fulfill({
+      response: res,
+      json: {
+        ...(await res.json()),
+        quotesWithheld: undefined,
+        knowledgeGaps: [QUESTION, "Come pago la mensa?", "Dove si buttano gli ingombranti?"].map(gap),
+        topQuestions: [{ question: FREQUENT, count: 9 }],
+        downvoted: [{ conversationId: "c1", messageId: "m1", question: RATED, answer: "Sì, allo sportello.", comment: null, createdAt: now }],
+      },
+    });
   });
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
   await page.goto("/console/overview");
@@ -75,7 +87,10 @@ test("Conversations at 1366 px: the ⋯ says there is more on hover and focus; i
   // The name does not stay over the open menu.
   await expect(shown(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
+  // Nor over the page once the menu has given the focus back.
   await expect(more).toBeFocused();
+  await page.waitForTimeout(600);
+  await expect(shown(page)).toHaveCount(0);
 });
 
 for (const [width, height] of [[1920, 1080], [1366, 768], [600, 860]])
@@ -92,6 +107,38 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [600, 860]])
     expect(Math.round(b.x - a.x - a.width)).toBe(2);
     await more.click();
     await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Scrivi la risposta", "Aggiungi a una serie di test"]);
+    await page.keyboard.press("Escape");
+    // One action alone: its icon where a pointer hovers and says its name; on a screen as narrow as a phone, the menu.
+    expect(await page.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(true);
+    const lone = page.getByRole("listitem").filter({ hasText: FREQUENT }).getByRole("button");
+    await expect(lone).toHaveCount(1);
+    await expect(lone).toHaveAccessibleName(`${width < 640 ? "Altre azioni per" : "Aggiungi alle domande suggerite:"} ${FREQUENT}`);
+  });
+
+for (const [name, viewport] of [["a phone", { width: 390, height: 844 }], ["a phone on its side", { width: 844, height: 390 }], ["a tablet upright", { width: 768, height: 1024 }]])
+  test.describe(`${name}, by touch`, () => {
+    test.use({ ...device(devices["Pixel 7"]), viewport, screen: viewport });
+
+    test("outside a row's menu only an icon clear alone; the menu says every action in words, one alone too", async ({ page, request, baseURL }) => {
+      await open(page, request, baseURL, "insights");
+      expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
+      const buttons = (question) => page.getByRole("listitem").filter({ hasText: question }).getByRole("button");
+      for (const [question, names, words] of [
+        [QUESTION, [`Scrivi la risposta: ${QUESTION}`, `Altre azioni per ${QUESTION}`], ["Scrivi la risposta", "Aggiungi a una serie di test"]],
+        [FREQUENT, [`Altre azioni per ${FREQUENT}`], ["Aggiungi alle domande suggerite"]],
+        // Its one action is a pencil, which needs no words.
+        [RATED, [`Correggi questa risposta: ${RATED}`], null],
+      ]) {
+        const row = buttons(question);
+        await expect(row).toHaveCount(names.length);
+        for (const [i, name] of names.entries()) await expect(row.nth(i)).toHaveAccessibleName(name);
+        if (!words) continue;
+        await row.last().click();
+        await expect(page.getByRole("menuitem")).toHaveText(words);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menu")).toHaveCount(0);
+      }
+    });
   });
 
 test("Export is a window of its size on a computer, and the whole screen on a phone", async ({ page, request, baseURL }) => {

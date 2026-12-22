@@ -49,7 +49,7 @@ async function filled(page, { rated = 3 } = {}) {
         feedbackUp: 13,
         feedbackDown: 3,
         quotesWithheld: undefined,
-        knowledgeGaps: [...list(7, (i) => ({ question: ask(i), count: 9 - i, lastAskedAt: now })), ...list(4, (i) => ({ question: ask(i + 2), count: 4 - i, lastAskedAt: now, answer: { sourceId: "s", answerId: `a${i}`, at: now } }))],
+        knowledgeGaps: [...list(7, (i) => ({ question: ask(i), count: 9 - i, lastAskedAt: now })), ...list(4, (i) => ({ question: ask(i + 2), count: 12 - 3 * i, lastAskedAt: now, answer: { sourceId: "s", answerId: `a${i}`, at: now } }))],
         topQuestions: list(8, (i) => ({ question: ask(i), count: 24 - 3 * i })),
         downvoted: list(rated, (i) => ({ conversationId: `c${i}`, messageId: `m${i}`, question: ask(i), answer: "La biblioteca è aperta dal lunedì al venerdì, dalle 9 alle 18.", comment: i ? null : "Non è quello che ho chiesto", createdAt: now })),
         tools: [{ name: "search_events", calls: 41, errors: 2 }, { name: "book_appointment", calls: 7, errors: 0 }],
@@ -239,7 +239,7 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     expect(await frames(page)).toBe(1);
   });
 
-  test("the figures inside their tiles, at one size; a question with its count beside it; a frequent one's action an icon on the bar's line", async ({ page }) => {
+  test("the figures inside their tiles, at one size; a question with its count beside it; a frequent one's menu on the bar's line", async ({ page }) => {
     await filled(page);
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await openInsights(page);
@@ -279,12 +279,16 @@ test.describe("Insights on a phone, the text at 125 %", () => {
       const [a, b] = ["[data-slot=badge]", by].map((s) => row.querySelector(s).getBoundingClientRect()).map((r) => r.top + r.height / 2);
       return Math.round(Math.abs(a - b));
     }), by);
-    for (const [title, by] of [["Lacune nei contenuti", "[data-slot=row-actions]"], ["Ricerche senza risultati (9 su 60 ricerche)", "p:not([title])"], ["Domande più frequenti", "button"]]) {
+    for (const [title, by, most] of [["Lacune nei contenuti", "[data-slot=row-actions]", 20], ["Ricerche senza risultati (9 su 60 ricerche)", "p:not([title])", 20], ["Domande più frequenti", "[data-slot=row-actions]", 2]]) {
       const found = await off(title, by);
       expect(found.length, title).toBeGreaterThan(0);
-      expect(Math.max(...found), `${title}: ${JSON.stringify(found)}`).toBeLessThanOrEqual(by === "button" ? 2 : 20);
+      expect(Math.max(...found), `${title}: ${JSON.stringify(found)}`).toBeLessThanOrEqual(most);
     }
-    await expect(card(page, "Domande più frequenti").getByRole("button", { name: /^Aggiungi alle domande suggerite: / }).first()).toHaveText("");
+    // «Add to suggested questions» has no icon that says it alone: here it is in the menu, in words.
+    const top = card(page, "Domande più frequenti").getByRole("listitem").first().getByRole("button");
+    await expect(top).toHaveCount(1);
+    await expect(top).toHaveAccessibleName(/^Altre azioni per /);
+    await expect(top).toHaveText("");
   });
 });
 
@@ -292,7 +296,7 @@ for (const text of [1, 1.25])
   test.describe(`a phone, the text at ${text * 100} %: rows of questions`, () => {
     test.use({ ...device(devices["Pixel 7"]), viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 } });
 
-    test("each question as wide as its row; a solved gap's count, tick and date on one line under it; no date parts from its time", async ({ page }) => {
+    test("each question as wide as its row; a solved gap's count, tick and words on one line under it, its date there or whole on the next", async ({ page }) => {
       await filled(page);
       if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
       await openInsights(page);
@@ -305,18 +309,25 @@ for (const text of [1, 1.25])
         all.map((row) => {
           const box = (el) => el.getBoundingClientRect();
           const [question, badge, mark, eye] = ["p", "[data-slot=badge]", "[data-slot=written-mark]", "button"].map((s) => box(row.querySelector(s)));
-          const words = document.createRange();
-          words.selectNodeContents(row.querySelector("[data-slot=written-mark] span"));
+          const words = row.querySelector("[data-slot=written-mark] span").firstChild;
+          const lines = (from, to) => {
+            const range = document.createRange();
+            range.setStart(words, from);
+            range.setEnd(words, to);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          };
+          const date = words.data.search(/\d/);
           return {
             eyeBeside: eye.left >= question.right && eye.top < question.bottom,
             // The line begins where the question does, under it.
             under: badge.top >= question.bottom && Math.abs(badge.left - question.left) < 1,
             countLevel: Math.abs(badge.top - mark.top) <= 4 && mark.left > badge.right,
-            lines: new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size,
+            words: lines(0, date - 1),
+            date: lines(date, words.data.length),
           };
         }),
       );
-      for (const x of seen) expect(x, JSON.stringify(seen)).toMatchObject({ eyeBeside: true, under: true, countLevel: true, ...(text === 1 ? { lines: 1 } : {}) });
+      for (const x of seen) expect(x, JSON.stringify(seen)).toMatchObject({ eyeBeside: true, under: true, countLevel: true, words: 1, date: 1 });
       const dates = await parted(page);
       expect(dates.seen).toBeGreaterThan(4);
       expect(dates.out).toEqual([]);

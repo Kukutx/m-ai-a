@@ -7,7 +7,7 @@ import { kitText } from "../../i18n"
 import { ACTION_ICONS, CLEAR_ALONE, type ActionName } from "./action-icons"
 import type { Button } from "./button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./dropdown-menu"
-import { NamedButton } from "./icon-button"
+import { NamedButton, NameTip } from "./icon-button"
 import { Spinner } from "./spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
@@ -15,8 +15,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
  * m-ai-a: what can be done with a row of a list, at every size of screen: an icon whose name shows on hover and on the
  * keyboard's focus, and is its accessible name (GitHub's, Linear's and Material's icon buttons). One action has one
  * icon in the whole console (action-icons.ts). What is rare goes into «⋯» with its word (RowMenu), which names every
- * action of the row: on a phone, where nothing hovers, a row with a menu keeps outside it only the first action whose
- * icon is clear alone. A page's main action and a dialog's buttons keep their words.
+ * action of the row: where nothing hovers (a touch screen, a phone's width), only the first action whose icon is clear
+ * alone stays outside it, so a row with another gives a menu for there (`touchOnly`). A page's main action and a
+ * dialog's buttons keep their words.
  */
 function RowActions({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -29,12 +30,13 @@ function RowActions({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-type RowButtonProps = Omit<React.ComponentProps<typeof Button>, "variant" | "size" | "wrap" | "asChild" | "children" | "name" | "aria-describedby">
+type RowButtonProps = Omit<React.ComponentProps<typeof Button>, "variant" | "size" | "wrap" | "asChild" | "children" | "name" | "title" | "disabled" | "aria-describedby">
 
 /**
  * One action. `action`: what it does, which gives its icon. `name`: its tooltip, and its accessible name unless
  * `aria-label` says more (which row it is about: it starts with the same words). `danger`: a delete. `busy`: under way.
  * `done`: once done, the same button, so the focus stays on it, says so in words with a tick and does nothing more.
+ * `off`: why it cannot be used now: it keeps its place and the focus, does nothing, and its tooltip says why.
  */
 function RowAction({
   action,
@@ -42,6 +44,7 @@ function RowAction({
   danger = false,
   busy = false,
   done,
+  off: why,
   className,
   onClick,
   ...props
@@ -51,9 +54,11 @@ function RowAction({
   danger?: boolean
   busy?: boolean
   done?: string | null
+  off?: string | null
 }) {
   const [open, setOpen] = React.useState(false)
   const Icon = ACTION_ICONS[action]
+  const off = done ? null : why
   return (
     <Tooltip open={open && !done} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
@@ -64,8 +69,9 @@ function RowAction({
           data-row-action={done ? undefined : CLEAR_ALONE.has(action) ? "clear" : ""}
           aria-label={done || name}
           aria-busy={busy || undefined}
-          aria-disabled={done ? true : undefined}
-          onClick={done ? undefined : onClick}
+          off={off}
+          aria-disabled={done || off ? true : undefined}
+          onClick={done || off ? undefined : onClick}
           className={cn(done && "max-w-full", className)}
           {...props}
         >
@@ -73,7 +79,7 @@ function RowAction({
           {done}
         </NamedButton>
       </TooltipTrigger>
-      <TooltipContent>{name}</TooltipContent>
+      <NameTip name={name} off={off} />
     </Tooltip>
   )
 }
@@ -90,26 +96,28 @@ interface RowMenuAction {
 
 /**
  * The row's actions, those outside too, each with its icon and its word. `label`: the «⋯»'s accessible name, which says
- * the row it is about. `phoneOnly`: a larger screen shows them all as icons, and needs no menu.
+ * the row it is about. `touchOnly`: where a pointer hovers they are all icons outside, and need no menu; where none does,
+ * it is there unless the row has one action, clear alone.
  */
 function RowMenu({
   label,
   actions,
-  phoneOnly = false,
+  touchOnly = false,
   className,
   ...props
 }: RowButtonProps & {
   label?: string | undefined
   actions: readonly RowMenuAction[]
-  phoneOnly?: boolean
+  touchOnly?: boolean
 }) {
-  if (!actions.length) return null
+  const [only, ...others] = actions
+  if (!only || (touchOnly && !others.length && CLEAR_ALONE.has(only.action))) return null
   return (
     <DropdownMenu>
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <NamedButton variant="action" size="action" data-row-menu="" aria-label={label ?? kitText("More actions")} className={cn(phoneOnly && "sm:hidden", className)} {...props}>
+            <NamedButton variant="action" size="action" data-row-menu="" aria-label={label ?? kitText("More actions")} className={cn(touchOnly && "hovers:hidden", className)} {...props}>
               <ACTION_ICONS.more aria-hidden="true" />
             </NamedButton>
           </DropdownMenuTrigger>

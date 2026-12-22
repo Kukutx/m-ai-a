@@ -249,21 +249,28 @@ type, border, corner or shadow. A look a page needs becomes a variant here, and 
 `RowAction` is one (its name is the tooltip and the accessible name), `RowMenu` the «⋯» with every action of the row,
 each with its icon and its word. A page says which action its button is (`action="edit"`), and its icon comes from the
 one table of both consoles, `action-icons.ts`: one action one icon, one icon one action. A new action is a line there.
-One or two that people use most stay outside, a delete is last and apart in the menu, and a menu is not made for a
-single harmless action.
-On a phone, where nothing hovers to name an icon, a row with a menu keeps outside it only the first action whose icon is
-clear alone (edit, sync, upload); a row that needs its menu only there gives it `phoneOnly`. A page's main action, a
-dialog's buttons and an action that acts at once on something important keep their words.
+One or two that people use most stay outside, and a delete is last and apart in the menu.
+Where nothing hovers to name an icon (a touch screen of any size, or one as narrow as a phone) only the first action whose
+icon is clear alone (edit, sync, upload, delete, see) stays outside the menu, which names them all. This holds for a row
+with one action too: every row with an icon that is not clear alone gives a `RowMenu`, `touchOnly` when it needs none
+where a pointer hovers. An action that cannot be used now says why (`off`): it keeps its place and the focus, and its
+tooltip has the reason under the name. A page's main action, a dialog's buttons and an action that acts at once on
+something important keep their words.
 
 **A button that is only an icon**, outside a row, is an `IconButton` (`icon-button.tsx`): its `name` is its tooltip and
-its accessible name, as a row's; the browser's own tooltip (`title`) is not used for it.
+its accessible name, as a row's; the browser's own tooltip (`title`) is not used for it. Two have no tooltip, only the
+accessible name: the menu's button in the bar at the top, and the X of a dialog or a sheet, where a tooltip would take the
+first Escape for itself and the window would need a second.
 
 **A row with more than a name** (`apps/console/src/shell/ListRow.tsx`): the actions stand beside the name, and what else
 is said has the whole width under both; from 24rem of the row's own width they stand beside all of it. Insights' three
-lists of questions share one row: the question across, then a line with the date, the count and the actions at its end.
+lists of questions share one row: the question across, then a line with the date, the count and the actions at its end; in
+a wide list the actions stand beside the question and take half of the row at most.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
-`dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
+`dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not. A
+line narrower than the date itself (a phone with the text at 200 %) breaks inside it, so its element says `wrap-anywhere`
+or, in a row that wraps, `wrap-break-word`.
 
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Button`: `variant="action"`, `"action-danger"` and `size="action"` are a row's icon (`RowAction`, not used alone):
@@ -340,7 +347,7 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   above), that comes first: the tooltip goes, and that one's name and press count
   (`e2e/console-next-float.spec.js`, `console-next-rows.spec.js`). A pressed button's name stays away until the pointer
   has left it. The keyboard's stays through the scroll that shows its button, whatever comes under a pointer at rest. It
-  does not come up on a focus the page gives back.
+  does not come up on a focus the page gives back: what a pointer, Escape, Enter or the space bar closed.
 - `dropdown-menu.tsx`: on the same surface; its list scrolls inside it, with a shade at the edge that hides more.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),

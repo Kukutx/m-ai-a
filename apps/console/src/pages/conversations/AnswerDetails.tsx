@@ -85,7 +85,9 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
       <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t("Answer details")}</DialogTitle>
-          <DialogDescription>{dateTime(lang, tr.createdAt)}</DialogDescription>
+          <DialogDescription>
+            <span className="wrap-anywhere">{dateTime(lang, tr.createdAt)}</span>
+          </DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {stats.map(([label, value, detail, title]) => (

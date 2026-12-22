@@ -890,7 +890,8 @@ test.describe("Insights in the new console", () => {
     await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Risposte basate sulle fonti");
     await expect(card(page, "Domande più frequenti").getByRole("listitem").first()).toBeVisible();
     await expectScreenOk(page);
-    await card(page, "Domande più frequenti").getByRole("button", { name: "Aggiungi alle domande suggerite" }).first().click();
+    await card(page, "Domande più frequenti").getByRole("button", { name: /^Altre azioni per / }).first().click();
+    await page.getByRole("menuitem", { name: "Aggiungi alle domande suggerite" }).click();
     const suggest = page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" });
     await expect(suggest.getByRole("textbox", { name: "Domanda suggerita" })).toBeVisible();
     await expectScreenOk(page);
@@ -1060,6 +1061,40 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect(await now()).toBe("Online only.");
   });
 
+  test("a gap answered and added to a test set: its question keeps half the row, and what was done wraps inside the other", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.emulateMedia({ colorScheme: "light" });
+    const question = `Which documents do I need to renew a child's identity card, and who comes to the office with them ${Date.now().toString(36)}?`;
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
+    await page.route("**/v1/admin/evals", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [{ id: "evs_e2e", name: "Opening hours", assistantId: null, cases: 2 }] } }) : route.fallback()));
+    await page.route("**/v1/admin/evals/*/cases", (route) => (route.request().method() === "POST" ? route.fulfill({ json: {} }) : route.fallback()));
+    await insightsWith(page, { gaps: [question], assistantIds: [assistantId] });
+    await signIn(page, "/console/insights?days=7");
+    const row = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
+    await row.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Add to a test set" }).click();
+    await page.getByRole("dialog", { name: "Add to a test set" }).getByRole("button", { name: "Add", exact: true }).click();
+    await expect(row.getByText("Added to a test set")).toBeVisible();
+    await row.getByRole("button", { name: /^Write the answer: / }).click();
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByRole("textbox", { name: "Answer" }).fill("The child's old card and one parent.");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row.getByRole("button", { name: /^(Answer written on|Saved as a verified answer)/ })).toBeFocused();
+    await expect(row.getByRole("button", { name: /^See the answer: / })).toBeVisible();
+    for (const width of [390, 768, 1024, 1366, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const seen = await row.evaluate((li) => {
+        const box = li.getBoundingClientRect();
+        const done = [...li.querySelectorAll("button, [data-slot=written-mark]")].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
+        return { share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
+      });
+      expect(seen.share, `${width} px`).toBeGreaterThan(0.45);
+      expect(seen.out, `${width} px`).toBe(0);
+    }
+  });
+
   for (const [name, size] of [["a laptop", { width: 1366, height: 768 }], ["a phone", { width: 390, height: 844 }]])
     test(`${name}: with many assistants the keyboard brings every tick box clear of the window's pinned header and footer`, async ({ page }) => {
       await page.setViewportSize(size);
@@ -1132,7 +1167,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await refused("Export", "Download");
 
     await signIn(page, "/console/insights?days=7");
-    await card(page, "Top questions").getByRole("button", { name: /^Add to suggested questions/ }).click();
+    await card(page, "Top questions").getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Add to suggested questions" }).click();
     await (await refused("Add to suggested questions", "Add")).getByRole("button", { name: "Cancel" }).click();
     const gaps = card(page, "Knowledge gaps");
     await gaps.getByRole("button", { name: /^More actions for / }).click();
@@ -1191,9 +1227,11 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expectWindowOk(page);
     await page.keyboard.press("Escape");
     await expect(transcript.getByRole("button", { name: /^See the answer: / })).toBeFocused();
-    // On a phone, where no icon says its name, the same in words; closed, the focus is back on what opened it.
+    // On a phone, where no icon says its name, the eye alone stays outside, and the menu has both in words; closed, the
+    // focus is back on what opened it.
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(transcript.getByRole("button", { name: /^(See the answer|Details)/ })).toHaveCount(0);
+    await expect(transcript.getByRole("button", { name: "Details" })).toHaveCount(0);
+    await expect(transcript.getByRole("button", { name: /^See the answer: / })).toBeVisible();
     const more = transcript.getByRole("button", { name: /^More actions for / });
     await more.click();
     await expect(page.getByRole("menuitem")).toHaveText(["Details", "See the answer"]);

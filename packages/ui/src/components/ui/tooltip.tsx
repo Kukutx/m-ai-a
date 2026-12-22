@@ -14,11 +14,14 @@ interface Group {
   closedAt: number
   /** The pointer has not moved since the keyboard showed a name: what comes under it as the page scrolls keeps its own. */
   rests: boolean
+  /** The last key closed or opened something: the focus that follows is given by the page, not reached with the keyboard. */
+  given: boolean
 }
 /** None above: a Tooltip alone (a page mounted by itself, in a test) brings its own. */
 const GroupContext = React.createContext<React.RefObject<Group> | null>(null)
 /** How long after the keyboard reached a button the page may scroll to show it (ms): its name goes with it. */
 const SCROLLS = 500
+const GIVES = ["Escape", "Enter", " "]
 
 /**
  * m-ai-a: one for the whole page: the first tooltip waits a moment under the pointer, the neighbour of one just left
@@ -29,7 +32,7 @@ function TooltipProvider({
   delayDuration = FLOAT.delay,
   ...props
 }: Omit<React.ComponentProps<typeof TooltipPrimitive.Provider>, "skipDelayDuration" | "disableHoverableContent">) {
-  const groupRef = React.useRef<Group>({ shown: null, closedAt: 0, rests: false })
+  const groupRef = React.useRef<Group>({ shown: null, closedAt: 0, rests: false, given: false })
   React.useEffect(() => {
     // A browser may tell of a pointer at rest, as the page scrolls under it, as if it had moved: same place, no move.
     let at = ""
@@ -38,8 +41,15 @@ function TooltipProvider({
       if (now !== at) groupRef.current.rests = false
       at = now
     }
+    const typed = ({ key }: KeyboardEvent) => {
+      groupRef.current.given = GIVES.includes(key)
+    }
     document.addEventListener("pointermove", moved, { capture: true, passive: true })
-    return () => document.removeEventListener("pointermove", moved, { capture: true })
+    document.addEventListener("keydown", typed, { capture: true })
+    return () => {
+      document.removeEventListener("pointermove", moved, { capture: true })
+      document.removeEventListener("keydown", typed, { capture: true })
+    }
   }, [])
   return (
     <GroupContext.Provider value={groupRef}>
@@ -57,8 +67,8 @@ interface Pair {
   leave: (event: React.PointerEvent, from: "trigger" | "content") => void
   /** On the words: what can be pressed under them comes first. */
   over: (event: React.PointerEvent) => void
-  /** The keyboard reached the button. */
-  reach: () => void
+  /** The button has the keyboard's focus. False: the page gave it, and its words do not come for that. */
+  reach: () => boolean
   press: (event: React.PointerEvent) => void
   close: () => void
 }
@@ -167,8 +177,10 @@ function SharedTooltip({ open: openProp, defaultOpen = false, onOpenChange, ...p
       })
     },
     reach: () => {
+      if (groupRef.current.given) return false
       reachedAt.current = Date.now()
       groupRef.current.rests = true
+      return true
     },
     press: (event) => {
       pressed.current = event.pointerType !== "touch"
@@ -200,12 +212,11 @@ function TooltipTrigger({
     <TooltipPrimitive.Trigger
       ref={pair.trigger}
       data-slot="tooltip-trigger"
-      // m-ai-a: on the keyboard's focus only. A menu or a dialog closed with the pointer gives the focus back to its
-      // button, and its name would come up again over the page.
+      // m-ai-a: only as the keyboard reaches it. A menu, a dialog or a panel that closes, however it was closed, gives the
+      // focus back to its button, and its name would come up again over the page.
       onFocus={(event) => {
         onFocus?.(event)
-        if (event.currentTarget.matches(":focus-visible")) pair.reach()
-        else event.preventDefault()
+        if (!event.currentTarget.matches(":focus-visible") || !pair.reach()) event.preventDefault()
       }}
       onBlur={(event) => {
         onBlur?.(event)

@@ -195,7 +195,7 @@ function MessageItem({
           />
         ) : null}
         {see.icon}
-        {actions.length > 1 ? <RowMenu phoneOnly label={question ? t("More actions for {0}", shortQuestion(question)) : undefined} actions={actions} /> : null}
+        <RowMenu touchOnly label={question ? t("More actions for {0}", shortQuestion(question)) : undefined} actions={actions} />
         {see.rest}
       </RowActions>
     </>
@@ -229,7 +229,7 @@ function MessageItem({
             {t("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · "))}
           </p>
         ) : null}
-        <p className={cn("mt-1.5 text-xs", team ? "" : "text-muted-foreground")}>
+        <p className={cn("mt-1.5 text-xs wrap-anywhere", team ? "" : "text-muted-foreground")}>
           <time dateTime={m.createdAt}>{dateTime(lang, m.createdAt)}</time>
         </p>
       </div>

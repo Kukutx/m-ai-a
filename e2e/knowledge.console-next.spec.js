@@ -203,7 +203,7 @@ test.describe("Knowledge, computer", () => {
     }
   });
 
-  test("a failed sync says why in words with what to do (C08); Sync switched off passes the focus on", async ({ page, request }) => {
+  test("a failed sync says why in words with what to do (C08); Sync under way keeps the focus and says why it is off", async ({ page, request }) => {
     const s = await admin(request, "POST", "/sources", { name: "E2E unreachable", type: "website", url: "https://c2-e2e-nowhere.invalid/", access: ["public"], maxPages: 5, syncIntervalHours: 24 });
     try {
       await expect.poll(async () => (await admin(request, "GET", `/sources/${s.id}`)).status, { timeout: 30_000 }).toBe("failed");
@@ -216,12 +216,28 @@ test.describe("Knowledge, computer", () => {
       await expect(row.getByText("Technical details")).toBeVisible();
       await expectScreenOk(page);
 
-      // Sync by keyboard: switched off while it runs, the focus goes to the row's other control, not to the page.
+      // Sync by keyboard: while it runs the button does nothing more, keeps the focus, and its name says why.
+      let answer;
+      const held = new Promise((done) => (answer = done));
+      let asked = 0;
+      await page.route(`**/v1/admin/sources/${s.id}/sync`, async (route) => {
+        asked++;
+        await held;
+        await route.continue();
+      });
       const sync = row.getByRole("button", { name: "Sync" });
+      const why = "A sync is already under way";
       await sync.focus();
       await page.keyboard.press("Enter");
-      await expect(sync).toBeDisabled();
-      await expect(row.getByRole("button", { name: "More actions for E2E unreachable" })).toBeFocused();
+      await expect(sync).toHaveAttribute("aria-disabled", "true");
+      await expect(sync).toBeFocused();
+      await page.keyboard.press("Enter");
+      await sync.hover();
+      await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(why);
+      await expect(sync).toHaveAccessibleDescription(why);
+      expect(asked).toBe(1);
+      await page.mouse.move(5, 5);
+      answer();
       await expect(row.getByText("under way").or(row.getByText("update failed"))).toBeVisible();
     } finally {
       await admin(request, "DELETE", `/sources/${s.id}`);
@@ -574,15 +590,19 @@ test.describe("Knowledge, phone", () => {
       }
     });
 
-  test("a verified answer keeps Edit outside its menu, which says every action in words; a larger screen shows them all", async ({ page, request }) => {
+  test("a verified answer keeps Edit outside its menu, which says every action in words, however wide the touch screen", async ({ page, request }) => {
     const s = await admin(request, "POST", "/sources", { name: "E2E phone row", type: "answers", url: null, access: ["public"], maxPages: 1 });
     await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
     try {
       await openKnowledge(page);
-      // On a phone the answers' icon, not clear without its name, is in the menu alone.
-      const row = sourceRow(page, s.name);
-      await expect(row.getByRole("button", { name: /^Answers: / })).toBeHidden();
-      await row.getByRole("button", { name: `More actions for ${s.name}` }).click();
+      // The answers' icon, not clear without its name, is drawn but out of sight: the menu has it.
+      const row = await openedRow(page, s.name);
+      const others = row.getByRole("button", { name: `More actions for ${s.name}` });
+      await expect(others).toBeVisible();
+      const icon = row.getByRole("button", { name: /^Answers: /, includeHidden: true });
+      await expect(icon).toHaveCount(1);
+      await expect(icon).toBeHidden();
+      await others.click();
       await page.getByRole("menuitem", { name: "Answers" }).click();
       const dialog = page.getByRole("dialog", { name: s.name, exact: true });
       const actions = dialog.locator('[data-slot="row-actions"]').getByRole("button");
@@ -598,10 +618,13 @@ test.describe("Knowledge, phone", () => {
       await confirm.getByRole("button", { name: "Cancel" }).click();
       await expect(confirm).toBeHidden();
       await expect(more).toBeFocused();
-      await page.setViewportSize({ width: 768, height: 1024 });
-      await expect(more).toBeHidden();
-      await expect(actions).toHaveCount(2);
-      await expect(actions.last()).toHaveAccessibleName("Delete the answer to When is the e2e office open?");
+      // As wide as a tablet, or the phone on its side: still a finger, which reads no tooltip.
+      for (const size of [{ width: 768, height: 1024 }, { width: 844, height: 390 }]) {
+        await page.setViewportSize(size);
+        await expect(more).toBeVisible();
+        await expect(actions).toHaveCount(2);
+        await expect(actions.first()).toHaveAccessibleName("Edit the answer to When is the e2e office open?");
+      }
     } finally {
       await admin(request, "DELETE", `/sources/${s.id}`);
     }
