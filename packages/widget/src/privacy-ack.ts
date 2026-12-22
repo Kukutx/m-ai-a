@@ -97,6 +97,8 @@ export class PrivacyAck {
   private readonly button: HTMLButtonElement;
   /** The notice the server sent with a refusal, in the language of the session that asked. */
   private fromServer: Notice | null = null;
+  /** What the text was last drawn from (render). */
+  private drawn = "";
   /** "version,time" acknowledged on this page when the browser did not keep it (storage blocked or full); emptied for another visitor (see App.newVisitor). */
   mem = "";
 
@@ -167,12 +169,17 @@ export class PrivacyAck {
     if (this.el.hidden || !n) return;
     this.el.setAttribute("aria-label", t.privacy);
     const notice = webUrl(n.url);
-    this.text.replaceChildren(
-      ...ackParts(n.text).map((p) => {
-        const href = p.link ? webUrl(p.url ?? notice) : null;
-        return href ? link(t, href, "inline", {}, p.text) : p.text;
-      }),
-    );
+    // Unchanged, nothing is redrawn: one of its links may have the focus (the settings are read again each minute, 1.0.55).
+    const key = [n.text, notice, t.newTab].join("\n");
+    if (key !== this.drawn) {
+      this.drawn = key;
+      this.text.replaceChildren(
+        ...ackParts(n.text).map((p) => {
+          const href = p.link ? webUrl(p.url ?? notice) : null;
+          return href ? link(t, href, "inline", {}, p.text) : p.text;
+        }),
+      );
+    }
     this.button.textContent = t.privacyAckButton;
   }
 

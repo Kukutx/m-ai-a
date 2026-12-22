@@ -4,7 +4,7 @@
  * recorded without a limit, marked, the webhook says so) or within them. Without hours everything is as before.
  * Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -18,6 +18,14 @@ import { ModelRegistry } from "../src/models/registry.js";
 import { handoffResult } from "../src/runs/tools.js";
 import { messages } from "../src/i18n/messages.js";
 import { createServices } from "../src/services.js";
+
+// The texts on hours in the formal form of address marked «Lei» (1.0.55), whatever the language files have: a request
+// of an assistant set to the formal form shows the mark only when its texts are read in that form.
+vi.mock("../src/i18n/messages.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/i18n/messages.js")>();
+  const formal = { handoffRecorded: "«Lei» {when}.", handoffUnavailable: "«Lei» nessuno.", handoffRecordedSoon: "«Lei» presto.", availableNow: "«Lei» ora." };
+  return { ...real, messages: (...a: Parameters<typeof real.messages>) => (a[1] === "formal" ? { ...real.messages(...a), ...formal } : real.messages(...a)) };
+});
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.comune.example";
@@ -111,7 +119,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
   });
 
   it("without hours: always open, and the config and the request are as before", async () => {
-    expect(await admin("GET", "/operator-hours", undefined, 200)).toEqual({ hours: null, status: null });
+    expect(await admin("GET", "/operator-hours", undefined, 200)).toEqual({ hours: null, status: null, visitors: null });
     const cfg = await config();
     expect(cfg.handoff).not.toHaveProperty("availability");
     expect(cfg.languages.it).not.toHaveProperty("availability");
@@ -211,6 +219,33 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     expect(cfg.handoff).not.toHaveProperty("availability");
     expect(cfg.languages.it).not.toHaveProperty("availability");
     await admin("PATCH", `/assistants/${assistantId}`, { handoff: HANDOFF }, 200);
+    await setHours(null);
+  });
+
+  it("a request outside the hours or with nobody online: the texts in the assistant's form of address (1.0.55)", async () => {
+    const current = await admin("GET", `/assistants/${assistantId}`, undefined, 200);
+    await admin("PATCH", `/assistants/${assistantId}`, { style: { ...current.style, address: "formal" } }, 200);
+    try {
+      // The start screen's line too (the config), with someone online.
+      await setHours(openNow);
+      await admin("GET", "/operator-hours", undefined, 200, agentToken);
+      expect((await config()).languages.it.availability).toBe("«Lei» ora.");
+      await setHours(closedNow("message"));
+      expect((await handoff(await visitor())).message).toMatch(/^«Lei» .+ alle 9:00\.$/);
+      await setHours(closedNow("contact"));
+      expect((await handoff(await visitor())).message).toMatch(/^«Lei» nessuno\. Il team torna .+ alle 9:00\.$/);
+      // Within the hours, nobody online (the agent's session used long ago), then online again.
+      await setHours(openNow);
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes'`;
+      expect((await handoff(await visitor())).message).toBe("«Lei» presto.");
+    } finally {
+      await admin("GET", "/operator-hours", undefined, 200, agentToken);
+      await admin("PATCH", `/assistants/${assistantId}`, { style: { ...current.style, address: "default" } }, 200);
+      await setHours(null);
+    }
+    // The default form: the usual texts, as before.
+    await setHours(closedNow("message"));
+    expect((await handoff(await visitor())).message).toMatch(/^Ho inoltrato la richiesta al team\./);
     await setHours(null);
   });
 
