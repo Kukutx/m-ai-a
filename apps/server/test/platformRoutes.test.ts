@@ -43,6 +43,8 @@ const PLATFORM_ORGANIZATION_ROUTES = [
   "GET /v1/admin/me/security",
   // A support session's banner: 404 outside a support session, so to an operator's own console too.
   "GET /v1/admin/me/support-session",
+  // The notes of the version installed, shown once per person (1.0.55): the classic console asks on every start.
+  "GET /v1/admin/me/whats-new",
   "GET /v1/admin/settings",
   "GET /v1/admin/settings/vendor",
   "GET /v1/admin/sso",
@@ -55,6 +57,7 @@ const PLATFORM_ORGANIZATION_ROUTES = [
   "POST /v1/admin/me/recovery-codes",
   "POST /v1/admin/me/totp",
   "POST /v1/admin/me/totp/confirm",
+  "POST /v1/admin/me/whats-new/seen",
   "POST /v1/admin/session/confirm",
   "POST /v1/admin/session/keep-alive",
   "PUT /v1/admin/me/password",

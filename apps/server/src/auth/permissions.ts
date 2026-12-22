@@ -110,7 +110,8 @@ export const seesSite = (actor: Pick<Actor, "widgetScope">, widgetId: string): b
 
 const SECURITY = new Set(["keys", "settings", "users", "sso", "audit-log", "support"]);
 const ANALYTICS = new Set(["insights", "usage", "overview", "capacity"]);
-const ANY = new Set(["me", "logout", "session"]);
+// The console's help (the user guide and its assistant) reads nothing of the organisation: every role.
+const ANY = new Set(["me", "logout", "session", "help"]);
 
 /**
  * Permission needed for `method path` (OpenAPI `{id}` or Hono `:id` style, with
