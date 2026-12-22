@@ -159,4 +159,5 @@ export default {
     suggestions: ["Come si inserisce l'assistente in un sito?", "Come funzionano gli utenti autenticati?", "Quali modelli di IA sono supportati?"],
     disclaimer: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verificare le informazioni importanti.",
   },
+  seedNames: { organization: "La mia organizzazione", widget: "Widget di prova", source: "Guida introduttiva (prova)" },
 } satisfies ServerLanguage;

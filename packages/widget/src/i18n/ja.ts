@@ -60,6 +60,8 @@ export default {
   approvalNeeded: "この操作を許可しますか？",
   allow: "許可する",
   deny: "許可しない",
+  valueYes: "はい",
+  valueNo: "いいえ",
   declined: "拒否しました",
   approved: "許可しました",
   related: "関連する質問",

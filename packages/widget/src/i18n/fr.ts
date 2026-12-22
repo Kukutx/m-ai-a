@@ -60,6 +60,8 @@ export default {
   approvalNeeded: "Autoriser cette action ?",
   allow: "Autoriser",
   deny: "Ne pas autoriser",
+  valueYes: "Oui",
+  valueNo: "Non",
   declined: "Refusée",
   approved: "Autorisée",
   related: "Questions associées",

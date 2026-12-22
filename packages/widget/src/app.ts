@@ -28,7 +28,7 @@ import { errorText } from "./format.js";
 import { webUrl } from "./links.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
-import { StringsStore } from "./i18n/load.js";
+import { answerShips, StringsStore, textsFile } from "./i18n/load.js";
 import type { Locale } from "./i18n/index.js";
 import type { Strings } from "./i18n/types.js";
 import { localized } from "./i18n/versions.js";
@@ -140,6 +140,8 @@ class App {
   private readonly langs: StringsStore;
   /** The language in use (shared.ts chooseLanguage), a code the widget ships. */
   private lang = "en";
+  /** The form of address of the texts in use: "", or the assistant's when not the usual one (".formal", ".informal"). */
+  private form = "";
   /** The visitor's choice from the menu on this page (also kept in the browser: "lang"). */
   private choice: string | null = null;
   /** Replies not seen yet, in the tab's title (1.0.55). */
@@ -243,6 +245,7 @@ class App {
     const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage, o.preset));
     this.langs = new StringsStore(`${HOME ?? `${o.apiBase}/widget/`}i18n/`);
     // The language the loader chose with the settings, its texts fetched meanwhile; else the page's, until the settings arrive.
+    // Those are in the language's usual form of address: the assistant's own form, when the settings say another, follows.
     const [first, data] = ctx.strings ?? [chooseLanguage(o.locale, undefined, null, ships)];
     this.langs.put(first, data);
     const t = this.langs.now(first);
@@ -274,14 +277,23 @@ class App {
     return languages(this.ctx.options.locale, this.raw?.defaultLocale).find((l): l is string => !!l?.trim())?.trim();
   }
 
-  /** The languages the visitor can choose (one or none: no choice). */
+  /** The languages the visitor can choose (one or none: no choice), among the answer languages when they are set. */
   private offered(): string[] {
-    return offeredLanguages(this.raw ?? {}, ships);
+    return offeredLanguages(this.raw ?? {}, answerShips(this.raw?.answerLanguages, ships));
   }
 
-  /** The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts). */
+  /**
+   * The language for the visitor now: the settings, the visitor's choice, the page and the browser (shared.ts), among
+   * the answer languages when they are set; English when none of them ships.
+   */
   private language(): string {
-    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), ships);
+    return chooseLanguage(this.ctx.options.locale, this.raw ?? undefined, this.choice ?? this.client.get("lang"), answerShips(this.raw?.answerLanguages, ships)) || "en";
+  }
+
+  /** The assistant's form of address when not the usual one, as the texts' files name it (".formal"); "" otherwise. */
+  private addressed(): string {
+    const a = this.raw?.assistant.address;
+    return a ? `.${a}` : "";
   }
 
   /** The visitor's own choice from the menu, while it is one of the languages offered. */
@@ -297,10 +309,14 @@ class App {
    */
   private async relang(draw: boolean): Promise<void> {
     const lang = this.language();
-    const t = await this.langs.get(lang);
+    const form = this.addressed();
+    const file = textsFile(lang, form);
+    // The form's file not read (blocked, slow): the language's usual texts, which the loader has often fetched already.
+    const t = (await this.langs.get(file)) ?? (file !== lang ? await this.langs.get(lang) : null);
     // Chosen again meanwhile: the later call applies its own.
-    if (lang !== this.language()) return;
+    if (lang !== this.language() || form !== this.addressed()) return;
     this.lang = lang;
+    this.form = form;
     // The button's name and the host's language follow (the loader set them in the language it chose).
     this.ctx.host.lang = lang;
     this.ctx.launcher?.setAttribute("data-ga-name", LAUNCHER_TEXTS[lang as Locale][0]);
@@ -566,8 +582,10 @@ class App {
         delete this.env.answers;
         // The widget's storage setting (session or local) applies from here: the conversation is read again.
         this.chat.reread();
-        // Its texts and the session in the language for the visitor (the settings may now decide it).
-        await this.relang(false);
+        // Its texts and the session in the language for the visitor (the settings may now decide it), in the
+        // assistant's form of address; a form changed since the panel was drawn shows at once.
+        const form = this.form;
+        await this.relang(this.built && form !== this.addressed());
         if (this.built) this.applyConfig();
       });
   }

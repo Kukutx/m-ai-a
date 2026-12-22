@@ -167,6 +167,49 @@ describe("readiness: texts in other languages", () => {
   });
 });
 
+describe("readiness: answer languages (1.0.47)", () => {
+  const list = (codes: string[], sourceNote = false) => ({ mode: "list" as const, list: codes, sourceNote });
+
+  it("say nothing while the widget answers in the visitor's language, or only in its main one", () => {
+    expect(itemOf(langs(), "answer_languages")).toBeUndefined();
+    expect(itemOf(langs({ answer: { mode: "visitor", list: [], sourceNote: false } }), "answer_languages")).toBeUndefined();
+    expect(itemOf(langs({ answer: list(["it"]) }), "answer_languages")).toMatchObject({ severity: "advice", state: "ok", reason: null, fix: { page: "widgets", id: "wgt_1" }, params: { languages: ["it"], note: false } });
+  });
+
+  it("a listed language with no texts of its own, or no interface: its visitors see the chat in another language", () => {
+    expect(linesOf(langs({ answer: list(["it", "en", "hr"], true) }), "answer_languages")).toEqual([
+      { reason: "no_texts", language: "en", main: "it" },
+      { reason: "no_interface", language: "hr", main: "it" },
+    ]);
+    // Texts of its own on screen, the assistant's or the widget's: nothing to say.
+    expect(itemOf(langs({ answer: list(["it", "en"], true), assistantVersions: { en: version() } }), "answer_languages")).toMatchObject({ state: "ok", params: { languages: ["it", "en"], note: true } });
+    expect(itemOf(langs({ answer: list(["it", "de-AT"], true), widgetVersions: { de: version("links") } }), "answer_languages")!.state).toBe("ok");
+    // Only texts the server picks: the chat does not offer the language.
+    expect(linesOf(langs({ answer: list(["it", "de"], true), assistantVersions: { de: serverOnly } }), "answer_languages")).toEqual([{ reason: "no_texts", language: "de", main: "it" }]);
+  });
+
+  it("answers in other languages than the main one, without the official text's language: the note is off", () => {
+    expect(itemOf(langs({ answer: list(["it", "en"]), assistantVersions: { en: version() } }), "answer_languages")).toMatchObject({
+      state: "todo",
+      reason: "note_off",
+      params: { lines: [{ reason: "note_off", languages: ["en"] }] },
+    });
+    // The first line gives the item's reason.
+    expect(itemOf(langs({ answer: list(["it", "fr"]) }), "answer_languages")).toMatchObject({
+      reason: "no_texts",
+      params: { lines: [{ reason: "no_texts", language: "fr", main: "it" }, { reason: "note_off", languages: ["fr"] }] },
+    });
+    // On auto the installation's language is the main one.
+    expect(linesOf(langs({ widget: null, installation: "en", answer: list(["en", "it"]), assistantVersions: { it: version() } }), "answer_languages")).toEqual([{ reason: "note_off", languages: ["it"] }]);
+  });
+
+  it("a channel has no chat of its own: only the note counts", () => {
+    const ctx = ready(langs({ answer: list(["it", "en", "hr"]) }));
+    const channel = { ...ctx, widget: { ...ctx.widget, kind: "channel" as const } };
+    expect(evaluate(channel, new Map()).find((i) => i.id === "answer_languages")?.params.lines).toEqual([{ reason: "note_off", languages: ["en", "hr"] }]);
+  });
+});
+
 describe("readiness: what a version lacks of the main texts", () => {
   const assistant = (over: Partial<AssistantRow> = {}): AssistantRow =>
     ({

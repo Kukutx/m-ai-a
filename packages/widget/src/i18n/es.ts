@@ -60,6 +60,8 @@ export default {
   approvalNeeded: "¿Permitir esta acción?",
   allow: "Permitir",
   deny: "No permitir",
+  valueYes: "Sí",
+  valueNo: "No",
   declined: "No permitida",
   approved: "Permitida",
   related: "Preguntas relacionadas",
