@@ -334,16 +334,16 @@ async function fits(page, label) {
 const settled = (page) =>
   page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
 
-/** A dialog's alert is in view whole: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
+/** A dialog's alert is in view whole, and so is the field it speaks of: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
 async function alertInView(dialog) {
   const hidden = () =>
     dialog.evaluate((d) => {
-      const a = d.querySelector('[role="alert"]').getBoundingClientRect();
       const box = d.getBoundingClientRect();
       const foot = d.querySelector('[data-slot="dialog-footer"]')?.getBoundingClientRect().top ?? box.bottom;
-      return Math.round(Math.max(box.top - a.top, a.bottom - Math.min(box.bottom, foot)));
+      const parts = [...d.querySelectorAll('[role="alert"], [aria-invalid="true"]')].map((el) => el.getBoundingClientRect());
+      return parts.length ? Math.round(Math.max(...parts.map((a) => Math.max(box.top - a.top, a.bottom - Math.min(box.bottom, foot))))) : "no alert";
     });
-  await expect.poll(hidden, { message: "pixels of the alert out of view" }).toBeLessThanOrEqual(0);
+  await expect.poll(hidden, { message: "pixels of the alert or of its field out of view" }).toBeLessThanOrEqual(0);
 }
 
 const PAGES = [
@@ -649,6 +649,7 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].inc
         const label = page.locator("main label").filter({ hasText: new RegExp(`^${name}$`) });
         await expect(label).toBeVisible();
         const [words, choices] = [await label.boundingBox(), await page.getByRole("combobox", { name, exact: true }).boundingBox()];
+        expect(words.width, `«${name}», seen and not only read out`).toBeGreaterThan(20);
         expect(words.x + words.width, `«${name}», before its choices`).toBeLessThanOrEqual(choices.x);
         expect(Math.abs(words.y + words.height / 2 - choices.y - choices.height / 2), `«${name}», on its choices' line`).toBeLessThanOrEqual(1);
       }
