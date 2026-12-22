@@ -20,12 +20,13 @@ import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
-import { enqueueJob, held, type JobRow } from "../knowledge/jobs.js";
+import { enqueueJob, held, NotThisServer, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
 import { retryAfterMs } from "../channels/adapters/http.js";
 import { eligible, eligibleUsers } from "./eligible.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
+import { isoOrNull } from "../lib/time.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -75,7 +76,8 @@ export const alertedOf = (sql: Tx): Fragment =>
  * message to the person handling it. A request's alert names its place in the list (`entry`, the conversation's
  * assignment as queued): taken, handed back again or closed before it goes, it is not sent. `except`: the person who
  * handed it back. A message's alert names when the message was written (`messageAt`): a person whose console has shown
- * it to them by the time the alert goes is not told (their read position, inbox/reminders.ts). Nothing is queued for an
+ * it to them by the time the alert goes is not told (their read position, inbox/reminders.ts), and which message it is
+ * (`messageId`), as the inbox's stream names it to the console (AlertPayload.event). Nothing is queued for an
  * organization where nobody turned alerts on. Never throws: an alert that cannot be queued must not fail the visitor's
  * request.
  */
@@ -84,7 +86,7 @@ export async function queueOperatorAlert(
   conv: Pick<AlertConversation, "id" | "tenant_id">,
   kind: AlertKind,
   log: Pick<Logger, "warn">,
-  extra: { entry?: string; except?: string; messageAt?: string } = {},
+  extra: { entry?: string; except?: string; messageAt?: string; messageId?: string } = {},
 ): Promise<void> {
   try {
     const [any] = await sql`SELECT 1 FROM operator_push_devices WHERE tenant_id = ${conv.tenant_id} LIMIT 1`;
@@ -126,8 +128,9 @@ const EARLIER_PAIRS = 5;
  * The key pair: from the configuration, else the one kept in the database, its private half encrypted with SECRET_KEY.
  * Only read: null with WEB_PUSH off, and while none is kept or the one kept cannot be read (another SECRET_KEY).
  * `make`: made when none is kept, and another used when it cannot be read (makePushKeys), at start-up and when a computer
- * registers, never on a read. `toSend`: for an alert's job, which fails, and says why in the log, when the pair kept
- * cannot be read, instead of ending as if it had told somebody. Read each time, as another instance may have changed it.
+ * registers, never on a read. `toSend`: for an alert's job, which goes back to the queue for another server
+ * (NotThisServer), and says why in the log, when the pair kept cannot be read, instead of ending as if it had told
+ * somebody. Read each time, as another instance may have changed it.
  * Never logged.
  */
 export async function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; log: Pick<Logger, "warn"> }, opts: { make?: boolean; toSend?: boolean } = {}): Promise<PushKeys | null> {
@@ -148,7 +151,7 @@ export async function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; l
   const pair = openPair(deps.key, kept);
   if (!pair && kept?.privateKey && opts.toSend) {
     deps.log.warn({}, "operator alerts not sent: this server's SECRET_KEY does not read the key pair in use. Give every instance the same SECRET_KEY, with the former one in SECRET_KEY_PREVIOUS while it changes");
-    throw new Error("the key pair of operator alerts cannot be read with this server's SECRET_KEY");
+    throw new NotThisServer("the key pair of operator alerts cannot be read with this server's SECRET_KEY");
   }
   return pair && { ...pair, subject, earlier: (kept?.earlier ?? []).flatMap((p) => openPair(deps.key, p) ?? []) };
 }
@@ -304,11 +307,11 @@ export function usableKeys(keys: BrowserSubscription["keys"]): boolean {
   }
 }
 
-/** What a notification shows, in the console's three languages: the title by kind; the site's name is the body. */
+/** What a notification shows, in the console's three languages: the title by kind (`waiting`: a reminder's, for a request that came long ago); the site's name is the body. */
 const WORDS = {
-  en: { request: "New request", message: "New message in a request", test: "Test notification", testBody: "Alerts reach this computer." },
-  it: { request: "Nuova richiesta", message: "Nuovo messaggio in una richiesta", test: "Notifica di prova", testBody: "Gli avvisi arrivano su questo computer." },
-  zh: { request: "新的请求", message: "请求中有新消息", test: "测试通知", testBody: "提醒会显示在这台电脑上。" },
+  en: { request: "New request", waiting: "Request still waiting", message: "New message in a request", test: "Test notification", testBody: "Alerts reach this computer." },
+  it: { request: "Nuova richiesta", waiting: "Richiesta ancora in attesa", message: "Nuovo messaggio in una richiesta", test: "Notifica di prova", testBody: "Gli avvisi arrivano su questo computer." },
+  zh: { request: "新的请求", waiting: "请求仍在等待", message: "请求中有新消息", test: "测试通知", testBody: "提醒会显示在这台电脑上。" },
 } as const;
 export type AlertLanguage = keyof typeof WORDS;
 export const alertLanguage = (lang: string | null | undefined): AlertLanguage => (lang && lang in WORDS ? (lang as AlertLanguage) : "en");
@@ -323,12 +326,29 @@ export interface AlertPayload {
   conversationId: string;
   /** The Inbox view it opens in. */
   view: "waiting" | "mine";
+  /**
+   * What it is about, as the console's open tabs name it too (static/admin/lib/waiting.js): still on screen, it is
+   * replaced without a second sound. Absent for a test, and for an alert queued before 1.0.56.
+   */
+  event?: string;
+  /** The person it is for, as the console names them there (organization:user): several may use one browser. */
+  who?: string;
 }
 
-export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = ""): AlertPayload {
+/** The words of a reminder about a request that is no longer new. */
+export const stillWaiting = (language: AlertLanguage): string => WORDS[language].waiting;
+
+/**
+ * What brought a request to its team, as an alert's `event`: its group, handled as `assignment` says, and when the team
+ * was last told of it (asked, asked again after a while, moved), so that moved away and back it is another one.
+ */
+export const requestEvent = (c: { id: string; team_id?: string | null; handoff_notified_at?: Date | null }, assignment: string): string =>
+  `request:${c.id}:${c.team_id ?? ""}:${assignment}:${isoOrNull(c.handoff_notified_at ?? null) ?? ""}`;
+
+export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = "", event?: string): AlertPayload {
   const w = WORDS[language];
   if (kind === "test") return { v: 1, kind, title: w.test, body: w.testBody, conversationId: "", view: "waiting" };
-  return { v: 1, kind, title: w[kind], body: site, conversationId, view: kind === "message" ? "mine" : "waiting" };
+  return { v: 1, kind, title: w[kind], body: site, conversationId, view: kind === "message" ? "mine" : "waiting", ...(event ? { event } : {}) };
 }
 
 /** What the push service answered: its status, with how long it asks to be left alone (Retry-After) when it does. */
@@ -478,10 +498,43 @@ export interface DeviceRow {
   language: string;
   /** When it was registered. */
   created_at?: Date;
+  /** The person who registered it (AlertPayload.who). */
+  who?: string;
 }
 
 /** The job of an alert. As the queue claims it, with its id and attempt: what it told is noted in its row. */
-export type AlertJob = Pick<JobRow, "tenant_id" | "payload"> & Partial<Pick<JobRow, "id" | "attempts">>;
+export type AlertJob = Pick<JobRow, "tenant_id" | "payload"> & Partial<Pick<JobRow, "id" | "attempts" | "type">>;
+
+/**
+ * One line for an alert, or a reminder, that somebody should have had and nobody gets any more, with the reason: its job
+ * ends as done, and nothing else would say it. One that failed at its last attempt is said by the queue.
+ */
+export const alertGivenUp = (log: Pick<Logger, "warn">, job: AlertJob, reason: string, more: Record<string, unknown> = {}): void =>
+  log.warn({ job: job.id, type: job.type, ...more, reason }, "an operator alert was given up");
+
+/** A computer whose push service refused it for now is sent to again this much later, or when that service says. */
+const TRY_AGAIN_SECONDS = 30;
+/** The computers a job is for, when it tries again only those refused (tryAgain); null: everyone who gets the alert. */
+const onlyOf = (job: AlertJob): Set<unknown> | null => (Array.isArray(job.payload.only) ? new Set(job.payload.only as unknown[]) : null);
+/** Of these computers, those the job is for. */
+export const meantFor = <D extends DeviceRow>(job: AlertJob, devices: D[]): D[] => {
+  const only = onlyOf(job);
+  return only ? devices.filter((d) => only.has(d.id)) : devices;
+};
+/**
+ * One more try, in a job of its own, for the computers whose push service said clearly that it did not take the alert
+ * for now (429, 503): they were not told, so nobody is told twice. Not a second time, nor once the alert would be too
+ * old by then. Returns whether they are tried again.
+ */
+async function tryAgain(sql: Sql, job: AlertJob, refused: { id: string; restMs: number }[]): Promise<boolean> {
+  if (!job.type || onlyOf(job)) return false;
+  const seconds = Math.max(TRY_AGAIN_SECONDS, ...refused.map((r) => Math.ceil(r.restMs / 1000)));
+  const from = typeof job.payload.at === "string" ? Date.parse(job.payload.at) : Date.now();
+  if (Date.now() + seconds * 1000 > from + STALE_MS) return false;
+  const { told: _told, putBack: _putBack, ...payload } = job.payload;
+  await enqueueJob(sql, job.tenant_id, job.type, { ...payload, only: refused.map((r) => r.id) }, { afterSeconds: seconds });
+  return true;
+}
 
 /**
  * Notes in the job's row the computers about to be told (their ids only), before anything is sent to them: an attempt
@@ -515,15 +568,16 @@ interface Part {
  * Sends one notification to each device and keeps the list right: a sent one notes the time; a computer the push
  * service no longer knows (404, 410) or that refuses this server's pair (401, 403: the pair changed) is forgotten;
  * other failures count, one in FAILURE_GAP_MS at most, and the computer is forgotten after MAX_FAILURES in a row; a
- * service that takes no more for now (429, or 503 with Retry-After) counts for none. One this server cannot reach for
- * now (reachOf) is kept. Returns how many were sent.
+ * service that takes no more for now (429, or 503 with Retry-After) counts for none, and one refused twice for the same
+ * alert (tryAgain) for one. One this server cannot reach for now (reachOf) is kept. Returns how many were sent.
  * `still`: the devices that may still get it, read again before each batch of SEND_BATCH (a person's access, sign-in
  * or registration changed while slow push services were answering); the others are skipped.
  * The push services are sent to side by side, by host: a computer's address decides only which others wait with it. One
  * that answered nothing for SEND_BATCH computers in a row gets no more of this alert; a computer it does not take for
  * now, saying when to come back (Retry-After), is left alone until then and sent to once more, alone: the limit may be
- * its own. Nothing starts after ALERT_TIME_MS. What is left out is counted in the log: the console says the same alert
- * in its open tabs, and an alert this late helps nobody.
+ * its own. Nothing starts after ALERT_TIME_MS. The computers it refused for now and that were not told by then get one
+ * more try in a job of their own (tryAgain). What is left out is counted in the log: the console says the same alert in
+ * its open tabs, and an alert this late helps nobody.
  * `job`: the alert's job, whose next ones wait for it: it waits JOB_WAIT_MS at most, and not at all for a service that
  * was slow in the last SLOW_MS; those parts go on by themselves. The computers about to be told are noted in its row
  * (noteTold), so that no two attempts of it tell the same one.
@@ -549,21 +603,24 @@ export async function pushToDevices(
   const send = deps.send ?? pushSender(deps.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS);
   let sent = 0;
   let kept = 0;
+  let passed = 0;
   const parts = new Map<string, Part>();
   for (const d of devices) {
     const reach = reachOf(deps.key, d.subscription, keys);
     if (reach === "kept") kept++;
     else if (reach === "lost" || !pushEndpointAllowed(reach.to.endpoint, deps.cfg)) await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
-    else if (!toldBefore(d)) {
+    else if (toldBefore(d)) passed++;
+    else {
       const { host } = new URL(reach.to.endpoint);
       const part = parts.get(host) ?? { state: stateOf(known, host), to: [], at: 0, noted: 0, over: false };
       part.to.push({ d, ...reach });
       parts.set(host, part);
     }
   }
+  if (passed) log.warn({ computers: passed }, "operator alerts not sent again to some computers: an earlier attempt, which did not end, had begun to tell them, and may not have");
   const one = async (state: ServiceState, { d, to, keys }: Part["to"][number]): Promise<number> => {
     state.waiting++;
-    const answer = await send(to, payloadOf(alertLanguage(d.language)), keys, Math.max(1, Math.min(SEND_TIMEOUT_MS, left()))).finally(() => state.waiting--);
+    const answer = await send(to, { ...payloadOf(alertLanguage(d.language)), ...(d.who ? { who: d.who } : {}) }, keys, Math.max(1, Math.min(SEND_TIMEOUT_MS, left()))).finally(() => state.waiting--);
     const { status, retryAfterMs: rest } = typeof answer === "number" ? { status: answer, retryAfterMs: undefined } : answer;
     // It takes no more for now: that is no failure of the computer's.
     const restNow = status === 429 || (status === 503 && !!rest);
@@ -575,7 +632,7 @@ export async function pushToDevices(
     try {
       if (ok) await sql`UPDATE operator_push_devices SET last_sent_at = now(), failures = 0 WHERE id = ${d.id}`;
       else if ([401, 403, 404, 410].includes(status)) await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
-      else if (!restNow && (state.failed.get(d.id) ?? 0) + FAILURE_GAP_MS < Date.now()) {
+      else if (!restNow && !(status === 503 && job && onlyOf(job)) && (state.failed.get(d.id) ?? 0) + FAILURE_GAP_MS < Date.now()) {
         state.failed.set(d.id, Date.now());
         await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
         await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
@@ -594,6 +651,8 @@ export async function pushToDevices(
     const { state, to } = part;
     const restOf = ({ d }: Part["to"][number]) => (state.resting.get(d.id) ?? 0) - Date.now();
     const later: Part["to"] = [];
+    /** Those it refused for now (429, 503) without saying for how long. */
+    const refused: Part["to"] = [];
     let silent = 0;
     /** Sends to these computers, but those that rest: they are kept for later, as those that must rest from now. False: no more, this attempt no longer holds the job. */
     const sendTo = async (next: Part["to"], note: boolean): Promise<boolean> => {
@@ -606,7 +665,9 @@ export async function pushToDevices(
       if (part.apart && !(await part.apart)) return false;
       const due = batch.filter((x) => restOf(x) <= 0);
       const statuses = await Promise.all(due.map((x) => one(state, x)));
-      later.push(...batch.filter((x) => !due.includes(x) || restOf(x) > 0));
+      const rest = new Set(batch.filter((x) => !due.includes(x) || restOf(x) > 0));
+      later.push(...rest);
+      refused.push(...due.filter((x, i) => (statuses[i] === 429 || statuses[i] === 503) && !rest.has(x)));
       // No answer at all for so many: the service is down or out of reach, and the next batch would wait as long.
       silent = statuses.some((status) => status > 0) ? 0 : silent + statuses.filter((status) => status === NO_ANSWER).length;
       if (silent) state.slowUntil = Date.now() + SLOW_MS;
@@ -621,13 +682,16 @@ export async function pushToDevices(
     // Those that rested, once more, unless the alert would be over by then or a person waits for the answer (a test).
     const waited = later.splice(0);
     const again = waited.filter((x) => run && restOf(x) < left());
-    leftOut += waited.length - again.length;
+    const resting = waited.filter((x) => !again.includes(x));
     if (again.length) await pause(Math.max(0, ...again.map(restOf)));
     for (let i = 0; i < again.length; i += SEND_BATCH) {
-      if (silent >= SEND_BATCH || !(await inTime(state))) leftOut += Math.min(SEND_BATCH, again.length - i);
+      if (silent >= SEND_BATCH || !(await inTime(state))) resting.push(...again.slice(i, i + SEND_BATCH));
       else if (!(await sendTo(again.slice(i, i + SEND_BATCH), false))) return;
     }
-    leftOut += later.length;
+    resting.push(...later);
+    // Clearly refused, so not told: once more, a little later, in a job of their own.
+    const untold = [...resting, ...refused];
+    if (!run || !untold.length || !(await tryAgain(sql, job!, untold.map((x) => ({ id: x.d.id, restMs: restOf(x) }))))) leftOut += resting.length;
     if (leftOut > 0) log.warn({ computers: leftOut }, "operator alerts not sent to some computers: their push service did not answer in time, or takes no more for now");
   };
   const started = [...parts.values()].map((part) => ({
@@ -666,7 +730,7 @@ export async function pushToDevices(
 export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string })[]> {
   if (!users.length) return [];
   return sql<(DeviceRow & { user_id: string })[]>`
-    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id FROM operator_push_devices d
+    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id, d.tenant_id || ':' || d.user_id AS who FROM operator_push_devices d
     JOIN console_sessions s ON s.token_hash = d.session_hash AND s.user_id = d.user_id
     JOIN tenants t ON t.id = d.tenant_id AND t.status = 'active'
     WHERE d.tenant_id = ${tenantId} AND d.user_id = ANY(${users}) AND s.expires_at > now()
@@ -674,22 +738,35 @@ export async function liveDevices(sql: Tx, tenantId: string, users: string[], id
     ORDER BY d.id`;
 }
 
+/** Of these computers, those that no newer alert of the same request told: one that waited for its next try adds nothing to it. */
+async function notToldSince(sql: Sql, job: AlertJob, devices: (DeviceRow & { user_id: string })[]): Promise<(DeviceRow & { user_id: string })[]> {
+  const { at, conversationId } = job.payload;
+  if (typeof at !== "string" || !devices.length) return devices;
+  const newer = await sql<{ told: unknown }[]>`
+    SELECT payload->'told' AS told FROM jobs
+    WHERE tenant_id = ${job.tenant_id} AND type = 'operator_alert' AND created_at > now() - interval '1 hour'
+      AND payload->>'conversationId' = ${String(conversationId)} AND payload->>'at' > ${at}`;
+  const told = new Set(newer.flatMap((j) => (Array.isArray(j.told) ? (j.told as unknown[]) : [])));
+  return devices.filter((d) => !told.has(d.id));
+}
+
 /**
  * The `operator_alert` job: checks again that the alert still holds (a request still in the Inbox's waiting list, as it
  * was queued; a request still handled by a person), finds who gets it and sends it to their computers, at most once to
- * each (pushToDevices). It fails when it could not: the database did not answer, or the key pair cannot be read.
+ * each (pushToDevices). It fails when the database did not answer, and is left to another server when this one cannot
+ * read the key pair. Too old by then, it is given up, saying so; tried again, it passes over the computers a newer alert
+ * of the same request told meanwhile.
  */
 export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Promise<number> {
   const { sql } = deps;
-  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string };
+  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string; messageId?: string };
   if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
-  if (p.at && Date.now() - Date.parse(p.at) > STALE_MS) return 0;
-  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "assignment_rev"> & { waiting: boolean; site: string };
+  type Row = AlertConversation & Pick<ConversationRow, "assignee_key_id" | "assigned_at" | "handoff_at" | "handoff_released_at" | "handoff_resolved_at" | "handoff_notified_at" | "assignment_rev"> & { waiting: boolean; site: string };
   /** The conversation now, while the alert still holds; and the computers that may get it now. */
   const holding = async (): Promise<Row | null> => {
     const [conv] = await sql<Row[]>`
       SELECT c.*, w.name AS site FROM (
-        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev,
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, handoff_notified_at, assignment_rev,
           (${sql.unsafe(INBOX_WAITING)}) AS waiting FROM conversations
         WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!}
       ) c JOIN widgets w ON w.id = c.widget_id`;
@@ -709,11 +786,17 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Prom
     return users.filter((u) => !seen.has(u));
   };
   const reachable = async (conv: Row) =>
-    liveDevices(sql, conv.tenant_id, await notRead((await alertRecipients(sql, conv)).filter((u) => u !== p.except)), deps.cfg.CONSOLE_IDLE_MINUTES);
+    meantFor(job, await liveDevices(sql, conv.tenant_id, await notRead((await alertRecipients(sql, conv)).filter((u) => u !== p.except)), deps.cfg.CONSOLE_IDLE_MINUTES));
   const conv = await holding();
   if (!conv) return 0;
   let devices = await reachable(conv);
+  if ((job.attempts ?? 1) > 1 || onlyOf(job)) devices = await notToldSince(sql, job, devices);
   if (!devices.length) return 0;
+  // Still somebody to tell, and too late to help: said, as nobody is told any more.
+  if (p.at && Date.now() - Date.parse(p.at) > STALE_MS) {
+    alertGivenUp(deps.log, job, `older than ${STALE_MS / 60_000} minutes`, { computers: devices.length });
+    return 0;
+  }
   // After the request: one already taken or ended closes the job quietly, also where the key pair cannot be read.
   const keys = await pushKeys(deps, { toSend: true });
   if (!keys) return 0;
@@ -729,7 +812,8 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Prom
     return new Set(now ? (await reachable(now)).map((d) => d.id) : []);
   };
   try {
-    return await pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id), still, job);
+    const event = p.kind === "request" ? requestEvent(conv, assignmentOf(conv as never)) : p.messageId && `message:${p.messageId}`;
+    return await pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id, event), still, job);
   } catch (err) {
     // Some were not told: the visitor's next message alerts them.
     for (const d of devices) lastMessageAlert.delete(`${d.id}:${conv.id}`);

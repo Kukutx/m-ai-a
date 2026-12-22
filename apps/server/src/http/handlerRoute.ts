@@ -47,5 +47,8 @@ export function atHandler<T>(c: Context, read: () => T): T {
 /** The route pattern of the handler that answered (`/v1/admin/widgets/:id`); empty when none matched. */
 export const handlerRoute = (c: Context): string => atHandler(c, () => routePath(c));
 
+/** The route pattern a request will reach, for a middleware that refuses it before any handler (the last that matches). */
+export const matchedRoute = (c: Context): string => routePath(c, -1);
+
 /** A path parameter as the handler that answered saw it. */
 export const handlerParam = (c: Context, name: string): string | undefined => atHandler(c, () => c.req.param(name));
