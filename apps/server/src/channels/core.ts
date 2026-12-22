@@ -696,7 +696,11 @@ export class ChannelService {
     const [last] = await sql<{ choices: StoredChoice[] | null }[]>`
       SELECT choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} ORDER BY seq DESC LIMIT 1`;
     const options = last?.choices;
-    if (!options?.length) return null;
+    return options?.length ? this.typedOption(ctx, options, text) : null;
+  }
+
+  /** The option a typed text means: by its number, where the options went as a numbered list, or by its words. */
+  private typedOption(ctx: Ctx, options: StoredChoice[], text: string): StoredChoice | null {
     const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
     if (number) return this.asButtons(ctx, options) ? null : (options[Number(number[1]) - 1] ?? null);
     return optionByWords(options, text);
@@ -787,7 +791,7 @@ export class ChannelService {
             await this.hold(ctx, [r.id]);
             continue;
           }
-          await this.act(ctx, r, picked);
+          await this.act(ctx, r, picked, rows.slice(i + 1));
           if (ctx.erased) {
             // Erased: the thread is gone. What the person sent after Yes (in the same call) starts a new one, as writing
             // again does (1.0.55).
@@ -935,7 +939,7 @@ export class ChannelService {
   }
 
   /** An option the person picked that is not a question. */
-  private async act(ctx: Ctx, r: InboundRow, picked: StoredChoice): Promise<void> {
+  private async act(ctx: Ctx, r: InboundRow, picked: StoredChoice, later: InboundRow[]): Promise<void> {
     const { sql } = this.s;
     const conv = ctx.conv!;
     const t = (await this.texts(ctx)).channel;
@@ -992,7 +996,8 @@ export class ChannelService {
         await this.mark([r.id], "told");
         return;
       }
-      await this.eraseData(ctx);
+      // Kept: the No is answered in its turn, here or in the next pass.
+      if ((await this.eraseData(ctx, r, latest.choices, later)) === "kept") await this.mark([r.id], "told");
       return;
     }
     if (a.type === "cancel") {
@@ -1442,28 +1447,38 @@ export class ChannelService {
    * written are stopped), what assistants remember about them, their address and the channel's rows. The last line,
    * that it is done, goes straight to the provider: nothing of theirs is kept to send it, so it also goes when the
    * organization is suspended meanwhile. In the audit log, without the address.
+   *
+   * `yes` is the person's confirmation, `options` those of its question, `later` what they sent after it. Their last word
+   * counts: with a No among what followed, nothing is erased (`kept`).
    */
-  private async eraseData(ctx: Ctx): Promise<void> {
+  private async eraseData(ctx: Ctx, yes: InboundRow, options: StoredChoice[], later: InboundRow[]): Promise<"erased" | "kept" | "elsewhere"> {
     const { sql } = this.s;
     const subject = channelSubject(ctx.t.id);
     const t = (await this.texts(ctx)).channel.more;
-    const running = await sql<{ id: string }[]>`
-      SELECT r.id FROM runs r JOIN conversations c ON c.id = r.conversation_id
-      WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
-    for (const r of running) this.s.executor.cancelLocal(r.id);
+    const saysNo = (x: Pick<InboundRow, "kind" | "text">) =>
+      !!x.text && (x.kind === "choice" ? options.find((c) => c.id === x.text) : x.kind === "text" ? this.typedOption(ctx, options, x.text) : null)?.action.type === "keep";
     // In one transaction with its audit row: erased and recorded, or neither.
-    const done = await sql.begin(async (tx) => {
+    const done = await sql.begin(async (tx): Promise<"erased" | "kept" | "elsewhere"> => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
       // By the pass that holds the chat (the address held: two never check at once). With another pass, the person's Yes
       // still waits there, and that pass, or the next one, erases. A thread that ended meanwhile (the person moved to
       // another number) leaves no pass to do it: this one does.
       const [thread] = await tx<{ lease_token: string | null }[]>`SELECT lease_token FROM channel_threads WHERE id = ${ctx.t.id}`;
-      if (thread && thread.lease_token !== ctx.t.lease_token) return false;
+      if (thread && thread.lease_token !== ctx.t.lease_token) return "elsewhere";
+      // Also what arrived since this pass read what waits: nothing more does while the address is held.
+      const waiting = await tx<Pick<InboundRow, "kind" | "text">[]>`
+        SELECT i.kind, i.text FROM channel_inbound i JOIN channel_inbound y ON y.id = ${yes.id} AND y.thread_id = i.thread_id
+        WHERE i.state = 'waiting' AND (i.sent_at, i.created_at, i.id) > (y.sent_at, y.created_at, y.id)`;
+      if ([...later, ...waiting].some(saysNo)) return "kept";
+      const running = await tx<{ id: string }[]>`
+        SELECT r.id FROM runs r JOIN conversations c ON c.id = r.conversation_id
+        WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
+      for (const r of running) this.s.executor.cancelLocal(r.id);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Nothing was left: erased, recorded and confirmed already.
-      if (!thread && !conversations.length && !memories.length) return false;
+      if (!thread && !conversations.length && !memories.length) return "elsewhere";
       // Its incoming and outgoing rows go with it (cascade).
       const threads = await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id} RETURNING id`;
       // A hash of the address and the time, no content: what the person sent before now, delivered again (a second tap,
@@ -1493,15 +1508,17 @@ export class ChannelService {
         deletedChannelThreads: threads.length,
         by: "person",
       });
-      return true;
+      return "erased";
     });
+    if (done === "kept") return done;
     ctx.erased = true;
-    if (!done) return;
+    if (done === "elsewhere") return done;
     await this.pace(ctx);
     const r = await ctx.adapter
       .send(ctx.conn, { address: ctx.t.address, text: plainForMarkup(t.erased, ctx.markup) }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))
       .catch((): SendResult => ({ ok: false, retry: false, error: "the send failed unexpectedly" }));
     await noteConnection(sql, ctx.widget.id, r.ok ? { out: true } : { error: r.error });
+    return done;
   }
 
   /**
