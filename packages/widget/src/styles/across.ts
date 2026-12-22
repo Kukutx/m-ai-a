@@ -1,5 +1,7 @@
 /** A panel short of room that is not part of the page (1.0.55): written once, as the bundle's size counts. */
 const S = ".ga-panel.ga-short:not(.ga-inline)";
+/** A panel over the page: floating, or full screen. Written once too. */
+const F = ".ga-panel:not(.ga-inline)";
 
 /**
  * Rules that span areas, after all of them: icons turned in a right-to-left panel, fields large enough that phones do
@@ -35,17 +37,17 @@ export const ACROSS = /* css */ `
    Keep the full-screen query in sync with FULLSCREEN in app.ts. */
 @media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
 @media (max-width:640px),(max-height:500px){
-  .ga-panel:not(.ga-inline){height:100dvh;transition-property:opacity,transform}
-  .ga-panel:not(.ga-inline) .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
-  .ga-panel:not(.ga-inline) .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px)}
-  .ga-panel:not(.ga-inline) .ga-composer{position:sticky;bottom:0;z-index:1}
+  ${F}{height:100dvh;transition-property:opacity,transform}
+  ${F} .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
+  ${F} .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px)}
+  ${F} .ga-composer{position:sticky;bottom:0;z-index:1}
   .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
   /* Short of room: one line of what is being written at least, at any text size. */
   ${S} .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,100vh) - 180px))}
-  @supports selector(:has(a)){.ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
-    .ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}
-    .ga-panel:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
-    .ga-panel:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
+  @supports selector(:has(a)){${F}:has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
+    ${F}:has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}
+    ${F} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
+    ${F} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
 }
 /* Short of room (.ga-short, viewport-fit.ts): a full-screen panel under 320px, and any panel not part of the page,
    floating too, whose header, lines above the message box and footer would leave the conversation less than two lines
