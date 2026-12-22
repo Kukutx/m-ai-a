@@ -571,5 +571,6 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
     box.append(readinessPanel(r, reload));
     body.append(box);
   }
-  modal(open.length > 1 ? tx("Readiness check") : tx("Readiness of {0}", open[0].widgetName), body, { wide: true });
+  // One widget: its name under the title, as in the Sites page's other dialogs.
+  modal(tx("Readiness check"), body, { wide: true, subtitle: open.length > 1 ? null : open[0].widgetName });
 }

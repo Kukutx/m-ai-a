@@ -73,6 +73,8 @@ const CONFLICTS: Record<string, string> = {
   // The revision check (B7): the page keeps what was typed and offers to read the saved version again.
   changed: msg("Someone else saved a change meanwhile, so this was not saved. Reload to see the current version."),
   already_running: msg("This is already running or waiting to run. Try again once it has finished."),
+  not_connected: msg("Connect the channel before switching it on."),
+  missing_fields: msg("Fill in the required fields before switching the channel on."),
 };
 
 /** Why a value was refused when the server gives a reason for the whole request (400 `details.reason`), not per field. */
@@ -191,6 +193,26 @@ function reasonText(t: I18n["t"], num: (n: unknown) => string, d: Issue, f: stri
       return t("{0}: visitors would see this e-mail address: write a name.", f);
     case "range_too_long":
       return t("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", num(d.maximum));
+    case "font_stack_needed":
+      return t("For a custom font, write the font names.");
+    case "greeting_variable":
+      return t("{0}: only {operator} can be used as a placeholder.", f);
+    case "image_path":
+      return t("{0}: must be a path on this server starting with /, such as /images/logo.png.", f);
+    case "language_code":
+      return t("{0}: write a language code such as it, en or zh, in lowercase and without a region.", f);
+    case "languages_duplicate":
+      return t("{0}: each language may be listed only once.", f);
+    case "languages_empty":
+      return t("List at least one language, or answer in the visitor's language.");
+    case "languages_max":
+      return t("{0}: too many languages.", f);
+    case "theme_unknown":
+      return t("{0}: choose one of the available themes.", f);
+    case "time":
+      return t("{0}: write a day such as 2026-11-01, or a moment with its offset such as 2026-11-01T09:00+01:00.", f);
+    case "tools_repeated":
+      return t("{0}: each tool may be listed only once.", f);
     default:
       return null;
   }

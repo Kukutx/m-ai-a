@@ -137,7 +137,7 @@ export async function widgets(main) {
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
   if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
-  else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
+  else if (check) modal(tx("Readiness check"), readinessBox(check.id), { wide: true, subtitle: check.name });
 }
 
 /**
@@ -270,7 +270,7 @@ function pauseDialog(w, canAdd = false) {
           id,
         );
     const dlg = modal(
-      w.paused ? tx("Change what visitors see") : tx("Pause {0}", w.name),
+      w.paused ? tx("Change what visitors see") : tx("Pause the widget"),
       h(
         "div",
         { class: "confirm" },
@@ -278,6 +278,7 @@ function pauseDialog(w, canAdd = false) {
         h("fieldset", { class: "field" }, h("legend", { text: tx("What visitors see") }), h("div", { class: "choices" }, options)),
         h("div", { class: "row end", style: "margin-top:18px" }, cancel, act),
       ),
+      { subtitle: w.name },
     );
     if (intro) dlg.setAttribute("aria-describedby", id);
     dlg.classList.add("narrow");
@@ -410,7 +411,7 @@ async function showSnippet(w, signal) {
   const { html } = await readItem(`/widgets/${w.id}/snippet`, ...gone(w));
   if (signal?.aborted) return;
   modal(
-    tx("Embed {0}", w.name),
+    tx("Embed"),
     h(
       "div",
       {},
@@ -428,6 +429,7 @@ async function showSnippet(w, signal) {
         ),
       ),
     ),
+    { subtitle: w.name },
   );
 }
 
@@ -1741,7 +1743,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const control = LINKED_FIELDS.includes(name) ? f[name] : null;
     if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
   };
-  const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
+  const dlg = modal(w ? (canWrite ? tx("Edit widget") : tx("Widget")) : tx("New widget"), form, { full: true, subtitle: w?.name ?? null });
   return { showNotice, showField };
 }
 
@@ -2060,7 +2062,7 @@ async function embedCode(w, box) {
         null,
         h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
         h("pre", { text: html }),
-        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness of {0}", w.name), readinessBox(w.id), { wide: true }) })),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id), { wide: true, subtitle: w.name }) })),
       ),
       disclosure(
         tx("For developers"),

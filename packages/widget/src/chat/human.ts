@@ -4,6 +4,7 @@
  */
 import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, notTheirs, teamGone } from "../client.js";
+import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
@@ -231,6 +232,8 @@ export class Human {
         if (notTheirs(err) && this.note()?.c === id) this.clearNote();
         // The assistant is now for signed-in users only: the sign-in screen instead of retrying.
         if (needsSignIn(err)) this.d.view.signIn();
+        // Opened but never readable (1.0.55): said, instead of asking for it again forever.
+        else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
       });
   }
 
@@ -550,8 +553,8 @@ export class Human {
         this.d.view.changed(vm);
       } else this.chat.remove(vm);
       const t = env.in?.(x?.lang)[0] ?? env.t;
-      const last = this.chat.messages.at(-1);
-      if (said === "n" && last?.role === "notice" && last.content === t.offerNo) return;
+      const latest = last(this.chat.messages);
+      if (said === "n" && latest?.role === "notice" && latest.content === t.offerNo) return;
       if (said === "n" && !keep && this.chat.messages.every((m) => m.role === "notice")) return;
       if (said) this.chat.append(localMessage("notice", saidText(t, said)));
       return;
