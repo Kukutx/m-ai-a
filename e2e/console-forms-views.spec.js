@@ -7,6 +7,7 @@
 // text the change note's label keeps one line, and after an answer the test chat's field and buttons are clear of the
 // save bar. No paid model is called: the e2e server answers the test chat itself.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -226,6 +227,7 @@ test.describe("the assistant editor on a phone with larger text", () => {
     await signIn(page);
     await page.goto("/admin/#/assistants");
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    await openRow(page.locator("main tbody tr").first());
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
     const note = dialog.getByRole("textbox", { name: "Note (optional)", exact: true });
@@ -319,6 +321,7 @@ for (const size of [
       await page.goto("/admin/#/assistants");
       await page.reload();
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+      await openRow(page.locator("main tbody tr").first());
       await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
       dialog = page.locator("dialog[open]");
       await expect(dialog.locator(".sf-nav")).toBeVisible();

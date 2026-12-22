@@ -82,13 +82,15 @@ function glance(row, cells, nameCell, name, kinds) {
   const badges = (c) => [...c.cell.querySelectorAll(".badge")].filter((b) => !b.closest(".row-head") && !name.includes(b));
   const toned = (list, tone) => list.find((b) => b.matches(`.${tone}:not(.as-is)`));
   const states = others.filter((c) => kinds.state.includes(c.label));
+  // A mark beside words that say what is wrong is not the state: those words are, on a line of their own (below).
+  const calm = states.filter((c) => !c.cell.querySelector(".bad"));
   const all = cells.flatMap(badges);
   // What is wrong comes first, then what is switched off, then what waits for someone; else the state as its column says.
   const urgent = toned(all, "bad") ?? all.find((b) => kinds.off.includes(b.textContent)) ?? toned(states.flatMap(badges), "warn");
   const state =
     urgent ??
-    states.flatMap(badges)[0] ??
-    states.find((c) => [tx("Status"), tx("State")].includes(c.label) && !empty(c.cell))?.cell ??
+    calm.flatMap(badges)[0] ??
+    calm.find((c) => [tx("Status"), tx("State")].includes(c.label) && !empty(c.cell))?.cell ??
     others.find((c) => !c.label && c.cell.children.length === 1 && c.cell.firstElementChild.matches(".badge"))?.cell.firstElementChild ??
     badges(cells.find((c) => c.cell === nameCell)).find((b) => b.parentElement !== nameCell && b.matches(".ok:not(.as-is)"));
   // A caution of another column («outside the EU», «asks first») beside a state that says nothing is wrong.
@@ -121,9 +123,8 @@ function glance(row, cells, nameCell, name, kinds) {
     add(figure, `${figure.label}: ${textOf(figure.cell)}`, "row-head-fact");
     said.add(figure.cell);
   } else if (time) {
-    // A date under its column's name stays among the row's values, with its hour; one without a label shows here whole.
-    add(time, time.cell.dataset.label ? shortDate(textOf(time.cell)) : textOf(time.cell), "row-head-fact");
-    if (!time.cell.dataset.label) said.add(time.cell);
+    // It stays among the row's values too, whole, with its hour.
+    add(time, shortDate(textOf(time.cell)), "row-head-fact");
   }
   // Short figures of a list without headings («3×», a day): they need no label, so they show here.
   for (const c of others) {

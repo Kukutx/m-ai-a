@@ -1,6 +1,7 @@
 // A row's actions on a phone (1.0.56, lib/ui.js rowAction): icons a finger can press, with their word as the name, and
 // what deletes with its word in view.
 import { expect, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const PAGE = "section.page:not(.pending)";
 
@@ -16,7 +17,7 @@ for (const text of [16, 20]) {
     await signIn(page, { lang: "it" });
     for (const [view, names] of Object.entries({ assistants: ["Modifica", "Cronologia"], widgets: ["Incorpora", "Modifica", "Sospendi"] })) {
       await go(page, view);
-      const row = page.locator(`${PAGE} tbody>tr`).first();
+      const row = await openRow(page.locator(`${PAGE} tbody>tr`).first());
       for (const name of names) {
         const button = row.getByRole("button", { name, exact: true });
         const box = await button.boundingBox();
@@ -28,7 +29,8 @@ for (const text of [16, 20]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     }
     await go(page, "assistants");
-    await expect(page.locator(`${PAGE} tbody>tr`).first().getByRole("button", { name: "Elimina", exact: true })).toContainText("Elimina");
+    const first = await openRow(page.locator(`${PAGE} tbody>tr`).first());
+    await expect(first.getByRole("button", { name: "Elimina", exact: true })).toContainText("Elimina");
   });
 }
 

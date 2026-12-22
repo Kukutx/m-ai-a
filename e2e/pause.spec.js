@@ -1,4 +1,5 @@
 import { allowConsoleError, expect, expectAccessible, openCategory, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 // Pausing a widget from the console (1.0.45), as an administrator does during an incident, and what a
 // visitor meets meanwhile on a page that embeds it with the real loader.
@@ -559,6 +560,7 @@ test("the Resume confirmation counts only notices, cuts a notice only past 80 ch
       // In a narrow card (the phone below) Resume is in the row's «⋯».
       const row = widgetRow(page, W[key][0]);
       await expect(row).toBeVisible();
+      await openRow(row);
       const inline = row.getByRole("button", { name: "Resume", exact: true });
       if (await inline.isVisible()) await inline.click();
       else {

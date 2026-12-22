@@ -5,6 +5,7 @@
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
 import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -1312,6 +1313,7 @@ test.describe("the form pattern", () => {
           await goTo(page, "knowledge");
           const row = shownPage(page).locator("tr", { hasText: name });
           await expect(row, `the row of ${name}`).toBeVisible();
+          await openRow(row);
           const direct = row.getByRole("button", { name: button, exact: true });
           if (await direct.count()) await direct.click();
           else {

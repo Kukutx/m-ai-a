@@ -1257,7 +1257,9 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
   button.row-head::after{content:"";position:absolute;inset-inline-end:12px;top:calc(var(--space-2) + .75em - 5px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
   tr.open>td>button.row-head::after{transform:translateY(4px) rotate(-135deg)}
   .row-head-name{min-width:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
-  .row-head-name>:not(.badge){display:inline;font-size:inherit;font-weight:inherit}
+  .row-head>.row-head-name>*{display:inline;font-size:inherit;font-weight:inherit}
+  .row-head>.row-head-name>.badge{padding:0;border:0;background:none;color:inherit;line-height:inherit;white-space:normal}
+  .row-head>.row-head-name>.muted{font-weight:400}
   tr.row-fold:not(.open) .row-head-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
   .row-head-line{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;color:var(--muted);font-size:var(--text-xs)}
   .row-head-facts{display:flex;min-width:0;max-width:100%;white-space:pre}

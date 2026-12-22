@@ -88,12 +88,14 @@ it("says first what is wrong, then what is switched off, then what waits, and in
     tr(td("Action", ui.h("strong", { text: "Look up" })), td("Rules", badge("warn", "asks first"), ui.h("div", { class: "small bad", text: "Headers not readable." })), td("Status", badge("ok", "on")), actions(button("Edit"))),
     tr(td("Action", ui.h("strong", { text: "Send" })), td("Rules", badge("warn", "asks first"), badge("", "disabled")), td("Status", badge("ok", "on")), actions(button("Edit"))),
     tr(td("Action", ui.h("strong", { text: "Book" })), td("Rules", badge("bad", "refused")), td("Status", badge("warn", "waits")), actions(button("Edit"))),
+    tr(td("Action", ui.h("strong", { text: "Look for" })), td("Rules", "none"), td("Status", ui.h("div", { class: "bad", text: "It did not answer." }), badge("", "signed-in only")), actions(button("Edit"))),
   );
-  const [look, send, book] = table.querySelectorAll("tbody tr");
+  const [look, send, book, search] = table.querySelectorAll("tbody tr");
   expect(said(look!)).toBe("Look up on asks first Headers not readable.");
   expect(head(look!).querySelector(".row-head-trouble.bad")?.textContent).toBe("Headers not readable.");
   expect(said(send!)).toBe("Send disabled");
   expect(said(book!)).toBe("Book refused");
+  expect(said(search!)).toBe("Look for It did not answer.");
 });
 
 it("says one value where people look for it: a figure with its name, else the day", async () => {
@@ -107,6 +109,12 @@ it("says one value where people look for it: a figure with its name, else the da
   expect(said(never!)).toBe("New Questions: 3");
   // A column without a value has nothing to open.
   expect(closed(never!)).not.toContain("Score");
+
+  // Of a date without its column's name on a phone, the day (the hour today); the whole date opens with the rest.
+  const log = await draw(["When", "Action", "What", ""], tr(ui.h("td", { text: ui.fmtDate(PAST) }), td("Action", badge("", "Signed in")), td("What", "Anna"), actions(button("Details"))));
+  const [entry] = log.querySelectorAll<HTMLTableRowElement>("tbody tr");
+  expect(said(entry!)).toBe(`Signed in Anna · ${ui.fmtDate(PAST).split(",")[0]}`);
+  expect(closed(entry!).length).toBe(3);
 
   const { shortDate } = await import("../static/admin/lib/foldRows.js");
   expect(shortDate(ui.fmtDate(PAST))).not.toMatch(/:/);

@@ -43,8 +43,10 @@ export async function goTo(page, view) {
 
 /** On a phone a list's row shows its head only: opens it, for its values and its actions (a wider screen shows them all). */
 export async function openRow(row) {
-  const head = row.locator("button.row-head");
-  if ((await head.count()) && (await head.getAttribute("aria-expanded")) === "false") await head.click();
+  if (!(await row.page().evaluate(() => matchMedia("(max-width:760px)").matches))) return row;
+  await row.locator(".row-head").first().waitFor();
+  const head = row.locator('button.row-head[aria-expanded="false"]');
+  if (await head.count()) await head.click();
   return row;
 }
 

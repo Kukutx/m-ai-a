@@ -1,6 +1,7 @@
 // The audit log after the 1.0.55 look sweep: found by a name (as it is now, or as it was sent with the change), and
 // read on a phone with larger text without sideways scrolling.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -60,8 +61,10 @@ test("the audit log on a phone with larger text: each entry stacked with its lab
     await shown.getByRole("searchbox", { name: "Name or ID of what was changed" }).fill(`Mensa scolastica ${t}`);
     const row = shown.locator("tbody tr").first();
     await expect(row).toContainText(`Mensa scolastica ${t}`);
-    // Each cell under the other, named: the table's head is for screen readers only.
-    const cells = await row.locator("td").evaluateAll((tds) => tds.map((td) => ({ display: getComputedStyle(td).display, label: td.dataset.label ?? null })));
+    // Its head says what was done, to what and when; open, each other value under it, named.
+    await expect(row.locator(".row-head")).toContainText(`Mensa scolastica ${t}`);
+    await openRow(row);
+    const cells = await row.locator("td").evaluateAll((tds) => tds.filter((td) => td.checkVisibility()).map((td) => ({ display: getComputedStyle(td).display, label: td.dataset.label ?? null })));
     expect(cells.every((c) => c.display === "block")).toBe(true);
     expect(cells.map((c) => c.label).filter(Boolean)).toEqual(["Action", "What", "By"]);
     // No sideways scrolling, and nothing in the list past its card.

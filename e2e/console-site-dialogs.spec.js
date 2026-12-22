@@ -1,6 +1,7 @@
 // The Sites page's dialogs (1.0.55): the title says what the dialog does, the line under it names the site, so a long
 // site name no longer runs the title to three lines or more on a phone (lib/ui.js, modal's subtitle).
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
@@ -32,6 +33,7 @@ test("Embed, Edit and Pause name the site under their title, on a phone too", as
     }
     // On a phone the title stays on one line, the name under it at most two.
     await page.setViewportSize({ width: 390, height: 844 });
+    await openRow(row);
     await row.getByRole("button", { name: "Edit", exact: true }).click();
     const dlg = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     await expect(dlg).toBeVisible();
