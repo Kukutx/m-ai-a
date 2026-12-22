@@ -36,17 +36,29 @@ const QUANTITY = /^[1-9]\d{0,2}(?:[ \u00a0]\d{3})+$/;
 const ITALIAN = /^(?:0[1-9]\d{4,9}|3\d{8,9}|80[0-2]\d{6}|803\d{3})$/;
 /** A count or a unit right after it: the number counts something ("… 120 posti", "800 000 000 operatori"). */
 const COUNT_AFTER =
-  /^\s+(?:posti|giorni|giorno|ore|ora|operatori|operatore|linee|linea|minuti|minuto|persone|utenti|abitanti|volte|mesi|anni|chiamate|telefonate|pratiche|richieste|contatti|accessi|euro|unit\u00e0|people|users|calls|hours|days|times|minutes)(?!\p{L})/iu;
-/** A verb of contact in the clause: "al numero" then names a number to call ("contatta l'ufficio al numero …"). */
-const CONTACT_VERB = /(?:^|[^\p{L}])(?:chiam|telefon|contatt|rivolg|compon|call|contact)\p{L}*/iu;
+  /^\s+(?:posti|giorni|giorno|ore|ora|operatori|operatore|linee|linea|minuti|minuto|persone|utenti|abitanti|dipendenti|iscritti|alunni|studenti|famiglie|pazienti|letti|sedi|sportelli|volte|mesi|anni|chiamate|telefonate|pratiche|richieste|contatti|accessi|euro|km|mq|kg|unit\u00e0|people|users|calls|hours|days|times|minutes)(?!\p{L})/iu;
+/** Hours or days of opening after a complete number ("… ore 8-20", "… giorni feriali 9-12"), not a count. */
+const HOURS_AFTER = /^\s+(?:(?:ore|ora)\s+\d|giorn[io]\s+(?:feriali|festivi|lavorativi|di)(?!\p{L}))/iu;
+/** A word of another number right after a list's next number ("035 000001 (fax)"). */
+const NOT_PHONE_AFTER = /^\s*\(?\s*(?:fax|pratica|prot\p{L}*|cod\p{L}*|c\.?f|p\.?\s?iva)(?!\p{L})/iu;
+/**
+ * A verb of contact in its own clause: "al numero" then names a number to call ("contatta l'ufficio al numero …"). Verb
+ * forms only: the noun "Contatti" heads a list of anything.
+ */
+const CONTACT_VERB =
+  /(?:^|[^\p{L}])(?:chiam(?:a|are|arci|ate|aci|ateci|ando|i)|telefon(?:a|are|arci|ate|aci|ateci|ando)|contatt(?:a|are|arci|ate|aci|ateci|ando)|rivolg\p{L}*|compon\p{L}*|call|contact)(?!\p{L})/iu;
 
-/** Whether `n` (as written, maybe with a + and separators) has the shape of a number to call. */
-function planShape(n: string): boolean {
+/**
+ * Whether `n` (as written, maybe with a + and separators) has the shape of a number to call; `named`: a cue word right
+ * before it, which also lets another country's number be written in one piece ("Tel. +41910000000").
+ */
+function planShape(n: string, named = false): boolean {
   const d = n.replace(/\D/g, "");
   if (n[0] !== "+") return ITALIAN.test(d);
-  // +39: the Italian plan after it; another country code: written apart from the number, 8 to 15 digits in all.
+  // +39: the Italian plan after it; another country code: written apart from the number (or in one piece of 10 digits or
+  // more after a cue word), 8 to 15 digits in all.
   if (d.startsWith("39")) return ITALIAN.test(d.slice(2));
-  return /^\+\d{1,3}[ \u00a0/-]/.test(n) && d.length >= 8 && d.length <= 15;
+  return (/^\+\d{1,3}[ \u00a0/-]/.test(n) || (named && d.length >= 10)) && d.length >= 8 && d.length <= 15;
 }
 /** Glued to what follows: letters, digits, an address, money or markup sign, a decimal part, a time; or more digits. */
 const GLUED_AFTER = /^(?:[.,:]?[\p{L}\p{N}_@/+\-\u20ac$\u00a3%=&#<\uE000]|[.,:]\d|\s*[-\u2013]\s*\d|\s+\d)/u;
@@ -108,32 +120,40 @@ export function isPhone(text: string, at: number, end: number, cue: boolean, pre
   const tail = groups[groups.length - 1]!;
   const line = before.slice(before.lastIndexOf("\n") + 1);
   const word = /^\s*\p{Ll}/u.test(after) && !LIST_WORD.test(after);
+  const how = cueOf(line);
   // A number of the numbering plan, standing alone, ending where it ends.
-  if (!planShape(n)) return false;
+  if (!planShape(n, how === 2)) return false;
   if (!/(?:^|[\s:\uff1a]|(?:^|[^\p{L}])(?:l|all|dell|nell)['\u2019])$/u.test(before)) return false;
-  if (GLUED_AFTER.test(after) || MONEY_AFTER.test(after) || MONEY_BEFORE.test(before) || COUNT_AFTER.test(after) || NOT_PHONE_SHAPE.test(bare)) return false;
+  if (GLUED_AFTER.test(after) || MONEY_AFTER.test(after) || MONEY_BEFORE.test(before) || (COUNT_AFTER.test(after) && !HOURS_AFTER.test(after)) || NOT_PHONE_SHAPE.test(bare)) return false;
   if (groups.length > 1) {
     // Hours at its end ("… 24/7", "… 9-18") or hours only ("9-12/14-17").
     if (/[ \u00a0]\d{1,2}[/-]\d{1,2}$/.test(bare) || (/[/-]/.test(bare) && groups.every((g) => g.length <= 2))) return false;
-    // An extension or a count in it or at its end: a group of one digit (after the country code: "3 000 000 000", "… 0000/1");
-    // a last group of one or two digits after a group of three or more, or with a word after it ("035 000 000 12", "… 24 ore").
-    if (groups.slice(plus ? 1 : 0).some((g) => g.length < 2)) return false;
+    // An extension or a count in it or at its end: a group of one digit ("3 000 000 000", "… 0000/1"), but for a country
+    // code and a one-digit area code after one ("+33 1 23 45 67 89"); a last group of one or two digits after a group of
+    // three or more, or with a word after it ("035 000 000 12", "… 24 ore"); a last group shorter than a group of five or
+    // more before it ("02 399111/112", "035 12345 123").
+    if (groups.some((g, i) => g.length < 2 && !(plus && (i === 0 || (i === 1 && groups[0]!.length >= 2 && groups[0] !== "39"))))) return false;
     if (tail.length <= 2 && (groups[groups.length - 2]!.length >= 3 || /^\s+\p{L}/u.test(after))) return false;
+    if (groups.slice(0, -1).some((g) => g.length >= 5 && tail.length < g.length)) return false;
   }
-  const how = cueOf(line);
-  // Grouped like a quantity, with a word after it: a count ("Telefono: 300 000 000 di minuti"); a toll-free number apart.
-  if (QUANTITY.test(bare) && !/^80[0-3]/.test(bare) && word) return false;
+  // Grouped like a quantity ("+12 345 678", "312 456 789"): a count or an amount, unless a cue word or "al numero" is right
+  // before it and no word after it; a toll-free number apart.
+  if (QUANTITY.test(bare) && !/^80[0-3]/.test(bare) && (word || !(how === 2 || NUMBER_WORD.test(line)))) return false;
   if (how) return true;
   if (NOT_PHONE.test(line)) return false;
   // The next number of a list: of the same kind as the one before it (both with a + or neither, about as many digits, the
   // same first digits when written in one piece). "+41 91 000 00 00, 091 000 00 01" is not "091…" in Italy.
   if (prev !== null) {
+    if (NOT_PHONE_AFTER.test(after)) return false;
     const p = prev.replace(/\D/g, "");
     return (prev[0] === "+") === plus && Math.abs(p.length - digits) <= 1 && (groups.length > 1 || p.slice(0, 3) === bare.slice(0, 3));
   }
   if (cue) return !/\d/.test(line);
   if (plus) return !word;
-  return NUMBER_WORD.test(line) && CONTACT_VERB.test(line) && groups.length > 1 && digits >= 8;
+  // The verb in the clause of "al numero", or in the label before its colon ("Contattaci: al numero …").
+  const parts = line.replace(NUMBER_WORD, "").split(/[.;!?](?:\s|$)|\n/).pop()!.split(/[:\uff1a]/);
+  const clause = parts.pop()!.trim() || (parts.pop() ?? "");
+  return NUMBER_WORD.test(line) && CONTACT_VERB.test(clause) && groups.length > 1 && digits >= 8;
 }
 
 /** A number written in a national form: "+39 035…" is "035…" in Italy, "+378 0549…" is "0549…" in San Marino. */
@@ -149,11 +169,20 @@ export function telUrl(raw: string): string | null {
   return /^\+?\d{6,15}$/.test(n) ? `tel:${n}` : null;
 }
 
-/** Whether the text of a web or e-mail link holds a number of 6 digits or more and its address another one. */
+/**
+ * Whether the text of a web or e-mail link shows a phone number and its address holds another number of 6 digits or more.
+ * A number shown: with a phone word in the text, or with the plan's shape and not a date ("Avviso del 12.03.2024" and
+ * "Determina n. 2024/123456" show none); digits of another script than 0-9 cannot be compared, so they never match.
+ */
 export function otherNumber(label: string, href: string): boolean {
-  const runs = (s: string) => (s.match(/\+?\d(?:[ \u00a0./()-]?\d){5,}/g) ?? []).map((r) => r.replace(/\D/g, ""));
-  const shown = runs(label);
-  const there = runs(href);
+  const RUN = /\+?\d(?:[ \u00a0./()-]?\d){5,}/g;
+  const there = (href.match(RUN) ?? []).map((r) => r.replace(/\D/g, ""));
+  if (there.length > 0 && /(?![0-9])\p{Nd}/u.test(label)) return true;
+  const named = label.search(PHONE_WORD) >= 0;
+  const shown = (label.match(RUN) ?? [])
+    .map((r) => r.replace(/[.()]/g, " "))
+    .filter((r) => named || (planShape(r) && !NOT_PHONE_SHAPE.test(r.replace(/^\+/, ""))))
+    .map((r) => r.replace(/\D/g, ""));
   // The same number, or with Italy's country code on one side only ("wa.me/39035000000" for "035 000000").
   const same = (a: string, b: string) => a === b || a === `39${b}` || b === `39${a}`;
   return shown.length > 0 && there.some((t) => !shown.some((s) => same(s, t)));

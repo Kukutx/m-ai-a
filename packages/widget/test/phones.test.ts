@@ -359,7 +359,7 @@ describe("only numbers of the numbering plan, ending where they end (second revi
       "Chiamate gestite: 312 000 000",
       "Chiama il 05/03/2024",
       "Venduti: +1 234 5678 pezzi",
-      "| Voce | Telefono |\n|---|---|\n| Spesa | 312 000 000 € |\n| Spesa | € 312 000 000 |",
+      "| Voce | Telefono |\n|---|---|\n| Spesa | 3120000000 € |\n| Spesa | € 3120000000 |",
       "| Ufficio | Telefono |\n|---|---|\n| A | ID0350000000 |",
       "Tel. (0362) 012345",
       "| Ufficio | Telefono |\n|---|---|\n| A | (0362) 012345 |",
@@ -430,5 +430,117 @@ describe("only numbers of the numbering plan, ending where they end (second revi
       ["Modulo", "https://example.org/moduli/2024123456"],
       ["Sala 120", "https://example.org/sale/340"],
     ]);
+  });
+});
+
+describe("amounts, citations, clauses and other countries' forms (third review, 1.0.55)", () => {
+  const none = (inputs: string[]) => {
+    for (const md of inputs) expect(calls(md), md).toEqual([]);
+  };
+
+  it("an amount or a count grouped by thousands, signed or in a phone column, is not a number to call", () => {
+    none([
+      "Saldo: +12 345 678",
+      "Variazione rispetto al 2023: +30 000 000",
+      "| Voce | Variazione |\n|---|---|\n| Entrate | +12 345 678 |",
+      "| Anno | Abitanti | Differenza |\n|---|---|---|\n| 2024 | 12 345 678 | +123 456 789 |",
+      "Differenza +1 234 567 890",
+      "Totale: +100 000 000",
+      "Variazione +12 345 678 (dati statistici)",
+      "| Servizio | Telefono |\n|---|---|\n| Totale contatti | 312 456 789 |",
+    ]);
+    // Right after a cue word, the same grouping is a number.
+    expect(calls("Tel. +39 035 000 000")).toEqual([["+39 035 000 000", "tel:+39035000000"]]);
+  });
+
+  it("a link to a page whose text holds a date or an act number keeps its text", () => {
+    const pages: [string, string][] = [
+      ["Avviso del 12.03.2024", "https://comune.example.it/avvisi/id/4567890"],
+      ["Bando del 15/01/2025", "https://comune.example.it/bandi/4567890"],
+      ["Determina n. 2024/123456", "https://albo.example.it/atti/987654"],
+      ["Delibera 123456 del 2024", "https://albo.example.it/atto?id=123457"],
+      ["Avviso del 03/02/2025", "https://comune.example.it/avvisi/4567890"],
+      ["Avviso del 03.02.2025", "https://comune.example.it/avvisi/4567890"],
+    ];
+    for (const [label, href] of pages) {
+      expect(links(`[${label}](${href})`), label).toEqual([[label, href]]);
+      expect(plainText(`[${label}](${href})`), label).toBe(label);
+    }
+    expect(links("[Tel. 035 – 000000](https://wa.me/39899000000)")).toEqual([["wa.me/39899000000", "https://wa.me/39899000000"]]);
+  });
+
+  it("digits of another script in a link's text with a number in its address show the address", () => {
+    expect(links("[Tel. ０３５ ０００ ００００](https://wa.me/39899000000) [Tel. ٠٣٥ ٠٠٠٠٠٠](https://wa.me/39899000000)")).toEqual([
+      ["wa.me/39899000000", "https://wa.me/39899000000"],
+      ["wa.me/39899000000", "https://wa.me/39899000000"],
+    ]);
+    // With no number in the address there is nothing else it could open.
+    expect(links("[Tel. ０３５ ０００ ００００](https://example.org/contatti)")).toEqual([["Tel. ０３５ ０００ ００００", "https://example.org/contatti"]]);
+  });
+
+  it("«al numero» takes the verb of contact from its own clause, and a noun is not one", () => {
+    none([
+      "Contattare l'ente; l'atto è iscritto al numero 0331 000000",
+      "Per informazioni contattare il Comune. Bollettino al numero 0331 000000",
+      "Contatti: iscrizione al numero 0351 000000",
+      "Contattaci: la domanda è registrata al numero 0351 000000",
+      "Contatti: al numero 035 000000",
+    ]);
+    expect(calls("Contattaci: al numero 035 000000")).toEqual([["035 000000", "tel:035000000"]]);
+  });
+
+  it("opening hours or days after a whole number leave it a number to call", () => {
+    expect(calls("Numero verde 800 000 000 ore 8-20")).toEqual([["800 000 000", "tel:800000000"]]);
+    expect(calls("Tel. 035 000000 ore 9-12")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Tel. 035 000 000 giorni feriali 9-12")).toEqual([["035 000 000", "tel:035000000"]]);
+    expect(calls("Telefono: 035 000000 giorno di chiusura il sabato")).toEqual([["035 000000", "tel:035000000"]]);
+    none(["Tel. 035 000 000 24 ore su 24", "Tel. 06 000 000 120 dipendenti", "Tel. 0362 000 120 sedi"]);
+  });
+
+  it("another country's number calls with a one-digit area code, or in one piece after a cue word", () => {
+    expect(calls("Appelez le +33 1 23 45 67 89")).toEqual([["+33 1 23 45 67 89", "tel:+33123456789"]]);
+    expect(calls("Tel. +32 2 000 00 00")).toEqual([["+32 2 000 00 00", "tel:+3220000000"]]);
+    expect(calls("Tel. +31 6 00000000")).toEqual([["+31 6 00000000", "tel:+31600000000"]]);
+    expect(calls("Tel. +43 1 000000")).toEqual([["+43 1 000000", "tel:+431000000"]]);
+    expect(calls("Tel. +41910000000")).toEqual([["+41910000000", "tel:+41910000000"]]);
+    expect(calls("Tel. +442079460000")).toEqual([["+442079460000", "tel:+442079460000"]]);
+    expect(calls("Telefono: +12125550100")).toEqual([["+12125550100", "tel:+12125550100"]]);
+    // Without a cue word, in one piece; and Italy has no one-digit group.
+    none(["Il codice è +41910000000", "Tel. +39 3 000 000 000"]);
+  });
+
+  it("an alternate ending or an extension after a long group is not joined to it", () => {
+    none(["Tel. 02 000000/112", "Tel. 035 00000 123"]);
+  });
+
+  it("a list's next number with a word of another number after it stays text", () => {
+    expect(calls("Telefono: 035 000000 / 035 000001 (fax)")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Telefono 035 000000 e 035 000001 (fax)")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Tel. 035 000000 o 0351 000000 (pratica)")).toEqual([["035 000000", "tel:035000000"]]);
+  });
+
+  it("an 803 number has six digits: three more are a count", () => {
+    none(["Numero verde 803 116 365.", "Numero verde: 803 116 365"]);
+  });
+
+  it("each length of the plan and each form around a quantity is needed", () => {
+    none([
+      // 12 digits from 0; a mobile of 7 or 8 digits.
+      "Tel. 0123 4567 8901",
+      "Cell. 333 0000",
+      "Tel. 3456 7890",
+      // In one piece: only after a cue word, and with 10 digits or more.
+      "Valore: +41910000000",
+      "Tel. +43100000",
+      // A one-digit area code only after a country code of two or three digits.
+      "Tel. +1 2 000 0000",
+      // A last pair before a word may be a count.
+      "Tel. 035 00 00 12 cittadini",
+      // A quantity after a label with a colon, not right after the cue word.
+      "Telefono totale: 312 456 789",
+      // A verb of contact without «al numero».
+      "Contatta l'ufficio indicando 0351 000 000",
+    ]);
+    expect(calls("Contatta l'ufficio al numero 333 000 000")).toEqual([["333 000 000", "tel:333000000"]]);
   });
 });
