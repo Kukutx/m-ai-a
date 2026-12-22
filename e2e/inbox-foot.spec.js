@@ -1,7 +1,7 @@
 // The foot of the Inbox's views (1.0.56): Available, Alerts, Unanswered after and Quick replies are rows of one grid, with
 // one left edge, one height and the text of the views above them, each with its value or switch at its end; the switch's
 // knob sits in the middle of its track, and pressing the switch moves nothing: what «away» means shows over the rows.
-import { expect, expectAccessible, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, signInAs, test } from "./helpers.js";
 
 /** The Inbox drawn whole, its views in sight (behind the list's title on a narrower window). */
 async function inbox(page, width, height) {
@@ -156,6 +156,7 @@ test("«Disponibile» not saved: it goes back to what is stored, and says so", a
   await signInAs(page, "admin", { lang: "it" });
   const shown = await inbox(page, 1509, 790);
   const available = shown.getByRole("switch", { name: "Disponibile" });
+  allowConsoleError(page, /500 .*\/me\/presence/);
   await page.route(PRESENCE, (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } }) : route.fallback()));
   await available.click();
   await expect(shown.getByText("Non salvato. Riprova.")).toBeVisible();
@@ -199,6 +200,7 @@ test("«Disponibile» pressed before the page has read it again: the late answer
 test("«Disponibile» that could not be read shows no state, and the switch once it is read", async ({ page }) => {
   await signInAs(page, "admin", { lang: "it" });
   let sets = 0;
+  allowConsoleError(page, /500 .*\/me\/presence/);
   await page.route(PRESENCE, (route) => {
     if (route.request().method() === "PUT") sets++;
     return route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } });
@@ -212,7 +214,8 @@ test("«Disponibile» that could not be read shows no state, and the switch once
   await expect(row).toBeVisible();
   await expect(shown.getByRole("switch", { name: "Disponibile" })).toHaveCount(0);
   // Pressing the row sets nothing.
-  await row.click();
+  const at = await row.boundingBox();
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
   await page.waitForTimeout(300);
   expect(sets).toBe(0);
   // The window seen again reads it.
