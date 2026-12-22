@@ -3,7 +3,7 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fewNames, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
@@ -113,7 +113,7 @@ export async function widgets(main) {
                     w.paused ? h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) })) : null,
                   ),
                   h("td", { dir: "auto", "data-label": tx("Assistant"), text: assistantsList.find((a) => a.id === w.assistantId)?.name ?? w.assistantId }),
-                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? address(w.allowedOrigins.join(", ")) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
+                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? fewNames(w.allowedOrigins, address) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
                   widgetActions(w),
                 ),
               ),

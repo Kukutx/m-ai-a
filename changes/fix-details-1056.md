@@ -15,6 +15,8 @@
   before the earlier one, not under its last row; on a phone the two filters are as wide as the page.
 - **Users**: a person without a name shows the address once; on a wide screen the single sign-on card has its texts beside
   its form, with no half-empty card. **AI models**: the provider's name is not repeated under an equal name.
+- **Long lists in a row** (an assistant's sources, a widget's sites, the people of a group) show the first two names and how
+  many more («+10»), so a row stays a row; the pointer on the number shows the others.
 - **The days a page covers** (Overview, Insights, Groups) are one control on every page; on the Overview the numbers of
   «Needs attention» stand in a column of their own.
 - **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.

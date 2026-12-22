@@ -351,6 +351,28 @@ test("a page that takes its time is drawn once: nothing on it moves when what it
   }
 });
 
+test("an assistant with many sources stays a row: two names and how many more, which the pointer and a screen reader get", async ({ page }) => {
+  const names = Array.from({ length: 12 }, (_, i) => `Pages of the portal, part ${i + 1}`);
+  const list = (path, change) =>
+    page.route(`**/v1/admin/${path}`, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({ response, json: change(await response.json()) });
+    });
+  await list("sources", (all) => [...all, ...names.map((name, i) => ({ ...all[0], id: `src_made_${i}`, name }))]);
+  await list("assistants", ([first, ...others]) => [{ ...first, sourceIds: names.map((_, i) => `src_made_${i}`) }, { ...first, id: "ast_three", name: "Three sources", sourceIds: names.slice(0, 3).map((_, i) => `src_made_${i}`) }, ...others]);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await openPage(page, "assistants");
+  const cell = (text) => page.locator("section.page:not(.pending) tbody tr", { hasText: text }).locator("td[data-label='Knowledge sources']");
+  await expect(cell("+10")).toContainText(`${names[0]}, ${names[1]} +10`);
+  await expect(cell("+10").getByText("+10", { exact: true })).toHaveAttribute("title", names.slice(2).join(", "));
+  await expect(cell("+10")).toContainText(names[11]);
+  expect((await cell("+10").boundingBox()).height).toBeLessThan(75);
+  // Up to three are all in sight.
+  await expect(cell("Three sources")).toHaveText(names.slice(0, 3).join(", "));
+});
+
 test("with a text twice as large no name of a figure is cut", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);

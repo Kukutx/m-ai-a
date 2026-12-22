@@ -101,6 +101,13 @@ test("the topics' table gives the article to write its room and breaks no word; 
   await page.route("**/v1/admin/insights/topics", (route) =>
     route.request().method() === "GET" ? route.fulfill({ json: { items: [report({ id: "newest", status: "failed", topics: [], error: "timeout" }), report()] } }) : route.continue(),
   );
+  // Two assistants, so the filter to choose one is there.
+  await page.route("**/v1/admin/assistants", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const [first, ...others] = await response.json();
+    await route.fulfill({ response, json: [first, { ...first, id: "ast_second", name: "Second assistant" }, ...others] });
+  });
   await page.setViewportSize({ width: 1024, height: 768 });
   await signIn(page);
   await page.goto("/admin/#/insights");

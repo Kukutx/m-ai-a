@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { accessLabel, api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction } from "../lib/ui.js";
+import { accessLabel, api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fewNames, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
@@ -105,8 +105,8 @@ export async function assistants(main) {
                   {},
                   h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: a.name }), h("div", { class: "muted small", title: a.id, text: `v${a.version}` })),
                   h("td", { "data-label": tx("Model type") }, typeName(a.modelAlias)),
-                  h("td", { "data-label": tx("Knowledge sources"), text: a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id).join(", ") || "—" }),
-                  h("td", { "data-label": tx("Mode"), text: a.groundedOnly ? tx("Sources only") : tx("Sources + general") }),
+                  h("td", { "data-label": tx("Knowledge sources") }, a.sourceIds.length ? fewNames(a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id)) : "—"),
+                  h("td", { class: "tm-line", "data-label": tx("Mode"), text: a.groundedOnly ? tx("Sources only") : tx("Sources + general") }),
                   h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(a.updatedAt) }),
                   assistantActions(a),
                 ),

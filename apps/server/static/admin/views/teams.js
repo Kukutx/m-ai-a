@@ -6,7 +6,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, formActions, guardUnsaved, h, headRow, helpToggle, markUnsaved, modal, notice, periodPick, present, rowAction, rowMenu, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
+import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fewNames, fmtDate, fmtNumber, formActions, guardUnsaved, h, headRow, helpToggle, markUnsaved, modal, notice, periodPick, present, rowAction, rowMenu, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
 import { check, field, narrow, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
@@ -267,7 +267,7 @@ export async function teams(main) {
       { "data-row": t.id },
       h("td", {}, h("b", { dir: "auto", text: t.name }), t.description ? h("div", { class: "small muted", dir: "auto", text: t.description }) : null, topicList(t)),
       h("td", { class: "tm-line", "data-label": tx("Status") }, statusLine(t)),
-      h("td", { "data-label": tx("People"), dir: "auto", text: t.memberIds.length ? t.memberIds.map((id) => names.get(id) ?? "—").join(", ") : tx("Everyone who may reply") }),
+      h("td", { "data-label": tx("People"), dir: "auto" }, t.memberIds.length ? fewNames(t.memberIds.map((id) => names.get(id) ?? "—")) : tx("Everyone who may reply")),
       h("td", { class: "tm-line", "data-label": tx("Opening hours") }, t.hours ? tx("Its own hours") : tx("General hours"), t.contacts ? h("div", { class: "small muted", text: tx("Own contacts") }) : null),
       requests.counts[i],
       write

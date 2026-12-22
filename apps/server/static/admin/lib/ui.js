@@ -120,6 +120,15 @@ export const address = (text) =>
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
 /** Text only screen readers read, such as the name of a column of buttons. */
 export const srOnly = (text) => h("span", { style: HIDDEN_STYLE, text });
+/**
+ * The names in a table's cell: up to three in full; of a longer list the first two and how many more («+10»), which the
+ * pointer and a screen reader get by name, so a row stays a row. `draw` makes the text shown (such as `address`).
+ */
+export function fewNames(names, draw = (text) => text) {
+  const shown = names.length > 3 ? names.slice(0, 2) : names;
+  const rest = names.slice(shown.length).join(", ");
+  return [draw(shown.join(", ")), ...(rest ? [" ", h("span", { class: "muted", title: rest, "aria-hidden": "true", text: `+${names.length - shown.length}` }), srOnly(`, ${rest}`)] : [])];
+}
 /** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
  * the page has its figures. */
 export function periodPick(days, pick) {
