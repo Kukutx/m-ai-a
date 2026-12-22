@@ -23,13 +23,13 @@ export interface ErrorWords {
 export const changedMeanwhile = (err: unknown): boolean => err instanceof ApiError && err.status === 409 && err.reason === "changed";
 
 const ROLES: Record<string, string> = {
+  ...PLATFORM_ROLE,
   owner: msg("Owner"),
   admin: msg("Admin"),
   editor: msg("Editor"),
   analyst: msg("Analyst"),
   agent: msg("Agent"),
   viewer: msg("Viewer"),
-  ...PLATFORM_ROLE,
 };
 
 /** Plain texts for the API's error codes (stable). */
