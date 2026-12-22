@@ -5,7 +5,7 @@ import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
-import { changeIdentity, cookieSession, forgetKept, handOver, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere } from "./ui.js";
 
 export let me = null;
@@ -340,6 +340,23 @@ function ended(key, sentOn = cookieSession()?.id ?? null) {
 onSessionEnd(ended);
 // The keep-alive found the browser's console session ended: as a refused request.
 onSessionGone(() => ended(null));
+let looking = false;
+/**
+ * A tab whose session ended is looked at again: the same person may have signed in again in another tab meanwhile, after
+ * this one was refused. It goes on with that session by itself, with what was open and typed. Someone else's session, or
+ * another organization's, is never taken: the page is not theirs, and "Sign in again" stays.
+ */
+async function backAgain() {
+  const before = me;
+  const signedInMeanwhile = () => me !== before || !!getKey() || !!cookieSession();
+  if (!before || looking || signedInMeanwhile()) return;
+  looking = true;
+  const session = await browserSession().finally(() => (looking = false));
+  if (!session || signedInMeanwhile() || session.tenantId !== before.tenantId || session.actor.id !== before.id) return;
+  useSession(session);
+  await resumed(before, againDialog).catch(() => {});
+}
+onLookedAtWithoutSession(backAgain);
 // The same person goes on with another session of theirs (signed in again in another tab): who are they now?
 onSessionSwitch(() => me && resumed(me, null, true).catch(() => {}));
 
@@ -390,6 +407,8 @@ async function resumed(before, dlg, quiet = false) {
   if (!quiet) announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
 }
 
+/** "Sign in again" while it is open. */
+let againDialog = null;
 function signInAgain() {
   asking = true;
   const before = me;
@@ -422,8 +441,11 @@ function signInAgain() {
     );
     (password ? password.querySelector('input[autocomplete="current-password"]') : input).focus();
   };
-  const dlg = modal(tx("Sign in again"), body);
+  const dlg = (againDialog = modal(tx("Sign in again"), body));
   dlg.classList.add("narrow", "sign-in-again");
-  dlg.addEventListener("close", () => (asking = false));
+  dlg.addEventListener("close", () => {
+    asking = false;
+    againDialog = null;
+  });
   start();
 }
