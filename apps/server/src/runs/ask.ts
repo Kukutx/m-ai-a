@@ -7,7 +7,7 @@ import { ErrorCode, type ClientToolDef, type PageContext } from "@m-ai-a/protoco
 import { claimAttachments } from "../attachments/attachments.js";
 import { getAssistant, insertMessage, toMessage, touchConversation, type AssistantRow, type ConversationRow, type MessageRow, type RunRow, type WidgetRow } from "../db/store.js";
 import type { Services } from "../http/env.js";
-import { ApiError, conflictBecause, notFound, widgetPaused } from "../lib/errors.js";
+import { ApiError, conflictBecause, notFound, unauthorized, widgetPaused } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
 import { redactPii } from "../lib/pii.js";
@@ -140,11 +140,16 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       }
       const [mode] = await tx<{ mode: string }[]>`SELECT mode FROM conversations WHERE id = ${conv.id}`;
       if (mode?.mode === "human") throw conflictBecause("a person is handling this conversation", "human_mode", { mode: "human" });
-      // Paused now, whatever the cached widget says. FOR SHARE: a pause (an UPDATE) waits for this question, or
-      // this waits for the pause and reads it, so no question is taken once the pause has returned.
-      const [now] = await tx<{ paused_at: Date | null }[]>`
-        SELECT paused_at FROM widgets WHERE tenant_id = ${conv.tenant_id} AND id = ${widget.id} FOR SHARE`;
+      // Paused or suspended now, whatever the cached widget says. FOR SHARE: a pause (an UPDATE) waits for this
+      // question, or this waits for the pause and reads it, so no question is taken once the pause has returned. The
+      // organization's row likewise (KEY SHARE: only its suspension, which locks it FOR UPDATE, waits for a question):
+      // a question taken first is cancelled by the suspension with the others in progress.
+      const [now] = await tx<{ paused_at: Date | null; suspended: boolean }[]>`
+        SELECT w.paused_at, t.status = 'suspended' AS suspended FROM widgets w JOIN tenants t ON t.id = w.tenant_id
+        WHERE w.tenant_id = ${conv.tenant_id} AND w.id = ${widget.id} FOR SHARE OF w FOR KEY SHARE OF t`;
       if (!now) throw notFound("widget");
+      // As the session check answers once the cached widget is gone: the visitor is not told why.
+      if (now.suspended) throw unauthorized("session is no longer valid");
       if (now.paused_at) throw widgetPaused();
       // A run whose answer is complete only adds suggestions now: it does not hold the conversation.
       const active = await tx`

@@ -19,6 +19,7 @@ import { createOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { approveRecovery, startRecovery } from "../src/platform/recovery.js";
 import { tokenCeilingReached } from "../src/platform/tokenCeiling.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { deleteTenant, type DeletionHooks } from "../src/platform/tenants.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
 import { consoleApp, ORIGIN, type ConsoleApp } from "./fixtures/consoleApp.js";
@@ -176,6 +177,69 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       await drain();
       await drain();
       expect(seen.filter((j) => j === held || j === hook).sort()).toEqual([held, hook].sort());
+    });
+
+    it("ends an answer a visitor is reading when its organization is suspended, and refuses the next question", async () => {
+      // A model that writes one word every 20 ms for 12 seconds or more, so the answer is still streaming when the suspension comes.
+      class SlowModel implements ChatModel {
+        readonly id = "lifecycle-slow";
+        readonly provider = "test";
+        readonly model = "slow";
+        available() {
+          return true;
+        }
+        async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+          for (let i = 0; i < 600; i++) {
+            if (req.signal.aborted) throw req.signal.reason;
+            yield { type: "text", text: `parola${i} ` };
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          yield { type: "usage", inputTokens: 10, outputTokens: 600 };
+        }
+      }
+      t.s.models.register(new SlowModel(), ["lifecycle-slow"]);
+      const { id, owner } = await organisation("Comune di esempio R");
+      const src = (await t.call(owner.token, "POST", "/sources", { name: "Servizi", type: "manual" })).body;
+      await t.call(owner.token, "PUT", `/sources/${src.id}/documents`, { title: "Carta d'identità", content: "# Carta d'identità\n\nLa carta d'identità si richiede all'ufficio anagrafe." });
+      const a = (await t.call(owner.token, "POST", "/assistants", { name: "Help", sourceIds: [src.id], followUps: false, queryRewrite: false, modelAlias: "lifecycle-slow" })).body;
+      const w = (await t.call(owner.token, "POST", "/widgets", { assistantId: a.id, name: "Site", allowedOrigins: [ORIGIN] })).body.widget;
+      const visitor = async (method: string, path: string, token: string | null, body?: unknown) => {
+        const r = await t.app.request(path, {
+          method,
+          headers: { origin: ORIGIN, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        return { status: r.status, text: await r.text() };
+      };
+      const session = await visitor("POST", "/v1/sessions", null, { widgetId: w.id, anonymousId: "lifecycle-visitor-abcdefgh" });
+      expect(session.status, session.text).toBe(201);
+      const token = JSON.parse(session.text).token as string;
+      const conv = JSON.parse((await visitor("POST", "/v1/conversations", token, {})).text).id as string;
+      const asked = await visitor("POST", `/v1/conversations/${conv}/runs`, token, { content: "Come richiedo la carta d'identità?" });
+      expect(asked.status, asked.text).toBe(202);
+      const runId = JSON.parse(asked.text).run.id as string;
+      const reading = visitor("GET", `/v1/runs/${runId}/events`, token);
+      await new Promise((r) => setTimeout(r, 400));
+      const at = Date.now();
+      expect((await platform("PATCH", `/tenants/${id}`, { status: "suspended" })).status).toBe(200);
+      // The executor sees the cancelled run at its next heartbeat (every 2 seconds) and ends the stream, as a visitor's Stop does.
+      const events = (await reading).text
+        .split("\n\n")
+        .map((f) => f.split("\n").find((l) => l.startsWith("data: ")))
+        .filter((l): l is string => !!l)
+        .map((l) => JSON.parse(l.slice(6)) as { type: string });
+      expect(Date.now() - at).toBeLessThan(4000);
+      expect(events.some((e) => e.type === "message.delta")).toBe(true);
+      expect(events.at(-1)?.type).toBe("run.cancelled");
+      expect((await t.sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${runId}`)[0]!.status).toBe("cancelled");
+      // The next question is refused at once, also while the widget is still cached (5 seconds).
+      expect((await visitor("POST", `/v1/conversations/${conv}/runs`, token, { content: "E il passaporto?" })).status).toBe(401);
+      // While the widget is cached a conversation still opens but takes no question; after that none opens.
+      const fresh = await visitor("POST", "/v1/conversations", token, {});
+      if (fresh.status === 201) expect((await visitor("POST", `/v1/conversations/${JSON.parse(fresh.text).id}/runs`, token, { content: "E il passaporto?" })).status).toBe(401);
+      else expect(fresh.status).toBe(401);
+      expect((await t.sql`SELECT 1 FROM runs WHERE tenant_id = ${id}`).length).toBe(1);
+      await platform("PATCH", `/tenants/${id}`, { status: "active" });
     });
 
     it("refuses a suspended organization's MCP calls and its channel's messages, and answers none of them", async () => {
