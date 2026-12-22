@@ -442,6 +442,8 @@ test("«Segna come risolta» and «Restituisci all'assistente» on one request l
     await shown.getByRole("button", { name: "Prendi in carico" }).first().click();
     await expect(shown.getByRole("button", { name: "Restituisci all'assistente" }).first()).toBeVisible();
     await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_id = NULL, assignee_name = 'Collega', assigned_at = now() WHERE id = ${ids[1]}`);
+    // A press where «Prendi in carico» was a moment ago is its double press and does nothing: this one comes after that.
+    await page.waitForTimeout(1_100);
     await page.locator(`section.page:not(.pending)`).getByRole("button", { name: "Restituisci all'assistente" }).first().click();
     await expect(said).toHaveText("Collega ha preso in carico la richiesta nel frattempo: è rimasta com'era.");
     await page.keyboard.press("Escape");

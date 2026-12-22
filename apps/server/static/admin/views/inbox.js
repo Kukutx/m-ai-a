@@ -197,7 +197,7 @@ const elsewhere = (e) => e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
  * stays where it was read (redraw). Taken by the very next drawing of the Inbox, for that request only.
  */
 let carried = null;
-/** The conversation on screen: the page drawn again on the same request, whatever the reason, opens where it was read. */
+/** The conversation on screen: the page drawn again on the same request, whatever the reason, takes from it what is written and where it is read. */
 let paneNow = null;
 // A request just resolved from its page (redraw): said once above the list the person is back in, with a way to it.
 let resolvedNote = null;
@@ -248,15 +248,16 @@ function whenShown(el, fn) {
  * A second press on the place of a button already pressed: a double press, or one made because nothing seemed to happen.
  * What it asked for is done or on its way, and another button may stand there by then («Hand back» where «Take over» was),
  * so it does nothing: from the first press until a moment after the page shows the change. Another place, a dialog, the
- * keyboard and a later press work as ever.
+ * keyboard and a later press work as ever; whoever pressed elsewhere meanwhile, or opened another request, comes back to
+ * the place on purpose.
  */
 const PRESS_AGAIN_MS = 1000;
 let heldPlace = null;
-/** Holds the place of `button`; returns what lets it go, after `ms`. */
-function holdPlace(button) {
+/** Holds the place of `button`, on the request `id`; returns what lets it go, after `ms`. */
+function holdPlace(button, id = null) {
   const r = button?.getBoundingClientRect?.();
   if (!r?.width) return () => {};
-  const mine = (heldPlace = { left: r.left - 8, right: r.right + 8, top: r.top - 8, bottom: r.bottom + 8, until: Infinity });
+  const mine = (heldPlace = { left: r.left - 8, right: r.right + 8, top: r.top - 8, bottom: r.bottom + 8, id, until: Infinity });
   return (ms) => (mine.until = performance.now() + ms);
 }
 for (const type of ["mousedown", "click"])
@@ -264,8 +265,9 @@ for (const type of ["mousedown", "click"])
     type,
     (e) => {
       const p = heldPlace;
-      if (!p || !e.detail || e.clientX < p.left || e.clientX > p.right || e.clientY < p.top || e.clientY > p.bottom || e.target.closest?.("dialog")) return;
-      if (performance.now() > p.until) return (heldPlace = null);
+      if (!p || !e.detail || e.target.closest?.("dialog")) return;
+      const there = e.clientX >= p.left && e.clientX <= p.right && e.clientY >= p.top && e.clientY <= p.bottom;
+      if (!there || performance.now() > p.until) return void (heldPlace = null);
       e.preventDefault();
       e.stopImmediatePropagation();
     },
@@ -465,8 +467,9 @@ function staleBody(hours) {
 export async function inbox(main) {
   const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
   const openId = params.get("c");
-  // Only the drawing that follows one's own action takes what was written (redraw); any other of the same request, after a
-  // colleague's change, say, keeps where it was read.
+  if (openId && heldPlace?.id && heldPlace.id !== openId) heldPlace = null;
+  // Drawn again on the same request, after one's own action (redraw) or for any other reason, a colleague's change, say: what
+  // is being written and where it is read stay.
   const carry = carried ?? (openId && paneNow?.id === openId && paneNow.pane.isConnected ? paneNow.carry() : null);
   carried = null;
   const resolved = resolvedNote;
@@ -1932,7 +1935,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    */
   const act = async (button, fn, nextTab, toList = false) => {
     if (own.acts || own.changed) return;
-    const letGo = holdPlace(button);
+    const letGo = holdPlace(button, id);
     let drawn = false;
     own.acts++;
     try {
@@ -2117,7 +2120,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const openRequest = human || (!!state?.waitingSince && !state?.handoffResolvedAt);
   /** The transfer itself, asked from its dialog's `button`: one's own action too. */
   const moving = async (send, button) => {
-    const letGo = holdPlace(button);
+    const letGo = holdPlace(button, id);
     own.acts++;
     try {
       await send();
@@ -2281,7 +2284,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             const routeAtSend = pane.closest(".page")?.dataset.route;
             wrote = true;
             // A reply to a request nobody handles takes it over: one's own action too, until the page shows it.
-            own.acts++;
+            const takes = human ? 0 : 1;
+            own.acts += takes;
             try {
               try {
                 await api("POST", `/conversations/${id}/reply`, { content });
@@ -2315,7 +2319,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               if (err.declined && composer) return;
               showError(err.declined ? `${tx("Not sent:")}\n${content}` : composer ? errorText(err) : `${errorText(err)}\n\n${tx("Not sent:")}\n${content}`);
             } finally {
-              own.acts--;
+              own.acts -= takes;
             }
           }),
         },
@@ -2398,7 +2402,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (was) anchor = was.anchor;
     toAnchor();
     if (was && !anchor.newest) missed(shownMsgs.filter((m) => was.unseen.has(m.id) || !was.known.has(m.id)));
-    paneNow = { id, pane, carry: () => ({ id, from: null, toFill: [], reading: readAt }) };
+    // Also what is being written: the reply box of a request that changed meanwhile has another hint, so the shell does not
+    // take it for the same field (admin.js keepDrafts).
+    paneNow = { id, pane, carry: () => ({ id, from: form ? input : null, toFill, reading: readAt }) };
   };
   if (ready()) place();
   else if (page) {

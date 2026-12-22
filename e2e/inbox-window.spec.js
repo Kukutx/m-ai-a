@@ -362,7 +362,8 @@ for (const [width, height] of [
         const el = p?.querySelector(".ib");
         const line = p?.querySelector(":scope > .loading");
         if (line?.getClientRects().length) window.__first.loading++;
-        const at = el?.getClientRects().length ? Math.round(el.getBoundingClientRect().top + scrollY) : null;
+        // Once it is seen: on a phone it is drawn hidden until its messages are there.
+        const at = el?.checkVisibility({ visibilityProperty: true }) ? Math.round(el.getBoundingClientRect().top + scrollY) : null;
         if (at !== null && window.__first.places.at(-1) !== at) window.__first.places.push(at);
         requestAnimationFrame(frame);
       };

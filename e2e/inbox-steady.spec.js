@@ -78,6 +78,14 @@ const late = (page, path, ms) =>
     await route.continue().catch(() => {});
   });
 
+/** What the server did with a POST is heard on the page before its answer arrives, `ms` later. */
+const heardFirst = (page, path, ms) =>
+  page.route(path, async (route) => {
+    const response = await route.fetch();
+    await new Promise((go) => setTimeout(go, ms));
+    await route.fulfill({ response }).catch(() => {});
+  });
+
 /** From now on, on every painted frame: the place of each of `what` (a selector on the page shown), or its text (`text`). */
 const watch = (page, what) =>
   page.evaluate((what) => {
@@ -102,30 +110,69 @@ const watch = (page, what) =>
 const seen = (page) => page.evaluate(() => ((window.__steady.on = false), window.__steady.seen));
 const PLACES = { head: { at: ".ib-head-top" }, thread: { at: ".ib-thread" }, box: { at: ".ib-composer" } };
 
-test("a request transferred by whoever handles it, and one taken over with a reply, show no notice that it changed, and nothing moves", async ({ page }) => {
+test("a request transferred by whoever handles it, and one taken over with a reply, show no notice that it changed: the page is drawn again once and nothing moves", async ({ page }) => {
+  test.setTimeout(90_000);
   const mine = await signInAs(page, "agent", { lang: "it" });
   await page.setViewportSize(LAPTOP);
   await late(page, "**/v1/admin/conversations/counts*", 800);
-  const one = await add("Avviso TARI", 30, { mode: "human", assignee_id: mine, assignee_name: "Agent", assigned_at: new Date() });
-  let shown = await open(page, one);
-  await shown.locator(".ib-head").getByRole("button", { name: "Trasferisci a…" }).click();
-  const dialog = page.locator("dialog[open]");
-  await dialog.getByLabel("Tributi").check();
-  await watch(page, { ...PLACES, notice: { at: ".ib-pane .notice", text: true } });
-  await dialog.getByRole("button", { name: "Trasferisci", exact: true }).click();
-  await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Prendi in carico", { timeout: 15_000 });
-  await page.waitForTimeout(500);
-  let was = await seen(page);
-  expect(was.notice, "a notice about one's own transfer").toEqual([""]);
-  expect([was.head.length, was.thread.length, was.box.length], JSON.stringify(was)).toEqual([1, 1, 1]);
+  const taken = { mode: "human", assignee_id: mine, assignee_name: "Agent", assigned_at: new Date() };
+  const notice = { at: ".ib-pane .notice", text: true };
+  /** The dialog «Trasferisci a…» of the request open, an office chosen. */
+  const choose = async (shown) => {
+    await shown.locator(".ib-head").getByRole("button", { name: "Trasferisci a…" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByLabel("Tributi").check();
+    return dialog.getByRole("button", { name: "Trasferisci", exact: true });
+  };
+  const moved = async (shown, what) => {
+    await expect(shown.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico", { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    const was = await seen(page);
+    expect(was.notice, `${what}: a notice about one's own transfer`).toEqual([""]);
+    expect([was.head.length, was.thread.length, was.box.length], `${what}: ${JSON.stringify(was)}`).toEqual([1, 1, 1]);
+  };
 
-  const two = await add("Cambio di residenza", 29);
-  shown = await open(page, two);
+  // The page was already asking how the request is: the answer comes once it is transferred, before the page shows it.
+  const one = await add("Avviso TARI", 30, taken);
+  let shown = await open(page, one);
+  let send = await choose(shown);
+  let answer;
+  const answered = new Promise((go) => (answer = go));
+  const asked = new Promise((go) =>
+    page.route(`**/v1/admin/conversations/${one}`, async (route) => {
+      go();
+      await answered;
+      await route.continue().catch(() => {});
+    }),
+  );
+  await asked;
+  await watch(page, { ...PLACES, notice });
+  const done = page.waitForResponse("**/transfer");
+  await send.click();
+  await done;
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  answer();
+  await moved(shown, "asked before");
+
+  // The change is heard before the server answers.
+  for (const path of ["transfer", "reply"]) await heardFirst(page, `**/v1/admin/conversations/*/${path}`, 600);
+  shown = await open(page, await add("Ricevuta non arrivata", 29, taken));
+  send = await choose(shown);
+  await page.evaluate(() => {
+    window.__drawn = 0;
+    new MutationObserver((all) => all.forEach((m) => (window.__drawn += [...m.addedNodes].filter((n) => n.matches?.(".page")).length))).observe(document.querySelector("main"), { childList: true });
+  });
+  await watch(page, { ...PLACES, notice });
+  await send.click();
+  await moved(shown, "heard first");
+  expect(await page.evaluate(() => window.__drawn), "times the page was drawn again").toBe(1);
+
+  shown = await open(page, await add("Cambio di residenza", 28));
   await shown.locator(".ib-input").fill("Buongiorno, la aiuto io.");
-  await watch(page, { notice: { at: ".ib-pane .notice", text: true }, thread: PLACES.thread });
+  await watch(page, { notice, thread: PLACES.thread });
   await shown.getByRole("button", { name: "Invia" }).click();
   await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
-  was = await seen(page);
+  const was = await seen(page);
   expect(was.notice, "a notice about one's own reply").toEqual([""]);
   expect(was.thread.length, JSON.stringify(was.thread)).toBe(1);
 });
@@ -187,6 +234,14 @@ for (const [size, name, then] of [
     await page.waitForTimeout(1100);
     await shown.locator(".ib-head").getByRole("button", { name: then }).click();
     await expect.poll(async () => (await state(cid)).mode).toBe("assistant");
+    // Another request opened at once: its «Prendi in carico», on the same place, answers to the first press.
+    const [first, second] = [await add("Presa per prima", 30), await add("Presa subito dopo", 29)];
+    await open(page, first);
+    for (const one of [first, second]) {
+      if (one === second) await page.evaluate((c) => (location.hash = location.hash.replace(/c=[^&]+/, `c=${c}`)), second);
+      await page.locator(`section.page:not(.pending)[data-route$="c=${one}"] .ib-head`).getByRole("button", { name: "Prendi in carico" }).click();
+      await expect.poll(async () => (await state(one)).assignee_id, { message: one === first ? "the first" : "the second" }).toBe(mine);
+    }
   });
 }
 
@@ -287,16 +342,23 @@ test("the rows keep one height when a request is taken over, and what a row has 
     shown.locator(".ib-list").evaluate((list, ids) => {
       const rows = ids.map((x) => list.querySelector(`.ib-item[data-id="${x}"]`));
       const box = (el) => el.getBoundingClientRect();
+      // Where what is written ends: its box may be taller.
+      const end = (el) => {
+        const written = document.createRange();
+        written.selectNodeContents(el);
+        return Math.min(box(el).bottom, box(written).bottom);
+      };
       return {
         heights: rows.map((r) => Math.round(box(r).height)),
-        // From the text to the channel under it.
-        gaps: rows.map((r) => Math.round(box(r.querySelector(".ib-line3")).top - Math.max(...[...r.querySelector(".ib-text").children].map((c) => box(c).bottom)))),
+        // From the title to the last message, and from that to the channel under it.
+        gaps: rows.map((r) => Math.round(box(r.querySelector(".ib-line2")).top - end(r.querySelector(".ib-title")))),
+        under: rows.map((r) => Math.round(box(r.querySelector(".ib-line3")).top - end(r.querySelector(".ib-line2")))),
       };
     }, ids);
   await expect(shown.locator(`.ib-item[data-id="${ids[3]}"]`)).toHaveCount(1);
   const before = await read();
   expect(new Set(before.heights).size, `rows of ${before.heights}`).toBe(1);
-  expect(Math.max(...before.gaps) - Math.min(...before.gaps), `from the text to the channel: ${before.gaps}`).toBeLessThanOrEqual(1);
+  for (const at of ["gaps", "under"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
   await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
   await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
   await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");

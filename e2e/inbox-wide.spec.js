@@ -1178,7 +1178,13 @@ test("what is news with the conversation read from its start: a message of the p
     });
     await one.shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
     await expect(one.after.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
+    // Read from further up, it is told and not shown at once: the place stays, and the button leads to it.
+    const news = one.after.locator(".ib-newmsg");
+    await expect(news).toHaveText("1 nuovo messaggio ↓");
+    expect(await one.after.locator(".ib-thread").evaluate((t) => Math.round(t.scrollTop))).toBeLessThanOrEqual(1);
+    await news.click();
     await expect(one.after.locator(".ib-msg", { hasText: "torna sabato" })).toBeInViewport({ ratio: 1 });
+    await expect(news).toBeHidden();
     await page.unrouteAll({ behavior: "ignoreErrors" });
     // A reply to a request nobody has taken: heard on the page on screen before the next one is drawn, or only by the next.
     for (const slow of ["the page", "the messages"]) {

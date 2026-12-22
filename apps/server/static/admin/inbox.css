@@ -464,7 +464,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     /* «Take over» and «Hand back» take turns in a place as wide as both: taking over moves no other button, and gives the
        buttons no other row. */
     .ib-buttons>.btn[data-other]{display:inline-grid;justify-items:center;align-content:center;gap:0}
-    .ib-buttons>.btn[data-other]::after{content:attr(data-other);height:0;visibility:hidden;overflow:hidden}
+    .ib-buttons>.btn[data-other]::after{content:attr(data-other);height:0;visibility:hidden;overflow:hidden;font-weight:600}
+    .ib-buttons>.btn.primary[data-other]::after{font-weight:500}
     .ib-head .ib-as{text-align:start}
     .ib-head:not(:has(.ib-head-lines.open)) :is(.ib-as,.ib-team-history,.ib-head-from){display:none}
     .ib-head-info{align-items:baseline}
