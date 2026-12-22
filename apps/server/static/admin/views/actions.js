@@ -119,7 +119,7 @@ function actionForm(x) {
     headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
     timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
-    // A new action that writes asks first (as the API does without `confirm`): the box follows the method until touched.
+    // A new action that writes asks first: the box follows the method until touched.
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? (x?.method ?? "POST") !== "GET" }),
     requireUser: h("input", { type: "checkbox", checked: x?.requireUser ?? false }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),

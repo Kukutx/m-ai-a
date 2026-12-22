@@ -25,7 +25,7 @@
   of a greyed-out form. Those who can change them still get the form.
 - **Analytics: a topic's suggested article shows its first two points**, the rest behind «Show all», so one long
   article no longer makes its row many times taller than the others.
-- **Actions: a new action that writes asks the visitor first**, as the API does; the box follows the method until a
+- **Actions: a new action made in the console that writes asks the visitor first**; the box follows the method until a
   person touches it, and a saved action keeps its own setting unless a read is changed into a write.
 
 ## Per i clienti
