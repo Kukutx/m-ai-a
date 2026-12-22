@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 
 const dir = join(import.meta.dirname, "..", "static", "admin");
 const ui = readFileSync(join(dir, "lib", "ui.js"), "utf8");
-const icons = new Set([...(ui.match(/const ICONS = \{([\s\S]*?)\n\};/)?.[1] ?? "").matchAll(/^\s+"?([\w-]+)"?:/gm)].map((m) => m[1]));
+const keysOf = (source: string, name: string) => [...(source.match(new RegExp(`const ${name} = \\{([\\s\\S]*?)\\n\\}\\s*;`))?.[1] ?? "").matchAll(/^\s+"?([\w-]+)"?:/gm)].map((m) => m[1]);
+// ICONS holds the menu's own too (lib/tokens.js).
+const icons = new Set([...keysOf(ui, "ICONS"), ...keysOf(readFileSync(join(dir, "lib", "tokens.js"), "utf8"), "MENU_ICONS")]);
 
 /** The literal names in the first argument of each call to icon(), rowAction() or act(), by file. */
 function namesUsed(): [string, string][] {
