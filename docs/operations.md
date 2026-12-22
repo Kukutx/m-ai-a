@@ -655,6 +655,10 @@ schedule. No downtime, no lost sessions:
    that wrote it matches, and once that key is removed, a message from before
    the erasure that the provider delivers again can bring the person back as a
    new thread.
+   The audit log names an erased visitor or user by a hash keyed with
+   `SECRET_KEY`: once the former key is removed, erasures recorded before the
+   rotation are found by action and date, no longer by the person's id
+   (`?targetId=`). Look up the ones you still need to show before removing it.
 
 Single sign-on attempts in progress during the switch (a few minutes) may
 need to be retried, and held sign-in attempts start over (they are keyed with

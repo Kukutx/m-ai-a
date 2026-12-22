@@ -110,7 +110,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     };
     const fields = { ...(body.email ? { email: body.email } : {}), ...(body.phone ? { phone: body.phone } : {}), ...(body.message ? { message: body.message } : {}) };
     d.chat
-      .withAck(id, () => d.client.handoffContact(id, fields))
+      .withAck(id, () => d.chat.human.sent(() => d.client.handoffContact(id, fields)))
       .then((r) => {
         // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
         closed(t.contactFormSent.replace("{contact}", body.email || body.phone));
@@ -121,7 +121,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
         // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
         if (d.chat.ackRefused(err)) return;
         if (err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "handoff_taken") return closed(t.contactFormTaken);
-        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : t.contactFormFailed);
+        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : err instanceof ApiError && err.code === "rate_limited" ? t.handoffLimited : t.contactFormFailed);
       });
   });
   forms.set(vm, form);
