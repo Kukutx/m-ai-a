@@ -280,6 +280,7 @@ they are separate, the backup storage, and the messaging provider of each channe
 | Data | Kept |
 | --- | --- |
 | Conversations, messages, attachments, live events | The tenant's *retention days* (`PATCH /v1/admin/settings` `retentionDays`, or *Settings* in the console; owners only), else `DEFAULT_RETENTION_DAYS`; `0` keeps them. Counted from the last message |
+| A run waiting for the visitor's answer (`run_parks`: the conversation with the model so far, as the model saw it, so masked when the assistant masks personal data; the passages found; who asks) | Until the run goes on: the answer, a stop or the question's 2-minute expiry deletes it, and so does the end of the run in any other way. Deleted with its conversation (by the visitor, an erasure request, the retention period or the tenant's deletion). Never logged; the conversation export includes the answer's text so far, as for any answer in progress |
 | Streamed pieces of an answer's text | 1 hour after the answer ended (the message keeps the full text; only how many pieces there were stays, for the run inspector). The answer's other events follow the conversation |
 | Long-term memory | The same period, counted from the fact's last use |
 | Searches and topic reports | The same period |

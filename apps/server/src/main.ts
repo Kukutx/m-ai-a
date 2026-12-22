@@ -39,6 +39,8 @@ await s.bus.listen().catch(exitOnDatabase);
 // AI models connected in the console; reloaded after each change and every few seconds.
 await s.connections.refresh().catch((err: unknown) => log.warn({ err }, "model connections could not be loaded"));
 s.connections.start();
+// Parked runs that can go on (answers given while no instance could take them up, questions expired meanwhile).
+void s.parking.resumeDue().catch((err: unknown) => log.warn({ err }, "continuing parked runs failed"));
 
 const worker = cfg.RUN_WORKER
   ? new JobWorker(sql, log, {
@@ -106,6 +108,8 @@ const expireDue = () => {
 const timers = [
   // Every instance looks for lost runs: each run is ended by one UPDATE, so they never clash.
   setInterval(() => void s.executor.reapStale(cfg.RUN_REAPER_STALE_MS).catch((err) => log.warn({ err }, "reaper failed")), cfg.RUN_REAPER_INTERVAL_MS),
+  // Every instance continues parked runs that can go on: questions past their expiry, answers no instance took up.
+  setInterval(() => void s.parking.resumeDue().catch((err) => log.warn({ err }, "continuing parked runs failed")), cfg.RUN_REAPER_INTERVAL_MS),
   // Every instance ends waits past their limit: each under its conversation's row lock, skipped when another holds it.
   setInterval(expireDue, cfg.HANDOFF_EXPIRY_INTERVAL_MS),
   maintenance("rate-limit-sweep", 3600_000, () => s.limiter.sweep()),

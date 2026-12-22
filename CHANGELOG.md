@@ -2,6 +2,21 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 067** adds six nullable columns to `run_inputs` (`tool_name`, `args_digest`, `tool_version`, `expires_at`, `answered_at`, `taken_at`; no default, so nothing is rewritten) and lets `data` be empty until the visitor answers. It waits at most 5 s for the table's lock (then nothing changes and the server stops, to be started again). A 1.0.54 server still running during a rolling update keeps working: an answer to one of its runs reaches it as before. A run of this version waiting for a visitor while its answer goes to a 1.0.54 server is not confirmed (`409`), so its action is not performed and the visitor can ask again. Rolling back leaves the columns unused.
+- **Migration 077** adds the table `run_parks` (one row per run waiting for the visitor's answer; empty at the upgrade) and a trigger on `runs` that deletes a run's row when the run ends. It changes no existing row and waits at most 5 s for the lock of `runs` (then nothing changes and the server stops, to be started again). While 1.0.54 servers still run during a rolling update, their reaper ends a run that a 1.0.55 server parked as interrupted (`executor_lost`) once it has waited 12 s, as a restart did before. Rolling back does the same to the runs waiting at that moment, and leaves the table unused.
+
+### Changed
+
+- **A question to the visitor no longer holds a place, and a deploy keeps it.** When the assistant asked the visitor to confirm an action, or waited for a tool of the page, its run kept its place for up to the 2 minutes the question waits, checking every 0.4 s for the answer, and a restart, a deploy or a lost instance ended it as interrupted («the answer was interrupted, try again»), so the visitor's yes came to nothing. The run now parks once the question is sent: what it goes on from is stored in the database and its place is freed, so visitors deciding hold none of `MAX_CONCURRENT_RUNS`. The answer, a stop or the question's expiry continues it on whichever instance receives it, also after a restart; one instance only, so it never goes on twice. The visitor sees the same events, run id and answer as before, and going on calls no model again. Questions on a text-only channel are still declined at once. What is parked is personal data for the time the visitor decides: it is the conversation as the model saw it (masked when the assistant masks personal data), deleted when the run goes on or ends and with its conversation, and never logged. How it works: [operations](docs/operations.md#stopping-and-restarting), [privacy](docs/privacy.md#how-long-it-is-kept).
+
+### Fixes
+
+- **A confirmation applies to the call it was given for.** When the visitor allows an action (or a page tool returns its result), the answer now covers that call only: that tool, those exact arguments, the action as it was saved when the visitor was asked, used once. A later call asks again, also when it is the same action with the same arguments, and also when the model provider sends no call ids or repeats one: each call has an id of its own in its run (`callId` in `tool.started`, `tool.input_required` and `tool.completed`), so the widget, the console's answer details and the trace show each call apart. An action or MCP server saved again, turned off or deleted while the visitor was asked is not performed, and the model is told so. An answer is accepted once, while the run waits for it: a second one is `409` `already_answered` as before, and one after the 2-minute time-out is `409` `not_waiting`. Tools that call no action (search, handoff, playbooks) are unchanged.
+
 ## 1.0.54
 
 ### Before you upgrade

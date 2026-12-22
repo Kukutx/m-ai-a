@@ -51,6 +51,7 @@ import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRe
 import { lostRunMessage, pausedRunMessage } from "../../runs/executor.js";
 import { postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
 import { RunEventInbox } from "../../runs/events.js";
+import { answerQuestion } from "../../runs/inputs.js";
 import { handoffTaken, requestHandoff } from "../../runs/handoff.js";
 import { cancelRequest } from "../../runs/handoffWaits.js";
 import {
@@ -594,10 +595,12 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     async (c) => {
       const run = await ownedRunOr404(c, param(c, "id"));
       if (run.status === "queued" || run.status === "running") {
-        // Local executor aborts now; an executor on another instance sees the status on its next heartbeat.
-        if (!s.executor.cancelLocal(run.id)) {
-          await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${run.id} AND status IN ('queued', 'running')`;
-        }
+        // Local executor aborts now; an executor on another instance sees the status on its next heartbeat. A run parked
+        // at a question ends now, stopped (its parked conversation is cleared); one parking here at this moment, still
+        // in this executor, when its park is stored (runs/parking.ts).
+        s.executor.cancelLocal(run.id);
+        await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${run.id} AND status IN ('queued', 'running')`;
+        await s.parking.resume(run.id);
       }
       const fresh = await ownedRunOr404(c, run.id);
       return c.json(toRun(fresh), 202);
@@ -758,7 +761,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       summary: "Answer a tool.input_required event",
       description:
         "Send the result of a page tool (`output`, optional `isError`) or the visitor's decision on an action " +
-        "(`approved`). Each call id can be answered once. While the widget is paused it is still accepted (204): the run then ends with " +
+        "(`approved`). Each call id can be answered once, while the run waits for it, and the answer applies to that call only: " +
+        "a later call, even of the same tool with the same arguments, asks again. While the widget is paused it is still accepted (204): the run then ends with " +
         "run.cancelled (reason `widget_paused`) without performing the action or calling the model again.",
       auth: "session",
       body: ToolResultRequest,
@@ -767,15 +771,23 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     async (c, { body }) => {
       const run = await ownedRunOr404(c, param(c, "id"));
       if (run.status !== "running") throw conflictBecause("the run is not waiting for input", "not_waiting");
-      // Only call ids the run actually asked for are accepted.
-      const asked = await sql`
-        SELECT 1 FROM run_events WHERE run_id = ${run.id} AND type = 'tool.input_required' AND data->>'callId' = ${body.callId} LIMIT 1`;
-      if (!asked.length) throw notFound("tool call");
       const data = { approved: body.approved ?? null, output: body.output ?? null, isError: body.isError ?? false };
-      const rows = await sql`
-        INSERT INTO run_inputs (run_id, call_id, data) VALUES (${run.id}, ${body.callId}, ${sql.json(data as never)})
-        ON CONFLICT DO NOTHING RETURNING call_id`;
-      if (!rows.length) throw conflictBecause("this tool call was already answered", "already_answered");
+      // Only questions the run recorded are answered, once, while it waits (runs/inputs.ts).
+      const outcome = await answerQuestion(sql, run.id, body.callId, data);
+      if (outcome === "answered") throw conflictBecause("this tool call was already answered", "already_answered");
+      if (outcome === "closed") throw conflictBecause("the run is not waiting for input", "not_waiting");
+      if (outcome === "unknown") {
+        // A run of an older instance during a rolling update records its question as an event only (until 1.0.58).
+        const asked = await sql`
+          SELECT 1 FROM run_events WHERE run_id = ${run.id} AND type = 'tool.input_required' AND data->>'callId' = ${body.callId} LIMIT 1`;
+        if (!asked.length) throw notFound("tool call");
+        const rows = await sql`
+          INSERT INTO run_inputs (run_id, call_id, data) VALUES (${run.id}, ${body.callId}, ${sql.json(data as never)})
+          ON CONFLICT DO NOTHING RETURNING call_id`;
+        if (!rows.length) throw conflictBecause("this tool call was already answered", "already_answered");
+      }
+      // The run parked at this question goes on (here, or on the instance that claims it first).
+      void s.parking.resume(run.id).catch((err: unknown) => s.log.error({ err, run: run.id }, "could not continue a parked run"));
       return c.body(null, 204);
     },
   );

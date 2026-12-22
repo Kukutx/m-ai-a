@@ -84,7 +84,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
   async function stopRuns(conversationId: string): Promise<void> {
     const active = await sql<{ id: string }[]>`SELECT id FROM runs WHERE conversation_id = ${conversationId} AND status IN ('queued', 'running')`;
     for (const r of active) {
-      if (!s.executor.cancelLocal(r.id)) await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${r.id} AND status IN ('queued', 'running')`;
+      s.executor.cancelLocal(r.id);
+      await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${r.id} AND status IN ('queued', 'running')`;
+      // A run parked at a question ends now, stopped (also one parking at this moment, once its park is stored).
+      await s.parking.resume(r.id);
     }
   }
 
