@@ -50,17 +50,22 @@ export async function openRow(row) {
   return row;
 }
 
+/** Presses one of a row's actions: its button, or its entry in the row's «More actions» where it is there. */
+export async function pressInRow(row, name, action) {
+  const button = row.getByRole("button", { name: action, exact: true });
+  const more = row.getByRole("button", { name: `More actions for ${name}` });
+  await button.or(more).filter({ visible: true }).first().waitFor();
+  if (await button.isVisible()) return button.click();
+  await more.filter({ visible: true }).click();
+  await row.page().getByRole("menuitem", { name: action, exact: true }).click();
+}
+
 /** Opens `d` and returns the dialog; `sources` from rowSources. */
 async function openDialog(page, d, sources) {
   await goTo(page, d.view);
   if (d.row) {
     const row = await openRow(shown(page).locator("tr", { hasText: sources[d.row].name }).first());
-    const button = row.getByRole("button", { name: d.open, exact: true });
-    if (await button.isVisible()) await button.click();
-    else {
-      await row.getByRole("button", { name: `More actions for ${sources[d.row].name}` }).filter({ visible: true }).click();
-      await page.getByRole("menuitem", { name: d.open, exact: true }).click();
-    }
+    await pressInRow(row, sources[d.row].name, d.open);
   } else await shown(page).getByRole("button", { name: d.open, exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: d.name });
   await expect(dialog).toBeVisible();

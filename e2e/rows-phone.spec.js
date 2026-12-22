@@ -3,7 +3,7 @@
 // screen reader; open rows stay open when the page draws itself again, and nothing moves by itself. A wider screen shows
 // every column as before.
 import { expect, seed, signIn, test } from "./helpers.js";
-import { goTo, openRow, rowSources } from "./dialog-actions.js";
+import { goTo, openRow, pressInRow, rowSources } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -164,8 +164,7 @@ test("a name that is a link keeps its link, and a wider screen shows the table a
     await signIn(page);
     await goTo(page, "knowledge");
     const row = await openRow(shown(page).locator("tr", { hasText: sources.manual.name }));
-    await row.getByRole("button", { name: `More actions for ${sources.manual.name}` }).filter({ visible: true }).click();
-    await page.getByRole("menuitem", { name: "Documents", exact: true }).click();
+    await pressInRow(row, sources.manual.name, "Documents");
     const doc = page.getByRole("dialog", { name: /documents/i }).locator("tbody tr").first();
     const link = doc.locator("a:visible");
     await expect(doc.locator(".row-head")).toContainText("Opening hours");
