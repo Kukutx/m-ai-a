@@ -1,5 +1,5 @@
-// The AI notice (1.0.56): where it shows (theme.aiNotice), its one short line, the privacy notice always in the menu, and
-// its setting in the widget editor.
+// The AI notice (1.0.56): where it shows (theme.aiNotice), its one short line, the AI tag beside the assistant's name where it
+// is off (a new widget), the privacy notice always in the menu, and its setting in the widget editor.
 import { answeringAssistant, expect, expectAccessible, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
@@ -24,6 +24,7 @@ async function ask(page) {
   await page.locator(".ga-suggestion").first().click();
   await expect(page.locator(".ga-msg-assistant .ga-actions").first()).toBeVisible();
 }
+const tag = (page) => page.locator(".ga-header .ga-tag");
 const footer = (page) => page.locator(".ga-footer .ga-disclaimer");
 const start = (page) => page.locator(".ga-body .ga-disclaimer");
 const menuLink = async (page) => {
@@ -32,10 +33,10 @@ const menuLink = async (page) => {
 };
 
 for (const welcomeStyle of ["bubble", "hero"]) {
-  test(`start (${welcomeStyle}), a new widget's own: one quiet line once, under the greeting; nothing under the input box; the privacy notice in the menu`, async ({ page }) => {
-    const w = await town.widget(page.request, { privacyUrl: PRIVACY, welcomeStyle });
-    expect(w.theme.aiNotice).toBe("start");
+  test(`start (${welcomeStyle}): one quiet line once, under the greeting; nothing under the input box; the privacy notice in the menu`, async ({ page }) => {
+    const w = await town.widget(page.request, { privacyUrl: PRIVACY, welcomeStyle, aiNotice: "start" });
     await open(page, w);
+    await expect(tag(page)).toHaveCount(0);
     await expect(start(page)).toHaveCount(1);
     await expect(start(page).getByRole("button", { name: "AI can make mistakes" })).toBeVisible();
     await expect(start(page).getByRole("link")).toHaveCount(0);
@@ -58,7 +59,7 @@ for (const welcomeStyle of ["bubble", "hero"]) {
 }
 
 test("start: a page reloaded on a conversation has the notice as its first line, once", async ({ page }) => {
-  const w = await town.widget(page.request, { privacyUrl: PRIVACY, resumeConversation: "continue" });
+  const w = await town.widget(page.request, { privacyUrl: PRIVACY, resumeConversation: "continue", aiNotice: "start" });
   await open(page, w);
   await ask(page);
   await page.reload();
@@ -93,15 +94,61 @@ test("always: one short line with the privacy link under the input box before an
   await expectAccessible(page);
 });
 
-test("off: no line at all, the privacy notice in the menu, the AI tag on answers", async ({ page }) => {
-  const w = await town.widget(page.request, { privacyUrl: PRIVACY, aiNotice: "off" });
+test("off, a new widget's own: no line at all; the AI tag beside the name before the first answer, and on answers; the privacy notice in the menu", async ({ page }) => {
+  const w = await town.widget(page.request, { privacyUrl: PRIVACY });
+  expect(w.theme.aiNotice).toBe("off");
   await open(page, w);
   await expect(start(page)).toHaveCount(0);
+  await expect(tag(page)).toBeVisible();
+  await expect(page.locator(".ga-panel")).toHaveAccessibleDescription("Assistant powered by artificial intelligence");
+  await expectAccessible(page);
   await ask(page);
   await expect(page.locator(".ga-disclaimer-text, .ga-disclaimer-short, .ga-disclaimer:visible")).toHaveCount(0);
   await expect(footer(page)).toBeHidden();
+  await expect(tag(page)).toBeVisible();
   await expect(page.locator(".ga-msg-assistant .ga-ai").first()).toBeVisible();
   await expect(await menuLink(page)).toHaveAttribute("href", PRIVACY);
+});
+
+test("off: beside a long name the AI tag is whole, and the header's buttons keep their place, down to 320 px and with large text", async ({ page }) => {
+  const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const made = await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name: "Virtual assistant of the public relations office of the municipality", sourceIds: assistant.sourceIds, handoff: { enabled: true } } });
+  const long = await made.json();
+  const heads = () =>
+    page.evaluate(() => {
+      const root = document.querySelector("[data-m-ai-a]").shadowRoot;
+      const box = (el) => el.getBoundingClientRect();
+      const panel = box(root.querySelector(".ga-panel"));
+      const t = root.querySelector(".ga-tag");
+      const buttons = [...root.querySelectorAll(".ga-header .ga-icon-btn")].filter((b) => b.checkVisibility());
+      return {
+        buttons: buttons.map((b) => Math.round(panel.right - box(b).right)),
+        inside: buttons.every((b) => box(b).right <= panel.right && box(b).left >= panel.left),
+        tag: t && { word: t.querySelector("[aria-hidden]").textContent, clear: box(t).left >= box(root.querySelector(".ga-title h2")).right && box(t).right <= Math.min(...buttons.filter((b) => box(b).left > box(t).left).map((b) => box(b).left)), inHeader: box(t).top >= box(root.querySelector(".ga-header")).top && box(t).bottom <= box(root.querySelector(".ga-header")).bottom, whole: t.scrollWidth <= t.clientWidth && box(t).height > 10 },
+      };
+    });
+  try {
+    for (const preset of ["institutional", "default"]) {
+      const [off, always] = [await town.widget(page.request, { preset }, { assistantId: long.id }), await town.widget(page.request, { preset, aiNotice: "always" }, { assistantId: long.id })];
+      for (const [width, height, textScale] of [[320, 640, 1], [390, 844, 1.3], [1366, 768, 1]]) {
+        await page.setViewportSize({ width, height });
+        const seen = [];
+        for (const w of [always, off]) {
+          await open(page, w);
+          await page.locator("[data-m-ai-a]").evaluate((el, x) => el.style.setProperty("--ga-text-scale", x), String(textScale));
+          await page.waitForTimeout(300);
+          seen.push(await heads());
+        }
+        const at = `${preset} ${width} px, text ${textScale}`;
+        expect(seen[0].tag, at).toBeNull();
+        expect(seen[1].tag, at).toEqual({ word: "AI", clear: true, inHeader: true, whole: true });
+        expect(seen[1].inside, at).toBe(true);
+        expect(seen[1].buttons, at).toEqual(seen[0].buttons);
+      }
+    }
+  } finally {
+    await page.request.delete(`/v1/admin/assistants/${long.id}`, { headers: headers() });
+  }
 });
 
 test("a text of the site is shown word for word, not folded, at the start and under the input box", async ({ page }) => {
@@ -121,7 +168,7 @@ test("a text of the site is shown word for word, not folded, at the start and un
   }
 });
 
-test("the console: where the AI notice shows, saved; «Not shown» says what the site must then do; a widget of before has «Always»", async ({ page }) => {
+test("the console: where the AI notice shows, saved; «Not shown», a new widget's own, says what visitors see all the same; a widget of before has «Always»", async ({ page }) => {
   const theme = async (id) => (await (await page.request.get(`/v1/admin/widgets/${id}`, { headers: headers() })).json()).theme;
   const w = await town.widget(page.request, { privacyUrl: PRIVACY }, { name: "AI notice e2e" });
   await signIn(page);
@@ -132,19 +179,25 @@ test("the console: where the AI notice shows, saved; «Not shown» says what the
   };
   const form = page.locator("dialog[open]").last();
   const field = form.getByLabel("AI notice", { exact: true });
-  const must = form.getByText("Visitors must still be told that they are talking to an AI, for example in the greeting.");
+  const seen = form.getByText("Visitors see the “AI” tag beside the assistant's name, at the top of the chat.");
   await edit();
-  await expect(field).toHaveValue("start");
+  await expect(field).toHaveValue("off");
+  await expect(seen).toBeVisible();
+  await expect(field).toHaveAccessibleDescription(/“AI” tag beside the assistant's name/);
   await expect(field.locator("option")).toHaveText(["At the start of the conversation", "Always, under the input box", "Not shown"]);
-  await expect(must).toBeHidden();
+  await field.selectOption("start");
+  await expect(seen).toBeHidden();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await theme(w.id)).aiNotice).toBe("start");
+  await page.reload();
+  await edit();
   await field.selectOption("off");
-  await expect(must).toBeVisible();
-  await expect(field).toHaveAccessibleDescription(/Visitors must still be told/);
+  await expect(seen).toBeVisible();
   await form.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await theme(w.id)).aiNotice).toBe("off");
-  // The check before publication warns, and does not block.
+  // The check before publication passes on the tag.
   const check = (await (await page.request.get(`/v1/admin/widgets/${w.id}/readiness`, { headers: headers() })).json()).items.find((i) => i.id === "ai_disclosure");
-  expect(check).toMatchObject({ state: "todo", severity: "advice", reason: "notice_off" });
+  expect(check).toMatchObject({ state: "ok", reason: "tag" });
   // A theme sent without the setting, as a widget saved before 1.0.56 has it: under the input box, kept by a save.
   const { aiNotice: _, ...before } = await theme(w.id);
   expect((await page.request.patch(`/v1/admin/widgets/${w.id}`, { headers: headers(), data: { theme: before } })).status()).toBe(200);
@@ -156,5 +209,5 @@ test("the console: where the AI notice shows, saved; «Not shown» says what the
   await page.reload();
   await page.getByRole("button", { name: "New widget" }).click();
   await openCategory(page, "Texts for visitors");
-  await expect(field).toHaveValue("start");
+  await expect(field).toHaveValue("off");
 });

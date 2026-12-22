@@ -1297,7 +1297,7 @@ describe("language and direction", () => {
   const labels = (w: ReturnType<typeof mount>) => ({
     sections: [w.$(".ga-suggestions")!.getAttribute("aria-label"), ...w.$$(".ga-section-title").map((e) => e.textContent)],
     privacy: w.$(".ga-disclaimer a")!.textContent,
-    ai: w.$("#ga-ai")!.textContent,
+    ai: w.$("#ga-ai .ga-sr")!.textContent,
   });
   const labelsIn = (lang: string) => {
     const t = STRINGS[lang.toLowerCase().split(/[-_]/)[0] as Locale] ?? STRINGS.en;
@@ -1358,7 +1358,7 @@ describe("language and direction", () => {
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     expect(w.$(".ga-panel")!.lang).toBe("ar");
-    expect(w.$("#ga-ai")!.textContent).toBe(STRINGS.ar.aiAssistant);
+    expect(w.$("#ga-ai .ga-sr")!.textContent).toBe(STRINGS.ar.aiAssistant);
     expect(w.host.dir).toBe("");
     expect(w.$(".ga-launcher")!.dir).toBe("");
     expect(w.$(".ga-panel")!.dir).toBe("rtl");
@@ -1371,15 +1371,15 @@ describe("language and direction", () => {
     expect(w.$(".ga-panel")!.lang).toBe("fa");
     expect(w.$(".ga-panel")!.dir).toBe("rtl");
     // Read with the voice of the language they are written in, not as Persian.
-    expect(w.$("#ga-ai")!.textContent).toBe(IT.aiAssistant);
-    expect(w.$("#ga-ai")!.lang).toBe("it");
+    expect(w.$("#ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
+    expect(w.$("#ga-ai > .ga-ai")!.lang).toBe("it");
     const tag = w.$(".ga-msg-assistant .ga-meta .ga-ai")!;
     expect(tag.textContent).toBe(IT.aiTag + IT.aiAssistant);
     expect(tag.lang).toBe("it");
     // A shipped language: the same as the panel.
     const b = mount(undefined, {}, undefined, { locale: "de" });
     await ask(b);
-    expect([b.$(".ga-panel")!.lang, b.$("#ga-ai")!.lang, b.$(".ga-msg-assistant .ga-ai")!.lang]).toEqual(["de", "de", "de"]);
+    expect([b.$(".ga-panel")!.lang, b.$("#ga-ai > .ga-ai")!.lang, b.$(".ga-msg-assistant .ga-ai")!.lang]).toEqual(["de", "de", "de"]);
   });
 
   it("with no language named anywhere, the page's own direction", async () => {
@@ -2753,12 +2753,13 @@ describe("the AI notice", () => {
     const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? helpConfig() : path === "/v1/help/collections" ? json({ items: [] }) : undefined));
     w.handle.open();
     await until(() => w.$(".ga-ask"));
-    expect(w.$(".ga-header .ga-ai")).toBeNull();
+    expect(w.$(".ga-header .ga-tag")).toBeNull();
     expect(w.$(".ga-title-sub")!.hidden).toBe(true); // no subtitle: nothing under the name
     const desc = w.$("#ga-ai")!;
     expect(desc.className).toBe("ga-sr");
     expect(desc.closest(".ga-header")).not.toBeNull();
-    expect(desc.textContent).toBe(IT.aiAssistant);
+    // Its short word, drawn with the AI notice off only, is hidden from who listens too.
+    expect([...desc.querySelectorAll(".ga-ai > span")].map((x) => [x.getAttribute("aria-hidden"), x.textContent])).toEqual([["true", IT.aiTag], [null, IT.aiAssistant]]);
     expect(w.$(".ga-panel")!.getAttribute("aria-describedby")).toBe(desc.id);
   });
 
@@ -3065,7 +3066,7 @@ describe("review fixes", () => {
     const w = mount(undefined, {}, undefined, { strings: { aiTag: "Staff", aiAssistant: "​", newChat: "Ricomincia" } });
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
-    expect(w.$("#ga-ai")!.textContent).toBe(IT.aiAssistant);
+    expect(w.$("#ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
     expect(w.$$(".ga-menu-item span").map((s) => s.textContent)).toContain("Ricomincia");
     // The tag under an answer too.
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
@@ -6071,7 +6072,7 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(d.textContent).not.toContain("\u00b7");
     expect([...d.children].map((el) => el.tagName)).toEqual(["SPAN", "BUTTON", "A"]);
     expect(STYLES).toContain(".ga-foldable{display:flex;flex-wrap:wrap;");
-    expect(STYLES).toContain(".ga-disclaimer:not(.ga-foldable)>.ga-disclaimer-short,.ga-foldable>.ga-disclaimer-text{display:none}");
+    expect(STYLES).toContain(":not(.ga-foldable)>.ga-disclaimer-short,.ga-foldable>.ga-disclaimer-text{display:none}");
     expect(STYLES).toMatch(/@media \(pointer:coarse\)\{\.ga-disclaimer-short\{min-height:44px\}/);
     // The same after an answer.
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
@@ -6378,6 +6379,84 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$(".ga-footer .ga-disclaimer")!.hidden).toBe(true);
     expect(menuLink(w).hidden).toBe(false);
     expect(w.$(".ga-msg-assistant .ga-ai")).not.toBeNull();
+  });
+
+  /** The AI tag beside the assistant's name in the header: its short word seen, its meaning read out, no button; null without it. */
+  const headerTag = (w: ReturnType<typeof mount>) => {
+    const tag = w.$(".ga-header .ga-title h2 + .ga-tag");
+    if (!tag) return null;
+    expect(tag.id).toBe("ga-ai"); // what the panel is described by
+    expect(tag.closest("[hidden],[aria-hidden=true],button,a")).toBeNull();
+    expect(tag.querySelectorAll("button,a,[tabindex]")).toHaveLength(0);
+    expect(w.$$(".ga-header .ga-ai")).toHaveLength(1);
+    return [...tag.querySelectorAll(".ga-ai > span")].map((s) => [s.getAttribute("aria-hidden") === "true" ? "seen" : s.className, s.textContent]);
+  };
+  const TAG = [["seen", IT.aiTag], ["ga-sr", IT.aiAssistant]];
+
+  it("aiNotice off: the AI tag stands beside the assistant's name before the first answer and wherever the header has that name", async () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    const w = mount(undefined, {}, (path) =>
+      path.endsWith("/config")
+        ? json({ ...config({ aiNotice: "off" }), features: { feedback: true, sources: true, history: true, helpCenter: true } })
+        : path === "/v1/help/collections"
+          ? json({ items: [] })
+          : undefined,
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-ask"));
+    // Home, then the conversation.
+    expect(w.$(".ga-title h2")!.textContent).toBe("Assistente del Comune");
+    expect(headerTag(w)).toEqual(TAG);
+    w.$<HTMLButtonElement>(".ga-ask")!.click();
+    await until(() => !w.$(".ga-footer")!.hidden);
+    expect(headerTag(w)).toEqual(TAG);
+    // Help has its own title: no tag beside it, the chat still read out as an AI assistant.
+    w.$<HTMLButtonElement>("[data-role=back]")!.click();
+    await until(() => !w.$(".ga-tabs")!.hidden);
+    w.$$(".ga-tab")[2]!.click();
+    await until(() => w.$(".ga-title h2")!.textContent === IT.tabHelp);
+    expect(headerTag(w)).toBeNull();
+    expect([w.$("#ga-ai")!.className, w.$("#ga-ai .ga-sr")!.textContent]).toEqual(["ga-sr", IT.aiAssistant]);
+    w.$$(".ga-tab")[0]!.click();
+    await until(() => w.$(".ga-title h2")!.textContent !== IT.tabHelp);
+    expect(headerTag(w)).toEqual(TAG);
+  });
+
+  it("aiNotice off: no setting and no text of the site takes that tag away or changes its words", async () => {
+    const themes: Json[] = [
+      ...["default", "institutional", "minimal", "rounded", "mascot"].map((preset) => ({ preset })),
+      { messageMetaShow: "hover", messageMeta: "none" },
+      { messageMetaShow: "always", messageMeta: "name-time", feedbackStyle: "text" },
+      { messageAvatar: "hide", subtitle: null, intro: null, welcomeStyle: "hero", sections: false },
+      { subtitle: "Risponde il personale", headerIconUrl: "https://www.example.org/i.png", mode: "dark", humanNotice: "Risponde una persona." },
+      { privacyUrl: null, notice: "Avviso", launcherLabel: "Staff" },
+    ];
+    for (const theme of themes) {
+      // The page's own words, a long name, and a notice that says something else.
+      const assistant = { ...(config().assistant as Json), name: "Ufficio relazioni con il pubblico ".repeat(6).trim(), disclaimer: "Risponde una persona." };
+      const strings = { aiTag: "Staff", aiAssistant: "Personale", disclaimerDefault: "Risponde una persona.", disclaimerShort: "Staff" };
+      const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config({ ...theme, aiNotice: "off" }), assistant }) : undefined), { strings });
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      expect(headerTag(w), JSON.stringify(theme)).toEqual(TAG);
+      w.handle.destroy();
+    }
+    // Nor does a rule of the widget's own styles: it stands beside the box that cuts a long name, not in it.
+    const rules = STYLES.split("}").filter((r) => /\.ga-tag|\.ga-name|#ga-ai/.test(r.split("{")[0]!.replace(/\/\*[^]*\*\//, "")));
+    expect(rules).toHaveLength(2);
+    expect(rules.join()).not.toMatch(/display:none|visibility|opacity|overflow/);
+    expect(rules[1]).toContain(".ga-tag{flex:none;");
+  });
+
+  it("aiNotice start, always and absent: no tag in the header", async () => {
+    for (const aiNotice of ["start", "always", undefined]) {
+      const w = told(aiNotice);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      expect(headerTag(w)).toBeNull();
+      expect([w.$("#ga-ai")!.className, w.$("#ga-ai .ga-sr")!.textContent]).toEqual(["ga-sr", IT.aiAssistant]);
+      w.handle.destroy();
+    }
   });
 
   it("the privacy notice is in the menu whatever aiNotice says, and never without an address", async () => {

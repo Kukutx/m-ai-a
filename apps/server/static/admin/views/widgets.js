@@ -1411,14 +1411,14 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
-    // Where the AI notice shows (1.0.56): a new widget starts as the API makes it, one saved before it has it under the box.
+    // Where the AI notice shows (1.0.56): a new widget starts as the API makes it (not shown), one saved before it has it under the box.
     aiNotice: choice(
       [
         ["start", tx("At the start of the conversation")],
         ["always", tx("Always, under the input box")],
         ["off", tx("Not shown")],
       ],
-      w ? (t.aiNotice ?? "always") : (t.aiNotice ?? "start"),
+      t.aiNotice ?? (w ? "always" : "off"),
     ),
     // Empty: the widget's built-in line in the visitor's language (the placeholder shows it in the console's).
     humanNotice: h("input", { value: t.humanNotice ?? "", maxlength: 200, placeholder: tx("A person from the team is answering you, not the AI."), "data-placeholder": "default" }),
@@ -1575,10 +1575,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
-  // Not shown: what the site must then do, in place of where the notice's text is.
+  // Not shown: what visitors see all the same, in place of where the notice's text is.
   const aiNotice = narrow(field(tx("AI notice"), f.aiNotice));
   const syncAiNotice = () =>
-    setHint(aiNotice, f.aiNotice.value === "off" ? tx("Visitors must still be told that they are talking to an AI, for example in the greeting.") : tx("The text is in the assistant, under “{0}”.", tx("Disclaimer")));
+    setHint(aiNotice, f.aiNotice.value === "off" ? tx("Visitors see the “AI” tag beside the assistant's name, at the top of the chat.") : tx("The text is in the assistant, under “{0}”.", tx("Disclaimer")));
   f.aiNotice.addEventListener("change", syncAiNotice);
   syncAiNotice();
   // The languages answers are written in (1.0.47): the widget's main language first, read as the server reads it (its

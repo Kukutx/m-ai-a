@@ -22,7 +22,7 @@ test("the seeded widget asks for no acknowledgement", async ({ page }) => {
 });
 
 test("asks the visitor to acknowledge the privacy notice before the first question, once", async ({ page, request }) => {
-  const { widget, headers, remove } = await widgetWith(request, { privacyUrl: NOTICE, privacyAck: { enabled: true } });
+  const { widget, headers, remove } = await widgetWith(request, { privacyUrl: NOTICE, privacyAck: { enabled: true }, aiNotice: "start" });
   try {
     await page.goto(`/demo?widget=${widget.id}`);
     await page.getByRole("button", { name: "Virtual assistant" }).click();
@@ -31,7 +31,7 @@ test("asks the visitor to acknowledge the privacy notice before the first questi
     await expect(block).toBeVisible();
     await expect(block.getByRole("button", { name: "I have read" })).not.toHaveAttribute("aria-describedby", /./);
     await expect(block.getByRole("link", { name: /privacy notice/ })).toHaveAttribute("href", NOTICE);
-    // The AI notice stays outside it: at the start of the conversation in a new widget (1.0.56).
+    // The AI notice stays outside it.
     await expect(page.locator(".ga-body .ga-disclaimer")).toBeVisible();
     await expectAccessible(page);
 

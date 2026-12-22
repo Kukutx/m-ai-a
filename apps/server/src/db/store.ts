@@ -1066,8 +1066,8 @@ export async function getWidget(sql: Tx, tenantId: string, id: string): Promise<
 
 /**
  * A channel widget (1.0.52) starts paused, by `by`: its pause is the channel's switch, and a channel is off until
- * someone switches it on (resume) once it is connected. A new widget shows the AI notice at the start of the conversation
- * (`theme.aiNotice`, 1.0.56), unless `input` says where: written with it, as an absent one means a widget of before.
+ * someone switches it on (resume) once it is connected. A new widget does not show the AI notice, only its AI tag
+ * (`theme.aiNotice` off, 1.0.56), unless `input` says where: written with it, as an absent one means a widget of before.
  */
 export async function createWidget(
   sql: Tx,
@@ -1084,7 +1084,7 @@ export async function createWidget(
                          features, daily_token_budget, identity_secret, access, sign_in_url, sign_in_message, texts,
                          answer_languages, source_language_note, paused_at, paused_by, pause_mode)
     VALUES (${id}, ${tenantId}, ${channel ? "channel" : "website"}, ${input.assistantId}, ${input.name}, ${input.allowedOrigins},
-            ${sql.json({ ...input.theme, aiNotice: input.theme.aiNotice ?? "start" })}, ${input.defaultLocale}, ${sql.json(input.features)},
+            ${sql.json({ ...input.theme, aiNotice: input.theme.aiNotice ?? "off" })}, ${input.defaultLocale}, ${sql.json(input.features)},
             ${input.dailyTokenBudget}, ${encryptedSecret}, ${input.access}, ${input.signInUrl}, ${input.signInMessage},
             ${sql.json(withoutEmpty(input.texts ?? {}) as never)}, ${answer.list}, ${answer.note},
             ${channel ? sql`now()` : null}, ${channel ? by : null}, ${channel ? "notice" : null})

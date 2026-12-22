@@ -1,7 +1,7 @@
 /**
- * Where the widget shows the AI notice (theme.aiNotice, 1.0.56): a new widget at the start of the conversation; one saved
- * before the setting under the input box, as before; `off` is nobody's default. The check before publication reads the
- * greeting while the notice is off. Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
+ * Where the widget shows the AI notice (theme.aiNotice, 1.0.56): a new widget not at all (`off`: its AI tag stands beside the
+ * assistant's name); one saved before the setting under the input box, as before. The check before publication reads the
+ * words of a notice only while it shows. Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,8 +23,8 @@ import { listTemplates } from "../src/templates/assistants.js";
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
 
-describe("the AI notice is never switched off for anyone", () => {
-  it("no template sets where it shows, and no migration touches it: a widget saved before keeps the notice it had", () => {
+describe("the AI notice of a widget saved before the setting", () => {
+  it("no template sets where it shows, and no migration touches it: it keeps the notice it had", () => {
     for (const lang of ["en", "it", "zh"] as const) for (const t of listTemplates(lang)) expect(t.widget.theme ?? {}, t.id).not.toHaveProperty("aiNotice");
     const dir = join(import.meta.dirname, "..", "migrations");
     for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), "utf8"), f).not.toContain("aiNotice");
@@ -84,12 +84,12 @@ describe.skipIf(!DB)("where the AI notice shows (postgres)", () => {
     }
   });
 
-  it("a new widget: at the start of the conversation, saved with it and served to visitors", async () => {
+  it("a new widget, whatever its style: no notice, saved with it and served to visitors", async () => {
     for (const body of [{}, { theme: { accentColor: "#0b5cad" } }, { theme: { preset: "institutional" } }]) {
       const w = await widget(body);
-      expect(w.theme.aiNotice).toBe("start");
-      expect((await saved(w.id)).aiNotice).toBe("start");
-      expect((await config(w.id)).theme.aiNotice).toBe("start");
+      expect(w.theme.aiNotice).toBe("off");
+      expect((await saved(w.id)).aiNotice).toBe("off");
+      expect((await config(w.id)).theme.aiNotice).toBe("off");
     }
   });
 
@@ -110,7 +110,7 @@ describe.skipIf(!DB)("where the AI notice shows (postgres)", () => {
 
   it("each value is kept and served; another one is refused, naming the field", async () => {
     const w = await widget();
-    for (const value of ["off", "always", "start"]) {
+    for (const value of ["start", "always", "off", "start"]) {
       expect((await patch(w.id, { theme: { aiNotice: value } })).theme.aiNotice).toBe(value);
       expect((await config(w.id)).theme.aiNotice).toBe(value === "always" ? undefined : value);
       expect((await patch(w.id, { name: `Site ${value}` })).theme.aiNotice).toBe(value);
@@ -139,24 +139,16 @@ describe.skipIf(!DB)("where the AI notice shows (postgres)", () => {
     expect(await notices({ disclaimer: OWN, texts: { en: { disclaimer: LANGUAGE_FILES.en.newAssistant.disclaimer } } })).toEqual([OWN, { [LANGUAGE_FILES.en.newAssistant.disclaimer]: "" }]);
   });
 
-  it("the check before publication: off, the greeting must say it, in each language shown; a warning, and none with the other values", async () => {
-    const a = await json(req("POST", "/v1/admin/assistants", { name: "Sportello", greeting: "Ciao! Come posso aiutarti?", mainLanguage: "it", texts: { en: { greeting: "Hi! I am an AI assistant." } } }), 201);
+  it("the check before publication: the words of a notice count while it shows; off, the AI tag says it, with no warning", async () => {
+    const a = await json(req("POST", "/v1/admin/assistants", { name: "Sportello", greeting: "Ciao! Come posso aiutarti?", disclaimer: "Le risposte possono contenere errori.", mainLanguage: "it" }), 201);
     const w = await widget({ assistantId: a.id, defaultLocale: "it", theme: { privacyUrl: "https://www.example.org/privacy" } });
     const check = async (): Promise<ReadinessItem> => (await json(req("GET", `/v1/admin/widgets/${w.id}/readiness`))).items.find((i: ReadinessItem) => i.id === "ai_disclosure");
+    expect(await check()).toMatchObject({ state: "ok", reason: "tag" });
+    for (const aiNotice of ["start", "always"]) {
+      await patch(w.id, { theme: { aiNotice } });
+      expect(await check()).toMatchObject({ state: "todo", reason: "custom_text", severity: "blocking" });
+    }
+    await json(req("PATCH", `/v1/admin/assistants/${a.id}`, { disclaimer: null }));
     expect(await check()).toMatchObject({ state: "ok", reason: "builtin" });
-    await patch(w.id, { theme: { aiNotice: "always" } });
-    expect(await check()).toMatchObject({ state: "ok", reason: "builtin" });
-    await patch(w.id, { theme: { aiNotice: "off" } });
-    expect(await check()).toMatchObject({ state: "todo", reason: "notice_off", severity: "advice", confirmable: true, params: { greetings: [{ language: "it", text: "Ciao! Come posso aiutarti?" }] } });
-    // Said in the greeting.
-    await json(req("PATCH", `/v1/admin/assistants/${a.id}`, { greeting: "Ciao! Sono l'assistente IA del Comune." }));
-    expect(await check()).toMatchObject({ state: "ok", reason: "greeting" });
-    // Said elsewhere on the site: a person confirms, until a greeting changes.
-    await json(req("PATCH", `/v1/admin/assistants/${a.id}`, { greeting: "Buongiorno!" }));
-    const open = await check();
-    await json(req("POST", `/v1/admin/widgets/${w.id}/readiness/confirm`, { check: "ai_disclosure", note: "Detto nella pagina", fingerprint: open.fingerprint, revision: open.revision }));
-    expect((await check()).state).toBe("confirmed");
-    await json(req("PATCH", `/v1/admin/assistants/${a.id}`, { greeting: "Buonasera!" }));
-    expect(await check()).toMatchObject({ state: "todo", confirmation: { outdated: true } });
   });
 });

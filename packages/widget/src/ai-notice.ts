@@ -17,10 +17,10 @@ function noticeText({ cfg, t }: Env, said?: string): HTMLElement[] {
   const text = cfg?.assistant.disclaimer?.trim() || own;
   const brief = text === own ? "" : cfg?.stockNotices?.[text];
   // The AI notice's own class only for that notice, not for the line that a person answers.
-  const full = h("span", { class: "ga-disclaimer-text", id: "ga-notice-full", tabindex: "-1", text });
+  const full = h("span", { class: "ga-disclaimer-text", id: "ga-full", tabindex: "-1", text });
   if (brief === undefined) return [full];
   // Its words drawn by CSS from its name, so the line read as text is the whole notice.
-  const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": brief || t.disclaimerShort, "aria-expanded": "false", "aria-controls": "ga-notice-full", html: I.info });
+  const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": brief || t.disclaimerShort, "aria-expanded": "false", "aria-controls": "ga-full", html: I.info });
   short.addEventListener("click", () => {
     short.parentElement!.classList.remove("ga-foldable");
     full.focus({ preventScroll: true });

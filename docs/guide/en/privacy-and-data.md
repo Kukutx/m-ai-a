@@ -165,7 +165,7 @@ They are needed for the service the visitor asks for (finding their conversation
 Visitors must know they are talking to an AI system: the EU AI Act (Regulation (EU) 2024/1689, Art. 50) requires it for systems that interact with people, unless it is obvious.
 
 - Each assistant has a **Disclaimer**, the AI notice of the chat. Left empty, the chat shows its own notice in the visitor's language: a short line (in English: "AI can make mistakes") that opens the whole text ("AI answers can be wrong. Check important information."). Write your own if your policy asks for more: it is shown as you write it.
-- Each widget chooses where it shows, in **Widgets → Edit → Texts for visitors → AI notice**: once at the start of the conversation (a new widget), always under the input box (as in widgets made before 1.0.56), or not at all. If you turn it off, visitors must still be told that they are talking to an AI, for example in the greeting.
+- Each widget chooses where it shows, in **Widgets → Edit → Texts for visitors → AI notice**: once at the start of the conversation, always under the input box (as in widgets made before 1.0.56), or not at all (a new widget). When it is not shown, visitors see the "AI" tag beside the assistant's name, at the top of the chat: no setting removes it.
 - The chat always shows **AI** in the visitor's language (IA, KI…) under every answer of the assistant ("Virtual assistant · AI · 11:39"); screen readers read "Assistant powered by artificial intelligence", also when the chat opens. The header has no tag, because a person on your team may be the one answering. It cannot be turned off. Replies written by people on your team show their name, without the tag.
 - The chat's title is the assistant's name: a name such as "Virtual assistant" helps.
 - **Privacy notice** (**Widgets → Edit**) adds a link to your notice in the chat's menu (⋯), and under the input box when the AI notice is there.
@@ -182,7 +182,7 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 - [ ] **Vendor details** filled in (**Settings → Vendor details**: who supplies and runs the installation, contacts, support period, hosting provider and country), for the record of processing and tenders.
 - [ ] **Retention** decided and set in **Settings**; backup retention known.
 - [ ] **Privacy notice** updated (see the template below) and linked in the widget.
-- [ ] **AI transparency**: the default disclaimer, or your own, in every assistant; where a widget does not show it, a greeting that says visitors are talking to an AI.
+- [ ] **AI transparency**: the default disclaimer, or your own, in every assistant whose widget shows it; elsewhere the "AI" tag beside the name says it.
 - [ ] **Masking** turned on; choices made on attachments, voice input and memory.
 - [ ] **Data protection impact assessment** (Art. 35): assess whether it is needed. Points to weigh: new technology (AI), the number of people concerned, signed-in services handling personal data, possibly vulnerable people, the national authority's list of processing that requires one.
 - [ ] **Access**: personal accounts (password with two-step verification, or single sign-on with multi-factor authentication at your identity provider), smallest role for each person, periodic review; audit log checks of exports and erasures.

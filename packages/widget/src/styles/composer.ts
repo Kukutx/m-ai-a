@@ -89,12 +89,11 @@ export const COMPOSER = /* css */ `
 .ga-disclaimer-short svg{flex:none;width:1.15em;height:1.15em}
 .ga-disclaimer-short::after{content:attr(aria-label)}
 .ga-foldable{display:flex;flex-wrap:wrap;align-items:center;justify-content:var(--ga-disclaimer-align);column-gap:8px}
-.ga-disclaimer:not(.ga-foldable)>.ga-disclaimer-short,.ga-foldable>.ga-disclaimer-text{display:none}
+:not(.ga-foldable)>.ga-disclaimer-short,.ga-foldable>.ga-disclaimer-text{display:none}
 .ga-disclaimer-text:focus{outline:0}
 /* Told once instead (theme.aiNotice start): under the greeting, or the conversation's first line, in line with the text. */
 .ga-told{--ga-disclaimer-align:start;margin-inline:0!important}
 .ga-body>.ga-told{margin-bottom:14px}
-.ga-menu a{text-decoration:none}
 /* On touch screens the short line is 44 px high (no taller than the text it folds); the link answers a touch over the gap
    above and the padding below, not over the field. */
 @media (pointer:coarse){.ga-disclaimer-short{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
