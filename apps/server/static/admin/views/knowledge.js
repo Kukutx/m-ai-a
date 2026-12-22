@@ -485,7 +485,8 @@ function topicsTable(r) {
   return h(
     "div",
     {},
-    h("p", { class: "small muted", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
+    // A line of facts, not a text to read: the whole card's width, not 66ch (admin.css, from 1600 px).
+    h("p", { class: "small muted", style: "max-width:none", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
     r.summary?.leftOutQuestions
       ? h("p", {
           class: "small notice",
