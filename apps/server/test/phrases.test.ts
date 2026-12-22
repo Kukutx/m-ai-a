@@ -138,12 +138,12 @@ const SENTENCES: Record<string, { at: Record<Case, string>; recorded: Record<Cas
       one: "Il team torna domani all'1:30.",
     },
     recorded: {
-      today: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna oggi alle 17:00 e ti risponderà qui.",
-      tomorrow: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna domani alle 9:00 e ti risponderà qui.",
-      weekday: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna lunedì alle 9:00 e ti risponderà qui.",
-      date: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna lunedì 21 dicembre alle 9:30 e ti risponderà qui.",
-      first: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna venerdì 1 gennaio alle 9:00 e ti risponderà qui.",
-      one: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna domani all'1:30 e ti risponderà qui.",
+      today: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna oggi alle 17:00: la risposta arriverà qui.",
+      tomorrow: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna domani alle 9:00: la risposta arriverà qui.",
+      weekday: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna lunedì alle 9:00: la risposta arriverà qui.",
+      date: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna lunedì 21 dicembre alle 9:30: la risposta arriverà qui.",
+      first: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna venerdì 1 gennaio alle 9:00: la risposta arriverà qui.",
+      one: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna domani all'1:30: la risposta arriverà qui.",
     },
   },
   zh: {

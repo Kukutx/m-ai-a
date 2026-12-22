@@ -1149,7 +1149,7 @@ export class ChannelService {
 
   /**
    * The card with groups (1.0.55), as text with numbered options: the question (or, while no group can answer, that
-   * nobody can now), the line «A chi vuoi scrivere?», one option per group (the proposed one first, marked; one nobody of
+   * nobody can now), the line «A chi scrivere?», one option per group (the proposed one first, marked; one nobody of
    * which can answer now, said so), the general queue, and No (or going on with the assistant).
    */
   private async groupCard(ctx: Ctx, lang: string, c: CardData | Messages["handoffCard"], groups: PublicTeam[], proposedId: string | null, proposalId: string | null, team: TeamNow | null, now: Date): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
@@ -1386,8 +1386,9 @@ export class ChannelService {
       // leave-a-contact form on). A group's request (1.0.55): the group's own contacts, each one it lacks the office's;
       // the request left goes to the same group (the server keeps the group of a request that ended at its limit).
       const card = messages(await this.language(ctx)).handoffCard;
-      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date(), null, conv.widget_id);
+      // Whether anybody can answer now: the request's group's hours and members, else the general queue's.
       const group = conv.team_id ? await getTeam(this.s.sql, conv.tenant_id, conv.team_id) : null;
+      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date(), group, conv.widget_id);
       const own = group ? contactsOfTeam(group) : null;
       const contacts = own ? { url: own.url ?? null, contacts: { phone: own.phone ?? null, email: own.email ?? null } } : { url: null };
       await this.handoffText(ctx, source, { message: team && !team.status.open ? card.none : card.busy, recorded: false, ...contacts }, [], "ended");

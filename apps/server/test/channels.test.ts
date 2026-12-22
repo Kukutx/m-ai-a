@@ -668,6 +668,41 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("a wait for a group ended at its limit while nobody of that group can answer: said so, by the group's hours, not the general queue's (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "Group wait closed",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: "https://example.com/contact", label: null, phone: "+1 555 0100", email: "office@example.com" },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("Group wait closed desk", {}, a.id);
+    // No general hours: the general queue is always open, as before.
+    await admin("PUT", "/operator-hours", { hours: null }, 200);
+    const tax = await admin("POST", "/teams", { name: "Tax", description: "", hours: null, contacts: { url: "https://example.com/tax", phone: "+1 555 0199", email: null }, memberIds: [] }, 201);
+    try {
+      await play([msg("+390079", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390079", w.id).length === 1, 10_000, "card");
+      await play([msg("+390079", "1")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390079", w.id).length === 2, 10_000, "request");
+      const conv = (await threadOf("+390079", w.id))!.conversation_id!;
+      // Meanwhile the group gets hours of its own, open now, and nobody of it (nor anyone) is online.
+      const day = [{ from: "00:00", to: "24:00" }];
+      await admin("PUT", `/teams/${tax.id}`, { name: "Tax", description: "", memberIds: [], contacts: { url: "https://example.com/tax", phone: "+1 555 0199", email: null }, hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day } }, revision: tax.revision }, 200);
+      await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${conv}`;
+      expect(await expireWaits({ sql, bus: s.bus, log: s.log })).toBe(1);
+      await waitFor(() => sentTo("+390079", w.id).length === 3, 10_000, "the end at the limit");
+      expect(sentTo("+390079", w.id)[2]).toBe(`${EN.handoffCard.none}\n\nContact page: https://example.com/tax\nPhone: +1 555 0199\nE-mail: office@example.com`);
+    } finally {
+      await admin("DELETE", `/teams/${tax.id}`, undefined, 204);
+    }
+  });
+
   it("a group's request recorded while nobody of it can answer: its contacts, Cancel while waiting, and its end told (1.0.55)", async () => {
     const a = await admin(
       "POST",

@@ -1357,7 +1357,7 @@ describe("operator hours (1.0.49)", () => {
   const NOTE = "m-ai-a:wgt_1:handoff";
   const OPEN = "Una persona del team è disponibile fino alle 17:30.";
   const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
-  const RECORDED = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna domani alle 9:00 e ti risponderà qui.";
+  const RECORDED = "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna domani alle 9:00: la risposta arriverà qui.";
   const closed = (opensIn = 3600_000) => config({ availability: { open: false, opensAt: iso(opensIn) } }, { availability: BACK });
   /** POST …/handoff outside hours: not passed on (contact mode) or passed on for when the team is back (message mode). */
   const outside =
@@ -1919,10 +1919,10 @@ describe("nobody from the team can answer now (1.0.54)", () => {
   const AWAY = {
     ...HO,
     away: "Per contattare direttamente l'ufficio:",
-    leave: "Lascia la richiesta al team",
-    stay: "Continua con l'assistente",
-    none: "Nessuno del team ha potuto rispondere in tempo. Puoi continuare a scrivere qui all'assistente.",
-    leaveNote: "Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile.",
+    leave: "Lasciare la richiesta al team",
+    stay: "Continuare con l'assistente",
+    none: "Nessuno del team ha potuto rispondere in tempo. È possibile continuare a scrivere qui all'assistente.",
+    leaveNote: "Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.",
     // The office's contacts named in Italian, as the server gives them in each language (1.0.54).
     contacts: { page: IT.contactPage, call: IT.contactCall, mail: IT.contactMail, newTab: IT.newTab },
   };
@@ -2597,7 +2597,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
 });
 
 describe("groups to write to (1.0.55)", () => {
-  const WORDS = { pick: "A chi vuoi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" };
+  const WORDS = { pick: "A chi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" };
   const TEAMS = [
     { id: "team_a", name: "Anagrafe", open: true },
     { id: "team_t", name: "Tributi", open: false },
@@ -2912,6 +2912,41 @@ describe("groups to write to (1.0.55)", () => {
     expect([w.$(".ga-contact-form"), w.$(".ga-contact-sent"), w.$(".ga-banner")]).toEqual([null, null, null]);
     expect(labels(w)).toEqual(["Anagrafe", WORDS.any, HO.no]);
     expect(s.sent.filter((r) => r.path === CONTACT)).toHaveLength(1);
+  });
+
+  it("a waiting request a person moves to another group: the visitor reads where it went, once, and no limit ends it with the first group's contacts", async () => {
+    const s = server({ config: openTeams(), conversation: conv(), messages: [question], route: (path, method) => (path === HANDOFF && method === "POST" ? json(waitTeam()) : undefined) });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    await choose(w, "Tributi");
+    await until(() => !w.waitBar().hidden);
+    // As the server says after the move: the same wait, no limit now, and where it went.
+    const moved = { mode: "assistant" as const, agentName: null, handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffTransfer: { at: iso(-500), team: "Anagrafe" } };
+    s.update(moved);
+    const line = IT.handoffMoved.replace("{team}", "Anagrafe");
+    await until(() => w.notices().includes(line));
+    // Read again (another tab's event, a check): told once.
+    s.update(moved);
+    await tick(60);
+    expect(w.notices().filter((n) => n === line)).toHaveLength(1);
+    expect(w.waitBar().hidden).toBe(false);
+    expect(w.$(".ga-busy")).toBeNull();
+  });
+
+  it("a contact left at the limit of a group's wait sends no group: the server keeps the request's own, also after a move", async () => {
+    const s = server({ config: withForm(), conversation: conv(), messages: [question], route: (path, method) => (path === HANDOFF && method === "POST" ? json(waitTeam()) : path === CONTACT && method === "POST" ? json({ message: "Grazie", url: null, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: true, opensAt: null }) : undefined) });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const sent = () => s.sent.filter((r) => r.path === CONTACT).map((r) => r.body);
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    await choose(w, "Tributi");
+    await until(() => !w.waitBar().hidden);
+    s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => w.$(".ga-busy") && w.$(".ga-contact-form"));
+    fill(w);
+    await until(() => sent().length === 1);
+    expect(sent()).toEqual([{ email: "mario.rossi@example.com" }]);
   });
 
   it("a request the person moves to another group: the visitor reads where it went, then waits again", async () => {

@@ -639,8 +639,9 @@ const reminderLabel = (m) => (m === 60 ? tx("After 1 hour") : m % 60 === 0 ? tx(
 export function mailCard(saved) {
   const write = allowed("config:write");
   const card = h("div", { class: "card", id: "handoff-mail" });
-  const drawCard = (view, savedNotice = null) => {
-    const msg = h("div", {}, savedNotice ? notice(savedNotice) : null);
+  // `savedAt`: drawn again after its save, «Saved at …» by its button, as every console save says.
+  const drawCard = (view, savedAt = null) => {
+    const msg = h("div");
     const list = h("textarea", { name: "addresses", rows: 3, dir: "ltr", spellcheck: "false", autocomplete: "off", value: view.addresses.join("\n"), placeholder: tx("e.g. {0}", "ufficio@example.org") });
     const choices = [...new Set([...REMINDERS, ...(view.reminderMinutes ? [view.reminderMinutes] : [])])].sort((a, b) => a - b);
     const reminder = h(
@@ -683,9 +684,16 @@ export function mailCard(saved) {
           busySubmit(e, async () => {
             try {
               const next = await api("PUT", "/handoff-mail", { addresses: addressesOf(list.value), reminderMinutes: reminder.value ? Number(reminder.value) : null });
+              // Changed while it saved: not drawn again, so what was typed stays, unsaved.
+              if (changedWhileSaving(form)) {
+                done();
+                msg.replaceChildren();
+                bar?.saved();
+                return;
+              }
               done();
-              announce(tx("Saved."));
-              drawCard(next, tx("Saved."));
+              drawCard(next, new Date());
+              toast(tx("Saved."));
             } catch (err) {
               msg.replaceChildren(errorNotice(err, form));
             }
@@ -694,9 +702,10 @@ export function mailCard(saved) {
       // Two short fields, one under the other: each one column wide, as the time zone above.
       narrow(field(tx("Addresses (optional)"), list, tx("One per line. Empty: no e-mail."))),
       narrow(field(tx("Reminder if nobody takes the request"), reminder)),
-      msg,
-      write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), view.mailConfigured ? test : null) : null,
     );
+    // Its own Save with its state, the test beside it; not kept in view (the hours' bar above is).
+    const bar = write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt, sticky: false, extra: view.mailConfigured ? test : null }) : null;
+    form.append(bar ? bar.el : msg);
     const done = guardUnsaved(form);
     if (!write) readOnly(form);
     // replaceChildren() writes a null as the text "null": the warning is left out of the list instead.
