@@ -136,6 +136,22 @@ describe("the look lives in the tokens", () => {
       });
     return offenders;
   };
+  /** The JSX tag around `at`: from its "<" to the ">" that closes it, braces and quotes balanced (`=>` is not an end). */
+  const tagAround = (src: string, at: number): string | null => {
+    const open = src.lastIndexOf("<", at);
+    if (open < 0 || !/^<[A-Za-z]/.test(src.slice(open, open + 2))) return null;
+    let depth = 0;
+    let quote = "";
+    for (let j = open + 1; j < src.length; j++) {
+      const ch = src[j]!;
+      if (quote) quote = ch === quote ? "" : quote;
+      else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+      else if (ch === "{") depth++;
+      else if (ch === "}") depth--;
+      else if (ch === ">" && depth === 0) return at < j ? src.slice(open, j + 1) : null;
+    }
+    return null;
+  };
   /** The expression of each `attr={…}` in a file, braces balanced (strings and templates included). */
   const expressions = (src: string, attr: string): { at: number; expr: string }[] => {
     const out: { at: number; expr: string }[] = [];
@@ -193,9 +209,25 @@ describe("the look lives in the tokens", () => {
   });
 
   it("names a button that is only an icon by the kit's tooltip (IconButton, RowAction), not the browser's", () => {
-    const browsers = (line: string) => /<\w*Button\b.*\bsize="icon"/.test(line) && /\btitle=/.test(line);
-    expect(browsers('<Button size="icon" aria-label={t("Help")} title={t("Help")}>')).toBe(true);
-    expect(scan(browsers)).toEqual([]);
+    // The whole tag, on however many lines, at any of the icons' sizes, in quotes or braces.
+    const browsers = (src: string) =>
+      [...src.matchAll(/<\w*Button\b/g)].filter((m) => {
+        const tag = tagAround(src, m.index + 1) ?? "";
+        return /\ssize=\{?["']icon(?:-\w+)?["']/.test(tag) && /\stitle=/.test(tag);
+      });
+    for (const wrong of [
+      '<Button size="icon" aria-label={t("Help")} title={t("Help")}>',
+      '<Button\n  title={t("Help")}\n  onClick={() => open()}\n  size="icon-sm"\n/>',
+      '<SidebarButton size={"icon-lg"} title="Help" />',
+    ])
+      expect(browsers(wrong), wrong).toHaveLength(1);
+    for (const right of ['<IconButton name={t("Help")} onClick={() => open()} />', '<Button size="icon" aria-label={t("Help")}><span title="Help" /></Button>', '<Button size="sm" title={text}>{text}</Button>'])
+      expect(browsers(right), right).toEqual([]);
+    const offenders = sources().flatMap((f) => {
+      const src = codeLines(f).map((line) => allowed(line, f)).join("\n");
+      return browsers(src).map((m) => `${f.slice(f.lastIndexOf("src"))}:${lineOf(src, m.index)}`);
+    });
+    expect(offenders).toEqual([]);
   });
 
   it("names no font family: the stacks are each theme's, and a font file loads only when its theme names it", () => {
@@ -220,22 +252,6 @@ describe("the look lives in the tokens", () => {
     // decor-* is the designer's gradient as she drew it, not held to text contrast (tokens' themes.test.ts). The
     // buttons, the chosen menu entry and the avatars use button-fill and tint-fill, which are. The tag that names it
     // must itself be aria-hidden and close at once, and may not be laid under other content (absolute, fixed, inset).
-    /** The JSX tag around `at`: from its "<" to the ">" that closes it, braces and quotes balanced (`=>` is not an end). */
-    const tagAround = (src: string, at: number): string | null => {
-      const open = src.lastIndexOf("<", at);
-      if (open < 0 || !/^<[A-Za-z]/.test(src.slice(open, open + 2))) return null;
-      let depth = 0;
-      let quote = "";
-      for (let j = open + 1; j < src.length; j++) {
-        const ch = src[j]!;
-        if (quote) quote = ch === quote ? "" : quote;
-        else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
-        else if (ch === "{") depth++;
-        else if (ch === "}") depth--;
-        else if (ch === ">" && depth === 0) return at < j ? src.slice(open, j + 1) : null;
-      }
-      return null;
-    };
     const wrong = (tag: string | null) =>
       !tag || !/\saria-hidden(?:="true"|=\{true\}|[\s/])/.test(tag) || !tag.endsWith("/>") || /(?:^|[\s"'`:])-?(?:absolute|fixed|inset-[\w-]+|-?z-\d+)\b/.test(tag);
     const offenders: string[] = [];
