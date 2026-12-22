@@ -507,8 +507,10 @@ function switchButton(w, c, adapter, { done, beforeOn = async () => true, report
     };
     return inRow ? rowAction("power", tx("Switch off"), props) : h("button", { class: "btn", type: "button", text: tx("Switch off"), ...props });
   }
+  // The main action once it can work; until then a quiet button, the badge (or the window) saying what is missing. It
+  // still answers when pressed: with what to fill in, never a disabled button without a reason.
   return h("button", {
-    class: "btn primary",
+    class: c.missing?.length || c.secretsUnreadable ? "btn" : "btn primary",
     type: "button",
     "data-focus-key": "switch",
     text: tx("Switch on"),
@@ -738,15 +740,23 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   };
   /** What is still to fill in before switching on, by the fields' labels. */
   const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
-  const missingLine = h("p", { class: "small bad", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
+  const missingLine = h("p", { class: "small bad", style: "margin:0", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
   // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
   const badge = h("span", {}, stateBadge(c));
+  // The fields still to fill in as last saved: «Switch on» becomes the main action once each of them holds something.
+  let missingNow = c?.missing ?? [];
+  const filled = (n) => {
+    const input = [...inputs].find(([f]) => f.name === n)?.[1];
+    return !!input && (input.type === "checkbox" ? input.checked : input.value.trim() !== "");
+  };
   const beforeOn = async () => {
     out.replaceChildren();
     const saved = await saveFirst();
     if (!saved) return false;
     badge.replaceChildren(stateBadge(saved));
+    missingNow = saved.missing;
+    switchOn?.classList.toggle("primary", !saved.missing.length);
     missingLine.hidden = !saved.missing.length;
     if (!saved.missing.length) return true;
     missingLine.textContent = missingText(saved.missing);
@@ -820,12 +830,13 @@ function connectionForm(w, c, assistants, adapters, at = null) {
         },
       })
     : null;
+  const switchOn = c && write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null;
   const state = c
     ? h(
         "fieldset",
         { class: "box" },
         h("legend", { text: tx("State") }),
-        h("div", { class: "row" }, badge, write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null),
+        h("div", { class: "row" }, badge, switchOn),
         missingLine,
         h("div", { class: "small status-line" }, firstMessage(c), lastErrorLine(c, adapter)),
         write
@@ -890,6 +901,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
+  // Off with fields to fill in: «Switch on» turns primary as they are typed (it saves first), quiet again if one is emptied.
+  if (switchOn && !c.enabled && !c.secretsUnreadable) form.addEventListener("input", () => switchOn.classList.toggle("primary", missingNow.every(filled)));
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
   if (at === "readiness") {
     // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
@@ -1026,7 +1039,8 @@ function tryIt(w, c) {
 
 /** Find a person by their number or chat id: for a question about their data, or to erase it. */
 function findPerson() {
-  const input = h("input", { name: "address", type: "search", minlength: 3, maxlength: 64, placeholder: tx("Number or chat id") });
+  // Its label says what it takes: no placeholder to say it again.
+  const input = h("input", { name: "address", type: "search", minlength: 3, maxlength: 64 });
   const out = h("div", { "aria-live": "polite" });
   const search = async () => {
     const r = await api("GET", `/channels/threads?address=${encodeURIComponent(input.value.trim())}`);
