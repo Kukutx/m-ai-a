@@ -175,13 +175,14 @@ function actionForm(x) {
     row(nameField, field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
+    // Right under the method it follows, so that its change is seen where it is made.
+    check(f.confirm, tx("Ask the visitor before each call"), tx("For anything that changes data.")),
     field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),
     field(
       tx("Headers (optional)"),
       f.headers,
       x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : tx("JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving."),
     ),
-    check(f.confirm, tx("Ask the visitor before each call"), tx("For anything that changes data.")),
     advanced(
       narrow(field(tx("Timeout (seconds)"), f.timeoutMs, tx("From 1 to 30."))),
       check(f.requireUser, tx("Signed-in users only"), tx("Their identity goes with each call as GA-User-* headers.")),
