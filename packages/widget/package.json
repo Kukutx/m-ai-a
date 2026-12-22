@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
+    "check:bundles": "node check-bundles.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc --ignoreConfig --noEmit --strict --lib es2020,dom dist/m-ai-a.d.ts test/types/usage.ts",
     "test": "vitest run"
   },
