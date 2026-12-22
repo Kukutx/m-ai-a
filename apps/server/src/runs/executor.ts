@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import type { ClientToolDef, OrganizationSector, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { finishMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { finishMessage, getMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
@@ -740,6 +740,8 @@ export class RunExecutor {
     let deploymentId: string | null = null;
     /** The deployment that answered is the built-in extractive mode (as the router reports it: also its stand-in). */
     let builtin = false;
+    /** How answers are written now, for the client: null when no model was asked (refused before), also while only quotes answer (e.g. the daily budget used up). */
+    let answerMode: "quotes" | "model" | null = null;
     const usage = { inputTokens: 0, outputTokens: 0 };
     /** When the run was created (its day in the usage ledger), known once it started. */
     let createdAt: Date | null = null;
@@ -776,6 +778,21 @@ export class RunExecutor {
         throw signal.reason ?? new RunTakenOver(run?.status ?? "deleted");
       }
       underWay.call = call;
+    };
+    /** Stores the answer as complete. An error does not say it was not stored (the connection lost after the commit): what is stored counts. */
+    const store = async (write: () => Promise<MessageRow>): Promise<MessageRow> => {
+      try {
+        return await write();
+      } catch (err) {
+        const id = assistantMsg!.id;
+        // FOR SHARE: a commit still under way ends first.
+        const kept = await sql<{ status: string }[]>`SELECT status FROM messages WHERE tenant_id = ${job.tenantId} AND id = ${id} FOR SHARE`
+          .then(([m]) => (m?.status === "complete" ? getMessage(sql, job.tenantId, id) : null))
+          .catch(() => null);
+        if (!kept) throw err;
+        this.log.warn({ err, run: job.runId }, "answer stored although the database call failed");
+        return kept;
+      }
     };
     const a = job.assistant;
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
@@ -997,7 +1014,8 @@ export class RunExecutor {
         assistantMsg = await this.beginAnswer(job);
         await send("message.started", { messageId: assistantMsg.id });
         await onHandoff(visitor.question.slice(0, 500));
-        const answer = toMessage(await finishMessage(sql, job.tenantId, assistantMsg.id, "", [], "complete", null, offer.proposal && { ...offer.proposal, only: true }));
+        const messageId = assistantMsg.id;
+        const answer = toMessage(await store(() => finishMessage(sql, job.tenantId, messageId, "", [], "complete", null, offer.proposal && { ...offer.proposal, only: true })));
         answered = true;
         // No model was asked (answerMode null): the client's start screen stays as it is.
         await send("message.completed", { message: answer, answerMode: null });
@@ -1499,20 +1517,20 @@ export class RunExecutor {
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
         courtesy: onlyCourtesy(visitor.question),
       });
-      // How answers are written now, for the client: null when no model was asked (refused before), also while only
-      // quotes answer (e.g. the daily budget used up).
-      const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
+      answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
       // In list mode the model was told the listed language chosen for this run (runLanguage), whatever the question's.
       const lang = spokenIn.languages && answerMode === "model" ? language : answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
       const finish = (db: Tx) => finishMessage(db, job.tenantId, assistantMsg!.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
       // With the answer that tells the person of them, never before it: the calls it made, and those of the answers before.
       const nowTold = told ? [...before.untold, ...(toolLog.some((c) => c.args) ? [assistantMsg.id] : [])] : [];
-      const finished = nowTold.length
-        ? await sql.begin(async (tx) => {
-            await markTold(tx, job.tenantId, nowTold);
-            return finish(tx);
-          })
-        : await finish(sql);
+      const finished = await store(() =>
+        nowTold.length
+          ? sql.begin(async (tx) => {
+              await markTold(tx, job.tenantId, nowTold);
+              return finish(tx);
+            })
+          : finish(sql),
+      );
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
       answered = true;
       const answer = toMessage(finished);
@@ -1596,30 +1614,43 @@ export class RunExecutor {
               : "internal_error";
         const code = paused ? "widget_paused" : cancelled ? "cancelled" : failure;
         const open = underWay.call;
-        const steps = answered ? "" : stepsLine(t, open ? [...toolLog, open] : toolLog);
+        let steps = answered ? "" : stepsLine(t, open ? [...toolLog, open] : toolLog);
+        // Without the line an answer that failed while it was stored already ends with: it is added below.
+        const words = withoutStepsLine(text, toolLog);
         try {
-          // Only while no other instance ended the run (e.g. marked it lost after a database stall).
           const total = withHelpers(usage, timings);
-          const [ended] = await sql`
-            UPDATE runs SET status = ${status}, finished_at = now(), error_code = ${code},
-              error_message = ${(err as Error).message?.slice(0, 1000) ?? null}, deployment_id = ${deploymentId},
-              input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
-              timings = ${sql.json(timings as never)}
-            WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;
+          // The run and its answer end together: where the database refuses one, the reaper ends both.
+          const { ended, stands } = await sql.begin(async (tx) => {
+            // Only while no other instance ended the run (e.g. marked it lost after a database stall).
+            const [ended] = await tx`
+              UPDATE runs SET status = ${status}, finished_at = now(), error_code = ${code},
+                error_message = ${(err as Error).message?.slice(0, 1000) ?? null}, deployment_id = ${deploymentId},
+                input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
+                timings = ${tx.json(timings as never)}
+              WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;
+            // A complete answer stays as it is (the run ended while adding suggestions), also one stored that
+            // could not be read again after an error (store). Stored without citations, so without their markers too.
+            if (!ended || !assistantMsg || answered) return { ended, stands: null };
+            const content = withSteps(citedAnswer(lawGate && words.trim() ? lawGate(words) : words, passages, false).text, steps);
+            const [stopped] = await tx`
+              UPDATE messages SET content = ${content}, status = ${status}
+              WHERE tenant_id = ${job.tenantId} AND id = ${assistantMsg.id} AND status = 'streaming' RETURNING id`;
+            return { ended, stands: stopped ? null : await getMessage(tx, job.tenantId, assistantMsg.id) };
+          });
           if (ended) {
             usageCounted = true;
             this.logEnd(job, status, code, deploymentId, timings, cancelled ? undefined : err);
+            if (stands) steps = "";
             // The step under way ends with the run: whether it was done is not known.
             if (open) await send("tool.completed", { callId: open.callId, name: open.name, isError: true, outcome: "unknown" }).catch(() => {});
             // The text held back for its numbers goes out first: the widget keeps what is stored.
-            if (assistantMsg && !answered) await sendRest?.().catch(() => {});
+            if (assistantMsg && !answered && !stands) await sendRest?.().catch(() => {});
             // A stopped answer shows no error text, so what it did follows its words; a failed one's error text says it.
-            if (assistantMsg && cancelled && steps) await send("message.delta", { messageId: assistantMsg.id, text: withSteps(text, steps).slice(text.trim() ? text.length : 0) }).catch(() => {});
-            // A complete answer stays as it is (the run ended while adding suggestions).
-            // Stored without citations, so without their markers too.
-            if (assistantMsg && !answered) await finishMessage(sql, job.tenantId, assistantMsg.id, withSteps(citedAnswer(lawGate && text.trim() ? lawGate(text) : text, passages, false).text, steps), [], cancelled ? "cancelled" : "failed");
+            if (assistantMsg && cancelled && steps) await send("message.delta", { messageId: assistantMsg.id, text: withSteps(words, steps).slice(words.trim() ? words.length : 0) }).catch(() => {});
             // After the run's real last event, whatever failed before.
             await appending;
+            // The client hears of the answer that stands before the run's end: it offers no second try.
+            if (stands) await bus.appendNext(job.runId, "message.completed", { message: toMessage(stands), answerMode });
             if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: withSteps(t.paused, steps, " ") } : steps ? { message: steps } : {});
             else await bus.appendNext(job.runId, "run.failed", { code, message: withSteps(t.failed[failure], steps, " ") });
           } else {

@@ -482,6 +482,23 @@ describe("asking", () => {
     expect(v.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT });
   });
 
+  it("a run that fails after its answer arrived: the answer stays complete, with no error and nothing to try again", async () => {
+    const failed = ev("run.failed", { code: "internal_error", message: "Something went wrong while answering. Please try again." });
+    const s = setup({ events: [...ANSWER.slice(0, 4), failed] });
+    await s.chat.send("Please book it");
+    expect(s.chat.messages).toHaveLength(2);
+    expect(s.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT });
+    expect(s.chat.messages[1]!.error ?? null).toBeNull();
+    expect(s.chat.messages[1]!.retryText ?? null).toBeNull();
+    expect(events(s, "error")).toEqual([]);
+    expect(s.chat.running).toBeNull();
+
+    // Without the answer's own event, the same end offers to try again.
+    const t = setup({ events: [...ANSWER.slice(0, 3), failed] });
+    await t.chat.send("Please book it");
+    expect(t.chat.messages[1]).toMatchObject({ status: "failed", retryText: "Please book it" });
+  });
+
   it("an action approved before the pause stopped the answer (the approval taken, then the stop): stopped, not under way", async () => {
     const s = setup({
       hold: true,

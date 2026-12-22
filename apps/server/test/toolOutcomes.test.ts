@@ -435,6 +435,49 @@ class ScriptedModel implements ChatModel {
   }
 }
 
+/**
+ * `sql` for a server that, while `loss.next`, loses its connection as an answer is stored as complete: the database
+ * stores it (a transaction a moment later), the server gets an error. While `loss.reading`, also as it then reads
+ * what was stored.
+ */
+const losingItsConnection = (sql: Sql, loss: { next: boolean; reading: boolean }): Sql => {
+  const lose = () => {
+    loss.next = false;
+    return Object.assign(new Error("write CONNECTION_CLOSED"), { code: "CONNECTION_CLOSED" });
+  };
+  const complete = (row: unknown) => loss.next && (row as { role?: string } | undefined)?.role === "assistant" && (row as { status?: string }).status === "complete";
+  const begin = (work: (tx: unknown) => Promise<unknown>) =>
+    new Promise((resolve, reject) => {
+      sql
+        .begin(async (tx) => {
+          const row = await work(tx);
+          if (complete(row)) {
+            reject(lose());
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          return row;
+        })
+        .then(resolve, reject);
+    });
+  return new Proxy(sql, {
+    get: (target, name) => (name === "begin" ? begin : Reflect.get(target, name)),
+    apply: (target, self, args: [TemplateStringsArray, ...unknown[]]) => {
+      const text = Array.isArray(args[0]) ? args[0].join("") : "";
+      if (loss.reading && /FROM messages [^]*FOR SHARE/.test(text)) {
+        loss.reading = false;
+        return Promise.reject(new Error("write CONNECTION_CLOSED"));
+      }
+      const query = Reflect.apply(target as never, self, args) as Promise<unknown[]>;
+      // Other queries are parts of a query too, so they stay as they are.
+      if (!loss.next || !text.includes("UPDATE messages SET content")) return query;
+      return query.then((rows) => {
+        if (complete(rows[0])) throw lose();
+        return rows;
+      });
+    },
+  });
+};
+
 describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   let sql: Sql;
   let s: Services;
@@ -442,6 +485,10 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   /** A second server on the same database. */
   let other: Services;
   let otherApp: ReturnType<typeof createApp>;
+  /** One that can lose its connection as it stores an answer. */
+  let losing: Services;
+  let losingApp: ReturnType<typeof createApp>;
+  const loss = { next: false, reading: false };
   const model = new ScriptedModel();
   const env = {
     SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
@@ -565,6 +612,8 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
     app = createApp(s);
     other = createServices(cfg, { sql, log: createLogger("silent"), models, inputTimeoutMs: 1500 });
     otherApp = createApp(other);
+    losing = createServices(cfg, { sql: losingItsConnection(sql, loss), log: createLogger("silent"), models, inputTimeoutMs: 1500 });
+    losingApp = createApp(losing);
 
     const tenantId = await createTenant(sql, "Outcomes");
     const k = generateAdminKey();
@@ -628,6 +677,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
     try {
       await s?.executor.shutdown(5000);
       await other?.executor.shutdown(5000);
+      await losing?.executor.shutdown(5000);
     } finally {
       await sql.end({ timeout: 5 });
     }
@@ -1241,6 +1291,120 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
         { name: "book", isError: false },
         { name: "slow_book", isError: true, outcome: "unknown" },
       ]);
+    });
+  });
+
+  describe("an answer the database does not store, or stores without the server hearing so", () => {
+    /** While `work` runs, the database refuses the first `times` writes that would make an answer `status`. */
+    const refusing = async <T>(status: "complete" | "failed", times: number, work: () => Promise<T>): Promise<T> => {
+      await sql.unsafe(`
+        CREATE SEQUENCE refusals;
+        CREATE FUNCTION refuse_answer() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF nextval('refusals') <= ${times} THEN RAISE EXCEPTION 'refused'; END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER refusal BEFORE UPDATE OF status ON messages FOR EACH ROW WHEN (NEW.status = '${status}') EXECUTE FUNCTION refuse_answer();`);
+      try {
+        return await work();
+      } finally {
+        await sql.unsafe("DROP TRIGGER refusal ON messages; DROP FUNCTION refuse_answer; DROP SEQUENCE refusals;");
+      }
+    };
+    const failed = async (v: { token: string; conv: string }, question: string) => {
+      const runId = await ask(v, question);
+      return { runId, message: (await waitEvent(runId, "run.failed")).message as string };
+    };
+
+    /** Asks the server that loses its connection as it stores the answer. */
+    const askLosing = async (v: { token: string; conv: string }) => {
+      loss.next = true;
+      return (await json(req("POST", `/v1/conversations/${v.conv}/runs`, { token: v.token, body: { content: "just book" }, through: losingApp }), 202)).run.id as string;
+    };
+
+    it("counts nobody as told by an answer that was not stored: sent again, it repeats nothing", async () => {
+      hits.length = 0;
+      const v = await visitor();
+      const cut = await refusing("complete", 2, async () => [await failed(v, "just book"), await failed(v, "just book")]);
+      for (const { runId, message } of cut) {
+        expect(message).toContain(BOOKED);
+        const { status, tool_calls } = await answer(runId);
+        expect({ status, outcome: tool_calls[0]!.outcome, told: tool_calls[0]!.told }).toEqual({ status: "failed", outcome: "done", told: undefined });
+      }
+      const third = await ask(v, "just book");
+      await completed(third);
+      expect(hits).toEqual(["/ok/A-1"]);
+      // Stored, it tells the visitor of the calls before it too.
+      for (const runId of [...cut.map((x) => x.runId), third]) expect((await answer(runId)).tool_calls[0]!.told).toBe(true);
+    });
+
+    it("keeps the server's line once under quotes or a refusal that were not stored", async () => {
+      for (const [widget, question, instead] of [[chainWidget, "just book", "down"], [widgetId, "book, then refuse", null]] as const) {
+        model.end = instead;
+        const { runId, message } = await refusing("complete", 1, async () => failed(await visitor(widget), question));
+        const { status, content, tool_calls } = await answer(runId);
+        expect(status, question).toBe("failed");
+        expect(content, question).toMatch(new RegExp(`^\\S[^]*\\n\\n${BOOKED}$`));
+        expect(content.split(BOOKED), question).toHaveLength(2);
+        expect(tool_calls.at(-1)!.line, question).toBe(BOOKED);
+        expect(message.split(BOOKED), question).toHaveLength(2);
+      }
+    });
+
+    it("lets an answer stand that was stored although the server got an error: the run completes with it", async () => {
+      // A model's answer, stored in a transaction, and quotes, stored by one statement.
+      for (const [widget, instead, text, told] of [[widgetId, null, /^Done: /, true], [chainWidget, "down", new RegExp(`\\n\\n${BOOKED}$`), undefined]] as const) {
+        hits.length = 0;
+        model.end = instead;
+        const runId = await askLosing(await visitor(widget));
+        await waitEvent(runId, "run.completed");
+        expect(loss.next).toBe(false);
+        const { status, content, tool_calls } = await answer(runId);
+        expect({ status, told: tool_calls[0]!.told }).toEqual({ status: "complete", told });
+        expect(content).toMatch(text);
+        expect(content.split(BOOKED).length).toBe(told ? 1 : 2);
+        // As any answer: nothing says it failed, to the visitor or in the console.
+        const [stored, end] = await lastEvents(runId, 2);
+        expect(stored).toMatchObject({ type: "message.completed", data: { message: { status: "complete", content }, answerMode: told ? "model" : "quotes" } });
+        expect(end).toMatchObject({ type: "run.completed", data: { answerMode: told ? "model" : "quotes" } });
+        expect(await sql`SELECT status, error_code FROM runs WHERE id = ${runId}`).toEqual([{ status: "completed", error_code: null }]);
+        expect(hits).toEqual(["/ok/A-1"]);
+      }
+    });
+
+    it("lets it stand also when what was stored cannot be read at once: the client has the answer before the run's end", async () => {
+      hits.length = 0;
+      loss.reading = true;
+      const runId = await askLosing(await visitor());
+      await waitEvent(runId, "run.failed");
+      expect(loss).toEqual({ next: false, reading: false });
+      const { status, content, tool_calls } = await answer(runId);
+      expect({ status, content, told: tool_calls[0]!.told }).toEqual({ status: "complete", content: 'Done: {"ok":"/ok/A-1"}', told: true });
+      // A client keeps an answer that arrived, whatever follows: the visitor is not offered to try again, which would do it twice.
+      const [stored, end] = await lastEvents(runId, 2);
+      expect(stored).toMatchObject({ type: "message.completed", data: { message: { status: "complete", content }, answerMode: "model" } });
+      expect(end).toEqual({ type: "run.failed", data: { code: "internal_error", message: messages("en").failed.internal_error } });
+      expect(hits).toEqual(["/ok/A-1"]);
+    });
+
+    it("leaves a run whose failure the database refuses too to the reaper, which ends it with its answer", async () => {
+      hits.length = 0;
+      const v = await visitor();
+      const runId = await refusing("failed", 99, async () => {
+        const id = await ask(v, "fail after acting");
+        await reached("/ok/A-1");
+        for (const end = Date.now() + 8000; s.executor.activeCount && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
+        expect(s.executor.activeCount).toBe(0);
+        return id;
+      });
+      await sql`UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE id = ${runId}`;
+      expect(await other.executor.reapStale()).toBe(1);
+      expect((await waitEvent(runId, "run.failed")).message).toContain(BOOKED_NOT_REFUND);
+      expect(await answer(runId)).toMatchObject({ status: "failed", content: BOOKED_NOT_REFUND });
+      hits.length = 0;
+      await failed(v, "fail after acting");
+      // Only the read.
+      expect(hits).toEqual(["/fail/A-1"]);
     });
   });
 
