@@ -314,8 +314,7 @@ async function addSuggestionDialog(question) {
     field(tx("Suggested question"), text, mark),
     current,
     h("p", { class: "muted small", style: "margin:0", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. People see it on the start screen of the website chat, in this language.") }),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Add to suggested questions"), form);

@@ -1214,8 +1214,7 @@ function modelForm(x, names, markings, first, taken = []) {
     h("div", { class: "row" }, testButton),
     result,
     more,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") }), { msg }),
   );
 
   applyPreset(false);

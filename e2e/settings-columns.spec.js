@@ -22,7 +22,9 @@ async function settings(page) {
   await page.evaluate(() => (location.hash = "#/settings"));
   await expect(page.locator(PAGE)).toHaveAttribute("data-route", /^#\/settings/);
   await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
-  await page.waitForLoadState("networkidle");
+  await expect(page.locator(`${PAGE} .set-keys tbody>tr`)).toHaveCount(2);
+  // Every card is filled and in its place (not «no request left»: a live stream may stay open).
+  await expect.poll(() => layouts(page), { timeout: 15_000 }).toBe(1);
 }
 
 /** The cards shown, as the document has them: name, box, and the height each would have on its own. */

@@ -1,5 +1,6 @@
-// Overview's five figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where
-// five in a row cut the Italian ones; and one of something said as one, in Overview and Insights.
+// Overview's figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where five in
+// a row cut the Italian ones; the numbers of a row on one line whatever the length of their names; the chart's numbers and dates;
+// and one of something said as one.
 import { expect, openPage, signIn, test } from "./helpers.js";
 
 /** The five figures; the page's other tiles (System health) are drawn the same way, with no icon. */
@@ -8,7 +9,15 @@ const FIGURE = "section.page:not(.pending) .grid:has(>a.kpi)>.kpi";
 /** The figures an installation in use has; `now` changes this period's. */
 const FIGURES = { conversations: 1234, engaged: 980, resolved: 742, handoffs: 57, questions: 2345, unanswered: 128, feedbackUp: 64, feedbackDown: 9 };
 
-async function overview(page, now = {}) {
+/** The health report of the same installation: who answered in three ways, and every line a figure can have. */
+const HEALTH = { answers: 2217, failed: 14, byKind: { cloud: 1986, local: 0, extractive: 217, other: 14 }, failovers: 31, extractiveNoModel: 12, extractiveBudget: 205, helperFailovers: 8, p50FirstTokenMs: 1240, p95FirstTokenMs: 4870 };
+
+async function overview(page, now = {}, health = {}) {
+  await page.route(/\/v1\/admin\/capacity\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, current: { ...body.current, ...HEALTH, ...health } } });
+  });
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -25,6 +34,8 @@ for (const [width, height, text, columns] of [
   [1366, 768, 20, 3],
   [1093, 614, 16, 3],
   [1093, 614, 20, 3],
+  [1526, 790, 16, 5],
+  [1526, 790, 20, 5],
   [1920, 1080, 16, 5],
   [1920, 1080, 20, 5],
   [390, 844, 20, 1],
@@ -57,11 +68,19 @@ for (const [width, height, text, columns] of [
               }
             }
           }
+          const parts = [...tile.children].map((el) => el.getBoundingClientRect());
+          parts.forEach((r, i) => { if (i && r.top < parts[i - 1].bottom - 0.5) out.push(`«${tile.children[i].textContent}» lies on what stands above it`); });
           if (tile.scrollWidth > tile.clientWidth) out.push(`«${tile.querySelector(".k").textContent}» is wider than its tile`);
         }
         return out;
       });
       expect(wrong).toEqual([]);
+      // The numbers of a row on one line, though one name wraps and the others do not, also in «Health and forecast».
+      const level = (part) => page.locator(TILES).evaluateAll((tiles, sel) => [...Map.groupBy(tiles, (t) => Math.round(t.getBoundingClientRect().top)).values()].map((row) => new Set(row.flatMap((t) => [...t.querySelectorAll(sel)].map((el) => Math.round(el.getBoundingClientRect().top)))).size), part);
+      const numbers = await level(".v");
+      expect(numbers.length).toBeGreaterThan(1);
+      expect((await level(".delta")).filter((n) => n > 1), "rows whose comparisons are not level").toEqual([]);
+      expect(numbers.filter((n) => n !== 1), "rows whose numbers are not level").toEqual([]);
       const tops = await page.locator(FIGURE).evaluateAll((tiles) => tiles.map((t) => Math.round(t.getBoundingClientRect().top)));
       expect(tops.filter((t) => t === tops[0]), "figures in the first row").toHaveLength(columns);
     });
@@ -126,4 +145,36 @@ test("the chart of the days: whole numbers on its lines, a date under its own ba
     lines.numbers.forEach((n, i) => expect(Math.abs(n - lines.lines[i]), `${scale} at ${i}`).toBeLessThan(1.5));
     expect(lines.over).toBeLessThan(1);
   }
+});
+
+for (const text of [16, 20]) {
+  test(`a number of millions stays whole and inside its tile at any width, and no tile scrolls: text at ${text} px`, async ({ page }) => {
+    test.slow(); // over a hundred widths
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    await overview(page, { conversations: 1_234_567, handoffs: 112_345, questions: 2_345_678 }, { answers: 2_217_345 });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator(FIGURE).first().locator(".v")).toHaveText("1.234.567");
+    const wrong = [];
+    for (let width = 360; width <= 1700; width += 10) {
+      await page.setViewportSize({ width, height: 768 });
+      const seen = await page.locator(TILES).evaluateAll((tiles) => tiles.flatMap((tile) => {
+        const range = document.createRange();
+        range.selectNodeContents(tile.querySelector(".v"));
+        const [box, ...more] = range.getClientRects();
+        const name = tile.querySelector(".v").textContent;
+        return [more.length && `${name} is broken`, box.right > tile.getBoundingClientRect().right - 1 && `${name} leaves its tile`, getComputedStyle(tile).overflowX !== "visible" && `${name}: its tile scrolls`].filter(Boolean);
+      }));
+      if (seen.length) wrong.push(`${width} px: ${seen.join(", ")}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+}
+
+test("who answered is a figure as the others: the most used kind's share, the other kinds under it", async ({ page }) => {
+  await overview(page);
+  const who = page.locator(TILES).filter({ hasText: "Chi ha risposto" });
+  await expect(who.locator(".v")).toHaveText("90%");
+  await expect(who.locator(".small.muted").first()).toHaveText("Modello cloud");
+  await expect(who.locator("li")).toHaveText([/^Solo citazioni\s*10%$/, /^Non più configurato\s*1%$/]);
 });

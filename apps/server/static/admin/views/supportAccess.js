@@ -289,8 +289,7 @@ function approveDialog(g, reload) {
     tickField,
     field(tx("Hours"), length, tx("At most {0}.", g.hours)),
     helpLine(tx("Your approval is kept as the organization's instruction to the provider."), tx("It is stored with the access and in the audit log, with your name and the time.")),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Approve") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Approve") }), { msg }),
   );
   const dlg = modal(tx("Approve support access"), form);
 }
