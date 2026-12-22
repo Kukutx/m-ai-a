@@ -2,18 +2,21 @@
 // one (operator hours, a widget's settings).
 import { h } from "./ui.js";
 
-/** A time zone's offset from UTC at `at`, as "UTC+01:00" (UTC±00:00 for none); "" for a name the browser does not know. */
+/**
+ * A time zone's offset from UTC at `at`, short: "UTC+1", "UTC+5:30", "UTC-3", "UTC+0" for none (so that «Europe/Rome
+ * (UTC+1)» reads whole in its list on a phone with larger text); "" for a name the browser does not know.
+ */
 export function offsetOf(zone, at = new Date()) {
   try {
-    const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? "";
-    return name === "GMT" ? "UTC±00:00" : name.replace(/^GMT/, "UTC");
+    const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? "";
+    return name === "GMT" ? "UTC+0" : name.replace(/^GMT/, "UTC");
   } catch {
     return "";
   }
 }
 
 /**
- * A list of the time zones the browser knows, «Europe/Rome (UTC+01:00)», the saved `value` chosen and kept even when the
+ * A list of the time zones the browser knows, «Europe/Rome (UTC+1)», the saved `value` chosen and kept even when the
  * browser does not list it: picked and found by typing its first letters (GitHub's and Google Calendar's time zone
  * settings) instead of a name to type. `attrs`: the select's own (name, required, id…). `empty`: when given, a first
  * choice with no value and this text (a zone that may be left unset, e.g. «Il fuso orario del browser»).

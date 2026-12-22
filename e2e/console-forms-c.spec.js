@@ -73,7 +73,7 @@ test("Operator hours: times in the 24-hour clock with midnight as 24:00, and the
   await expect(zone).toHaveJSProperty("tagName", "SELECT");
   await expect(zone).toHaveValue("Europe/Rome");
   expect(await zone.locator("option").count()).toBeGreaterThan(300);
-  await expect(zone.locator("option:checked")).toHaveText(/^Europe\/Rome \(UTC\+0[12]:00\)$/);
+  await expect(zone.locator("option:checked")).toHaveText(/^Europe\/Rome \(UTC\+[12]\)$/);
   await expect(zone).not.toHaveAccessibleDescription(/Europe\/Rome/);
   await zone.selectOption("America/New_York");
   // Midnight goes back as the server's 24:00, the time between quarters as it was.
