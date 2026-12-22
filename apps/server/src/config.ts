@@ -348,6 +348,17 @@ const EnvSchema = z.object({
   /** Directory holding the built widget files. */
   WIDGET_DIST_DIR: z.string().optional(),
   /**
+   * Directory holding the user guides (docs/guide: `it/`, `en/`), which the console's help assistant answers from and
+   * whose `it/novita.md` gives the update notice. Default: the `guide` folder beside the server's `dist` (the image's
+   * /app/guide, the installation packages' app/guide), else the repository's docs/guide.
+   */
+  GUIDE_DIR: z.string().optional(),
+  /**
+   * Written answers of the console's help per organisation per day (UTC), besides 20 questions per person per minute:
+   * each one is a call to the organisation's own model connection. Past it the help shows the guide's parts only.
+   */
+  HELP_ANSWERS_PER_DAY_TENANT: z.coerce.number().int().min(1).default(200),
+  /**
    * The installation's mascot (1.0.55), which a widget with the mascot design shows where it sets no picture of its
    * own: the still picture on the button, its moving version (played once when a page opens), the mark in the header,
    * the mark beside the answers, the character above the greeting. Each optional; unset = that place shows the
