@@ -34,6 +34,19 @@ describe("help center (unit)", () => {
     expect(long.length).toBeLessThanOrEqual(181);
     expect(long.endsWith("…")).toBe(true);
   });
+
+  it("a preview does not repeat the title its text starts with (XC-25)", () => {
+    const title = "Come funziona il contributo per le barriere architettoniche?";
+    const md = `**Come funziona il contributo per le barriere architettoniche?**\n\nLa domanda si presenta all'ufficio tecnico entro il 1° marzo.`;
+    expect(previewText(md, 180, title)).toBe("La domanda si presenta all'ufficio tecnico entro il 1° marzo.");
+    // As a heading, with other case and punctuation: the same.
+    expect(previewText(`## Orari dell'anagrafe:\n\nDal lunedì al venerdì.`, 180, "orari dell’anagrafe")).toBe("Dal lunedì al venerdì.");
+    // Only a whole repeat at the start: a text that merely begins like the title, or holds nothing else, stays whole.
+    expect(previewText("Orari dell'anagrafe e dello stato civile.", 180, "Orari dell'anagrafe estivi")).toBe("Orari dell'anagrafe e dello stato civile.");
+    expect(previewText("Orari dell'anagrafe", 180, "Orari dell'anagrafe")).toBe("Orari dell'anagrafe");
+    expect(previewText("Il servizio. Orari dell'anagrafe.", 180, "Orari dell'anagrafe")).toBe("Il servizio. Orari dell'anagrafe.");
+    expect(previewText("Tributi locali e tasse.", 180, "Tributi local")).toBe("Tributi locali e tasse.");
+  });
 });
 
 describe.skipIf(!DB)("help center (postgres)", () => {
