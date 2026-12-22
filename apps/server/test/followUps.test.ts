@@ -266,6 +266,9 @@ describe("short follow-ups (unit)", () => {
     // nothing, never the registry's hours.
     expect(written.sources.map((x) => x.chunkId)).toEqual([]);
     expect(written.earlierOnly).toBe(0);
+  });
+
+  it("gives nothing for two words of a thing that a passage of the earlier topic names only in its text", async () => {
     // Two words of its subject: the card's passage holds both, but only in its text, under the registry office's title;
     // a thing it names counts by a title or heading, so nothing, never the certificates' price.
     const c = "e il costo della carta d'identità?";

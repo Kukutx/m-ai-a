@@ -1451,7 +1451,7 @@ export const RIGHT_BEFORE: ReadonlySet<string> = new Set([
   "held-for-driveway-page.de.rw", "held-for-driveway-page.es.rw", "held-for-driveway-page.fr.rw",
   "held-rewrite-nursery-faq.it.rw", "held-rewrite-nursery-faq.en.rw", "held-rewrite-nursery-faq.de.rw",
   "held-rewrite-nursery-faq.es.rw", "held-rewrite-nursery-faq.fr.rw", "third-bulky-items.it.off",
-  "third-bulky-items.en.off", "third-bulky-items.de.off", "third-bulky-items.es.off",
+  "third-bulky-items.en.off", "third-bulky-items.de.off", "third-bulky-items.es.off", "third-bulky-items.fr.off",
   "third-wedding-advance.it.rw",
   "third-wedding-advance.es.rw", "third-wedding-advance.fr.rw", "third-wedding-room.it.off",
   "third-wedding-room.en.off", "third-wedding-room.de.off", "third-wedding-room.es.off", "third-wedding-room.fr.off",

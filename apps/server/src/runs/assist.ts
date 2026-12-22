@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import { questionPart } from "../knowledge/answerText.js";
 import { coversPassage } from "../knowledge/retrieve.js";
 import {
+  AMBIGUOUS_ACROSS_LANGUAGES,
   ATTRIBUTE_WORDS,
   BEFORE_PRONOUN,
   CONDITION_PREPOSITIONS,
@@ -192,12 +193,19 @@ const ANY_OPENER = new Set([...PHRASE_OPENERS, ...Object.values(LANGUAGE_OPENERS
 const ASKING = new Set(INTERROGATIVE_DETERMINERS);
 const UNDETECTED = new Set(UNDETECTED_OPENERS);
 const CONDITION = new Set(CONDITION_PREPOSITIONS);
+const AMBIGUOUS = new Set(AMBIGUOUS_ACROSS_LANGUAGES);
+/** A by-language table's words for a language, or with none detected its words that are no other language's common word. */
+const inLanguage = (table: Readonly<Record<string, readonly string[]>>, language: string | null) =>
+  language !== null ? (table[language] ?? []) : Object.values(table).flat().filter((w) => !AMBIGUOUS.has(w));
+/** "de" after "combien" opens no phrase: what follows is what is counted ("Combien d'objets ?"), like "quanti pezzi". */
+const COUNTING = new Set(["combien"]);
 /** "And" in each language: a follow-up made of it, articles, prepositions and its subject is bare ("E il passaporto?"). */
 const AND = new Set(["e", "ed", "and", "und", "y", "et", "o", "or", "oder", "ou", "ma", "but", "aber", "pero", "mais", "mas"]);
 /** Whether a word opens a noun phrase: an article or preposition, not an object pronoun ("je la récupère"). */
 const opens = (word: string, before: string, language: string | null) =>
   (OPENERS.has(word) || (language === null ? UNDETECTED.has(word) : (LANGUAGE_OPENERS[language] ?? []).includes(word))) &&
-  !(PRONOUN_FORMS.has(word) && PRONOUN_AFTER.has(before));
+  !(PRONOUN_FORMS.has(word) && PRONOUN_AFTER.has(before)) &&
+  !(COUNTING.has(before) && (word === "de" || word === "d"));
 
 /**
  * What a question asks: the words that name a subject, without those that ask for something about it (a cost, a
@@ -234,7 +242,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
     afterAsking = ASKING.has(plain);
     // A condition on the earlier request: a comitative or privative preposition, a conditional conjunction
     // ("¿Y sin cita previa?", "E se non ho lo SPID?"), up to "and" or a question word.
-    if (CONDITION.has(plain) || (language !== null && (CONDITIONAL_CONJUNCTIONS[language] ?? []).includes(plain))) {
+    if (CONDITION.has(plain) || inLanguage(CONDITIONAL_CONJUNCTIONS, language).includes(plain)) {
       condition = true;
       bare = false;
       phrase = null;
@@ -242,7 +250,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
     }
     if (AND.has(plain)) condition = false;
     // "who" after a preposition opens a qualifier ("E per chi ha l'ISEE basso?", "And for those who work?").
-    if (language !== null && (QUALIFIER_PRONOUNS[language] ?? []).includes(plain) && ANY_OPENER.has(last)) {
+    if (inLanguage(QUALIFIER_PRONOUNS, language).includes(plain) && ANY_OPENER.has(last)) {
       condition = true;
       bare = false;
       phrase = null;
@@ -395,6 +403,22 @@ const aboutWord = (w: string, language: string | null) => (x: SourcePassage) =>
   [aboutText(x), opening(x.content)].some((t) => searchTokens(t).some((d) => sameWord(w, d, language) || pluralOf(w, d)));
 /** Whether a passage's title or section heading (a verified answer's question) has a word: what a named thing needs. */
 const titledWord = (w: string, language: string | null) => (x: SourcePassage) => searchTokens(aboutText(x)).some((d) => sameWord(w, d, language) || pluralOf(w, d));
+/**
+ * Whether a page's title or heading, whole or by its head ("Sportello TARI", "TARI - Tassa sui rifiuti"), is about a word
+ * the follow-up names: it has the word, and at least half of its own subject words are the follow-up's. A heading that
+ * lists other things or is a path ("Vedi anche: IMU e rimborsi", "Documenti › Passaporto e carta d'identità") is not.
+ */
+const headAbout = (w: string, language: string | null, mine: string[]) => (x: SourcePassage) =>
+  x.verified
+    ? titledWord(w, language)(x)
+    : [x.title, x.heading ?? ""].some((t) => {
+        const head = t.split(/\s[-–—|]\s|\s?:\s|\s?\(/)[0]!.trim();
+        return [t, head].some((part) => {
+          if (!searchTokens(part).some((d) => sameWord(w, d, language) || pluralOf(w, d))) return false;
+          const own = ownSubject(askedIn(part).subject);
+          return 2 * own.filter((o) => mine.some((k) => sameWord(o, k, language))).length >= own.length;
+        });
+      });
 /** A page's opening sentence or line. */
 const opening = (content: string) => content.split(/(?<=[.!?])\s|\n/)[0] ?? "";
 /** Whether `d` is `w` with a plural ending sameWord does not fold ("Rezepte" for "Rezept", "passports"). */
@@ -570,7 +594,8 @@ export async function turnPassages(
   // A thing it names is had by a page only by its title or section heading; a word inside a condition, which never
   // switches the service, also by the page's opening.
   const has = (x: SourcePassage, w: string) =>
-    written.conditions.includes(w) ? aboutWord(w, written.language)(x) : titledWord(w, written.language)(x);
+    written.conditions.includes(w) ? aboutWord(w, written.language)(x) : headAbout(w, written.language, itsWords)(x);
+  const itsWords = ownSubject([...written.subject, ...written.named, ...written.conditions]);
   // Its own words: not those that only say what kind of body ("cittadino", "servizio") or who it is for.
   const words = rewritten ? [] : ownSubject(written.subject).filter((w) => !isGroup(w));
   if (words.length) {
@@ -578,7 +603,9 @@ export async function turnPassages(
     // the TARI reductions, whose page names the ISEE).
     const leaving = own.filter(another(words));
     const matched = words.filter((w) => leaving.some((x) => searchTokens(aboutText(x)).some((d) => sameWord(w, d, written.language))));
-    if (leaving.length && !topicPassages.some((x) => matched.some((w) => has(x, w)))) {
+    // Only when the other page's title or heading has every word it names of its own («E in mancanza della carta
+    // d'identità?» names «mancanza» too: it stays).
+    if (leaving.length && matched.length === words.length && !topicPassages.some((x) => matched.some((w) => has(x, w)))) {
       return { sources: as(own.filter(answersTurn(written, earlier, service, true))), also: null, earlierOnly: 0 };
     }
   }
