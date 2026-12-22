@@ -20,6 +20,7 @@ import type { Sql } from "../db/pool.js";
 import { INBOX_WAITING, operatorHoursOf } from "../db/store.js";
 import { mailText, type MailLanguage } from "../auth/mailTexts.js";
 import { trySend, type Mailer } from "../lib/mail.js";
+import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { hoursStatus } from "../runs/hours.js";
 import { alertedOf, alertRecipients } from "./alerts.js";
 
@@ -148,15 +149,20 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
 
   let sent = 0;
   let refused = 0;
+  const zones = new Map<string, string>();
   for (const [userId, person] of people) {
     const stamp = new Date();
     const claimed: DueRequest[] = [];
     for (const req of person.requests) if (await claimReminder(sql, userId, req, stamp)) claimed.push(req);
     if (!claimed.length) continue;
+    // Times in the organization's zone, as the console's other e-mails (lib/orgTimeZone.ts).
+    const tenant = claimed[0]!.tenant_id;
+    if (!zones.has(tenant)) zones.set(tenant, await teamTimeZone(sql, tenant));
     const text = mailText(
       {
         kind: "waiting",
         organisation: person.organisation,
+        zone: zones.get(tenant)!,
         requests: claimed.map((r) => ({ site: r.site, since: r.queued_at })),
         url: reminderLink(cfg.PUBLIC_BASE_URL, claimed.length === 1 ? claimed[0]!.id : null),
       },

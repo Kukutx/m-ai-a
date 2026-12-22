@@ -24,10 +24,11 @@ import { ApiError, conflictBecause, forbidden, notFound } from "../lib/errors.js
 import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
+import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { secondFactors, type UserRow } from "./console.js";
 import { CODE_CHECKS_PER_ACCOUNT, PENDING_SECONDS, PENDING_WRONG_CODES, PER_IP } from "./limits.js";
-import { mailText, type MailKind } from "./mailTexts.js";
+import { mailText, type MailKind, type MailNotice } from "./mailTexts.js";
 import { normalizeRecoveryCode, recoveryCodesLeft, replaceRecoveryCodes, useRecoveryCode, type RecoveryKey } from "./recoveryCodes.js";
 import { qualifies, secondFactorRequired, type AccountRow, type Attempt, type RequestMeta, type SignIns } from "./signIn.js";
 import { claimTotpStep, newTotpSecret, totpSetup, totpStep } from "./totp.js";
@@ -706,11 +707,12 @@ export class SecondFactors {
     return (await this.passkeys.list(this.s.sql, userId)).map((p) => ({ id: p.id, name: p.name, createdAt: p.created_at.toISOString(), lastUsedAt: p.last_used_at?.toISOString() ?? null }));
   }
 
-  /** A notice to the person's own address (with mail set up), after the answer. */
-  private mail(account: AccountRow, m: MailKind): void {
+  /** A notice to the person's own address (with mail set up), after the answer; its time in the organization's zone. */
+  private mail(account: AccountRow, m: MailNotice): void {
     if (!this.s.mailer.configured) return;
     inBackground(this.s.log, `${m.kind} notice`, async () => {
-      await trySend(this.s.mailer, this.s.log, m.kind, { to: account.email, ...mailText({ ...m, organisation: await this.organization(account) }) });
+      const [zone, organisation] = await Promise.all([teamTimeZone(this.s.sql, account.tenant_id), this.organization(account)]);
+      await trySend(this.s.mailer, this.s.log, m.kind, { to: account.email, ...mailText({ ...m, organisation, zone } as MailKind) });
     });
   }
 }

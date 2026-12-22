@@ -132,4 +132,5 @@ export default {
     suggestions: ["Cum se integrează asistentul într-un site?", "Cum recunoaște asistentul utilizatorii autentificați?", "Ce modele de IA sunt acceptate?"],
     disclaimer: "Răspunsurile sunt generate de inteligența artificială și pot conține erori. Verificați informațiile importante.",
   },
+  seedNames: { organization: "Organizația mea", widget: "Widget demonstrativ", source: "Primii pași (demonstrație)" },
 } satisfies ServerLanguage;
