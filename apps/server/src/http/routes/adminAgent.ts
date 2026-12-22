@@ -78,7 +78,7 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { AUDIT_SEARCH_WINDOW, listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, auditSubjectKey, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -521,6 +521,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   // ----------------------------------------------------------------- audit log
+  // Entries recorded under a former SECRET_KEY are found while it is in SECRET_KEY_PREVIOUS.
+  const subjectKeys = [s.cfg.SECRET_KEY, ...s.cfg.SECRET_KEY_PREVIOUS].map(auditSubjectKey);
   const AuditQuery = z.object({
     limit: z.coerce.number().int().min(1).max(500).default(100),
     cursor: z.string().max(64).optional(),
@@ -542,7 +544,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", query: AuditQuery, response: { status: 200, schema: AuditEventList },
     },
     async (c, { query }) => {
-      const page = await listAudit(sql, tid(c), query);
+      const page = await listAudit(sql, tid(c), query, subjectKeys);
       return c.json({ items: page.items.map(toAuditEvent), nextCursor: page.nextCursor });
     });
 
@@ -564,9 +566,13 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       const subjectId = param(c, "subjectId");
       const thread = threadOfSubject(subjectId);
-      const [rows, memories, threads] = await sql.begin(async (tx) => [
+      const [rows, memories, , , threads] = await sql.begin(async (tx) => [
         await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
         await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect.
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId}`,
+        // Its links to the other ids of its tab (1.0.55), either way.
+        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR root_subject_id = ${subjectId})`,
         // Its incoming and outgoing rows go with it (cascade).
         thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
       ]);

@@ -133,6 +133,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-history{display:flex;flex-direction:column;gap:2px}
 .ga-history-item{display:flex;align-items:center;gap:4px;border-radius:var(--ga-radius-md)}
 .ga-history-item:hover{background:var(--ga-surface-2)}
+.ga-history-del{margin-inline-start:12px}
 .ga-history-open{flex:1;min-width:0;text-align:start;font:inherit;color:var(--ga-fg);background:none;border:0;padding:10px 12px;cursor:pointer;border-radius:var(--ga-radius-md)}
 .ga-history-open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ga-history-open small{display:block;color:var(--ga-faint);font-size:var(--ga-fs-xs)}
@@ -203,6 +204,11 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-resume-q{margin:0;font-weight:600}
 .ga-resume .ga-confirm-row{flex-wrap:wrap}
 .ga-resume .ga-btn{min-height:36px}
+/* The same card above the input at the first close (1.0.55): whether to keep the conversation on this device. */
+.ga-keep-ask{flex:none;gap:8px;margin:6px 12px 0;max-height:60vh;overflow:hidden}
+.ga-keep-text{display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto}
+.ga-keep-ask .ga-confirm-row{flex:none}
+.ga-keep-d{margin:0;color:var(--ga-muted);font-size:var(--ga-fs-sm);line-height:1.4}
 
 /* help center tabs (Home, Messages, Help) */
 .ga-tabs{display:flex;flex:none;border-top:1px solid var(--ga-border);padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px));background:var(--ga-bg)}

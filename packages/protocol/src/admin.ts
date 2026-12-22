@@ -241,9 +241,9 @@ export const HandoffConfig = z.object({
   waitMinutes: z.number().int().min(1).max(60).optional(),
   /** What the visitor gets after the limit (1.0.47). Omitted on create: `contacts`; on update: unchanged. Always present in responses. */
   afterWait: HandoffAfterWait.optional(),
-  /** The office's phone number, offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
+  /** The phone number offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
   phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +39 06 1234 5678").nullable().optional(),
-  /** The office's e-mail address, offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
+  /** The e-mail address offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
   email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().optional(),
 });
 export type HandoffConfig = z.infer<typeof HandoffConfig>;
@@ -1374,6 +1374,17 @@ const ThemeExtras = {
   resumeConversation: z.enum(["ask", "continue", "new"]).optional(),
   /** Minutes without activity after which the next opening starts a new conversation without asking (1.0.50); absent = 30, 0 = never. */
   resumeAfterMinutes: z.number().int().min(0).max(1440).optional(),
+  /**
+   * The texts of the question at the first close (`features.keepAsk`, 1.0.55), instead of the built-in ones in the
+   * visitor's language: the question (`{n}` stands for the days kept), the line under it, the two buttons, and the line
+   * added when keeping it replaces the conversation kept before on the device (also after Keep in the menu). The line on
+   * the server's own keeping and the privacy notice's link always follow. Absent or null = the built-in text.
+   */
+  keepAskQuestion: OneLine().max(140).nullable().optional(),
+  keepAskText: OneLine().max(300).nullable().optional(),
+  keepAskYes: OneLine().max(40).nullable().optional(),
+  keepAskNo: OneLine().max(40).nullable().optional(),
+  keepAskReplaces: OneLine().max(140).nullable().optional(),
   /** Headings on the start screen. */
   sections: z.boolean().optional(),
   /** Floating button shape; absent = the preset's (round in every built-in preset). */
@@ -1482,7 +1493,8 @@ export const QuickLink = z.object({
 export type QuickLink = z.infer<typeof QuickLink>;
 
 /**
- * A widget's visitor texts in one more language (1.0.43): the theme's texts and the sign-in message. Every field is
+ * A widget's visitor texts in one more language (1.0.43): the theme's texts (1.0.55: also those of the question at the
+ * first close) and the sign-in message. Every field is
  * optional (one left out shows the main text); same limits as the main fields; `links` is replaced as a whole.
  */
 export const WidgetTextVersion = z
@@ -1502,6 +1514,12 @@ export const WidgetTextVersion = z
     signInUrl: WebUrl,
     // The line while a person answers (1.0.55).
     humanNotice: OneLine().min(1).max(200),
+    // The question at the first close (1.0.55).
+    keepAskQuestion: OneLine().min(1).max(140),
+    keepAskText: OneLine().min(1).max(300),
+    keepAskYes: OneLine().min(1).max(40),
+    keepAskNo: OneLine().min(1).max(40),
+    keepAskReplaces: OneLine().min(1).max(140),
   })
   .partial();
 export type WidgetTextVersion = z.infer<typeof WidgetTextVersion>;
@@ -1532,7 +1550,7 @@ export const Widget = z.object({
     /** Home, Messages and Help tabs at the bottom of the panel, with the knowledge browsable as articles. */
     helpCenter: z.boolean(),
     /**
-     * The leave-a-contact form (1.0.49): where the visitor would only get the office's contacts (after the wait limit,
+     * The leave-a-contact form (1.0.49): where the visitor would only get the contacts (after the wait limit,
      * or outside operator hours when a request is not passed on), they may leave an e-mail or phone and a short message
      * for the team. Off by default: turn it on once the privacy notice covers it.
      */
@@ -1552,6 +1570,12 @@ export const Widget = z.object({
     keep: z.boolean().optional(),
     /** Absent = KEEP_DAYS_DEFAULT (7). */
     keepDays: KeepDays.optional(),
+    /**
+     * With `keep` (1.0.55): the first time the visitor closes the chat or starts a new conversation after a question and
+     * its answer, a card asks whether to keep the conversation on this device (Yes: as `keep`; No: as "Delete
+     * conversation", this device only). Absent = false.
+     */
+    keepAsk: z.boolean().optional(),
   }),
   /** Daily cap of model tokens for this widget; null = tenant default. */
   dailyTokenBudget: z.number().int().positive().nullable(),
@@ -1658,6 +1682,8 @@ const FeaturesInput = z.object({
   keep: z.boolean().optional(),
   /** Absent = KEEP_DAYS_DEFAULT (7). */
   keepDays: KeepDays.optional(),
+  /** With `keep`: ask at the first close whether to keep the conversation on this device (1.0.55). Absent = false. */
+  keepAsk: z.boolean().optional(),
 });
 
 const WidgetFields = {

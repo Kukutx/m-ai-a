@@ -230,9 +230,10 @@ async function create(t, s, name, made, templateLanguage, suggested = false) {
     ...(t.widget?.defaultLocale || (x ? templateLanguage : language) ? { defaultLocale: t.widget?.defaultLocale || (x ? templateLanguage : language) } : {}),
     ...(t.widget
       ? {
-          theme: { teaser: t.widget.teaser, ...(t.widget.preset ? { preset: t.widget.preset } : {}) },
+          // The template's sector values too (1.0.55, e.g. public services: tab storage, keeping and the question at close).
+          theme: { teaser: t.widget.teaser, ...(t.widget.preset ? { preset: t.widget.preset } : {}), ...t.widget.theme },
           // Attachments start off whatever the template (1.0.50): the site owner turns them on when they decide to.
-          features: { helpCenter: t.widget.helpCenter, attachments: false },
+          features: { helpCenter: t.widget.helpCenter, ...t.widget.features, attachments: false },
         }
       : {}),
   });
