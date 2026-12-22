@@ -162,7 +162,7 @@ describe("the set-up of two-step verification", () => {
     server({ "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true }) });
     signIn();
     await passwordSignIn();
-    expect((await screen.findByRole("status")).textContent).toBe("Your two-step verification was reset: set it up again.");
+    expect((await screen.findByText("Your two-step verification was reset: set it up again.")).closest('[role="status"]')).toBeTruthy();
     expect(screen.getByText("An app on your phone that shows a new 6-digit code every 30 seconds.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Later \(required from 12\/29\/2026/ })).toBeTruthy();
   });

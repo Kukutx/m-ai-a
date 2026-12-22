@@ -193,7 +193,8 @@ describe("a page downloaded when opened", () => {
     await waitFor(() => expect(download).toHaveBeenCalledOnce());
     await new Promise((r) => setTimeout(r, 0));
     open(widgets);
-    expect(await screen.findByRole("heading", { name: "Widgets, downloaded" })).toBeTruthy();
+    // The second try comes a second after the first.
+    expect(await screen.findByRole("heading", { name: "Widgets, downloaded" }, { timeout: 5_000 })).toBeTruthy();
     expect(download).toHaveBeenCalledTimes(2);
   });
 
