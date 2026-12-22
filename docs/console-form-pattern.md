@@ -58,7 +58,9 @@ stays formal and plain.
    `data-label` on each cell after the first): each row shows its name, its state and one value, and a tap on it opens
    the other values and the row's actions under it. `lib/foldRows.js` does it for every list, with nothing to mark in
    the view; a new column whose value is worth a glance goes into its `columnKinds()`. What the closed row says is not
-   repeated in what it opens; a line under the name that is not a second name or a description gets a `data-label`. Buttons are at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
+   repeated in what it opens; a line under the name that is not a second name or a description gets a `data-label`, and
+   what the name's own line says after it («· Settings · every site») a `span` of its own. A row carries its entry's id
+   (`data-id`): by it, and not by its name, it stays open when the list is drawn again. Buttons are at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
    Docs' «All changes saved»; Material's snackbars and bottom app bars; GitHub's mobile lists.*
 
 ## Helpers (`lib/form.js`)
