@@ -154,7 +154,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
   ];
   return (
     <div className="flex flex-col gap-3">
-      <DataTable label={t("Platform log")} rows={rows} rowKey={(e) => e.id} columns={columns} />
+      <DataTable label={t("Platform log")} rows={rows} rowKey={(e) => e.id} columns={columns} fill />
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

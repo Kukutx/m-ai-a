@@ -3,9 +3,9 @@
    both files. Sizes in rem, so the page follows the person's text size; colours, corners and depth are the theme's.
    Outside the layers, so a measure here takes over from the kit's own on these pages only.
 
-   A computer: the installation's texts | the form | a panel with its picture on its background; a tablet: the texts and
-   the picture | the form; a phone: a short header and the form below at full width. Without a picture and a background
-   the texts and the form stand side by side.
+   A computer: the installation's texts | the form | a panel with its picture, or its background without one; a tablet:
+   the texts and the picture | the form; a phone: a short header and the form below at full width. Without a picture and
+   a background the texts and the form stand side by side.
 
    data-panel: there is a picture or a background; data-picture: the picture shows; data-background: a background is set. */
 .signin-page {
@@ -217,6 +217,7 @@
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.5;
+    text-underline-offset: 0.15em;
   }
   & [data-slot="input-group-button"] {
     font-size: 0.8125rem;
@@ -240,6 +241,9 @@
     font-weight: 400;
     & svg {
       color: var(--muted-foreground);
+    }
+    @media (pointer: coarse) {
+      height: var(--target-touch);
     }
   }
 }
@@ -289,13 +293,14 @@
   place-items: center;
 }
 
-/* ---- the picture, on a quiet panel of the primary colour with the installation's background in it */
+/* ---- the picture, on a panel in an even, light tint of the primary colour with the form's top and bottom: centred, as
+   large as the panel carries, and nothing behind it. Without a picture the installation's background fills the panel (in
+   dark, dimmed: it is made for a light page). */
 .signin-panel {
   grid-area: panel;
   position: relative;
   justify-self: center;
   & img {
-    position: relative;
     display: block;
     width: min(100%, 16rem);
     height: auto;
@@ -303,38 +308,28 @@
 }
 @media (min-width: 73.8125rem) {
   .signin-panel {
-    --signin-tint: color-mix(in srgb, var(--primary) 7%, var(--background));
-    display: grid;
     align-self: stretch;
     justify-self: stretch;
-    place-items: center;
-    padding: 2.5rem;
     border-radius: calc(var(--radius) * 2.4);
-    background: var(--signin-tint);
+    background: color-mix(in srgb, var(--primary) 12%, var(--background));
+    & img {
+      position: absolute;
+      inset: 2rem;
+      width: calc(100% - 4rem);
+      height: calc(100% - 4rem);
+      object-fit: contain;
+    }
   }
-  /* Faint behind a picture, the panel's own content without one. */
-  [data-background] > .signin-panel {
-    --signin-veil: color-mix(in srgb, var(--signin-tint) 30%, transparent);
-    background:
-      linear-gradient(var(--signin-veil), var(--signin-veil)),
-      var(--signin-tint) var(--signin-background) center / cover no-repeat;
-  }
-  [data-background][data-picture] > .signin-panel {
-    --signin-veil: color-mix(in srgb, var(--signin-tint) 90%, transparent);
-  }
-  /* In dark, a background on its own is dimmed: it is made for a light page. */
-  [data-background]:not([data-picture]) > .signin-panel {
+  [data-background]:not([data-picture]) > .signin-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--signin-background) center / cover no-repeat;
+    opacity: 0.7;
     @variant dark {
-      background: var(--signin-tint);
-      &::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        border-radius: inherit;
-        background: var(--signin-background) center / cover no-repeat;
-        filter: brightness(0.45);
-        opacity: 0.5;
-      }
+      filter: brightness(0.45);
+      opacity: 0.5;
     }
   }
 }

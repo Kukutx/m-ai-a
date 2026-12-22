@@ -2702,7 +2702,7 @@
 "Picture beside the form": "Immagine accanto al modulo",
 "Shown on computers and tablets, small on phones.": "Mostrata su computer e tablet, piccola sui telefoni.",
 "Background beside the form": "Sfondo accanto al modulo",
-"Shown faintly, on computers only.": "Mostrato tenue, solo sul computer.",
+"Fills the panel beside the form when there is no picture; on computers only.": "Riempie il pannello accanto al modulo quando non c'è un'immagine; solo sul computer.",
 "Service line": "Riga del servizio",
 "Under the texts, e.g. whose service this is.": "Sotto i testi, ad esempio di chi è il servizio.",
 "Logo of the service line": "Logo della riga del servizio",

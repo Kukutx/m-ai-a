@@ -6,6 +6,11 @@
   closed until the app had been set up in the classic console.
 - **New console: the sign-in looks and works like the classic one.** The same panel, words, fields with their icons,
   "Show" inside the password field, and the admin key under "Other ways to sign in". A test compares the two pages.
+- **Sign-in page, both consoles: a plain panel for the picture beside the form.** The panel is one light tint of the
+  theme's colour, as tall as the form's card, with the picture centred in it and larger. The background picture no longer
+  shows behind it: it fills the panel only when no picture is set.
+- **Provider console: wide screens are used.** From 1600 pixels its pages take the width the other pages take, with short
+  cards side by side.
 - **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address and the
   role in the provider's own organization. "My account" opens the page itself, in a new tab.
 
@@ -21,4 +26,5 @@
 
 ### Modifiche
 
+- **Pagina di accesso: la mascotte su un fondo in tinta unita.** Se è impostata una mascotte, lo sfondo scelto non compare più nella pagina di accesso; compare, nel riquadro accanto al modulo, solo quando non c'è una mascotte.
 - **Nuova console: si accede come nella console attuale.** Dove è attiva l'anteprima della nuova console, la sua pagina di accesso ha lo stesso aspetto e gli stessi passaggi: **Mostra** è dentro il campo della password e la chiave di amministrazione è in **Altri modi per accedere**.

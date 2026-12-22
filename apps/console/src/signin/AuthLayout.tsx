@@ -1,7 +1,8 @@
 /**
  * The frame of every sign-in step, the same as the classic console's: the installation's texts (else the product's own)
- * beside the form's card, and the installation's picture on a quiet panel, its background in that panel; "Powered by",
- * the language and help at the foot of the card. Where each part stands and how large it is: signin.css. Every image is
+ * beside the form's card, and the installation's picture on an evenly tinted panel (its background fills the panel only
+ * where there is no picture); "Powered by", the language and help at the foot of the card. Where each part stands and
+ * how large it is: signin.css. Every image is
  * the installation's and optional: without them the page is complete (the texts and the form side by side). The texts
  * are the installation's in the person's language, else the console's own in it (signInPageTexts): never two languages
  * on one page. The installation's mark stays when the organisation has its own name or logo: those head the card, as a
@@ -222,7 +223,7 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
         </footer>
       </section>
 
-      {/* Decoration: a picture that does not load leaves its background, or takes the panel away. */}
+      {/* Decoration: a picture that does not load gives way to the background, or takes the panel away. */}
       {mascot || page.background ? (
         <div aria-hidden="true" className="signin-panel">
           {mascot ? <PageImage src={mascot} alt="" onMissing={() => setMascotMissing(true)} /> : null}
