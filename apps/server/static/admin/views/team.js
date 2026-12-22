@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowDetails, rowMenu } from "../lib/ui.js";
+import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowMenu } from "../lib/ui.js";
 import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
@@ -234,7 +234,7 @@ export async function team(main) {
       h(
         "tr",
         { "data-user": u.id, tabindex: "-1" },
-        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
+        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null),
         h(
           "td",
           { "data-label": tx("Role") },
@@ -254,13 +254,13 @@ export async function team(main) {
         ),
         h(
           "td",
-          { class: "small", "data-label": tx("Sign-in"), "data-detail": "" },
+          { class: "small", "data-label": tx("Sign-in") },
           signInWay(u),
           // Who sends this person's link, when it is not whoever is looking.
           passwords && !u.password && !u.sso && !u.disabled && !signInReset ? h("div", { class: "muted", text: tx("An Owner sends the set-password link.") }) : null,
         ),
-        h("td", { class: "small", "data-label": tx("Two-step verification"), "data-detail": "", text: secondFactorCell(u) }),
-        h("td", { class: "small", "data-label": tx("Last sign-in"), "data-detail": "", text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
+        h("td", { class: "small", "data-label": tx("Two-step verification"), text: secondFactorCell(u) }),
+        h("td", { class: "small", "data-label": tx("Last sign-in"), text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
         h(
           "td",
           { class: "row keep-line" },
