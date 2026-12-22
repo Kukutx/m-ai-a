@@ -579,7 +579,8 @@ test("a click on a notification leaves a reply to that very request alone; with 
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
-  await expect(again).toHaveCount(0);
+  // Out of the page, not only hidden: its close is over then.
+  await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
   await clicked(other.id, "waiting");
   await expect(again).toBeVisible();
   expect(new URL(page.url()).hash).toBe(hash);
@@ -639,7 +640,7 @@ test("Sign in again closed with Esc stays closed while the person writes and the
   await shown.locator(".ib-thread").click();
   await reply.click();
   await page.keyboard.press("End");
-  const more = ", le rispondo subito: lo sportello è aperto domani mattina dalle nove. Porti con sé la carta d'identità, una foto e il codice fiscale; se manca qualcosa, passi comunque, la aiutiamo noi. ".repeat(2);
+  const more = ", le rispondo subito: lo sportello è aperto domani mattina dalle nove. Porti con sé la carta d'identità, una foto e il codice fiscale; se manca qualcosa, passi comunque, la aiutiamo noi. ".repeat(2).trimEnd();
   const typing = Date.now();
   await reply.pressSequentially(more, { delay: Math.ceil(60_000 / more.length) });
   expect(Date.now() - typing).toBeGreaterThan(55_000);
