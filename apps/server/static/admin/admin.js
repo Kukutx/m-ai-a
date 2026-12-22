@@ -9,7 +9,7 @@ import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
-import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, currentPage, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -33,8 +33,13 @@ async function route() {
   // Signed out (a late refresh, say): the sign-in page stays as it is.
   if (!me) return;
   const seq = ++routeSeq;
-  const name = (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
-  const view = VIEWS[name] && allowed(VIEWS[name].perm) ? VIEWS[name] : Object.values(VIEWS).find((v) => allowed(v.perm));
+  let name = currentPage();
+  // No such page, or not one for this person: their first page opens instead, and the address and the menu say so.
+  if (!VIEWS[name] || !allowed(VIEWS[name].perm)) {
+    name = Object.keys(VIEWS).find((id) => allowed(VIEWS[id].perm));
+    history.replaceState(null, "", `#/${name}`);
+  }
+  const view = VIEWS[name];
   document.querySelectorAll(".nav [data-view]").forEach((b) => {
     b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false");
   });
@@ -50,7 +55,7 @@ async function route() {
   const content = h("div", { class: "content" });
   const page = h(
     "section",
-    { class: "page pending", "aria-busy": "true", "aria-labelledby": "page-title", "data-route": location.hash },
+    { class: "page pending", "aria-busy": "true", "aria-labelledby": "page-title", "data-route": location.hash || `#/${name}` },
     h("div", { class: "page-head" }, h("div", {}, group ? h("div", { class: "eyebrow", text: group }) : null, h("h1", { id: "page-title", text: view.title }))),
     content,
   );
@@ -269,7 +274,7 @@ function render(error) {
         brand(tx("Admin console")),
         h("nav", { class: "nav" }, groups),
         // «Help» (lib/help.js) and the account after the pages, at the menu's foot where there is room to spare (look.css).
-        h("div", { class: "side-foot" }, h("div", {}, h(
+        h("div", { class: "side-foot" }, h(
           "details",
           { class: "account" },
           h(
@@ -300,7 +305,7 @@ function render(error) {
             supportLine(),
             serverVersion(),
           ),
-        ))),
+        )),
       )),
       h("div", { class: "backdrop", onclick: () => closeNav(document.querySelector(".mobilebar .btn")) }),
       h(

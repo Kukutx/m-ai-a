@@ -27,7 +27,7 @@ for (const frame of [true, false]) {
     for (const [width, height, fits] of [[1526, 780, true], [1366, 768, frame], [2061, 1030, true], [1093, 614, false]]) {
       const label = `${width}x${height}`;
       await page.setViewportSize({ width, height });
-      await expectOnePiece(page, CLASSIC, { fits, label });
+      await expectOnePiece(page, CLASSIC, { fits, atTop: height > 1000, label });
       await expectStill(page, CLASSIC);
       if (!fits) await expectMovesWithPage(page, CLASSIC, { label });
     }
@@ -62,7 +62,7 @@ for (const frame of [true, false]) {
     for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false], [1093, 614, false]]) {
       const label = `${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
-      await expectOnePiece(page, CLASSIC, { fits, label });
+      await expectOnePiece(page, CLASSIC, { fits, atTop: height > 1000, label });
       if (!fits) await expectMovesWithPage(page, CLASSIC, { label });
     }
   });

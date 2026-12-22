@@ -128,6 +128,36 @@ for (const width of [320, 390]) {
   });
 }
 
+test("on a phone the bar keeps one order, its logo before Help: at first, after saving the look, reloaded, in another language, signed in again", async ({ page, request }) => {
+  await setFrame(request, ON);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await signIn(page);
+  const bar = page.locator(".mobilebar");
+  const order = async (when) => {
+    await expect(bar.locator("img.cf-bar-logo"), when).toBeVisible();
+    await expect(bar.locator(".help-open"), when).toBeVisible();
+    expect(await bar.evaluate((el) => [...el.children].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((x) => ["brand", "cf-bar-logo", "help-open"].find((c) => x.matches(`.${c}`)) ?? "menu")), when).toEqual(["menu", "brand", "cf-bar-logo", "help-open"]);
+  };
+  await order("at first");
+  await page.goto("/admin/#/settings");
+  const look = page.locator("form:has(input[name='brand.name'])");
+  for (const name of ["Example Office", ""]) {
+    await look.locator("input[name='brand.name']").fill(name);
+    await look.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(bar.locator(".brand")).toContainText(name || "M-AI-A");
+    await order(`after saving «${name}»`);
+  }
+  await page.reload();
+  await order("reloaded");
+  await page.evaluate(() => localStorage.setItem("m-ai-a-admin-lang", "it"));
+  await page.reload();
+  await expect(bar.getByRole("button", { name: "Aiuto" })).toBeVisible();
+  await order("in Italian");
+  await page.evaluate(() => (sessionStorage.clear(), localStorage.setItem("m-ai-a-admin-lang", "en")));
+  await signIn(page);
+  await order("signed in again");
+});
+
 // A narrow window (a phone, or a computer zoomed to 200 %): the menu button on the band keeps a ring and an icon that read.
 for (const scheme of ["light", "dark"]) {
   test(`at 390 px, ${scheme}: the menu button's focus ring and its icon on hover read on the band`, async ({ page, request }, testInfo) => {

@@ -364,17 +364,13 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
 
 function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    // m-ai-a: after the pages; where there is room to spare it rests at the menu's foot, and at the window's bottom where
-    // the menu goes on below it (the frame). The outer box takes that room, and the footer can only move inside it, so it
-    // never covers a page's entry.
-    <div className="flex shrink-0 grow flex-col justify-end">
-      <div
-        data-slot="sidebar-footer"
-        data-sidebar="footer"
-        className={cn("sticky bottom-0 flex shrink-0 flex-col gap-2 px-2 pt-1 pb-2", className)}
-        {...props}
-      />
-    </div>
+    // m-ai-a: after the pages; where there is room to spare it rests at the menu's foot.
+    <div
+      data-slot="sidebar-footer"
+      data-sidebar="footer"
+      className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2", className)}
+      {...props}
+    />
   )
 }
 

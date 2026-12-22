@@ -47,6 +47,8 @@ export async function menuAt(page, where, part) {
       entriesInside: entries.every((el) => rect(el).bottom <= foot),
       // Its first part: its head, which the frame leaves out, or its first entry.
       first: rect(head.getClientRects().length ? head : entries[0]).top,
+      /** Its parts' places in it: the first and last entry's and the card's. */
+      parts: [entries[0], entries.at(-1), document.querySelector(at.card)].map((el) => Math.round(rect(el).top - s.top)),
       /** What is cut off in the menu itself. */
       over: side.scrollHeight - side.clientHeight,
       // The menu, or parts of it, that scroll by themselves.
@@ -76,24 +78,27 @@ export async function expectStill(page, where) {
 }
 
 /**
- * The menu is one piece at this window size: nothing in it scrolls by itself, and scrolled down to the page's middle and end
- * its foot is at the window's bottom, the whole card in sight. `fits`: at the middle its first part is in sight too.
+ * The menu is one piece at this window size: nothing in it scrolls by itself, its parts stay at the same distance from each
+ * other at the page's top (the frame's band in sight), middle and end, and its foot is at the window's bottom, the whole card
+ * in sight. `fits`: at the middle its first part is in sight too; `atTop`: all of it is, at the page's top.
  */
-export async function expectOnePiece(page, where, { fits, label }) {
+export async function expectOnePiece(page, where, { fits, atTop, label }) {
+  let parts = null;
   for (const [name, part] of [["top", 0], ["middle", 0.5], ["end", 1]]) {
     const at = await menuAt(page, where, part);
     const said = `${label}, the page at its ${name}: ${JSON.stringify(at)}`;
     expect(at.inner, said).toBe(0);
     expect(at.over, said).toBeLessThanOrEqual(1);
     expect(at.covered, said).toEqual([]);
-    if (name === "top") continue;
+    expect(at.parts, said).toEqual((parts ??= at.parts));
+    if (name === "top" && !atTop) continue;
     // No empty strip under the menu, nor under the card in it.
     expect(Math.abs(at.gap), said).toBeLessThanOrEqual(1.5);
     expect(at.underCard, said).toBeLessThanOrEqual(12);
     expect(at.cardInside, said).toBe(true);
     expect(at.entriesInside, said).toBe(true);
     // (At the page's end the frame's footer takes the window's bottom, and the menu's top has moved on with the page.)
-    if (name === "middle") expect(at.first >= -0.5, said).toBe(fits);
+    if (name !== "end") expect(at.first >= -0.5, said).toBe(fits);
   }
 }
 
@@ -177,20 +182,27 @@ export async function expectFocusInSight(page, where, { label }) {
   expect(seen.filter((s) => !s.whole), label).toEqual([]);
 }
 
-/** On a phone: «Help» stands at the end of the bar at the top, however long the name before it is, with nothing past the window. */
+/**
+ * On a phone: «Help» stands at the end of the bar at the top, however long the name before it is, with nothing past the
+ * window. A name too long for one line takes a second one, inside the bar.
+ */
 export async function expectHelpAtEnd(bar, { label }) {
-  const read = () =>
-    bar.evaluate((el) => {
-      const [box, help] = [el, [...el.querySelectorAll("button")].at(-1)].map((e) => e.getBoundingClientRect());
-      // The button may take part of the bar's own blank: its icon is what stands at the end.
-      return { atEnd: help.right <= box.right && help.right >= box.right - parseFloat(getComputedStyle(el).paddingRight) - 1, over: document.documentElement.scrollWidth - innerWidth };
-    });
-  expect(await read(), label).toEqual({ atEnd: true, over: 0 });
-  await bar.evaluate((el) => {
-    // The bar's first text is the name: its buttons have none.
-    document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode().textContent = "Comune di Esempio della Val Lunga e delle Colline di Levante";
-  });
-  expect(await read(), `${label}, a long name`).toEqual({ atEnd: true, over: 0 });
+  const read = (name) =>
+    bar.evaluate((el, name) => {
+      // The bar's first text is the name: its buttons have none.
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode();
+      if (name) text.textContent = name;
+      const [box, said, help] = [el, text.parentElement, [...el.querySelectorAll("button")].at(-1)].map((e) => e.getBoundingClientRect());
+      return {
+        // The button may take part of the bar's own blank: its icon is what stands at the end.
+        atEnd: help.right <= box.right && help.right >= box.right - parseFloat(getComputedStyle(el).paddingRight) - 1,
+        over: document.documentElement.scrollWidth - innerWidth,
+        lines: Math.round(said.height / parseFloat(getComputedStyle(text.parentElement).lineHeight)),
+        inside: said.top >= box.top && said.bottom <= box.bottom,
+      };
+    }, name);
+  expect(await read(), label).toEqual({ atEnd: true, over: 0, lines: 1, inside: true });
+  expect(await read("Comune di Esempio della Val Lunga e delle Colline di Levante"), `${label}, a long name`).toEqual({ atEnd: true, over: 0, lines: 2, inside: true });
 }
 
 /** A page shorter than the menu is as tall as the menu, so all of it can be reached there too. */

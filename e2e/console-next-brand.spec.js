@@ -68,13 +68,14 @@ test.describe("a 60-character name", () => {
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
-    test("keeps one line in the bar with the whole name as its tooltip, and shows it whole in the menu", async ({ page, context }) => {
+    test("takes two lines at most in the bar with the whole name as its tooltip, and shows it whole in the menu", async ({ page, context }) => {
       await open(page, context);
       const bar = page.locator("header", { has: page.getByRole("button", { name: "Open the menu" }) });
       const name = bar.getByText(NAME, { exact: true });
       await expect(name).toHaveAttribute("title", NAME);
-      // One line, so the bar keeps its height.
-      expect(await name.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 1.2)).toBe(true);
+      // Two lines, inside the bar: more of the name than its first words, which many organizations share.
+      expect(await name.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))).toBe(2);
+      expect(await bar.evaluate((el, said) => el.contains(said) && said.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom, await name.elementHandle())).toBe(true);
       await bar.getByRole("button", { name: "Open the menu" }).click();
       const inMenu = page.locator("[data-sidebar=header]").getByText(NAME, { exact: true });
       await expect(inMenu).toBeVisible();
