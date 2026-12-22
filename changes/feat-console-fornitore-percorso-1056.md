@@ -21,6 +21,8 @@
 - **New console: a part of it that does not download no longer leaves an empty screen.** A file the server refuses is
   asked for once more by itself; if it does not come then either, the page says so with a button to reload, and never
   reloads by itself.
+- **Classic sign-in on a phone: the page no longer zooms in when a field is touched.** The fields' text is 16 pixels on
+  touch screens.
 - **Provider console: customers' names wrap between words.** They broke inside a word in the list on a 1366-pixel screen.
 - **Provider console on a phone: the first customer is on the first screen.** Search stays in view, the filters open
   with their button, which says how many are on.

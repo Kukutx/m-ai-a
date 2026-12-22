@@ -14,7 +14,7 @@ import { AlertCircle } from "lucide-react";
 /** How long after a refused download the second one starts. */
 const AGAIN_MS = 1000;
 
-/** `load`, once more after a moment when it fails. */
+/** `load`, once more after a moment when it fails. A browser from before autumn 2026 may remember the refusal and not ask again. */
 export async function twice<T>(load: () => Promise<T>): Promise<T> {
   try {
     return await load();

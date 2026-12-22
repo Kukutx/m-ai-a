@@ -8,6 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./helpers.js";
+import { moving, movingWhilePressed } from "./still.js";
 
 const svg = (width, height, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`;
 const PICTURES = {
@@ -148,7 +149,8 @@ const read = (page, parts, which) =>
             {
               box: { x: box.x, y: box.y + scrollY, width: box.width, height: box.height },
               text: places[2]?.text === false ? null : (el.textContent ?? "").replace(/\s+/g, " ").trim(),
-              look: { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") },
+              look: { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, ""), ...(el.matches("input") ? { color: s.color } : {}) },
+              field: el.matches("input"),
             },
           ];
         }),
@@ -180,9 +182,6 @@ const surfaces = (page, submit, panel) =>
     [submit, panel],
   );
 
-/** Where each part is, for a page that must stand still. */
-const places = (page, parts, which) => read(page, parts, which).then((all) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v && Object.values(v.box).map((n) => Math.round(n))])));
-
 /** What differs between the two pages, in words: empty when they are one design. */
 function differences(classic, next) {
   const out = [];
@@ -197,7 +196,7 @@ function differences(classic, next) {
       if (Math.abs(d) > NEAR) out.push(`${part}: ${k} ${a.box[k].toFixed(1)} in /admin/, ${b.box[k].toFixed(1)} in /console/`);
     }
     if (a.text !== null && a.text !== b.text) out.push(`${part}: "${a.text}" in /admin/, "${b.text}" in /console/`);
-    if (a.text !== null && a.text !== "" && JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
+    if (a.text !== null && (a.text !== "" || a.field) && JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
   }
   return out;
 }
@@ -257,18 +256,20 @@ for (const { name, ...shown } of CASES) {
 
 for (const [which, path] of ["/admin/", "/console/"].entries()) {
   test(`once settled, nothing on ${path} moves by itself, also while the window changes its width`, async ({ browser, baseURL }) => {
-    const parts = STEPS["sign-in"];
+    test.setTimeout(90_000);
     const { page, context } = await open(browser, path, { size: 1920, scheme: "light", theme: "m-ai-a", look: PAGE, step: "sign-in", baseURL });
-    for (const width of [1920, 1500, 1190, 1180, 1000, 780, 700, 390, 1200, 1920]) {
+    // A usual laptop window first, then each side of the widths where the page changes its layout.
+    for (const width of [1526, 1920, 1401, 1399, 1181, 1180, 761, 760, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      // One frame for the new width, then the page must stand still.
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const first = await places(page, parts, which);
-      await page.waitForTimeout(width === 1920 ? 3_000 : 400);
-      expect(await places(page, parts, which), `${width} px`).toEqual(first);
+      await page.waitForTimeout(100);
+      expect(await moving(page), `${width} px`).toEqual([]);
       expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length), `${width} px: running animations`).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width} px: sideways`).toBe(0);
     }
+    await page.setViewportSize({ width: 1526, height: 780 });
+    await page.waitForTimeout(3_000);
+    expect(await moving(page), "some seconds later").toEqual([]);
+    expect(await movingWhilePressed(page), "a press moves the page").toEqual([]);
     await context.close();
   });
 }

@@ -457,6 +457,8 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login-card label .hint{font-size:.78125rem;line-height:1.45}
 .login-card form{gap:1rem}
 .login input:where(:not([type=checkbox]):not([type=radio])),.login select:not(.login-lang select){height:3.125rem;padding:0 .875rem;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--field);font-size:.9375rem;color:var(--ink)}
+/* 16 px on a touch screen: with less, a phone's browser zooms the page when the field is touched. */
+@media (pointer:coarse){.login input:where(:not([type=checkbox]):not([type=radio]):not([name=code])){font-size:1rem}}
 .login input::placeholder{color:var(--placeholder);opacity:1}
 .login input:not([type=checkbox]):focus{background:var(--panel);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
 .login input[aria-invalid="true"]:not([type=checkbox]){border-color:var(--danger);background:var(--panel)}
