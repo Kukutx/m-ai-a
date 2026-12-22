@@ -9,6 +9,10 @@ import { buildSystemPrompt } from "../src/runs/prompt.js";
 import { handoffResult, handoffToolDef, handoffToolFor, proposeToolDef } from "../src/runs/tools.js";
 import { checkById, setPrivacyReviewMode } from "../src/readiness/checks.js";
 import { toSector } from "../src/lib/sector.js";
+import { DEFAULT_LAW_SOURCES, DEFAULT_OFFICIAL_SOURCES } from "@m-ai-a/protocol";
+import { officialNote, officialSearch } from "../src/runs/officialSearch.js";
+import { lawReading } from "../src/runs/lawArticles.js";
+import { createLogger } from "../src/lib/log.js";
 
 /** The handoff card's line and the «nothing found» text of 1.0.54, in every language. */
 const BEFORE: Record<string, { line: string; nothing: string }> = {
@@ -116,6 +120,34 @@ describe("model rules by sector", () => {
     const general = handoffResult({ ...r, sector: "general" }, "Italian");
     expect(general).toContain("If the sources give the contacts or opening hours of the organization, or of the office or service concerned, give them, in Italian");
     expect(general).not.toContain("the office's own");
+  });
+});
+
+describe("official websites and law texts by sector", () => {
+  // Limits of 0 with no conversation: the tool answers with its limit text before it reads anything.
+  const run = { tenantId: "t", assistantId: "a", conversationId: null, sources: [], signal: new AbortController().signal, language: "it" };
+  const searched = (sector?: "general" | "public") =>
+    officialSearch({ sql: null as never, models: null as never, log: createLogger("silent"), read: null as never }, { ...run, settings: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["example.gov"], perConversation: 0 }, alias: "standard", modelAlias: "standard", sector, testRun: true })("costo carta");
+  const read = (sector?: "general" | "public") =>
+    lawReading({ sql: null as never, provider: null as never, log: createLogger("silent") }, { ...run, settings: { ...DEFAULT_LAW_SOURCES, enabled: true, perConversation: 0 }, sector })({ act_kind: "legge", act_number: "1", act_year: 2000, article: "1" });
+
+  it("the note on official passages gives a municipal example for public only", () => {
+    expect(officialNote("it", "public")).toBe(officialNote("it"));
+    expect(officialNote("it")).toContain("the state fee of an identity card plus the municipality's own fees");
+    const general = officialNote("it", "general");
+    expect(general).not.toMatch(/municipal/);
+    expect(general).toContain("a part set by this organization");
+  });
+
+  it("a limited search or reading points to the competent office for public, to the organization for general", async () => {
+    expect(await searched("public")).toBe(await searched());
+    expect(await searched()).toContain("point to the competent office or the official website by name");
+    expect(await searched("general")).toContain("point to this organization's contacts or the official website by name");
+    expect(await searched("general")).not.toContain("competent office");
+    expect(await read("public")).toBe(await read());
+    expect(await read()).toContain("could not be read now and point to the competent office.");
+    expect(await read("general")).toContain("could not be read now and point to this organization's contacts.");
+    expect(await read("general")).not.toContain("competent office");
   });
 });
 

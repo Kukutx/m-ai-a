@@ -5,7 +5,7 @@
  * single answers (answer.ts: previews, quality tests), so both answer alike. The answer is then checked (lawCheck.ts):
  * a law the run did not read is not left in it.
  */
-import type { LawArticleRef, LawSources } from "@m-ai-a/protocol";
+import type { LawArticleRef, LawSources, OrganizationSector } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { dayIn, type LawArticleRequest, type LawProvider, type LawRead } from "../knowledge/lawTexts.js";
 import { normattivaProvider } from "../knowledge/normattiva.js";
@@ -119,7 +119,10 @@ export function lawNote(language: string | null | undefined, provider: Pick<LawP
 }
 
 /** What the model reads for one article. */
-function said(r: LawRead, req: LawArticleRequest, passage: SourcePassage | null): string {
+/** Where the model points when a law's text could not be read (1.0.55): the competent office for a public administration (as before), else the organization. */
+const askWhom = (sector: OrganizationSector | undefined): string => (sector === "general" ? "point to this organization's contacts" : "point to the competent office");
+
+function said(r: LawRead, req: LawArticleRequest, passage: SourcePassage | null, sector?: OrganizationSector): string {
   const what = `${req.act.kind} ${req.act.number}/${req.act.year}, art. ${req.article}${req.annex ? ` (annex ${req.annex})` : ""}`;
   if (!r.ok) {
     switch (r.outcome) {
@@ -132,7 +135,7 @@ function said(r: LawRead, req: LawArticleRequest, passage: SourcePassage | null)
       case "not_in_force":
         return `${what}: not yet in force (${r.detail}). Say so${r.link ? ` (link: ${r.link})` : ""}; do not describe it as in force today.`;
       case "unavailable":
-        return `${what}: the text could not be read now (${r.detail}). This says nothing about whether it exists or is in force. Do not answer it from memory or from other websites: say that the text could not be read now and point to the competent office.`;
+        return `${what}: the text could not be read now (${r.detail}). This says nothing about whether it exists or is in force. Do not answer it from memory or from other websites: say that the text could not be read now and ${askWhom(sector)}.`;
       default:
         return `${what}: not read (${r.detail}).`;
     }
@@ -162,6 +165,8 @@ export interface LawReadingRun {
   signal: AbortSignal;
   answerIn?: string | undefined;
   language: string;
+  /** Whom the organization serves (1.0.55): `general` in neutral words; `public` or absent as before. */
+  sector?: OrganizationSector | undefined;
   now?: PromptClock | undefined;
   max?: number;
   onFresh?: (fresh: SourcePassage[]) => Promise<void>;
@@ -214,7 +219,7 @@ export function lawReading(deps: LawReadingDeps, run: LawReadingRun): (input: un
     const conversationFull = run.conversationId
       ? !(await takeConversationReads(deps.sql, run.tenantId, run.conversationId, n, run.settings.perConversation))
       : thisAnswer + n > run.settings.perConversation;
-    const limited = "Answer from the sources you have; if they do not answer, say that the law's text could not be read now and point to the competent office.";
+    const limited = `Answer from the sources you have; if they do not answer, say that the law's text could not be read now and ${askWhom(run.sector)}.`;
     if (conversationFull) return say(`Not read: this conversation has used its readings of law texts. ${limited}`);
     if (!(await takeDayReads(deps.sql, run.tenantId, run.assistantId, n, run.settings.perDay))) {
       if (run.conversationId) await returnConversationReads(deps.sql, run.tenantId, run.conversationId, n);
@@ -239,7 +244,7 @@ export function lawReading(deps: LawReadingDeps, run: LawReadingRun): (input: un
         passage = seen ?? lawPassage(r, run.sources.length + fresh.length + 1, deps.provider.site, req.commi.length > 0);
         if (!seen && run.sources.length + fresh.length < max) fresh.push(passage);
       }
-      out.push(said(r, req, passage));
+      out.push(said(r, req, passage, run.sector));
     }
     if (fresh.length) {
       run.sources.push(...fresh);

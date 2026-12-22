@@ -19,6 +19,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
+import { forgetSector } from "../src/lib/sector.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { createLogger } from "../src/lib/log.js";
 import { purgeExpired } from "../src/lib/retention.js";
@@ -515,6 +516,29 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     expect(sentTo("+390061", w.id)[2]).toBe(T.cancelled);
     const [c2] = await sql`SELECT handoff_cancelled_at FROM conversations WHERE id = ${(await threadOf("+390061", w.id))!.conversation_id}`;
     expect(c2!.handoff_cancelled_at).not.toBeNull();
+  });
+
+  it("a public administration's card has the line it had before 1.0.55 (the organization's sector)", async () => {
+    const pub = messages("en", undefined, "public").handoffCard.line;
+    expect(pub).not.toBe(EN.handoffCard.line);
+    await sql`UPDATE tenants SET sector = 'public' WHERE id = ${tenantId}`;
+    forgetSector(tenantId);
+    try {
+      await play([msg("+390080", "I want to talk to a person")]);
+      const [offer] = await waitFor(() => sentTo("+390080").length === 1 && sentTo("+390080"), 10_000, "offer");
+      expect(offer!.split("\n").slice(-2)).toEqual([EN.handoffCard.question, pub]);
+      // A run that stored no card's texts (handoff.proposed): the channel's own card, in the same wording.
+      await sql.unsafe(`CREATE OR REPLACE FUNCTION test_no_card() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.type = 'handoff.proposed' THEN NEW.type := 'test.card'; END IF; RETURN NEW; END $$`);
+      await sql.unsafe(`CREATE TRIGGER test_no_card BEFORE INSERT ON run_events FOR EACH ROW EXECUTE FUNCTION test_no_card()`);
+      await play([msg("+390081", "I want to talk to a person")]);
+      const [own] = await waitFor(() => sentTo("+390081").length === 1 && sentTo("+390081"), 10_000, "own offer");
+      expect(own!.split("\n").slice(-2)).toEqual([EN.handoffCard.question, pub]);
+    } finally {
+      await sql.unsafe(`DROP TRIGGER IF EXISTS test_no_card ON run_events`);
+      await sql.unsafe(`DROP FUNCTION IF EXISTS test_no_card()`);
+      await sql`UPDATE tenants SET sector = 'general' WHERE id = ${tenantId}`;
+      forgetSector(tenantId);
+    }
   });
 
   it("outside operator hours says when the team is back, gives the contacts and takes the request for the team", async () => {

@@ -53,8 +53,8 @@ export interface TemplateDef {
    */
   tags?: string[];
   /**
-   * The organization's sector this template is for (1.0.55, tenants.sector): an assistant created from it sets it, so
-   * the built-in texts use that wording. Absent: the organization keeps its own.
+   * The organization's sector this template is for (1.0.55, tenants.sector): the organization's first assistant created
+   * from it sets it, unless a person chose it in Settings (sectorFromTemplate). Absent: the organization keeps its own.
    */
   sector?: "public";
   /**

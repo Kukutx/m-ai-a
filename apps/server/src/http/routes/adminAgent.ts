@@ -409,7 +409,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.dailyTokenBudget !== undefined) set.daily_token_budget = body.dailyTokenBudget;
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
       if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
-      if (body.sector !== undefined) set.sector = body.sector;
+      // A person's choice: a template no longer changes it (sectorFromTemplate).
+      if (body.sector !== undefined) Object.assign(set, { sector: body.sector, sector_chosen_at: new Date() });
       const brand = body.brand;
       await sql.begin(async (tx) => {
         if (body.retentionDays !== undefined) {

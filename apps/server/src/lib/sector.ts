@@ -8,7 +8,7 @@ import type { Sql } from "../db/pool.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
-/** A stored value as a sector: anything else (null on a row an older version wrote) is the default, `general`. */
+/** A stored value as a sector: anything else (null, which the column allows) is the default, `general`. */
 export const toSector = (raw: unknown): OrganizationSector => (raw === "public" ? "public" : "general");
 
 /** The organization's sector, read now. */
@@ -37,6 +37,22 @@ export function cachedSector(sql: Tx, tenantId: string, now = Date.now()): Promi
     if (sectors.get(tenantId) === entry) sectors.delete(tenantId);
   });
   return entry.sector;
+}
+
+/**
+ * An assistant created from a template for one sector (1.0.55, TemplateDef.sector) sets the organization's sector when it is
+ * the organization's first assistant and no person chose the sector in Settings (`sector_chosen_at`). Call it after the
+ * assistant is committed: this instance forgets its cached sector once the change is written. Whether it changed.
+ */
+export async function sectorFromTemplate(sql: Tx, tenantId: string, assistantId: string, sector: OrganizationSector | undefined): Promise<boolean> {
+  if (!sector) return false;
+  const changed = await sql<{ id: string }[]>`
+    UPDATE tenants SET sector = ${sector}
+    WHERE id = ${tenantId} AND sector IS DISTINCT FROM ${sector} AND sector_chosen_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM assistants WHERE tenant_id = ${tenantId} AND id <> ${assistantId})
+    RETURNING id`;
+  if (changed.length) forgetSector(tenantId);
+  return changed.length > 0;
 }
 
 /** After the sector changed here: this instance uses the new one at once. */

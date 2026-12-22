@@ -18,7 +18,8 @@ import type { ChatTurn, SourcePassage, TextTurn, ToolCall, ToolResult } from "..
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } from "./assist.js";
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
-import { HANDOFF_TOOL, handoffResult, handoffToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { HANDOFF_TOOL, handoffResult, handoffToolFor, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { cachedSector } from "../lib/sector.js";
 import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { validateArguments } from "../lib/jsonSchema.js";
@@ -234,6 +235,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const access = [...new Set(["public", ...p.access])];
   const usage = { inputTokens: 0, outputTokens: 0 };
   const language = answerLanguage(question, p.locale);
+  // Whom the organization serves (1.0.55): the prompt, the handoff tool and the built-in texts, as in a widget run.
+  const sector = await cachedSector(deps.sql, p.tenantId);
+  const handoffDef = handoffToolFor(false, sector);
   // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as written.
   const latest = [p.question, ...(p.history ?? []).filter((t) => t.role === "user").slice(-2).reverse().map((t) => t.content)];
   const spoken = { language, found: visitorLanguage(latest, p.locale).found };
@@ -290,7 +294,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const lawDef = lawProvider ? lawToolDef(lawProvider, law.articles) : null;
   const tools = [
     ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef, sourcePageToolDef] : []),
-    ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
+    ...(canUseTools && a.handoff.enabled ? [handoffDef] : []),
     ...(playbooks.length ? [playbookToolDef(playbooks)] : []),
     ...(officialDef ? [officialDef] : []),
     ...(lawDef ? [lawDef] : []),
@@ -300,11 +304,12 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     instructions: a.instructions,
     groundedOnly: a.grounded_only,
     tools: tools.length
-      ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef, law: !!lawDef, page: tools.includes(sourcePageToolDef) }
+      ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffDef), actions: false, official: !!officialDef, law: !!lawDef, page: tools.includes(sourcePageToolDef) }
       : undefined,
     style: styleOf(a),
     playbooks,
     masked: placeholdersGiven(visitor.masked, { history, memory: undefined, files: undefined, page: undefined }),
+    sector,
   });
   const answerIn = statedLanguage(question, p.locale);
   const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) }];
@@ -323,6 +328,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         signal,
         answerIn,
         language,
+        sector,
         now,
       })
     : null;
@@ -338,6 +344,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         signal,
         answerIn,
         language,
+        sector,
         now,
       })
     : null;
@@ -366,6 +373,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       maxOutputTokens: p.maxOutputTokens ?? 2048,
       signal,
       language,
+      sector,
       // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
       ...(tools.length ? { tools, ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
     })) {
@@ -403,7 +411,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       }
       else if (call.name === HANDOFF_TOOL) {
         handoff = true;
-        content = handoffResult({ message: confirmation, url: a.handoff.url }, answerIn, handoffForeign(a, spoken, confirmation));
+        content = handoffResult({ message: confirmation, url: a.handoff.url, sector }, answerIn, handoffForeign(a, spoken, confirmation));
       } else if (call.name === PLAYBOOK_TOOL) content = withAnswerLanguage(openPlaybook(playbooks, String(call.input.name ?? "")).content, answerIn);
       else if (call.name === OFFICIAL_TOOL && searchOfficial) content = await searchOfficial(String(call.input.query ?? ""));
       else if (call.name === LAW_TOOL && readLaw) content = await readLaw(call.input);

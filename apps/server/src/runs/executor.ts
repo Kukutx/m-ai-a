@@ -794,6 +794,7 @@ export class RunExecutor {
             signal,
             answerIn,
             language,
+            sector,
             now,
             visitor: job.subject,
             onFresh: async () => {
@@ -827,6 +828,7 @@ export class RunExecutor {
             signal,
             answerIn,
             language,
+            sector,
             now,
             onFresh: async () => {
               await send("retrieval.completed", { sources: sources.map(toCitation) });
