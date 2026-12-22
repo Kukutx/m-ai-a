@@ -22,8 +22,8 @@ export async function knowledge(main) {
     if (!signal.aborted) sourceEdit(now);
   }, forms);
   // A row's actions (lib/ui.js rowAction): their words on a large screen, their icons on a phone, a tablet and a small
-  // laptop, the word as each one's name; Delete behind «⋯», asking first, as on Widgets and Conversations. One set at every
-  // size: the icons take the room of one button, so nothing is moved into «⋯» on a narrow screen.
+  // laptop, the word as each one's name; Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
+  // card (a tablet) Upload and Sync join it there (below).
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
     const syncing = s.status === "queued" || s.status === "running";
@@ -1428,7 +1428,9 @@ function uploadProblem(r) {
 
 function uploadDialog(s) {
   const input = h("input", { type: "file", multiple: true, accept: ".pdf,.docx,.md,.markdown,.txt,.html,.htm,.csv,.json" });
-  const out = h("div", { "aria-live": "polite" });
+  // The files with their results in the body, under the field; the foot says only how it went, or what failed.
+  const out = h("div");
+  const msg = h("div", { "aria-live": "polite" });
   const form = h(
     "form",
     {
@@ -1437,9 +1439,16 @@ function uploadDialog(s) {
           if (!input.files.length) return;
           const fd = new FormData();
           for (const file of input.files) fd.append("file", file);
-          out.replaceChildren(h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }));
+          out.replaceChildren();
+          msg.replaceChildren(h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }));
           try {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
+            const read = results.filter((r) => !r.error).length;
+            msg.replaceChildren(
+              read === results.length
+                ? notice(plural(read, tx("1 file read."), tx("{0} files read.", read)))
+                : notice(tx("{0} of {1} files read: the list above says why the others were not.", read, results.length), true),
+            );
             out.replaceChildren(
               h(
                 "table",
@@ -1468,12 +1477,13 @@ function uploadDialog(s) {
               ),
             );
           } catch (err) {
-            out.replaceChildren(errorNotice(err));
+            msg.replaceChildren(errorNotice(err));
           }
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg: out }),
+    out,
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg }),
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
   dlg.addEventListener("close", () => route());
