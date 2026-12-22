@@ -1,5 +1,5 @@
 /** Console users, single sign-on configuration, login codes and console sessions. */
-import type { ConsoleUser, OwnerAction, Role, SsoConfig } from "@m-ai-a/protocol";
+import type { ConsoleUser, OwnerAction, PlatformRole, Role, SsoConfig } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { encrypt, sha256 } from "../lib/crypto.js";
@@ -29,6 +29,8 @@ export interface UserRow {
   last_login_at: Date | null;
   /** The sites (widget ids) this person works on (1.0.51); null: every site. */
   widget_scope?: string[] | null;
+  /** The platform organization's people only: their platform role (`role` is always `viewer`). */
+  platform_role?: PlatformRole | null;
   /** argon2id PHC string; null: no password (single sign-on only, or an invitation not taken up). */
   password_hash: string | null;
   password_changed_at: Date | null;
@@ -77,6 +79,7 @@ export const toConsoleUser = (r: UserRow): ConsoleUser => ({
   ...(r.held !== undefined ? { signInHeld: r.held } : {}),
   // The limit that applies: none for owners and admins, whose stored one comes back if they become limitable again.
   widgetScope: scopable(r.role) ? (r.widget_scope ?? null) : null,
+  ...(r.platform_role ? { platformRole: r.platform_role } : {}),
 });
 
 export async function listUsers(sql: Tx, tenantId: string): Promise<UserRow[]> {

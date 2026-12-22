@@ -1,14 +1,15 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
 import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { probe, useSession } from "./lib/session.js";
+import { cookieSession, probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
-import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { mountMenu, showCurrent } from "./lib/menu.js";
+import { KEY, app, brand, currentPage, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -32,12 +33,17 @@ async function route() {
   // Signed out (a late refresh, say): the sign-in page stays as it is.
   if (!me) return;
   const seq = ++routeSeq;
-  const name = (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
-  const view = VIEWS[name] && allowed(VIEWS[name].perm) ? VIEWS[name] : Object.values(VIEWS).find((v) => allowed(v.perm));
+  let name = currentPage();
+  // No such page, or not one for this person: their first page opens instead, and the address and the menu say so.
+  if (!VIEWS[name] || !allowed(VIEWS[name].perm)) {
+    name = Object.keys(VIEWS).find((id) => allowed(VIEWS[id].perm));
+    history.replaceState(null, "", `#/${name}`);
+  }
+  const view = VIEWS[name];
   document.querySelectorAll(".nav [data-view]").forEach((b) => {
     b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false");
-    if (b.dataset.view === name) b.scrollIntoView?.({ block: "nearest" });
   });
+  showCurrent();
   const main = document.querySelector("main:not(.login)");
   // Picking a page in the drawer closes it and moves focus to the page that opens.
   closeNav(main);
@@ -49,7 +55,7 @@ async function route() {
   const content = h("div", { class: "content" });
   const page = h(
     "section",
-    { class: "page pending", "aria-busy": "true", "aria-labelledby": "page-title", "data-route": location.hash },
+    { class: "page pending", "aria-busy": "true", "aria-labelledby": "page-title", "data-route": location.hash || `#/${name}` },
     h("div", { class: "page-head" }, h("div", {}, group ? h("div", { class: "eyebrow", text: group }) : null, h("h1", { id: "page-title", text: view.title }))),
     content,
   );
@@ -207,6 +213,7 @@ function keepFocus(oldPages, page) {
 function render(error) {
   if (!signedInHere()) {
     stopWaiting();
+    closeNav();
     app.replaceChildren(loginView(error));
     return;
   }
@@ -227,7 +234,7 @@ function render(error) {
     // Picking the page already open fires no hashchange, so close the drawer here.
     if (location.hash === `#/${id}`) closeNav(document.querySelector("main"));
     else location.hash = `#/${id}`;
-  } }, icon(id), h("span", { text: VIEWS[id].title }));
+  } }, icon(VIEWS[id].icon ?? id), h("span", { text: VIEWS[id].title }));
   const groups = GROUPS()
     .map(([label, ids]) => [label, ids.filter((id) => VIEWS[id] && allowed(VIEWS[id].perm))])
     .filter(([, ids]) => ids.length)
@@ -236,39 +243,56 @@ function render(error) {
   const isKey = me.type === "api_key";
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
-  const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
+  // An operator of the provider by their platform role alone: their base role (always Viewer) says nothing true, and the
+  // provider's own organization is the only one they are in. A «·» goes to the next line with its word, never left at a
+  // line's end.
+  const role = isKey ? `${tx("Admin key")} ·\u00a0${roleName(me.role)}` : me.platformRole ? platformRoleName(me.platformRole) : roleName(me.role);
   // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
   // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
-  const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
-  const roleLine = org ? `${role} · ${org}` : role;
-  // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
+  const org = me.platformRole || me.tenantNameFromSetup ? "" : me.tenantName || "";
+  const roleLine = (org ? `${role} · ${org}` : role).replace("\u00a0", " ");
+  // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW). On the browser's own session,
+  // which both consoles share, it is the way back instead, always in sight beside «Help»: the new console's menu opens this
+  // one for the pages it does not have yet.
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
-  newConsoleOffered().then((offered) => (tryNew.hidden = !offered), () => {});
+  newConsoleOffered().then((offered) => {
+    if (offered && cookieSession()) document.querySelector(".side .help-entry")?.append(h("button", { class: "nav-item", type: "button", title: tx("Back to the new console"), onclick: tryNewConsole }, icon("back"), h("span", { text: tx("New console") })));
+    else tryNew.hidden = !offered;
+  }, () => {});
   const openNav = () => {
     document.body.classList.add("nav-open");
     document.querySelector(".mobilebar .btn")?.setAttribute("aria-expanded", "true");
-    document.querySelector(".nav [aria-current=page]")?.focus();
+    behindNav(true);
+    (document.querySelector(".nav [aria-current=page]") ?? document.querySelector(".nav-item"))?.focus();
+    // A phone's Back closes it, where the browser tells the page of it, instead of leaving the page.
+    navBack = "CloseWatcher" in window ? new CloseWatcher() : null;
+    if (navBack) navBack.onclose = () => closeNav(document.querySelector(".mobilebar .btn"));
   };
   app.replaceChildren(
     skipLink("main"),
     h(
       "div",
       { class: "layout" },
-      h(
+      h("div", { class: "side-col" }, h(
         "aside",
         { class: "side", "aria-label": tx("Menu") },
         brand(tx("Admin console")),
         h("nav", { class: "nav" }, groups),
-        h(
+        // «Help» (lib/help.js) and the account after the pages, at the menu's foot where there is room to spare (look.css).
+        h("div", { class: "side-foot" }, h(
           "details",
           { class: "account" },
           h(
             "summary",
-            // Both lines are cut at the card's edge: the whole of them in its tip, the e-mail beside a person's name.
+            // The card grows with a long name or role; its tip has the e-mail beside a person's name.
             { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine }), me.type === "user" ? awayMark() : null),
-            icon("chevron"),
+            // The state for visitors («Away») is said on the role's line and the organization has its own, so the card is
+            // as tall in both states.
+            h("span", { class: "who-text" },
+              h("span", { class: "name", text: who }), icon("chevron"),
+              h("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
+              org ? h("span", { class: "place", dir: "auto", text: org }) : null),
           ),
           h(
             "div",
@@ -286,8 +310,8 @@ function render(error) {
             supportLine(),
             serverVersion(),
           ),
-        ),
-      ),
+        )),
+      )),
       h("div", { class: "backdrop", onclick: () => closeNav(document.querySelector(".mobilebar .btn")) }),
       h(
         "div",
@@ -298,6 +322,8 @@ function render(error) {
     ),
   );
   drawFrame();
+  // Drawn again under the open drawer (another language): the drawer is this one now.
+  if (document.body.classList.contains("nav-open")) closeNav(), openNav();
   // The bar's height, for what stays in sight under it on a phone (inbox.css: an open request's row). Kept while the bar
   // is hidden (a wider window), so it is right at once when the window narrows again.
   const bar = document.querySelector(".mobilebar");
@@ -306,6 +332,8 @@ function render(error) {
   watchWaiting();
   // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
   mountHelp();
+  // The side menu moves with the page, when the window is shorter than it (lib/menu.js).
+  mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
   void resumeAlerts();
   route();
@@ -342,10 +370,16 @@ function organizations() {
 
 /** The server version the console was opened with, for support requests (lib/update.js reads it once at load). */
 function serverVersion() {
-  const line = h("div", { class: "small muted", style: "padding:0 8px" });
+  const line = h("div", { class: "small muted" });
   consoleVersion().then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
   return line;
 }
+
+/** The page behind the open drawer is out of reach, of Tab and of screen readers. */
+const behindNav = (on) => document.querySelectorAll("#app > :not(.layout), .layout > :not(.side-col, .backdrop)").forEach((el) => el.toggleAttribute("inert", on));
+let navBack = null;
+// In a window made wider the menu is beside the page again.
+matchMedia("(min-width: 901px)").addEventListener("change", (e) => e.matches && closeNav());
 
 // Closes the menu drawer if it is open and moves focus to `focusTo`, so keyboard users are not left
 // inside a hidden drawer.
@@ -353,6 +387,9 @@ function closeNav(focusTo) {
   if (!document.body.classList.contains("nav-open")) return;
   document.body.classList.remove("nav-open");
   document.querySelector(".mobilebar .btn")?.setAttribute("aria-expanded", "false");
+  behindNav(false);
+  navBack?.destroy();
+  navBack = null;
   focusTo?.focus({ preventScroll: true });
 }
 

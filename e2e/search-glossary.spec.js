@@ -250,3 +250,46 @@ test("a refresh that read the glossary before a save does not put the older one 
   expect(await group(page, 1).inputValue()).toBe("new one\nnew two");
   expect((await saved(request)).groups).toEqual([{ terms: ["new one", "new two"], language: null }]);
 });
+
+for (const [width, height, wide] of [
+  [1920, 1080, true],
+  [1366, 768, true],
+  [390, 844, false],
+]) {
+  test.describe(`at ${width} px`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("«Remove» stands in its group's row, by the group's language, never on a line of its own above «Add group»", async ({ page, request }) => {
+      const now = await saved(request);
+      await api(request, "PUT", { groups: [{ terms: ["waste collection", "bins"] }, { terms: ["registry office", "births and deaths"] }], revision: now.revision });
+      await signIn(page, { lang: "it" });
+      // The menu is behind its button on a phone: by the address.
+      await page.evaluate(() => (location.hash = "#/knowledge"));
+      const rows = shown(page).locator(".glossary-row");
+      await expect(rows).toHaveCount(2);
+      const at = await rows.evaluateAll((all) =>
+        all.map((r) => {
+          const box = (el) => { const b = el.getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+          return { row: box(r), words: box(r.querySelector("textarea")), language: box(r.querySelector("select")), remove: box(r.querySelector("button")) };
+        }));
+      const add = await shown(page).getByRole("button", { name: "Aggiungi gruppo" }).boundingBox();
+      for (const { row, words, language, remove } of at) {
+        // Beside the language, on its line, at the row's end.
+        expect(remove.left).toBeGreaterThanOrEqual(language.right);
+        expect(remove.top).toBeLessThan(language.bottom);
+        expect(remove.bottom).toBeGreaterThan(language.top);
+        expect(remove.right).toBe(row.right);
+        // On a wide card all on one line; else the words take the whole width, the two under them.
+        if (wide) expect(language.left).toBeGreaterThanOrEqual(words.right);
+        else {
+          expect(words.right - words.left).toBe(row.right - row.left);
+          expect(language.top).toBeGreaterThanOrEqual(words.bottom);
+        }
+      }
+      // Nearer to its own group than to the next one's words or to «Aggiungi gruppo».
+      const own = Math.max(0, at[0].remove.top - at[0].words.bottom);
+      expect(at[1].words.top - at[0].remove.bottom).toBeGreaterThan(own);
+      expect(add.y - at[1].remove.bottom).toBeGreaterThan(own);
+    });
+  });
+}
