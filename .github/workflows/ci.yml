@@ -51,6 +51,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
+      # Every script the widget ships, read as the oldest supported browsers do (Safari 15): one newer piece of syntax,
+      # a regular expression with lookbehind say, and the whole chat stays away there.
+      - run: pnpm --filter @m-ai-a/widget check:bundles
       - run: pnpm -r typecheck
       - run: pnpm lint
       - run: pnpm -r test
