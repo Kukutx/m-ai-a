@@ -166,6 +166,43 @@ test("a request left to a closed office, kept, the tab closed: a new tab names t
   }
 });
 
+for (const [what, locale, person, choice, own, other] of [
+  ["not to an office reads when the team is back, not when the first office is", "it", "Parla con un operatore", /^Non so/, /^Il team torna .+ alle 15:00\.$/, "10:00"],
+  ["by an English visitor of a site with Italian texts only reads it in English", "en", "Talk to a person", /^Ufficio Anagrafe/, /^The team is back .+ at 10:00\.$/, "15:00"],
+])
+  test(`a request ${what} (1.0.56)`, async ({ page, request }) => {
+    const call = api(request);
+    const w = await handoffWidget(request);
+    const day = new Date(Date.now() + 2 * 86_400_000);
+    const weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 3 * 86_400_000).getUTCDay()];
+    try {
+      // The office is back in two days at 10:00, the general queue in three at 15:00.
+      await call("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { [weekday]: [{ from: "15:00", to: "16:00" }] }, exceptions: [], outsideHours: "message" } });
+      const hours = { timeZone: "UTC", weekly: {}, exceptions: [{ date: day.toISOString().slice(0, 10), ranges: [{ from: "10:00", to: "11:00" }] }] };
+      await call("POST", "/teams", { name: "Ufficio Anagrafe", description: "Certificati e residenza", hours, memberIds: [] });
+      await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);
+      await page.locator(".ga-launcher").click();
+      const panel = page.locator(".ga-panel");
+      await panel.locator(`button[aria-label^="${person}"]`).click();
+      // The card is in the site's language.
+      await panel.getByRole("button", { name: choice }).click();
+      const more = panel.locator(".ga-wait-more");
+      await expect(more).toHaveText(own);
+      expect(await more.evaluate((e) => e.closest("[lang]").lang)).toBe(locale);
+      // The same time as the message says; the other destination's nowhere under the card.
+      const time = own.source.includes("15:00") ? "15:00" : "10:00";
+      await expect(panel.locator(".ga-handoff").last()).toContainText(time);
+      await expect(panel.locator(".ga-handoff").last()).not.toContainText(other);
+      await expect(panel.locator(".ga-wait")).not.toContainText(other);
+      await page.reload();
+      await page.locator(".ga-launcher").click();
+      await expect(more).toHaveText(own);
+    } finally {
+      await call("PUT", "/operator-hours", { hours: null });
+      await w.remove();
+    }
+  });
+
 test("a visitor picks an office, the operator moves it with a note, the other office's person reads the note", async ({ page, request, browser }) => {
   test.setTimeout(120_000);
   const call = api(request);

@@ -67,11 +67,11 @@ export const COMPOSER = /* css */ `
 .ga-panel.ga-drop .ga-composer{border-color:var(--ga-accent-ui,var(--ga-accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}
 @keyframes ga-pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}}
 
-/* The AI notice in full, the privacy link on its last line, in the faint colour (4.5:1 and more in every preset): at
+/* The AI notice and the privacy link after it (ai-notice.ts), in the faint colour (4.5:1 and more in every preset): at
    least 12px, also with a smaller text size, and larger with the visitor's text size and the larger text picked in the panel (1.0.55; 10.2px on a computer before, and
    capped at 11.75px). A long address or word in it wraps, so the footer never pans sideways. */
 .ga-disclaimer{margin:6px -8px 0;font-size:max(12px,calc(12px * var(--ga-text-scale) * var(--ga-reader,1)),calc(var(--ga-fs-xs) * .88));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align);
-  overflow-wrap:anywhere}
+  overflow-wrap:anywhere;text-wrap:pretty}
 .ga-disclaimer a,.ga-ack-text a,.ga-keep-d a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 
@@ -83,20 +83,16 @@ export const COMPOSER = /* css */ `
 
 /* files in the tray and on messages */
 .ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding-block:0;padding-inline:8px 16px;background:var(--ga-bg)}
-/* After the first complete answer (1.0.55), the widget's own notice longer than a line (composer.ts FOLD_CHARS): one short line of the
-   widget's own, «AI answers: check them · Privacy notice»; pressed, the full text again. Where :has() is not understood the full text stays. Size and wrapping follow .ga-disclaimer. */
-.ga-disclaimer-short{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;align-items:center;gap:3px;
-  text-decoration:underline dotted;text-underline-offset:2px;overflow-wrap:inherit;text-align:inherit}
-.ga-disclaimer-short svg{flex:none;width:1.15em;height:1.15em}
-.ga-disclaimer-short::after{content:attr(aria-label)}
-.ga-disclaimer-short,.ga-disclaimer-dot{display:none}
-.ga-disclaimer-text:focus{outline:0}
-@supports selector(:has(a)){
-  .ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-text{display:none}
-  .ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-short{display:inline-flex}
-  .ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-dot{display:inline}
-}
+/* A notice the product wrote (1.0.56, ai-notice.ts): one short line and the privacy link beside it, or under it where one line is
+   too narrow for both, with no mark between them that could be left alone at a line's end (nor a word of a line that wraps,
+   text-wrap); pressed, the whole text in its place. */
+.ga-brief{font:inherit;color:inherit;background:none;border:0;padding:0;margin-inline-end:4px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px;text-align:inherit}
+.ga-brief svg{width:1.15em;height:1.15em;margin-inline-end:3px;vertical-align:-.25em}
+.ga-brief+.ga-full{display:none}
+/* Told once instead (theme.aiNotice start): under the greeting, or the conversation's first line, in line with the text. */
+.ga-told{text-align:start;margin-inline:0!important}
+.ga-body>.ga-told{padding-bottom:14px}
 /* On touch screens the short line is 44 px high (no taller than the text it folds); the link answers a touch over the gap
    above and the padding below, not over the field. */
-@media (pointer:coarse){.ga-disclaimer-short{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
+@media (pointer:coarse){.ga-brief{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
 `;

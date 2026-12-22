@@ -3,8 +3,8 @@ import { audit } from "./form-audit.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
 // Requests that find their group by themselves, by topic (1.0.56), in Italian: the setting and the topics on the
-// «Uffici» page, a visitor whose request goes to the office it concerns and who changes it with one tap until someone
-// takes it, the question when nothing is clear, and the same on a phone with larger text. The groups, the word and the
+// «Uffici» page, a visitor whose request goes to the office it concerns and who changes it with one tap, before anyone is
+// told or until someone takes it, the question when nothing is clear, and the same on a phone with larger text. The groups, the word and the
 // choice are the organization's: put back after each test, also one that failed.
 
 const CHANGE = "Cambiare destinatario";
@@ -73,6 +73,97 @@ test("the offices page: who chooses is saved at once, topics one per line, a lon
   await expect(page.getByRole("radio", { name: /^Automatico, per argomento/ })).toBeChecked();
 });
 
+test("slow answers on the offices page: the last choice, the last period, the last word and each move hold, and the page shows what the server has", async ({ page, request }) => {
+  const call = api(request);
+  const { tributi, anagrafe } = await offices(call);
+  const scuola = await call("POST", "/teams", { name: "Scuola", topics: ["mensa"], memberIds: [] });
+  await call("PUT", "/team-settings", { choice: "visitor" });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "teams");
+
+  /** The first request to `url` is held (its answer, or with `before` itself) until the next one has been answered, or a second has passed. */
+  const slowFirst = async (url, { before = false, answer = (res) => ({ response: res }) } = {}) => {
+    let seen = 0;
+    let settled = 0;
+    let next;
+    const second = new Promise((resolve) => (next = resolve));
+    await page.route(url, async (route) => {
+      if (route.request().method() === "OPTIONS") return route.continue();
+      const n = ++seen;
+      const held = () => (n === 1 ? Promise.race([second, new Promise((r) => setTimeout(r, 1000))]) : null);
+      if (before) await held();
+      const res = await route.fetch();
+      if (!before) await held();
+      await route.fulfill(await answer(res, route));
+      if (n > 1) setTimeout(next, 100);
+      settled++;
+    });
+    return { seen: () => seen, settled: () => settled, off: () => page.unroute(url) };
+  };
+  const chosen = (name) => page.getByRole("radio", { name });
+
+  // Automatic and at once the person who writes: the last one holds.
+  let slow = await slowFirst("**/v1/admin/team-settings");
+  await chosen(/^Automatico/).check();
+  await expect.poll(slow.seen).toBe(1);
+  await chosen(/^Chi scrive/).check();
+  await expect.poll(slow.settled).toBe(2);
+  await expect(chosen(/^Chi scrive/)).toBeChecked();
+  await page.waitForTimeout(300);
+  await expect(chosen(/^Chi scrive/)).toBeChecked();
+  expect((await call("GET", "/teams")).choice).toBe("visitor");
+  await slow.off();
+
+  // 7 days and at once 90: the numbers and the button of the 90; a period that cannot be read changes neither.
+  const counted = async (res, route) => {
+    const days = Number(new URL(route.request().url()).searchParams.get("days"));
+    const list = await res.json();
+    return { response: res, json: { ...list, teams: list.teams.map((t) => ({ ...t, requests: { sent: days, stayed: 1 } })) } };
+  };
+  slow = await slowFirst(/\/v1\/admin\/teams\?days=/, { answer: counted });
+  const period = (days) => page.getByRole("group", { name: "Periodo" }).getByRole("button", { name: `${days} giorni` });
+  await period(7).click();
+  await expect.poll(slow.seen).toBe(1);
+  await period(90).click();
+  await expect.poll(slow.settled).toBe(2);
+  await page.waitForTimeout(300);
+  const row = page.locator(`[data-row="${tributi.id}"]`);
+  await expect(row).toContainText("Rimaste qui: 1 su 90");
+  await expect(period(90)).toHaveAttribute("aria-pressed", "true");
+  await expect(period(7)).toHaveAttribute("aria-pressed", "false");
+  await slow.off();
+  allowConsoleError(page, /status of 503 .*\/v1\/admin\/teams/);
+  await page.route(/\/v1\/admin\/teams\?days=/, (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "later", requestId: "r" } } }));
+  await period(7).click();
+  await expect(page.getByRole("dialog").or(page.getByRole("alert")).first()).toBeVisible();
+  await expect(row).toContainText("Rimaste qui: 1 su 90");
+  await expect(period(90)).toHaveAttribute("aria-pressed", "true");
+  await page.unroute(/\/v1\/admin\/teams\?days=/);
+  await page.reload();
+
+  // Two moves in a row: the second waits for the page to show the first, never undoes it.
+  slow = await slowFirst("**/v1/admin/team-order");
+  await page.getByRole("button", { name: "Sposta su: Scuola" }).click();
+  await expect.poll(slow.seen).toBe(1);
+  await page.getByRole("button", { name: "Sposta su: Anagrafe" }).click();
+  await expect(page.locator(".tm-item").nth(1)).toHaveAttribute("data-row", scuola.id);
+  await page.waitForTimeout(300);
+  await expect(page.locator(".tm-item").nth(1)).toHaveAttribute("data-row", scuola.id);
+  expect((await call("GET", "/teams")).teams.map((t) => t.id)).toEqual([tributi.id, scuola.id, anagrafe.id]);
+  await slow.off();
+
+  // The word, changed twice: the last one, also when the first request reaches the server after it.
+  slow = await slowFirst("**/v1/admin/team-settings", { before: true });
+  const word = page.getByRole("combobox", { name: "Chiamali" });
+  await word.selectOption("groups");
+  await expect.poll(slow.seen).toBe(1);
+  await word.selectOption("offices");
+  await expect.poll(slow.settled).toBe(2);
+  await page.waitForTimeout(300);
+  await expect(word).toHaveValue("offices");
+  expect((await call("GET", "/teams")).label).toBe("offices");
+});
+
 test("a request goes to the office it concerns; the visitor reads which and changes it until someone takes it", async ({ page, request, browser }) => {
   test.setTimeout(120_000);
   const call = api(request);
@@ -87,10 +178,10 @@ test("a request goes to the office it concerns; the visitor reads which and chan
     await input.fill("Vorrei parlare con qualcuno per la TARI");
     await input.press("Enter");
 
-    // The card names the office and asks nothing else.
+    // The card names the office, and has a way to another one.
     const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
     await expect(card.getByText(/Se ne occupa: Tributi\.$/)).toBeVisible();
-    await expect(card.getByRole("button")).toHaveCount(2);
+    await expect(card.getByRole("button")).toHaveText(["Sì, parlare con un operatore", "No, continuare con l'assistente", CHANGE]);
     await card.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
     await expect(panel.locator(".ga-handoff")).toContainText("Se ne occupa: Tributi. Ho inoltrato la tua richiesta all'ufficio.");
     const id = await w.conversation(visitor);
@@ -114,10 +205,11 @@ test("a request goes to the office it concerns; the visitor reads which and chan
     await expect(panel.getByRole("button", { name: CHANGE })).toHaveCount(1);
     await expect(panel.locator(".ga-handoff").last().getByRole("button", { name: CHANGE })).toBeVisible();
 
-    // The operator reads how it got there; once taken, the visitor can no longer change it.
+    // The operator reads how it got there; once taken, the visitor can no longer change it. On a wide page the history is
+    // in the details beside the conversation; on a narrower one its header may fold it.
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await openPage(page, "inbox");
     await page.locator(".ib-item", { has: page.locator(".ib-team", { hasText: "Anagrafe" }) }).locator(".ib-open").click();
-    // In the header or, on a wide page, in the details beside the conversation.
     const history = page.locator(".ib-team-history").filter({ visible: true });
     await history.getByText("Storico dell'ufficio").click();
     await expect(history.getByText("È andata a Tributi in automatico, per l'argomento «TARI»")).toBeVisible();
@@ -137,7 +229,7 @@ test("a request goes to the office it concerns; the visitor reads which and chan
   }
 });
 
-test("the person button: nothing written, the offices at once; a clear question, the office named; two subjects, the offices with none marked", async ({ request, browser }) => {
+test("the person button: nothing written, the offices at once; a clear question, the office named, and another one chosen before anyone is told; a subject no office has, the question", async ({ request, browser }) => {
   test.setTimeout(90_000);
   const call = api(request);
   const w = await handoffWidget(request);
@@ -165,14 +257,30 @@ test("the person button: nothing written, the offices at once; a clear question,
     await expect(card.locator(".ga-teams")).toHaveCount(0);
     await card.getByRole("button", { name: "No, continuare con l'assistente" }).click();
 
-    // A second subject: the server does not choose. The offices the words point to come first, the latest one at the top.
-    await say("Cosa serve per la carta d'identità?", 2);
+    // A later subject no office has: never the office of the one before, which is only listed first.
+    await say("E per il rinnovo della patente?", 2);
     await person.click();
     await expect(card.getByText("A chi scrivere?")).toBeVisible();
-    expect((await names()).slice(0, 3)).toEqual(["Anagrafe", "Turismo", "Tributi"]);
+    expect((await names()).slice(0, 3)).toEqual(["Turismo", "Tributi", "Anagrafe"]);
     await expect(card.getByText("Consigliato")).toHaveCount(0);
     await expect(card.locator(".ga-teams .ga-btn-primary")).toHaveCount(0);
     await expectAccessible(visitor);
+    await card.getByRole("button", { name: "No, continuare con l'assistente" }).click();
+
+    // The newest subject names its office. Not that one: every office in the same card, with the focus on it, and nothing sent yet.
+    await say("Cosa serve per la carta d'identità?", 3);
+    await person.click();
+    await expect(card.getByText(/Se ne occupa: Anagrafe\.$/)).toBeVisible();
+    const id = await w.conversation(visitor);
+    await card.getByRole("button", { name: CHANGE }).click();
+    await expect(card.getByText("A chi scrivere?")).toBeVisible();
+    expect(await names()).toEqual(["Tributi", "Anagrafe", "Turismo", "Non so", "No, continuare con l'assistente"]);
+    await expect(card).toBeFocused();
+    await expectAccessible(visitor);
+    expect((await call("GET", `/conversations/${id}`)).handoffRequestedAt).toBeNull();
+    await card.getByRole("button", { name: "Turismo" }).click();
+    await expect(panel.locator(".ga-handoff")).toContainText("Ho inoltrato la tua richiesta all'ufficio.");
+    expect((await call("GET", `/conversations/${id}`)).team.name).toBe("Turismo");
   } finally {
     await visitorContext.close();
     await w.remove();
@@ -195,7 +303,6 @@ test("on a phone 390 px wide with the text at 125 % the card, the notice's butto
     const input = panel.locator(".ga-input");
     await input.fill("Vorrei parlare con qualcuno per la TARI");
     await input.press("Enter");
-    await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
     const change = panel.getByRole("button", { name: CHANGE });
     await expect(change).toBeVisible();
     const inside = async (locator, outer) => {
@@ -204,6 +311,11 @@ test("on a phone 390 px wide with the text at 125 % the card, the notice's butto
       expect(a.x).toBeGreaterThanOrEqual(b.x);
       expect(a.x + a.width).toBeLessThanOrEqual(b.x + b.width + 1);
     };
+    // On the card, before anyone is told; then under the notice.
+    const offer = panel.getByRole("group", { name: "Parlare con un operatore?" });
+    for (const b of await offer.getByRole("button").all()) await inside(b, offer);
+    await offer.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
+    await expect(panel.locator(".ga-handoff")).toBeVisible();
     await inside(change, panel.locator(".ga-handoff"));
     await change.click();
     const card = panel.getByRole("group", { name: CHANGE });

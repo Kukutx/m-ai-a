@@ -13,6 +13,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffCard, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
+import { liftStatementLimit } from "../db/pool.js";
 import {
   channelSubject,
   createConversation,
@@ -114,13 +115,14 @@ export type ChoiceAction =
   | { type: "ack"; version: string }
   | { type: "cancel" }
   | { type: "leave"; teamId?: string | null }
-  | { type: "change"; teamId: string | null }
+  /** Another group than the one a request went to by itself (1.0.56, `teamId`); with `proposalId`, before it is made: the card's. */
+  | { type: "change"; teamId: string | null; proposalId?: string | null }
   /** `at`: when the question was asked (1.0.55): an old confirmation asks again. */
   | { type: "erase"; at?: number }
   | { type: "keep" };
 
 /** The card's texts as a run's `handoff.proposed` stored them, with its groups (1.0.55). */
-type CardData = Pick<HandoffCard, "question" | "line" | "yes" | "no" | "teams" | "proposedTeamId" | "team">;
+type CardData = Pick<HandoffCard, "question" | "line" | "yes" | "no" | "teams" | "proposedTeamId" | "team" | "changeLabel">;
 
 export interface StoredChoice extends Choice {
   action: ChoiceAction;
@@ -1011,7 +1013,11 @@ export class ChannelService {
       return;
     }
     if (a.type === "change") {
-      await this.changeOptions(ctx, `in:${r.id}`, (await this.waiting(conv)) ? (conv.team_id ?? null) : a.teamId);
+      // Before anyone is told (1.0.56): the card with every group, whose answer makes the request.
+      if (a.proposalId !== undefined && conv.mode !== "human" && !(await this.waiting(conv))) {
+        const card = await this.card(ctx, null, a.proposalId);
+        await this.queue(ctx, { source: `in:${r.id}`, kind: "offer", parts: card.parts, choices: card.choices });
+      } else await this.changeOptions(ctx, `in:${r.id}`, (await this.waiting(conv)) ? (conv.team_id ?? null) : a.teamId);
       await this.mark([r.id], "told");
       return;
     }
@@ -1331,6 +1337,8 @@ export class ChannelService {
       choices: [
         { id: choiceId(), label: away?.leave ?? c.yes, action: { type: "handoff", proposalId } },
         { id: choiceId(), label: away?.stay ?? c.no, action: { type: "no" } },
+        // The group its line names is not the one they want (1.0.56): said in the same message, before anyone is told.
+        ...(data?.team && data.changeLabel ? [{ id: choiceId(), label: data.changeLabel, action: { type: "change" as const, teamId: data.team.id, proposalId } }] : []),
       ],
     };
   }
@@ -1488,6 +1496,7 @@ export class ChannelService {
     await sql.begin(async (tx) => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
+      await liftStatementLimit(tx);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Its incoming and outgoing rows go with it (cascade).

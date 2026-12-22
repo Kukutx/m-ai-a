@@ -5,10 +5,45 @@
 
 self.addEventListener("install", () => self.skipWaiting());
 
-/** The console's open tabs, the one in front first. */
+/** The console's open tabs: the one in front first, then those in view in their window, then the last looked at. */
 async function consoleTabs() {
   const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  return all.filter((c) => new URL(c.url).pathname.startsWith("/admin/")).sort((a, b) => Number(b.focused) - Number(a.focused));
+  const inView = (c) => Number(c.focused) * 2 + Number(c.visibilityState === "visible");
+  return all.filter((c) => new URL(c.url).pathname.startsWith("/admin/")).sort((a, b) => inView(b) - inView(a));
+}
+
+/** How long the tabs have to say whose they are: the browser lets a click bring a tab forward for about a second. */
+const ASK_MS = 400;
+/**
+ * What a tab says of an alert for `who` (alerts.js): "mine", that person is signed in there; "out", nobody is (its
+ * sign-in page then opens the request); "other", someone else is. Null when it does not answer in time (a tab the browser
+ * put to sleep, a page opened before 1.0.56).
+ */
+const ask = (tab, who) =>
+  new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), ASK_MS);
+    port1.onmessage = (e) => {
+      clearTimeout(timer);
+      resolve(e.data?.tab ?? null);
+    };
+    tab.postMessage({ type: "m-ai-a-whose", who }, [port2]);
+  });
+/** The open tab a click goes to: one of the person the alert is for, else one that did not say, else one signed out. */
+async function tabFor(who) {
+  const tabs = await consoleTabs();
+  const answers = tabs.map((tab) => ask(tab, who));
+  for (const [i, tab] of tabs.entries()) if ((await answers[i]) === "mine") return tab;
+  const said = await Promise.all(answers);
+  return tabs.find((_, i) => said[i] === null) ?? tabs.find((_, i) => said[i] === "out") ?? null;
+}
+/**
+ * Whether a console tab in front says an alert for `who` itself: only one where that person is signed in, and says so in
+ * time. Any tab in front for a push that does not say who it is for (a server before 1.0.56).
+ */
+async function saidInFront(who) {
+  const front = (await consoleTabs()).filter((tab) => tab.focused);
+  return who ? (await Promise.all(front.map((tab) => ask(tab, who)))).includes("mine") : front.length > 0;
 }
 
 self.addEventListener("push", (event) => {
@@ -21,28 +56,32 @@ self.addEventListener("push", (event) => {
   if (!p || p.v !== 1 || typeof p.title !== "string") return;
   event.waitUntil(
     (async () => {
-      const tabs = await consoleTabs();
       const kind = ["request", "message", "test"].includes(p.kind) ? p.kind : "request";
-      // A console tab in front already says it (its own stream): no second alert on top of it. Chromium asks for no
-      // notification while a tab of the site is in view; other browsers may end a subscription whose pushes show none,
-      // so they get one that goes at once, without a sound. A test always shows.
-      if (kind !== "test" && tabs.some((t) => t.focused)) {
+      const who = typeof p.who === "string" ? p.who : "";
+      // The person's console tab in front already says it (its own stream): no second alert on top of it. Chromium asks
+      // for no notification while a tab of the site is in view; other browsers may end a subscription whose pushes show
+      // none, so they get one that goes at once, without a sound. A test always shows.
+      if (kind !== "test" && (await saidInFront(who))) {
         if (self.navigator.userAgentData) return;
         await self.registration.showNotification(p.title, { tag: "m-ai-a-quiet", silent: true });
         for (const n of await self.registration.getNotifications({ tag: "m-ai-a-quiet" })) n.close();
         return;
       }
       const id = typeof p.conversationId === "string" ? p.conversationId : "";
-      // One notification per request: a newer one replaces it and alerts again; the same one already shown by the
-      // console's tab in the background (same tag, same kind, within 20 s) is replaced without a second sound.
+      // One notification per request: a newer one replaces it and alerts again. The same alert still on screen (its
+      // `event`), from the person's tab in the background or an earlier push, is replaced without a second sound; so are
+      // several messages in a row, and what a server before 1.0.56 sends (it names no event), within 20 s.
       const tag = id ? `m-ai-a-${id}` : "m-ai-a-test";
-      const shown = kind !== "test" && (await self.registration.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000);
+      const about = typeof p.event === "string" ? p.event : "";
+      const same = ({ data: d }) => about && d?.event === about && d.who === who;
+      const recent = ({ data: d }) => (kind === "message" || !about || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
+      const shown = kind !== "test" && (await self.registration.getNotifications({ tag })).some((n) => same(n) || recent(n));
       await self.registration.showNotification(p.title, {
         body: typeof p.body === "string" ? p.body : "",
         tag,
         renotify: !shown,
         silent: shown,
-        data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting", kind, at: Date.now() },
+        data: { conversationId: id, view: p.view === "mine" ? "mine" : "waiting", kind, at: Date.now(), event: about, who },
       });
     })(),
   );
@@ -63,18 +102,17 @@ self.addEventListener("pushsubscriptionchange", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const { conversationId, view } = event.notification.data ?? {};
+  const { conversationId, view, who } = event.notification.data ?? {};
   const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
   event.waitUntil(
     (async () => {
-      const [tab] = await consoleTabs();
-      // An open console goes to the request (the page moves itself: this worker controls no page); else a new tab.
-      if (tab) {
-        tab.postMessage({ type: "m-ai-a-open", hash });
-        await tab.focus().catch(() => {});
-        return;
-      }
-      await self.clients.openWindow(new URL(`/admin/${hash}`, self.location.origin).href);
+      // An open console comes to the front and goes to the request (the page moves itself: this worker controls no page).
+      const tab = await tabFor(who || null);
+      const front = await tab?.focus().then(() => true, () => false);
+      // None open, or the browser did not bring it forward (closed meanwhile): a new tab. Not even that: the open one
+      // still goes to the request.
+      if (!front && (await self.clients.openWindow(new URL(`/admin/${hash}`, self.location.origin).href).then(() => true, () => false))) return;
+      tab?.postMessage({ type: "m-ai-a-open", hash });
     })(),
   );
 });

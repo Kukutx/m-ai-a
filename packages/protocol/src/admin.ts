@@ -1420,6 +1420,14 @@ const ThemeExtras = {
    * documents to send. The privacy notice's link still follows it. Absent or null = the built-in line.
    */
   humanNotice: OneLine().max(200).nullable().optional(),
+  /**
+   * Where the chat shows the AI notice (the assistant's `disclaimer`, else the built-in one) (1.0.56). `start`: once, at
+   * the start of the conversation, under the greeting, and nothing under the input box. `always`: under the input box at
+   * every moment, the product's own notices in one short line. `off`: not shown; the AI tag stands beside the assistant's
+   * name in the header instead. The privacy notice's link is in the chat's menu with each of them, and every answer keeps its
+   * AI tag. A new widget gets `off`; absent (saved before 1.0.56) = `always`.
+   */
+  aiNotice: z.enum(["start", "always", "off"]).optional(),
   /** Answer feedback as icons or as text buttons. */
   feedbackStyle: z.enum(["icons", "text"]).optional(),
   /** Author and time over each message. */
@@ -2909,6 +2917,11 @@ export const AdminConversation = z.object({
    * null when nobody asked for a person.
    */
   handoffAskedAt: Timestamp.nullable().optional(),
+  /**
+   * When the team was last told of the request (1.0.56): it came, the visitor asked again after ten minutes or left a
+   * contact, or it was moved to a group; null when nobody asked for a person.
+   */
+  handoffNotifiedAt: Timestamp.nullable().optional(),
   mode: z.enum(["assistant", "human"]).optional(),
   /** The person handling the conversation in `human` mode. */
   assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
@@ -4725,6 +4738,12 @@ export const SsoConfig = z.object({
    * changed (needed to turn passwords off). Left out before 1.0.44.
    */
   ownerLinked: z.boolean().optional(),
+  /**
+   * The provider never says whether an e-mail address is verified (it sends no `email_verified`): its addresses count
+   * as verified when it says nothing, to link an invitation or create an account on first sign-in. An address it says
+   * is not verified never counts. It holds for the saved issuer. Off by default. Left out before 1.0.56.
+   */
+  providerOmitsEmailVerified: z.boolean().optional(),
 });
 export type SsoConfig = z.infer<typeof SsoConfig>;
 /**
@@ -4741,6 +4760,8 @@ export const SsoConfigInput = z.object({
   clientSecret: z.string().min(1).max(2000).optional(),
   allowedDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "a domain like example.com")).max(50).default([]),
   autoProvisionRole: Role.exclude(["owner"]).nullable().default(null),
+  /** As in SsoConfig (1.0.56). Omit to keep the saved value (off when first set up and with a new issuer). */
+  providerOmitsEmailVerified: z.boolean().optional(),
 });
 
 export const ConsoleLogin = z.object({ token: z.string(), expiresAt: Timestamp, user: ConsoleUser });

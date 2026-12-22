@@ -1,4 +1,5 @@
 /** The composer: the input box and its buttons, dictation, images and files, and the footer notice. */
+import { noticeText } from "./ai-notice.js";
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
 import { I, fileLabel, h, label, link } from "./dom.js";
@@ -118,16 +119,6 @@ export interface ComposerDeps {
   chooseFirst(): boolean;
 }
 
-/** The widget's own notice longer than this (about one line of the footer on a phone at 125 % text) folds after the first answer. */
-export const FOLD_CHARS = 60;
-
-/** A text's width in FOLD_CHARS units: a wide character (Chinese, Japanese, Korean, full-width forms) counts as two. */
-export function foldWidth(text: string): number {
-  let n = 0;
-  for (const ch of text) n += ch.charCodeAt(0) >= 0x2e80 ? 2 : 1;
-  return n;
-}
-
 export class Composer {
   readonly footer: HTMLDivElement;
   readonly input: HTMLTextAreaElement;
@@ -135,8 +126,8 @@ export class Composer {
   recognition: Recognition | null = null;
   /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
   private rtl = false;
-  /** What the footer notice was last drawn from (syncNotice). */
-  private noticeKey = "";
+  /** The footer notice as last drawn (syncNotice). */
+  private noticeDrawn?: string;
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -167,7 +158,7 @@ export class Composer {
     const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto", enterkeyhint: "send" }));
     this.count = h("p", { class: "ga-count", hidden: true });
     this.sendBtn = h("button", { class: "ga-send", type: "button", html: I.send, disabled: true });
-    this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes" });
+    this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes", hidden: true });
     this.notesBtn = h("button", { class: "ga-icon-btn ga-notes-btn", type: "button", html: I.info, hidden: true, "aria-expanded": "false", "aria-controls": "ga-notes" });
     this.micBtn = h("button", { class: "ga-icon-btn ga-mic", type: "button", html: I.mic, hidden: true, "aria-pressed": "false" });
     this.attachBtn = h("button", { class: "ga-icon-btn ga-attach", type: "button", html: I.plus, hidden: true, "aria-describedby": "ga-attach-hint" });
@@ -200,11 +191,11 @@ export class Composer {
     }
 
     this.notesBtn.addEventListener("click", () => {
-      const open = !this.disclaimer.classList.contains("ga-notes-open");
-      this.disclaimer.classList.toggle("ga-notes-open", open);
+      const open = this.disclaimer.classList.toggle("ga-notes-open");
       this.notesBtn.setAttribute("aria-expanded", String(open));
-      // In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
+      // The whole notice, not its short line. In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
       if (open) {
+        this.disclaimer.querySelector(".ga-brief")?.remove();
         const below = this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom;
         if (below > 0) this.footer.scrollTop += below;
       }
@@ -337,53 +328,26 @@ export class Composer {
   }
 
   /**
-   * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
-   * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
-   * answers, in the widget's own words when it has them (`theme.humanNotice`, 1.0.55); the notice comes back when the
-   * assistant does (1.0.54). In full on the start screen and until the first answer is complete; then CSS folds the
-   * widget's own notice, where longer than a line (FOLD_CHARS), into one short line (1.0.55): «AI answers: check them ·
-   * Privacy notice», whose press shows the full text again, with the focus on it. A notice the site wrote in the console
-   * is never folded (it may be one it must show).
+   * The footer line. While a person of the team has the conversation it says so, in the widget's own words when it has
+   * them (`theme.humanNotice`, 1.0.55), never the AI notice (it speaks of AI answers, false while a person writes; the
+   * assistant's own included): it comes back when the assistant does (1.0.54). Else the AI notice and the privacy link,
+   * only with `theme.aiNotice` `always` (1.0.56; ai-notice.ts): otherwise nothing stands under the input box.
    */
   syncNotice() {
-    const { cfg, t } = this.d.env;
-    const person = this.d.chat.human.mode === "human";
-    // Not set in the console: the widget's own line or notice, in the visitor's language.
-    const set = cfg?.assistant.disclaimer?.trim() || "";
-    const text = person ? cfg?.theme?.humanNotice?.trim() || t.personFooter : set || (cfg ? t.disclaimerDefault : "");
-    const privacy = webUrl(cfg?.theme?.privacyUrl);
+    const { env } = this.d;
+    const { cfg, t } = env;
+    if (!cfg) return;
+    const { aiNotice = "always", humanNotice, privacyUrl } = cfg.theme;
+    const person = this.d.chat.human.mode === "human" && (humanNotice?.trim() || t.personFooter);
     const d = this.disclaimer;
-    // Unchanged, nothing is redrawn: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
+    const url = webUrl(privacyUrl);
+    const line = h("p", {}, ...(person ? [person] : aiNotice === "always" ? noticeText(env) : []));
+    if (line.firstChild && url) line.append(" ", link(t, url, "inline", {}, t.privacy));
+    // Unchanged, nothing is drawn again: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
     // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).
-    const key = [person, text, privacy, t.privacy, t.newTab, t.disclaimerShort].join("\n");
-    if (key === this.noticeKey) return;
-    this.noticeKey = key;
-    d.classList.remove("ga-full");
-    // Only the widget's own AI notice (none set, or the stock text saved as it is), longer than a line: a text the site
-    // wrote stays whole, a line already stays as it is, and so does the line that a person answers.
-    const own = !!set && set !== t.disclaimerDefault;
-    d.classList.toggle("ga-foldable", !person && !own && foldWidth(text) > FOLD_CHARS);
-    d.replaceChildren();
-    // The AI notice's own class only for that notice, not for the line that a person answers.
-    if (text && person) d.append(h("span", { title: text, text }));
-    else if (text) {
-      const full = h("span", { class: "ga-disclaimer-text", id: "ga-notice-full", tabindex: "-1", title: text, text });
-      // Its words drawn by CSS from its name; it opens the full text, which it names.
-      const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": t.disclaimerShort, "aria-expanded": "false", "aria-controls": "ga-notice-full", html: I.info });
-      short.addEventListener("click", () => {
-        d.classList.add("ga-full");
-        short.setAttribute("aria-expanded", "true");
-        full.focus({ preventScroll: true });
-      });
-      // The text first (the footer's first words, also for those who read the line as text), the short line after it.
-      d.append(full, short);
-    }
-    if (privacy) {
-      if (text) d.append(" ", h("span", { class: "ga-disclaimer-dot", "aria-hidden": "true", text: "\u00b7" }), " ");
-      d.append(link(t, privacy, "inline", {}, t.privacy));
-    }
-    this.disclaimer.hidden = !text && !privacy;
-    this.notesBtn.hidden = this.disclaimer.hidden;
+    if (this.noticeDrawn === (this.noticeDrawn = line.innerHTML)) return;
+    d.replaceChildren(...line.childNodes);
+    d.hidden = this.notesBtn.hidden = !d.firstChild;
   }
 
   /**

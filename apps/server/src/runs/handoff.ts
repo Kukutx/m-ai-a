@@ -61,6 +61,10 @@ export interface HandoffParams {
   fit?: TeamFit | undefined;
   /** The person button of a client that shows the card the server answers with (1.0.56, HandoffRequest.ask). */
   ask?: boolean | undefined;
+  /** Counts the request against the limits, unless the card is shown first (`ask`): in its transaction, so a refusal records nothing. */
+  count?: ((tx: Tx) => Promise<void>) | undefined;
+  /** The visitor's choice on the card that changes a waiting request (1.0.56, HandoffRequest.change): never a new request. */
+  change?: boolean | undefined;
 }
 
 type HandoffDeps = { sql: Sql; models: ModelRegistry; log: Logger; bus?: ConversationEvents | undefined };
@@ -142,6 +146,9 @@ export async function movedAway(sql: Tx, conv: Pick<ConversationRow, "tenant_id"
 /** A group the assistant does not offer (1.0.55): nothing is recorded, and the visitor is asked again. */
 export const teamNotOffered = () => conflictBecause("the group chosen is not offered now: choose again", "team_not_offered");
 
+/** The request whose group the visitor changes waits no longer (1.0.56): nothing is recorded. */
+const notWaiting = () => conflictBecause("the request for a person waits no longer: ask again to make a new one", "handoff_not_waiting");
+
 /** The visitor must be asked first (1.0.56): nothing is recorded, and the client shows the card. */
 const askFirst = (card: HandoffCard) => conflictBecause("ask the visitor first: show them the card", "handoff_ask", { card });
 
@@ -150,7 +157,12 @@ interface RequestTeam {
   team: TeamRow | null;
   assigned?: TeamFit;
   from?: { id: string | null; name: string };
-  /** The visitor chose a group for an open request that keeps its own (moved by a person since, or already there): it is told where it is. */
+  /** Back in the queue with another group chosen: where it was, for the history and the figures. */
+  was?: { id: string | null; name: string };
+  /**
+   * The visitor chose a group for an open request that keeps its own (moved by a person since, already there, or the
+   * setting was switched off since): it is told where it is.
+   */
   stays?: boolean;
 }
 
@@ -171,6 +183,7 @@ async function requestTeam(
   conv: Pick<ConversationRow, "id" | "team_id"> & { fresh: boolean; released: boolean; expired: boolean },
   auto: AutoRoute | null,
 ): Promise<RequestTeam> {
+  const place = (team: TeamRow | null) => (team ? { id: team.id, name: team.name } : { id: null, name: "" });
   const own = async () => (conv.team_id ? heldTeam(tx, p.tenantId, conv.team_id) : null);
   const offered = async (id: string) => {
     const team = mayOffer(p.assistant.handoff, id, !!auto) ? await heldTeam(tx, p.tenantId, id) : null;
@@ -179,11 +192,15 @@ async function requestTeam(
   };
   if (!conv.fresh && !conv.released) {
     const team = await own();
-    if (!auto || p.teamId === undefined) return { team };
-    if ((p.teamId || null) === conv.team_id || !(await mayChange(tx, conv.id))) return { team, stays: true };
-    return { team: p.teamId ? await offered(p.teamId) : null, from: team ? { id: team.id, name: team.name } : { id: null, name: "" } };
+    if (p.teamId === undefined || (!auto && !p.change)) return { team };
+    if (!auto || (p.teamId || null) === conv.team_id || !(await mayChange(tx, conv.id))) return { team, stays: true };
+    return { team: p.teamId ? await offered(p.teamId) : null, from: place(team) };
   }
-  if (p.teamId !== undefined) return { team: p.teamId ? await offered(p.teamId) : null };
+  if (p.teamId !== undefined) {
+    if (p.change) throw notWaiting();
+    const team = p.teamId ? await offered(p.teamId) : null;
+    return { team, ...(conv.released && (team?.id ?? null) !== conv.team_id ? { was: place(await own()) } : {}) };
+  }
   const kept = conv.released || (conv.fresh && !!p.contact && conv.expired);
   if (kept && conv.team_id) return { team: await own() };
   if (kept || !auto?.fit.team) return { team: null };
@@ -276,9 +293,10 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     d.away = !!d.team && !d.outside && !d.team.status.open;
     const { outside, away, hours } = d;
     const { group } = d;
-    const { from, assigned } = d.to;
+    const { from, was, assigned } = d.to;
     // The person button of an assistant that asks first: the card, naming the group or asking which.
     if (p.ask && auto?.groups.length && handoffOf(p.assistant.handoff).confirm && (conv.fresh || conv.released)) return "ask" as const;
+    await p.count?.(tx);
     if (offersGroups && (conv.fresh || conv.released)) return "none" as const;
     // Outside hours, contact mode: a new request is not recorded (an open one is only reminded, as below), and an
     // assistant that asks first offers nothing.
@@ -339,7 +357,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         conversationId: p.conversationId,
         kind: assigned ? "assigned" : "chosen",
         team: group ? { id: group.id, name: group.name } : null,
-        from: from ?? null,
+        from: from ?? was ?? null,
         proposedTeamId: p.proposalId ? await proposedOn(tx, p.tenantId, p.proposalId) : null,
         messageId: p.proposalId ?? null,
         actor: { id: null, name: assigned?.by ?? "visitor" },
@@ -356,7 +374,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const offered = () => publicTeams(sql, p.tenantId, d.widgetId, auto!.groups);
   if (state === "ask") {
     const to = group && { id: group.id, name: group.name, open: team?.status.open ?? true };
-    throw askFirst(askCard(await words(), to ? [] : await offered(), to, auto!.fit));
+    throw askFirst(askCard(await words(), await offered(), to, auto!.fit));
   }
   // A contact is never thanked for when it was not stored (a person joined meanwhile).
   if (p.contact && typeof state === "object" && state?.taken) throw handoffTaken();
@@ -367,13 +385,13 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const own = group ? contactsOfTeam(group) : null;
   const contacts = own ? { contacts: { phone: own.phone, email: own.email } } : {};
   const url = own?.url ?? p.assistant.handoff.url;
-  // Where a request went by itself, or by the visitor's change (1.0.56): the group, named before the text (in the line that
-  // comes before one in another language, when there is one), and the card to change it.
+  // The group the request is with (1.0.56); where it went by itself, named before the text (in the line that comes before
+  // one in another language, when there is one), and, there and after the visitor's change, the card to change it.
   const taken = typeof state === "object" && !!state?.taken;
   const change = (assigned || from) && !taken ? changeCard(await words(), await offered(), group) : undefined;
-  const to = { ...((assigned || from) && group && !taken ? { team: { id: group.id, name: group.name } } : {}), ...(change ? { change } : {}) };
+  const to = { ...(group && !taken ? { team: { id: group.id, name: group.name } } : {}), ...(change ? { change } : {}) };
   const named = <T extends { message: string; lead?: { text: string; lang: string } }>(shown: T): T => {
-    if (!to.team || from) return shown;
+    if (!assigned || !to.team) return shown;
     const by = handledBy({ language: language.language, address: addressOf(p.assistant) }, to.team.name);
     return { ...shown, message: `${by} ${shown.message}`, ...(shown.lead ? { lead: { ...shown.lead, text: `${by} ${shown.lead.text}` } } : {}) };
   };
@@ -396,6 +414,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   // Once: a group already named before the text is not named in it too.
   const inText = to.team && !from ? undefined : group?.name;
   const address = addressOf(p.assistant);
+  // Once: a group already named before the text is not named in it too.
+  const inText = assigned && to.team ? undefined : group?.name;
   const soon = () => {
     const t = texts(language.language, address);
     return inText ? inTeamName(t.handoffTo.soon, inText) : t.handoffRecordedSoon;
@@ -405,8 +425,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     : from || (stays && group)
       ? // After the visitor's change (1.0.56), taken or not: where the request is now, as after a move by the team.
         team && !team.status.open
-        ? movedText(hours!, team.status, language.language, now, addressOf(p.assistant), group?.name)
-        : ((m) => (group ? m.moved.replace("{team}", () => group.name) : m.movedQueue))(texts(language.language, addressOf(p.assistant)).channel)
+        ? movedText(hours!, team.status, language.language, now, address, group?.name)
+        : ((m) => (group ? inTeamName(m.moved, group.name) : m.movedQueue))(texts(language.language, address).channel)
     : outside
       ? recordedText(hours!, status!, language.language, now, address, inText)
       : team && !team.status.open

@@ -35,7 +35,7 @@ async function promised(sql: Tx, p: { tenantId: string; conversationId: string }
     LEFT JOIN team_events e ON e.tenant_id = o.tenant_id AND e.conversation_id = o.conversation_id AND e.message_id = o.message_id AND e.kind = 'proposed'
     WHERE o.tenant_id = ${p.tenantId} AND o.conversation_id = ${p.conversationId} AND o.team_id IS NOT NULL ${messageId ? sql`AND o.message_id = ${messageId}` : sql``}
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`;
-  return r ? { ...ASK, team: r.team_id, by: (r.actor_name as FitBy | null) ?? "words", topic: r.note } : null;
+  return r ? { ...ASK, team: r.team_id, by: (r.actor_name as FitBy | null) ?? "topic", topic: r.note } : null;
 }
 
 /** How a request finds its group by itself. */
@@ -81,11 +81,18 @@ export function handledBy(w: CardWords, name: string, open = true): string {
   return open ? text : `${text} ${m.teamCard.unavailable}.`;
 }
 
-/** The part of a card about the group its "yes" sends to (`team`), named in its line. */
-export const cardFor = (w: CardWords, line: string, team: PublicTeam): Pick<HandoffCard, "line" | "team"> => ({
-  line: `${line} ${handledBy(w, team.name, team.open)}`,
-  team: { id: team.id, name: team.name },
-});
+/**
+ * The part of a card about the group its "yes" sends to (`team`), named in its line, and the card with every group (`teams`)
+ * for a visitor who wants another one before anyone is told.
+ */
+export function cardFor(w: CardWords, team: PublicTeam, teams: PublicTeam[]): Pick<HandoffCard, "line" | "team" | "change" | "changeLabel"> {
+  const { question, line, yes, no } = messages(w.language, w.address, w.sector).handoffCard;
+  return {
+    line: `${line} ${handledBy(w, team.name, team.open)}`,
+    team: { id: team.id, name: team.name },
+    ...(teams.length > 1 ? { changeLabel: messages(w.language, w.address).teamAuto.change, change: { question, line, yes, no, lang: w.language, ...cardAmong(w, teams) } } : {}),
+  };
+}
 
 /**
  * The part of a card that asks which group. `fit.team` is marked: only where the visitor chooses although one clearly fits.
@@ -100,7 +107,7 @@ export const cardAmong = (w: CardWords, teams: PublicTeam[], fit: TeamFit = ASK)
 /** The card for the person button (`ask`): whether they want a person, naming the group, or which group. */
 export function askCard(w: CardWords, teams: PublicTeam[], team: PublicTeam | null, fit: TeamFit): HandoffCard {
   const { question, line, yes, no } = messages(w.language, w.address, w.sector).handoffCard;
-  return { question, line, yes, no, lang: w.language, ...(team ? cardFor(w, line, team) : cardAmong(w, teams, fit)) };
+  return { question, line, yes, no, lang: w.language, ...(team ? cardFor(w, team, teams) : cardAmong(w, teams, fit)) };
 }
 
 /** The card to change the group of a request now with `team` (null: the general queue); none without another group to choose. */

@@ -19,14 +19,14 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { alertRecipients } from "../src/inbox/alerts.js";
 import { hoursForTeam, mayOffer, offeredTeams } from "../src/inbox/teams.js";
-import { messages } from "../src/i18n/messages.js";
+import { LANGUAGES, messages } from "../src/i18n/messages.js";
 import { whenText } from "../src/i18n/phrases.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { redactPii } from "../src/lib/pii.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
-import { HANDOFF_TOOL, handoffToolFor } from "../src/runs/tools.js";
+import { HANDOFF_TOOL, handoffToolFor, NO_TEAM } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -40,12 +40,18 @@ class Capture implements ChatModel {
   readonly provider = "test";
   readonly model = "capture";
   requests: ChatRequest[] = [];
+  /** The team it passes the next question on with (its handoff tool); empty: it names none; undefined: it answers. */
+  team: string | undefined;
   available() {
     return true;
   }
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
     this.requests.push(req);
-    yield { type: "text", text: "Risposta." };
+    // Only a turn that may pass on uses it: a title written in the meantime is asked without the tool.
+    const team = req.tools?.some((t) => t.name === HANDOFF_TOOL) ? this.team : undefined;
+    if (team !== undefined) this.team = undefined;
+    if (team !== undefined) yield { type: "tool_call", call: { id: "call-1", name: HANDOFF_TOOL, input: { reason: "wants a person", ...(team && { team }) } } };
+    else yield { type: "text", text: "Risposta." };
     yield { type: "usage", inputTokens: 1, outputTokens: 1 };
   }
 }
@@ -416,10 +422,16 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 2 * 86_400_000).getUTCDay()]!;
       const general = { timeZone: "UTC", weekly: { [day]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" };
       await admin("PUT", "/operator-hours", { hours: general }, 200);
-      const { languages } = await config("main");
-      expect(Object.keys(languages.it.handoff.teams.back).sort()).toEqual(["Anagrafe", "Ufficio Tributi"]);
-      expect(languages.it.handoff.teams.back["Ufficio Tributi"]).toMatch(/9:00/);
-      expect(languages.it.handoff.teams.back.Anagrafe).toBe(languages.it.availability);
+      const { handoff, languages } = await config("main");
+      const back = (name: string | null) => handoff.returns.find((r: { teams: (string | null)[] }) => r.teams.includes(name));
+      // One entry for those with the same hours, its lines in every language, also those the site has no texts in.
+      expect(handoff.returns.map((r: { teams: unknown }) => r.teams)).toEqual([[null, "Anagrafe"], ["Ufficio Tributi"]]);
+      expect(Object.keys(languages)).not.toContain("de");
+      expect(Object.keys(back(null).texts).sort()).toEqual([...LANGUAGES].sort());
+      expect(back(null).texts.it).toMatch(/^Il team torna .*13:00\.$/);
+      expect(back(null).texts.de).toMatch(/^Das Team ist .*13:00.* wieder da\.$/);
+      expect(back("Ufficio Tributi").texts.it).toMatch(/9:00/);
+      expect(Date.parse(back(null).at)).toBeLessThan(Date.parse(back("Ufficio Tributi").at));
 
       const a = await waiting("main", shut.id);
       expect(await visitorConv(a.token, a.conv)).toMatchObject({ handoffTeam: "Ufficio Tributi" });
@@ -441,7 +453,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       // Open again: no return to say.
       await openAllWeek();
       await admin("PUT", `/teams/${shut.id}`, { name: "Ufficio Tributi", description: "", hours: null, contacts: null, memberIds: [] }, 200);
-      expect((await config("main")).languages.it.handoff.teams).not.toHaveProperty("back");
+      expect((await config("main")).handoff.returns.map((r: { at: unknown }) => r.at)).toEqual([null]);
     } finally {
       await admin("PUT", "/operator-hours", { hours: null }, 200);
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
@@ -1189,6 +1201,10 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(card.team).toEqual({ id: tributi.id, name: "Tributi" });
       expect(card.line).toMatch(/Se ne occupa: Tributi\.$/);
       expect(card).not.toHaveProperty("teams");
+      // Another one than the group named: the card with every group, none marked, behind a button.
+      expect(card).toMatchObject({ changeLabel: "Cambiare destinatario", change: { question: card.question, yes: card.yes, no: card.no, teams: [{ id: tributi.id }, { id: anagrafe.id }], teamTexts: { pick: "A chi scrivere?" } } });
+      expect(card.change).not.toHaveProperty("proposedTeamId");
+      expect(card.change.line).not.toContain("Tributi");
       // Nothing reaches anyone before the visitor's yes.
       expect(await teamOf(conv)).toBeNull();
       const result = await handoff(token, conv, { proposalId: card.messageId });
@@ -1197,6 +1213,127 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(await alertRecipients(sql, await row(conv))).toEqual([people.tributi.id]);
       expect(await history(conv)).toEqual([["proposed", "Tributi", null, "TARI"], ["assigned", "Tributi", null, "TARI"]]);
       expect(await requestsOf(tributi.id)).toEqual({ sent: 1, stayed: 1 });
+    });
+
+    it("another group chosen on that card, before anyone is told: only its people hear of the request, and it is the visitor's own choice", async () => {
+      const token = await session("main");
+      const conv = await conversation(token);
+      const card = (await ask(token, conv, "Vorrei parlare con qualcuno per la TARI")).of("handoff.proposed")!.data;
+      const result = await handoff(token, conv, { proposalId: card.messageId, teamId: anagrafe.id });
+      expect(result).toMatchObject({ team: { id: anagrafe.id, name: "Anagrafe" } });
+      expect(result).not.toHaveProperty("change");
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.anagrafe.id]);
+      expect(await history(conv)).toEqual([["proposed", "Tributi", null, "TARI"], ["chosen", "Anagrafe", null, null]]);
+      expect(await requestsOf(tributi.id)).toEqual({ sent: 0, stayed: 0 });
+      // The person button's card has it too; with one group only there is no other to choose.
+      const button = await visitor("main", "Quanto costa la TARI?");
+      expect((await handoff(button.token, button.conv, { ask: true }, 409)).error.details.card.change.teams.map((t: { name: string }) => t.name)).toEqual(["Tributi", "Anagrafe"]);
+      await admin("DELETE", `/teams/${anagrafe.id}`, undefined, 204);
+      expect((await handoff(button.token, button.conv, { ask: true }, 409)).error.details.card).not.toHaveProperty("change");
+    });
+
+    it("the assistant's own answer: another group than the words show, or none of them, is a question; the same one is told", async () => {
+      const a = await admin("POST", "/assistants", { name: "Assistente con modello", mainLanguage: "it", modelAlias: "capture", followUps: false, queryRewrite: false, handoff: HANDOFF }, 201);
+      sites.chiede = (await admin("POST", "/widgets", { assistantId: a.id, name: "Sito che chiede", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget.id;
+      const card = async (named: string) => {
+        const token = await session("chiede");
+        capture.team = named;
+        return (await ask(token, await conversation(token), "La TARI di mia nonna è sbagliata, che cosa devo fare adesso?")).of("handoff.proposed")!.data;
+      };
+      expect((await card("Tributi")).team).toEqual({ id: tributi.id, name: "Tributi" });
+      for (const named of [NO_TEAM, "", "Anagrafe"]) {
+        const asked = await card(named);
+        expect(asked, named).not.toHaveProperty("team");
+        expect(asked.teams.map((t: { name: string }) => t.name).slice(0, 2), named).toEqual(named === "Anagrafe" ? ["Anagrafe", "Tributi"] : ["Tributi", "Anagrafe"]);
+      }
+    });
+
+    it("where the visitor chooses, the one that fits is only marked: yes without a group stays in the general queue", async () => {
+      await choose("visitor");
+      const token = await session("main");
+      const conv = await conversation(token);
+      const card = (await ask(token, conv, "Vorrei parlare con qualcuno per la TARI")).of("handoff.proposed")!.data;
+      expect(card).toMatchObject({ proposedTeamId: tributi.id, teams: [{ id: tributi.id }, { id: anagrafe.id }] });
+      expect(card).not.toHaveProperty("change");
+      expect(await handoff(token, conv, { proposalId: card.messageId })).not.toHaveProperty("team");
+      expect(await teamOf(conv)).toBeNull();
+      expect((await history(conv)).map(([kind]: string[]) => kind)).toEqual(["proposed"]);
+    });
+
+    it("a change after yes calls no webhook again, and moves only a request that waits: cancelled, it is not made anew", async () => {
+      const hook = await admin("POST", "/webhooks", { url: "https://hooks.example.org/richieste", events: ["handoff.requested"] }, 201);
+      const called = async (conv: string) => Number((await sql`SELECT count(*) AS n FROM jobs WHERE tenant_id = ${tenantId} AND payload->>'webhookId' = ${hook.webhook.id} AND payload->>'body' LIKE ${`%"id":"${conv}"%`}`)[0]!.n);
+      try {
+        const { token, conv } = await visitor("main", "Quanto costa la TARI?");
+        await handoff(token, conv, {});
+        expect(await called(conv)).toBe(1);
+        expect((await handoff(token, conv, { teamId: anagrafe.id, change: true })).team).toEqual({ id: anagrafe.id, name: "Anagrafe" });
+        expect(await called(conv)).toBe(1);
+        await json(req("POST", `/v1/conversations/${conv}/handoff/cancel`, { token }), 200);
+        const late = await handoff(token, conv, { teamId: tributi.id, change: true }, 409);
+        expect(late.error.details.reason).toBe("handoff_not_waiting");
+        expect((await sql`SELECT handoff_resolved_at IS NOT NULL AS ended, team_id FROM conversations WHERE id = ${conv}`)[0]).toEqual({ ended: true, team_id: anagrafe.id });
+        expect(await called(conv)).toBe(1);
+        // A choice on a new card makes a new request.
+        await handoff(token, conv, { teamId: tributi.id });
+        expect(await called(conv)).toBe(2);
+      } finally {
+        await admin("DELETE", `/webhooks/${hook.webhook.id}`, undefined, 204);
+      }
+    });
+
+    it("opening the card asks nobody and uses up no request; it has a limit of its own", async () => {
+      const { token, conv } = await visitor("main", "Quanto costa la TARI?");
+      // One more than the requests a visitor may make in an hour.
+      for (let i = 0; i < 11; i++) await handoff(token, conv, { ask: true }, 409);
+      expect((await handoff(token, conv, {})).team).toEqual({ id: tributi.id, name: "Tributi" });
+      const other = await visitor("main", "Quanto costa la TARI?");
+      const subject = (await sql<{ subject_id: string }[]>`SELECT subject_id FROM conversations WHERE id = ${other.conv}`)[0]!.subject_id;
+      for (let i = 0; i < 100; i++) await s.limiter.hit(`handoff:ask:${sites.main!}:${subject}`, 100, 3600);
+      expect((await handoff(other.token, other.conv, { ask: true }, 429)).error.code).toBe("rate_limited");
+      // Without a card to show, the person button makes a request, and counts as one.
+      const direct = await visitor("direct", "Buongiorno");
+      for (let i = 0; i < 10; i++) await handoff(direct.token, direct.conv, { ask: true });
+      await handoff(direct.token, direct.conv, { ask: true }, 429);
+    });
+
+    it("pressed while a request waits, the button shows no card: the request keeps its place and its group", async () => {
+      const { token, conv } = await visitor("main", "Quanto costa la TARI?");
+      await handoff(token, conv, {});
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "E la carta d'identità?", status: "complete" })}`;
+      expect((await handoff(token, conv, { ask: true })).team).toEqual({ id: tributi.id, name: "Tributi" });
+      expect(await teamOf(conv)).toBe(tributi.id);
+      expect(await history(conv)).toHaveLength(1);
+    });
+
+    it("the group of an earlier request that went there by itself gives no change to the next one, which the visitor sent", async () => {
+      const { token, conv } = await visitor("main", "Quanto costa la TARI?");
+      await handoff(token, conv, {});
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${conv}`;
+      await handoff(token, conv, { teamId: tributi.id });
+      await handoff(token, conv, { teamId: anagrafe.id, change: true });
+      expect(await teamOf(conv)).toBe(tributi.id);
+    });
+
+    it("the setting switched off while the card to change is open: the answer says where the request is", async () => {
+      const { token, conv } = await visitor("main", "Quanto costa la TARI?");
+      await handoff(token, conv, {});
+      await choose("visitor");
+      const late = await handoff(token, conv, { teamId: anagrafe.id, change: true });
+      expect(late).toMatchObject({ team: { id: tributi.id, name: "Tributi" }, message: "La richiesta è stata passata a: Tributi. La risposta arriverà qui appena possibile." });
+      expect(late).not.toHaveProperty("change");
+      expect(await teamOf(conv)).toBe(tributi.id);
+    });
+
+    it("handed back and asked for again with another group: the history says from where, and the first group has not kept it", async () => {
+      const { token, conv } = await visitor("main", "Quanto costa la TARI?");
+      await handoff(token, conv, {});
+      await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.tributi.token);
+      await admin("POST", `/conversations/${conv}/release`, { resolve: false, ifAssignment: (await admin("GET", `/conversations/${conv}`, undefined, 200)).assignment }, 200, people.tributi.token);
+      expect(await requestsOf(tributi.id)).toEqual({ sent: 1, stayed: 1 });
+      await handoff(token, conv, { teamId: anagrafe.id });
+      expect(await history(conv)).toEqual([["assigned", "Tributi", null, "TARI"], ["chosen", "Anagrafe", "Tributi", null]]);
+      expect([await requestsOf(tributi.id), await requestsOf(anagrafe.id)]).toEqual([{ sent: 1, stayed: 0 }, { sent: 0, stayed: 0 }]);
     });
 
     it("no group that fits, or two that fit alike: the card with the groups, none marked; the likelier one is only listed first", async () => {
@@ -1219,7 +1356,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
         expect(result, text).not.toHaveProperty("team");
         expect(await teamOf(conv), text).toBeNull();
       }
-    });
+    }, 60_000);
 
     it("the visitor changes the group while nobody has taken the request; its people are told, and the numbers count it", async () => {
       const { token, conv } = await visitor("main", "Quanto costa la TARI?");
@@ -1313,7 +1450,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
         return capture.requests.flatMap((r) => r.tools ?? []).find((t) => t.name === HANDOFF_TOOL)!;
       };
       const auto = await tool();
-      expect((auto.parameters as any).properties.team.enum).toEqual(["Tributi", "Anagrafe"]);
+      expect((auto.parameters as any).properties.team.enum).toEqual(["Tributi", "Anagrafe", NO_TEAM]);
       expect((auto.parameters as any).properties.team.description).toContain("Tributi: Tasse comunali (TARI, IMU); Anagrafe: Certificati (carta d'identità, residenza).");
       await choose("visitor");
       const chosen = await tool();
@@ -1420,11 +1557,66 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       }
     });
 
+    it("the notice names the group once: gone there by itself, chosen or moved; with the standard text and the administrator's own, open, nobody there and closed", async () => {
+      const { assistantId } = await admin("GET", `/widgets/${sites.main!}`, undefined, 200);
+      const say = (message: string) => admin("PATCH", `/assistants/${assistantId}`, { handoff: { ...HANDOFF, message } }, 200);
+      const times = (r: { message: string }, name: string) => r.message.split(name).length - 1;
+      try {
+        for (const state of ["open", "nobody", "closed"] as const) {
+          if (state !== "open") await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, outsideHours: "message" } }, 200);
+          await online(people.tributi.id, false);
+          if (state === "closed") for (const t of [tributi, anagrafe]) await admin("PUT", `/teams/${t.id}`, { name: t.name, hours: closedHours(), revision: 0 }, 200);
+          for (const text of [messages("en").handoff, HANDOFF.message]) {
+            await say(text);
+            const own = text === HANDOFF.message && state === "open";
+            const by = await visitor("main", "Quanto costa la TARI?");
+            const first = await handoff(by.token, by.conv, {});
+            expect(first.message, `${state}: ${text}`).toMatch(/^Se ne occupa: Tributi\. /);
+            expect(times(first, "Tributi"), first.message).toBe(1);
+            const moved = await handoff(by.token, by.conv, { teamId: anagrafe.id, change: true });
+            expect([times(moved, "Anagrafe"), times(moved, "Tributi")], moved.message).toEqual([1, 0]);
+            const picked = await visitor("main", "Buongiorno");
+            const chosen = await handoff(picked.token, picked.conv, { teamId: tributi.id });
+            // The administrator's own text stays as written: the card, and the line above the message box, name the group.
+            expect(times(chosen, "Tributi"), chosen.message).toBe(own ? 0 : 1);
+            expect(chosen.team).toEqual({ id: tributi.id, name: "Tributi" });
+          }
+        }
+      } finally {
+        await say(HANDOFF.message);
+      }
+    }, 60_000);
+
+    it("nobody there now: the widget is told when the group the request went to is back, also where the assistant does not ask first", async () => {
+      // The general queue is back in two days at 13:00, Tributi in three at 9:00.
+      const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 2 * 86_400_000).getUTCDay()]!;
+      await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { [day]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" } }, 200);
+      await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", hours: closedHours(), revision: 0 }, 200);
+      for (const site of ["main", "direct"]) {
+        const { token, conv } = await visitor(site, "Quanto costa la TARI?");
+        const back = async () => {
+          const { handoffTeam } = await visitorConv(token, conv);
+          const own = (await config(site)).handoff.returns.find((r: { teams: (string | null)[] }) => r.teams.includes(handoffTeam));
+          return [handoffTeam, own?.texts.it];
+        };
+        const first = await handoff(token, conv, {});
+        expect(first, site).toMatchObject({ team: { id: tributi.id }, available: false, recorded: true });
+        expect(await back(), site).toEqual(["Tributi", expect.stringMatching(/alle 9:00\.$/)]);
+        expect(first.message, site).toContain("alle 9:00");
+        await handoff(token, conv, { teamId: anagrafe.id, change: true });
+        expect(await back(), site).toEqual(["Anagrafe", expect.stringMatching(/alle 13:00\.$/)]);
+      }
+      // The card, and so the groups to choose from, only where the assistant asks first.
+      expect((await config("direct")).handoff).not.toHaveProperty("teams");
+    });
+
     it("a request asked for again keeps its group; the next one is told by its own words", async () => {
       const { token, conv } = await visitor("main", "Quanto costa la TARI?");
       await handoff(token, conv, {});
       await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "E la carta d'identità?", status: "complete" })}`;
-      expect(await handoff(token, conv, {})).not.toHaveProperty("team");
+      const reminded = await handoff(token, conv, {});
+      expect(reminded.team).toEqual({ id: tributi.id, name: "Tributi" });
+      expect(reminded).not.toHaveProperty("change");
       expect(await teamOf(conv)).toBe(tributi.id);
       expect(await history(conv)).toHaveLength(1);
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${conv}`;

@@ -1179,10 +1179,10 @@ export class Client {
   /**
    * A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button;
    * `teamId`: the group chosen on a card with groups (1.0.55; null: none), left out otherwise. `ask`: the server's card first, where requests
-   * find their group by themselves (1.0.56).
+   * find their group by themselves (1.0.56). `change`: only the request that waits, never a new one.
    */
-  handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: true): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { ...(proposalId ? { proposalId } : {}), ...(teamId !== undefined ? { teamId } : {}), ask });
+  handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: boolean, change?: boolean): Promise<HandoffResult> {
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { proposalId, teamId, ask, change });
   }
   /**
    * A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message; `teamId`: the

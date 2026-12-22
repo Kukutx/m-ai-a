@@ -458,7 +458,7 @@ export class RunExecutor {
     onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
     /** `read_source_page` (with the search): a page of the assistant's own sources, whole. */
     onOpenPage: (input: Record<string, unknown>) => Promise<string>,
-    onHandoff: (reason: string, team?: string) => Promise<string>,
+    onHandoff: (reason: string, team?: string | null) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
     /** The steps' titles, in the answer's language. */
@@ -496,7 +496,7 @@ export class RunExecutor {
         title: t.handoffStep,
         kind: "builtin",
         confirm: false,
-        run: async (input) => ({ content: await onHandoff(String(input.reason ?? ""), typeof input.team === "string" ? input.team : undefined), isError: false }),
+        run: async (input) => ({ content: await onHandoff(String(input.reason ?? ""), typeof input.team === "string" ? input.team : null), isError: false }),
       });
     }
     if (a.action_ids.length) {
@@ -698,15 +698,16 @@ export class RunExecutor {
       const groupsNow = groups.length ? await teamsNow(sql, job.tenantId, groups, new Date(), job.widgetId) : null;
       const someGroupOpen = !!groupsNow && [...groupsNow.values()].some((g) => g.open);
       const away = someGroupOpen ? null : team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;
-      /** The group the model names (its handoff tool), one of those offered. */
-      const namedBy = (modelTeam?: string) => (modelTeam ? groups.find((g) => g.name.trim().toLowerCase() === modelTeam.trim().toLowerCase()) : undefined);
+      /** The group the model names with its handoff tool, one of those offered; null when it names none, absent when no model was asked. */
+      const namedBy = (modelTeam?: string | null) =>
+        modelTeam === undefined ? undefined : (groups.find((g) => g.name.trim().toLowerCase() === modelTeam?.trim().toLowerCase())?.id ?? null);
       /** What the visitor wrote before this question, newest first. */
       const wroteBefore = visitor.history.filter((m) => m.role === "user").map((m) => m.content).reverse();
-      /** The group the visitor's words clearly show, unless the model names another one; with none, the likelier ones first. */
-      const fitFor = (modelTeam?: string) => (groups.length ? fitTeam(groups, { now: [visitor.question], before: wroteBefore }, namedBy(modelTeam)?.id) : undefined);
+      /** The group the visitor's words clearly show, unless the model names another one or none; without, the likelier ones first. */
+      const fitFor = (modelTeam?: string | null) => (groups.length ? fitTeam(groups, { now: [visitor.question], before: wroteBefore }, namedBy(modelTeam)) : undefined);
       /** The offer of a person this answer makes, with the request's reason (one per answer). */
       const offer: { proposal: { reason: string | null } | null } = { proposal: null };
-      const propose = async (reason: string | null, modelTeam?: string): Promise<void> => {
+      const propose = async (reason: string | null, modelTeam?: string | null): Promise<void> => {
         if (offer.proposal || !assistantMsg) return;
         offer.proposal = { reason };
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
@@ -729,7 +730,7 @@ export class RunExecutor {
             kind: "proposed",
             team: { id: proposed.id, name: proposed.name },
             messageId: assistantMsg.id,
-            actor: { id: null, name: fit.by ?? "words" },
+            actor: { id: null, name: fit.by ?? "topic" },
             note: fit.topic,
           });
         }
@@ -752,14 +753,14 @@ export class RunExecutor {
                 contacts: contactNamesIn(a, w?.default_locale, spoken.language),
               }
             : {}),
-          ...(sentTo ? cardFor(words, card.line, sentTo) : groups.length ? cardAmong(words, shown, fit) : {}),
+          ...(sentTo ? cardFor(words, sentTo, shown) : groups.length ? cardAmong(words, shown, fit) : {}),
         });
       };
       /** Whether this answer may make a new request for a person (the person button's limits), decided once. */
       let allowed: Promise<boolean> | undefined;
       const newRequestAllowed = () =>
         (allowed ??= job.limits && this.opts.handoffAllowed ? this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }) : Promise.resolve(true));
-      const onHandoff = async (reason: string, modelTeam?: string): Promise<string> => {
+      const onHandoff = async (reason: string, modelTeam?: string | null): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
         // Asking first, nothing reaches the team before «Sì»: an open request on the locked conversation (the visitor
         // waits now, also when they pressed the person button while this answer was written) is only reminded. Without

@@ -172,7 +172,7 @@ describe("model rules by sector", () => {
     for (const d of [general.description, handoffToolFor(false, [], "general").description]) expect(d).not.toContain("the office's contacts");
     // Topics add to a group's line (1.0.56); a group without any reads as before.
     const told = (topics?: string[]) => (handoffToolFor(true, groups.map((g) => ({ ...g, ...(topics ? { topics } : {}) }))).parameters as any).properties.team.description;
-    const before = "The group of the team that handles what the user needs, only when one clearly fits; leave it out when unsure. The groups: Anagrafe: certificati; Tributi.";
+    const before = "The group of the team that handles what the user needs, only when one clearly fits; \"None of them\" when unsure. The groups: Anagrafe: certificati; Tributi.";
     expect([told(), told([])]).toEqual([before, before]);
     expect(told(["TARI", "IMU"])).toContain("The groups: Anagrafe: certificati (TARI, IMU); Tributi: (TARI, IMU).");
     // Handing over at once: with groups when a request finds its group by itself (1.0.56), else the tool as it was.

@@ -182,11 +182,14 @@ export const proposeToolDefGeneral: ToolDef = {
 /** How many of a group's topics the model reads (1.0.56): the first ones, in the administrator's order. */
 const TOPICS_TOLD = 10;
 
+/** The model's answer when no group clearly handles the request, or when it cannot tell (1.0.56): then the visitor is asked. */
+export const NO_TEAM = "None of them";
+
 /**
  * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. With groups
- * (1.0.55, asking first or, 1.0.56, when a request finds its group by itself) it may name the group that handles the
- * request, from each group's sentence and topics: the card then proposes it, and the visitor chooses, or it goes there when
- * nothing the visitor wrote points elsewhere. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
+ * (1.0.55, asking first or, 1.0.56, when a request finds its group by itself) it names the group that handles the request,
+ * from each group's sentence and topics, or NO_TEAM. It never decides alone (teamFit.ts): only when the visitor's own words
+ * show the same group does the card propose it, or the request go there. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
  */
 export function handoffToolFor(confirm: boolean, groups: { name: string; description: string; topics?: string[] }[] = [], sector?: OrganizationSector): ToolDef {
   const general = sector === "general";
@@ -206,10 +209,11 @@ export function handoffToolFor(confirm: boolean, groups: { name: string; descrip
         reason: REASON,
         team: {
           type: "string",
-          enum: groups.map((g) => g.name),
-          description: `The group of the team that handles what the user needs, only when one clearly fits; leave it out when unsure. The groups: ${list}.`,
+          enum: [...groups.map((g) => g.name), NO_TEAM],
+          description: `The group of the team that handles what the user needs, only when one clearly fits; "${NO_TEAM}" when unsure. The groups: ${list}.`,
         },
       },
+      // A model that leaves the group out is not refused: the visitor is asked.
       required: ["reason"],
       additionalProperties: false,
     },
