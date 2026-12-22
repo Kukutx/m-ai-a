@@ -1062,9 +1062,12 @@ test("a phone turned, or a window made wider or narrower across 900 px, keeps wh
         const top = own ? thread.getBoundingClientRect().top : sticks ? row.getBoundingClientRect().bottom : document.querySelector(".mobilebar").getBoundingClientRect().bottom;
         return Math.round(m.getBoundingClientRect().top - top);
       });
-    await fourth.evaluate((m) => {
+    // Scrolled as a reader does, and seen by the page (its scroll event comes with the next frame) before it turns: a
+    // turn in the same frame would find what the reader was at noted before the scroll.
+    await fourth.evaluate(async (m) => {
       const row = m.closest(".ib-pane").querySelector(".ib-head-top");
       scrollBy(0, m.getBoundingClientRect().top - row.getBoundingClientRect().bottom - 30);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     });
     const at = await under();
     expect(Math.abs(at - 30)).toBeLessThanOrEqual(1);
