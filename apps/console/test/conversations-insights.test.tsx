@@ -165,6 +165,25 @@ describe("Conversations: the export", () => {
   });
 });
 
+describe("Conversations: how many are shown", () => {
+  const today = async () => fireEvent.change(await screen.findByRole("combobox", { name: "Ultima attività" }), { target: { value: "1" } });
+
+  it("counts those of the period among those loaded, and not «0 su 0» when none was loaded", async () => {
+    listed = [conversation({ updatedAt: "2020-01-01T00:00:00Z" })];
+    show(<ConversationsPage />, "/console/conversations");
+    await screen.findAllByRole("button", { name: "Orari dello sportello?" });
+    await today();
+    expect(await screen.findByText("0 conversazioni su 1")).toBeTruthy();
+    cleanup();
+    listed = [];
+    show(<ConversationsPage />, "/console/conversations");
+    await screen.findByText("Ancora nessuna conversazione.");
+    await today();
+    expect(screen.getByRole("button", { name: "Azzera filtri" })).toBeTruthy();
+    expect(screen.queryByText(/su 0/)).toBeNull();
+  });
+});
+
 describe("Conversations: a request for a person", () => {
   const asked = { handoffRequestedAt: "2026-12-20T10:00:00Z" };
   const cell = async () => (await screen.findAllByRole("button", { name: "Orari dello sportello?" }))[0]!;

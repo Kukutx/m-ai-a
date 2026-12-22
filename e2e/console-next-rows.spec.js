@@ -126,10 +126,14 @@ for (const text of [1, 1.25]) {
             .filter((b) => b !== el)
             .map((b) => {
               const r = b.getBoundingClientRect();
-              return [[r.left - 1, r.top + r.height / 2], [r.right + 1, r.top + r.height / 2], [r.left + r.width / 2, r.top - 1], [r.left + r.width / 2, r.bottom + 1]].every(([x, y]) => b.contains(document.elementFromPoint(x, y)));
+              const [mx, my] = [r.left + r.width / 2, r.top + r.height / 2];
+              const sides = { left: [r.left - 1, my], right: [r.right + 1, my], top: [mx, r.top - 1], bottom: [mx, r.bottom + 1] };
+              return Object.entries(sides)
+                .filter(([, [x, y]]) => !b.contains(document.elementFromPoint(x, y)))
+                .map(([side, [x, y]]) => `${b.textContent}, ${side} (${x.toFixed(2)}, ${y.toFixed(2)}): ${document.elementFromPoint(x, y)?.outerHTML.slice(0, 120)}`);
             }),
         );
-        expect(beside).toEqual(beside.map(() => true));
+        expect(beside.flat()).toEqual([]);
       });
   });
 }

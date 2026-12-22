@@ -66,6 +66,18 @@ async function expectScreenOk(page, only) {
   expect(sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
 }
 
+/**
+ * The same with a window open, on a screen tall enough for all of it: in a lower one its content scrolls under its
+ * footer, and a tick box cut there to a line of pixels is measured as too near the one above it, wherever the scrolling
+ * happens to stop (the more assistants the database has, the lower they go).
+ */
+async function expectWindowOk(page) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ ...size, height: 2000 });
+  await expectScreenOk(page);
+  await page.setViewportSize(size);
+}
+
 /** Tab from the page's title through the page: every stop in the main area, on screen, with a visible focus ring. */
 async function keyboardWalk(page) {
   await page.getByRole("heading", { level: 1 }).focus();
@@ -909,7 +921,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect(saved.questionFromVisitor).toBe(true);
   }
   /** Insights with these gaps and rated answers, whatever the database holds. */
-  async function insightsWith(page, { gaps = [], downvoted = [] }) {
+  async function insightsWith(page, { gaps = [], downvoted = [], assistantIds }) {
     await page.route("**/v1/admin/insights?*", async (route) => {
       const res = await route.fetch();
       const body = await res.json();
@@ -919,7 +931,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
         json: {
           ...body,
           quotesWithheld: false,
-          knowledgeGaps: gaps.map((question) => ({ question, count: 3, lastAskedAt: now })),
+          knowledgeGaps: gaps.map((question) => ({ question, count: 3, lastAskedAt: now, assistantIds })),
           downvoted: downvoted.map((d, i) => ({ conversationId: `conv_e2e_rated_${i}`, messageId: `msg_e2e_rated_${i}`, comment: null, createdAt: now, ...d })),
         },
       });
@@ -947,6 +959,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     const reworded = `Waste tax office ${tag}?`;
     await insightsWith(page, {
       gaps: [gapQuestion, raced, reworded],
+      // Asked in the site's assistant, which the window ticks: it reads the answers from the first save on.
+      assistantIds: [assistantId],
       downvoted: [{ conversationId: c.id, messageId: items.findLast((m) => m.role === "assistant").id, assistantId, question: ratedQuestion, answer: "Book an appointment online [1] and bring a photo [2]." }],
     });
 
@@ -960,7 +974,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(gapQuestion);
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("");
     await dialog.getByRole("textbox", { name: "Answer" }).fill("Monday to Friday, 9 to 12.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
     // Saved: the row says so on the same button, which keeps the focus and does nothing more.
@@ -983,7 +997,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await see.click();
     const answersOf = page.getByRole("dialog").filter({ has: page.getByRole("textbox", { name: "Answer" }) });
     await expect(answersOf.getByRole("textbox", { name: "Answer" })).toHaveValue("Book an appointment online and bring a photo.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await page.keyboard.press("Escape");
     await expect(answersOf).toBeHidden();
     await expect(see).toBeFocused();
@@ -1014,7 +1028,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Reload and keep my changes" })).toBeVisible();
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("At the town hall, or online with pagoPA.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await dialog.getByRole("button", { name: "Reload and keep my changes" }).click();
     await expect(dialog.getByText("Reloaded as saved by the other person, with your changes kept. Check them, then save.")).toBeVisible();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -1033,7 +1047,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     const asked = dialog.getByRole("alert").filter({ hasText: "Replace the answer this question already has?" });
     await expect(asked).toContainText("At the town hall, or online with pagoPA.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     expect(await now()).toBe("At the town hall, or online with pagoPA.");
     await asked.getByRole("button", { name: "Replace" }).click();
     await expect(dialog).toBeHidden();
@@ -1058,13 +1072,13 @@ test.describe("Verified answers from Insights and Conversations", () => {
     const correct = transcript.getByRole("button", { name: named("Correct this answer", question), exact: true });
     await expect(correct).toHaveCount(1);
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(1);
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await correct.click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
     await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
     const answer = dialog.getByRole("textbox", { name: "Answer" });
     if (!(await answer.inputValue())) await answer.fill("An identity document and the new address.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     // Escape with changes asks first, and closes only this dialog: the transcript stays open behind it.
     await answer.fill("An identity document and the new address, at the registry office.");
     await page.keyboard.press("Escape");
@@ -1085,7 +1099,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
     await transcript.getByRole("button", { name: /^See the answer: / }).click();
     await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
   });
 
   test("a phone in Italian with larger text: the dialog over the full-screen transcript, scrolled, and the focus back", async ({ page, request, baseURL }) => {
@@ -1115,7 +1129,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     const save = dialog.getByRole("button", { name: "Salva", exact: true });
     await save.scrollIntoViewIfNeeded();
     await expect(save).toBeInViewport();
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await dialog.getByRole("button", { name: "Annulla" }).click();
     await expect(dialog).toBeHidden();
     await expect(transcript).toBeVisible();
@@ -1133,7 +1147,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
       return r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5;
     });
     expect(inside).toBe(true);
-    await expectScreenOk(page);
+    await expectWindowOk(page);
   });
 
   test("without knowledge:write (an analyst), none of these buttons shows", async ({ page, request, baseURL }) => {

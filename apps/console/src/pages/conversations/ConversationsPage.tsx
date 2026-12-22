@@ -210,7 +210,8 @@ export function ConversationsPage() {
                 sentences(
                   lang,
                   deleted && t("Conversation deleted."),
-                  Boolean(days && list.data) && loadedText({ t, lang }, f, shown.length, loaded.length, list.hasNextPage),
+                  // How many of those loaded are in the period; none loaded: the list's own words say it, not «0 of 0».
+                  Boolean(days && loaded.length) && loadedText({ t, lang }, f, shown.length, loaded.length, list.hasNextPage),
                 ) || null
               )}
             </p>

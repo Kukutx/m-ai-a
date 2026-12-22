@@ -195,9 +195,15 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     await openInsights(page);
     const tiles = await page.locator("main .tile-grid [data-slot=card]").evaluateAll((all) =>
       all.map((c) => {
-        const range = document.createRange();
-        range.selectNodeContents(c);
-        const rects = [...range.getClientRects(), ...[...c.querySelectorAll("button, svg")].map((x) => x.getBoundingClientRect())].filter((r) => r.width > 0);
+        // Its words, its «?» and its ring: not the boxes that hold them.
+        const words = [];
+        const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          words.push(...range.getClientRects());
+        }
+        const rects = [...words, ...[...c.querySelectorAll("button, svg")].map((x) => x.getBoundingClientRect())].filter((r) => r.width > 0);
         return { name: c.querySelector("[data-slot=card-description]").textContent, over: Math.round(Math.max(...rects.map((r) => r.right)) - c.getBoundingClientRect().right), size: getComputedStyle(c.querySelector("[data-slot=card-title]")).fontSize };
       }),
     );
@@ -306,6 +312,8 @@ for (const [width, height] of [
     await card(page, "Lacune nei contenuti").getByRole("button", { name: "Mostra tutte (7)" }).click();
     await card(page, "Lacune nei contenuti").getByRole("button", { name: "Risolte (4)" }).click();
     await expect(card(page, "Lacune nei contenuti").getByRole("button", { name: /^Vedi la risposta/ })).toHaveCount(4);
+    // The fold's arrow has turned.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))));
     const after = await page.locator('main [data-slot="card"]:not([data-size="sm"])').evaluateAll((all) => all.map((c) => Math.round(c.getBoundingClientRect().x)));
     expect(after).toEqual(cards.map((c) => Math.round(c.x)));
     expect(await frames(page, 20)).toBe(1);

@@ -43,3 +43,11 @@
     padding-inline: 0.75rem;
   }
 }
+
+/* narrow-figure: a figure where a long name («Soddisfazione», «dall'assistente») leaves no room beside it: two to a row
+   on a phone with large text. What stands by the name elsewhere (a ring, a «?») goes where there is room. */
+@custom-variant narrow-figure {
+  @container figure (width < 9.5rem) {
+    @slot;
+  }
+}
