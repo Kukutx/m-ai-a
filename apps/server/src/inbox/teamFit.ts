@@ -7,7 +7,8 @@
  *   only put the likelier groups first on the card;
  * - the visitor's newest message with a subject decides alone. A subject no group has is a question, never the group of
  *   the subject before;
- * - a text that denies, leaves something aside or looks back (fitWords.ts) is a question, and so is one about two groups,
+ * - a text that denies, leaves something aside or looks back (fitWords.ts) is a question, also where it is not clear what
+ *   such a word governs, and so is one about two groups,
  *   one too long to be about one thing, and one in a language whose denials are not known;
  * - what stands after «davanti a», «dopo» is a place or a time, not the subject.
  *
@@ -124,6 +125,8 @@ function read(text: string): Message {
   };
   // Places count only words with a subject («carta d'identità» is two together), with a gap between sentences.
   let place = 0;
+  /** Which of its words are a subject. */
+  const subjects = new Set<number>();
   for (const sentence of cut.split(/[.!?;\n。！？；]+/u)) {
     const first = m.words.length;
     let own = -1;
@@ -154,14 +157,34 @@ function read(text: string): Message {
       if (cue) beside = i + cue + 3;
       if (i < hidden || !isSubjectWord(word)) continue;
       add(i < beside && !cue ? m.aside : m.at, word, place);
-      if (own < 0 && !cue && !isRequestWord(word) && i >= empty) own = place;
+      if (!cue && !isRequestWord(word) && i >= empty) {
+        subjects.add(i);
+        if (own < 0) own = place;
+      }
       place++;
     }
     if (own >= 0) m.last = own;
     place += 10;
   }
-  if (m.words.length > WORDS_READ) m.doubt = true;
+  if (m.words.length > WORDS_READ || turnsAway(m, subjects)) m.doubt = true;
   return m;
+}
+
+/** Whether thanks or a «now» turn away from the subject: thanks for it, or either between it and the asking for a person. */
+function turnsAway({ words, ends, language }: Message, subjects: ReadonlySet<number>): boolean {
+  if (!subjects.size) return false;
+  const [first] = subjects;
+  // The next word that is a subject or asks for a person: in the message, and in the same clause.
+  let next: "subject" | "asks" | null = null;
+  let near: "subject" | "asks" | null = null;
+  for (let i = words.length - 1; i >= 0; i--) {
+    if (ends.has(i + 1)) near = null;
+    const thanks = phraseAt("thanks", words, i, language) > 0;
+    if (thanks || phraseAt("now", words, i, language)) {
+      if ((first! < i && next === "asks") || (thanks && near === "subject")) return true;
+    } else if (asksForAPersonWord(words[i]!) || subjects.has(i)) next = near = subjects.has(i) ? "subject" : "asks";
+  }
+  return false;
 }
 
 /** Whether a denial only says that something does not work or did not come: such a word close after it, or before it («funktioniert nicht»). */

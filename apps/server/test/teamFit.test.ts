@@ -88,6 +88,12 @@ describe("what the request is not about, in every language, in full and as chats
     expect(about.filter((said) => sent(said) !== "ruled out")).toEqual([]);
   });
 
+  it("thanks and «now»: a courtesy around the request, a question where they thank for the subject or stand between it and the asking", () => {
+    const teams = offices("TARI");
+    for (const said of ["Grazie, vorrei un operatore per la TARI", "Vorrei un operatore per la TARI ora, grazie", "Ora vorrei un operatore per la TARI"]) expect(fit(teams, said), said).toMatchObject({ team: "ruled out" });
+    for (const said of ["Grazie infinite dei chiarimenti sulla TARI, un operatore", "Letta la TARI, ora un operatore", "Tutta la TARI, grazie, un operatore"]) expect(fit(teams, said), said).toMatchObject({ team: null, likely: ["ruled out"] });
+  });
+
   it("a short form of «not» is no subject", () => {
     for (const word of ["nn", "dnt", "nix", "нету"]) expect(fit([g("x", [word])], `${word}, vorrei un operatore`), word).toEqual({ team: null, likely: [], by: null, topic: null });
   });

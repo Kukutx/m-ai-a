@@ -2,7 +2,8 @@
  * How visitors rule a subject out, by language, in full and as chats write it (short forms, without accents and
  * apostrophes): none of `denied` may go to the office of its `topic` (inbox/fitWords.ts), and none of `aside`, where the
  * subject is over or left aside. `about`: requests about the topic with words near to those; they find it. The last
- * languages are some the server has no texts for.
+ * languages are some the server has no texts for. Ways of leaving a subject aside have no end: «archiviamo la TARI», "let's
+ * park council tax" still go to the office, whose name the visitor reads before anyone is told.
  */
 export const DENIALS: Readonly<Record<string, { topic: string; denied: string[]; aside: string[]; about: string[] }>> = {
   it: {
@@ -80,11 +81,25 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "la tari l'abbiamo risolta, un operatore",
       "lasciamo la tari, voglio un operatore",
       "mettiamo da parte la tari, un operatore",
+      "sulla tari ok grazie, adesso un operatore",
       "grazie x la tari, ora un operatore",
       "tolta la tari, vorrei un operatore",
       "al di là della tari, un operatore",
       "scordati la tari, un operatore",
       "un altro uff, quello della tari l'ho sentito",
+      "grazie davvero per avermi spiegato la tari, mi passi un operatore",
+      "la tari mi e chiara ora passatemi una persona",
+      "ok la tari l ho capita, un operatore",
+      "tari: capito tutto, adesso mi serve una persona",
+      "vi ringrazio per la tari, vorrei una persona",
+      "per la tari mi basta cosi, un operatore",
+      "cambiamo argomento, la tari e a posto, una persona",
+      "la tari piu tardi, un operatore subito",
+      "invece della solita tari, un operatore",
+      "dopo la tari ho un altro problema, un operatore",
+      "la tari puo aspettare, un operatore",
+      "ho finito con la tari, un operatore",
+      "la tari l'ho capita, quindi passatemi un operatore",
     ],
     about: [
       "nn mi è arrivata la tari, vorrei un operatore",
@@ -107,6 +122,16 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "devo finire di pagare la tari, un operatore",
       "mi serve parlare con una persona per la tari prima della scadenza",
       "tari di troppo, vorrei un operatore",
+      "Grazie, ho un problema con la tari, mi passa un operatore?",
+      "grazie mille, vorrei parlare con qualcuno per la tari",
+      "vorrei un operatore per la tari grazie",
+      "mi passate qualcuno per la tari ora?",
+      "ora vorrei parlare con qualcuno della tari",
+      "adesso mi serve una persona per la tari",
+      "allora, vorrei parlare con qualcuno per la tari",
+      "la tari è troppo alta quindi vorrei protestare con una persona",
+      "un operatore per la tari adesso, grazie",
+      "grazie vorrei parlare della tari con una persona",
     ],
   },
   en: {
@@ -177,6 +202,17 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "cheers for the council tax help, now a person please",
       "already did council tax, a person",
       "that council tax thing is sorted, a person",
+      "thanks a lot for explaining council tax, can i talk to a person",
+      "council tax makes sense now, get me a person",
+      "im done talking council tax, a person",
+      "council tax can wait, a person please",
+      "council tax was helpful, now a real person",
+      "ok thanks council tax solved, a person",
+      "no longer about council tax, a person",
+      "instead of my council tax, a person please",
+      "i understand council tax now so a person please",
+      "great info on council tax, thank you, now a person",
+      "leaving council tax for later, a person please",
     ],
     about: [
       "council tax pls, i need a person",
@@ -191,6 +227,12 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "i want to leave feedback on council tax, a person please",
       "how do i stop paying council tax, a person please",
       "is it ok to pay council tax late, a person please",
+      "Thanks, I need to talk to someone about council tax",
+      "can i talk to someone now about council tax",
+      "a person for council tax now please, thanks",
+      "so i need a person for my council tax",
+      "thank you, i want a person for council tax",
+      "council tax, a person, thank you very much",
     ],
   },
   es: {
@@ -229,6 +271,11 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "lo del padron esta resuelto, una persona",
       "gracias por lo del padron, ahora una persona",
       "dejando el padron, una persona",
+      "gracias por explicarme el padron, ahora una persona",
+      "el padron ya me quedo claro, una persona",
+      "dejemos el tema del padron, una persona",
+      "el padron despues, ahora una persona",
+      "en vez del padron, una persona",
     ],
     about: [
       "quiero hablar con alguien x el padron",
@@ -237,6 +284,9 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "ya, el padrón por favor, una persona",
       "vale, el padron, una persona",
       "gracias, una persona para el padron",
+      "gracias, quiero hablar con alguien del padrón",
+      "ahora quiero hablar con alguien del padrón",
+      "una persona para el padrón, gracias",
     ],
   },
   fr: {
@@ -287,6 +337,11 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "la cantine c'est fini, une personne",
       "merci pr la cantine, maintenant une personne",
       "on oublie la cantine, une personne",
+      "merci beaucoup pour la cantine, je veux maintenant une personne",
+      "la cantine c'est clair, maintenant une personne",
+      "on verra la cantine plus tard, une personne",
+      "ca suffit la cantine, une personne",
+      "pour la cantine c'est ok, une personne",
     ],
     about: [
       "je veux parler a qqn pour la cantine",
@@ -296,6 +351,9 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "la cantine ne marche pas, je veux parler à quelqu'un",
       "ok la cantine, une personne svp",
       "merci, une personne pour la cantine",
+      "merci, je voudrais parler à quelqu'un pour la cantine",
+      "je veux parler à quelqu'un maintenant pour la cantine",
+      "une personne pour la cantine merci",
     ],
   },
   de: {
@@ -342,6 +400,11 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "danke für die grundsteuer, jetzt ein mensch bitte",
       "abgesehen von der grundsteuer, ein mensch bitte",
       "die grundsteuer hat sich erledigt, ein mensch",
+      "danke für die infos zur grundsteuer, jetzt einen menschen bitte",
+      "grundsteuer passt, jetzt bitte ein mensch",
+      "die grundsteuer ist klar, ich will jetzt einen mitarbeiter",
+      "grundsteuer später, erst ein mensch",
+      "statt grundsteuer bitte ein mensch",
     ],
     about: [
       "brauch wen für die grundsteuer, bitte mitarbeiter",
@@ -350,6 +413,9 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "ne frage zur grundsteuer, ich will jemanden sprechen",
       "ok grundsteuer, mitarbeiter bitte",
       "danke, ich will jemanden zur grundsteuer sprechen",
+      "danke, ich möchte jetzt jemanden wegen der grundsteuer sprechen",
+      "bitte jetzt einen mitarbeiter für die grundsteuer, danke",
+      "ich brauche einen menschen für die grundsteuer, danke",
     ],
   },
   pt: {
@@ -386,12 +452,17 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "menos a matricula, uma pessoa",
       "a matricula ficou resolvida, uma pessoa",
       "obrigado pela matricula, agora uma pessoa",
+      "obrigado, a matricula ficou clara, agora uma pessoa",
+      "matricula resolvida, quero falar com uma pessoa",
+      "deixemos a matricula, uma pessoa",
     ],
     about: [
       "quero falar com alguem sobre a matricula",
       "nao consigo pagar a matricula, quero uma pessoa",
       "n consigo pagar a matricula, quero uma pessoa",
       "no balcão da matrícula, quero falar com uma pessoa",
+      "obrigado, quero falar com alguém sobre a matrícula",
+      "quero falar agora com alguém sobre a matrícula, obrigada",
     ],
   },
   ro: {
@@ -552,9 +623,12 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "налог уже решил, оператора",
       "спасибо за налог, теперь оператора",
       "с налог разобрались, оператора",
+      "спасибо, про налог понятно, теперь оператора",
+      "с налог всё ясно, теперь человека",
     ],
     about: [
       "хочу человека про налог",
+      "спасибо, хочу человека про налог",
     ],
   },
   ar: {
@@ -646,6 +720,9 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "垃圾费的问题解决了，人工",
       "谢谢，垃圾费清楚了，人工",
       "换个话题，垃圾费说完了，人工",
+      "谢谢你解释垃圾费，现在找人工",
+      "垃圾费明白了，现在转人工",
+      "先不谈垃圾费，人工",
     ],
     about: [
       "我要问垃圾费，转人工",
@@ -657,6 +734,8 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "我想解决垃圾费问题，转人工",
       "谢谢，垃圾费，转人工",
       "垃圾费忘记交，转人工",
+      "谢谢，我想找人工问垃圾费",
+      "现在有人工吗？我要问垃圾费",
     ],
   },
   ja: {
@@ -697,12 +776,15 @@ export const DENIALS: Readonly<Record<string, { topic: string; denied: string[];
       "ゴミの件は解決しました、担当者",
       "ゴミの件はありがとう、担当者",
       "ゴミとは別件で、担当者",
+      "ゴミについてはわかりました、次は担当者",
+      "ゴミの説明ありがとう、担当者お願いします",
     ],
     about: [
       "ゴミについて担当者と話したい",
       "ゴミの日を担当者に聞きたい",
       "すみません、ゴミの件で担当者お願いします",
       "ゴミの件で担当者につないでもらえませんか",
+      "ゴミの件で担当者お願いします、ありがとうございます",
     ],
   },
   nl: {
