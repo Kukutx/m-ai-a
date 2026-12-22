@@ -61,6 +61,17 @@ export function moveWithPage(menu: HTMLElement): () => void {
     { passive: true, signal }
   )
   window.addEventListener("scrollend", () => note(0), { signal })
+  // The keyboard on an entry while the page still moves: the browser brings it in sight from the place noted last, which may
+  // be short of the menu's own.
+  menu.addEventListener(
+    "focusin",
+    ({ target }) => {
+      if (!moves || !(target instanceof Element) || !target.matches(":focus-visible")) return
+      note(0)
+      target.scrollIntoView({ block: "nearest" })
+    },
+    { signal }
+  )
   window.addEventListener("resize", measure, { signal })
   const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
   sizes?.observe(menu)

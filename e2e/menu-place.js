@@ -3,11 +3,13 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
   head: "[data-sidebar=header]",
   entries: '[data-slot="sidebar-container"] nav a',
+  // The entry's own, not the sign beside the name of one that opens the classic console.
+  icon: "svg:not(.lucide-arrow-up-right)",
   card: '[data-slot="sidebar-footer"] button[aria-haspopup]',
   help: '[data-slot="sidebar-footer"] button:not([aria-haspopup])',
   role: '[data-slot="sidebar-footer"] button[aria-haspopup] [dir="auto"] >> nth=0',
@@ -157,9 +159,11 @@ export async function expectMovesWithPage(page, where, { label }) {
   expect(steps, label).toEqual({ seen: [], more: steps.more, down: 0, up: 0, left: true, back: true });
 }
 
-/** Tab goes through every entry to the card and back, from the page's middle: what has the focus is always whole in sight. */
+/**
+ * Tab goes through every entry to the card and back, from the page's middle: what has the focus is always whole in sight. The
+ * first gets it as the page jumps there, before the page has come to rest.
+ */
 export async function expectFocusInSight(page, where, { label }) {
-  await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
   const count = await page.locator(where.entries).count();
   const focused = () =>
     page.evaluate(async () => {
@@ -168,7 +172,12 @@ export async function expectFocusInSight(page, where, { label }) {
       const r = el.getBoundingClientRect();
       return { name: el.textContent.trim(), whole: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, card: el.matches("summary, button[aria-haspopup]"), top: Math.round(r.top), y: Math.round(scrollY) };
     });
-  await page.locator(where.entries).first().focus();
+  await page.evaluate(() => scrollTo(0, 0));
+  await focused();
+  await page.locator(where.entries).first().evaluate((el) => {
+    scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2);
+    el.focus();
+  });
   const seen = [await focused()];
   for (let i = 0; i < count + 3 && !seen.at(-1).card; i++) {
     await page.keyboard.press("Tab");
@@ -229,6 +238,8 @@ export async function expectNothingMoves(page, where, pages, { label }) {
       run();
     }, where);
   const stop = () => page.evaluate(() => { window.menuWatch.on = false; return [...window.menuWatch.seen]; });
+  // As painted: the window may have just changed its size.
+  await page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); });
   await start();
   const [first] = await stop();
   for (const [name, open] of pages) {
@@ -300,7 +311,7 @@ export async function menuLook(page, where) {
     look[colorScheme] = await page.evaluate(async (at) => {
       // Colours that change with a transition are read once it is over.
       await new Promise((done) => setTimeout(done, 400));
-      const entry = (el) => ({ ground: getComputedStyle(el).backgroundColor, text: getComputedStyle(el).color, icon: getComputedStyle(el.querySelector("svg")).color });
+      const entry = (el) => ({ ground: getComputedStyle(el).backgroundColor, text: getComputedStyle(el).color, icon: getComputedStyle(el.querySelector(at.icon)).color });
       const entries = [...document.querySelectorAll(at.entries)];
       return {
         ground: getComputedStyle(document.querySelector(at.side).parentElement).backgroundColor,
@@ -311,7 +322,10 @@ export async function menuLook(page, where) {
     }, where);
   }
   await page.emulateMedia({ colorScheme: null, reducedMotion: null });
-  look.icons = await page.locator(where.entries).evaluateAll((els) => els.map((el) => [el.querySelector("span").textContent.trim(), el.querySelector("svg path").getAttribute("d"), el.querySelector("svg").getBoundingClientRect().width]));
+  look.icons = await page.locator(where.entries).evaluateAll(
+    (els, icon) => els.map((el) => [el.querySelector("span").textContent.trim(), el.querySelector(`${icon} path`).getAttribute("d"), el.querySelector(icon).getBoundingClientRect().width]),
+    where.icon,
+  );
   return look;
 }
 
@@ -370,7 +384,9 @@ export async function asPersonAnswering(page, where, role) {
 /** The account card says «Away» on the role's line: it is as tall as before, and the menu's entries stay where they were. */
 export async function expectSameCardAway(page, where, { role, set }) {
   const read = () =>
-    page.evaluate((at) => {
+    page.evaluate(async (at) => {
+      // As it is painted, a new window size included.
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       const [card, side, last] = [document.querySelector(at.card), document.querySelector(at.side), [...document.querySelectorAll(at.entries)].at(-1)];
       return { card: card.getBoundingClientRect().height, needs: side.scrollHeight, last: last.getBoundingClientRect().bottom, place: card.textContent.includes("Comune di Esempio") };
     }, where);

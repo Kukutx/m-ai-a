@@ -77,6 +77,13 @@ export function mountMenu() {
     timer = setTimeout(note, REST, 0);
   });
   on(window, "scrollend", () => note(0));
+  // The keyboard on an entry while the page still moves: the browser brings it in sight from the place noted last, which may
+  // be short of the menu's own.
+  on(menu, "focusin", ({ target }) => {
+    if (!moves || !target.matches(":focus-visible")) return;
+    note(0);
+    target.scrollIntoView({ block: "nearest" });
+  });
   on(window, "resize", measure);
   on(menu, "scroll", measure);
   const sizes = new ResizeObserver(measure);
