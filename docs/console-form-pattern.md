@@ -94,9 +94,9 @@ passes `danger: true` (red once pointed at) and asks first. An action no icon sa
 with its word, or keeps its word as a plain `btn`. Every row of a list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in
 a card of 40rem or more (admin.css), the other columns wrapping first; in a narrower one they may wrap. A row outside a table marks the group of its actions `row-acts`: they
 look the same there. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
-two or three columns that end together on a wide screen; Settings uses it. On a phone the same call makes each card its
-title and one line on how it stands, opened by a tap on the title (`lib/foldCards.js`): a card needs an `h2` as its
-first child, and says something wrong or waiting with the usual notices. What waits for the person to act (a request, a
+two or three columns that end together on a wide screen; Settings uses it. On a phone `foldCards(main)` in
+`lib/foldCards.js` makes each card of a page its title and one line on how it stands, opened by a tap on the title;
+Settings alone uses it. A card needs an `h2` as its first child, and says something wrong or waiting with the usual notices. What waits for the person to act (a request, a
 recovery that starts by itself, an operator who can make changes now) carries `data-waits`, with the line to say as its
 value, or empty where its own text says it: its card and its row are then open when the page opens, the first of them in
 view, and closed they say it in the warning colour.

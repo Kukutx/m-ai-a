@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 /**
  * Where the classic console puts a page's cards on a wide screen (static/admin/lib/columns.js, 1.0.56): columns that end
  * close together, each in the page's order, the last card last, and never a long search however many cards there are.

@@ -17,7 +17,7 @@ const columnKinds = () => ({
   // Said without their column's name: who, where, of what.
   word: [tx("Role"), tx("Channel"), tx("What")],
   // Said with it («Score: 92 %»); the first that has a value.
-  figure: [tx("Rank"), tx("Score"), tx("Used today"), tx("Questions"), tx("Answers")],
+  figure: [tx("Rank"), tx("Score"), tx("Used today"), tx("Questions"), tx("Answers"), tx("Times asked")],
   // On: said by their column's name alone («In the console now»).
   on: [tx("In the console now")],
   // Said with it when they hold a figure («Updated: 14:49»), but a day that says itself and «3 steps».

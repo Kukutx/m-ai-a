@@ -13,6 +13,7 @@ import { frameCard } from "./frameSettings.js";
 import { updatesCard } from "./updateSettings.js";
 import { installation } from "../lib/languages.js";
 import { cardColumns } from "../lib/columns.js";
+import { foldCards } from "../lib/foldCards.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { supportCard } from "./supportAccess.js";
@@ -154,6 +155,7 @@ export async function settings(main) {
     keysCard(keys),
     eraseCard(),
   );
+  foldCards(main);
   cardColumns(main);
 }
 

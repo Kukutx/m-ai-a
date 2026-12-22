@@ -3,8 +3,7 @@
 // columns: down the first, then the next. The cards are placed before they are first painted, by their real heights, and
 // again only when the number of columns, the cards shown or the text size change: a card that grows, its advanced
 // settings opened or an error in it, pushes down those under it and moves none to another column. On narrower screens and
-// on paper the page is one column (look.css .card-columns); on a phone each card opens from its title (foldCards.js).
-import { foldCards } from "./foldCards.js";
+// on paper the page is one column (look.css .card-columns).
 
 /** Columns from these widths up. */
 const STEPS = [["(min-width:2200px)", 3], ["(min-width:1600px)", 2]];
@@ -63,7 +62,6 @@ export function place(heights, n, gap = 0) {
  * `most`: no more columns than these, for cards whose rows need the room.
  */
 export function cardColumns(content, { most = Infinity } = {}) {
-  foldCards(content);
   if (typeof ResizeObserver !== "function") return;
   const cards = [];
   let columns = [];

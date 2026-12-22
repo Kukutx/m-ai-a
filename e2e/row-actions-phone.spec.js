@@ -45,7 +45,7 @@ test("a finger that stays on an icon shows its name and does not press it; a tap
   const tip = page.locator(".tip:popover-open");
   await signIn(page, { lang: "it" });
   await go(page, "assistants");
-  const row = page.locator(`${PAGE} tbody>tr`).first();
+  const row = await openRow(page.locator(`${PAGE} tbody>tr`).first());
   for (const name of ["Elimina", "Modifica"]) {
     const button = row.getByRole("button", { name, exact: true });
     await button.scrollIntoViewIfNeeded();

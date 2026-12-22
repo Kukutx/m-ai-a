@@ -1,6 +1,6 @@
 // A page of cards on a phone (1.0.56): each card is its title and one line on how it stands, and a tap on the title opens
-// it, as a phone's own settings do; several may be open. Started by lib/columns.js, which lays the same cards in columns
-// on a wide screen; no card asks for it, and wider screens never see it. A card opens by itself when something in it waits
+// it, as a phone's own settings do; several may be open. A page starts it for all its cards; no card asks for it, and
+// wider screens never see it. A card opens by itself when something in it waits
 // for this person (its view marks that with `data-waits`: a request, a link about to go), when it holds changes not saved
 // (it then stays open), an error, or what a link or the browser's «Find in page» points at.
 import { plural, tx } from "./i18n.js";
