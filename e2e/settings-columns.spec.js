@@ -1,7 +1,7 @@
 // Settings on a wide screen (1.0.56, lib/columns.js): its cards in columns that end together, whatever their heights, so
 // no column runs on beside empty ones; each card right under the one before; what Tab reaches follows the columns; a card
 // that grows moves none to another column, and nothing moves once the page has settled. One column on a narrower screen.
-import { expect, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, signIn, test } from "./helpers.js";
 
 /** The cards in the page's own order (views/settings.js), by class. */
 const ORDER = ["set-data", "set-sector", "set-brand", "set-theme", "set-signin", "set-vendor", "set-installation", "set-frame", "set-updates", "set-keys", "set-erase"];
@@ -140,6 +140,7 @@ test.describe("a card that reads its own data", () => {
 
   test("comes with the page however late its answer is: no card changes place after the page shows", async ({ page }) => {
     // Refused after a while, so the support access card shows whatever this server's mode is.
+    allowConsoleError(page, /status of 500 .*\/v1\/admin\/support$/);
     await page.route(/\/v1\/admin\/support$/, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       await route.fulfill({ status: 500, json: { error: { code: "internal", message: "Example failure" } } });

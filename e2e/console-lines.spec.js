@@ -12,11 +12,11 @@ const VIEWS = ["assistants", "models", "knowledge", "widgets", "webhooks", "team
 /** People, a webhook, a group and a second pill in a row, so the lists have what they are read for; returns how to undo it. */
 async function fill(request) {
   const made = [];
-  const post = async (path, data, gone) => {
+  const post = async (path, data) => {
     const res = await request.post(`/v1/admin${path}`, { headers: auth(), data });
     expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
     const saved = await res.json();
-    made.push(`${gone ?? path}/${saved.id}`);
+    made.push(`${path}/${(saved.webhook ?? saved).id}`);
     return saved;
   };
   const t = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -25,7 +25,7 @@ async function fill(request) {
   await post("/webhooks", { url: `https://hooks.example.com/${t}`, description: "", enabled: true, events: ["handoff.requested", "conversation.created"] });
   await post("/teams", { name: `Lines ${t}`, description: "Everything about lines", topics: ["identity card", "change of address", "certificates", "local taxes", "school meals"] });
   return async () => {
-    for (const path of made) await request.delete(`/v1/admin${path}`, { headers: auth() });
+    for (const path of made) expect((await request.delete(`/v1/admin${path}`, { headers: auth() })).status(), path).toBe(204);
   };
 }
 

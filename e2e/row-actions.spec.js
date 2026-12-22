@@ -28,7 +28,7 @@ async function withWebhook(page, run) {
   try {
     await run();
   } finally {
-    await page.request.delete(`/v1/admin/webhooks/${(await res.json()).id}`, { headers: headers() });
+    await page.request.delete(`/v1/admin/webhooks/${(await res.json()).webhook.id}`, { headers: headers() });
   }
 }
 
