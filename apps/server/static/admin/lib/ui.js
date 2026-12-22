@@ -1405,13 +1405,19 @@ let dialogMessages = 0;
 let rowMenus = 0;
 
 /**
+ * How wide the page is: the window without the room of its scrollbar, which admin.css keeps on every page. innerWidth
+ * counts that room, and so does clientWidth where a page is too short to scroll.
+ */
+export const pageWidth = () => document.documentElement.getBoundingClientRect().width;
+
+/**
  * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
  * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
  * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
  * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
  */
 export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
-  const w = innerWidth;
+  const w = pageWidth();
   const hgt = innerHeight;
   const m = menu.getBoundingClientRect();
   const rtl = getComputedStyle(menu).direction === "rtl";

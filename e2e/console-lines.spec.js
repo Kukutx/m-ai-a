@@ -433,14 +433,14 @@ test("on a phone in Italian with a text twice as large the periods, the lists to
     await page.setViewportSize({ width: 390, height: 844 });
     // What stands past the page's edge, unless its own box scrolls (a table).
     const past = () => page.evaluate(() => {
-      const edge = document.documentElement.clientWidth;
+      const edge = document.documentElement.getBoundingClientRect().width;
       const held = (el) => { for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible" && a.getBoundingClientRect().right <= edge + 1) return true; return false; };
       return [...document.querySelectorAll("section.page:not(.pending) :is(button,select,input,textarea,.btn,.period)")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > edge + 1 && !held(el)).map((el) => `${el.tagName} ${el.className} ${el.textContent.trim().slice(0, 30)}`);
     });
     await expect.poll(past, view).toEqual([]);
     // Nor is a figure's name cut in its tile: two to a row only where the words fit.
     expect(await page.locator("section.page:not(.pending) .grid>.stat").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), view).toEqual([]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), view).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.getBoundingClientRect().width), view).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1366, height: 768 });
   }
 });
