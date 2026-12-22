@@ -85,8 +85,10 @@ function texts(o: WidgetOptions, base: Strings, lang: string, chosen = false): {
   const own = o.strings;
   if (!own) return { t: base, lang, aiLang: lang };
   const t = { ...base };
-  // The AI notice stays the widget's own (it must not be renamed or blanked).
-  for (const [k, v] of Object.entries(own)) if (k in t && k !== "aiTag" && k !== "aiAssistant" && typeof v === "string" && v.trim()) (t as unknown as Record<string, string>)[k] = v.slice(0, 500);
+  // The page's own AI notice shows as written: no short line before it, unless the page gives one too (ai-notice.ts).
+  if (own.disclaimerDefault) t.disclaimerShort = "";
+  // The AI tag stays the widget's own (it must not be renamed or blanked): aiTag, aiAssistant.
+  for (const [k, v] of Object.entries(own)) if (k in t && !/^ai/.test(k) && typeof v === "string" && v.trim()) (t as unknown as Record<string, string>)[k] = v.slice(0, 500);
   const asked = o.locale?.toLowerCase().split(/[-_]/)[0];
   return { t, lang: !chosen && asked && /^[a-z]{2,3}$/.test(asked) ? asked : lang, aiLang: lang };
 }
@@ -149,6 +151,8 @@ class App {
 
   // Built on first open
   private composer!: Composer;
+  /** The privacy notice in the menu (1.0.56): its link may not be under the input box (theme.aiNotice). */
+  private privacyItem!: HTMLElement;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
   /** What the visitor tried to do when the privacy notice was asked for (their question), done once acknowledged. */
@@ -1035,8 +1039,8 @@ class App {
 
     const title = (this.titleText = h("h2", { text: "" }));
     this.subtitle = h("p", { class: "ga-subtitle", hidden: true });
-    // Read out when the chat opens: an AI assistant. Not shown in the header, where a person may be answering;
-    // every AI answer carries the visible tag (EU AI Act, art. 50).
+    // Read out when the chat opens: an AI assistant. Every AI answer carries the visible tag (EU AI Act, art. 50); with
+    // the AI notice off, the name in the header too, before the first answer (syncSubtitle).
     this.aiDesc = h("span", { class: "ga-sr", id: "ga-ai" });
     this.titleSub = h("div", { class: "ga-title-sub" }, this.subtitle);
     this.avatar = h("div", { class: "ga-avatar" });
@@ -1044,8 +1048,9 @@ class App {
     // A headset: a lone figure reads as a personal area or a sign-in on many sites.
     this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.headset, hidden: true });
     // "More" menu: new conversation, history and the language, so the title keeps its room.
-    this.newBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.compose }, h("span"));
-    this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
+    const item = (html: string, hidden?: boolean) => h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html, hidden }, h("span"));
+    this.newBtn = item(I.compose);
+    this.historyBtn = item(I.history);
     this.keepBtn = h(
       "button",
       // Named by its first line only: the line under it is its description (else read twice).
@@ -1053,9 +1058,10 @@ class App {
       h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
     );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
-    this.downloadBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.download, hidden: true }, h("span"));
-    this.clearBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.trash, hidden: true }, h("span"));
-    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.langGroup);
+    this.downloadBtn = item(I.download, true);
+    this.clearBtn = item(I.trash, true);
+    this.privacyItem = h("div");
+    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.privacyItem, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
     const closeBtn = (this.closeBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.close }));
@@ -1150,10 +1156,13 @@ class App {
       this.live,
     );
     // A name cut by CSS (title, subtitle, a person's name under a reply) is shown whole on hover; nothing more is read
-    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts).
+    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts). No title when whole:
+    // an empty one would hide the tag's (syncSubtitle), set around the name.
     this.panel.addEventListener("pointerover", (ev) => {
       const e = ev.target as HTMLElement;
-      if (e.matches("h2,.ga-subtitle,.ga-meta-person b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
+      if (!e.matches("h2,.ga-subtitle,.ga-meta-person b")) return;
+      if (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight) e.title = e.textContent!;
+      else e.removeAttribute("title");
     });
     // What has the focus in the panel; none once the visitor moves it out (what had it is still there, see showPaused).
     // Checked once the change is over: Chromium tells the removal of what had it as a focusout too.
@@ -1259,6 +1268,7 @@ class App {
       this.closeMenu(false);
       this.confirmClear();
     });
+    this.privacyItem.addEventListener("click", () => this.closeMenu(true));
     this.menuBtn.addEventListener("click", () => (this.menu.hidden ? this.openMenu() : this.closeMenu(true)));
     this.menuBtn.addEventListener("keydown", (e) => {
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.menu.hidden) {
@@ -1569,6 +1579,8 @@ class App {
     this.newBtn.lastElementChild!.textContent = t.newChat;
     this.clearBtn.lastElementChild!.textContent = t.clearChat;
     this.downloadBtn.lastElementChild!.textContent = t.download;
+    const privacy = webUrl(env.cfg?.theme.privacyUrl);
+    this.privacyItem.replaceChildren(privacy ? link(t, privacy, "plain", { class: "ga-menu-item", role: "menuitem", tabindex: "-1", html: I.info }, t.privacy) : "");
     this.syncLanguages();
     label(this.menuBtn, t.moreActions);
     this.syncHandoff();
@@ -1712,7 +1724,20 @@ class App {
               t.handoffRequested
             : t.handoffWaiting
           : null;
-    const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
+    const theme = env.cfg?.theme;
+    const text = main ? (status ?? theme?.subtitle?.trim() ?? "") : "";
+    // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
+    // name (drawn by styles/panel.ts), but not while a person answers; its meaning on hover, as on the answers' tag. What
+    // is read out is that meaning (aiDesc), with the tag as without it.
+    const name = this.titleText;
+    const tag = main && human.mode !== "human" && theme?.aiNotice === "off";
+    if (tag) name.dataset.ai = env.t.aiTag;
+    else delete name.dataset.ai;
+    name.parentElement!.title = tag ? env.t.aiAssistant : "";
+    // In a right-to-left chat the name is written in its own direction, and so the gap after its tag.
+    name.dir = this.panel.dir === "rtl" ? "auto" : "";
+    // A name of more than one line in a narrow header: with the tag it is a step smaller, so it stays as whole as without.
+    name.classList.toggle("ga-long", name.textContent!.length > 24);
     this.subtitle.lang = status ? l : env.lang;
     this.subtitle.textContent = text;
     this.subtitle.hidden = !text;

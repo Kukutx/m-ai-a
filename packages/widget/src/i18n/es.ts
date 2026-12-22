@@ -38,7 +38,7 @@ export default {
   searchOne: "1 resultado",
   contactEmailInvalid: "Revisa el correo electrónico.",
   contactPhoneInvalid: "Revisa el número de teléfono.",
-  disclaimerShort: "Respuestas de la IA: compruébalas",
+  disclaimerShort: "La IA puede equivocarse",
   retry: "Reintentar",
   thinking: "Pensando…",
   searching: "Buscando…",

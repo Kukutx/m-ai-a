@@ -38,7 +38,7 @@ export default {
   searchOne: "1 件の結果",
   contactEmailInvalid: "メールアドレスをご確認ください。",
   contactPhoneInvalid: "電話番号をご確認ください。",
-  disclaimerShort: "AI の回答です。ご確認ください",
+  disclaimerShort: "AI は誤ることがあります",
   retry: "再試行",
   thinking: "考えています…",
   searching: "検索しています…",
