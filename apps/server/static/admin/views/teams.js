@@ -133,7 +133,8 @@ function teamForm(t, list, onSaved) {
   const name = h("input", { name: "name", required: true, maxlength: 60, value: t?.name ?? "", dir: "auto" });
   const description = h("textarea", { name: "description", rows: 2, maxlength: 200, dir: "auto" });
   description.value = t?.description ?? "";
-  const topics = h("textarea", { name: "topics", rows: 4, dir: "auto" });
+  // As tall as the topics there are, up to ten.
+  const topics = h("textarea", { name: "topics", rows: Math.min(10, Math.max(4, (t?.topics.length ?? 0) + 1)), dir: "auto" });
   topics.value = (t?.topics ?? []).join("\n");
   const people = list.people ?? [];
   const boxes = people.map((p) => h("input", { type: "checkbox", value: p.id, checked: !!t?.memberIds.includes(p.id) }));
@@ -250,7 +251,8 @@ export async function teams(main) {
   const remove = async (t) => {
     const offices = list.label === "offices";
     const question = offices ? ask(tx("Delete the office «{0}»? Its requests go back to the general queue."), t.name) : ask(tx("Delete the group «{0}»? Its requests go back to the general queue."), t.name);
-    if (!(await confirmAction(question, tx("Delete")))) return;
+    const limited = h("p", { text: offices ? tx("An assistant that offers only this office will offer none.") : tx("An assistant that offers only this group will offer none.") });
+    if (!(await confirmAction(question, tx("Delete"), { details: limited }))) return;
     await deleteItem(`/teams/${encodeURIComponent(t.id)}`);
     announce(offices ? tx("Office “{0}” deleted.", t.name) : tx("Group “{0}” deleted.", t.name));
     route();

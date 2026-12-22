@@ -1301,5 +1301,5 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 @media (min-width:761px){.tm-topics{width:0;min-width:max(100%,20rem)}}
 .tm-topics>li:not(.tm-rest){max-width:100%;padding:2px 9px;border-radius:var(--radius-pill);background:var(--code);font-size:.8125rem;line-height:1.4;overflow-wrap:anywhere}
 .tm-topics>li[hidden]{display:none}
-.tm-more{padding:2px 8px;font-size:.8125rem}
+.btn.tm-more{padding:2px 8px;font-size:.8125rem;color:var(--accent)}
 @media (hover:none){.tm-more{min-height:44px}.tm-choice label.check{min-height:44px;align-items:center}}

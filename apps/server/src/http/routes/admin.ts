@@ -259,7 +259,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         base = rowAtVersion({ id: "ast_preview", tenant_id: tid(c), version: 0, created_at: now, updated_at: now } as AssistantRow, defaults, 0);
       }
       const draft = stripUndefined(body.draft);
-      await validateAssistantRefs(sql, s.models, tid(c), draft);
+      await validateAssistantRefs(sql, s.models, tid(c), draft, body.assistantId);
       const saved = assistantConfig(base);
       const style = draft.style ? updatedStyle(draft.style, saved.style) : saved.style;
       const assistant = rowAtVersion(base, { ...saved, ...draft, style }, base.version);
@@ -291,11 +291,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "patch", path: "/v1/admin/assistants/{id}", tag: A, summary: "Update an assistant",
       description:
-        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server or playbook it lists also raises it, ` +
+        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server, playbook or (1.0.56) group it lists also raises it, ` +
         "and `revision` is checked before the items the lists name. A suggestions feed that does not exist is checked first and refused on its own: " +
         "a 400 with one entry in `details` (`path`: `suggestionSources.feedSourceId`; `reason`: `unknown_feed`; `missing`). Then every source, action, " +
-        "MCP server or playbook listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
+        "MCP server, playbook or group listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
         "`mcpServerIds`, `playbookIds` or, 1.0.56, `handoff.teamIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server`, `unknown_playbook` or `unknown_team`; `missing`: the ids). " +
+        "A group already in the saved list that no longer exists is left out instead. " +
         "A list left out is kept as saved and a list sent empty is cleared: send only the lists that changed.",
       auth: "admin", body: AssistantPatch, response: { status: 200, schema: Assistant },
     },
@@ -305,7 +306,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         const now = await getAssistant(sql, tid(c), param(c, "id"));
         if (now) refuseOlderRevision("assistant", body.revision, now.version);
       }
-      await validateAssistantRefs(sql, s.models, tid(c), body);
+      await validateAssistantRefs(sql, s.models, tid(c), body, param(c, "id"));
       const { changeNote, ...patch } = body;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), stripUndefined(patch), { by: actorName(c), note: changeNote });
       if (!a) throw notFound("assistant");

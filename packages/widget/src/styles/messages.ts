@@ -252,7 +252,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* the groups to write to (1.0.55): their line, then one button each, name first and its marks under it, all starting at one
    edge; a long name without spaces breaks over lines inside the card */
 .ga-propose .ga-team-pick{margin-top:10px;color:var(--ga-fg);font-weight:600}
-.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;text-align:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .ga-teams .ga-btn>*{min-width:0;max-width:100%}
 .ga-teams .ga-btn small{font-size:var(--ga-fs-xs);opacity:.8}
 /* a list of rows to tap: 44 px and more on touch screens and phones, as the suggestions (1.0.55) */
