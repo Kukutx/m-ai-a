@@ -584,7 +584,7 @@ test("someone else signs in while something is typed in the new console: it stay
   await page.getByRole("button", { name: "Add knowledge" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Add knowledge" });
   const draft = `Typed in the new console ${Date.now()}`;
-  await dialog.getByLabel("URL").fill("https://www.example.invalid/typed/");
+  await dialog.getByLabel("URL", { exact: true }).fill("https://www.example.invalid/typed/");
   await dialog.getByLabel("Name").fill(draft);
   // Two windows side by side: this one gets the focus back, and what it still sends names the session it had.
   await cookieOf(context, baseURL, other);

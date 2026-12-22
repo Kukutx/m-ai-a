@@ -138,8 +138,8 @@ for (const size of SIZES) {
       await expect(page.getByText(widgets[0].name, { exact: true }).filter({ visible: true })).toHaveCount(1);
       await expectScreenOk(page);
 
-      // A page not built yet (while one is left) opens in the classic console, in a new tab as long as this console keeps
-      // its sign-in in its page. On a phone the menu is a drawer that closes on a choice.
+      // A page not built yet (while one is left) opens in the classic console, in this tab and signed in: both consoles
+      // read the browser's cookie. Back returns. On a phone the menu is a drawer that closes on a choice.
       const pages = consolePages();
       expect(pages.map((p) => p.id)).toContain("widgets");
       const classic = pages.find((p) => !p.built && p.id !== "account");
@@ -149,11 +149,14 @@ for (const size of SIZES) {
       if (classic) {
         const entry = page.getByRole("navigation", { name: T.pages }).locator(`a[href="/admin/#/${classic.id}"]`);
         await expect(entry).toHaveAttribute("title", T.opensClassic);
-        const [tab] = await Promise.all([page.waitForEvent("popup"), entry.click()]);
-        await expect(tab).toHaveURL(new RegExp(`/admin/#/${classic.id}$`));
-        await tab.close();
-        await expect(page.getByRole("dialog")).toBeHidden();
+        await entry.click();
+        await expect(page).toHaveURL(new RegExp(`/admin/#/${classic.id}$`));
+        await expect(page.locator(`.nav [data-view="${classic.id}"]`)).toHaveAttribute("aria-current", "page");
+        await expect(page.locator(".login")).toHaveCount(0);
+        await page.goBack();
         await expect(page).toHaveURL(/\/console\/widgets$/);
+        await expect(page.getByRole("heading", { name: T.widgets, level: 1 })).toBeVisible();
+        await expect(page.getByRole("dialog")).toBeHidden();
       }
 
       // A new page load is still signed in. Signed out, from the account menu (in the drawer on a phone), it no longer is.
