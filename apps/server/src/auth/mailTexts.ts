@@ -24,7 +24,8 @@ export type MailKind =
   | { kind: "factor-removed"; organisation: string; email: string; at: Date; factor: "totp" | "passkey" }
   | { kind: "recovery-used"; organisation: string; email: string; at: Date; left: number }
   | { kind: "factor-reset"; organisation: string; email: string; at: Date; by: string }
-  | { kind: "passwords-off"; organisation: string; at: Date };
+  | { kind: "passwords-off"; organisation: string; at: Date }
+  | { kind: "waiting"; organisation: string; requests: { site: string; since: Date }[]; url: string };
 
 /** Part of a client address, enough to recognise a network without naming the device: 203.0.113.* or the IPv6 /48. */
 export function approximateAddress(ip: string | null | undefined): string {
@@ -46,6 +47,8 @@ export function browserFamily(ua: string | null | undefined): string {
 }
 
 const when = (d: Date) => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+/** The requests of a reminder, one per line: the site's name and since when (never anything the person wrote). */
+const waitingLines = (p: Extract<MailKind, { kind: "waiting" }>, since: string) => p.requests.map((r) => `- ${r.site.replace(/\s+/g, " ").trim()}: ${since} ${when(r.since)}`).join("\n");
 const browserOf = (ua: string) => browserFamily(ua);
 
 const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, { kind: K }>) => [string, string] }> = {
@@ -90,6 +93,10 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
       `Passwords are off: ${p.organisation} console`,
       `Single sign-on is set up for ${p.organisation}, so signing in to the console with a password was turned off on ${when(p.at)}. Everyone signs in with single sign-on. An owner can turn passwords back on in Team and sign-in.`,
     ],
+    waiting: (p) => [
+      p.requests.length === 1 ? `A request is waiting: ${p.organisation} console` : `${p.requests.length} requests are waiting: ${p.organisation} console`,
+      `${p.requests.length === 1 ? "A request for a person is waiting, nobody has taken it yet and you have not opened it:" : "Requests for a person are waiting, nobody has taken them yet and you have not opened them:"}\n${waitingLines(p, "waiting since")}\n\nOpen the Inbox:\n${p.url}\n\nYou get this e-mail because you turned on the e-mail reminder in the ${p.organisation} console. You can turn it off in My account.`,
+    ],
   },
   it: {
     invite: (p) => [
@@ -132,6 +139,10 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
       `Password disattivate: console di ${p.organisation}`,
       `Per ${p.organisation} è configurato il single sign-on, perciò l'accesso alla console con la password è stato disattivato il ${when(p.at)}. Tutti accedono con il single sign-on. Un proprietario può riattivare le password in Utenti e accesso.`,
     ],
+    waiting: (p) => [
+      p.requests.length === 1 ? `Una richiesta in attesa: console di ${p.organisation}` : `${p.requests.length} richieste in attesa: console di ${p.organisation}`,
+      `${p.requests.length === 1 ? "Una richiesta di parlare con una persona è in attesa, nessuno l'ha ancora presa in carico e tu non l'hai aperta:" : "Alcune richieste di parlare con una persona sono in attesa, nessuno le ha ancora prese in carico e tu non le hai aperte:"}\n${waitingLines(p, "in attesa dal")}\n\nApri Richieste all'operatore:\n${p.url}\n\nRicevi questa e-mail perché nella console di ${p.organisation} hai attivato il promemoria via e-mail. Puoi disattivarlo in Il mio account.`,
+    ],
   },
   zh: {
     invite: (p) => [
@@ -173,6 +184,10 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     "passwords-off": (p) => [
       `密码登录已关闭：${p.organisation} 控制台`,
       `${p.organisation} 已设置单点登录，因此已于 ${when(p.at)} 关闭使用密码登录控制台。所有人均使用单点登录。所有者可以在“用户与登录”中重新开启密码登录。`,
+    ],
+    waiting: (p) => [
+      p.requests.length === 1 ? `有一个请求在等待：${p.organisation} 控制台` : `有 ${p.requests.length} 个请求在等待：${p.organisation} 控制台`,
+      `${p.requests.length === 1 ? "有一个转人工请求在等待，还没有人接管，你也还没有打开它：" : "有几个转人工请求在等待，还没有人接管，你也还没有打开它们："}\n${waitingLines(p, "等待开始于")}\n\n打开收件箱：\n${p.url}\n\n你收到此邮件，是因为你在 ${p.organisation} 控制台开启了邮件提醒。你可以在“我的账户”中关闭它。`,
     ],
   },
 };

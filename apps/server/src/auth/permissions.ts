@@ -52,6 +52,9 @@ export function routePermission(method: string, path: string): Permission | null
   const read = method.toUpperCase() === "GET";
   // Alerts on a computer (1.0.55) are for those who answer requests; reading their state is for everyone.
   if (first === "me" && segs[1] === "alerts" && !read) return "conversations:reply";
+  // So is the e-mail reminder (1.0.55); what a person has seen of a conversation is for those who read them.
+  if (first === "me" && segs[1] === "reminders" && !read) return "conversations:reply";
+  if (first === "me" && segs[1] === "reads") return "conversations:read";
   if (ANY.has(first)) return null;
   if (SECURITY.has(first)) return "security:manage";
   // Starting a topic analysis spends model tokens; it finds articles to write, like knowledge work.

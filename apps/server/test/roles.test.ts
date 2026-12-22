@@ -75,6 +75,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/me",
   // Whether alerts on this computer apply (1.0.55): `answers` false for a viewer; turning them on needs the reply right.
   "GET /v1/admin/me/alerts",
+  // Whether the e-mail reminder applies (1.0.55): `answers` false for a viewer; turning it on needs the reply right.
+  "GET /v1/admin/me/reminders",
   "GET /v1/admin/me/security",
   // Each person's own sign-in (password, second factor, sessions): every role, viewers included.
   "PUT /v1/admin/me/password",

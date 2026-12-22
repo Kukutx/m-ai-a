@@ -3149,5 +3149,12 @@
 "The saved key (…{0}) is removed on saving.": "已保存的密钥（…{0}）将在保存时移除。",
 "The key changed: \"Approved for confidential data\" is no longer ticked, nor {0} with it. Tick them again under Advanced settings if they apply with this key too.": "密钥已更改：“已批准处理机密数据”不再勾选，{0} 也随之取消。如果它们对这个密钥同样适用，请在“高级设置”中重新勾选。",
 "The key changed: read what that changes above, then save again.": "密钥已更改：请先阅读上方的变化说明，然后再次保存。",
-"Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.": "此窗口打开期间，有人更改了该模型的 API 密钥或其处理机密数据的批准，因此未保存任何内容。请关闭窗口，重新打开该模型。"
+"Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again.": "此窗口打开期间，有人更改了该模型的 API 密钥或其处理机密数据的批准，因此未保存任何内容。请关闭窗口，重新打开该模型。",
+"E-mail reminder": "邮件提醒",
+"E-mail me about requests I have not opened": "有我尚未打开的请求时给我发邮件",
+"An e-mail to your address when a request has waited {0} minutes, nobody has taken it and you have not opened it. It never shows what anyone wrote.": "当某个请求已等待 {0} 分钟、无人接管且你尚未打开时，向你的邮箱发送一封邮件。邮件从不显示任何人写的内容。",
+"Not saved. Try again.": "未保存，请重试。",
+"E-mail reminder on.": "邮件提醒已开启。",
+"E-mail reminder off.": "邮件提醒已关闭。",
+"Not available: this server sends no e-mail. An administrator can set it up.": "不可用：此服务器不发送邮件。管理员可以进行设置。"
 }

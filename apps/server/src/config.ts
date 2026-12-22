@@ -250,6 +250,12 @@ const EnvSchema = z.object({
     .refine((v) => /^[^\r\n<>@]*<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>$|^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(v), "an e-mail address, optionally with a name: Assistant console <no-reply@example.com>")
     .optional(),
   /**
+   * E-mail reminder (1.0.55): a request that has waited this many minutes, which a person who turned the reminder on
+   * has not opened, is e-mailed to them once (sooner when its wait ends earlier). Only with SMTP_URL. 0 turns the
+   * reminder off for the whole installation (the console then does not offer it).
+   */
+  OPERATOR_REMINDER_MINUTES: z.coerce.number().int().min(0).max(24 * 60).default(5),
+  /**
    * Alerts on the computers of the people who answer requests, also while the console is closed (1.0.55): through the
    * browsers' push services (Web Push), for each person who turns them on on a computer. false: only while a console
    * tab is open.

@@ -97,9 +97,10 @@ const AUDITED_READS = new Set(["GET /conversations/export"]);
 
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
- * and confirming again, which records its own `auth.step-up` without the proof it carries.
+ * confirming again, which records its own `auth.step-up` without the proof it carries, and what a person has seen of a
+ * conversation (sent each time one is open in front of them; it changes only their own reminders, 1.0.55).
  */
-const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm"]);
+const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/reads"]);
 
 export interface AuditAction {
   action: string;
