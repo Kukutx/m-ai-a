@@ -1355,12 +1355,15 @@ export async function listOwnedConversations(
 
 /** Visitors' deletions are permanent (messages, runs and events cascade). */
 export async function deleteOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<boolean> {
-  const rows = await sql`
-    DELETE FROM conversations
-    WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-      AND subject_id = ${owner.subjectId}
-    RETURNING id`;
-  return rows.length > 0;
+  return inTransaction(sql, async (tx) => {
+    await liftStatementLimit(tx);
+    const rows = await tx`
+      DELETE FROM conversations
+      WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+        AND subject_id = ${owner.subjectId}
+      RETURNING id`;
+    return rows.length > 0;
+  });
 }
 
 export async function listMessages(

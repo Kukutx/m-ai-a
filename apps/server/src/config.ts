@@ -68,7 +68,7 @@ const EnvSchema = z.object({
   /**
    * How long one statement of the server's pool may run in the database (ms), then PostgreSQL stops it; 0 = no limit.
    * Migrations, vector index builds, maintenance tasks, the conversations export and what takes longer the more there
-   * is (deleting a source, an assistant, a channel or an organization, erasing a person) run without it. 60 s: a
+   * is (deleting a source, an assistant, a channel or an organization, erasing a person's data) run without it. 60 s: a
    * reverse proxy commonly gives up on a request after that long.
    */
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce

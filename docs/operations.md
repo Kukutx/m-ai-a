@@ -162,6 +162,8 @@ a certificate from your organization's own authority: run the check with
   run there, one after another: they never wait for the pool, and
   `DATABASE_STATEMENT_TIMEOUT_MS` does not apply to them, so a clean-up after a
   long pause ends however many rows it has. Weekly digests work the same way.
+  The embedding backfill and the move of stored secrets to a new salt use the
+  pool instead: small statements only.
 - **Jobs** (crawling, webhook delivery, evaluations) run on every instance with
   `RUN_WORKER=true` and are claimed with `FOR UPDATE SKIP LOCKED`. Each kind
   has its own lane, so a long crawl never delays webhooks. Within a lane the
@@ -174,8 +176,9 @@ a certificate from your organization's own authority: run the check with
   instance also keeps one connection for live events (`LISTEN`), one for
   announcing them while answers stream (closed after 30 idle seconds), one
   for `/readyz` (closed after a minute without checks), and opens one more
-  while a maintenance task runs, so plan for
-  `DATABASE_POOL_MAX + 4` per instance; the sum over all instances must stay below the server's
+  while a maintenance task runs (a round with nothing to do takes
+  milliseconds; the hourly ones start together, each with its own), so plan for
+  `DATABASE_POOL_MAX + 4` per instance and a few more for those moments; the sum over all instances must stay below the server's
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
   receiving events) and the session locks taken while the vector index is

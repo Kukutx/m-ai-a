@@ -595,7 +595,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   // ------------------------------------------------------- privacy and export
   route(app, { method: "delete", path: "/v1/admin/conversations/{id}", tag: A, summary: "Delete a conversation permanently", auth: "admin", response: { status: 204 } },
     async (c) => {
-      const rows = await sql`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING id`;
+      const rows = await sql.begin(async (tx) => {
+        await liftStatementLimit(tx);
+        return tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING id`;
+      });
       if (!rows.length) throw notFound("conversation");
       return c.body(null, 204);
     });

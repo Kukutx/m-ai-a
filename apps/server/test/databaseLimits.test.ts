@@ -17,7 +17,7 @@ import { loadConfig } from "../src/config.js";
 import { connectionFree, createSql, databaseProbe, statementStopped, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { databaseProblem, targetOf } from "../src/db/startup.js";
-import { createConversation, createSource, createTenant, deleteAssistant, deleteSource, deleteWidget, insertAdminKey, insertMessage, updateSource } from "../src/db/store.js";
+import { createConversation, createSource, createTenant, deleteAssistant, deleteOwnedConversation, deleteSource, deleteWidget, insertAdminKey, insertMessage, updateSource } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { ensureVectorIndex, ingestSource } from "../src/knowledge/ingest.js";
@@ -25,6 +25,7 @@ import { enqueueJob, JobWorker } from "../src/knowledge/jobs.js";
 import type { Mailer } from "../src/lib/mail.js";
 import { createLogger } from "../src/lib/log.js";
 import { withMaintenanceLock } from "../src/lib/maintenance.js";
+import { lifecycleRound } from "../src/platform/lifecycleJobs.js";
 import { deleteTenant } from "../src/platform/tenants.js";
 import { metrics } from "../src/lib/metrics.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -467,6 +468,24 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect(performance.now() - started).toBeGreaterThan(LIMIT_MS + 200);
   });
 
+  it("carries out a scheduled deletion that runs longer than the limit, from the pool and in the maintenance round", async () => {
+    const mail = { configured: false } as unknown as Mailer;
+    for (const run of [
+      async (id: string) => expect(await deleteTenant(limited, id, { due: true })).toBe("deleted"),
+      // As main.ts runs it: everything of the round, its transactions too, on the task's one connection.
+      () => withMaintenanceLock(limited, "tenant-lifecycle", (db) => lifecycleRound({ ...s, mailer: mail, sql: db })()),
+    ]) {
+      const id = await createTenant(sql, "Due");
+      await sql`UPDATE tenants SET status = 'suspended', deletion_scheduled_for = now() - interval '1 minute' WHERE id = ${id}`;
+      const held = await holding(`SELECT 1 FROM tenants WHERE id = '${id}' FOR KEY SHARE`);
+      const started = performance.now();
+      expect(await within(run(id), 10_000)).not.toBe("timed out");
+      await held.done;
+      expect(performance.now() - started).toBeGreaterThan(LIMIT_MS + 200);
+      expect(await sql`SELECT 1 FROM tenants WHERE id = ${id}`).toHaveLength(0);
+    }
+  });
+
   it("changes a source's access, removes what a sync no longer lists, erases a person and deletes a widget and an assistant, past the limit", async () => {
     /** Does it while another transaction holds the row it needs past the limit. */
     const past = async <T>(row: string, run: () => Promise<T>): Promise<T> => {
@@ -501,7 +520,9 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     const erased = await past(`conversations WHERE id = '${one.conversationId}'`, () => admin("DELETE", `/subjects/${one.subjectId}`));
     expect(erased.status).toBe(200);
     expect(await erased.json()).toMatchObject({ deletedConversations: 1 });
-    for (const [what, remove] of [["Widget", (x: Awaited<ReturnType<typeof visitorAt>>) => deleteWidget(limited, tenantId, x.widgetId)], ["Assistant", (x) => deleteAssistant(limited, tenantId, x.assistantId)]] as [string, (x: Awaited<ReturnType<typeof visitorAt>>) => Promise<boolean>][]) {
+    const own = await visitorAt("Own");
+    expect((await past(`conversations WHERE id = '${own.conversationId}'`, () => admin("DELETE", `/conversations/${own.conversationId}`))).status).toBe(204);
+    for (const [what, remove] of [["Visitor", (x: Awaited<ReturnType<typeof visitorAt>>) => deleteOwnedConversation(limited, { tenantId, widgetId: x.widgetId, subjectId: x.subjectId }, x.conversationId)], ["Widget", (x: Awaited<ReturnType<typeof visitorAt>>) => deleteWidget(limited, tenantId, x.widgetId)], ["Assistant", (x) => deleteAssistant(limited, tenantId, x.assistantId)]] as [string, (x: Awaited<ReturnType<typeof visitorAt>>) => Promise<boolean>][]) {
       const x = await visitorAt(what);
       expect(await past(`conversations WHERE id = '${x.conversationId}'`, () => remove(x))).toBe(true);
       expect(await sql`SELECT 1 FROM conversations WHERE id = ${x.conversationId}`).toHaveLength(0);
