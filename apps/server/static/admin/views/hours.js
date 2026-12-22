@@ -455,14 +455,15 @@ function draw(main, view, savedAt = null, orgZone = null) {
         yearly.addEventListener("change", () => (e.yearly = yearly.checked));
         const note = h("input", { name: `hours.exceptions.${i}.note`, value: e.note, maxlength: 100, placeholder: tx("e.g. Christmas"), "aria-label": tx("Special day {0}: note for the team (optional)", i + 1), "data-label": tx("Special day {0}: note for the team", i + 1) });
         note.addEventListener("input", () => (e.note = note.value));
-        note.classList.add("hours-note");
         return h(
           "div",
           { class: "hours-day hours-special" },
-          date,
+          // The date and the note each in a box of their own in the row's grid: a refusal (empty, a day twice) stands
+          // right under its field, not in a cell of its own somewhere in the grid.
+          h("div", { class: "hours-date" }, date),
           h("label", { class: "check small hours-yearly" }, yearly, tx("Every year")),
           rangesBox(e.ranges, `hours.exceptions.${i}.ranges`, label).el,
-          note,
+          h("div", { class: "hours-note" }, note),
           write
             ? h("button", {
                 class: "btn ghost small hours-remove",
