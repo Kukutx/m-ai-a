@@ -2,6 +2,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
+import { filterField } from "../lib/filters.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
@@ -691,12 +692,12 @@ function usageDetails(usage, models, days, exportFrom) {
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
   const bucket = h(
     "select",
-    { name: "bucket", "aria-label": tx("One row per") },
+    { name: "bucket" },
     [["hour", tx("One row per hour")], ["day", tx("One row per day")], ["month", tx("One row per month")]].map(([v, t]) => h("option", { value: v, text: t, selected: v === "day" })),
   );
   const by = h(
     "select",
-    { name: "by", "aria-label": tx("Split by") },
+    { name: "by" },
     [["organisation", tx("For the whole organization")], ["assistant", tx("Per assistant")], ["widget", tx("Per widget")], ["connection", tx("Per AI model")]].map(([v, t]) => h("option", { value: v, text: t })),
   );
   return h(
@@ -706,9 +707,9 @@ function usageDetails(usage, models, days, exportFrom) {
     h("p", { class: "muted small", text: tx("Last {0} days", days) }),
     h(
       "div",
-      { class: "row toolbar" },
-      bucket,
-      by,
+      { class: "row toolbar filters" },
+      filterField(tx("One row per"), bucket),
+      filterField(tx("Split by"), by),
       exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV): conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: bucket.value, by: by.value })),
     ),
     h(

@@ -366,7 +366,7 @@ async function evalSuite(main, id) {
           h("h2", { text: tx("Run") }),
           h(
             "div",
-            { class: "row" },
+            { class: "row filters" },
             h("label", { class: "check" }, tx("Assistant"), target),
             h("label", { class: "check" }, tx("Version"), version),
             h("label", { class: "check" }, judge, tx("Let an AI model compare answers with the reference answers")),
