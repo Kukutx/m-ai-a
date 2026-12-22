@@ -107,9 +107,9 @@ export interface MovedAway {
 /**
  * A request just moved to `team` (null: the general queue) while nobody of it can answer now (1.0.55), for the widget
  * and the channels alike: the group's page and contacts (none: the assistant's), as a request made then gets them, and
- * (1.0.56) the line that says so, in `language` (else the conversation's): where the request went and, outside the hours that hold
- * for that group, when someone is back; within them only that nobody is there now. Null while someone of it can answer,
- * and without operator hours.
+ * (1.0.56) the line that says so, in `language` (else the conversation's): where the request went and, outside the hours
+ * that hold for that group, when someone is back; within them only that nobody is there now. Null while someone of it can
+ * answer, and without operator hours.
  */
 export async function movedAway(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id" | "assistant_id">, team: TeamRow | null, language?: string): Promise<MovedAway | null> {
   const now = new Date();
