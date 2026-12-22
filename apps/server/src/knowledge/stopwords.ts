@@ -287,8 +287,63 @@ export const PHRASE_OPENERS: readonly string[] = [
   "os", "um", "uma", "dos", "das", "na", "nos", "nas", "ao", "aos", "pelo", "pela", "com", "em",
 ];
 
-/** Prepositions of absence: what follows states a condition on the earlier request ("¿Y sin cita previa?"), never a thing. */
-export const PRIVATIVE_PREPOSITIONS: readonly string[] = ["senza", "without", "sin", "sans", "ohne", "sem"];
+/**
+ * Words that open a condition on the earlier request: comitative and privative prepositions. What is named after them
+ * never names another service ("¿Y sin cita previa?", "And with no appointment?", "Et avec un ISEE bas ?").
+ */
+export const CONDITION_PREPOSITIONS: readonly string[] = ["con", "with", "mit", "avec", "com", "senza", "without", "sin", "sans", "ohne", "sem"];
+
+/**
+ * Privative nouns with their preposition, by language, that open a condition like "sin" ("¿Y a falta de tarjeta
+ * sanitaria?"): those that are also a kind word ("¿Qué hace falta?"), so they would not count as the follow-up's own words.
+ */
+export const PRIVATIVE_PHRASES: Readonly<Record<string, readonly string[]>> = {
+  es: ["falta de"],
+};
+
+/**
+ * Relative "who" pronouns, by language: after a preposition they open a qualifier ("per chi ha l'ISEE basso", "for those
+ * who work") or after a word they describe ("the office who handles"), after "and" only with a negation after them ("e chi
+ * non ha la carta"); French "qui" is not Italian "qui" (here).
+ */
+export const QUALIFIER_PRONOUNS: Readonly<Record<string, readonly string[]>> = {
+  it: ["chi"],
+  en: ["who", "whom"],
+  de: ["wer"],
+  es: ["quien", "quienes"],
+  fr: ["qui"],
+  pt: ["quem"],
+};
+
+/**
+ * Negations and privative words, by language, without accents: after a "who" they make it a condition ("E chi non ha la
+ * carta d'identità?", "Et celui qui n'a pas…", "And anyone who lacks…"), not a question ("E chi può chiederla?").
+ */
+export const NEGATIONS: Readonly<Record<string, readonly string[]>> = {
+  it: ["non", "senza", "mai"],
+  en: ["not", "no", "never", "don", "doesn", "didn", "haven", "hasn", "without", "lack", "lacks", "lacking"],
+  de: ["nicht", "kein", "keine", "keinen", "keinem", "keiner", "ohne", "nie"],
+  es: ["no", "sin", "nunca"],
+  fr: ["ne", "n", "pas", "sans", "jamais"],
+  pt: ["nao", "sem", "nunca"],
+};
+
+/**
+ * Words of the by-language tables above and below that are common words in another language: Italian "qui" (here),
+ * Italian "si" and Spanish "se" (pronouns), Italian "ne" (pronoun). A question of no detected language (English, a short
+ * one) uses the others.
+ */
+export const AMBIGUOUS_ACROSS_LANGUAGES: readonly string[] = ["qui", "si", "se", "ne"];
+
+/** Conditional conjunctions, by language ("E se non ho lo SPID?", "¿Y si no tengo cita previa?"): "si" is a pronoun in Italian, "se" in Spanish. */
+export const CONDITIONAL_CONJUNCTIONS: Readonly<Record<string, readonly string[]>> = {
+  it: ["se"],
+  en: ["if"],
+  de: ["wenn", "falls"],
+  es: ["si"],
+  fr: ["si"],
+  pt: ["se"],
+};
 
 /** Of those, the ones that open a phrase also in a question of no language detected ("Si paga il bollo?"). */
 export const UNDETECTED_OPENERS: readonly string[] = ["il"];
