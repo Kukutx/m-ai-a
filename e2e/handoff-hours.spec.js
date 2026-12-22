@@ -82,15 +82,21 @@ async function askOutside(page, widgetId) {
   return { panel, box };
 }
 
-test("outside the hours: the person button says when the team is back; the form is off unless the widget turns it on", async ({ page, request }) => {
+test("outside the hours: the start screen and the person button say when the team is back; the form is off unless the widget turns it on", async ({ page, request }) => {
   const w = await handoffWidget(request);
   try {
     await w.admin("PUT", "/operator-hours", { hours: closedNow() });
     await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
     await page.getByRole("button", { name: "Assistente virtuale" }).click();
     const panel = page.locator(".ga-panel");
-    // No line on the start screen (1.0.50): the person button's dot, and its name and tooltip, say it.
-    await expect(panel.locator(".ga-avail")).toHaveCount(0);
+    // The start screen says it before anyone asks (1.0.55): the way to a person, with when the team is back under it.
+    const row = panel.locator(".ga-team");
+    await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-open", "false");
+    // Named by what a tap does: outside the hours with nothing passed on, the office's contacts.
+    await expect(row.locator(".ga-team-text > b")).toHaveText("Contatti dell'ufficio");
+    await expect(row.locator(".ga-team-text > span")).toHaveText(/^Il team torna /);
+    // The header's person button too: its dot, and its name and tooltip.
     const person = panel.locator('button[aria-label^="Parla con un operatore. Il team torna"]');
     await expect(person).toBeVisible();
     await expect(person).toHaveAttribute("data-open", "false");

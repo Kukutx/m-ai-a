@@ -8,7 +8,8 @@ export const RESOURCES = {
   help: tx("Help"), insights: tx("Insights"), installation: tx("Language and organization"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
   "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), outgoing: tx("Message to send"),
   "handoff-mail": tx("Office e-mail"), teams: tx("Group"), "team-order": tx("Group order"),
-  "team-settings": tx("Group settings"), playbooks: tx("Playbook"), "public-name": tx("Name people see"), readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
+  "team-settings": tx("Group settings"), playbooks: tx("Playbook"), presence: tx("Available or away"), "public-name": tx("Name people see"),
+  readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
   settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
   tenant: tx("Organization"), users: tx("Console user"), vendor: tx("Vendor details"), webhooks: tx("Webhook"), widgets: tx("Widget"),
 };

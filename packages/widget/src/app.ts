@@ -54,6 +54,7 @@ import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
 import { fitViewport, watchRoom } from "./viewport-fit.js";
+import { syncTeamRows } from "./views/availability.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -105,6 +106,8 @@ class App {
   private readonly nav = new Nav();
   private readonly chat: ChatController;
   private opened = false;
+  /** The start screen's team row read again (teamClock). */
+  private teamTimer?: ReturnType<typeof setTimeout>;
   private expanded = false;
   private built = false;
   private configPromise: Promise<void> | null = null;
@@ -402,6 +405,9 @@ class App {
       window.removeEventListener("pagehide", this.onPageHide);
       window.removeEventListener("resize", this.fitMenu);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      // Closed for good: a read still on its way arms no clock on the widget taken off the page (teamClock).
+      this.opened = false;
+      clearTimeout(this.teamTimer);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
       this.mediaFull?.removeEventListener?.("change", this.onFull);
@@ -604,6 +610,7 @@ class App {
     // Desktop opens from the visitor take focus into the view (see focusView).
     const desktop = !this.ctx.options.inline && !auto && !this.mediaFull?.matches && !this.mediaCoarse?.matches;
     this.opened = true;
+    this.teamClock();
     chat.human.look(!document.hidden);
     // The host page may have changed its colours since the last time.
     this.applyTheme();
@@ -737,6 +744,7 @@ class App {
   private close() {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
+    clearTimeout(this.teamTimer);
     this.resumed = false;
     this.gateSeq++;
     this.decided();
@@ -808,6 +816,8 @@ class App {
     if (!this.opened) return;
     if (!document.hidden) this.note.clear();
     this.chat.human.look(!document.hidden);
+    // Back on the page: the start screen's team row read again at once; hidden, it is not read.
+    this.teamClock(true);
     // The page hidden or left with the chat open (another page of the site): the visitor was here until now.
     if (document.hidden) this.markActive(false);
   };
@@ -1173,6 +1183,8 @@ class App {
         if (still) void chat.load(id);
         else this.syncPrevious();
       },
+      askPerson: () => void this.requestHandoff(),
+      personAsked: () => chat.human.pending || chat.human.mode === "human",
     });
     this.list = new MessageView(body, {
       env,
@@ -1549,6 +1561,19 @@ class App {
     this.syncLauncher();
   }
 
+  /**
+   * While the panel is open on a visible page with operator hours and nothing asked (1.0.55): the settings read again at
+   * the next whole minute (`now`: at once), whatever the view, so the start screen's row and the person button follow who
+   * is online and their times and days stay right; midnight and the hours' opening and closing fall on a whole minute in
+   * any time zone. Closed, hidden or asked: nothing is read.
+   */
+  private teamClock(now = false) {
+    clearTimeout(this.teamTimer);
+    const { human } = this.chat;
+    const shown = () => this.opened && !document.hidden && !human.pending && human.mode !== "human" && !!availability(this.env);
+    if (shown()) this.teamTimer = setTimeout(() => void (shown() && this.freshSettings().then(() => this.syncHandoff())), now ? 0 : 60500 - (this.client.now() % 60e3));
+  }
+
   /** Handoff button and header subtitle: waiting for a person, a person answering, or the configured subtitle. */
   private syncHandoff() {
     if (!this.built) return;
@@ -1567,6 +1592,9 @@ class App {
       this.handoffBtn.setAttribute("aria-disabled", "true");
       this.failed?.remove();
     } else this.handoffBtn.removeAttribute("aria-disabled");
+    // The start screen's row says the same (1.0.55), from the settings last read.
+    syncTeamRows(this.body, this.env, requested);
+    this.teamClock();
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();

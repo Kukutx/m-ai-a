@@ -57,6 +57,8 @@ export default {
   answerReady: "Përgjigjja është gati",
   poweredBy: "Asistent virtual",
   talkToHuman: "Flisni me një operator",
+  teamLeave: "Lini një kërkesë për ekipin",
+  teamContacts: "Kontaktet e zyrës",
   approvalNeeded: "Dëshironi ta lejoni këtë veprim?",
   allow: "Lejo",
   deny: "Mos lejo",

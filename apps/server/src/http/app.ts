@@ -28,6 +28,7 @@ import { mcpRoutes } from "../mcp/server.js";
 import { adminMcpRoutes } from "./routes/adminMcp.js";
 import { adminModelRoutes } from "./routes/adminModels.js";
 import { operatorHoursRoutes } from "./routes/operatorHours.js";
+import { presenceRoutes } from "./routes/presence.js";
 import { installationRoutes } from "./routes/installation.js";
 import { handoffMailRoutes } from "./routes/handoffMail.js";
 import { teamRoutes } from "./routes/teams.js";
@@ -66,6 +67,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   adminMcpRoutes(app, s);
   adminModelRoutes(app, s);
   operatorHoursRoutes(app, s);
+  presenceRoutes(app, s);
   installationRoutes(app, s);
   handoffMailRoutes(app, s);
   teamRoutes(app, s);
