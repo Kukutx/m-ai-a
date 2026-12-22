@@ -2710,8 +2710,9 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => w.$(".ga-msg-assistant .ga-propose"));
     // Proposed and closed: both said, each a line of its own under the name, both in the button's name.
     expect(labels(w)).toEqual(["Tributi Consigliato Non disponibile ora", "Anagrafe", WORDS.any, HO.no]);
-    expect(w.$$(".ga-teams .ga-btn-primary").map((b) => b.textContent)).toEqual(["Tributi Consigliato Non disponibile ora"]);
-    expect(w.$$(".ga-teams .ga-btn-primary small").map((m) => m.textContent)).toEqual([WORDS.suggested, WORDS.unavailable]);
+    expect(w.$$(".ga-teams .ga-btn")[0]!.querySelectorAll("small")).toHaveLength(2);
+    // Closed, it looks as the others: in the primary colour it looked open, or chosen already (1.0.56).
+    expect(w.$$(".ga-teams .ga-btn-primary")).toEqual([]);
     w.$$(".ga-propose button")[1]!.click();
     await until(() => s.handoffs().length === 1);
     expect(s.handoffs()[0]!.body).toEqual({ proposalId: "msg_a", teamId: "team_a" });
@@ -2720,6 +2721,24 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => v.person()?.hidden === false);
     v.person()!.click();
     await until(() => v.$(".ga-team-pick"));
+  });
+
+  it("a proposed group someone of which can answer is the primary button", async () => {
+    server({
+      config: withTeams(),
+      runs: [[
+        ["run.started", {}],
+        ["message.started", { messageId: "msg_a" }],
+        ["handoff.proposed", { messageId: "msg_a", ...HO, lang: "it", teams: TEAMS, proposedTeamId: "team_a", teamTexts: WORDS }],
+        ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000), handoffProposed: true } }],
+        ["run.completed", { usage: null }],
+      ]],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("Mi serve un certificato");
+    await until(() => w.$(".ga-msg-assistant .ga-propose"));
+    expect(w.$$(".ga-teams .ga-btn-primary").map((b) => b.textContent)).toEqual(["Anagrafe Consigliato"]);
   });
 
   const HANDOFF = "/v1/conversations/conv_1/handoff";

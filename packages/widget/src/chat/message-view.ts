@@ -702,12 +702,13 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   const button = (text: string, k: string, primary?: boolean, marks: (string | false)[] = []) =>
     h("button", { class: primary ? "ga-btn ga-btn-primary" : "ga-btn", type: "button", "aria-disabled": p.busy && "true", "data-k": k }, h("span", { text }), ...marks.flatMap((m) => (m ? [" ", h("small", { text: m })] : [])));
   // With groups (1.0.55): one button per group, the proposed one first and marked, then «not sure» (none), then No. A
-  // group nobody of which can answer now says so, the proposed one too.
+  // group nobody of which can answer now says so, the proposed one too, which is then drawn as the others (1.0.56): in the
+  // primary colour it looked open, or chosen already.
   const g = x.groups;
   const pick = g ? para("p", g.words.pick, " ga-team-pick") : null;
   const choices = g
     ? [...g.list].sort((a, b) => +(b.id === g.proposed) - +(a.id === g.proposed)).map((team) => {
-        const b = button(team.name, `t:${team.id}`, team.id === g.proposed, [team.id === g.proposed && g.words.suggested, !team.open && g.words.unavailable]);
+        const b = button(team.name, `t:${team.id}`, team.open && team.id === g.proposed, [team.id === g.proposed && g.words.suggested, !team.open && g.words.unavailable]);
         b.addEventListener("click", () => d.answer(vm, true, team.id));
         return b;
       })
