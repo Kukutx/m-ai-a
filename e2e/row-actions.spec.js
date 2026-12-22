@@ -1,7 +1,7 @@
 // What can be done with a row of a list (1.0.56, lib/ui.js rowAction): a word on a large screen, an icon on a small laptop
 // (on a phone: row-actions-phone.spec.js), always with the word as its name; what deletes keeps its word. The row looks
 // the same whether it is pointed at or not.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
 const shown = (page) => page.locator(PAGE);
@@ -17,7 +17,7 @@ const actions = (page) =>
           const word = b.querySelector(".row-act-name") ?? b;
           const style = getComputedStyle(word);
           const box = b.getBoundingClientRect();
-          return { name: b.getAttribute("aria-label") ?? b.textContent, menu: b.matches(".row-more"), word: b.textContent.trim() !== "" && style.opacity !== "0", icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: !b.querySelector(".icon") || b.querySelector(".icon").getBBox().width > 0, width: box.width, height: box.height, top: box.top };
+          return { name: b.getAttribute("aria-label") ?? b.textContent, menu: b.matches(".row-more"), word: b.textContent.trim() !== "" && style.opacity !== "0", icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: [...b.querySelectorAll(".icon path")].every((path) => path.getAttribute("d")), width: box.width, height: box.height, top: box.top };
         }),
     ), PAGE);
 
@@ -55,7 +55,8 @@ for (const [width, height, small] of [
           expect(rows.length, view).toBeGreaterThan(0);
           for (const row of rows) {
             const own = row.filter((a) => !a.menu);
-            expect(own.map((a) => a.name), view).toEqual(names);
+            // A widget another test left paused offers the way back.
+            expect(own.map((a) => a.name.replace("Resume", "Pause")), view).toEqual(names);
             for (const a of own) {
               const keepsWord = a.name === "Delete";
               expect({ name: a.name, word: a.word, icon: a.icon }, view).toEqual({ name: a.name, word: keepsWord || !small, icon: small && !keepsWord });
@@ -118,6 +119,82 @@ for (const [width, small] of [
     await button.focus();
     await expect(name).toHaveCSS("opacity", "1");
   });
+
+for (const [width, small] of [
+  [1366, true],
+  [1526, false],
+])
+  test(`Insights: every question's actions have their icon and their word at ${width} px`, async ({ page }) => {
+    const insights = await (await page.request.get("/v1/admin/insights?days=7", { headers: headers() })).json();
+    const at = "2026-12-20T08:00:00Z";
+    await page.route("**/v1/admin/insights?*", (route) => route.fulfill({ json: {
+      ...insights,
+      knowledgeGaps: [{ question: "Where do I pay the waste tax?", count: 4, gapKey: "gap-1", lastAskedAt: at, assistantIds: [] }],
+      topQuestions: [{ question: "When is the office open?", count: 9 }],
+      downvoted: [{ messageId: "m-1", question: "Can I book online?", answer: "I could not find it.", comment: null, createdAt: at, assistantId: null, corrected: null }],
+    } }));
+    await page.setViewportSize({ width, height: 790 });
+    await signIn(page);
+    await openPage(page, "insights");
+    const rows = (await actions(page)).filter((row) => row.length);
+    expect(rows.map((row) => row.map((a) => a.name))).toEqual([["Write the answer", "Add to a test set"], ["Correct this answer"], ["Add to suggested questions"]]);
+    for (const a of rows.flat()) expect({ name: a.name, icon: a.icon, word: a.word, drawn: a.drawn }).toEqual({ name: a.name, icon: small, word: !small, drawn: true });
+  });
+
+test("My account: a passkey's actions are as tall as each other, with words and with icons", async ({ page }) => {
+  const at = "2026-12-20T08:00:00Z";
+  // An account that signs in with a password and has two passkeys, so that Remove is offered.
+  await page.route("**/v1/admin/me/security", async (route) => {
+    const res = await route.fetch();
+    const passkeys = ["Laptop", "Phone"].map((name) => ({ id: name.toLowerCase(), name, createdAt: at, lastUsedAt: null }));
+    await route.fulfill({ response: res, json: { ...(await res.json()), password: true, localPasswords: true, secondFactors: ["passkey"], recoveryCodesLeft: 8, passkeys } });
+  });
+  const id = await signInAs(page, "agent");
+  try {
+    await page.evaluate(() => (location.hash = "#/account"));
+    const rename = shown(page).locator(".row-act");
+    await expect(rename).toHaveCount(2);
+    for (const [width, small] of [[1526, false], [1366, true]]) {
+      await page.setViewportSize({ width, height: 790 });
+      for (const button of await rename.all()) {
+        await expect(button).toHaveAccessibleName("Rename");
+        await expect(button.locator(".icon")).toBeVisible({ visible: small });
+        const [box, next] = await button.evaluate((el) => [el, el.nextElementSibling].map((b) => { const r = b.getBoundingClientRect(); return { top: r.top, height: r.height, text: getComputedStyle(b).fontSize }; }));
+        expect(next.text, `${width} px`).toBe(box.text);
+        expect(next.height, `${width} px`).toBeCloseTo(box.height, 0);
+        expect(next.top, `${width} px`).toBeCloseTo(box.top, 0);
+      }
+    }
+  } finally {
+    await page.request.delete(`/v1/admin/users/${id}`, { headers: headers() });
+  }
+});
+
+test("in a long dialog on a large screen, an action's word passes under the dialog's foot with its button", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  await openPage(page, "webhooks");
+  await shown(page).getByRole("button", { name: "New webhook" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New webhook" });
+  const over = await dialog.evaluate(async (dlg) => {
+    const { rowAction } = await import("/admin/lib/ui.js");
+    const foot = dlg.querySelector(".form-actions");
+    for (let i = 0; i < 60; i++) foot.before(Object.assign(document.createElement("p"), { className: "row" }));
+    dlg.querySelectorAll("form>p.row").forEach((p, i) => p.append(rowAction("plus", `Add row ${i}`)));
+    const body = dlg.querySelector(".dlg-body");
+    body.scrollTo(0, 0);
+    const middle = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    // The first word below the dialog's edge, scrolled to the middle of the foot. It takes no pointer; here it must, to
+    // tell what is drawn on top.
+    const word = [...dlg.querySelectorAll(".row-act-name")].find((w) => middle(w).y > foot.getBoundingClientRect().bottom);
+    body.scrollBy(0, middle(word).y - middle(foot).y);
+    word.style.pointerEvents = "auto";
+    const at = middle(word);
+    return { apart: Math.round(Math.abs(at.y - middle(foot).y)), top: document.elementFromPoint(at.x, at.y)?.closest(".form-actions, .row-act")?.className };
+  });
+  expect(over.apart).toBeLessThan(2);
+  expect(over.top).toMatch(/form-actions/);
+});
 
 test.describe("with the keyboard on a small laptop", () => {
   test.use({ viewport: { width: 1366, height: 768 } });

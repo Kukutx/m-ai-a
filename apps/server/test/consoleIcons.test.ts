@@ -28,4 +28,25 @@ describe("the console's icons", () => {
     expect(asked.has("copy")).toBe(true);
     expect([...asked].filter(([name]) => !icon(name).querySelector("path")?.getAttribute("d"))).toEqual([]);
   });
+
+  it("come first in every call of rowAction, and of a page's own function around it, then the text", () => {
+    // A glyph: one of the names above, one or the other, or the function's own parameter; a text: tx(…), or a variable
+    // that holds one. Without the glyph the button would show the source of its click handler.
+    const glyph = String.raw`\s*(?:"[a-z]+"|\w+ \? "[a-z]+" : "[a-z]+"|(?:\w+\.)?glyph)\s*,`;
+    const text = String.raw`\s*(?:\w+ \? )?(?:tx\(|(?:\w+\.)?(?:label|text)\b)`;
+    const right = new RegExp(`^${glyph}${text}`);
+    const wrong: string[] = [];
+    let calls = 0;
+    for (const file of readdirSync(DIR, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".js"))) {
+      const source = readFileSync(join(DIR, file), "utf8");
+      const around = [...source.matchAll(/\bconst (\w+) = \((\w+)[^)]*\) =>.*?\browAction\(\2,/g)].map((m) => m[1]!);
+      for (const call of source.matchAll(new RegExp(`(?<!function )\\b(?:${["rowAction", ...around].join("|")})\\(`, "g"))) {
+        calls++;
+        const args = source.slice(call.index + call[0].length, call.index + call[0].length + 200);
+        if (!right.test(args)) wrong.push(`${file}:${source.slice(0, call.index).split("\n").length} ${call[0]}${args.split("\n")[0]!.slice(0, 80)}`);
+      }
+    }
+    expect(calls).toBeGreaterThan(20);
+    expect(wrong).toEqual([]);
+  });
 });
