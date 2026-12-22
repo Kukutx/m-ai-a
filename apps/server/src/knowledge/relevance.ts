@@ -86,6 +86,26 @@ export function sameWord(term: string, token: string, _language?: string | null)
   return NUMBER_ENDINGS.some(([one, many]) => numberPair(t, d, one, many) || numberPair(d, t, one, many)) || compound(t, d) || compound(d, t);
 }
 
+/**
+ * Every other form sameWord takes for the same word, compounds aside, for looking a word up instead of comparing it with
+ * each (inbox/teamFit.ts). `word` in lower case, without accents. `shortest`: the least letters left before an ending that
+ * has two or more ("buca" and "buche" with 2); sameWord asks for three.
+ */
+export function numberForms(word: string, shortest = 3): string[] {
+  if (word.length < 4 || !/^[a-z]+$/.test(word)) return [];
+  const forms = new Set<string>();
+  for (const [one, many] of NUMBER_ENDINGS)
+    for (const [from, to] of [[one, many], [many, one]] as const) {
+      if (!word.endsWith(from)) continue;
+      const root = word.slice(0, word.length - from.length);
+      const single = from === one ? word : root + one;
+      if (one !== "" && one.length === many.length && single.length < 5) continue;
+      if (root.length >= (one.length > 1 ? shortest : 3) && root.length + to.length >= 4) forms.add(root + to);
+    }
+  forms.delete(word);
+  return [...forms];
+}
+
 /** Whether `long` is a compound that ends in `word` ("schulmensa", "mensa"): a word of five letters or more after four or more. */
 const compound = (word: string, long: string) => word.length >= 5 && long.length - word.length >= 4 && long.endsWith(word);
 

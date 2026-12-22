@@ -106,6 +106,8 @@ export const SSE_ACCESS_CHECK_MS = 30_000;
 export const SSE_IDENTITY_CHECK_MS = 1_000;
 /** A run that ended this long ago without a final event lost its executor: the stream ends it itself. */
 const RUN_ENDED_MS = 10_000;
+/** Cards of the person button (1.0.56, `ask`) for each request for a person the limits allow: opening one asks nobody. */
+const CARDS_PER_HANDOFF = 10;
 
 const owner = (c: Context<AppEnv>): Owner => {
   const s = c.get("session");
@@ -893,7 +895,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "not offer is 409 `team_not_offered` (nothing is recorded). 1.0.56, when the organization lets requests find their group by themselves " +
         "(`handoff.auto` in the settings): without `teamId` the request goes to the group that clearly fits what the visitor wrote, the result names it (`team`) and " +
         "carries the card to change it (`change`), which a `teamId` sent while nobody has taken the request does; with `ask`, the visitor is asked first where they " +
-        "must be: 409 `handoff_ask` with the `card` (nothing is recorded).",
+        "must be: 409 `handoff_ask` with the `card` (nothing is recorded, and it does not count as a request: the limit on cards is ten times as wide). " +
+        "`change` with the `teamId` chosen on the `change` card moves only a request that waits: 409 `handoff_not_waiting` once it does not.",
       auth: "session",
       body: HandoffRequest,
       response: { status: 200, schema: HandoffResult },
@@ -906,8 +909,16 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
       if (!assistant?.handoff.enabled) throw badRequest("human handoff is not enabled for this assistant");
       requireAck(c, conv);
-      await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
-      await s.limiter.hit(`handoff:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.HANDOFFS_PER_HOUR_IP, 3600);
+      const count = async (tx?: Parameters<typeof s.limiter.hit>[3]) => {
+        await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600, tx);
+        await s.limiter.hit(`handoff:ip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.HANDOFFS_PER_HOUR_IP, 3600, tx);
+      };
+      // The person button that may only open a card (1.0.56, `ask`) asks nobody: it has its own, wider limits, and counts as
+      // a request when it makes one.
+      if (body.ask) {
+        await s.limiter.hit(`handoff:ask:${sess.widgetId}:${sess.subjectId}`, 10 * CARDS_PER_HANDOFF, 3600);
+        await s.limiter.hit(`handoff:askip:${sess.widgetId}:${c.get("clientIp")}`, s.cfg.HANDOFFS_PER_HOUR_IP * CARDS_PER_HANDOFF, 3600);
+      } else await count();
       // An offer of the assistant the visitor accepts: asked during an answer, as without a confirmation, with its reason.
       let proposal: { reason: string | null } | null = null;
       if (body.proposalId) {
@@ -931,6 +942,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           teamId: body.teamId,
           proposalId: body.proposalId ?? null,
           ask: body.ask,
+          count: body.ask ? count : undefined,
+          change: body.change,
         },
       );
       return c.json(result);

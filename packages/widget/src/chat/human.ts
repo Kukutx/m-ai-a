@@ -332,10 +332,9 @@ export class Human {
     // A contact left in another tab: the line of thanks in place of the form here too.
     if (given !== this.contactGiven) for (const m of this.chat.messages) if (m.contacts || m.handoff) this.d.view.changed(m);
     this.contactGiven = given;
-    if (waiting && !this.waiting) {
-      this.lastEnded = null;
-      this.closeOffers();
-    }
+    if (waiting) this.lastEnded = null;
+    // A wait that begins answers the open offers; one that ends takes the card to change its group (1.0.56) with it.
+    if (waiting !== this.waiting) this.closeOffers();
     this.waiting = waiting;
     this.times(conv);
     this.sync();
@@ -745,7 +744,7 @@ export class Human {
     if (left()) return false;
     let r: HandoffResult | null;
     try {
-      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team, (!offer && this.d.env.cfg?.handoff?.auto) || undefined))));
+      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.id ?? undefined, team, offer ? undefined : this.d.env.cfg?.handoff?.auto, this.waiting || undefined))));
     } catch (err) {
       // The visitor is asked first (1.0.56): whether they want a person, naming the group, or which group.
       const card = (err as { details?: { card?: ProposalTexts } }).details?.card;

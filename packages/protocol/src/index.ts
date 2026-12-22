@@ -891,7 +891,12 @@ export const HandoffRequest = z.object({
    * recorded: 409 with `reason` `handoff_ask` and the `card` (HandoffCard). Without `ask`, a request no group clearly fits
    * goes to the general queue.
    */
-  ask: z.literal(true).optional(),
+  ask: z.boolean().optional(),
+  /**
+   * The visitor waits (1.0.56): a `teamId` moves only their waiting request, as chosen on its `change` card. When it waits
+   * no longer (cancelled, ended, handed back), nothing is recorded: 409 `handoff_not_waiting`.
+   */
+  change: z.boolean().optional(),
 });
 export type HandoffRequest = z.infer<typeof HandoffRequest>;
 
@@ -958,11 +963,7 @@ const HandoffAvailability = {
  */
 export const HandoffContacts = z.object({ phone: z.string().nullable(), email: z.string().nullable() });
 
-/**
- * The card that asks the visitor about a person, in their language: what `handoff.proposed` carries besides its message
- * (see there), and as the `card` of a 409 `handoff_ask` or the `change` of a request (1.0.56).
- */
-export const HandoffCard = z.object({
+const CardParts = z.object({
   question: z.string(),
   line: z.string(),
   yes: z.string(),
@@ -988,6 +989,14 @@ export const HandoffCard = z.object({
    */
   team: z.object({ id: Id, name: z.string() }).optional(),
 });
+
+/**
+ * The card that asks the visitor about a person, in their language: what `handoff.proposed` carries besides its message
+ * (see there), and as the `card` of a 409 `handoff_ask` or the `change` of a request (1.0.56). `change`, with `team` while
+ * there is another group: the card with every group, which a button (`changeLabel`) shows in this one's place when the
+ * visitor wants another group than `team` before they say "yes"; its answer is this card's, with the chosen `teamId`.
+ */
+export const HandoffCard = CardParts.extend({ change: CardParts.optional(), changeLabel: z.string().optional() });
 export type HandoffCard = z.infer<typeof HandoffCard>;
 
 /**
@@ -997,7 +1006,7 @@ export type HandoffCard = z.infer<typeof HandoffCard>;
  */
 const HandoffAssigned = {
   team: z.object({ id: Id, name: z.string() }).optional(),
-  change: HandoffCard.extend({ label: z.string() }).optional(),
+  change: CardParts.extend({ label: z.string() }).optional(),
 };
 
 export const HandoffResult = z.object({

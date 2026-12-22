@@ -31,6 +31,9 @@ export interface ProposalTexts {
   teamTexts?: TeamWords;
   /** Only the card that changes the group a request went to by itself (1.0.56): the words of the button that opens it. */
   label?: string;
+  /** The card naming one group (1.0.56): the card with every group, for a visitor who wants another one before saying Yes, and its button's words. */
+  change?: ProposalTexts;
+  changeLabel?: string;
 }
 
 /** A group on the card (1.0.55): `open`, whether someone of it can answer now. */

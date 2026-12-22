@@ -14,7 +14,7 @@ const KANA = /[\u3040-\u30ff]/u;
 const WORD = /[\p{L}\p{N}]+/gu;
 
 /** Without accents, as visitors often type ("perche" for "perché"). */
-export const stripAccents = (w: string): string => w.normalize("NFD").replace(/\p{M}+/gu, "").normalize("NFC");
+export const stripAccents = (w: string): string => (/^[\x00-\x7f]*$/.test(w) ? w : w.normalize("NFD").replace(/\p{M}+/gu, "").normalize("NFC"));
 
 // Applied to QUERIES only (documents keep every token): see stopwords.ts.
 const SEARCH_STOP = new Set([...SEARCH_STOP_WORDS, ...SEARCH_CJK_STOP]);

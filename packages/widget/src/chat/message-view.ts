@@ -720,12 +720,18 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
     : [];
   const yes = button(g ? g.words.any : (away?.leave ?? x.yes), "yes", !g);
   const no = button(away?.stay ?? x.no, "no");
+  // Another group than the one named (1.0.56): the card with every group in its place, answered as this one.
+  const other = p.texts?.change && button(p.texts.changeLabel!, "o");
+  other?.addEventListener("click", () => {
+    p.texts = p.texts!.change;
+    d.chat.human.offer(p.quiet);
+  });
   const described = [gone?.id, line?.id, back?.id, pick?.id, note?.id].filter(Boolean).join(" ");
   const card = h(
     "div",
     { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", ...inLang(x.lang), "aria-labelledby": q.id, "aria-describedby": described || undefined, "data-k": "card" },
     icon,
-    h("div", { class: "ga-propose-body" }, q, gone, line, back, cards, pick, h("div", { class: g ? "ga-confirm-row ga-teams" : "ga-confirm-row" }, ...choices, yes, no), note),
+    h("div", { class: "ga-propose-body" }, q, gone, line, back, cards, pick, h("div", { class: g ? "ga-confirm-row ga-teams" : "ga-confirm-row" }, ...choices, yes, no, other), note),
   );
   yes.addEventListener("click", () => d.answer(vm, true, g ? null : undefined));
   no.addEventListener("click", () => d.answer(vm, false));
