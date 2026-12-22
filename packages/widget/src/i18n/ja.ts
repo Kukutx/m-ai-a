@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "その間もアシスタントに質問できます。担当者からの返信はここに表示されます。",
   handoffWaitingFor: "担当者を待っています（{n}分）",
   requestLeft: "担当者にリクエストを残しました",
+  requestLeftTo: "リクエストを残しました：{team}",
   writeNeed: "ご用件をここに入力…",
   cancelRequest: "リクエストを取り消す",
   handoffCancelled: "リクエストを取り消しました。",

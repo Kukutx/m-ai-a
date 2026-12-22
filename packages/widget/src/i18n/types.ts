@@ -289,6 +289,8 @@ export interface Strings {
   handoffWaitingFor: string;
   /** Above the input instead, while nobody from the team can answer now or the request has no limit (1.0.54): it waits for the team, nobody is waited for. */
   requestLeft: string;
+  /** The same for a request to a group (1.0.56): `{team}`, its name. */
+  requestLeftTo: string;
   /** The input's placeholder while a request is left for the team and the visitor has not written since (1.0.54): an invitation, no promise. */
   writeNeed: string;
   /** The strip's button that cancels a waiting request (1.0.54; the server's `handoff.cancel`, in the request's language). */

@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "在此期间，您可以继续向 AI 助手提问，工作人员的回复会显示在这里。",
   handoffWaitingFor: "正在等待工作人员（已等待 {n} 分钟）",
   requestLeft: "已把请求留给工作人员",
+  requestLeftTo: "已把请求留给：{team}",
   writeNeed: "在这里写下您的需求…",
   cancelRequest: "取消请求",
   handoffCancelled: "您已取消人工服务请求。",

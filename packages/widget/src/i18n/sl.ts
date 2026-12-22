@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "Medtem lahko pišete pomočniku: odgovor operaterja se bo prikazal tukaj.",
   handoffWaitingFor: "Čakanje na operaterja: {n} min",
   requestLeft: "Zahteva puščena ekipi",
+  requestLeftTo: "Zahteva puščena: {team}",
   writeNeed: "Tukaj napišite, kaj potrebujete …",
   cancelRequest: "Prekliči zahtevo",
   handoffCancelled: "Preklicali ste zahtevo.",

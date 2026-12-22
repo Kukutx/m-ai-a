@@ -1641,12 +1641,13 @@ class App {
     // is there), and outside the hours when the team is back.
     const team = availability(this.env);
     const closed = team && !team.open ? team.text : null;
-    const left = this.chat.human.left;
-    const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
+    const { left } = this.chat.human;
+    const text = left ? this.chat.human.leftText(t) : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
     Object.assign(this.waitBar, { lang: l, dir: RTL.has(l) ? "rtl" : "ltr" });
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    // The settings' availability is in the interface's language.
-    const more = left ? this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
+    // The settings' availability is in the interface's language. Not for a request to a group (1.0.56), which may have
+    // hours of its own: its notice says when it is back.
+    const more = left ? !this.chat.human.team && this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
     this.waitMore.textContent = more || "";
     this.waitMore.lang = more === closed ? this.env.lang : l;
     this.waitMore.hidden = !more || this.nav.view === "paused";

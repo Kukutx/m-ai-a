@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "Ndërkohë mund t'i shkruani asistentit: përgjigjja e operatorit do të shfaqet këtu.",
   handoffWaitingFor: "Në pritje të një operatori prej {n} min",
   requestLeft: "Kërkesa u la për ekipin",
+  requestLeftTo: "Kërkesa u la për: {team}",
   writeNeed: "Shkruani këtu çfarë ju nevojitet…",
   cancelRequest: "Anulo kërkesën",
   handoffCancelled: "E anuluat kërkesën.",

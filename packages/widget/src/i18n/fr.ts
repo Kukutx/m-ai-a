@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "En attendant, vous pouvez écrire à l’assistant : la réponse d’un conseiller s’affichera ici.",
   handoffWaitingFor: "En attente d’un conseiller depuis {n} min",
   requestLeft: "Demande laissée à l’équipe",
+  requestLeftTo: "Demande laissée à : {team}",
   writeNeed: "Écrivez ici ce dont vous avez besoin…",
   cancelRequest: "Annuler la demande",
   handoffCancelled: "Vous avez annulé votre demande.",

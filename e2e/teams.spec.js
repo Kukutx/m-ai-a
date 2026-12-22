@@ -123,7 +123,7 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     await expect.poll(async () => (await call("GET", `/conversations/${id}`)).team?.name).toBe("Anagrafe");
     // The visitor reads where it went, and still waits, now for the other office, with no limit.
     await expect(panel.getByRole("log").getByText("La richiesta è stata passata a: Anagrafe. La risposta arriverà qui appena possibile.")).toBeVisible();
-    await expect(panel.locator(".ga-wait")).toBeVisible();
+    await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata a: Anagrafe");
 
     // Aldo opens it from his offices: the note and the history, with who moved it. His Inbox was open before the
     // offices were made: his next step in it (here «In attesa») finds them, without a reload.

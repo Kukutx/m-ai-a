@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "Meanwhile you can keep asking the assistant: a person's reply will appear here.",
   handoffWaitingFor: "Waiting for an operator for {n} min",
   requestLeft: "Request left for the team",
+  requestLeftTo: "Request left for: {team}",
   writeNeed: "Write here what you need…",
   cancelRequest: "Cancel the request",
   handoffCancelled: "You cancelled your request.",

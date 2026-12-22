@@ -120,6 +120,12 @@ export interface Messages {
   handoffRecorded: string;
   /** A request recorded within the hours while nobody of the team is online (1.0.54): as the widget's strip says, no time. */
   handoffRecordedSoon: string;
+  /**
+   * The same confirmations for a request to the group the visitor chose (1.0.56): `sent` as `handoff`, `back` as
+   * `handoffRecorded` (by the group's own hours when it has them), `soon` as `handoffRecordedSoon`. `{team}` is the
+   * group's name as written, after a colon: no article or case ending fits every name. No «office» or «team» beside it.
+   */
+  handoffTo: { sent: string; back: string; soon: string };
   /** A day and a time inside nextAvailable and handoffRecorded. */
   when: WhenMessages;
   /** Answer languages (1.0.47): the question is in a language the widget does not answer in. `{languages}`: the list of languageInList, joined as the language joins a list. */

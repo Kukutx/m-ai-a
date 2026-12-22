@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "Тим часом ви можете писати асистентові: відповідь оператора з’явиться тут.",
   handoffWaitingFor: "Очікування оператора: {n} хв",
   requestLeft: "Запит залишено команді",
+  requestLeftTo: "Запит залишено: {team}",
   writeNeed: "Напишіть тут, що вам потрібно…",
   cancelRequest: "Скасувати запит",
   handoffCancelled: "Ви скасували запит.",
