@@ -55,6 +55,7 @@ const EXEMPT: Record<string, string> = {
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
   "PATCH /v1/platform/sign-in-page": "the sign-in page's texts, images and provider: no credential",
   "PATCH /v1/platform/console-theme": "the consoles' theme: no credential",
+  "PATCH /v1/platform/console-frame": "the consoles' frame (band, pictures, footer): no credential",
   "DELETE /v1/platform/operators/{id}": "removes an operator: takes a way in away",
   "DELETE /v1/platform/keys/{id}": "revokes a platform key: takes a way in away",
 };
@@ -75,6 +76,7 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "m
   "GET /admin/*": "product file",
   "GET /admin/vendor/webauthn.js": "product file",
   "GET /admin/fonts/*": "product file",
+  "GET /admin/frame.css": "product file",
   "GET /console/*": "product file",
   "GET /widget/*": "product file",
   "GET /demo": "product file",
@@ -106,6 +108,7 @@ const SERVED: Record<string, { dir?: string; prefix?: string; urls: string[] }> 
   "GET /demo/demo.js": { urls: ["/demo/demo.js"] },
   "GET /admin/vendor/webauthn.js": { urls: ["/admin/vendor/webauthn.js"] },
   "GET /admin/fonts/*": { dir: resolveFontsDir() ?? undefined, prefix: "/admin/fonts/", urls: [] },
+  "GET /admin/frame.css": { urls: ["/admin/frame.css"] },
 };
 
 /** Pages meant to be framed, with the reason. None: such a page belongs on another host than the console's. */

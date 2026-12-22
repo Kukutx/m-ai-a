@@ -16,6 +16,7 @@ import { cappedFetch } from "./limits.js";
 import { blockedBy } from "../knowledge/safeFetch.js";
 import { atMost, dataLocation, privacyClass, worstClass, type Placed, type PrivacyClass } from "./location.js";
 import { regionOf } from "./region.js";
+import { configuredAddressProblem } from "./bedrockRules.js";
 import {
   ModelError,
   PromptFiltered,
@@ -260,6 +261,7 @@ export function readModelsFile(path: string, env: NodeJS.ProcessEnv = process.en
       const u = file[key]?.baseUrl;
       if (u !== undefined && !isHttpUrl(u)) problems.push(`${key}.baseUrl: "${u}" is not an http(s) address`);
     }
+    problems.push(...bedrockRuleProblems(file).map((p) => `${p.at}: ${p.text}`));
     for (const id of Object.hasOwn(file.aliases, PRIVATE_ALIAS) ? file.aliases[PRIVATE_ALIAS]! : []) {
       const d = file.deployments.find((x) => x.id === id);
       if (d && privacyClass(placed(d)) === "external") {
@@ -269,6 +271,28 @@ export function readModelsFile(path: string, env: NodeJS.ProcessEnv = process.en
     if (!problems.length) return { file, warnings, variables };
   }
   throw new Error(`${where}:\n${problems.map((p) => `    ${p}`).join("\n")}`);
+}
+
+/**
+ * AWS Bedrock's address rules on the models the operator configures, as on a model connected in the console (models/bedrockRules.ts):
+ * where (`deployments[i] ("id")`, `embeddings`, `rerank`) and the reason with its message, never the key.
+ */
+export function bedrockRuleProblems(file: ModelsFile): { at: string; text: string }[] {
+  const out: { at: string; text: string }[] = [];
+  const check = (at: string, d: { provider: string; baseUrl?: string | undefined; model?: string | undefined; apiKey?: string | undefined }) => {
+    if (d.baseUrl && !isHttpUrl(d.baseUrl)) return; // reported as not an http(s) address
+    const p = configuredAddressProblem(d);
+    if (p) out.push({ at, text: `${p.reason}: ${p.message}` });
+  };
+  file.deployments.forEach((d, i) => {
+    const v = d as { baseUrl?: string; model?: string; apiKey?: string };
+    check(`deployments[${i}] ("${d.id}")`, { provider: d.provider, baseUrl: v.baseUrl, model: v.model, apiKey: v.apiKey });
+  });
+  for (const key of ["embeddings", "rerank"] as const) {
+    const e = file[key];
+    if (e) check(key, { provider: "openai-compatible", baseUrl: e.baseUrl, apiKey: e.apiKey });
+  }
+  return out;
 }
 
 /** Defaults derived from env vars: every provider with credentials, then the offline fallback. */

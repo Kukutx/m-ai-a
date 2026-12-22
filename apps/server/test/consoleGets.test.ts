@@ -29,6 +29,7 @@ const WRITES: Record<string, string> = {
 const UNREACHED: Record<string, string> = {
   "GET /auth/brand/logo": "no sign-in logo is set here (consoleBrand.test.ts): it reads the logo",
   "GET /v1/admin/me/support-session": "a support session's own banner: a person gets 404 (supportAccess.test.ts reads it inside one)",
+  "GET /auth/frame/{slot}": "no frame picture is set here (consoleFrame.test.ts): it reads the picture",
 };
 
 /** The GETs not walked: they never read the console's cookie. */

@@ -283,9 +283,14 @@ test("Sign in again with another organization's key over a form with something t
   const form = page.getByRole("dialog", { name: "New assistant" });
   await form.getByRole("textbox", { name: /^Name\b/ }).first().fill("Typed by the one before");
 
+  // As in the test above: until the first «Sign in again», the waiting count read in the background answers as before,
+  // so the first one comes from Create, not from that read finding the ended session first.
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
   await form.getByRole("button", { name: "Create" }).click();
   const again = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(again).toBeVisible();
+  await page.unroute(WAITING);
   await again.locator('input[name="adminKey"]').fill(b.key);
   await again.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(again).toHaveCount(0);
@@ -306,11 +311,14 @@ test("after Sign in again was closed, a page of the menu asks again instead of d
   await page.evaluate(() => (location.hash = "#/assistants"));
   await expect(title(page)).toHaveText(/Assistants/);
 
-  // The key is revoked: the next page asks to sign in again, and Esc closes the dialog.
+  // The key is revoked: the next page asks to sign in again, and Esc closes the dialog. Until then the waiting count read
+  // in the background answers as before, so the first «Sign in again» comes from the menu (see the tests above).
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await page.locator('.nav [data-view="widgets"]').click();
   await expect(again).toBeVisible();
+  await page.unroute(WAITING);
   await page.keyboard.press("Escape");
   await expect(again).toHaveCount(0);
 

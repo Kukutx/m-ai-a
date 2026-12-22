@@ -168,8 +168,21 @@ async function alertHere(kind, conversationId, widgetId, key, asked = false) {
   await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind });
 }
 
+/** A waiting request as alerts tell it apart (1.0.55): moved to another group, it is new to that group's people. */
+export const requestKey = (c) => `${c.id}:${c.team?.id ?? ""}`;
+
+/**
+ * The requests to announce against the last answer `prev`: those not in it (by requestKey; by id against an answer kept
+ * before 1.0.55), and only those the server's alert goes to this person for (`alertMe`: their group's, or everyone's who
+ * may answer it). The count is not affected.
+ */
+export const freshRequests = (items, prev) => {
+  const known = new Set(prev?.keys ?? prev?.ids ?? []);
+  return items.filter((c) => c.alertMe === true && !known.has(prev?.keys ? requestKey(c) : c.id));
+};
+
 function announceNew(fresh) {
-  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${c.id}:${c.waitingSince ?? ""}`);
+  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${requestKey(c)}:${c.waitingSince ?? ""}`);
 }
 
 let running = null;
@@ -203,9 +216,8 @@ async function runCheck(force) {
       if (!watching()) return show(null);
       // Read again: another tab may have answered meanwhile, and told about the same requests.
       const prev = readShared();
-      const known = new Set(prev?.ids ?? []);
-      const fresh = prev && Date.now() - prev.at < RECENT ? items.filter((c) => !known.has(c.id)) : [];
-      const state = { at: Date.now(), ids, more: !!cursor };
+      const fresh = prev && Date.now() - prev.at < RECENT ? freshRequests(items, prev) : [];
+      const state = { at: Date.now(), ids, keys: items.map(requestKey), more: !!cursor };
       writeShared(state);
       show(state);
       if (fresh.length) announceNew(fresh);

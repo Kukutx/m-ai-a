@@ -97,7 +97,7 @@ describe("the menu", () => {
     // Changing the menu is deliberate: change it here too.
     expect(GROUPS.map((g) => [g.label, g.pages.map((p) => `${p.id}: ${p.title}`)])).toEqual([
       [null, ["overview: Overview"]],
-      ["Activity", ["inbox: Inbox", "hours: Operator hours", "conversations: Conversations", "insights: Insights"]],
+      ["Activity", ["inbox: Inbox", "hours: Operator hours", "teams: Groups", "conversations: Conversations", "insights: Insights"]],
       ["Build", ["assistants: Assistants", "models: AI models", "knowledge: Knowledge", "actions: Actions", "playbooks: Playbooks", "mcp: MCP servers", "evals: Quality tests"]],
       ["Deploy", ["widgets: Widgets", "channels: Channels", "webhooks: Webhooks"]],
       ["Administration", ["team: Team and sign-in", "audit: Audit log", "usage: Usage", "settings: Settings"]],
