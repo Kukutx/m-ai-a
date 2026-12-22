@@ -1136,8 +1136,29 @@ export const WidgetIcon = z.enum(["chat", "help", "support", "sparkle"]);
 export const WidgetIconChoice = z.enum([...WidgetIcon.options, "brand"]);
 /** The icon a widget shows when `brand` is chosen and the organization has no logo. */
 export const BRAND_ICON_FALLBACK = "chat";
-/** Widget design: default; institutional (public administration, Bootstrap Italia look, the site's brand colour); minimal; rounded. */
-export const WidgetPreset = z.enum(["default", "institutional", "minimal", "rounded"]);
+/**
+ * Widget design: default; institutional (public administration, Bootstrap Italia look, the site's brand colour); minimal;
+ * rounded; mascot (1.0.55: a character as the button's picture, a mark in the header and beside the answers, the
+ * character above the greeting; the pictures are the widget's own, else the installation's `WIDGET_MASCOT_*`).
+ */
+export const WidgetPreset = z.enum(["default", "institutional", "minimal", "rounded", "mascot"]);
+/**
+ * The installation's mascot pictures (1.0.55), which the `mascot` design shows where a widget sets none of its own:
+ * absolute addresses, null where the installation has none.
+ */
+export const MascotPictures = z.object({
+  /** The still picture on the button. */
+  button: z.string().nullable(),
+  /** Its moving version, played once when a page opens. */
+  buttonMoving: z.string().nullable(),
+  /** The mark in the chat's header. */
+  header: z.string().nullable(),
+  /** The mark beside the assistant's answers. */
+  message: z.string().nullable(),
+  /** The character above the greeting. */
+  welcome: z.string().nullable(),
+});
+export type MascotPictures = z.infer<typeof MascotPictures>;
 /** Icon of a start-screen link. */
 export const LinkIcon = z.enum(["link", "doc", "calendar", "user", "alert", "phone", "mail", "pin"]);
 /** Where the widget keeps the visitor's conversation and session: `session` forgets them when the tab closes (shared PCs). */
@@ -3561,7 +3582,14 @@ export const TenantSettings = z.object({
   /** Analyse the last 7 days every week and send the `insights.digest` webhook. */
   weeklyDigest: z.boolean(),
   /** Read-only: the server's defaults, used when the values above are null. null = none (keep forever, no daily limit). */
-  serverDefaults: z.object({ retentionDays: z.number().int().nullable(), dailyTokenBudget: z.number().int().nullable() }).optional(),
+  serverDefaults: z
+    .object({
+      retentionDays: z.number().int().nullable(),
+      dailyTokenBudget: z.number().int().nullable(),
+      /** The installation's mascot pictures for the `mascot` design (1.0.55); absent from older servers. */
+      mascot: MascotPictures.optional(),
+    })
+    .optional(),
   /** How the admin console looks: name, logo, accent colour, support contact. */
   brand: ConsoleBrand,
   /**

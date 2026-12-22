@@ -11,16 +11,17 @@
  * Each area's rules are in a file of their own under styles/, joined here in this order, which is their order in the
  * cascade: where rules for one element tie on specificity, the later area wins. A new rule goes in the file of the area
  * it styles; a rule that spans areas goes in styles/across.ts. After them, styles/institutional.ts: the institutional
- * preset's own look (as up to 1.0.53), under its host attribute data-ga-preset.
+ * preset's own look (as up to 1.0.53), under its host attribute data-ga-preset; then styles/mascot.ts, the mascot preset's.
  */
 import { ACROSS } from "./styles/across.js";
 import { COMPOSER } from "./styles/composer.js";
 import { HOME } from "./styles/home.js";
 import { INSTITUTIONAL } from "./styles/institutional.js";
+import { MASCOT } from "./styles/mascot.js";
 import { MESSAGES } from "./styles/messages.js";
 import { PANEL } from "./styles/panel.js";
 import { TOKENS } from "./styles/tokens.js";
 
-export const STYLES = TOKENS + PANEL + HOME + MESSAGES + COMPOSER + ACROSS + INSTITUTIONAL;
+export const STYLES = TOKENS + PANEL + HOME + MESSAGES + COMPOSER + ACROSS + INSTITUTIONAL + MASCOT;
 
 export { UNREAD_STYLES } from "./styles/launcher.js";
