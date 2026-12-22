@@ -77,13 +77,15 @@ Data leaves the server only towards the services that are configured.
 | **A model on your own servers** ("local model") | The same, but it stays on your infrastructure | As above. **Nothing leaves your servers** |
 | *Quotes only* mode (no model) | Nothing | — |
 
-Only if technical support has configured them:
+Only if you turn them on in the console or technical support configures them:
 
 | Recipient | What it receives |
 | --- | --- |
 | Search service for "meaning-based" search (embeddings) or reordering (reranker), if separate from the above | Passages of your knowledge, questions and searches. It can also run locally. Your knowledge goes to the embeddings service every time sources are synced, also for assistants that keep the data in-house: those protect visitors' questions, not your knowledge. If the knowledge itself must not leave, have this service run on your servers |
-| Webhooks (for example your help desk) | Events you choose; requests for a person include the conversation |
-| Actions and MCP servers (your other systems) | The data the assistant fills in to call them (for example an order number) |
+| Webhooks (for example your help desk) | Events you choose; requests for a person include the conversation and the contact the visitor left |
+| Actions and MCP servers (your other systems) | The data the assistant fills in to call them (for example an order number). An action for signed-in users only also receives who the user is (identifier, e-mail, name, groups) |
+| The messaging service of the channels that are on: Telegram, Meta (WhatsApp, Messenger, Instagram) or, for WhatsApp, a partner's gateway if the channel goes through one | Every message both ways, the number or identifier and the name of the person writing |
+| The AI model provider's web search, for assistants that search official websites | The words searched, without e-mail addresses, phone numbers and other recognizable personal data |
 | Single sign-on provider | Staff console sign-ins |
 | Off-site backup storage | Full copies of the database |
 | The product's release page (GitHub by default: `api.github.com` and `raw.githubusercontent.com`), only when the check for newer versions is on (`UPDATE_CHECK`, off by default) | Nothing of the organizations or the visitors: one request a day with the server's version number. Like any connection, it shows the server's IP address and the time |
@@ -210,19 +212,25 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 
 ## What to write in your privacy notice
 
-The privacy notice of your site needs a section about the assistant: start from the [template](#template) below. When you turn on one of these features, add the line that covers it.
+The privacy notice of your site needs a section about the assistant: start from the [template](#template) below. Then, for each feature that is on, add its sentence from the table and replace the parts in square brackets. The full list of who receives data is in [Who receives data](#who-receives-data).
 
-| If you turn on | Say in the privacy notice |
+| If this is on | Sentence to add to the privacy notice |
 | --- | --- |
-| An AI model that processes the data outside the EU | The provider's name, the country where it processes the data and the safeguards in its contract |
-| **Attachments** | That visitors can attach files and images, that the assistant reads them to answer and that they are kept with the conversation |
-| **Files to the team** | That files sent to a person of the team are seen by your staff and kept with the conversation |
-| **Voice input** | That the browser recognizes the speech: Chrome and Edge send the audio to their maker's online service. The assistant receives only the text |
-| **Leave-a-contact form** | That the e-mail address or phone number left is used by your staff to reply and is deleted with the conversation |
-| Talking to a person | That your staff read the conversation |
-| The **Telegram**, **WhatsApp**, **Messenger** and **Instagram** channels | The name of the service (Telegram or Meta): it receives every message and keeps it by its own terms |
-| **Remember signed-in users across conversations** | That the assistant remembers short facts a user shares, which they can see and delete |
-| The search of official websites | That the words searched go to the AI model's provider, which uses them for a web search |
+| An AI model that processes the data outside the EU | Your questions are processed by [provider] in [country], outside the European Union, with these safeguards: [safeguards in the contract]. |
+| Another provider for "meaning-based" search or for reordering the results | Your questions and searches are also processed by [provider], in [place], to find the content that helps to answer. |
+| The search of official websites | When the assistant searches official websites, the words searched are sent to [AI model provider], which uses them for a web search. |
+| **Attachments** | You can attach files and images: the assistant reads them to answer and keeps them with the conversation. |
+| **Files to the team** | Files sent to a person of our team are read by our staff and kept with the conversation. |
+| **Voice input** | Your browser recognizes the speech: Chrome and Edge send the audio to their maker's online service. The assistant receives only the text. |
+| **Remember signed-in users across conversations** | The assistant remembers short facts that you share, for later conversations. You can see and delete them in the chat. |
+| Talking to a person | If you ask to talk to a person, our staff read the conversation. |
+| **Leave-a-contact form** | Our staff use the e-mail address or phone number you leave to reply to you. In the assistant it is deleted with the conversation. |
+| **Replies by e-mail** to people who leave an address (**on by default**; turned off under **Settings**) | If you leave an e-mail address, our staff may reply by e-mail. The address and the reply go through the mail service [provider]; the e-mail sent is not deleted with the conversation. |
+| A webhook, for example to your help desk | Requests for a person, with the conversation and the contact you leave, also reach [name of the system], which keeps them for [period]. [If you send other events: say which data.] |
+| Actions and MCP servers | To answer about [subject, for example the status of an order], the assistant sends [name of the system] the data it needs, such as [for example the order number]. [If the action is for signed-in users only: The system also receives your user identifier, e-mail address, name and groups.] |
+| The **Telegram**, **WhatsApp**, **Messenger** and **Instagram** channels | If you write from [service], you use a platform of [Telegram / Meta], which receives every message and keeps it by its own terms. |
+| WhatsApp through a partner's gateway | WhatsApp messages also go through [name of the partner], which receives the text and the number and name of the person writing. |
+| Off-site backups | Backup copies are kept by [provider], in [place], for [period]. |
 
 ### Template
 
@@ -232,7 +240,7 @@ Replace the parts in square brackets and adapt the text to your organization.
 >
 > On this site you can use a virtual assistant based on artificial intelligence, which answers using the content published on the site. Its answers are generated automatically and may contain errors: check important information on the pages it cites.
 >
-> **Data processed.** The text of your questions and of the answers, the address of the page you are writing from, and a random identifier saved in your browser [if you are signed in: your user identifier]. [If enabled: the files and images you attach.] Do not enter personal data you do not need, and in particular no health information, passwords or payment details. Some data, such as e-mail addresses and phone numbers, is hidden automatically.
+> **Data processed.** The text of your questions and of the answers, the address of the page you are writing from, and a random identifier saved in your browser [if you are signed in: your user identifier]. [If enabled: the files and images you attach.] Do not enter personal data you do not need, and in particular no health information, passwords or payment details. [If enabled: Some data, such as e-mail addresses and phone numbers, is hidden automatically.]
 >
 > **Purpose and legal basis.** To answer your questions and improve the service [legal basis, for example: performance of a task in the public interest / our legitimate interest in offering an information service].
 >

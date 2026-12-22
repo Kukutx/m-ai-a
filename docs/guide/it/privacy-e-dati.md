@@ -77,13 +77,15 @@ I dati escono dal server solo verso i servizi configurati.
 | **Un modello installato sui vostri server** («modello locale») | Gli stessi dati, che però restano nella vostra infrastruttura | Come sopra. **Non esce nulla dai vostri server** |
 | Modalità *Solo citazioni* (nessun modello) | Niente | — |
 
-Solo se l'assistenza tecnica li ha configurati:
+Solo se li attivate voi nella console o se li configura l'assistenza tecnica:
 
 | Destinatario | Che cosa riceve |
 | --- | --- |
 | Servizio per la ricerca «per significato» (embeddings) o per il riordino dei risultati (reranker), se distinto dal precedente | Estratti delle fonti, domande e ricerche. Può funzionare anche in locale. I vostri contenuti vanno al servizio di embeddings a ogni aggiornamento delle fonti, anche per gli assistenti che tengono i dati nella vostra rete: questi proteggono le domande dei visitatori, non i contenuti. Se nemmeno i contenuti devono uscire, fate funzionare questo servizio sui vostri server |
-| Webhook (ad esempio il vostro helpdesk) | Gli eventi scelti; le richieste di un operatore includono la conversazione |
-| Azioni e server MCP (altri vostri sistemi) | I dati che l'assistente compila per interrogarli (ad esempio un numero di pratica o d'ordine) |
+| Webhook (ad esempio il vostro helpdesk) | Gli eventi scelti; le richieste di un operatore includono la conversazione e il recapito lasciato dal visitatore |
+| Azioni e server MCP (altri vostri sistemi) | I dati che l'assistente compila per interrogarli (ad esempio un numero di pratica o d'ordine). Un'azione riservata agli utenti autenticati riceve anche chi è l'utente (identificativo, e-mail, nome, gruppi) |
+| Il servizio di messaggistica dei canali accesi: Telegram, Meta (WhatsApp, Messenger, Instagram) o, per WhatsApp, il gateway di un partner se il canale passa da lì | Tutti i messaggi nei due sensi, il numero o l'identificativo e il nome di chi scrive |
+| La ricerca sul web del fornitore del modello di IA, per gli assistenti che cercano nei siti ufficiali | Le parole cercate, senza indirizzi e-mail, numeri di telefono e altri dati personali riconoscibili |
 | Sistema di single sign-on | Gli accessi del personale alla console |
 | Archivio dei backup fuori sede | Copie complete del database |
 | Pagina delle versioni del prodotto (per impostazione GitHub: `api.github.com` e `raw.githubusercontent.com`), solo se è attivo il controllo delle versioni nuove (`UPDATE_CHECK`, spento per impostazione predefinita) | Nulla delle organizzazioni né dei visitatori: una richiesta al giorno con il numero di versione del server. Come ogni connessione, mostra l'indirizzo IP del server e l'ora |
@@ -210,19 +212,25 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 
 ## Che cosa scrivere nell'informativa
 
-Nell'informativa privacy del sito serve una sezione sull'assistente: parti dal [testo di esempio](#testo-di-esempio) qui sotto. Quando attivi una di queste funzioni, aggiungi la riga che la riguarda.
+Nell'informativa privacy del sito serve una sezione sull'assistente: parti dal [testo di esempio](#testo-di-esempio) qui sotto. Poi, per ogni funzione attiva, aggiungi la frase della tabella e sostituisci le parti tra parentesi quadre. L'elenco completo di chi riceve i dati è in [Chi riceve i dati](#chi-riceve-i-dati).
 
-| Se attivi | Scrivi nell'informativa |
+| Se è attivo | Frase da aggiungere all'informativa |
 | --- | --- |
-| Un modello di IA che tratta i dati fuori dall'UE | Il nome del fornitore, il paese in cui tratta i dati e le garanzie previste dal contratto |
-| **Allegati** | Che i visitatori possono allegare file e immagini, che l'assistente li legge per rispondere e che restano con la conversazione |
-| **File agli operatori** | Che i file inviati a un operatore li vede il personale dell'ufficio e che restano con la conversazione |
-| **Dettatura vocale** | Che la voce viene riconosciuta dal browser: Chrome ed Edge inviano l'audio al servizio online del produttore. L'assistente riceve solo il testo |
-| **Modulo per lasciare un recapito** | Che l'indirizzo e-mail o il telefono lasciato serve al personale per rispondere e viene cancellato con la conversazione |
-| Il passaggio a un operatore | Che la conversazione viene letta dal personale incaricato |
-| I canali **Telegram**, **WhatsApp**, **Messenger** e **Instagram** | Il nome del servizio (Telegram o Meta): riceve tutti i messaggi e li conserva secondo le proprie condizioni |
-| **Ricorda gli utenti autenticati tra una conversazione e l'altra** | Che l'assistente ricorda brevi informazioni condivise dall'utente, che può vederle e cancellarle |
-| La ricerca nei siti ufficiali | Che le parole cercate vanno al fornitore del modello di IA, che le usa per la ricerca sul web |
+| Un modello di IA che tratta i dati fuori dall'UE | Le domande sono elaborate da [fornitore] in [paese], fuori dall'Unione europea, con queste garanzie: [garanzie previste dal contratto]. |
+| Un altro fornitore per la ricerca «per significato» o per il riordino dei risultati | Domande e ricerche sono elaborate anche da [fornitore], in [luogo], per trovare i contenuti utili alla risposta. |
+| La ricerca nei siti ufficiali | Quando l'assistente cerca nei siti ufficiali, le parole cercate vengono inviate a [fornitore del modello di IA], che le usa per una ricerca sul web. |
+| **Allegati** | I visitatori possono allegare file e immagini: l'assistente li legge per rispondere e li conserva con la conversazione. |
+| **File agli operatori** | I file inviati a un operatore sono letti dal personale incaricato e conservati con la conversazione. |
+| **Dettatura vocale** | La voce viene riconosciuta dal browser: Chrome ed Edge inviano l'audio al servizio online del produttore. L'assistente riceve solo il testo. |
+| **Ricorda gli utenti autenticati tra una conversazione e l'altra** | L'assistente ricorda brevi informazioni che l'utente condivide, per le conversazioni successive. L'utente può vederle e cancellarle nella chat. |
+| Il passaggio a un operatore | Se si chiede di parlare con un operatore, la conversazione viene letta dal personale incaricato. |
+| **Modulo per lasciare un recapito** | L'indirizzo e-mail o il numero di telefono lasciato serve al personale per rispondere. Nell'assistente viene cancellato con la conversazione. |
+| **Risposta per e-mail** a chi lascia un indirizzo (**attiva per impostazione predefinita**; si spegne in **Impostazioni**) | A chi lascia un indirizzo e-mail il personale può rispondere per e-mail. L'indirizzo e la risposta passano dal servizio di posta [fornitore]; l'e-mail inviata non viene cancellata con la conversazione. |
+| Un webhook, ad esempio verso il vostro helpdesk | Le richieste di un operatore, con la conversazione e il recapito lasciato, arrivano anche a [nome del sistema], che le conserva per [durata]. [Se invii altri eventi: indica quali dati.] |
+| Azioni e server MCP | Per rispondere su [argomento, ad esempio lo stato di una pratica], l'assistente invia a [nome del sistema] i dati necessari, come [ad esempio il numero di pratica]. [Se l'azione è riservata agli utenti autenticati: Il sistema riceve anche l'identificativo, l'e-mail, il nome e i gruppi dell'utente.] |
+| I canali **Telegram**, **WhatsApp**, **Messenger** e **Instagram** | Chi scrive da [servizio] usa una piattaforma di [Telegram / Meta], che riceve tutti i messaggi e li conserva secondo le proprie condizioni. |
+| WhatsApp attraverso il gateway di un partner | I messaggi di WhatsApp passano anche da [nome del partner], che riceve il testo, il numero e il nome di chi scrive. |
+| Copie di sicurezza fuori sede | Le copie di sicurezza sono conservate da [fornitore], in [luogo], per [durata]. |
 
 ### Testo di esempio
 
@@ -232,7 +240,7 @@ Sostituisci le parti tra parentesi quadre e adatta il testo al vostro ente.
 >
 > Su questo sito è disponibile un assistente virtuale basato sull'intelligenza artificiale, che risponde utilizzando i contenuti pubblicati sul sito. Le risposte sono generate automaticamente e possono contenere errori: si raccomanda di verificare le informazioni importanti nelle pagine indicate come fonti.
 >
-> **Dati trattati.** Il testo delle domande e delle risposte, l'indirizzo della pagina da cui si scrive e un identificativo casuale salvato nel browser [per gli utenti che hanno effettuato l'accesso: l'identificativo utente]. [Se attivo: i file e le immagini allegati.] Si raccomanda di non inserire dati personali non necessari e in particolare informazioni sulla salute, password o dati di pagamento. Alcuni dati, come indirizzi e-mail e numeri di telefono, vengono oscurati automaticamente.
+> **Dati trattati.** Il testo delle domande e delle risposte, l'indirizzo della pagina da cui si scrive e un identificativo casuale salvato nel browser [per gli utenti che hanno effettuato l'accesso: l'identificativo utente]. [Se attivo: i file e le immagini allegati.] Si raccomanda di non inserire dati personali non necessari e in particolare informazioni sulla salute, password o dati di pagamento. [Se attivo: Alcuni dati, come indirizzi e-mail e numeri di telefono, vengono oscurati automaticamente.]
 >
 > **Finalità e base giuridica.** Rispondere alle domande degli utenti e migliorare il servizio [base giuridica, ad esempio: esecuzione di un compito di interesse pubblico / legittimo interesse del titolare a offrire un servizio di informazione].
 >
