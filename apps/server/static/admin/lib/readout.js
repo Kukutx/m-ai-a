@@ -19,7 +19,7 @@ export function readout(items) {
         {},
         // A field's name, as a form's label (admin.css label).
         h("dt", { style: "font-weight:550;font-size:.8125rem", text: label }),
-        h("dd", { style: "margin:0;overflow-wrap:anywhere", dir: "auto" }, value),
+        h("dd", { style: "margin-inline-start:0;overflow-wrap:anywhere", dir: "auto" }, value),
       ),
     ),
   );
