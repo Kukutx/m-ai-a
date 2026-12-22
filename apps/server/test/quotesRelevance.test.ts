@@ -632,10 +632,12 @@ describe.skipIf(!DB)("quotes-only relevance in runs (postgres)", () => {
     const a = await admin("POST", "/assistants", { name: "Seguito", sourceIds: [h.sourceId], followUps: false, queryRewrite: false }, 201);
     // "chiederla" alone is in no page (and the toy vectors find none close): with the question before it,
     // the school canteen page covers most of the search.
-    const r = await run(a.id, ["iscrizione mensa scolastica", "e chi può chiederla?"]);
+    const r = await run(a.id, ["iscrizione mensa scolastica", "e come posso chiederla?"]);
     expect(r.content, r.content ?? "").toContain("iscrivere i figli al servizio di mensa");
     const history = [{ role: "user", content: "iscrizione mensa scolastica" }, { role: "assistant", content: "Ecco cosa ho trovato." }];
-    expect((await admin("POST", "/assistants/preview", { assistantId: a.id, question: "e chi può chiederla?", history }, 200)).answer).toContain("iscrivere i figli al servizio di mensa");
+    expect((await admin("POST", "/assistants/preview", { assistantId: a.id, question: "e come posso chiederla?", history }, 200)).answer).toContain("iscrivere i figli al servizio di mensa");
+    // «chi» after «e» opens a qualifier («E chi non ha la carta d'identità?») and may also ask: nothing, never another service.
+    expect((await admin("POST", "/assistants/preview", { assistantId: a.id, question: "e chi può chiederla?", history }, 200)).answer).toBe(NOTHING_IT);
   });
 
   it("cites the page it quotes when a copy of the passage stands in for it", async () => {
