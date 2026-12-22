@@ -50,18 +50,20 @@ export async function installationView(sql: Tx, tenantId: string, platformApi: b
 }
 
 /**
- * Sets the installation's language and the organization's name in one transaction, and ends the first run. What
- * `seed` wrote in another language and nobody changed since is written again in this one (seedTextsIn). null when
- * this tenant may not change them (another tenant exists).
+ * Sets the installation's language and the organization's name in one transaction, and ends the first run. On the
+ * first run only, what `seed` wrote in another language and nobody changed since is written again in this one
+ * (seedTextsIn): later, a demo widget kept as it was may be live on a site, and a save in Settings leaves it alone.
+ * null when this tenant may not change them (another tenant exists).
  */
 export async function setUpInstallation(sql: Sql, tenantId: string, input: InstallationInput, by: { name: string | null; tenantId: string }): Promise<Language | null> {
   if (!isLanguage(input.language)) return null;
   const to = input.language;
   const done = await sql.begin(async (tx) => {
+    const firstRun = !(await readInstallation(tx)).setUp;
     const saved = await writeInstanceSetting(tx, KEY, { language: to, setUp: true }, by);
     if (!saved) return false;
     await tx`UPDATE tenants SET name = ${input.organization}, updated_at = now() WHERE id = ${tenantId}`;
-    for (const from of LANGUAGES) if (from !== to) await seedTextsIn(tx, tenantId, from, to, by.name);
+    if (firstRun) for (const from of LANGUAGES) if (from !== to) await seedTextsIn(tx, tenantId, from, to, by.name);
     return true;
   });
   if (!done) return null;
@@ -84,9 +86,9 @@ async function seedTextsIn(tx: Tx, tenantId: string, from: Language, to: Languag
   for (const { id } of assistants)
     await updateAssistant(tx, tenantId, id, { name: b.seed.assistantName, greeting: b.seed.greeting, suggestions: b.seed.suggestions, disclaimer: b.seed.disclaimer, mainLanguage: to }, { by });
   await tx`
-    UPDATE widgets SET name = ${b.seedNames.widget}, default_locale = ${to}, updated_at = now()
+    UPDATE widgets SET name = ${b.seedNames.widget}, default_locale = ${to}, revision = revision + 1, updated_at = now()
     WHERE tenant_id = ${tenantId} AND name = ${a.seedNames.widget} AND default_locale = ${from} AND answer_languages IS NULL`;
-  await tx`UPDATE knowledge_sources SET name = ${b.seedNames.source}, updated_at = now() WHERE tenant_id = ${tenantId} AND name = ${a.seedNames.source} AND type = 'manual'`;
+  await tx`UPDATE knowledge_sources SET name = ${b.seedNames.source}, revision = revision + 1, updated_at = now() WHERE tenant_id = ${tenantId} AND name = ${a.seedNames.source} AND type = 'manual'`;
 }
 
 /** The interval at which a server re-reads the installation's language, so another process's choice reaches it. */

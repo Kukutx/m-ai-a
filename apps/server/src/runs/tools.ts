@@ -1,6 +1,7 @@
 import type { ClientToolDef, HandoffResult, RunEvent } from "@m-ai-a/protocol";
 import { callAction, type ActionRow } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
+import { cut } from "../mcp/approval.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
 import { digestOf } from "./inputs.js";
@@ -35,7 +36,9 @@ export const LABEL_MAX = 80;
 
 /**
  * The titles a tool's own schema gives the arguments of a call (`properties.<name>.title`), as written, for the
- * visitor's confirmation card; undefined when it gives none. An argument without one is shown by its name.
+ * visitor's confirmation card; undefined when it gives none. An argument without one is shown by its name. A title
+ * shown twice (two arguments, or an argument's title and another's name) adds its argument's name, so the visitor
+ * tells them apart; a long one is cut whole characters only (a half emoji would not store as JSON).
  */
 export function argumentLabels(def: Pick<ToolDef, "parameters">, input: Record<string, unknown>): Record<string, string> | undefined {
   const props = def.parameters?.properties;
@@ -44,8 +47,14 @@ export function argumentLabels(def: Pick<ToolDef, "parameters">, input: Record<s
   for (const name of Object.keys(input)) {
     const p = Object.hasOwn(props, name) ? (props as Record<string, unknown>)[name] : undefined;
     const title = p && typeof p === "object" ? (p as { title?: unknown }).title : undefined;
-    if (typeof title === "string" && title.trim()) labels[name] = title.trim().slice(0, LABEL_MAX);
+    if (typeof title === "string" && title.trim()) labels[name] = cut(title.trim(), LABEL_MAX);
   }
+  const shown = new Map<string, number>();
+  for (const name of Object.keys(input)) {
+    const s = Object.hasOwn(labels, name) ? labels[name]! : name;
+    shown.set(s, (shown.get(s) ?? 0) + 1);
+  }
+  for (const [name, title] of Object.entries(labels)) if (shown.get(title)! > 1) labels[name] = `${title} (${name})`;
   return Object.keys(labels).length ? labels : undefined;
 }
 

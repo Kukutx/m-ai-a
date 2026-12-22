@@ -342,7 +342,7 @@ describe("focus", () => {
   });
 
   /** A question whose answer streams until the test ends it: `push` writes the next event. */
-  function streaming(route?: Route) {
+  function streaming(route?: Route, opts: Json = {}) {
     const s: { push?: (type: string, data: Json) => void; end?: () => void } = {};
     const w = mount(undefined, {}, (path, method, body, init) => {
       if (path !== "/v1/runs/run_1/events") return route?.(path, method, body, init);
@@ -355,7 +355,7 @@ describe("focus", () => {
         },
       });
       return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
-    });
+    }, opts);
     return { w, s };
   }
 
@@ -508,33 +508,48 @@ describe("focus", () => {
   }
   const decided = (w: ReturnType<typeof mount>) => w.sent.filter((r) => r.path === "/v1/runs/run_1/tool-results").map((r) => r.body);
 
-  it("names each argument as the tool's schema titles it, with yes and no in the visitor's language (1.0.55)", async () => {
-    const { w, s } = streaming();
+  /** The confirmation card's rows for these arguments, for a visitor in the widget's language or `locale`. */
+  const cardRows = async (input: Json, labels: Record<string, string> | undefined, opts: Json = {}) => {
+    const { w, s } = streaming(undefined, opts);
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     await until(() => s.push);
     s.push!("message.started", { messageId: "msg_a" });
-    s.push!("tool.input_required", {
-      callId: "c1",
-      name: "book_slot",
-      title: "Prenota l'appuntamento",
-      kind: "confirmation",
-      input: { officeID: "A-3", urgent: true, reminder: false, days: ["lun", "mar"], note: "", phone: null, extra: { a: 1 }, constructor: "x" },
-      labels: { officeID: "Ufficio (ID)", urgent: "Urgente" },
-      timeoutMs: 60000,
-    });
+    s.push!("tool.input_required", { callId: "c1", name: "book_slot", title: "Prenota l'appuntamento", kind: "confirmation", input, ...(labels ? { labels } : {}), timeoutMs: 60000 });
     await until(() => w.$(".ga-confirm"));
     const rows = [...w.$$(".ga-confirm dt")].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
-    // Titles as written (case kept); names without a title as they are; an empty argument left out.
+    w.handle.destroy();
+    return rows;
+  };
+
+  it("names each argument as the tool's schema titles it, with yes and no in the visitor's language (1.0.55)", async () => {
+    const rows = await cardRows(
+      { officeID: "A-3", urgent: true, reminder: false, days: ["lun", "mar"], note: "", phone: null, extra: { a: 1 }, constructor: "x", people: ["Rossi, Mario", "Bianchi, Anna"], slots: [1, null, 2] },
+      { officeID: "Ufficio (ID)", urgent: "Urgente" },
+    );
+    // Titles as written (case kept); names without a title as they are; an empty value as a dash, so a field to be
+    // emptied shows; a list's items apart by a middle dot, which a comma inside one does not blur, its empty items kept.
     expect(rows).toEqual([
       ["Ufficio (ID)", "A-3"],
-      ["Urgente", "Sì"],
+      ["Urgente", "S\u00ec"],
       ["reminder", "No"],
-      ["days", "lun, mar"],
+      ["days", "lun \u00b7 mar"],
+      ["note", "\u2014"],
+      ["phone", "\u2014"],
       ["extra", '{"a":1}'],
       ["constructor", "x"],
+      ["people", "Rossi, Mario \u00b7 Bianchi, Anna"],
+      ["slots", "1 \u00b7 \u2014 \u00b7 2"],
     ]);
+  });
+
+  it("says yes and no as values, not as the answers to the feedback question (Chinese: shi and fou, not you and meiyou)", async () => {
+    expect(await cardRows({ urgent: true, reminder: false }, undefined, { locale: "zh" })).toEqual([
+      ["urgent", "\u662f"],
+      ["reminder", "\u5426"],
+    ]);
+    expect(STRINGS.zh.yes).toBe("\u6709");
   });
 
   for (const [name, which, approved] of [["Allow", "allow", true], ["Don't allow", "deny", false]] as const) {
@@ -1174,6 +1189,26 @@ describe("texts in more than one language (1.0.43)", () => {
     await until(() => de.$(".ga-suggestion"));
     expect(placeholder(de)).toBe(STRINGS.de.placeholder);
     expect(languageFiles(de)).toEqual(["/widget/i18n/de.formal.json"]);
+  });
+
+  it("the polite form's file cannot be read: the language's usual texts, not English", async () => {
+    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
+    const blocked = (path: string) => (path === "/widget/i18n/it.formal.json" ? json({ error: { code: "not_found", message: "no" } }, 404) : formal(path));
+    // The loader fetched the usual texts already.
+    const w = mount(undefined, {}, blocked, { locale: "it", prefetched: ["it", STRINGS.it] });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    await until(() => languageFiles(w).length > 0);
+    expect(placeholder(w)).toBe(IT.placeholder);
+    expect(w.$(".ga-panel")!.lang).toBe("it");
+    w.handle.destroy();
+    // Nothing fetched before: the usual file is read instead.
+    const fresh = mount(undefined, {}, blocked, { locale: "it" });
+    fresh.handle.open();
+    await until(() => fresh.$(".ga-suggestion"));
+    await until(() => languageFiles(fresh).length > 1);
+    expect(languageFiles(fresh)).toEqual(["/widget/i18n/it.formal.json", "/widget/i18n/it.json"]);
+    expect(placeholder(fresh)).toBe(IT.placeholder);
   });
 
   it("answer languages set (1.0.47): the interface stays in them, also when data-locale or the page names another", async () => {

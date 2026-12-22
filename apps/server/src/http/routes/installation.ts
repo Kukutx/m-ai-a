@@ -31,8 +31,8 @@ export function installationRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Ends the first run. `language` is one of the server's languages (`languages` in the GET); it becomes the last fallback of every " +
         "text, the language of new assistants and widgets and of the console's e-mails, and the console's when neither a saved choice nor " +
-        "the browser gives one it has. Texts the first setup wrote in the language before and nobody changed since (the first assistant's, " +
-        "the demo widget's name and language, the demo source's name) are written again in the new one. " +
+        "the browser gives one it has. On the first run only, texts `seed` wrote in another language and nobody changed since (the first " +
+        "assistant's, the demo widget's name and language, the demo source's name) are written again in the new one. " +
         "403 with `reason: \"platform_operator\"` when the platform API is on; 403 with `reason: \"shared_installation\"` when the installation " +
         "has more than one organization; 400 with `reason: \"language_code\"` for a language the server does not have.",
       auth: "admin", body: InstallationInput, response: { status: 200, schema: InstallationView },

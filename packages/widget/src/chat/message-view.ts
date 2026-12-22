@@ -592,12 +592,21 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
   const c = vm.confirm!;
   const t = d.env.t;
   const dl = h("dl");
-  // Yes and No in the visitor's language, a list of plain values as one line; anything else as the model wrote it.
+  // Yes and No in the visitor's language; an empty value as «—», so a field to be emptied shows; a list of plain values
+  // as one line, its items apart by «·» (a comma may be inside one); anything else as the model wrote it.
   const shown = (v: unknown): string =>
-    typeof v === "boolean" ? (v ? t.yes : t.no) : typeof v === "string" ? v : Array.isArray(v) && v.every((x) => !x || typeof x !== "object") ? v.filter((x) => x != null && x !== "").map(shown).join(", ") : JSON.stringify(v);
-  // Each argument by the title the tool's schema gives it, else by its name; an empty one says nothing.
+    v == null || v === ""
+      ? "—"
+      : typeof v === "boolean"
+        ? v ? t.valueYes : t.valueNo
+        : typeof v === "string"
+          ? v
+          : Array.isArray(v) && v.every((x) => !x || typeof x !== "object")
+            ? v.map(shown).join(" · ")
+            : JSON.stringify(v);
+  // Each argument by the title the tool's schema gives it, else by its name.
   const labels = c.labels ?? {};
-  for (const [k, v] of Object.entries(c.input).filter(([, v]) => v != null && v !== "").slice(0, 10)) {
+  for (const [k, v] of Object.entries(c.input).slice(0, 10)) {
     const text = shown(v);
     dl.append(h("dt", { text: Object.prototype.hasOwnProperty.call(labels, k) ? labels[k]! : k }), h("dd", { text: text.length > 200 ? `${text.slice(0, 200)}…` : text }));
   }

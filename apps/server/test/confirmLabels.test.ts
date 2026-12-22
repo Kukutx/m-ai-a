@@ -26,4 +26,23 @@ describe("confirmation labels", () => {
     expect(argumentLabels(def([{ title: "x" }]), { 0: 1 })).toBeUndefined();
     expect(argumentLabels({ parameters: {} }, { a: 1 })).toBeUndefined();
   });
+
+  it("cuts a long title between characters, so the event stores as JSON (a half emoji would not)", () => {
+    const at80 = `${"x".repeat(LABEL_MAX - 1)}😀 more`;
+    const label = argumentLabels(def({ a: { title: at80 } }), { a: 1 })!.a;
+    expect(label).toBe("x".repeat(LABEL_MAX - 1));
+    expect(/[\uD800-\uDBFF]$/.test(label)).toBe(false);
+    expect(JSON.stringify(label)).not.toMatch(/\\ud83d/i);
+    const at79 = `${"x".repeat(LABEL_MAX - 2)}😀 more`;
+    expect(argumentLabels(def({ a: { title: at79 } }), { a: 1 })!.a).toBe(`${"x".repeat(LABEL_MAX - 2)}😀`);
+  });
+
+  it("tells apart two arguments shown under the same words, by their names", () => {
+    const schema = def({ from: { title: "Data" }, to: { title: "Data" }, office: { title: "Ufficio" }, Ufficio: {} });
+    expect(argumentLabels(schema, { from: "2026-12-01", to: "2026-12-31" })).toEqual({ from: "Data (from)", to: "Data (to)" });
+    // A title that is another argument's name, shown by its name.
+    expect(argumentLabels(schema, { office: 1, Ufficio: 2 })).toEqual({ office: "Ufficio (office)" });
+    // Once in the call: the title alone.
+    expect(argumentLabels(schema, { from: "2026-12-01", office: 1 })).toEqual({ from: "Data", office: "Ufficio" });
+  });
 });

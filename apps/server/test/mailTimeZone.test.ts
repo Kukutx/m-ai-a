@@ -4,8 +4,10 @@
  * second part needs TEST_DATABASE_URL (the schema is dropped and recreated); it is skipped otherwise.
  */
 import { Secret, TOTP } from "otpauth";
+import { AssistantInput } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { mailText, type MailKind } from "../src/auth/mailTexts.js";
+import { createAssistant, createTenant } from "../src/db/store.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { installationTimeZone, teamTimeZone, zonedTime } from "../src/lib/orgTimeZone.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
@@ -90,8 +92,24 @@ describe.skipIf(!DB)("the organization's time zone (postgres)", () => {
     // A zone no longer known is passed over.
     await t.sql`UPDATE tenants SET operator_hours = ${t.sql.json({ timeZone: "Mars/Olympus" })} WHERE id = ${t.tenantId}`;
     expect(await teamTimeZone(t.sql, t.tenantId)).toBe("Europe/Rome");
-    // Another organization's settings count for nothing.
+    // Another organization's settings count for nothing: its three assistants in Tokyo outnumber these two in Rome.
+    const other = await createTenant(t.sql, "Another office");
+    try {
+      for (let i = 0; i < 3; i++) {
+        const a = await createAssistant(t.sql, other, AssistantInput.parse({ name: `Tokyo ${i}` }));
+        await t.sql`UPDATE assistants SET style = style || ${t.sql.json({ timeZone: "Asia/Tokyo" })} WHERE id = ${a.id}`;
+      }
+      expect(await teamTimeZone(t.sql, other)).toBe("Asia/Tokyo");
+      expect(await teamTimeZone(t.sql, t.tenantId)).toBe("Europe/Rome");
+    } finally {
+      await t.sql`DELETE FROM tenants WHERE id = ${other}`;
+    }
     expect(await teamTimeZone(t.sql, "ten_none")).toBe(installationTimeZone());
+  });
+
+  it("a database that cannot be read gives the installation's zone, so the e-mail still goes", async () => {
+    const down = (() => Promise.reject(new Error("connection lost"))) as unknown as typeof t.sql;
+    expect(await teamTimeZone(down, t.tenantId)).toBe(installationTimeZone());
   });
 
   it("an authenticator added in My account: the e-mail says the time in the organization's zone", async () => {

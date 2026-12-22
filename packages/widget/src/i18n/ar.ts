@@ -45,6 +45,8 @@ export default {
   approvalNeeded: "هل تسمح بهذه العملية؟",
   allow: "السماح",
   deny: "عدم السماح",
+  valueYes: "نعم",
+  valueNo: "لا",
   declined: "غير مسموح بها",
   approved: "مسموح بها",
   related: "أسئلة ذات صلة",

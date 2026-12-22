@@ -53,6 +53,9 @@ export interface Strings {
   approvalNeeded: string;
   allow: string;
   deny: string;
+  /** A yes-or-no value of an action the visitor is asked to allow (not the answers to the feedback question). */
+  valueYes: string;
+  valueNo: string;
   declined: string;
   approved: string;
   related: string;

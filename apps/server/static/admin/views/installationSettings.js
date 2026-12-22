@@ -46,7 +46,10 @@ export function installationCard(view, { firstRun = false } = {}) {
     },
     helpLine(
       firstRun ? tx("Choose the language of this installation and enter your organization's name. You can change them later in Settings.") : tx("The language of this installation and your organization's name."),
-      tx("New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language. Texts of the first setup that nobody changed are written again in the language chosen."),
+      // Only the first run writes the first setup's texts again in the language chosen (see setUpInstallation).
+      firstRun
+        ? tx("New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language. Texts of the first setup that nobody changed are written again in the language chosen.")
+        : tx("New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language."),
       "muted",
     ),
     ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,

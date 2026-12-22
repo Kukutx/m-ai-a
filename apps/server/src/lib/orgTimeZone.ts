@@ -10,14 +10,22 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 /** The installation's time zone: the server's (TZ), UTC when it names none. */
 export const installationTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
+/**
+ * The organization's zone (see above). Never fails: when the database cannot be read, the installation's, so a security
+ * e-mail is still sent.
+ */
 export async function teamTimeZone(sql: Tx, tenantId: string): Promise<string> {
-  const [r] = await sql<{ hours: string | null; assistants: string | null }[]>`
-    SELECT nullif(t.operator_hours->>'timeZone', '') AS hours,
-      (SELECT a.style->>'timeZone' FROM assistants a
-        WHERE a.tenant_id = t.id AND coalesce(a.style->>'timeZone', '') <> ''
-        GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1) AS assistants
-    FROM tenants t WHERE t.id = ${tenantId}`;
-  return [r?.hours, r?.assistants].find((tz): tz is string => !!tz && isTimeZone(tz)) ?? installationTimeZone();
+  try {
+    const [r] = await sql<{ hours: string | null; assistants: string | null }[]>`
+      SELECT nullif(t.operator_hours->>'timeZone', '') AS hours,
+        (SELECT a.style->>'timeZone' FROM assistants a
+          WHERE a.tenant_id = t.id AND coalesce(a.style->>'timeZone', '') <> ''
+          GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1) AS assistants
+      FROM tenants t WHERE t.id = ${tenantId}`;
+    return [r?.hours, r?.assistants].find((tz): tz is string => !!tz && isTimeZone(tz)) ?? installationTimeZone();
+  } catch {
+    return installationTimeZone();
+  }
 }
 
 /**

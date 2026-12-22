@@ -45,6 +45,8 @@ export default {
   approvalNeeded: "允许执行此操作吗？",
   allow: "允许",
   deny: "不允许",
+  valueYes: "是",
+  valueNo: "否",
   declined: "已拒绝",
   approved: "已允许",
   related: "相关问题",

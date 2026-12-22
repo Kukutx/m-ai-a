@@ -129,9 +129,19 @@ describe.skipIf(!DB)("the installation's language and first run (postgres)", () 
     expect(assistants[0]).toEqual({ name: it_.seed.assistantName, greeting: it_.seed.greeting, suggestions: it_.seed.suggestions, disclaimer: it_.seed.disclaimer, main_language: "it" });
     // The one changed after the seed keeps its texts and language.
     expect(assistants[1]).toMatchObject({ greeting: "Welcome to the example office.", main_language: "en" });
-    expect(await sql`SELECT name, default_locale FROM widgets`).toEqual([{ name: it_.seedNames.widget, default_locale: "it" }]);
-    expect(await sql`SELECT name FROM knowledge_sources`).toEqual([{ name: it_.seedNames.source }]);
+    // Written as a change: their revision rises, so a console form opened before is refused rather than saved over.
+    expect(await sql`SELECT name, default_locale, revision FROM widgets`).toEqual([{ name: it_.seedNames.widget, default_locale: "it", revision: 1 }]);
+    expect(await sql`SELECT name, revision FROM knowledge_sources`).toEqual([{ name: it_.seedNames.source, revision: 1 }]);
     expect(await sql`SELECT name FROM tenants`).toEqual([{ name: "Ente di esempio" }]);
+    // Later saves (Settings) change the language and the name only: the seed's texts, now as they are, stay.
+    const [widgetBefore] = await sql<{ revision: number }[]>`SELECT revision FROM widgets`;
+    const later = await call("PUT", { language: "de", organization: "Ente di esempio due" });
+    expect(later.body).toMatchObject({ firstRun: false, language: "de", organization: "Ente di esempio due" });
+    expect(defaultLanguage()).toBe("de");
+    expect(await sql`SELECT name, default_locale, revision FROM widgets`).toEqual([{ name: it_.seedNames.widget, default_locale: "it", revision: widgetBefore!.revision }]);
+    expect(await sql`SELECT name FROM knowledge_sources`).toEqual([{ name: it_.seedNames.source }]);
+    expect((await sql<{ greeting: string; main_language: string }[]>`SELECT greeting, main_language FROM assistants ORDER BY created_at, id LIMIT 1`)[0]).toEqual({ greeting: it_.seed.greeting, main_language: "it" });
+    await call("PUT", { language: "it", organization: "Ente di esempio" });
     // Audited like every change under /v1/admin.
     expect((await sql`SELECT action FROM audit_log WHERE action LIKE '%installation%'`).length).toBeGreaterThan(0);
   });

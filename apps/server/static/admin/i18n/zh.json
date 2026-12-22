@@ -3136,5 +3136,6 @@
 "{0}: answers come in this language, but the chat has no interface in it, so these visitors see its buttons and messages in another language.": "{0}：回答会使用这种语言，但聊天界面没有该语言版本，这些访客看到的按钮和提示将是另一种语言。",
 "Answers in {0} do not say which language the official text is in when they cite pages in another language: turn on that note in the widget's answer languages.": "{0}的回答引用其他语言的页面时，不会注明官方原文的语言：请在小组件的回答语言设置中开启该说明。",
 "Answers only in {0}.": "仅用{0}回答。",
-"Answers only in {0}; under them the language of the official text is named.": "仅用{0}回答；回答下方会注明官方原文的语言。"
+"Answers only in {0}; under them the language of the official text is named.": "仅用{0}回答；回答下方会注明官方原文的语言。",
+"New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language.": "新的助手和小组件默认使用这种语言，控制台的邮件也用它撰写；当某段文字没有访客语言的版本时，访客看到的就是这种语言。"
 }

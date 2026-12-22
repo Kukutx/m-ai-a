@@ -3136,5 +3136,6 @@
 "{0}: answers come in this language, but the chat has no interface in it, so these visitors see its buttons and messages in another language.": "{0}: le risposte arrivano in questa lingua, ma la chat non ha un'interfaccia in questa lingua, quindi questi visitatori vedono pulsanti e messaggi in un'altra lingua.",
 "Answers in {0} do not say which language the official text is in when they cite pages in another language: turn on that note in the widget's answer languages.": "Le risposte in {0} non dicono in quale lingua è il testo ufficiale quando citano pagine in un'altra lingua: attiva questa indicazione nelle lingue delle risposte del widget.",
 "Answers only in {0}.": "Risponde solo in {0}.",
-"Answers only in {0}; under them the language of the official text is named.": "Risponde solo in {0}; sotto le risposte è indicata la lingua del testo ufficiale."
+"Answers only in {0}; under them the language of the official text is named.": "Risponde solo in {0}; sotto le risposte è indicata la lingua del testo ufficiale.",
+"New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language.": "I nuovi assistenti e widget partono in questa lingua, le e-mail della console sono scritte in questa lingua e i visitatori la leggono quando un testo non ha una versione nella loro lingua."
 }

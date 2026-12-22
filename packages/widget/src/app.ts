@@ -263,7 +263,9 @@ class App {
   private async relang(draw: boolean): Promise<void> {
     const lang = this.language();
     const form = this.addressed();
-    const t = await this.langs.get(textsFile(lang, form));
+    const file = textsFile(lang, form);
+    // The form's file not read (blocked, slow): the language's usual texts, which the loader has often fetched already.
+    const t = (await this.langs.get(file)) ?? (file !== lang ? await this.langs.get(lang) : null);
     // Chosen again meanwhile: the later call applies its own.
     if (lang !== this.language() || form !== this.addressed()) return;
     this.lang = lang;

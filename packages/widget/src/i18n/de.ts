@@ -45,6 +45,8 @@ export default {
   approvalNeeded: "Diese Aktion erlauben?",
   allow: "Erlauben",
   deny: "Nicht erlauben",
+  valueYes: "Ja",
+  valueNo: "Nein",
   declined: "Abgelehnt",
   approved: "Erlaubt",
   related: "Ähnliche Fragen",
