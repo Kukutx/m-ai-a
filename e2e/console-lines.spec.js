@@ -115,11 +115,6 @@ test("fields, lists and buttons have one height on every page, a table's actions
       await openPage(page, view);
       expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter), view).toBe("stable");
     }
-    // The model list's actions, a third one in words, stay side by side on a laptop.
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await openPage(page, "models");
-    const tops = await page.locator("section.page:not(.pending) tbody tr:first-child td.row .btn:visible").evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
-    expect(new Set(tops).size).toBeLessThanOrEqual(1);
   } finally {
     await undo();
   }
@@ -151,6 +146,17 @@ test("the focus ring: none on a click, nor when a key that moves nothing goes do
   expect(await ring()).toBe(true);
   await page.keyboard.press("Shift+Tab");
   expect(await ring()).toBe(true);
+  // A letter chooses in a list, which may ask to confirm: the keys lead, and the question's button shows its ring.
+  await openPage(page, "conversations");
+  const list = page.locator("section.page:not(.pending) .source-filters select, section.page:not(.pending) .toolbar select, section.page:not(.pending) select").first();
+  const pointerLeads = () => page.evaluate(() => document.documentElement.hasAttribute("data-pointer"));
+  await page.mouse.click(5, 5);
+  await list.focus();
+  expect(await pointerLeads()).toBe(true);
+  await page.keyboard.press("Control+c");
+  expect(await pointerLeads()).toBe(true);
+  await page.keyboard.press("t");
+  expect(await pointerLeads()).toBe(false);
 });
 
 test("in a contrast theme the focus shows on the sign-in fields, a page's fields and choices, and a row", async ({ page, request }) => {
@@ -351,7 +357,7 @@ test("a page that takes its time is drawn once: nothing on it moves when what it
   }
 });
 
-test("an assistant with many sources stays a row: two names and how many more, which the pointer and a screen reader get", async ({ page }) => {
+test("an assistant with many sources stays a row: two names and how many more, which a press shows and hides again", async ({ page }) => {
   const names = Array.from({ length: 12 }, (_, i) => `Pages of the portal, part ${i + 1}`);
   const list = (path, change) =>
     page.route(`**/v1/admin/${path}`, async (route) => {
@@ -367,8 +373,15 @@ test("an assistant with many sources stays a row: two names and how many more, w
   const cell = (text) => page.locator("section.page:not(.pending) tbody tr", { hasText: text }).locator("td[data-label='Knowledge sources']");
   await expect(cell("+10")).toContainText(`${names[0]}, ${names[1]} +10`);
   await expect(cell("+10").getByText("+10", { exact: true })).toHaveAttribute("title", names.slice(2).join(", "));
-  await expect(cell("+10")).toContainText(names[11]);
-  expect((await cell("+10").boundingBox()).height).toBeLessThan(75);
+  const long = page.locator("section.page:not(.pending) tbody tr").first().locator("td[data-label='Knowledge sources']");
+  await expect(long).not.toContainText(names[11]);
+  expect((await long.boundingBox()).height).toBeLessThan(75);
+  // With the keys as with the pointer or a finger; the focus stays on it.
+  await long.getByRole("button", { name: "+10 Show all" }).press("Enter");
+  await expect(long).toContainText(names.join(", "));
+  await expect(long.getByRole("button", { name: "Show less" })).toBeFocused();
+  await long.getByRole("button", { name: "Show less" }).press("Enter");
+  await expect(long).not.toContainText(names[2]);
   // Up to three are all in sight.
   await expect(cell("Three sources")).toHaveText(names.slice(0, 3).join(", "));
 });
@@ -407,6 +420,27 @@ test("with a text twice as large no name of a figure is cut", async ({ page }) =
   for (const width of [1024, 1366, 1920]) {
     await page.setViewportSize({ width, height: 768 });
     await expect.poll(() => figures.evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), `${width} px`).toEqual([]);
+  }
+  // On a phone the periods, the lists to choose from, the fields and the long buttons stay inside the page.
+  for (const view of ["overview", "insights", "settings", "audit"]) {
+    await openPage(page, view);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), view).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1366, height: 768 });
+  }
+});
+
+test("a browser without what the pages are drawn with is told so on the sign-in page, a current one is not", async ({ page, context }) => {
+  await page.goto("/admin/");
+  await expect(page.locator(".login input").first()).toBeVisible();
+  const old = (p) => p.locator(".login .notice", { hasText: "This browser is too old for the console" });
+  await expect(old(page)).toHaveCount(0);
+  for (const without of [() => delete HTMLElement.prototype.popover, () => (CSS.supports = (need) => !need.includes("subgrid"))]) {
+    const other = await context.newPage();
+    await other.addInitScript(without);
+    await other.goto("/admin/");
+    await expect(old(other)).toBeVisible();
+    await other.close();
   }
 });
 

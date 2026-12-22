@@ -4,7 +4,7 @@
   actions where nothing scrolls under them, and the line under the column names is the same from end to end; every table
   starts and ends at the same place in its card; two pills in a row never touch.
 - **The focus ring** shows for who moves with the keys only: it no longer appears on the last thing clicked when a key that
-  moves nothing goes down (Shift, the keys of a screenshot). Tab, the arrows, Enter, Space and Escape bring it back.
+  moves nothing goes down (Shift, the keys of a screenshot). Tab, the arrows, Enter, Space, Escape and a letter that chooses in a list bring it back.
   In a contrast theme fields and rows with the focus have a ring too (they had none, only a shadow the theme removes).
 - **Groups** are a table like the other lists (state, with when it opens again under it, people, hours; «Edit» and the
   other actions under «⋯») that never scrolls sideways on a small laptop, and the word
@@ -17,7 +17,14 @@
   its form, with no half-empty card. **AI models**: the provider's name is not repeated under an equal name.
 - **Conversations**: the state of a request stands on the line of the title (it hung lower), and every row is one height.
 - **Long lists in a row** (an assistant's sources, a widget's sites, the people of a group) show the first two names and how
-  many more («+10»), so a row stays a row; the pointer on the number shows the others.
+  many more («+10»), so a row stays a row; a press on the number shows them all, and hides them again.
+- **While an answer is on its way**: in the audit log «Load more» right after a change of the filter no longer puts the new
+  entries under the old ones; in Conversations a search still waiting does not bring back who left the page.
+- **What the provider can see**: an approval in advance can be renewed for the same number of months, and a number changed
+  while the last one is saved stays.
+- **Large text on a phone**: the periods, the lists to choose from, the fields and the long buttons stay inside the page.
+- **Browsers**: the console needs Chrome or Edge 117, Firefox 128 or Safari 17, or later (the guides now say so), and tells
+  who opens it with an older one on the sign-in page.
 - **The days a page covers** (Overview, Insights, Groups) are one control on every page; on the Overview the numbers of
   «Needs attention» stand in a column of their own.
 - **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.
@@ -64,3 +71,5 @@
 - **Analisi** più ordinata: due colonne sugli schermi grandi, la data sotto ogni domanda, le azioni su una sola riga.
 - **Il grafico della Panoramica** ha i numeri accanto alle linee e ogni data sotto la sua barra.
 - **Il contorno intorno all'ultimo pulsante premuto** compare solo a chi usa la tastiera.
+- **Browser**: la console richiede Chrome o Edge 117, Firefox 128 o Safari 17, o versioni successive; con uno più vecchio
+  la pagina di accesso lo dice.

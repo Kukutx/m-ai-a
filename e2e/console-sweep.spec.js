@@ -270,6 +270,10 @@ test("«Add an answer» never saves over the answer open in the editor, and mark
 
 test("Insights on a wide screen: the lists in two columns that end together, no hole beside a tall one, ratings without emoji", async ({ page }) => {
   await page.setViewportSize({ width: 2200, height: 1080 });
+  await page.route(/\/v1\/admin\/insights\?/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), resolution: { resolved: 7, engaged: 9, rate: 7 / 9, handedOff: 1, downvoted: 1, noKnowledge: 0 } } });
+  });
   await signIn(page);
   await openPage(page, "insights");
   const shown = page.locator("section.page:not(.pending)");
@@ -287,12 +291,9 @@ test("Insights on a wide screen: the lists in two columns that end together, no 
   for (const cards of columns) for (let i = 1; i < cards.length; i++) expect(cards[i].top - cards[i - 1].bottom).toBeLessThan(32);
   // The note on what counts as resolved is right under the figures it explains, over the topics.
   const figures = await shown.locator(".grid").first().boundingBox();
-  const note = shown.locator(".content > p", { hasText: /^Resolved: / });
-  if (await note.count()) {
-    const at = await note.boundingBox();
-    expect(at.y).toBeGreaterThan(figures.y + figures.height - 1);
-    expect(at.y + at.height).toBeLessThan(topics.y);
-  }
+  const at = await shown.locator(".content > p", { hasText: /^Conversations with an answer: 9, resolved: 7\./ }).boundingBox();
+  expect(at.y).toBeGreaterThan(figures.y + figures.height - 1);
+  expect(at.y + at.height).toBeLessThan(topics.y);
   await expect(shown.locator(".stat", { hasText: "Positive / negative ratings" }).locator(".v")).toHaveText(/^\d+ \/ \d+$/);
   await expect(shown).not.toContainText("👍");
 

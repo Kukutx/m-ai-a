@@ -176,11 +176,11 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
   const openBody = h("tbody");
   const doneBody = h("tbody");
   const doneCount = h("span");
-  const done = h("details", { class: "gaps-done" }, h("summary", {}, doneCount), h("table", { class: "stacked gap-table" }, doneBody));
+  const done = h("details", { class: "gaps-done" }, h("summary", {}, doneCount), h("table", { class: "stacked" }, doneBody));
   const empty = h("p", { class: "muted", text: tx("No gaps in this period.") });
   const allDone = h("p", { class: "muted", text: tx("Every gap of this period has an answer.") });
   const more = h("p", { class: "muted" });
-  const openTable = h("table", { class: "stacked gap-table" }, openBody);
+  const openTable = h("table", { class: "stacked" }, openBody);
   // Open gaps not listed: asked less often than those listed (an older server says nothing of them).
   let left = openTotal ?? gaps.filter((q) => !q.answer).length;
   const refresh = () => {
