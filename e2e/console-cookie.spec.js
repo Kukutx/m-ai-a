@@ -9,6 +9,9 @@
 import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
+/** The waiting count the console reads in the background. */
+const WAITING = /\/v1\/admin\/conversations\?handoff=waiting/;
+
 /** What the dialog that asks to confirm says, for every action that uses it. */
 const CONFIRM_TEXT = "This action gives access to the console or to restricted content: confirm it is you to go on.";
 
@@ -356,7 +359,10 @@ test("a tab's own sign-in ends while someone else of the organization is in the 
   const draft = `Typed by the one before ${Date.now()}`;
   const form = await typedSource(page, draft);
 
-  // p2 signs in in this browser (the cookie); p1's own sign-in ends; p1 clicks Add.
+  // p2 signs in in this browser (the cookie); p1's own sign-in ends; p1 clicks Add. The waiting count read in the
+  // background answers as before, so the change of person comes from Add, not from a read that found p1's sign-in
+  // ended first (which the console meets the same way).
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   await cookieOf(context, baseURL, p2);
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = (SELECT id FROM console_users WHERE email = ${p1})`, preview.database);
   await form.getByRole("button", { name: "Add", exact: true }).click();
@@ -514,11 +520,16 @@ test("on the cookie, Sign in again closed with Esc comes back at the next Create
 
   // The session in the cookie expires while the form is open: each Create asks to sign in again, also after the dialog
   // was closed.
+  // Until the first «Sign in again», the waiting count read in the background (the console reads it again once the
+  // inbox's stream opens, and at each change) answers as before: the first one comes from Create, not from a read that
+  // found the ended session first, which the console meets the same way.
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   await withTestDatabase((sql) => sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE carrier = 'cookie' AND key_id = ${mine.apiKey.id}`, preview.database);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   for (let i = 0; i < 2; i++) {
     await form.getByRole("button", { name: "Create" }).click();
     await expect(again, `Sign in again at Create ${i + 1}`).toBeVisible();
+    if (i === 0) await page.unroute(WAITING);
     await page.keyboard.press("Escape");
     await expect(again).toHaveCount(0);
     // A check in the background meanwhile (the waiting count) does not ask again: only the next step does.

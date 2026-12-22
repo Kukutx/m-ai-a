@@ -69,7 +69,7 @@ import {
 import { ImageRefused, MAX_IMAGE_PIXELS, withoutMetadata } from "../../attachments/metadata.js";
 import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
-import { numbersBefore, streamIds } from "../../lib/streamIds.js";
+import { streamIds, takesOldNumber } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { isOriginAllowed } from "../../auth/origin.js";
@@ -123,21 +123,18 @@ const toRun = (r: Pick<RunRow, "id" | "conversation_id" | "status" | "created_at
 export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   const { sql } = s;
   const ids = streamIds(s.cfg.SECRET_KEY, s.cfg.SECRET_KEY_PREVIOUS);
-  const oldNumbersUpTo = numbersBefore(sql);
 
   /**
    * Where a conversation's stream goes on from: a position it sent (streamIds.ts), or the number a widget before 1.0.55
-   * kept (until 1.0.58), taken only as the id of one of this conversation's own events written before this version first
-   * started (or 0, its start); any other number is none. Null: none.
+   * kept (until 1.0.58), taken only as the id of one of this conversation's own events that a server of the earlier
+   * version could have given (takesOldNumber), or 0, its start; any other number is none. Null: none.
    */
   async function resumeFrom(tenantId: string, conversationId: string, given: string | undefined): Promise<number | null> {
     if (!given) return null;
     if (!/^\d{1,15}$/.test(given)) return ids.read(tenantId, given);
     const n = Number(given);
     if (n === 0) return 0;
-    if (n > (await oldNumbersUpTo())) return null;
-    const [own] = await sql`SELECT 1 FROM conversation_events WHERE id = ${n} AND conversation_id = ${conversationId}`;
-    return own ? n : null;
+    return (await takesOldNumber(sql, conversationId, n)) ? n : null;
   }
 
   /**
@@ -975,8 +972,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       description:
         "Messages written outside a run (a person on the team, or the visitor in another tab) and conversation changes " +
         "(`conversation.updated`, e.g. when a person joins or hands back to the assistant). Each frame has `id: <position>`, an opaque " +
-        "string, also the first line (`: ready`); reconnect with Last-Event-ID (or ?after=) set to the last one read to resume. Without " +
-        "either, the stream starts with new events only. `data.id` is the event's own id, the same each time it is sent. " +
+        "string, also the first line (`: ready`); reconnect with Last-Event-ID (preferably; or ?after=) set to the last one read to " +
+        "resume. Without either, the stream starts with new events only. `data.id` is the event's own id, the same each time it is " +
+        "sent while SECRET_KEY is unchanged. " +
         "The server closes the stream after a few minutes; reconnect to continue.",
       auth: "session",
       query: ConversationEventsQuery,
@@ -1015,7 +1013,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
             const events = await s.bus.conversationSince(conv.id, last);
             if (!(await allowed(events.length > 0))) return;
             for (const e of events) {
-              const sent: ConversationEvent = { ...e, id: ids.event(tenantId, e.id) };
+              const sent: ConversationEvent & { id: string } = { ...e, id: ids.event(tenantId, e.id) };
               await stream.writeSSE({ id: ids.position(tenantId, e.id), event: e.type, data: JSON.stringify(sent) });
               last = e.id;
               lastWrite = Date.now();

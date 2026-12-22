@@ -3,13 +3,16 @@
  * in the console and the inbox's stream send positions and event ids of the organization, never the installation's
  * event numbers; they resume from a position they wrote (also before SECRET_KEY changed), refuse one of another
  * organization, and the visitor's stream still resumes from the number a widget before 1.0.55 kept, but only as one of
- * the conversation's own events written before this version first started.
+ * the conversation's own events an earlier version could have given (migration 102 records up to which).
  */
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
-import { migrate } from "../src/db/migrate.js";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
@@ -167,7 +170,7 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     };
   };
   /** What each stream sent within `ms`, read one after the other. */
-  const sent = async <K extends string>(streams: Record<K, Promise<Response>>, until: (f: Frame[]) => boolean, ms: number) => {
+  const sent = async <K extends string>(streams: Record<K, Response | Promise<Response>>, until: (f: Frame[]) => boolean, ms: number) => {
     const out = {} as Record<K, Frame[]>;
     for (const name of Object.keys(streams) as K[]) {
       const r = await streams[name];
@@ -249,16 +252,20 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     expect(eventIds(await frames(after, (f) => f.filter((x) => x.event).length >= 2, 5000))).toEqual([ids.event(here.tenant, first), ids.event(here.tenant, second)]);
   });
 
-  it("goes on from the number a widget before 1.0.55 kept, only as one of the conversation's own events from before the upgrade", async () => {
+  it("goes on from the number a widget before 1.0.55 kept, only as one of the conversation's own events an earlier version could have given", async () => {
     const c = await visitor(here);
     const elsewhere = await visitor(there);
     const sibling = await visitor(here);
+    // One of another conversation first: the number just below this conversation's first is never 0 (a widget's start),
+    // also when this test runs alone.
+    await event(sibling.id);
     const first = await event(c.id);
     const theirs = await event(elsewhere.id);
     const neighbour = await event(sibling.id);
     const second = await event(c.id);
-    // This version first started here: the numbers so far are the only ones an older server could have given.
-    await sql`INSERT INTO instance_settings (key, value) VALUES ('stream-numbers-until', jsonb_build_object('id', ${second}::bigint))
+    // This version first started here, over half an hour ago: the numbers so far are the only ones an older server
+    // could have given.
+    await sql`INSERT INTO instance_settings (key, value) VALUES ('stream-numbers-until', jsonb_build_object('id', ${second}::bigint, 'at', now() - interval '1 hour'))
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
     const third = await event(c.id);
     const fourth = await event(c.id);
@@ -272,6 +279,12 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     // Any other number is no position, new events only: another organization's event, one of another conversation of
     // the same organization, none, and the conversation's own written after the upgrade (no older server gave it).
     for (const n of [theirs, neighbour, first - 1, first + 1, third, fourth + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
+    // A process of the earlier version may still serve the conversation for a while after this version first ran (a
+    // rolling update): what it numbered within half an hour of that is taken too, again only the conversation's own.
+    // Here this version first ran 10 minutes before the third and fourth events were written.
+    await sql`UPDATE instance_settings SET value = jsonb_set(value, '{at}', to_jsonb(now() - interval '10 minutes')) WHERE key = 'stream-numbers-until'`;
+    expect(await visitorFrom(String(third), 5000)).toEqual([E(fourth)]);
+    for (const n of [theirs, neighbour, fourth + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
     // The console's streams came with 1.0.55: no number at all.
     const got = await sent(
       {
@@ -301,31 +314,115 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     for (const [name, f] of Object.entries(own)) expect(eventIds(f).length, name).toBeGreaterThan(0);
   });
 
-  it("goes on from a position written before SECRET_KEY changed, as SECRET_KEY_PREVIOUS lists it", async () => {
+  it("goes on from a position written before SECRET_KEY changed, as SECRET_KEY_PREVIOUS lists it, on each stream", async () => {
     const c = await visitor(here);
-    const res = await req("GET", `/v1/conversations/${c.id}/events`, { token: c.token });
-    expect(res.status).toBe(200);
+    const streams = open(c);
+    for (const res of Object.values(streams)) expect((await res).status).toBe(200);
     const first = await event(c.id);
-    const before = (await frames(res, (f) => f.some((x) => x.event), 5000)).find((x) => x.event)!.id!;
+    const got = await sent(streams, (f) => f.some((x) => x.event), 5000);
+    const before = (name: keyof typeof got) => got[name].find((x) => x.event)!.id!;
     const second = await event(c.id);
     // The same database, served after the rotation: a new key, the old one listed as previous.
+    const NEW_KEY = "the-new-secret-key-of-the-rotation-0123";
     const rotated = (previous: string) =>
       createServices(
-        loadConfig({ SECRET_KEY: "the-new-secret-key-of-the-rotation-0123", SECRET_KEY_PREVIOUS: previous, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" }),
+        loadConfig({ SECRET_KEY: NEW_KEY, SECRET_KEY_PREVIOUS: previous, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" }),
         { sql, log: createLogger("silent"), models: new ModelRegistry({ deployments: [], aliases: { standard: [] } }) },
       );
     const resumed = async (services: Services) => {
+      const after = createApp(services);
+      const from = (path: string, token: string, position: string) =>
+        after.request(path, { headers: { origin: ORIGIN, authorization: `Bearer ${token}`, "last-event-id": position } });
       try {
-        const r = await createApp(services).request(`/v1/conversations/${c.id}/events`, { headers: { origin: ORIGIN, authorization: `Bearer ${c.token}`, "last-event-id": before } });
-        expect(r.status).toBe(200);
-        return eventIds(await frames(r, (f) => f.some((x) => x.event), 2500));
+        const again = await sent(
+          {
+            visitor: from(`/v1/conversations/${c.id}/events`, c.token, before("visitor")),
+            request: from(`/v1/admin/conversations/${c.id}/events`, here.key, before("request")),
+            inbox: from("/v1/admin/conversations/events", here.key, before("inbox")),
+          },
+          (f) => f.some((x) => x.event),
+          2500,
+        );
+        return Object.fromEntries(Object.entries(again).map(([name, f]) => [name, eventIds(f)]));
       } finally {
         await services.executor.shutdown(1000);
       }
     };
-    // Only what came after it (the visitor's session also comes through the rotation); without the previous key the
-    // position reads as none (the unit test above).
-    expect(await resumed(rotated(SECRET_KEY))).toEqual([streamIds("the-new-secret-key-of-the-rotation-0123").event(here.tenant, second)]);
+    // Only what came after it (the visitor's session and the admin key also come through the rotation); without the
+    // previous key the position reads as none (the unit test above), and a stream starts with new events only.
+    const E = streamIds(NEW_KEY).event(here.tenant, second);
+    expect(await resumed(rotated(SECRET_KEY))).toEqual({ visitor: [E], request: [E], inbox: [E] });
     expect(first).toBeLessThan(second);
+  });
+
+  describe("the bound of the numbers an earlier version gave (migration 102)", () => {
+    const MIGRATION = "102_stream_numbers_until.sql";
+    const bound = async () => (await sql<{ value: { id: number; at: string } }[]>`SELECT value FROM instance_settings WHERE key = 'stream-numbers-until'`)[0]?.value ?? null;
+    const newest = async () => Number((await sql<{ n: string }[]>`SELECT coalesce(max(id), 0) AS n FROM conversation_events`)[0]!.n);
+    /** The database as an earlier version left it: the migration not run, nothing recorded. */
+    const beforeUpgrade = async () => {
+      await sql`DELETE FROM instance_settings WHERE key = 'stream-numbers-until'`;
+      await sql`DELETE FROM schema_migrations WHERE version = ${MIGRATION}`;
+    };
+
+    it("records the newest event number and the time on the first start, and keeps them on every later one", async () => {
+      await beforeUpgrade();
+      const c = await visitor(here);
+      await event(c.id);
+      const until = await newest();
+      // Serving does not record it: only the migration does, before a process of this version serves a stream.
+      createApp(s);
+      await (await req("GET", `/v1/conversations/${c.id}/events`, { token: c.token, headers: { "last-event-id": "1" } })).body?.cancel();
+      expect(await bound()).toBeNull();
+      expect(await migrate(sql)).toEqual([MIGRATION]);
+      const first = await bound();
+      expect(Number(first!.id)).toBe(until);
+      const [since] = await sql<{ late: number }[]>`SELECT abs(extract(epoch FROM now() - ${first!.at}::timestamptz))::float AS late`;
+      expect(since!.late).toBeLessThan(60);
+      // A restart, after more events: nothing to run, the first start stays.
+      await event(c.id);
+      expect(await migrate(sql)).toEqual([]);
+      expect(await bound()).toEqual(first);
+      // Run once more (its row in schema_migrations gone): still the first start.
+      await sql`DELETE FROM schema_migrations WHERE version = ${MIGRATION}`;
+      expect(await migrate(sql)).toEqual([MIGRATION]);
+      expect(await bound()).toEqual(first);
+    });
+
+    it("two processes starting at once record it once", async () => {
+      await beforeUpgrade();
+      const c = await visitor(here);
+      await event(c.id);
+      const until = await newest();
+      const a = createSql(DB!, 1);
+      const b = createSql(DB!, 1);
+      try {
+        const done = await Promise.all([migrate(a), migrate(b)]);
+        expect(done.flat()).toEqual([MIGRATION]);
+      } finally {
+        await Promise.all([a.end({ timeout: 5 }), b.end({ timeout: 5 })]);
+      }
+      expect(Number((await bound())!.id)).toBe(until);
+      expect((await sql`SELECT 1 FROM instance_settings WHERE key = 'stream-numbers-until'`).length).toBe(1);
+    });
+
+    it("records nothing when the start fails, and records on the next one", async () => {
+      await beforeUpgrade();
+      const dir = await mkdtemp(join(tmpdir(), "stream-numbers-"));
+      try {
+        await copyFile(join(MIGRATIONS_DIR, MIGRATION), join(dir, MIGRATION));
+        await writeFile(join(dir, "103_fails.sql"), "SELECT 1 / 0;\n");
+        await expect(migrate(sql, dir)).rejects.toThrow();
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+      expect(await bound()).toBeNull();
+      expect((await sql`SELECT 1 FROM schema_migrations WHERE version = ${MIGRATION}`).length).toBe(0);
+      const c = await visitor(here);
+      await event(c.id);
+      const until = await newest();
+      expect(await migrate(sql)).toEqual([MIGRATION]);
+      expect(Number((await bound())!.id)).toBe(until);
+    });
   });
 });

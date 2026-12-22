@@ -139,7 +139,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
-        "handles and `update` otherwise, and `id` the change's own id (the same each time it is sent). No text of the conversation. Each frame's " +
+        "handles and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). No text of the conversation. Each frame's " +
         "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
         "(from the last 5 minutes at most). A change written earlier but seen later comes after newer ones: keep each `data.id` once. The server " +
         "closes the stream after a minute; reconnect to continue. 429 with more than " +
