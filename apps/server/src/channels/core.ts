@@ -298,14 +298,16 @@ export class ChannelService {
    */
   async sweep(): Promise<void> {
     await this.expireKept();
+    // A suspended organization's threads wait, their messages kept, until it is reactivated.
     const rows = await this.s.sql<{ id: string }[]>`
       SELECT t.id FROM channel_threads t JOIN widgets w ON w.id = t.widget_id AND w.kind = 'channel'
-      WHERE t.handoff_open
+        JOIN tenants tn ON tn.id = t.tenant_id AND tn.status = 'active'
+      WHERE (t.handoff_open
         OR EXISTS (SELECT 1 FROM channel_inbound i WHERE i.thread_id = t.id AND i.state = 'waiting')
         OR EXISTS (SELECT 1 FROM channel_outbound o WHERE o.thread_id = t.id AND o.state = 'waiting')
         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = t.conversation_id
                      AND (t.out_cursor_at IS NULL OR m.created_at > t.out_cursor_at))
-        OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND (c.mode = 'human' OR (c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL)))`;
+        OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND (c.mode = 'human' OR (c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL))))`;
     for (const r of rows) this.wake(r.id);
   }
 
@@ -450,8 +452,10 @@ export class ChannelService {
 
   private async context(t: ThreadRow): Promise<Ctx | null> {
     const { sql } = this.s;
+    // Nothing is asked, collected or sent for a suspended organization: its thread waits for the reactivation.
     const [w] = await sql<(WidgetRow & { c: ConnectionRow })[]>`
       SELECT w.*, row_to_json(cc.*) AS c FROM widgets w JOIN channel_connections cc ON cc.widget_id = w.id
+        JOIN tenants tn ON tn.id = w.tenant_id AND tn.status = 'active'
       WHERE w.id = ${t.widget_id} AND w.tenant_id = ${t.tenant_id} AND w.kind = 'channel'`;
     if (!w) return null;
     const { c, ...widget } = w;
@@ -728,6 +732,8 @@ export class ChannelService {
       if (!("replay" in result)) this.startTyping(ctx, runId);
     } catch (err) {
       if (err instanceof ApiError && err.code === ErrorCode.WidgetPaused) await this.paused(ctx, ids);
+      // Suspended meanwhile (startAnswer's only refusal of this kind): the messages wait for the reactivation.
+      else if (err instanceof ApiError && err.code === ErrorCode.Unauthorized) return;
       else await this.refused(ctx, err, ids);
     }
   }

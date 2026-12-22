@@ -283,6 +283,42 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect((await t.sql<{ id: string }[]>`SELECT provider_message_id AS id FROM channel_inbound WHERE widget_id = ${cw.id}`).map((m) => m.id)).toEqual(["msg-1"]);
       expect(await sent()).toBe(sentBefore);
     });
+
+    it("leaves a channel message stored before the suspension unasked and sends nothing until the organization is reactivated", async () => {
+      const { id, owner } = await organisation("Comune di esempio Q");
+      const a = (await t.call(owner.token, "POST", "/assistants", { name: "Help" })).body;
+      const cw = (await t.call(owner.token, "POST", "/widgets", { kind: "channel", assistantId: a.id, name: "Channel", defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" } })).body.widget;
+      expect((await t.call(owner.token, "PUT", `/widgets/${cw.id}/channel`, { provider: "simulator", settings: { markup: "stars" } })).status).toBe(200);
+      await t.call(owner.token, "POST", `/widgets/${cw.id}/resume`);
+      const secret: string = (await t.call(owner.token, "POST", `/widgets/${cw.id}/channel/reveal`)).body.generated.secret;
+      const raw = JSON.stringify({ messages: [{ id: "msg-q1", from: "+390000000002", text: "Hello" }] });
+      const sig = `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
+      const runs = async () => (await t.sql`SELECT 1 FROM runs WHERE tenant_id = ${id}`).length;
+      const out = async () => (await t.sql`SELECT 1 FROM channel_outbound o JOIN channel_threads th ON th.id = o.thread_id WHERE th.widget_id = ${cw.id}`).length;
+      const inbound = async () => (await t.sql<{ state: string }[]>`SELECT state FROM channel_inbound WHERE widget_id = ${cw.id}`).map((r) => r.state);
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      // The worker asks after 1.5 seconds of quiet: the message is stored and waits, then the organization is suspended.
+      t.s.channels!.start({ timing: { quietMs: 1500, batchMaxMs: 6000, refusedForMs: 800, retryBaseMs: 50, retryMaxMs: 200 } });
+      try {
+        expect((await t.app.request(`/v1/channels/${cw.id}/webhook`, { method: "POST", headers: { "content-type": "application/json", "x-simulator-signature": sig }, body: raw })).status).toBe(200);
+        expect(await inbound()).toEqual(["waiting"]);
+        expect((await platform("PATCH", `/tenants/${id}`, { status: "suspended" })).status).toBe(200);
+        // Past the quiet time, and after a sweep: nothing asked (no run, so no model call), nothing queued or sent.
+        await wait(2000);
+        await t.s.channels!.sweep();
+        await wait(500);
+        await t.s.channels!.idle();
+        expect([await runs(), await out(), await inbound()]).toEqual([0, 0, ["waiting"]]);
+        // Reactivated, the next sweep asks it: nothing was lost.
+        await platform("PATCH", `/tenants/${id}`, { status: "active" });
+        await t.s.channels!.sweep();
+        for (let n = 0; n < 100 && (await runs()) === 0; n++) await wait(50);
+        expect(await runs()).toBe(1);
+        expect(await inbound()).toEqual(["asked"]);
+      } finally {
+        await t.s.channels!.stop(1000);
+      }
+    });
   });
 
   describe("an operator's session", () => {
@@ -365,6 +401,16 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect(await actions(id)).toEqual([]);
       // The platform log keeps the schedule and the deletion, which the job carried out.
       expect(await platformLog(id)).toEqual(expect.arrayContaining([`tenant.deletion-schedule by operator:${deleter.email}`, "tenant.delete by system:scheduled job"]));
+      // Without what its entries held of the customer's people: the reason, a recovery's address and written request.
+      const details = async (tenantId: string) =>
+        (await t.sql<{ action: string; changes: unknown }[]>`SELECT action, changes FROM audit_log WHERE about_tenant_id = ${tenantId} ORDER BY at, id`).map((r) => [r.action, r.changes]);
+      expect(await details(id)).toEqual([
+        ["tenant.suspend", null],
+        ["tenant.deletion-schedule", null],
+        ["tenant.delete", { name: "Comune di esempio E" }],
+      ]);
+      // The customer that stays keeps its entries whole.
+      expect((await details(kept.id)).find(([a]) => a === "tenant.deletion-schedule")![1]).toMatchObject({ reason: "Contract ended" });
     });
 
     it("is carried out only when due, decided again under the row's lock, and never for the platform organization", async () => {

@@ -98,7 +98,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       summary: "Rename, relabel, suspend or reactivate a tenant",
       description:
         "A suspended tenant keeps its data, but its widgets, admin API, console sign-in and MCP endpoint stop working until it is reactivated; its " +
-        "answers and quality-test runs in progress end and its queued jobs wait. Suspending an active tenant is confirmed again. `suspensionReason` (a category and a text) goes with `status: suspended` (400 " +
+        "answers and quality-test runs in progress end, its queued jobs and channel messages wait (jobs already running finish). Suspending an active tenant is confirmed again. `suspensionReason` (a category and a text) goes with `status: suspended` (400 " +
         "`not_suspended` otherwise), is kept while it is suspended and cleared on reactivation. Reactivating is refused while its deletion is " +
         "scheduled (409 `deletion_scheduled`: cancel it first).",
       auth: "platform", permission: "platform:tenants.write", body: TenantPatch, response: { status: 200, schema: PlatformTenant },

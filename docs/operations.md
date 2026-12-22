@@ -720,7 +720,9 @@ A **suspended** tenant keeps its data, but its widgets disappear (within
 MCP keys, console sessions and single sign-on stop working until it is
 reactivated. Its answers in progress end within a few seconds, as a visitor's
 Stop does, and so do its quality-test runs; its queued jobs wait and scheduled
-crawls pause. Every platform
+crawls pause. Jobs already running when it is suspended (a crawl, a topic
+analysis, a suggestion check, a webhook delivery in flight) finish; channel
+messages it received wait, unanswered and unsent, until it is reactivated. Every platform
 action is written to the platform log and, when it is about a customer, to
 that customer's own audit log too: as the operator (actor type `operator`,
 their address, or a platform key's name), or as `platform operator` for the
