@@ -457,29 +457,39 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
     });
   }
 
-  it("with two servers: the one that took the chat over sends each text once, and the late failure of the first changes nothing", { timeout: 60_000 }, async () => {
-    const P = "+390000002";
-    const went = onFirst(P, "refused", async () => {
-      // The first server's hold on the chat runs out while its call hangs; the second sends all the answer.
-      const t = await thread(P);
-      await until(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id} AND lease_until < now()`).length, 10_000, "the hold to run out");
-      // Started only now: a server that runs hears of the answer too, and may take the chat before the first.
-      two = await open(60_000);
-      two.channels!.wake(t.id);
-      await until(async () => sentTo(P).length >= 3, 20_000, "the second server's texts");
-      await two.channels!.idle();
+  // Both servers hear of the answer, so either may take the chat first.
+  for (const [n, address] of [["first", "+390000002"], ["second", "+390000005"]] as const) {
+    it(`with two servers, the ${n} one taking the chat: the other takes it over and sends each text once, and the late failure changes nothing`, { timeout: 60_000 }, async () => {
+      two ??= await open(1500);
+      const [holder, other] = n === "first" ? [one.channels!, two.channels!] : [two.channels!, one.channels!];
+      // The other hears of everything a second later, so this one takes the chat.
+      const wake = other.wake.bind(other);
+      const late = vi.spyOn(other, "wake").mockImplementation((id, ms = 0) => void setTimeout(() => wake(id), ms + 1000));
+      const busy = (c: typeof one.channels, id: string) => (c as unknown as { busy: Set<string> }).busy.has(id);
+      let held: boolean[] = [];
+      const went = onFirst(address, "refused", async () => {
+        // The holder's call hangs until its hold has run out and the other has sent all the answer.
+        const t = await thread(address);
+        held = [busy(holder, t.id), busy(other, t.id)];
+        await until(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id} AND lease_until < now()`).length, 10_000, "the hold to run out");
+        await until(async () => sentTo(address).length >= 3, 20_000, "the other server's texts");
+      });
+      try {
+        await play(address, "a question");
+        await until(async () => sentTo(address).length >= 3, 40_000, "the answer");
+        await until(async () => went() === "refused", 5000, "the late failure");
+        for (const c of [holder, other]) await c.idle();
+      } finally {
+        late.mockRestore();
+      }
+      expect(held).toEqual([true, false]);
+      const all = await texts(address);
+      expect(all.map((t) => [t.state, t.error])).toEqual([["sent", null], ["sent", null], ["sent", null]]);
+      const { conversation_id } = await thread(address);
+      expect(await call("POST", `/conversations/${conversation_id}/channel/outgoing/${all[0]!.id}/retry`)).toMatchObject({ status: 409 });
+      await sleep(500);
+      for (const c of [holder, other]) await c.idle();
+      expect(sentTo(address)).toEqual(["First", "Second", "Third"]);
     });
-    await play(P, "a question");
-    await until(async () => sentTo(P).length >= 3, 40_000, "the answer");
-    await one.channels!.idle();
-    await sleep(300);
-    expect(went()).toBe("refused");
-    const all = await texts(P);
-    expect(all.map((t) => [t.state, t.error])).toEqual([["sent", null], ["sent", null], ["sent", null]]);
-    expect(sentTo(P)).toEqual(["First", "Second", "Third"]);
-    const { conversation_id } = await thread(P);
-    expect(await call("POST", `/conversations/${conversation_id}/channel/outgoing/${all[0]!.id}/retry`)).toMatchObject({ status: 409 });
-    await sleep(500);
-    expect(sentTo(P)).toEqual(["First", "Second", "Third"]);
-  });
+  }
 });
