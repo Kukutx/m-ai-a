@@ -85,9 +85,14 @@ export function vendorCard(view) {
           }
         }),
     },
-    h("p", { class: "muted", text: tx("Who supplies and runs this installation, for privacy and tender documents.") }),
-    // The form has no «(optional)» marks (data-all-optional): said once, in sight, before its fields (GOV.UK).
-    h("p", { class: "muted small", text: tx("Every field is optional: leave one empty until you know it. One set for the whole server.") }),
+    // The form has no «(optional)» marks (data-all-optional): said once, in sight, under what the form is for (GOV.UK),
+    // the two lines together as a help line and its text.
+    h(
+      "div",
+      { class: "help-block" },
+      h("p", { class: "muted", text: tx("Who supplies and runs this installation, for privacy and tender documents.") }),
+      h("p", { class: "muted small help-text", text: tx("Every field is optional: leave one empty until you know it. One set for the whole server.") }),
+    ),
     ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
     row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
     row(
