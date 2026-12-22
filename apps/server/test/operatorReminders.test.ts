@@ -415,6 +415,9 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
       expect([failure.message, tries]).toEqual([failure.message, 1]);
       const [tried, ...more] = await held();
       expect([failure.message, tried?.refusals, more.length]).toEqual([failure.message, 0, 0]);
+      // Recorded as refused now (not at a time still to come).
+      const [when] = await t.sql<{ now: boolean }[]>`SELECT refused_at BETWEEN now() - interval '5 seconds' AND now() AS now FROM operator_reminders WHERE user_id = ${tried!.user_id}`;
+      expect([failure.message, when?.now]).toEqual([failure.message, true]);
       // Back: the other person at once, the one tried 2 minutes later (still held after a minute and a half).
       expect([failure.message, await round()]).toEqual([failure.message, 1]);
       await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '90 seconds' WHERE user_id = ${tried!.user_id}`;
