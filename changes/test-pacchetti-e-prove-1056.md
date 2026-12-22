@@ -16,7 +16,8 @@
   change (`sslmode=…` in its place, `deploy/single-server/README.md`, "Moving later").
 - **Tests that failed now and then on a busy machine.** Two console tests met the Inbox count that the console reads on
   its own in the moment a session or an organization had just ended, and two channel tests revoked a bot's token before
-  the answer already on its way had gone out.
+  the answer already on its way had gone out. The passkey sign-out test compared the order of two answers; it now reads
+  the order from the database.
 
 ## Per i clienti
 
