@@ -1533,6 +1533,7 @@ export class ChannelService {
     const done = await sql.begin(async (tx): Promise<"erased" | "elsewhere" | No[]> => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
+      await liftStatementLimit(tx);
       // By the pass that holds the chat (the address held: two never check at once). With another pass, the person's Yes
       // still waits there, and that pass, or the next one, erases. A thread that ended meanwhile (the person moved to
       // another number) leaves no pass to do it: this one does.
@@ -1556,7 +1557,6 @@ export class ChannelService {
         SELECT r.id FROM runs r JOIN conversations c ON c.id = r.conversation_id
         WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
       for (const r of running) this.s.executor.cancelLocal(r.id);
-      await liftStatementLimit(tx);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Nothing was left: erased, recorded and confirmed already.
