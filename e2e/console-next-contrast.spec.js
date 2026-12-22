@@ -215,15 +215,21 @@ for (const colorScheme of ["light", "dark"]) {
       expect(await focused(page), name).toMatchObject({ outlined: true });
       expect(await ringShown(page, blank), `${name}, on the screen`).toBeGreaterThan(WHOLE);
     }
-    // A title that takes the focus for screen readers is not a control: no outline.
-    await page.getByRole("heading", { level: 1 }).focus();
-    expect(await focused(page), "the page's title").toMatchObject({ outlined: false });
 
     await page.emulateMedia({ forcedColors: "none", colorScheme });
     for (const field of [search, period]) {
       await field.focus();
       await expect.poll(() => field.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).boxShadow !== "none"])).toEqual(["none", true]);
     }
+
+    // From the menu to another page with the keyboard: its title takes the focus for screen readers. It is no control: no outline.
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    await entry.focus();
+    await page.keyboard.press("Enter");
+    const title = page.getByRole("heading", { level: 1, name: "Overview" });
+    await expect(title).toBeFocused();
+    expect(await title.evaluate((el) => el.matches(":focus-visible")), "the title has the keyboard's focus").toBe(true);
+    expect(await focused(page), "the page's title").toMatchObject({ outlined: false });
   });
 }
 
@@ -287,6 +293,9 @@ test("a contrast theme: what is on, pressed, chosen or open reads without tellin
         [await png(one), await png(other)],
       );
       if (told < least) unread.push(`${slot}, ${where}: ${told.toFixed(2)} of it tells on from off`);
+      // A mark's fill, a radio's dot, is not in the brand's colour, which may be close to the contrast theme's ground.
+      const marks = await one.evaluate((el) => [...el.querySelectorAll("svg, svg *")].map((c) => getComputedStyle(c)).filter((s) => s.fill !== "none" && s.fill !== s.color).map((s) => s.fill));
+      if (marks.length) unread.push(`${slot}, ${where}: a mark filled with ${marks}`);
       if (least < 0.5) continue;
       // On the fill, the words and icons themselves: not hidden, not on a plate of their own, not in the brand's colours.
       if (ink < 0.02 || ink > 0.25) unread.push(`${slot}, ${where}: ${ink.toFixed(2)} of it is words`);
@@ -312,6 +321,11 @@ test("a contrast theme: a filled button and a switch's knob keep their shape, a 
       await one.evaluate((el) => (el.style.visibility = ""));
       // Less than the whole side: its ends are round.
       if (shaped ? shown < 0.5 : shown > 0.1) wrong.push(`${selector}, ${where}: ${shown.toFixed(2)} of its worst side`);
+      // On the fill the knob is solid: an edge in another colour would be close to the fill's.
+      if (selector.endsWith('"checked"]')) {
+        const [edge, knob] = await one.evaluate((el) => [getComputedStyle(el).borderTopColor, getComputedStyle(el).backgroundColor]);
+        if (edge !== knob) wrong.push(`${selector}, ${where}: an edge in ${edge} around ${knob}`);
+      }
     }
   expect(wrong).toEqual([]);
 });

@@ -144,7 +144,7 @@
   }
   /* A bar is an empty frame, solid as far as its share goes. */
   .bg-track:has(> .w-\(--bar\)) {
-    border: 1px solid CanvasText;
+    border: var(--control-border) solid CanvasText;
   }
   .w-\(--bar\) {
     background-color: CanvasText;
@@ -153,11 +153,11 @@
      its corner: only the half that points out shows, with its own edge. */
   [data-slot="tooltip-content"],
   [data-slot="trend-chart"] div[aria-hidden="true"] {
-    border: 1px solid CanvasText;
+    border: var(--control-border) solid CanvasText;
   }
   [data-slot="tooltip-content"] > span > svg {
     border: solid CanvasText;
-    border-width: 0 1px 1px 0;
+    border-width: 0 var(--control-border) var(--control-border) 0;
     border-radius: 0;
     background: Canvas;
     fill: Canvas;
