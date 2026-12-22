@@ -170,8 +170,9 @@ export function databaseProblem(err: unknown, t: DatabaseTarget, major: number |
       `A connection pooler at ${where} refuses the statement time limit this server sends when it connects: set DATABASE_STATEMENT_TIMEOUT_MS=0 to connect without it (statements then have no time limit).`,
     );
   }
-  // A migration's lock_timeout: another connection kept a table it changes; the whole run was rolled back.
-  if (code === "55P03") {
+  // A migration's lock_timeout, or a deadlock with a transaction of a server still running (PostgreSQL ends one of the
+  // two): another connection kept a table it changes; the whole run was rolled back.
+  if (code === "55P03" || code === "40P01") {
     return say(
       "A database migration waited too long for a table another connection was using (a long transaction, for example of a server still running the previous version): nothing was changed. Start this server again (Docker Compose restarts it by itself); if it keeps happening, end that transaction or stop the older servers first.",
     );

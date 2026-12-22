@@ -66,6 +66,11 @@ export default {
     availableUntil: "工作人员在线至{time}。",
     handoffRecorded: "已将您的请求转给工作人员。目前没有人在线，工作人员将于{when}回来，并在这里回复您。",
     handoffRecordedSoon: "已将您的请求转给工作人员。目前没有人在线。有工作人员在线时，会在这里回复您。",
+    handoffTo: {
+      sent: "请求已转给：{team}。我们会尽快回复。",
+      back: "请求已转给：{team}。目前没有人在线，工作人员将于{when}回来，并在这里回复。",
+      soon: "请求已转给：{team}。目前没有人在线。有工作人员在线时，会在这里回复。",
+    },
     when: {
       at: { today: "今天{time}", tomorrow: "明天{time}", weekday: "{weekday}{time}", date: "{date}（{weekday}）{time}" },
     },
