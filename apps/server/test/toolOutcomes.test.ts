@@ -1000,7 +1000,10 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       model.noted = 0;
       const v = await visitor();
       await completed(await ask(v, "refund noting"));
-      expect(await decide(v, await ask(v, "refund noting"), false)).toMatchObject({ input: { orderId: "N-2" }, note: MAYBE });
+      const other = await ask(v, "refund noting");
+      expect(await decide(v, other, false)).toMatchObject({ input: { orderId: "N-2" }, note: MAYBE });
+      // Ended before the next test, whose scripted failure its model would take.
+      await completed(other);
     });
 
     /** Asks as a channel does (channels/core.ts): nobody can be asked on a card there. */
