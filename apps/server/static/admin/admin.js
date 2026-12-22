@@ -349,7 +349,7 @@ function organizations() {
 
 /** The server version the console was opened with, for support requests (lib/update.js reads it once at load). */
 function serverVersion() {
-  const line = h("div", { class: "small muted", style: "padding:0 8px" });
+  const line = h("div", { class: "small muted" });
   consoleVersion().then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
   return line;
 }

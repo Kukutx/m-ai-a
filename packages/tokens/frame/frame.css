@@ -283,6 +283,9 @@ html[data-console-frame="classic"] .cf-box .side > .nav {
   html[data-console-frame="app"] .cf-box [data-slot="sidebar-header"] {
     display: none;
   }
+  html[data-console-frame="app"] .cf-box [data-slot="sidebar-content"] {
+    padding-top: calc(var(--spacing) * 3);
+  }
   /* The menu's column runs the box's whole height, also below the menu where the page is longer than the window. */
   html[data-console-frame="app"] .cf-box [data-slot="sidebar"] {
     background: linear-gradient(to left, var(--border) 1px, var(--sidebar) 1px);

@@ -31,7 +31,9 @@ import {
 // beside it even at 130 % text on a 320 px phone.
 //
 // m-ai-a: the menu is one piece: the header, the pages and the footer follow one another, and only a menu taller than the
-// window scrolls by itself, whole (SidebarScroll; shadcn scrolls the pages between the other two).
+// window scrolls by itself, whole (SidebarScroll; shadcn scrolls the pages between the other two). Its measures (rows, gaps,
+// text sizes, the account card) are the classic console's, so both consoles have one menu; closer rows in a short window
+// (short-menu:), as there.
 const SIDEBAR_WIDTH_MOBILE = "min(var(--sidebar-width-mobile), 85vw)"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
@@ -364,8 +366,7 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-header"
       data-sidebar="header"
-      // m-ai-a: the designer's menu keeps 14 px from its sides and starts lower.
-      className={cn("flex shrink-0 flex-col gap-2 px-3.5 pt-5 pb-2", className)}
+      className={cn("flex shrink-0 flex-col gap-2 px-3 pt-3 pb-2 short-menu:pt-2 short-menu:pb-1", className)}
       {...props}
     />
   )
@@ -380,8 +381,7 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
       <div
         data-slot="sidebar-footer"
         data-sidebar="footer"
-        // m-ai-a: the person's block at the foot, under a line.
-        className={cn("sticky bottom-0 mx-3.5 flex shrink-0 flex-col gap-2 border-t border-sidebar-border pt-2.5 pb-3", className)}
+        className={cn("sticky bottom-0 flex shrink-0 flex-col gap-2 px-2 pt-1 pb-2", className)}
         {...props}
       />
     </div>
@@ -408,7 +408,7 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="sidebar-content"
       data-sidebar="content"
       // m-ai-a: as tall as its pages (it does not scroll by itself).
-      className={cn("flex shrink-0 flex-col gap-2", className)}
+      className={cn("flex shrink-0 flex-col gap-2 pt-1 pb-2", className)}
       {...props}
     />
   )
@@ -463,7 +463,7 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-group"
       data-sidebar="group"
-      className={cn("relative flex w-full min-w-0 flex-col px-3.5 py-0.5", className)}
+      className={cn("relative flex w-full min-w-0 flex-col gap-px px-2 not-first:mt-2 short-menu:not-first:mt-1.5", className)}
       {...props}
     />
   )
@@ -481,8 +481,7 @@ function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        // m-ai-a: section titles as small upper-case labels (the designer's 10 px #8EA3A5, 2.65:1, made readable).
-        "flex min-h-8 shrink-0 items-end rounded-md px-2.5 pt-2.5 pb-1.5 text-2xs font-semibold tracking-label text-muted-foreground uppercase ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-200 ease-linear focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
+        "flex shrink-0 items-end rounded-md px-2.5 py-0.5 text-2xs leading-normal font-medium tracking-wide text-muted-foreground ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-200 ease-linear focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
         "group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0",
         className
       )}
@@ -533,7 +532,7 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
     <ul
       data-slot="sidebar-menu"
       data-sidebar="menu"
-      className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}
+      className={cn("flex w-full min-w-0 flex-col gap-px", className)}
       {...props}
     />
   )
@@ -553,7 +552,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 // m-ai-a: on a touch screen an entry is as tall as a finger needs (--target-touch), as phones' own drawers; folded to
 // its icon it keeps its size. A long name, or one with the person's own text spacing, goes on to a second line.
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button pointer-coarse:min-h-(--target-touch) pointer-coarse:group-data-[collapsible=icon]:min-h-0 flex w-full items-center gap-2.75 rounded-lg px-2.5 py-1 text-left text-sm font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-(length:--focus-width) active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(image:--tint-fill) data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:min-w-0 [&>span:last-child]:wrap-break-word [&>svg]:size-4.25 [&>svg]:shrink-0 [&>svg]:text-icon",
+  "peer/menu-button pointer-coarse:min-h-(--target-touch) pointer-coarse:group-data-[collapsible=icon]:min-h-0 flex w-full items-center gap-2 rounded-lg px-2 py-1.25 text-left text-(length:--sidebar-text) leading-[1.4] font-medium short-menu:py-1 ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-(length:--focus-width) active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(image:--tint-fill) data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:min-w-0 [&>span:last-child]:wrap-break-word [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-icon",
   {
     variants: {
       variant: {
@@ -561,11 +560,11 @@ const sidebarMenuButtonVariants = cva(
         outline:
           "bg-background ring-1 ring-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
         // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console.
-        card: "border bg-card shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card",
+        card: "gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 [&>svg]:text-muted-foreground [&>svg]:transition-transform data-[state=open]:[&>svg]:rotate-180",
       },
       size: {
-        default: "min-h-8 text-sm",
-        sm: "min-h-7 text-xs",
+        default: "",
+        sm: "text-xs",
         lg: "min-h-12 text-sm group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:p-0!",
       },
     },
@@ -669,9 +668,7 @@ function SidebarMenuBadge({
       className={cn(
         // m-ai-a: the counter of an entry (people waiting): a solid dot with its number.
         "pointer-events-none absolute right-1.5 flex h-5 min-w-5 items-center justify-center rounded-pill bg-count px-1.5 text-2xs font-semibold text-count-foreground tabular-nums select-none",
-        "peer-data-[size=sm]/menu-button:top-1",
-        "peer-data-[size=default]/menu-button:top-1.5",
-        "peer-data-[size=lg]/menu-button:top-2.5",
+        "inset-y-0 my-auto",
         "group-data-[collapsible=icon]:hidden",
         className
       )}

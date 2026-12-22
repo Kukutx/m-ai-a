@@ -202,9 +202,7 @@ function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe }) {
   return (
     <Sidebar aria-label={t("Main menu")}>
       <SidebarHeader>
-        <div className="px-2 pb-2">
-          <PlatformBrand me={me} />
-        </div>
+        <PlatformBrand me={me} />
       </SidebarHeader>
       <SidebarContent>
         <MenuPages

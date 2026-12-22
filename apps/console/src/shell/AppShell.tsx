@@ -111,18 +111,19 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const subtitle = me.brand.subtitle ?? t("Admin console");
   const line = compact ? "truncate" : "wrap-anywhere";
   return (
-    // In the menu the mark (size-8.5) is centred on the name's first line and the subtitle's (--lines, their text-lg and
-    // text-xs lines): a one-line name sits centred on it, and a name that wraps goes on below it. The phone bar keeps one
-    // line each, centred.
-    <div
-      className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--lines:calc(var(--text-lg)*var(--text-lg--line-height)_+_var(--text-xs)*var(--text-xs--line-height))]"}`}
-    >
-      <BrandMark sources={brandLogos(me.brand)} className={`size-8.5 ${compact ? "" : "mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(8.5))/2))]"}`} />
+    // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
+    // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it. The phone bar keeps
+    // one line each, centred.
+    <div className={`flex min-w-0 ${compact ? "items-center gap-2" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.25)]"}`}>
+      <BrandMark sources={brandLogos(me.brand)} className={compact ? "size-8.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className="grid min-w-0 leading-tight">
-        <span className={`${line} font-heading text-lg font-bold text-heading ${compact ? "" : "pt-[max(--spacing(0),calc((--spacing(8.5)_-_var(--lines))/2))]"}`} title={compact ? name : undefined}>
+        <span
+          className={`${line} font-heading font-bold text-heading ${compact ? "text-lg" : "text-base leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
+          title={compact ? name : undefined}
+        >
           {name}
         </span>
-        <span className={`${line} text-xs text-muted-foreground`} title={compact ? subtitle : undefined}>
+        <span className={`${line} text-muted-foreground ${compact ? "text-xs" : "text-2xs leading-tight"}`} title={compact ? subtitle : undefined}>
           {subtitle}
         </span>
       </div>
@@ -157,9 +158,7 @@ function AppSidebar({ me }: { me: Me }) {
   return (
     <Sidebar aria-label={t("Main menu")}>
       <SidebarHeader>
-        <div className="px-2 pb-2">
-          <Brand me={me} />
-        </div>
+        <Brand me={me} />
       </SidebarHeader>
       <SidebarContent>
         <MenuPages
@@ -199,14 +198,16 @@ function AccountMenu({ me }: { me: Me }) {
             <DropdownMenuLabel>
               <AccountDetails name={label} email={me.email} role={role} place={place} />
             </DropdownMenuLabel>
-            <DropdownMenuSeparator />
             {!key ? (
-              <DropdownMenuItem asChild>
-                <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
-                  <UserRound aria-hidden="true" />
-                  {t("My account")}
-                </Link>
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
+                    <UserRound aria-hidden="true" />
+                    {t("My account")}
+                  </Link>
+                </DropdownMenuItem>
+              </>
             ) : null}
             <DropdownMenuSeparator />
             <PrefsItems />
