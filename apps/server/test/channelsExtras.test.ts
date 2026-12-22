@@ -1534,6 +1534,11 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${t.conversation_id} AND content = 'No thanks'`, address).toHaveLength(0);
       await kept(t);
     }
+    // Pressed twice, it is told once.
+    const twice = await askToErase(w, "+391147");
+    await play(w, [press("+391147", twice.yes, ago(3)), press("+391147", twice.no, ago(2)), press("+391147", twice.no, ago(1))]);
+    expect(await lines("+391147", 1)).toEqual([T.more.eraseKept]);
+    await kept(twice.t);
     // A question with it is answered too.
     const asking = await askToErase(w, "+391131");
     await play(w, [press("+391131", asking.yes, ago(2)), msg("+391131", "No, when is the office open?", ago(1))]);
