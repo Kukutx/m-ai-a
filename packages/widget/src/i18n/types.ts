@@ -76,6 +76,10 @@ export interface Strings {
   stepPlaybook: string;
   /** While the assistant reads a whole page of the site (read_source_page). */
   stepPage: string;
+  /** While it searches official websites (search_official_sources). */
+  stepOfficial: string;
+  /** While it reads a law's article (read_law_article). */
+  stepLaw: string;
   memoryTitle: string;
   memoryHint: string;
   memoryEmpty: string;

@@ -5,7 +5,8 @@
 // fields side by side share their top edge, and a hidden field leaves no empty cell. Styles: form.css.
 import { tx } from "./i18n.js";
 import { bareLabel } from "./labels.js";
-import { h, helpToggle } from "./ui.js";
+import { h, helpToggle, keepClear } from "./ui.js";
+import { trackSave } from "./saving.js";
 
 export { bareLabel };
 
@@ -138,4 +139,20 @@ export function follow(input, auto = true) {
       input.value = value ?? "";
     },
   };
+}
+
+/**
+ * The actions of a form on a page: the error or notice line (`msg`), the save state and the button, as a bar that stays
+ * at the bottom of the window while the form is longer than it (`sticky`, the default). Call `saved()` after a save
+ * that worked, with the form's guardUnsaved function called first (the fields are then what is saved). `staysOpen`: a
+ * form in a dialog that stays open after its save, so typing goes on while it saves (ui.js busySubmit holds the others).
+ */
+export function saveBar(form, button, { msg = null, sticky = true, label, create = false, extra = null, savedAt = null, staysOpen = false } = {}) {
+  const status = h("span", { class: "save-status", role: "status", hidden: true });
+  if (staysOpen) form.dataset.staysOpen = "";
+  const bar = h("div", { class: `save-bar${sticky ? " sticky" : ""}` }, msg, h("div", { class: "save-row" }, extra, h("span", { class: "save-gap" }), status, button));
+  if (sticky) keepClear(bar);
+  // `savedAt`: a page drawn again after its save still says when.
+  const state = trackSave(form, button, status, { ...(label ? { label } : {}), create, savedAt });
+  return { el: bar, saved: state.saved, draw: state.draw };
 }
