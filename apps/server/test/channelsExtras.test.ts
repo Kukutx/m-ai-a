@@ -267,7 +267,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
   }, 60_000);
 
   it("copies only the last 30 days, the most recent lines within its byte limit", async () => {
-    const w = await channelWidget("Copy limits desk", { dataCommands: true });
+    const w = await channelWidget("Copy limits desk", { dataCommands: true, exportsPerDay: 2 });
     await play(w, [msg("+391050", "First question")]);
     await waitFor(() => sentTo(w, "+391050").length === 1, 10_000, "answer");
     const t = (await threadOf(w, "+391050"))!;
@@ -277,14 +277,19 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await sql`
       INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
       VALUES (${`msg_old_${t.id}`}, ${tenant_id}, ${t.conversation_id}, 'user', 'A question from long ago', 'complete', now() - interval '31 days')`;
+    await play(w, [msg("+391050", "export")]);
+    const first = await waitFor(() => sentTo(w, "+391050").length >= 2 && sentTo(w, "+391050").slice(1).join("\n"), 10_000, "first copy");
+    expect(first).toContain("First question");
+    expect(first).not.toContain("A question from long ago");
+    const before = sentTo(w, "+391050").length;
     for (let n = 0; n < 40; n++) {
       await sql`
         INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
         VALUES (${`msg_kb_${t.id}_${n}`}, ${tenant_id}, ${t.conversation_id}, 'user', ${`Line ${n} ${"x".repeat(1000)}`}, 'complete', now() - make_interval(mins => ${50 - n}))`;
     }
     await play(w, [msg("+391050", "export")]);
-    await waitFor(() => sentTo(w, "+391050").length >= 2 && sentTo(w, "+391050").join("\n").includes(T.more.exportRecent.split("{count}")[0]), 10_000, "copy");
-    const copy = sentTo(w, "+391050").slice(1).join("\n");
+    await waitFor(() => sentTo(w, "+391050").slice(before).join("\n").includes(T.more.exportRecent.split("{count}")[0]), 10_000, "copy");
+    const copy = sentTo(w, "+391050").slice(before).join("\n");
     expect(copy).not.toContain("A question from long ago");
     // The newest lines are there, the oldest of the 40 are not: at most 16,000 bytes of lines.
     expect(copy).toContain("Line 39 ");
