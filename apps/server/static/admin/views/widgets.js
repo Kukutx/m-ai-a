@@ -1315,7 +1315,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     signInUrl: h("input", { type: "url", value: w?.signInUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/login") }),
     signInMessage: h("input", { value: w?.signInMessage ?? "", maxlength: 200, placeholder: tx("To use the assistant, sign in to the site."), "data-placeholder": "default" }),
     preset: choice(PRESETS(), t.preset ?? "default"),
-    accent: h("input", { type: "color", value: t.accentColor ?? "#2563eb" }),
+    accent: h("input", { type: "color", value: t.accentColor ?? "#0b7f86" }),
     mode: choice(Object.entries(THEMES()), t.mode ?? "auto"),
     position: choice([["bottom-right", tx("Bottom right")], ["bottom-left", tx("Bottom left")]], t.position ?? "bottom-right"),
     radius: h("input", { type: "number", min: 0, max: 24, value: String(t.radius ?? 16), required: true }),
