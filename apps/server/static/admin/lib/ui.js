@@ -1948,8 +1948,18 @@ export function formActions(primary, { msg = null } = {}) {
   const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
   if (msg) {
     msg.classList.add("form-answer");
-    // An answer longer than its room scrolls: with the arrow keys too, in every browser.
-    if (typeof ResizeObserver === "function") new ResizeObserver(() => (msg.scrollHeight > msg.clientHeight + 1 ? (msg.tabIndex = 0) : msg.removeAttribute("tabindex"))).observe(msg);
+    let tall = 0;
+    if (typeof ResizeObserver === "function")
+      new ResizeObserver(() => {
+        // An answer longer than its room scrolls: with the arrow keys too, in every browser.
+        if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
+        else msg.removeAttribute("tabindex");
+        // Longer than it was (its technical details opened): a refused field it would cover moves up with it.
+        const grown = tall && msg.offsetHeight - tall;
+        tall = msg.offsetHeight;
+        const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
+        if (refused && refused.getBoundingClientRect().bottom <= msg.parentElement.getBoundingClientRect().top + grown) clearOfFooter(refused, ".form-actions");
+      }).observe(msg);
   }
   return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
 }
