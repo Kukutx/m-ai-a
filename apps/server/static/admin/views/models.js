@@ -4,6 +4,7 @@
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
 import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
+import { clock, toast } from "../lib/saving.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
@@ -122,7 +123,7 @@ export async function models(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Name"), tx("Model"), tx("Used for"), tx("Status"), ""),
             h(
               "tbody",
@@ -132,11 +133,11 @@ export async function models(main) {
                   "tr",
                   {},
                   h("td", {}, h("strong", { dir: "auto", text: x.name }), h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
-                  h("td", {}, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
-                  h("td", {}, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
+                  h("td", { "data-label": tx("Model") }, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
+                  h("td", { "data-label": tx("Used for") }, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
                   h(
                     "td",
-                    { class: "small" },
+                    { class: "small", "data-label": tx("Status") },
                     // A key saved with another server key (SECRET_KEY): the model does not answer, whatever its switch says.
                     x.enabled && x.apiKeyUnreadable
                       ? h("span", { class: "badge bad", text: tx("Key not readable") })
@@ -188,7 +189,7 @@ export async function models(main) {
         tx("The order in which models are tried."),
         tx("Use the arrows to change the order. Quotes only answers with passages from your knowledge, without a model, and always comes last."),
       ),
-      h("table", {}, headRow(tx("Type"), tx("Order")), h("tbody", {}, aliases.map((m) => h("tr", {}, h("td", {}, aliasName(m.alias)), aliasChain(m, write, list, first))))),
+      h("table", { class: "stacked" }, headRow(tx("Type"), tx("Order")), h("tbody", {}, aliases.map((m) => h("tr", {}, h("td", {}, aliasName(m.alias)), aliasChain(m, write, list, first))))),
     ),
   );
 }
@@ -252,7 +253,7 @@ function searchModels(s) {
  * page's firstModels, to offer the quality tests again when another model answers first.
  */
 function aliasChain(m, write, connections, first) {
-  const cell = h("td", {});
+  const cell = h("td", { "data-label": tx("Order") });
   const show = (info, focus) => {
     const used = info.deployments.filter((d) => d.provider !== "builtin");
     const last = info.deployments.filter((d) => d.provider === "builtin");
@@ -1160,6 +1161,7 @@ function modelForm(x, names, markings, first, taken = []) {
             if (x?.regionAuto === false && body.region === x.region && saved?.regionAuto) regionReset.add(x.id);
             dlg.close();
             route();
+            toast(x ? tx("Saved at {0}", clock()) : tx("Model connected"));
             offerRunsAfter(first).catch(showError);
           } catch (err) {
             if (err?.code === "conflict" && err.details?.reason === "destination_changed")

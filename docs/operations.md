@@ -63,8 +63,8 @@ console tabs open its other requests wait.
 
 ### Images of the sign-in page
 
-The sign-in page's logos, picture and background (*Settings → Theme and sign-in
-page*, 1.0.51) are addresses on the console's own server, such as
+The sign-in page's logos, picture and background (*Settings → Sign-in page*,
+1.0.51) are addresses on the console's own server, such as
 `/immagini/logo.png`: the console loads images from there only
 (`img-src 'self'`). The server has no folder for them, so the reverse proxy in
 front of it publishes them on the same name, under a path the server does not

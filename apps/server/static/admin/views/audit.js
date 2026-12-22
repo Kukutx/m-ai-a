@@ -98,10 +98,10 @@ export async function auditLog(main) {
       "tr",
       {},
       h("td", { class: "small", text: fmtDate(e.at) }),
-      h("td", {}, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
+      h("td", { "data-label": tx("Action") }, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
       // The name when it is known, else what kind of thing it is: the ID is in Details.
-      h("td", { class: "small" }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—"),
-      h("td", { class: "small", dir: "auto", text: actorName(e.actor) }),
+      h("td", { class: "small", "data-label": tx("What") }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—"),
+      h("td", { class: "small", dir: "auto", "data-label": tx("By"), text: actorName(e.actor) }),
       h(
         "td",
         { class: "row" },
@@ -156,7 +156,7 @@ export async function auditLog(main) {
       filter,
     ),
     status,
-    h("div", { class: "card" }, h("table", {}, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more),
+    h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more),
   );
   await load(true);
 }

@@ -4,7 +4,8 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
@@ -117,11 +118,11 @@ export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
           out.replaceChildren();
           try {
             Object.assign(me, await api("PUT", "/me/public-name", { publicName: input.value.trim() || null }));
-            input.value = me.publicName ?? "";
+            if (!changedWhileSaving(form, input)) input.value = me.publicName ?? "";
             input.placeholder = first();
             help.textContent = hint();
             saved();
-            announce(tx("Saved."));
+            toast(tx("Saved at {0}", clock()));
             onSaved();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));
@@ -218,8 +219,16 @@ function savedViews() {
     return [];
   }
 }
+/** How many views a person keeps in this browser. */
+const VIEWS_MAX = 30;
+/** Keeps `list` in this browser: false when it refuses (storage off or full), and then nothing changed. */
 function storeViews(list) {
-  try { localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, 30))); } catch {}
+  try {
+    localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, VIEWS_MAX)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Alerts on this computer and the sound, in a dialog behind a click (1.0.55: the notification is the person's, per computer). */
@@ -522,7 +531,7 @@ export async function inbox(main) {
         }
         selected.clear();
         checkWaitingNow();
-        announce(done(ok));
+        toast(done(ok));
         if (failed.length) showError(failed[0]);
         route();
       });
@@ -701,8 +710,17 @@ export async function inbox(main) {
       e.preventDefault();
       const name = saveName.value.trim();
       if (!name) return saveName.focus();
-      storeViews([...savedViews().filter((v) => v.name !== name), { name, tab: view.id, site, assistant, q }]);
-      announce(tx("View saved."));
+      const others = savedViews().filter((v) => v.name !== name);
+      // Said «saved» only once it is: a view past the limit, or one the browser refuses, keeps the name typed.
+      if (others.length >= VIEWS_MAX) {
+        toast(tx("You have {0} views: remove one before saving another.", VIEWS_MAX), { tone: "warn" });
+        return saveName.focus();
+      }
+      if (!storeViews([...others, { name, tab: view.id, site, assistant, q }])) {
+        toast(tx("The view could not be saved: this browser keeps no more data for the console."), { tone: "warn" });
+        return saveName.focus();
+      }
+      toast(tx("View saved."));
       route();
     } },
     saveName,
@@ -1372,7 +1390,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               h("span", { dir: "auto", text: who(m) }),
               h("time", { datetime: m.createdAt, title: fmtDate(m.createdAt), text: timeOf(m.createdAt) }),
               // The answer's buttons as one group: on a narrow screen they go under who wrote together, not one by one.
-              answerActions(traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id))),
+              answerActions(traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id), msgs.corrections)),
             ),
             h("div", { class: "ib-msg-body" }, messageBody(m, traces.get(m.id)), attachmentThumbs(id, m)),
             slot,
