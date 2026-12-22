@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
-import { AnswerWritten, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
+import { AnswerWritten, DEFAULT_ACCENT_COLOR, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
 import { Text } from "./text.js";
 
 export const PROTOCOL_VERSION = "1";
@@ -125,7 +125,7 @@ export const WidgetTheme = z.object({
   accentColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
-    .default("#2563eb"),
+    .default(DEFAULT_ACCENT_COLOR),
   mode: ThemeMode.default("auto"),
   position: Position.default("bottom-right"),
   radius: z.number().int().min(0).max(24).default(16),
