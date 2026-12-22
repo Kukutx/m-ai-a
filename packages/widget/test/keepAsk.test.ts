@@ -1464,3 +1464,144 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     expect(w.$(".ga-banner")).toBeNull();
   });
 });
+
+describe("New conversation from History and the help center, and a kept conversation opened from History (1.0.55)", () => {
+  const HELP = { ...ASK, helpCenter: true };
+  const ANON = "m-ai-a:wgt_1:anon";
+  const article = { id: "art_1", collectionId: "col_1", title: "Carta d'identità", content: "Si richiede allo sportello.", url: null, date: null };
+  /** The server answers what `extra` gives (`anon`: the session's id); the rest as before. */
+  const withRoutes = (extra: (path: string, method: string, anon: string) => Response | undefined) => {
+    const real = fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (url: string, init?: RequestInit) =>
+          extra(new URL(url).pathname, init?.method ?? "GET", String((init?.headers as Record<string, string> | undefined)?.authorization ?? "").replace("Bearer tok_", "")) ??
+          real(url, init),
+      ),
+    );
+  };
+  const open = () => ({ ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start() {} }) }) as unknown as Response;
+  /** The next question, under a new id (the kept one is closed to its conversation): conv_2, its answer written (`done`) or still being written. */
+  const nextQuestion = async (w: W, done: boolean) => {
+    const conv2 = { id: "conv_2", title: "Altro", createdAt: OLD, updatedAt: OLD };
+    const answer = { id: "msg_b", conversationId: "conv_2", role: "assistant", content: "Altra risposta.", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    const events: [string, Json][] = [
+      ["message.started", { messageId: "msg_b" }],
+      ["message.completed", { message: answer }],
+      ["run.completed", { usage: null }],
+    ];
+    let streaming = false;
+    withRoutes((path, method, anon) => {
+      if (path === "/v1/conversations" && method === "POST" && !closedIds[anon]) return json(conv2);
+      if (path === "/v1/conversations" && method === "GET") return json({ items: [conv2], nextCursor: null });
+      if (path === "/v1/conversations/conv_2/runs")
+        return json({ run: { id: "run_2", conversationId: "conv_2", status: "running", createdAt: OLD }, userMessage: { ...answer, id: "msg_u2", role: "user", content: "Altro" } });
+      if (path === "/v1/conversations/conv_2/events") return open();
+      if (path === "/v1/runs/run_2/events") {
+        streaming = true;
+        if (!done) return open();
+        const body = events.map(([type, data], i) => `id: ${i + 1}\nevent: ${type}\ndata: ${JSON.stringify({ seq: i + 1, runId: "run_2", ts: OLD, type, data })}\n\n`).join("");
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(new TextEncoder().encode(body));
+            c.close();
+          },
+        });
+        return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
+      }
+      return undefined;
+    });
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => (done ? w.$(".ga-msg-assistant .ga-actions") : streaming));
+  };
+  const row = (w: W, title: string) => w.$$(".ga-history-item").find((r) => r.querySelector(".ga-history-open span")!.textContent === title);
+  const help = (path: string) =>
+    path === "/v1/help/collections"
+      ? json({ items: [{ id: "col_1", name: "Anagrafe", articleCount: 1 }] })
+      : path === "/v1/help/articles"
+        ? json({ items: [{ ...article, snippet: "" }], nextCursor: null })
+        : path === "/v1/help/articles/art_1"
+          ? json(article)
+          : undefined;
+  /** Kept with Yes at New conversation: the next one is under a new id; the kept record. */
+  const keepAndGoOn = async (w: W) => {
+    menuItem(w, IT.newChat).click();
+    await until(() => card(w));
+    yes(w).click();
+    await until(() => !card(w) && kept().length === 1);
+    return kept()[0]!;
+  };
+
+  for (const [where, press] of [
+    [
+      "History's Ask a question",
+      async (w: W) => {
+        w.$$(".ga-tab")[1]!.click();
+        await until(() => w.$(".ga-history-new"));
+        w.$<HTMLButtonElement>(".ga-history-new")!.click();
+      },
+    ],
+    [
+      "an article's Ask a question in the help center",
+      async (w: W) => {
+        w.$$(".ga-tab")[2]!.click();
+        await until(() => w.$(".ga-help-row"));
+        w.$<HTMLButtonElement>(".ga-help-row")!.click();
+        await until(() => w.$(".ga-article-ask button"));
+        w.$<HTMLButtonElement>(".ga-article-ask button")!.click();
+      },
+    ],
+  ] as const)
+    it(`${where} asks first whether to keep the conversation; Yes keeps it and starts a new one`, async () => {
+      server(HELP);
+      withRoutes(help);
+      const w = mount();
+      await ask(w);
+      await press(w);
+      await until(() => card(w));
+      yes(w).click();
+      await until(() => !card(w) && kept().length === 1);
+      expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+      expect(opened(w)).toBe(true);
+      expect(w.$(".ga-msg-assistant")).toBeNull();
+    });
+
+  it("a conversation kept under another id, opened from History, becomes this tab's: read under its own id", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    const k = await keepAndGoOn(w);
+    await nextQuestion(w, true);
+    expect(window.sessionStorage.getItem(ANON)).not.toBe(k.a);
+    menuItem(w, IT.history).click();
+    await until(() => row(w, "Orari") && row(w, "Altro"));
+    const before = sent.length;
+    row(w, "Orari")!.querySelector<HTMLButtonElement>(".ga-history-open")!.click();
+    await until(() => w.$(".ga-msg-assistant")?.textContent?.includes(ANSWER));
+    expect(window.sessionStorage.getItem(ANON)).toBe(k.a);
+    const read = sent.slice(before).filter((r) => r.path === "/v1/conversations/conv_1/messages");
+    expect(read.length).toBeGreaterThan(0);
+    for (const r of read) expect(r.anon).toBe(k.a);
+  });
+
+  it("not while an answer is written in the conversation on screen: pressed, nothing changes", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    const k = await keepAndGoOn(w);
+    await nextQuestion(w, false);
+    const anon = window.sessionStorage.getItem(ANON);
+    expect(anon).not.toBe(k.a);
+    menuItem(w, IT.history).click();
+    await until(() => row(w, "Orari"));
+    const held = row(w, "Orari")!;
+    const before = sent.length;
+    held.querySelector<HTMLButtonElement>(".ga-history-open")!.click();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(window.sessionStorage.getItem(ANON)).toBe(anon);
+    expect(held.isConnected).toBe(true);
+    expect(sent.slice(before).filter((r) => r.path.startsWith("/v1/conversations/conv_1"))).toEqual([]);
+  });
+});
