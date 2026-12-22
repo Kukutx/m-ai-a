@@ -535,8 +535,9 @@ function privacyAckEditor(initial) {
   const add = h("button", { type: "button", class: "btn", text: tx("Add a language") });
   const row = (lang = "", text = "") => {
     // A row needs its language while the acknowledgement is on (syncShown); its text may stay empty (the built-in one).
-    const code = h("input", { value: lang, maxlength: 35, placeholder: tx("e.g. it"), "aria-label": tx("Language"), required: enabled.checked });
-    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "data-placeholder": "default", "aria-label": tx("Text (optional)") });
+    const code = h("input", { id: `ack-field-${++linkHeads}`, value: lang, maxlength: 35, placeholder: tx("e.g. it"), required: enabled.checked });
+    const body = h("textarea", { id: `ack-field-${++linkHeads}`, value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "data-placeholder": "default" });
+    const cell = (part, control, name) => h("div", { class: `link-cell ack-${part}` }, h("label", { class: "link-cell-name", for: control.id, text: name }), control);
     // Named after its place in the API, and labelled with its language in error messages.
     const sync = () => {
       const lang = languageOf(code.value);
@@ -550,18 +551,11 @@ function privacyAckEditor(initial) {
     const el = h(
       "div",
       { class: "ack-row" },
-      code,
-      body,
-      h("button", {
-        type: "button",
-        class: "btn",
-        text: "×",
-        title: tx("Remove language"),
-        "aria-label": tx("Remove language"),
-        onclick: () => {
-          el.remove();
-          rows.dispatchEvent(new Event("change", { bubbles: true }));
-        },
+      cell("lang", code, tx("Language")),
+      cell("text", body, tx("Text (optional)")),
+      removeCell(tx("Remove language"), () => {
+        el.remove();
+        rows.dispatchEvent(new Event("change", { bubbles: true }));
       }),
     );
     el.ackValue = () => [languageOf(code.value), body.value.trim()];
@@ -656,12 +650,24 @@ function privacyAckEditor(initial) {
  * One row per start-screen link (label, address, optional description, icon); other keys of a saved link are kept.
  * A version's links (`language`) are named under texts.<language>.links and have their own hint.
  */
+/** A repeating row's remove button («×», named by `label`), under a blank name so it lines up with the row's fields. */
+function removeCell(label, run) {
+  return h(
+    "div",
+    { class: "link-cell link-remove" },
+    h("span", { class: "link-cell-name", "aria-hidden": "true", text: "\u00a0" }),
+    h("button", { type: "button", class: "btn", text: "×", title: label, "aria-label": label, onclick: run }),
+  );
+}
+
 function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your help center or contact form.") } = {}) {
   const prefix = language ? `texts.${language}.links` : "theme.links";
   const rows = h("div", { class: "link-rows" });
   const add = h("button", { type: "button", class: "btn", text: tx("Add link") });
   // Column headings over the rows (Stripe's and GitHub's repeating rows): each field is named by its column, and a
-  // placeholder only gives an example. The last cell keeps the remove button's width, so the columns line up.
+  // placeholder only gives an example. The last cell keeps the remove button's width, so the columns line up. Where the
+  // editor is narrow (admin.css .link-box) the headings give way to a label over each field, each link a block of its own
+  // (GOV.UK's «add another»).
   const heads = [tx("Label"), tx("Address"), tx("Short description (optional)"), tx("Icon")].map((text) => h("span", { id: `link-head-${++linkHeads}`, text }));
   const head = h("div", { class: "link-row link-head" }, ...heads, h("span", { class: "btn", "aria-hidden": "true", style: "visibility:hidden", text: "×" }));
   const sync = () => {
@@ -675,25 +681,23 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
     const description = h("input", { value: l.description ?? "", maxlength: 140, placeholder: tx("e.g. Phone numbers and e-mail of the offices"), ...named(2), dir: "auto", lang: language ?? undefined });
     const icon = choice(LINK_ICONS(), l.icon ?? "");
     icon.setAttribute("aria-labelledby", heads[3].id);
+    // The field's own label: named by its column all the same (aria-labelledby); a click on it goes to the field.
+    const cell = (part, control, i) => {
+      control.id = `link-field-${++linkHeads}`;
+      return h("div", { class: `link-cell link-${part}` }, h("label", { class: "link-cell-name", for: control.id, text: heads[i].textContent }), control);
+    };
     const el = h(
       "div",
       { class: "link-row" },
-      label,
-      url,
-      description,
-      icon,
-      h("button", {
-        type: "button",
-        class: "btn",
-        text: "×",
-        title: tx("Remove link"),
-        "aria-label": tx("Remove link"),
-        onclick: () => {
-          el.remove();
-          // A removed link is an unsaved change (the row itself is gone, so the list reports it).
-          rows.dispatchEvent(new Event("change", { bubbles: true }));
-          sync();
-        },
+      cell("label", label, 0),
+      cell("url", url, 1),
+      cell("desc", description, 2),
+      cell("icon", icon, 3),
+      removeCell(tx("Remove link"), () => {
+        el.remove();
+        // A removed link is an unsaved change (the row itself is gone, so the list reports it).
+        rows.dispatchEvent(new Event("change", { bubbles: true }));
+        sync();
       }),
     );
     // An icon never set stays unset (undefined is left out of the JSON).
@@ -712,8 +716,7 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
       "fieldset",
       { class: "box" },
       h("legend", { text: tx("Links on the start screen") }),
-      head,
-      rows,
+      h("div", { class: "link-box" }, head, rows),
       h("div", { class: "row" }, add),
       h("span", { class: "hint" }, hint),
     ),
@@ -1509,7 +1512,6 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const syncFont = () => {
     fontStackField.hidden = f.font.value !== "custom";
     // Hidden, it cannot be pointed at: required only for a font of one's own.
-    f.fontStack.required = f.font.value === "custom";
     f.fontStack.required = f.font.value === "custom";
   };
   f.font.addEventListener("change", syncFont);
