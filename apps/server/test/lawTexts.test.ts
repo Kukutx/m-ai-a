@@ -977,6 +977,43 @@ describe("what the check keeps that release kept, and what it takes out", () => 
   });
 });
 
+describe("what may or must be done, said of what the article says it of (one case each)", () => {
+  const P = "Nei casi previsti dall'art. 24 della legge 241/1990";
+  const line = (text: string) => law(9, "legge:241:1990", "27", ["1"], `1. Nei casi previsti dall'articolo 24 ${text}`);
+  const goneCases: [string, SourcePassage][] = [
+    // Noun phrases joined by other words than «e», «o», a comma: every one is a subject.
+    [`${P} il ricorso nonché il rifiuto sono ammessi [7].`, ART25],
+    [`${P} il ricorso, come il rifiuto, è ammesso [7].`, ART25],
+    [`${P} il ricorso ovvero il rifiuto è ammesso [7].`, ART25],
+    [`${P} sia il ricorso sia il rifiuto sono ammessi [7].`, ART25],
+    [`${P} il ricorso oppure il rifiuto è ammesso [7].`, ART25],
+    // Two noun phrases, no word joining them: which is the subject is not sure.
+    [`${P} il Comune in questi casi il rifiuto è ammesso [7].`, ART25],
+    // A passive modal whose subject follows its participle: that subject, and a passive modal of the line with the same verb.
+    [`${P} può essere differito il rifiuto [7].`, ART25],
+    [`${P} può essere limitato il rifiuto dell'accesso [7].`, ART25],
+    [`${P} deve essere motivato l'esame dei documenti [7].`, ART25],
+    [`${P} può essere ammesso il ricorso [7].`, ART25],
+    [`${P} può essere differita la domanda [7].`, ART25],
+    // With no subject of its own, by the line's passive modal of the same verb, not by its noun «differimento».
+    [`${P} il rifiuto dell'accesso è ammesso e può essere differito [7].`, ART25],
+    // «va» with an adverb between, or an irregular participle, is a duty.
+    [`${P} la domanda può essere trasmessa oralmente [9].`, line("la domanda va sempre trasmessa per iscritto.")],
+    [`${P} la dichiarazione può essere resa oralmente [9].`, line("la dichiarazione va resa per iscritto.")],
+    [`${P} i documenti possono essere richiesti oralmente [9].`, line("i documenti vanno comunque richiesti per iscritto.")],
+    [`${P} la domanda può essere presentata senza firma [9].`, line("la domanda va presentata per iscritto.")],
+  ];
+  for (const [text, art] of goneCases) it(`takes out «${text}»`, () => gone(text, [OWN_OFFICE, art]));
+  const keptCases: [string, SourcePassage][] = [
+    [`${P} la limitazione nonché il differimento dell'accesso sono ammessi [7].`, ART25],
+    [`${P} deve essere motivato il rifiuto dell'accesso [7].`, ART25],
+    [`${P} deve essere motivata la limitazione dell'accesso [7].`, ART25],
+    [`${P} la domanda deve essere trasmessa per iscritto [9].`, line("la domanda va necessariamente trasmessa per iscritto.")],
+    [`${P} i documenti devono essere richiesti per iscritto [9].`, line("i documenti vanno comunque richiesti per iscritto.")],
+  ];
+  for (const [text, art] of keptCases) it(`keeps «${text}»`, () => kept(text, [OWN_OFFICE, art]));
+});
+
 describe("what the visitor sees while the answer is written", () => {
   const stream = (pieces: string[], sources = SOURCES) => {
     const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));

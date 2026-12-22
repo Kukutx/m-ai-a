@@ -215,9 +215,12 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   the same of the same thing: an active modal by the verb it governs, anything else by what it is said of, every one
   of the heads of its nearest noun phrase and those joined to it, or of what follows it («il rifiuto dell'accesso è
   ammesso»; never a complement: «l'accesso è ammesso» does not stand on «il rifiuto … dell'accesso sono ammessi», nor
-  «l'accesso e il rifiuto sono ammessi»; not the object of a relative clause, «chi riceve il rifiuto»); each claim with
+  «l'accesso e il rifiuto sono ammessi», «il ricorso nonché il rifiuto», «il ricorso, come il rifiuto,»; none when
+  another noun phrase comes earlier in the clause, or in a relative clause, «chi riceve il rifiuto»; a passive modal's
+  subject may follow its participle, «può essere differito il rifiuto»); each claim with
   its own subject, in order; a modal of the line permits or obliges its verb, not its subject; a passive modal of the
-  sentence stands only on one of the line with the same verb («va presentata» is one); a line clause takes the subject
+  sentence stands only on one of the line with the same verb, with or without a subject («va presentata», «va
+  sempre trasmessa», «vanno richiesti» are one); a line clause takes the subject
   of the clause before only when it names none of its own («È consentito il differimento» names one); «non» turns
   «obbligatorio» into «facoltativo» and back; the period of «art.», «D.P.R.» and the like ends no clause. A sentence
   whose subject is not found is not backed. An article of a decree written «decreto N/YYYY» («art. 5 del decreto
