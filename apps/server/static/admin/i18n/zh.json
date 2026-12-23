@@ -549,7 +549,7 @@
 "Needed only when the supplier of a program offers an MCP connection; without one the assistant answers from the knowledge base.": "仅当某个程序的供应商提供 MCP 连接时才需要；没有它时，助手根据知识库回答。",
 "The supplier of the program gives its address and credentials.": "地址和凭据由该程序的供应商提供。",
 "Without webhooks, conversations and requests for a person are still read in this console.": "没有 Webhook 时，仍可在此控制台中查看对话和转人工请求。",
-"No webhook receives this summary: for now it reaches nobody. The questions stay in Insights.": "没有 Webhook 接收此摘要：目前不会送达任何人。问题仍可在“分析”中查看。",
+"No webhook receives this summary: for now it reaches nobody. The questions stay in Insights.": "没有 Webhook 接收此摘要：目前不会送达任何人。问题仍可在“洞察”中查看。",
 "Add a webhook": "添加 Webhook",
 "Less than one answer a day, by the average of the last 30 days.": "按过去 30 天的平均值，每天不足一次回答。",
 "About one answer a day, by the average of the last 30 days.": "按过去 30 天的平均值，每天约一次回答。",

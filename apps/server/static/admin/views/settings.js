@@ -97,7 +97,8 @@ export async function settings(main) {
               { class: "notice warn small", style: "margin:6px 0 0" },
               tx("No webhook receives this summary: for now it reaches nobody. The questions stay in Insights."),
               " ",
-              h("a", { href: "#/webhooks", text: tx("Add a webhook") }),
+              // One that exists is switched on, or given this event, in the list.
+              h("a", { href: "#/webhooks", text: hooks.length ? tx("Webhooks") : tx("Add a webhook") }),
             ),
           ]
         : []),
