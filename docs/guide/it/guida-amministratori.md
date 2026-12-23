@@ -520,7 +520,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 ### Correggere una risposta
 
-**Correggi questa risposta** salva la risposta giusta come risposta verificata (vedi [Base di conoscenza](#risposte-verificate)). Il pulsante compare ai ruoli che possono modificare i contenuti. Le e-mail, i numeri di telefono e gli altri numeri che la persona ha indicato vengono oscurati: lo vedi prima di salvare, e i contatti pubblici dell'organizzazione restano. Leggi i testi prima di salvare: nomi, indirizzi e numeri di documento non vengono oscurati. Se la conversazione è molto lunga, o contiene immagini o risultati di azioni, la finestra indica che cosa non è stato controllato. Se la conversazione viene eliminata mentre la finestra è aperta, copia i testi e aggiungi la risposta in Base di conoscenza.
+**Correggi questa risposta** salva la risposta giusta come risposta verificata (vedi [Base di conoscenza](#risposte-verificate)). Il pulsante compare ai ruoli che possono modificare i contenuti. Le e-mail, i numeri di telefono e gli altri numeri che la persona ha indicato vengono oscurati: lo vedi prima di salvare, e i contatti pubblici dell'organizzazione restano. Leggi i testi prima di salvare: nomi, indirizzi e numeri di documento non vengono oscurati. Per conservare un numero indicato solo dal team, aggiungi la risposta in Base di conoscenza oppure inserisci il numero tra i contatti dell'assistente o del gruppo. Se la conversazione è molto lunga, o contiene immagini o risultati di azioni, la finestra indica che cosa non è stato controllato. Se la conversazione viene eliminata mentre la finestra è aperta, copia i testi e aggiungi la risposta in Base di conoscenza.
 
 ### Esportare
 

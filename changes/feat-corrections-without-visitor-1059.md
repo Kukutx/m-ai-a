@@ -8,8 +8,8 @@
 
 - **An answer corrected from a conversation is saved without the visitor's personal data.** The e-mail addresses, phone
   numbers, IBANs and VAT numbers that the visitor gave are masked in the verified answer, in its question and in the
-  test case made with it, also with other spaces, dashes or prefix; tax codes and card numbers always are. The organization's own public
-  contacts stay. Both consoles show what is hidden before saving, say what is never hidden (names, addresses, ID
+  test case made with it, also with other spaces or dashes, with or without +39; tax codes and card numbers always are. The organization's own public
+  contacts stay, and so do opening hours and laws. Both consoles show what is hidden before saving, say what is never hidden (names, addresses, ID
   numbers), and what could not be checked: part of a very long conversation, pictures, the results of actions.
 - **API**: `conversationId` on `PUT /v1/admin/sources/{id}/answers` and on each case of
   `POST /v1/admin/evals/{id}/cases`, and `POST /v1/admin/conversations/{id}/without-visitor-data`, which shows what saving

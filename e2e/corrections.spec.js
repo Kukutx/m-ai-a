@@ -80,6 +80,7 @@ test("the lines an answer has already are checked with those typed, and more hid
   const word = unique();
   const conv = await visitorConversation(word, seed().widgetId);
   const source = await admin(page, "POST", "/sources", { name: `Corrected ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  const suite = await admin(page, "POST", "/evals", { name: `Cases ${word}`, assistantId: conv.assistantId });
   const asked = question(word).replace("luca.verdi@example.com", "[email]");
   try {
     await admin(page, "PUT", `/sources/${source.id}/answers`, { question: `${asked}\nScrivete a luca.verdi@example.com?`, answer: "Dalle 9 alle 12." });
@@ -89,6 +90,9 @@ test("the lines an answer has already are checked with those typed, and more hid
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(hidden).toContainText("Not saved yet: check the texts, then save.");
     await expect(asks).toHaveValue(`${asked}\nScrivete a [email]?`.replaceAll("[email]", "[e-mail hidden]"));
+    // The first line rewritten after the stop: the test case asks it as rewritten.
+    await dialog.getByLabel("Also add to a test set").selectOption({ label: suite.name });
+    await asks.fill(`Quando apre l'anagrafe ${word}?\nScrivete a [e-mail hidden]?`);
 
     // As if the visitor gave it between the check and the save: the window stays, with the texts as saved.
     await page.route("**/without-visitor-data", (route) => route.fulfill({ json: { texts: route.request().postDataJSON().texts, masked: [], partial: false, unchecked: [], everyDetail: false } }));
@@ -97,8 +101,10 @@ test("the lines an answer has already are checked with those typed, and more hid
     await expect(dialog.locator(".form-answer .notice.warn")).toHaveText(/^Verified answer saved at .+ with more personal data hidden: these are the texts as saved\.$/);
     await expect(answer).toHaveValue("Scritto a [e-mail hidden].");
     const saved = await admin(page, "GET", `/sources/${source.id}/answers`);
-    expect(saved.map((a) => [a.question, a.answer])).toEqual([[`${asked}\nScrivete a [email]?`, "Scritto a [email]."]]);
+    expect(saved.map((a) => [a.question, a.answer])).toEqual([[`Quando apre l'anagrafe ${word}?\nScrivete a [email]?`, "Scritto a [email]."]]);
+    expect((await admin(page, "GET", `/evals/${suite.id}/cases`)).items.map((k) => k.question)).toEqual([`Quando apre l'anagrafe ${word}?`]);
   } finally {
+    await admin(page, "DELETE", `/evals/${suite.id}`);
     await admin(page, "DELETE", `/sources/${source.id}`);
     await conv.remove();
   }

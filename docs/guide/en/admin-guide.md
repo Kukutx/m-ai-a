@@ -520,7 +520,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 ### Correct an answer
 
-**Correct this answer** saves the right answer as a verified answer (see [Knowledge](#verified-answers)). It is shown to roles that can change knowledge. The e-mail addresses, phone and other numbers that the person gave are hidden: you see it before saving, and your organization's public contacts stay. Read the texts before saving: names, addresses and ID numbers are not hidden. If the conversation is very long, or has pictures or results of actions, the window says what was not checked. If the conversation is deleted while the window is open, copy the texts and add the answer in Knowledge.
+**Correct this answer** saves the right answer as a verified answer (see [Knowledge](#verified-answers)). It is shown to roles that can change knowledge. The e-mail addresses, phone and other numbers that the person gave are hidden: you see it before saving, and your organization's public contacts stay. Read the texts before saving: names, addresses and ID numbers are not hidden. To keep a number only your team gave, add the answer in Knowledge, or put the number among the contacts of the assistant or of the group. If the conversation is very long, or has pictures or results of actions, the window says what was not checked. If the conversation is deleted while the window is open, copy the texts and add the answer in Knowledge.
 
 ### Export
 

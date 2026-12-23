@@ -444,6 +444,27 @@ describe("an answer written from a conversation", () => {
     expect(cases[0]!["question"]).toBe("When is the desk open?");
   });
 
+  it("asks in the test case the question as the window shows it: a line changed after the stop is not kept", async () => {
+    const there = { ...stored(2, "Opening times\nWhen is the desk open? I am Maria Rossi, luca.verdi@example.com"), answer: "Mornings." };
+    for (const [edit, asked] of [
+      [(q: string) => q, "When is the desk open? I am Maria Rossi, [email]"],
+      [(q: string) => q.replace(" I am Maria Rossi, [e-mail hidden]", ""), "Opening times"],
+    ] as const) {
+      const { puts, cases } = server(undefined, { answers: [there] });
+      const onClose = vi.fn();
+      dialog({ question: "When is the desk open? I am Maria Rossi, luca.verdi@example.com", onClose });
+      fireEvent.change(await screen.findByLabelText("Also add to a test set"), { target: { value: "e1" } });
+      save();
+      expect(await screen.findByText(new RegExp(NOT_SAVED))).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Question"), { target: { value: edit(await value("Question")) } });
+      save();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(cases[0]!["question"]).toBe(asked);
+      expect(puts[0]!["question"]).toContain(asked);
+      cleanup();
+    }
+  });
+
   it("shows the texts as saved when more was hidden in them than the check showed", async () => {
     server((n) => (n > 1 ? { texts: ["When is the desk open?", "Call +39 000 000 0000."], masked: [] } as Check : {}));
     const onSaved = vi.fn();

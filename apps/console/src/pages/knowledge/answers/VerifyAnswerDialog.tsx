@@ -39,7 +39,7 @@ import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, EyeOff } from "lucide-react";
-import { answerFor, firstQuestion, mergeLines } from "../../../knowledge/answers";
+import { answerFor, firstQuestion, lineAs, mergeLines, questionLines } from "../../../knowledge/answers";
 import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { intoView } from "../../../inView";
 import { api } from "../../../session/api";
@@ -149,7 +149,7 @@ export function VerifyAnswerDialog({
   ];
   /** The texts a save checked last: sent again unchanged, they are not checked twice. */
   const checked = React.useRef<{ question: string; answer: string } | null>(null);
-  /** The answer whose question lines a stopped save put in the field with those typed (`asked`, its first): joined once. */
+  /** The answer whose question lines a stopped save put in the field with those typed, joined once; `asked`: the first of these, as shown there. */
   const joined = React.useRef<{ sourceId: string; id: string; asked: string } | null>(null);
   /** A save stopped to show what it would hide. */
   const [stopped, setStopped] = React.useState(false);
@@ -295,6 +295,8 @@ export function VerifyAnswerDialog({
       const revision = existing && !again ? (seen.current.get(existing.id) ?? existing.revision) : existing?.revision;
       // The one an earlier try made is saved as written now, its first line and mark too.
       const own = Boolean(again?.made);
+      // The question asked, for the test case: still a line of the field, or else the field's first.
+      const askedNow = before && questionLines(q).includes(before.asked) ? before.asked : firstQuestion(q);
       const merged = existing && !own && existing.id !== before?.id ? mergeLines(existing.question, q) : q;
       if (merged.length > VERIFIED_QUESTION_MAX) throw new TooLong(t("The question lines are too long together ({0} of {1} characters): remove some.", merged.length.toLocaleString(lang), VERIFIED_QUESTION_MAX.toLocaleString(lang)));
       if (conversationId && !(checked.current?.question === merged && checked.current.answer === text)) {
@@ -309,7 +311,7 @@ export function VerifyAnswerDialog({
         checked.current = { question: now.texts[0]!, answer: now.texts[1]! };
         if (more) {
           if (existing && !own) {
-            joined.current = { sourceId: target, id: existing.id, asked: before?.asked ?? firstQuestion(q) };
+            joined.current = { sourceId: target, id: existing.id, asked: lineAs(merged, now.texts[0]!, askedNow) };
             seen.current.set(existing.id, revision!);
           }
           setLater((was) => [...was, now]);
@@ -364,7 +366,7 @@ export function VerifyAnswerDialog({
           body: {
             cases: [
               {
-                question: before?.asked ?? firstQuestion(q),
+                question: askedNow,
                 expectedAnswer: text.trim(),
                 expectedSources: saved.documentId ? [saved.documentId] : [],
                 ...(fromVisitor ? { fromVisitor } : {}),
@@ -496,7 +498,7 @@ export function VerifyAnswerDialog({
                 {conversationId ? (
                   <HelpLine
                     id="verify-personal"
-                    more={t("E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay.")}
+                    more={t("E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay. To keep a number only your team gave, add the answer in Knowledge, or put the number among the contacts of the assistant or of the group.")}
                   >
                     {t("Read the texts before saving: names, addresses and ID numbers are not hidden.")}
                   </HelpLine>

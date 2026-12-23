@@ -21,6 +21,10 @@ const questionText = (line) => line.trim().replace(/^#+\s*/, "");
 const questionKey = (line) => questionText(line).toLowerCase().replace(/\s+/g, " ");
 /** The question shown, as the server stores it: the first line that is not blank. */
 const firstQuestion = (text) => text.split("\n").map(questionText).find(Boolean) ?? "";
+/** The lines of a question, as the server stores them. */
+const questionLines = (text) => text.split("\n").map(questionText).filter(Boolean);
+/** What became of `line`, a line of `text`, in `shown`: the same text with personal data masked. */
+const lineAs = (text, shown, line) => questionLines(shown)[questionLines(text).findIndex((l) => questionKey(l) === questionKey(line))] ?? firstQuestion(shown);
 /** The server's marker of each kind of personal data, which maskedText puts in words. */
 const MARKER = { email: "[email]", taxId: "[tax id]", iban: "[iban]", vat: "[vat]", card: "[card]", phone: "[phone]" };
 const listed = (items) => new Intl.ListFormat(LANG, { type: "conjunction" }).format(items);
@@ -443,7 +447,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   // What is hidden, and what of the conversation could not be checked: seen before saving.
   const hiddenLine = h("p", { class: "hidden-data", role: "status", tabindex: "-1" });
   const uncheckedLine = h("div");
-  /** The answer whose question lines a stopped save put in the field with those typed (`asked`, its first): joined once. */
+  /** The answer whose question lines a stopped save put in the field with those typed, joined once; `asked`: the first of these, as shown there. */
   let joined = null;
   const showChecks = (stopped = false) => {
     const kinds = [...new Set(checks.flatMap((c) => c.masked))];
@@ -507,6 +511,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             if (existing && !seen.has(existing.id)) seen.set(existing.id, { revision: existing.revision });
             // The one an earlier try made is saved as written now, its first line and mark too.
             const own = !!again && made;
+            // The question asked, for the test case: still a line of the field, or else the field's first.
+            const askedNow = before && questionLines(question).includes(before.asked) ? before.asked : firstQuestion(question);
             const merged = existing && !own && existing.id !== before?.id ? mergeLines(existing.question, question) : question;
             if (merged.length > 2000) throw new Error(tx("The question lines are too long together ({0} of 2000 characters): remove some.", merged.length));
             if (conversationId && !(checked?.[0] === merged && checked[1] === answer)) {
@@ -520,7 +526,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
                 now.unchecked.some((u) => !checks.some((c) => c.unchecked.includes(u)));
               checked = now.texts;
               if (more) {
-                if (existing && !own) joined = { sourceId: pick.value, id: existing.id, asked: before?.asked ?? firstQuestion(question) };
+                if (existing && !own) joined = { sourceId: pick.value, id: existing.id, asked: lineAs(merged, now.texts[0], askedNow) };
                 checks.push(now);
                 [f.question.value, f.answer.value] = now.texts.map(maskedText);
                 showMark();
@@ -562,7 +568,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             }
             if (evalPick?.value && caseIn !== evalPick.value) {
               // The visitor's wording as the question; the saved answer's document as the source to cite.
-              await api("POST", `/evals/${evalPick.value}/cases`, { cases: [{ question: before?.asked ?? firstQuestion(question), expectedAnswer: answer.trim(), expectedSources: [saved.documentId], ...(fromVisitor ? { fromVisitor } : {}), ...(conversationId ? { conversationId } : {}) }] });
+              await api("POST", `/evals/${evalPick.value}/cases`, { cases: [{ question: askedNow, expectedAnswer: answer.trim(), expectedSources: [saved.documentId], ...(fromVisitor ? { fromVisitor } : {}), ...(conversationId ? { conversationId } : {}) }] });
               caseIn = evalPick.value;
             }
             unfinished = null;
@@ -628,7 +634,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             { class: "personal-data" },
             hiddenLine,
             uncheckedLine,
-            helpLine(tx("Read the texts before saving: names, addresses and ID numbers are not hidden."), tx("E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay.")),
+            helpLine(tx("Read the texts before saving: names, addresses and ID numbers are not hidden."), tx("E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay. To keep a number only your team gave, add the answer in Knowledge, or put the number among the contacts of the assistant or of the group.")),
           )
         : null,
       row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
