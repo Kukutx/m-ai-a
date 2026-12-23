@@ -3940,6 +3940,8 @@ la software house vuole usare l'interfaccia di amministrazione
 chiave limitata a un gruppo di contenuti
 prima di chiudere la finestra chiede se ho copiato la chiave
 generare un codice di accesso per un'integrazione tecnica
+cosa vuol dire api
+cos'è una chiave api
 creare una chiave api
 chiavi api
 
@@ -4504,7 +4506,6 @@ definizione di inoltro a un operatore
 cos'è un modello di ia in parole semplici
 il tecnico dice widget e token come se fosse ovvio
 cos'è un token
-cosa vuol dire api
 cosa vuol dire modello
 
 [together]
@@ -5518,7 +5519,6 @@ vigilia di natale solo al mattino, giorno particolare
 il sito promette una persona ma a quell'ora non c'è nessuno
 quando torna il team, lo dice la chat da sola?
 turni degli operatori
-orari diversi per ogni ufficio
 
 [office-mail]
 promemoria dopo 15 minuti
@@ -5774,8 +5774,7 @@ mi hanno rubato il portatile, come lo scollego
 aggiungere un secondo metodo di verifica al mio utente
 inquadro il quadratino con il telefono nuovo e la verifica passa lì?
 voce del menu con i miei dati di accesso
-cambiare la mia e-mail
-dispositivi collegati
+uscire dagli altri dispositivi
 autenticazione a due fattori
 attivare la verifica in due passaggi sul mio account
 configurare l'app che genera i codici
@@ -5924,7 +5923,6 @@ ricostruire cosa è successo martedì mattina
 le operazioni fatte con una chiave compaiono?
 un ispettore vuole vedere il registro, ci sono dati del personale?
 cosa c'è nel registro delle attività
-scaricare il registro
 
 [pausing]
 meglio nascondere la chat o lasciare un avviso, cosa cambia per chi visita?
@@ -6210,7 +6208,6 @@ simboli e scritte accanto ai messaggi
 autore di ogni messaggio
 il cliente si lamenta di una risposta, l'ha scritta una persona o il bot?
 cosa si vede in una conversazione
-note su una conversazione
 
 [exporting]
 formato ndjson

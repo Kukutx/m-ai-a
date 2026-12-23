@@ -2349,6 +2349,8 @@ give a clearer name to the key used by the intranet
 why won't it let me revoke the key I'm using now
 scope of a new key
 only the owner can make a new key?
+what does api mean
+what is an api key
 create an api key
 revoke a key
 
@@ -2724,7 +2726,6 @@ definition of quotes only
 list of terms with their meaning
 what do the words in the menu stand for
 handoff, widget, token: help
-what does api mean
 
 [together]
 difference between assistant and widget
@@ -3609,7 +3610,7 @@ I'm an admin and can't take off my only authenticator
 forgot to log out at the front desk yesterday
 link the codes app again on another phone
 two-step verification
-change my email
+sign out of my other devices
 two-factor authentication
 turn on two-step verification for my account
 set up two-step verification
