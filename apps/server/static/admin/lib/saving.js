@@ -5,6 +5,7 @@
 // A failure stays in the form with what was typed (errorNotice). Long page forms keep their actions in view while the
 // page scrolls (form.js saveBar); dialogs keep theirs in view too (ui.js formActions, lib/sections.js sectionFoot).
 import { LANG, tx } from "./i18n.js";
+import { onIdentityChange } from "./session.js";
 import { announce, h, hasChanges, isGuarded } from "./ui.js";
 
 /** A time of day as the console's language writes it (15:32). */
@@ -31,6 +32,9 @@ let watching = false;
 let changes = null;
 /** Where the focus was before it went into the toast: it goes back there when the toast closes. */
 let cameFrom = null;
+/** The toast shown ({ text, options }), and the alert another one took the place of for a while (toast's `onGone`). */
+let shown = null;
+let aside = null;
 const isModal = (d) => {
   try {
     return d.matches(":modal");
@@ -48,8 +52,12 @@ const toastPlace = () => [...document.querySelectorAll("dialog[open]")].filter(i
  * in the open dialog when there is one). `tone`: ok (a check), warn (a mark that asks to look), info. `action`:
  * { label, run } for one button in it, such as «See the answer». A new message replaces the one shown, and the next
  * change in a form takes it away, so «Saved» never stands over a form changed again; one with a button stays.
+ * `onGone`, for an alert, which comes by itself and not after what the person did: another toast takes its place only
+ * for a while, and it is shown again after it; a newer alert takes it for good. Called once it is gone: pressed, closed,
+ * or its time over.
  */
-export function toast(text, { tone = "ok", action = null, quiet = false } = {}) {
+export function toast(text, options = {}) {
+  const { tone = "ok", action = null, quiet = false, onGone = null } = options;
   if (!host) {
     // In the top layer (a popover), so it shows over an open dialog too.
     host = h("div", { class: "toast-host", popover: "manual" });
@@ -67,6 +75,12 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
       changes.observe(document.body, { subtree: true, attributeFilter: ["data-dirty"], attributeOldValue: true });
     }
   }
+  // The focus on a button of the toast shown goes on one of the new toast's, and from there back where it was before.
+  const held = host.contains?.(document.activeElement) ?? false;
+  const back = cameFrom;
+  if (onGone) aside = null;
+  else if (shown?.options.onGone) aside = shown;
+  shown = { text, options };
   settle();
   const close = h("button", { class: "toast-close", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => hide() });
   const act = action
@@ -82,6 +96,10 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
   // `quiet`: a status line on the page already says it (trackSave).
   if (!quiet) announce(action ? `${text} ${action.label}.` : text);
   later(action ? TOAST_ACTION_MS : TOAST_MS);
+  if (!held) return;
+  // It stays while the focus is in it (focusin).
+  (act ?? close).focus();
+  cameFrom = back;
 }
 /** Moves the toast where it can be used (toastPlace); a dialog it is in takes it back to the page, still shown, when it closes. */
 function settle() {
@@ -126,8 +144,9 @@ function watchBars() {
 }
 /**
  * The toast covers no bar (BARS): where it would, it goes to the lowest place over none, its own (admin.css) or above a
- * bar; in an open request, one that leaves its newest message and its head in sight too, where there is one. It moves for
- * nothing else.
+ * bar; in an open request, one that leaves in sight the newest message, the one being answered, and its head too, where
+ * there is one (on a phone with its keyboard open there is not: over the head's button, not over the message). It moves
+ * for nothing else.
  */
 function keepOffBars() {
   const over = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -160,7 +179,18 @@ function hide() {
   // Closed from the keyboard (×, its button): the focus goes back where it was, not to the page's start.
   if (focused && cameFrom?.isConnected) cameFrom.focus();
   cameFrom = null;
+  const [gone, again] = [shown, aside];
+  shown = aside = null;
+  gone?.options.onGone?.();
+  // Read out when it came.
+  if (again) toast(again.text, { ...again.options, quiet: true });
 }
+// Someone else signs in, or nobody: nothing said to the one before stays.
+onIdentityChange(() => {
+  aside?.options.onGone();
+  aside = null;
+  hide();
+});
 /**
  * The person goes to another page: a message of the page they leave goes with it, as «Saved.» would read as the next
  * page's. One with a button names what it is about, and stays.

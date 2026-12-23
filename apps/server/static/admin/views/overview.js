@@ -280,7 +280,7 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
     a.nobodyAlerted
-      ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."))
+      ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."))
       : null,
     // In the person's words, as the pages they lead to and «Health and forecast» say it; the server's own text (English,
     // for whoever runs the server) is on those pages under «Technical details», never here.
@@ -509,7 +509,7 @@ function alertText(a, days) {
       return {
         title: tx("A model outside your network answers the alias \"{0}\" first", p.alias),
         meaning: tx("By the saved order, its questions go first to an outside service trusted with private data."),
-        action: tx("In AI models put a model on your network first, unless your data-protection officer wants the trusted service to answer first."),
+        action: tx("To have a model on your network answer first, move it to the top of the order in AI models."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "model_unreachable":
@@ -528,8 +528,8 @@ function alertText(a, days) {
         meaning: tx("It is outside your network and not marked as trusted with private data, so it never gets the questions of this alias."),
         action:
           p.source === "server"
-            ? tx("It is set in the server's configuration: ask whoever manages the server to take it off this alias or, if your data-protection officer accepted this provider, to mark it as trusted with private data.")
-            : tx("Remove the alias from this model or, if your data-protection officer accepted this provider, mark it as trusted with private data."),
+            ? tx("It is set in the server's configuration: ask whoever manages the server to take it off this alias or, if this provider may receive private data, to mark it as trusted with private data.")
+            : tx("Remove the alias from this model or, if this provider may receive private data, mark it as trusted with private data."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
     case "model_order_ignored":

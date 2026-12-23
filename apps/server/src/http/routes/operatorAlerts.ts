@@ -39,7 +39,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
   const person = (c: Context<AppEnv>) => {
     const actor = c.get("actor");
     const token = c.get("consoleToken");
-    if (actor.type !== "user" || !token) throw forbidden("alerts on a computer are for people signed in to the console", { reason: "console_user_only" });
+    if (actor.type !== "user" || !token) throw forbidden("alerts on a device are for people signed in to the console", { reason: "console_user_only" });
     if (!can(actor, "conversations:reply")) throw forbidden("alerts are for people who answer requests", { reason: "cannot_answer" });
     return { actor, hash: sha256(token) };
   };
@@ -59,17 +59,17 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
   };
 
   route(app, {
-      method: "get", path: "/v1/admin/me/alerts", tag: ME, summary: "Alerts on this computer",
+      method: "get", path: "/v1/admin/me/alerts", tag: ME, summary: "Alerts on this device",
       description:
         "1.0.55. Whether the server sends alerts while the console is closed (`push`, with its `publicKey` for the browser's PushManager), whether this " +
-        "sign-in has a computer registered (`device`), when its push service last accepted an alert for it (`lastSentAt`) and how many in a row it did not " +
+        "sign-in has a device registered (`device`), when its push service last accepted an alert for it (`lastSentAt`) and how many in a row it did not " +
         "(`failures`), and whether the caller answers requests (`answers`: alerts are only for console users who may).",
       auth: "admin", response: { status: 200, schema: MyAlerts },
     },
     async (c) => c.json(await state(c)));
 
   route(app, {
-      method: "put", path: "/v1/admin/me/alerts/device", tag: ME, summary: "Turn alerts on for this computer",
+      method: "put", path: "/v1/admin/me/alerts/device", tag: ME, summary: "Turn alerts on for this device",
       description:
         "1.0.55. Registers this browser's push subscription for the caller and their current sign-in, replacing the one this sign-in had and taking the " +
         "subscription over from any other sign-in. Alerts say «New request», «Request still waiting» or «New message in a request» and the site's name, never a visitor's words. " +
@@ -112,8 +112,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "delete", path: "/v1/admin/me/alerts/device", tag: ME, summary: "Turn alerts off for this computer",
-      description: "1.0.55. Forgets the computer registered with the caller's current sign-in. Signing out does the same.",
+      method: "delete", path: "/v1/admin/me/alerts/device", tag: ME, summary: "Turn alerts off for this device",
+      description: "1.0.55. Forgets the device registered with the caller's current sign-in. Signing out does the same.",
       auth: "admin", response: { status: 200, schema: MyAlerts },
     },
     async (c) => {
@@ -123,9 +123,9 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/admin/me/alerts/test", tag: ME, summary: "Send a test alert to this computer",
+      method: "post", path: "/v1/admin/me/alerts/test", tag: ME, summary: "Send a test alert to this device",
       description:
-        "1.0.55. A notification «Test notification» to the computer registered with this sign-in. `sent` false with `reason`: `no_device` when none is " +
+        "1.0.55. A notification «Test notification» to the device registered with this sign-in. `sent` false with `reason`: `no_device` when none is " +
         "registered (or its sign-in ended), `push_failed` when its push service did not accept it (unreachable from the server, or refused).",
       auth: "admin", response: { status: 200, schema: z.object({ sent: z.boolean(), reason: z.enum(["no_device", "push_failed"]).optional() }) },
     },

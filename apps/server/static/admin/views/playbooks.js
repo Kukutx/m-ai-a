@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, readOnly, savedMeanwhile, showError, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, follow } from "../lib/form.js";
@@ -158,7 +158,9 @@ function playbookForm(x, taken = new Set()) {
     advanced(field(tx("Code name"), f.name, tx("The name the assistant uses to open the playbook, made from the title. You rarely need to change it."))),
     allowed("config:write") ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") }), { msg }) : msg,
   );
-  const saved = guardUnsaved(form);
+  // Who may only read sees the fields as they are, without typing in them or being asked about leaving (as in Actions).
+  const saved = allowed("config:write") ? guardUnsaved(form) : () => {};
+  if (!allowed("config:write")) readOnly(form);
   const dlg = modal(x ? x.title : tx("New playbook"), form, { wide: true });
 }
 

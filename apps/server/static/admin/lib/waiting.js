@@ -7,7 +7,7 @@
 // with the same tag (one notification), so an alert never depends on the push service alone. Open tabs share one check:
 // the last answer is kept in localStorage, and a tab asks the server only when it is old.
 // What the stream says goes on to the page on screen (onInboxChange, 1.0.57), in every tab: lib/live.js keeps it current.
-import { alertsOn, answers, openAlert, requestHash, showAlert, whose } from "./alerts.js";
+import { alertsOn, answers, onScreen, openAlert, requestHash, showAlert, whose } from "./alerts.js";
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
 import { followEvents } from "./follow.js";
@@ -177,12 +177,12 @@ function saidElsewhere(alert) {
   });
 }
 
-/** Alerts that come within this time make one message, with their number. */
-const TOGETHER_MS = 10_000;
+/** The alerts the console's own message stands for while it is there, by request: the next one is added to them, with their number. */
+const together = new Map();
 /** A visitor writing several messages in a row: one message of the console in this time, as one notification. */
 const MESSAGE_QUIET_MS = 20_000;
-/** What the console's own message said last, by request. */
-const saidHere = new Map();
+/** When a visitor's message was said last, by request. */
+const messageSaid = new Map();
 /**
  * An alert in the tab in front: the console's short message (saving.js toast, which screen readers hear), with a button
  * that opens the request; several together are one message with their number, that opens the list. `isNew`: a request
@@ -190,18 +190,21 @@ const saidHere = new Map();
  */
 function sayHere({ kind, conversationId, isNew, text }) {
   const now = Date.now();
-  for (const [id, x] of saidHere) if (now - x.at > MESSAGE_QUIET_MS) saidHere.delete(id);
-  if (kind === "message" && saidHere.get(conversationId)?.kind === "message") return;
-  saidHere.set(conversationId, { at: now, kind, isNew });
-  const together = [...saidHere.values()].filter((x) => now - x.at < TOGETHER_MS);
-  const n = together.length;
-  const view = together.every((x) => x.kind === "message") ? "mine" : "waiting";
-  toast(n === 1 ? text : together.every((x) => x.isNew) ? tx("{0} new requests", fmtNumber(n)) : tx("{0} requests to look at", fmtNumber(n)), {
+  if (kind === "message") {
+    if (now - (messageSaid.get(conversationId) ?? 0) < MESSAGE_QUIET_MS) return;
+    messageSaid.set(conversationId, now);
+  }
+  together.set(conversationId, { kind, isNew });
+  const all = [...together.values()];
+  const n = all.length;
+  const view = all.every((x) => x.kind === "message") ? "mine" : "waiting";
+  toast(n === 1 ? text : all.every((x) => x.isNew) ? tx("{0} new requests", fmtNumber(n)) : tx("{0} requests to look at", fmtNumber(n)), {
     tone: "info",
+    onGone: () => together.clear(),
     action: {
       label: tx("Open"),
       run: () => {
-        saidHere.clear();
+        messageSaid.clear();
         openAlert(n === 1 ? requestHash(conversationId, view) : `#/inbox?tab=${view}`);
       },
     },
@@ -215,18 +218,23 @@ function sayHere({ kind, conversationId, isNew, text }) {
  * reader in the tab in front either way. No visitor text: notifications can show on a locked or shared screen. `key`:
  * what it is about, as the server's push names it (inbox/alerts.ts, `event`). `words`: the push's own, for one its worker
  * handed over (`handed`): it is said in the Inbox too, whose lists do not change for it. `counted`: only for the number,
- * in the tab in front. `asked`: another tab, or the worker, handed it to this one, in front.
+ * in the tab in front. `asked`: another tab, or the worker, handed it to this one, in front. One still on screen as a
+ * notification is not said again by the tab in front.
  */
 async function alertHere(alert, asked = false) {
   const { kind, conversationId, widgetId, key, words = null, counted = false } = alert;
   if (!answers()) return;
+  const signedIn = identitySignal();
   if (!asked && !inFront() && !showing(conversationId) && (await saidElsewhere(alert))) return;
   if (counted && !inFront()) return;
-  if (!firstToAlert(key)) return;
+  if (signedIn.aborted || !firstToAlert(key)) return;
+  if (inFront() && (await onScreen(key, conversationId))) return;
   if (alertSettings().sound && !counted) chime();
   const title = words?.title ?? (kind === "message" ? tx("New message in a request") : tx("New request"));
   const site = words ? words.body : widgetId ? await siteName(widgetId) : "";
   const text = [title, site].filter(Boolean).join(": ");
+  // Someone else signed in meanwhile: it is not theirs.
+  if (signedIn.aborted) return;
   if (inFront()) {
     if (alertsOn() && !showing(conversationId) && (words || !onInbox())) sayHere({ kind, conversationId, isNew: kind === "request" && !words, text });
     else announce(text);
@@ -485,5 +493,5 @@ onIdentityChange(() => {
   stopWaiting();
   running = null;
   siteNames = null;
-  saidHere.clear();
+  messageSaid.clear();
 });
