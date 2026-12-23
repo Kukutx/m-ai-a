@@ -207,10 +207,11 @@ export function DataTable<T>({
                   {moved.size ? (
                     <TableRow part="rest">
                       <TableCell colSpan={beside.length}>
-                        {/* Its own words never widen the columns above it (contain); every row has the same places. */}
-                        <dl className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(--spacing(56),100%),1fr))] gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
+                        {/* Its own words never widen the columns above it (contain); every row has the same places. What
+                            stands on a line shares all of it, so no value wraps beside room left empty. */}
+                        <dl className={cn("flex flex-wrap gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
                           {facts.filter((f) => moved.has(f)).map((f) => (
-                            <div key={f.head} className={cn("flex min-w-0 gap-1.5", f.line && "col-span-full")}>
+                            <div key={f.head} className={cn("flex min-w-0 grow gap-1.5", f.line ? "basis-full" : "basis-56")}>
                               <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
                               <dd className={cn("min-w-0", START)}>{f.cell(r)}</dd>
                             </div>

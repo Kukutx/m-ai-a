@@ -50,7 +50,8 @@
 - **The new console (preview): on a tablet a tapped row of a table no longer keeps one of its two lines lit.**
 - **The new console (preview): in the provider's pages the bars of today's use are all as long, a customer's four figures
   stand on one line,** and in the customers' cards the use stands beside the activity or under it, alike in every card.
-  Why an access was asked for is read whole on a phone and a tablet.
+  Why an access was asked for is read whole under its row, and what stands under a row shares all its width: «3700
+  conversations» was on two lines beside half a row left empty.
 
 ## Per i clienti
 

@@ -1131,6 +1131,26 @@ test.describe("the provider console's customers", () => {
         expect(new Set(bars).size, JSON.stringify(bars)).toBe(1);
       });
 
+    test("1366 px: the figures under a customer's row share the whole row, and none of them wraps beside empty room", async ({ page }) => {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform?view=list");
+      await expect(page.getByText("108%").filter({ visible: true }).first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const rows = await page.locator("main dl").filter({ visible: true }).evaluateAll((all) =>
+        all.map((dl) => {
+          const words = [...dl.querySelectorAll("*")].find((el) => !el.children.length && /^[\d.]+ conversazioni$/.test(el.textContent));
+          const range = document.createRange();
+          range.selectNodeContents(words);
+          const facts = [...dl.children].filter((f) => f.getBoundingClientRect().top === dl.children[0].getBoundingClientRect().top);
+          return { lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, empty: Math.round(dl.getBoundingClientRect().right - facts.at(-1).getBoundingClientRect().right) };
+        }),
+      );
+      expect(rows).toHaveLength(CUSTOMERS.length);
+      expect(rows.filter((r) => r.lines > 1 || r.empty > 1), JSON.stringify(rows)).toEqual([]);
+    });
+
     test("1526 px: a customer's figures stand on one line, however long the name of one", async ({ page }) => {
       await page.setViewportSize({ width: 1526, height: 780 });
       await asOperator(page);

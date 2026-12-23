@@ -144,10 +144,9 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
     {
       head: t("Reason"),
       stack: true,
-      line: true,
       cell: (g) => (
         <div className="flex min-w-0 flex-col">
-          {/* Three lines in a narrow column, the rest on hover; where it has a line of its own, all of it. */}
+          {/* Three lines in a column of the table, the rest on hover; under its row and on a phone, all of it. */}
           <span className="line-clamp-3 wrap-anywhere in-[dd]:line-clamp-none" title={g.reason}>
             <LongText>{g.reason}</LongText>
           </span>
