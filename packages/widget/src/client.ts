@@ -67,19 +67,29 @@ const LATE_KEPT_MS = 5000;
 /** Bytes a file moves per ms at least, on a slow line (16 KB/s): what it needs besides. */
 const SLOWEST = 16;
 
+/** An end of its own (`stop`), besides that of `outer`; `on`: what the page says is heard until then. */
+function endOf(outer: AbortSignal) {
+  const abort = new AbortController();
+  const { signal } = abort;
+  const stop = () => abort.abort();
+  const on = (target: EventTarget, type: string, hear: () => unknown) => target.addEventListener(type, hear, { signal });
+  if (outer.aborted) stop();
+  on(outer, "abort", stop);
+  return { signal, stop, on };
+}
+const visible = () => document.visibilityState === "visible";
+
 /**
  * One attempt at a stream: ended also when it stays silent (`late` then says so; `ms`: the time it has to begin), when the
  * page is shown again after a silence, or when the browser goes offline (a stalled connection may never fail by itself);
  * the caller opens it again.
  */
 function watchedStream(outer: AbortSignal, ms: number) {
-  const abort = new AbortController();
-  const stop = () => abort.abort();
+  const { signal, stop, on } = endOf(outer);
   let timer = 0;
   let heard = Date.now();
-  const shown = () => document.visibilityState === "visible" && Date.now() - heard > SHOWN_SILENCE_MS && stop();
   const w = {
-    signal: abort.signal,
+    signal,
     late: false,
     alive(next = STREAM_SILENCE_MS) {
       heard = Date.now();
@@ -93,15 +103,10 @@ function watchedStream(outer: AbortSignal, ms: number) {
     end() {
       stop();
       clearTimeout(timer);
-      outer.removeEventListener("abort", stop);
-      window.removeEventListener("offline", stop);
-      document.removeEventListener("visibilitychange", shown);
     },
   };
-  if (outer.aborted) stop();
-  outer.addEventListener("abort", stop, { once: true });
-  window.addEventListener("offline", stop);
-  document.addEventListener("visibilitychange", shown);
+  on(window, "offline", stop);
+  on(document, "visibilitychange", () => visible() && Date.now() - heard > SHOWN_SILENCE_MS && stop());
   w.alive(ms);
   return w;
 }
@@ -219,27 +224,21 @@ const unreadable = () => new ApiError(500, "stream_unreadable", "the stream coul
 const OFFLINE_MS = 30_000;
 
 /**
- * Waits `ms`, less when `signal` aborts or `done` settles; and, true then, when the browser is back online or the page is
+ * Waits `ms`, less when `outer` aborts or `done` settles; and, true then, when the browser is back online or the page is
  * shown again: what was waited for on the connection of before may never come.
  */
-async function rest(ms: number, signal: AbortSignal, done?: Promise<unknown>): Promise<boolean> {
-  const wake = new AbortController();
-  const stop = () => wake.abort();
+async function rest(ms: number, outer: AbortSignal, done?: Promise<unknown>): Promise<boolean> {
+  const { signal, stop, on } = endOf(outer);
   let back = false;
-  const now = (e: Event) => {
-    if (e.type !== "online" && document.visibilityState !== "visible") return;
+  const now = () => {
     back = true;
     stop();
   };
-  window.addEventListener("online", now);
-  document.addEventListener("visibilitychange", now);
-  signal.addEventListener("abort", stop, { once: true });
-  if (signal.aborted) stop();
+  on(window, "online", now);
+  on(document, "visibilitychange", () => visible() && now());
   void done?.then(stop, stop);
-  await pause(ms, wake.signal);
-  window.removeEventListener("online", now);
-  document.removeEventListener("visibilitychange", now);
-  signal.removeEventListener("abort", stop);
+  await pause(ms, signal);
+  stop();
   return back;
 }
 

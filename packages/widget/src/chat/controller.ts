@@ -139,20 +139,7 @@ const MARK_MS = 3600_000;
 const PAGE_TOOL_INTERRUPTED = "The page that asked for this tool was closed or reloaded: whether the tool ran is unknown.";
 
 /** Waits for `p`, at most `ms`, or until `signal` aborts. */
-function settled(p: Promise<void>, ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  let timer = 0;
-  let stop = () => {};
-  const limit = new Promise<void>((r) => {
-    timer = setTimeout(r, Math.max(0, ms));
-    stop = r;
-    signal.addEventListener("abort", stop, { once: true });
-  });
-  return Promise.race([p, limit]).finally(() => {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-  });
-}
+const settled = (p: Promise<void>, ms: number, signal: AbortSignal) => Promise.race([p, pause(ms, signal)]);
 
 /** The answer being generated. */
 interface Running {

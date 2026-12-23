@@ -210,6 +210,8 @@ async function ends(call: Promise<unknown>, max = 200) {
   return end as { ms: number; err: unknown } | null;
 }
 
+/** The pages opened by a test: closed with it, so none goes on in the next one. */
+let pages: ChatController[] = [];
 function page() {
   const client = newClient();
   const calls: [string, unknown[]][] = [];
@@ -217,6 +219,7 @@ function page() {
   const view = new Proxy({}, { get: (_, k: string) => (...a: unknown[]) => (calls.push([k, a]), k in answers ? answers[k] : undefined) }) as ChatView;
   const ctx = { emit: () => {}, options: {}, tools: new Map() } as unknown as ChatDeps["ctx"];
   const chat = new ChatController({ client, ctx, env: { t: T }, ready: async () => {}, view }, {});
+  pages.push(chat);
   return { client, chat, calls, answers, told: (k: string) => calls.filter(([x]) => x === k).map(([, a]) => a[0]), last: () => chat.messages[chat.messages.length - 1]! };
 }
 
@@ -231,6 +234,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   test.abort();
+  for (const chat of pages) {
+    chat.destroy();
+    chat.human.unfollow();
+  }
+  pages = [];
   vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -847,7 +855,7 @@ describe("a question asked while the conversation loads, and the server is silen
   const loading = async () => {
     const p = page();
     await p.chat.ensureConversation();
-    server.said.push({ conv: p.chat.conversationId!, id: "p_1", content: "Earlier" });
+    server.said.push({ conv: p.chat.conversationId!, id: "p_0", content: "Earlier" });
     server.fate = (r) => (r.method === "GET" ? "lost" : undefined);
     void p.chat.load(p.chat.conversationId!);
     await after(1000);
@@ -889,10 +897,10 @@ describe("a question asked while the conversation loads, and the server is silen
   it("an answer is being written there already: the words come back, not lost", async () => {
     const p = await loading();
     server.hold = true;
-    server.questions.push({ conv: p.chat.conversationId!, key: "other", run: "run_other", content: "Q0", status: "running" });
+    server.questions.push({ conv: p.chat.conversationId!, key: "other", run: "run_9", content: "Q0", status: "running" });
     server.fate = () => undefined;
     await after(AGAIN_MS);
-    expect(p.chat.messages.map((m) => [m.content, m.status])).toEqual([["Q0", "complete"], ["Earlier", "complete"], ["", "streaming"]]);
+    expect(p.chat.messages.map((m) => [m.content, m.status])).toEqual([["Earlier", "complete"], ["Q0", "complete"], ["", "streaming"]]);
     expect(p.told("restore")).toEqual(["Q1"]);
     expect(server.questions.map((q) => q.content)).toEqual(["Q0"]);
     p.chat.disconnect();
@@ -1369,10 +1377,6 @@ describe("what a person writes while the page has no position in the conversatio
     p.chat.human.look(true);
     void p.chat.load(conv);
   };
-  afterEach(() => {
-    p.chat.destroy();
-    p.chat.human.unfollow();
-  });
 
   it("written between the reading of the messages and the opening of the stream: there, once", async () => {
     // Its request takes a while to arrive: the stream starts from then.
@@ -1523,8 +1527,6 @@ describe("a request for a person without an answer", () => {
       expect(notices(p)).toEqual(["The team was asked."]);
       expect(p.chat.human.pending).toBe(true);
       expect(server.state.get(conv)!.handoffWaitingSince).toBeTruthy();
-      p.chat.destroy();
-      p.chat.human.unfollow();
     });
 
   it("answered past the limit: shown then, though told as failed before; it moves no reader", async () => {
@@ -1540,8 +1542,6 @@ describe("a request for a person without an answer", () => {
     expect(p.calls.filter(([k]) => k === "added").at(-1)![1][1]).toBe(true);
     await after(60_000);
     expect(notices(p)).toHaveLength(1);
-    p.chat.destroy();
-    p.chat.human.unfollow();
   });
 
   it("asked again after the limit: one request, said once", async () => {
@@ -1550,8 +1550,6 @@ describe("a request for a person without an answer", () => {
     await expect(ends(p.chat.human.request())).resolves.toMatchObject({ err: null });
     await after(120_000);
     expect(notices(p)).toHaveLength(1);
-    p.chat.destroy();
-    p.chat.human.unfollow();
   });
 
   it("cancelled before its answer: not sent a second time, and its late answer brings nothing back", async () => {
@@ -1572,8 +1570,6 @@ describe("a request for a person without an answer", () => {
       expect(server.state.get(conv)!.handoffWaitingSince).toBeNull();
       expect(p.chat.human.pending).toBe(false);
       expect(notices(p)).toEqual([]);
-      p.chat.destroy();
-      p.chat.human.unfollow();
     }
   });
 
@@ -1584,7 +1580,6 @@ describe("a request for a person without an answer", () => {
     await after(60_000);
     expect(p.chat.messages).toEqual([]);
     expect(p.chat.human.pending).toBe(false);
-    p.chat.destroy();
   });
 });
 

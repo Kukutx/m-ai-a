@@ -151,10 +151,11 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
       closed(t.contactFormSent.replace("{contact}", body.email || body.phone), focus);
       d.chat.human.contactLeft(id, r);
     };
+    const typed = () => fields.map((f) => f.value).join("\n");
+    const was = typed();
     /** Taken after the visitor was told that it failed: said, unless the form is gone or they changed what is in it. */
     const late = (r: HandoffResult) => {
-      const same = [body.email, body.phone, body.message].every((v, i) => fields[i]!.value.trim() === v);
-      if (form.isConnected && same) left(r, form.contains((form.getRootNode() as ShadowRoot).activeElement));
+      if (form.isConnected && was === typed()) left(r, form.contains((form.getRootNode() as ShadowRoot).activeElement));
     };
     d.chat
       .withAck(id, () => d.chat.human.sent(id, () => d.client.handoffContact(id, contact), late))

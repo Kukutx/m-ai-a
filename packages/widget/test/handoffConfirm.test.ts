@@ -1866,7 +1866,7 @@ describe("operator hours (1.0.49)", () => {
         answer({ message: RECORDED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false });
         await tick(80);
         expect(w.$(".ga-contact-sent")?.textContent).toBe(changed ? undefined : SENT);
-        expect(w.waitBar().hidden).toBe(changed);
+        expect(w.$(".ga-subtitle")!.textContent === IT.handoffRequested).toBe(!changed);
         expect(w.root.activeElement).toBe(w.$(".ga-input"));
       });
 
