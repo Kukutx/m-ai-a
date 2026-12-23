@@ -23,7 +23,8 @@ const elsewhere = () => {
 
 /**
  * «Filters», one control on every page (1.0.58): the button says how many are on, and opens the panel over the list, which
- * does not move; a press elsewhere or Escape closes it. The Inbox has it on every screen (its panel is `hidden`); on the
+ * does not move; a press elsewhere, Escape or the keyboard
+ * leaving it closes it. The Inbox has it on every screen (its panel is `hidden`); on the
  * other pages the panel is part of the row on a wide screen, and a phone has the button (admin.css .filter-panel).
  *
  * `page`: the panel's name where a choice in it opens the page again; `count`: how many filters are on; `open`: open from
@@ -77,6 +78,21 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   button.setAttribute("aria-expanded", String(isOpen()));
   if (open !== isOpen()) show(open);
   const fields = () => [...panel.querySelectorAll("select,input")];
+  // Tab past the panel closes it: left open, it would hide the rows that have the focus. Only the keyboard's own move: a
+  // choice that draws the page again, a list or a date picker of the browser and a press take the focus to no other field.
+  let tabbed = false;
+  const leave = (e) => {
+    const to = e.relatedTarget;
+    if (tabbed && to && isOpen() && !panel.contains(to) && to !== button && !to.closest("dialog")) {
+      chosen = null;
+      show(false);
+    }
+  };
+  for (const el of [panel, button]) {
+    el.addEventListener("keydown", (e) => (tabbed = e.key === "Tab"));
+    el.addEventListener("pointerdown", () => (tabbed = false));
+    el.addEventListener("focusout", leave);
+  }
   if (page)
     panel.addEventListener("change", (e) => {
       if (!isOpen()) return;

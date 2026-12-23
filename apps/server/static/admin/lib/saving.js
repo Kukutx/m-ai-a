@@ -17,9 +17,10 @@ const TOAST_ACTION_MS = 9000;
 
 /**
  * What the toast never covers: the bars with a form's Save and what they say of it (on a page, in a dialog, in a dialog
- * with sections), and the reply box of an open request with its Send.
+ * with sections), the reply box of an open request with its Send, and a row of buttons at the end of a window (a question's
+ * Cancel and its answer).
  */
-const BARS = ".save-bar, .form-actions, .sf-foot, .ib-composer";
+const BARS = ".save-bar, .form-actions, .sf-foot, .ib-composer, .row.end";
 /** The quick replies open over the reply box: not covered while there is room elsewhere. */
 const PICKER = ".qr-pop";
 /** Room (px) between a bar and the toast above it. */
@@ -165,7 +166,11 @@ function keepOffBars() {
       .sort((a, b) => b - a)
       .find((y) => y >= own.height && !clear.some((b) => over({ left: own.left, right: own.right, top: y - own.height, bottom: y }, b)));
   const request = boxes([...shown(".ib-thread .ib-msg").slice(-1), ...shown(".ib-head")]);
-  hold(own.bottom - (lowest([...bars, ...picker, ...request]) ?? lowest([...bars, ...picker]) ?? lowest(bars) ?? own.bottom));
+  // Over a window: at the screen's edge, under its buttons, where there is room: above them it would cover what is asked.
+  const edge = innerHeight - ABOVE_BAR;
+  const under =
+    host.parentNode !== document.body && edge > own.bottom && !bars.some((b) => over({ left: own.left, right: own.right, top: edge - own.height, bottom: edge }, b)) ? edge : null;
+  hold(own.bottom - (under ?? lowest([...bars, ...picker, ...request]) ?? lowest([...bars, ...picker]) ?? lowest(bars) ?? own.bottom));
 }
 function later(ms) {
   clearTimeout(hideTimer);

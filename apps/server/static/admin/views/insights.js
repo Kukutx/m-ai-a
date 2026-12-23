@@ -43,7 +43,12 @@ export async function insights(main) {
     );
   // On a phone the two filters are behind «Filters», at the end of the title's line: the period has the row to itself.
   const selects = sourceSelects(src, f, go, { channels: true });
-  const filtersBox = h("div", { class: "filter-panel" }, ...selects);
+  const filtersBox = h(
+    "div",
+    { class: "filter-panel" },
+    ...selects,
+    f.site || f.assistant ? h("button", { class: "btn ghost panel-clear", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "" }) }) : null,
+  );
   const filtersControl = filterPanel(filtersBox, { page: "insights", count: [f.site, f.assistant].filter(Boolean).length });
   if (selects.length) besideTitle(main, filtersControl.button);
   main.append(...present(

@@ -73,11 +73,16 @@ export async function conversations(main) {
   // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
   // the period filters what is loaded.
   const f = urlFilters();
+  // The period is in the URL too (1.0.59), so another filter, which draws the page again, keeps it.
+  const days = PERIODS().some(([v]) => v === f.params.get("days")) ? f.params.get("days") : "";
   const src = await sources();
-  const go = (change) => {
+  const address = (change) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: search.value.trim(), ...change })) if (v) p.set(k, v);
-    location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
+    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: search.value.trim(), days: period.value, ...change })) if (v) p.set(k, v);
+    return `#/conversations${p.size ? `?${p}` : ""}`;
+  };
+  const go = (change) => {
+    location.hash = address(change);
   };
   const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people") });
   let typing;
@@ -87,7 +92,12 @@ export async function conversations(main) {
     typing = setTimeout(() => search.isConnected && go({}), 500);
   });
   search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({})));
-  const period = h("select", { onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
+  // A period filters what is loaded: nothing is read again, so the address follows without a new page.
+  const period = h(
+    "select",
+    { onchange: () => (history.replaceState(history.state, "", address({})), filter()) },
+    PERIODS().map(([v, t]) => h("option", { value: v, text: t, selected: v === days })),
+  );
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });
   const empty = h("tr", {}, emptyCell);
@@ -194,14 +204,17 @@ export async function conversations(main) {
     // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
     h(
       "button",
-      { class: `btn ghost cv-clear${f.query ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) },
+      { class: `btn ghost cv-clear${f.query || days ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "", days: "" }) },
       h("span", { class: "cv-clear-x", "aria-hidden": "true", text: "×" }),
       h("span", { class: "cv-clear-text", text: tx("Clear filters") }),
     ),
   );
   const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
   const filtersControl = filterPanel(filtersBox, { page: "conversations", count: filtersOn() });
-  period.addEventListener("change", () => filtersControl.setCount(filtersOn()));
+  period.addEventListener("change", () => {
+    filtersControl.setCount(filtersOn());
+    filtersBox.querySelector(".cv-clear").classList.toggle("idle", !(f.query || period.value));
+  });
   const canExport = allowed("conversations:export");
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
