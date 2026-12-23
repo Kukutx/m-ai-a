@@ -1043,7 +1043,7 @@ test("a phone turned, or a window made wider or narrower across 900 px, keeps wh
     // Back on a phone: the row keeps only the main action; wider, the buttons are together beside the title.
     await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
     await page.setViewportSize({ width: 1024, height: 768 });
-    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveText(["Prendi in carico", "Segna come risolta"]);
+    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveText(["Prendi in carico", "Trasferisci a…", "Segna come risolta"]);
     await expect(shown.locator(".ib-head-rest")).toBeEmpty();
   } finally {
     await drop([cid]);

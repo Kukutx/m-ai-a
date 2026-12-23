@@ -74,11 +74,12 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   });
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/admin/#/inbox?tab=active");
+  // Under the row's link, which covers it all.
   const drawn = (loc) =>
     loc.evaluate((el) => {
       el.scrollIntoView({ block: "center" });
       const b = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      return document.elementsFromPoint(b.x + b.width / 2, b.y + b.height / 2).some((x) => el.contains(x));
     });
   const theirs = shownAt(page).locator(`.ib-item[data-id="${passed}"]`);
   await expect(theirs.locator(".ib-mark")).toHaveText("Non aperta");

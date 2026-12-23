@@ -2,7 +2,7 @@
 // a note, what colleagues write to each other beside it, and what the list says of a request in charge. Two people, each
 // in a browser of their own.
 import { randomBytes } from "node:crypto";
-import { expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -145,6 +145,8 @@ test("a request a colleague moved meanwhile stays where they put it", async ({ p
     await dialog.getByRole("radio", { name: new RegExp(`^Elena ${surname}`) }).check();
     // While the choice is open, a colleague moves it to its group.
     await admin("POST", `/conversations/${cid}/transfer`, { teamId: group.id });
+    // The server refuses (409); the browser logs that answer.
+    allowConsoleError(page, /status of 409 .*\/transfer/);
     const refused = page.waitForResponse((r) => r.url().endsWith(`/conversations/${cid}/transfer`));
     await dialog.getByRole("button", { name: "Trasferisci" }).click();
     expect((await refused).status()).toBe(409);
