@@ -448,14 +448,15 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         if (body.teamId && !team) throw notFound("team");
         const [from] = conv.team_id ? await tx<{ id: string; name: string }[]>`SELECT id, name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
         // Handled by a person: it leaves them and waits again, from now, in the new group's queue (its place by the request's time).
+        // Either way it is no longer as a page read before the move shows it: a close from there is refused (assignmentOf).
         const [row] = taken
           ? await tx<ConversationRow[]>`
               UPDATE conversations SET team_id = ${team?.id ?? null}, mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL,
                 assignee_name = NULL, assigned_at = NULL, handoff_transferred_at = now(), handoff_asked_at = now(), handoff_notified_at = now(),
-                handoff_wait_ended_at = NULL, updated_at = now()
+                handoff_wait_ended_at = NULL, assignment_rev = assignment_rev + 1, updated_at = now()
               WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`
           : await tx<ConversationRow[]>`
-              UPDATE conversations SET team_id = ${team?.id ?? null}, handoff_transferred_at = now(), handoff_notified_at = now(), updated_at = now()
+              UPDATE conversations SET team_id = ${team?.id ?? null}, handoff_transferred_at = now(), handoff_notified_at = now(), assignment_rev = assignment_rev + 1, updated_at = now()
               WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`;
         // No limit on the new wait, taken or not: the request stays in that group's queue until someone answers or closes
         // it, and a limit set for the first group never ends it with that group's contacts.

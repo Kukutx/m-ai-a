@@ -307,7 +307,8 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     const moved = await alertsOf(conv);
     await admin("POST", `/conversations/${conv}/transfer`, { teamId: teams.anagrafe });
     const back = await alertsOf(conv);
-    expect(back.assignment).toBe(first.assignment);
+    // Each move counts as a change of the request (1.0.58): a page read before it cannot close it.
+    expect(new Set([first.assignment, moved.assignment, back.assignment]).size).toBe(3);
     expect(new Set([first.name, moved.name, back.name]).size).toBe(3);
   });
 
