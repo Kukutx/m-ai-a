@@ -12,6 +12,8 @@
   file over 20 MB, it is said under the field before anything is sent. The window can be closed while the files are read,
   also with the button at its foot, which did nothing then: a message says that the upload goes on, then how it went, and
   opens the results when a file was not read. When files were not read, or the upload failed, it stays until it is closed.
+- **Classic console: «Default» of a colour leaves nothing to save when nothing changed**, in the console's look and in the
+  console frame, also after a colour picked and dropped.
 
 ## Per i clienti
 
@@ -25,3 +27,4 @@
 - **Caricamento di file in una fonte.** Se non è stato scelto alcun file, o ne sono stati scelti troppi (al massimo 25 e
   100 MB alla volta, 20 MB ciascuno), la console lo dice subito sotto il campo. La finestra si può chiudere mentre i file
   vengono letti: un messaggio dice poi com'è andata, e resta finché non lo si chiude se qualche file non è stato letto.
+- **Pulsante «Predefinito» dei colori:** se non cambia nulla, non resta più l'avviso «Modifiche non salvate».

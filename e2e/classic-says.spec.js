@@ -219,3 +219,54 @@ test("Upload files: closed after the results, nothing more is said", async ({ pa
   }
 });
 
+for (const [what, field, path, saved, none] of [
+  ["the console's colour", 'input[name="brand.accentColor"]', "/settings", { brand: { accentColor: "#005f73" } }, { brand: { accentColor: null } }],
+  ["the frame's band", 'input[name="bandColor"]', "/settings/console-frame", { bandColor: "#005f73" }, { bandColor: null }],
+])
+  test(`Settings: «Default» of ${what} leaves something to save only when a colour was saved`, async ({ page, request }) => {
+    await api(request, "PATCH", path, none);
+    try {
+      await page.setViewportSize({ width: 1526, height: 780 });
+      await signIn(page);
+      await openPage(page, "settings");
+      await openCards(page);
+      const form = shown(page).locator("form", { has: page.locator(field) });
+      // The band's colour is among the frame's advanced settings.
+      const unfold = async () => {
+        await expect(form).toBeVisible();
+        await form.locator("details").evaluateAll((all) => all.forEach((d) => (d.open = true)));
+      };
+      await unfold();
+      const reset = form.getByRole("button", { name: "Default", exact: true });
+      const unsaved = async (yes) => (yes ? expect(form).toHaveAttribute("data-dirty", "1") : expect(form).not.toHaveAttribute("data-dirty"));
+      // The default is set already: nothing changed.
+      await reset.click();
+      await unsaved(false);
+      // A colour typed, or picked, and dropped again: back to what is saved.
+      await form.locator(field).fill("#0a7a4b");
+      await unsaved(true);
+      await reset.click();
+      await unsaved(false);
+      await form.locator('input[type="color"]').fill("#0a7a4b");
+      await unsaved(true);
+      await reset.click();
+      await unsaved(false);
+      await expect(form.locator(field)).toHaveValue("");
+      // A colour saved: Default is a change, and Save keeps it.
+      await api(request, "PATCH", path, saved);
+      await page.reload();
+      await openCards(page);
+      await unfold();
+      await expect(form.locator(field)).toHaveValue("#005f73");
+      await reset.click();
+      await unsaved(true);
+      await form.getByRole("button", { name: "Save", exact: true }).click();
+      await unsaved(false);
+      await page.reload();
+      await openCards(page);
+      await expect(form.locator(field)).toHaveValue("");
+    } finally {
+      await api(request, "PATCH", path, none);
+    }
+  });
+
