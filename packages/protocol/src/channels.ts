@@ -53,6 +53,11 @@ export const ChannelField = z.object({
   hosts: z.array(z.string()).optional(),
   /** Used only while the `choice` field `field` holds `value` (1.0.52): a console shows it only then. */
   onlyWith: z.object({ field: z.string(), value: z.string() }).optional(),
+  /**
+   * Required while the field `field` holds `value`, or holds anything when `value` is absent (1.0.57), its default
+   * counting when it is empty: the server lists it as missing then, and a console says so while the form is typed.
+   */
+  neededWith: z.object({ field: z.string(), value: z.string().optional() }).optional(),
 });
 export type ChannelField = z.infer<typeof ChannelField>;
 

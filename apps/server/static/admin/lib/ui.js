@@ -785,8 +785,44 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
+  // The focus scrolls a control half in sight by the least, or not at all: its message in sight, then the control's top,
+  // from its name when they fit together (see shownPart). Where nothing is laid out (tests without a browser), the focus
+  // is all.
+  if (typeof getComputedStyle === "function" && el.getBoundingClientRect) {
+    const scroller = scrollerOf(el);
+    // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
+    const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
+    const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
+    const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+    said?.scrollIntoView?.({ block: "nearest" });
+    (name ?? el).scrollIntoView?.({ block: "nearest" });
+  }
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
   nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
+}
+
+/**
+ * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
+ * when the name is its own (a field's label, the legend of a group that is only this field), measures (not one with
+ * display:none), and fits with the control and its message in `view` px; otherwise `name` is null and the control and
+ * its message win, so that a long group's legend far above never pushes them out of sight. `top`: where that starts.
+ */
+function shownPart(el, view) {
+  const said = document.getElementById(el.dataset.errorId ?? "");
+  const own = el.getBoundingClientRect();
+  const message = said?.getBoundingClientRect();
+  const top = Math.min(own.top, message?.top ?? own.top);
+  const bottom = Math.max(own.bottom, message?.bottom ?? own.bottom);
+  const label = el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset.field")?.querySelector(":scope>legend") ?? null;
+  const at = label?.getBoundingClientRect();
+  const name = at?.height && bottom - Math.min(at.top, top) <= view ? label : null;
+  return { name, said, top: name ? Math.min(at.top, top) : top };
+}
+/** The box a control scrolls in (a dialog's body), or null for the page. */
+function scrollerOf(el) {
+  let scroller = el.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  return scroller;
 }
 
 /** After the next layout (at once where there is none, as in tests without a browser). */
@@ -799,14 +835,14 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
 export function clearOfFooter(el, footer = ".sf-foot") {
   const foot = el.isConnected ? el.closest("form")?.querySelector(footer) : null;
   if (!foot || getComputedStyle(foot).position !== "sticky" || foot.contains(el)) return;
-  let scroller = foot.parentElement;
-  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  const scroller = scrollerOf(foot);
   if (!scroller) return;
   const said = document.getElementById(el.dataset.errorId ?? "");
   const bottom = Math.max((el.closest("label") ?? el).getBoundingClientRect().bottom, said?.getBoundingClientRect().bottom ?? 0);
   const free = foot.getBoundingClientRect().top - 8;
-  // Never so far that the control's own top leaves the view (a tall text box).
-  const room = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+  const start = scroller.getBoundingClientRect().top + 8;
+  // Never so far that the control leaves the view at its top (a tall text box), nor its name when it fits with it.
+  const room = shownPart(el, free - start).top - start;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 

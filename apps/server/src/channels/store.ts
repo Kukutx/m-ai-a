@@ -13,7 +13,7 @@ import { encrypt } from "../lib/crypto.js";
 import { badRequest, conflictBecause } from "../lib/errors.js";
 import { isUnreadable, readSecret, secretMoves } from "../lib/storedSecrets.js";
 import { iso, isoOrNull } from "../lib/time.js";
-import type { ActionResult, ChannelAdapter, Connection } from "./adapter.js";
+import { requiredFor, type ActionResult, type ChannelAdapter, type Connection } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { hostAllowed, providerHosts, providerPolicyOf, type ProviderPolicy } from "./hosts.js";
 
@@ -124,7 +124,7 @@ export function resolveConnection(
 
 /** Required fields without a value. */
 export function missingFields(adapter: ChannelAdapter, settings: Connection["settings"], secrets: Record<string, string> | null): string[] {
-  const also = new Set(adapter.requiredFor?.(settings) ?? []);
+  const also = new Set(requiredFor(adapter, settings));
   return adapter.fields
     .filter((f) => f.required || also.has(f.name))
     .filter((f) => {
