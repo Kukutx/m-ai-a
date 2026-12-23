@@ -688,6 +688,39 @@ for (const [width, height] of [
 }
 
 for (const [width, height] of [
+  [1526, 740],
+  [1280, 720],
+  [1093, 614],
+]) {
+  test(`at ${width} × ${height} a row's text begins at its edge: its tick box shows under the pointer, at the end of the last line, over no text`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await signInAs(page, "agent", { lang: "it" });
+    const shown = await inboxAt(page, "#/inbox?tab=waiting");
+    const row = shown.locator(".ib-item").nth(1);
+    const box = row.locator(".ib-check");
+    await expect(box).toHaveCSS("opacity", "0");
+    await record(page, { list: ".ib-list", row: ".ib-item:nth-child(2)", title: ".ib-item:nth-child(2) .ib-title", last: ".ib-item:nth-child(2) .ib-line3" });
+    await row.hover();
+    await expect(box).toHaveCSS("opacity", "1");
+    expect(await moved(page), "the row under the pointer").toEqual({});
+    const at = await row.evaluate((el) => {
+      const r = (x) => x.getBoundingClientRect();
+      const [row, title, time, last, check] = [r(el), r(el.querySelector(".ib-title")), r(el.querySelector(".ib-time")), el.querySelector(".ib-line3"), r(el.querySelector(".ib-check"))];
+      const line = [...last.children].at(-1).getBoundingClientRect();
+      return { start: title.left - row.left, end: Math.abs(check.right - time.right), off: Math.abs(check.top + check.height / 2 - (line.top + line.height / 2)), over: Math.max(...[...last.children].map((c) => r(c).right)) - check.left };
+    });
+    expect(at.start, JSON.stringify(at)).toBeLessThanOrEqual(14);
+    expect(at.end, JSON.stringify(at)).toBeLessThanOrEqual(2);
+    expect(at.off, JSON.stringify(at)).toBeLessThanOrEqual(3);
+    expect(at.over, JSON.stringify(at)).toBeLessThanOrEqual(0);
+    // Pressed, it ticks the row and opens nothing.
+    await box.click();
+    await expect(shown.locator(".ib-bulk")).toContainText("Selezionate: 1");
+    expect(page.url()).not.toContain("c=");
+  });
+}
+
+for (const [width, height] of [
   [1509, 790],
   [1093, 614],
 ]) {

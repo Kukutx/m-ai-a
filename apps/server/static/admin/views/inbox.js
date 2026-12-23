@@ -1192,24 +1192,21 @@ export async function inbox(main) {
   };
   const filterCount = [site, assistant].filter(Boolean).length;
   const filtersControl = filterPanel(filters, { count: filterCount, open: filtersOpen, onShow: (open) => (filtersOpen = open), cls: "ib-filters-btn" });
-  const filtersButton = widgets.length > 1 || assistants.length > 1 ? filtersControl.button : null;
+  const filtersButton = widgets.length > 1 || assistants.length > 1 || filterCount ? filtersControl.button : null;
   const listTitle = h("h2", { text: view.heading ?? view.label });
   const n = countOf(view);
   const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
-  // What narrows the list, named and removable here where the views are behind its title (a narrower window, inbox.css):
-  // the caller's groups and the channel chosen.
-  const chip = (text, remove, change, tip) =>
-    h(
-      "span",
-      { class: "ib-chip", title: tip },
-      h("span", { dir: "auto", text }),
-      h("button", { type: "button", class: "ib-chip-x", title: remove, "aria-label": remove, text: "×", onclick: () => ("team" in change && keepTeam(change.team), wantControl((box) => box.querySelector(".ib-chip-x, .ib-views-btn") ?? box.querySelector(".ib-view.current")), go({ ...change, c: null })) }),
-    );
-  const siteTitle = siteName.get(site) ?? site;
-  const chips = present([
-    team === "mine" ? chip(teamWords().mine, teamWords().all, { team: "" }, teamWords().mineTip) : null,
-    site ? chip(tx("Channel: {0}", siteTitle), tx("Remove the channel filter"), { site: "" }, siteTitle) : null,
-  ]);
+  // The caller's groups, named and removable here where the views are behind the list's title (a narrower window,
+  // inbox.css). The filters chosen are counted by their button, as on every page: nothing comes between it and its panel.
+  const teamChip =
+    team === "mine"
+      ? h(
+          "span",
+          { class: "ib-chip", title: teamWords().mineTip },
+          h("span", { dir: "auto", text: teamWords().mine }),
+          h("button", { type: "button", class: "ib-chip-x", title: teamWords().all, "aria-label": teamWords().all, text: "×", onclick: () => (keepTeam(""), wantControl((box) => box.querySelector(".ib-views-btn") ?? box.querySelector(".ib-view.current")), go({ team: "", c: null })) }),
+        )
+      : null;
   // Requests that came in since the last refresh (tick): their rows lit up a moment, and a way to them when they land out
   // of sight (in «Waiting», at the end: the longest waiting first). The way goes once the row is in sight.
   const newPill = h("button", { class: "btn ib-newpill", type: "button", hidden: true });
@@ -1268,7 +1265,7 @@ export async function inbox(main) {
           )
         : null,
       // What the actions for the requests ticked stand in for; the notices over it stay.
-      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, pickButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
+      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, pickButton, alertsButton()), search, teamChip ? h("div", { class: "ib-chips" }, teamChip) : null, filters, bulkBar),
     ),
     list,
     more,
@@ -2555,10 +2552,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         }
         if (!input.isConnected) return;
         if (revision !== at) return draftNote.replaceChildren(tx("The draft was not used: the reply changed while it was being written."));
-        // For a browser that does not size the box by its text (look.css).
         toFill = r.toFill ?? [];
         input.value = r.draft;
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        // For a browser that does not size the box by its text (look.css).
         input.rows = Math.min(14, Math.max(3, r.draft.split("\n").length + 1));
         input.focus();
         draftNote.replaceChildren(

@@ -301,38 +301,63 @@ test("requests that start waiting on an idle channel: every number refreshes tog
   }
 });
 
-test("on a narrower screen the channel chosen is named above the list, and removed there", async ({ page }) => {
+test("a filter chosen moves nothing: its panel stays where it was, «Filters (1)» counts it, and the panel names it and takes it away", async ({ page }) => {
   const last = made.widgets[10];
-  await page.setViewportSize({ width: 1024, height: 768 });
   await signIn(page);
-  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${last.id}`);
-  const chip = shown.locator(".ib-chip");
-  await expect(chip).toBeVisible();
-  await expect(chip).toContainText(`Channel: ${last.name}`);
-  // Its whole name in its tip; a long one takes two lines before «…».
-  await expect(chip).toHaveAttribute("title", last.name);
-  expect(await chip.locator("span[dir]").evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe("2");
-  await chip.getByRole("button", { name: "Remove the channel filter" }).click();
-  await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
-  // On a phone too.
-  await page.setViewportSize({ width: 390, height: 844 });
-  const phone = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
-  await expect(phone.locator(".ib-chip")).toBeVisible();
-  // A long name is shortened inside the chip: the chip, its ×, and the search box stay within the column.
-  const within = await phone.locator(".ib-listhead").evaluate((head) => {
-    const box = head.getBoundingClientRect();
-    return [...head.querySelectorAll(".ib-chip, .ib-chip-x, .ib-search")].filter((el) => {
-      const r = el.getBoundingClientRect();
-      return r.left < box.left - 1 || r.right > box.right + 1;
-    }).map((el) => el.className);
-  });
-  expect(within).toEqual([]);
-  // Wide, the column of views marks it: no chip.
+  for (const [width, height] of [[1024, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const shown = await inboxAt(page, "#/inbox?tab=waiting");
+    await shown.getByRole("button", { name: "Filters", exact: true }).click();
+    const panel = shown.locator(".ib-filters");
+    const channel = panel.getByRole("combobox", { name: "Channel" });
+    const before = [await panel.boundingBox(), await channel.boundingBox()];
+    await channel.selectOption(last.id);
+    await expect(page).toHaveURL(new RegExp(`site=${last.id}`));
+    await expect(shown.getByRole("button", { name: "Filters (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(channel).toHaveValue(last.id);
+    const after = [await panel.boundingBox(), await channel.boundingBox()];
+    // The panel grows downwards by its actions; its top and the field chosen are where they were.
+    expect([after[0].x, after[0].y, after[1]], `${width}`).toEqual([before[0].x, before[0].y, before[1]]);
+    await panel.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+    await expect(shown.getByRole("button", { name: "Filters", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  // Wide, the column of views marks it.
   await page.setViewportSize({ width: 1920, height: 1080 });
   const wide = await inboxAt(page, `#/inbox?tab=waiting&site=${last.id}`);
   await expect(wide.locator(".ib-sites .ib-site.current")).toBeVisible();
-  await expect(wide.locator(".ib-chip")).toBeHidden();
 });
+
+test("a link to a channel shows «Filters (1)» and lets it go also where there is nothing to choose from", async ({ page }) => {
+  await page.route(/\/v1\/admin\/(widgets|assistants)(\?.*)?$/, (r) => r.fulfill({ json: [] }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[10].id}`);
+  await shown.getByRole("button", { name: "Filters (1)", exact: true }).click();
+  await shown.locator(".ib-filters").getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+  await expect(shown.locator(".ib-filters-btn")).toHaveCount(0);
+});
+
+for (const width of [1526, 1280, 1024, 390]) {
+  test(`at ${width} px each filter has its name over it and is as wide as the panel`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await signIn(page);
+    const shown = await inboxAt(page, "#/inbox?tab=waiting");
+    await shown.getByRole("button", { name: "Filters", exact: true }).click();
+    const panel = shown.locator(".ib-filters");
+    const room = await panel.boundingBox();
+    let under = room.y - 1;
+    for (const name of ["Channel", "Assistant"]) {
+      const [label, field] = [await panel.locator(".filter-name", { hasText: name }).boundingBox(), await panel.getByRole("combobox", { name }).boundingBox()];
+      expect([Math.round(field.x), Math.round(field.width)], name).toEqual([Math.round(room.x), Math.round(room.width)]);
+      expect(label.y, name).toBeGreaterThan(under);
+      expect(label.y + label.height, name).toBeLessThanOrEqual(field.y);
+      under = field.y + field.height;
+    }
+  });
+}
 
 test("the conversation's header: who asks whole, the wait first, a line each with the rest on demand; buttons never over the title, in Italian", async ({ page }) => {
   // At 1920 the details are in the header (wider, they have a column of their own: the next test).

@@ -1,7 +1,7 @@
 // Several requests chosen on a phone (1.0.57): a row has no tick box until «Select» asks for them; it moves no row, a tap
 // anywhere on a row ticks it, «×» ends it. And two requests with the same title say who asked.
 import { randomBytes } from "node:crypto";
-import { expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expect, expectAccessible, readAgain, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
 const FRAME = { enabled: true, bandLogo: LOGO, bandLogoName: "Example City", footerText: "A project of", footerLogo: LOGO, footerLogoName: "Example Foundation", legalName: "Example S.r.l. - VAT 00000000000" };
@@ -252,6 +252,26 @@ test("«Seleziona» takes no room from the name of the view, with a channel chos
       expect(select.x + select.width, `«Seleziona» at ${width} px: ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.bell + 1);
       expect(Math.min(select.width, select.height)).toBeGreaterThanOrEqual(44);
     }
+  }
+});
+
+test("«Seleziona» with no bell beside it (signed in with a key) ends where the search and the cards do", async ({ page }) => {
+  await add("Certificato di residenza", 60);
+  await signIn(page, { lang: "it" });
+  for (const width of [320, 360, 390, 448, 600, 768, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    const shown = await inboxAt(page, "waiting");
+    await expect(shown.locator(".ib-bell")).toHaveCount(0);
+    const at = await shown.locator(".ib-listtop").evaluate((top) => {
+      const pick = top.querySelector(".ib-pick");
+      const sign = [...pick.children].find((el) => el.getClientRects().length).getBoundingClientRect();
+      const [name, box] = [top.querySelector(".ib-views-btn").getBoundingClientRect(), pick.getBoundingClientRect()];
+      return { sign: Math.round(sign.right), edge: Math.round(top.getBoundingClientRect().right), over: name.right - box.left, size: Math.min(box.width, box.height), out: box.right - innerWidth };
+    });
+    expect(Math.abs(at.sign - at.edge), `${width} px: ${JSON.stringify(at)}`).toBeLessThanOrEqual(1);
+    expect(at.over, `${width} px: ${JSON.stringify(at)}`).toBeLessThanOrEqual(0);
+    expect(at.out, `${width} px: ${JSON.stringify(at)}`).toBeLessThanOrEqual(0);
+    expect(at.size, `${width} px: ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(44);
   }
 });
 

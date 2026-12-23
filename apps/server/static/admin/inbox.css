@@ -121,7 +121,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-listtitle h2{margin:0;font-size:.96875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ib-listtitle>.btn{margin-left:auto;padding:4px 10px}
 .ib-listtitle>.btn.on{color:var(--active-fg);background:var(--fill-active)}
-/* The channel chosen, removable, where the column of views cannot show it (narrower screens, below). */
+/* One's own groups, removable, where the column of views cannot show them (narrower screens, below). */
 .ib-chips{display:none;flex-wrap:wrap;gap:6px}
 .ib-chip{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:2px 2px 2px 10px;border-radius:var(--radius-pill);background:var(--fill-active);color:var(--active-fg);font-size:.8125rem}
 /* A long name takes two lines, then «…»; whole in the chip's tip. */
@@ -137,10 +137,14 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-bare .ib-search{display:none}
 .ib-bare .ib-filters-btn{visibility:hidden}
 /* Over the list, under the line of its button: opening them moves no request. The fields are as wide as the search. */
-.ib-filters{position:absolute;top:calc(100% + 18px);inset-inline:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px}
+.ib-filters{position:absolute;top:calc(100% + 18px);inset-inline:0;z-index:5;display:flex;flex-wrap:wrap;align-items:end;gap:var(--space-3) var(--space-2)}
 .ib-filters::before{content:"";position:absolute;inset:-12px -10px;z-index:-1;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .ib-filters[hidden]{display:none}
-.ib-filters select{flex:1 1 140px;min-width:0}
+/* The list is as narrow as a phone on every screen: each filter's name over its field, the field as wide as the panel
+   (two on a line where the list is wide). */
+.ib-filters>.filter{display:grid;flex:1 1 15rem;gap:5px;min-width:0;font-size:.8125rem;font-weight:550}
+.ib-filters>.filter>.filter-name{display:inline}
+.ib-filters>.filter>select{width:100%;min-width:0;max-width:none;font-weight:400}
 .ib-filters>form{flex-basis:100%}
 .ib-filters>form input{flex:1;min-width:0}
 .ib-listhead>.notice{margin:0;font-size:.78125rem}
@@ -182,14 +186,16 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-newpill{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;border-radius:999px;box-shadow:var(--shadow-md)}
 @media (max-width:900px){.ib-newpill{position:fixed;bottom:16px}}
 .ib-item.picked{background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
-.ib-check{margin:3px 0 0;flex:none;opacity:0;transition:opacity .1s}
+/* The tick box, unseen until the pointer or the focus is on its row, at the end of the row's last line, which keeps its
+   room for it: no empty column beside the text, and no text wraps anew. */
+.ib-check{position:absolute;inset:auto 12px calc(.5625rem + 4px) auto;z-index:1;margin:0;opacity:0;transition:opacity .1s}
+.ib-check~.ib-open :is(.ib-line3,.ib-text:last-child>.ib-line2){padding-inline-end:21px}
 .ib-item:hover .ib-check,.ib-check:focus-visible,.ib-check:checked,.ib-list:has(.ib-check:checked) .ib-check{opacity:1}
 /* Touch: no hover, so every control shows, and each is at least 44 px tall. */
 @media (hover:none){
-  /* No tick box until «Select» asks for them (inbox.js pick): then at the end of the row's last line, which keeps its room
-     for it, so no text wraps anew; a tap anywhere on the row ticks it. */
+  /* No tick box until «Select» asks for them (inbox.js pick), then one for a finger; a tap anywhere on the row ticks it. */
   .ib-list:not(.picking) .ib-check{display:none}
-  .ib-list.picking .ib-check{position:absolute;inset:auto 12px 8px auto;margin:0;opacity:1;width:24px;height:24px}
+  .ib-list.picking .ib-check{bottom:8px;opacity:1;width:24px;height:24px}
   .ib-check~.ib-open :is(.ib-line3,.ib-text:last-child>.ib-line2){padding-inline-end:36px}
   .ib-list.picking .ib-open{pointer-events:none}
   .qr-keys{display:none}
@@ -204,7 +210,6 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 }
 .ib-open{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;color:var(--fg);text-decoration:none}
 .ib-open::after{content:"";position:absolute;inset:0;border-radius:var(--radius-control)}
-.ib-check{position:relative;z-index:1}
 /* «Select», where there is no pointer to show a row's box: the word where the view's name leaves it the room, else its icon. */
 .ib-pick{display:none}
 @media (hover:none){.ib-pick:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}}
@@ -462,7 +467,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));align-content:start;gap:12px 16px;border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg);color:var(--fg);overscroll-behavior:contain}
   .ib-rail>.ib-views{grid-row:1/span 3;align-content:start}
   .ib-rail>.ib-rail-foot{grid-column:1/-1;margin-top:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:16px}
-  /* The title and the bell, then the search and «Filters», in two columns; what narrows the list, named and removable. */
+  /* The title and the bell, then the search and «Filters», in two columns; one's own groups, named and removable. */
   .ib-listhead{gap:8px}
   .ib-listtop{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px}
   .ib-listtop>*{grid-column:1/-1}
@@ -478,12 +483,17 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
      with a choice in it shows its ground). */
   .ib-listtitle>:is(.ib-bell,.ib-filters-btn:not(.on)){justify-content:flex-end;padding-inline:10px;margin-inline-end:-10px}
   .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>h2,.ib-listtop:not(:has(.ib-filters-btn))>.ib-search{grid-column:1/-1}
-  @media (hover:none){.ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1}}
+  @media (hover:none){
+    .ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1}
+    /* With no bell beside it «Select» ends where the fields and the cards do: its word, or its icon (below). */
+    .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>.ib-pick{grid-column:2/4;justify-self:end;margin-inline-end:-6px}
+  }
   /* As an icon «Select» stands beside the bell, over «Filters»: the view's name keeps its room. */
   @media (hover:none) and (width<28rem),(hover:none) and (width>900px){
     .ib-listtop:has(.ib-pick:not([hidden])){grid-template-columns:minmax(0,1fr) auto minmax(78px,auto)}
     .ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1/3}
     .ib-listtitle>.ib-pick{grid-area:1/3;justify-self:start}
+    .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>.ib-pick{margin-inline-end:-13px}
   }
   .ib-chips{display:flex}
   /* The conversation's column is narrow here too: who asks and where from take its whole width, «Show all» beside
@@ -669,11 +679,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* The struck bell beside the offer of alerts asked the same thing twice on a phone's first lines. */
 @media (max-width:760px){
   .ib-listhead:has(>.ib-alerts-offer:not([hidden])) .ib-bell{display:none}
-  /* «Select» as an icon has the bell's place meanwhile; «Filters» open shows a ground as wide as its words, as on every page. */
+  /* «Select» has the bell's place meanwhile; «Filters» open shows a ground as wide as its words, as on every page. */
   .ib-listtitle>.ib-filters-btn{justify-self:end}
 }
-@media (max-width:760px) and (hover:none) and (width<28rem){
-  .ib-listhead:has(>.ib-alerts-offer:not([hidden])) .ib-listtitle>.ib-pick{justify-self:end;margin-inline-end:-13px}
+@media (max-width:760px) and (hover:none){
+  .ib-listhead:has(>.ib-alerts-offer:not([hidden])) .ib-listtitle>.ib-pick{grid-column:2/4;justify-self:end;margin-inline-end:-6px}
+  @media (width<28rem){.ib-listhead:has(>.ib-alerts-offer:not([hidden])) .ib-listtitle>.ib-pick{margin-inline-end:-13px}}
 }
 
 /* Available or away for visitors (1.0.55, lib/presence.js): a switch first in the rail's foot, green while available;
