@@ -638,10 +638,15 @@ export class ModelRegistry {
     return Object.create(this, { callLimit: { value: limit } }) as ModelRegistry;
   }
 
+  /** Whether the server's own configuration has a deployment with this id: no console connection may take it. */
+  configuredId(id: string): boolean {
+    return this.file.deployments.some((x) => x.id === id);
+  }
+
   /** Replace one tenant's console connections (in the order to try them). */
   setTenantDeployments(tenantId: string, list: TenantDeployment[]): void {
     // Checked before anything changes: a model left out of tenantDeploymentIds would pass for the server's own.
-    const taken = list.find((d) => this.file.deployments.some((x) => x.id === d.model.id));
+    const taken = list.find((d) => this.configuredId(d.model.id));
     if (taken) throw new Error(`deployment id ${taken.model.id} is taken`);
     for (const id of this.tenantDeploymentIds.get(tenantId) ?? []) this.deployments.delete(id);
     const aliases: Record<string, string[]> = Object.create(null) as Record<string, string[]>;

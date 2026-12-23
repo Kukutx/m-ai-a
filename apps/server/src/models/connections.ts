@@ -571,6 +571,8 @@ export class ConnectionSync {
   private built = new Map<string, { stamp: number; model: ChatModel; target: string }>();
   /** Connections left out by the address rules, by id and version, logged once. */
   private refusedLogged = new Set<string>();
+  /** id -> updated_at of the connections the last load could not make a model of: each is logged once until it is changed. */
+  private failed = new Map<string, number>();
 
   constructor(
     private readonly d: ConnectionDeps,
@@ -603,42 +605,59 @@ export class ConnectionSync {
     }
   }
 
+  /** Whether this version of a connection could not be loaded, so that it answers nothing. */
+  loadFailed(r: Pick<ModelConnectionRow, "id" | "updated_at">): boolean {
+    return this.failed.get(r.id) === r.updated_at.getTime();
+  }
+
   private async load(): Promise<void> {
     const rows = await this.d.sql<ModelConnectionRow[]>`SELECT * FROM model_connections WHERE enabled ORDER BY tenant_id, created_at, id`;
     const byTenant = new Map<string, TenantDeployment[]>();
     const built = new Map<string, { stamp: number; model: ChatModel; target: string }>();
+    const failed = new Map<string, number>();
     for (const r of rows) {
       const stamp = r.updated_at.getTime();
-      let entry = this.built.get(r.id);
-      if (!entry || entry.stamp !== stamp) {
-        const apiKey = r.api_key_enc ? readSecret(this.d.key, r.api_key_enc, { kind: "model_connection", id: r.id, tenantId: r.tenant_id, name: r.name }, this.log) : null;
-        // A key that cannot be read (logged once): the model is left out until it is entered again.
-        if (r.api_key_enc && apiKey === null) continue;
-        if (r.provider === "anthropic" && !apiKey) continue;
-        // Saved before AWS Bedrock's address rules (its key elsewhere, over http): left out, and said once per version.
-        const refused = targetProblem({ provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey })?.reason;
-        if (refused) {
-          if (!this.refusedLogged.has(`${r.id}:${stamp}`)) this.log.warn({ connection: r.id, tenantId: r.tenant_id, reason: refused }, "model connection left out: AWS Bedrock's address rules refuse it");
-          this.refusedLogged.add(`${r.id}:${stamp}`);
-          continue;
+      // One that cannot be loaded is left out by itself: the organisation's others, and every other organisation's, still load.
+      try {
+        // It would pass for the server's own deployment (setTenantDeployments refuses the whole list).
+        if (this.models.configuredId(r.id)) throw new Error("its id is the id of a deployment in the server's own model configuration");
+        let entry = this.built.get(r.id);
+        if (!entry || entry.stamp !== stamp) {
+          const apiKey = r.api_key_enc ? readSecret(this.d.key, r.api_key_enc, { kind: "model_connection", id: r.id, tenantId: r.tenant_id, name: r.name }, this.log) : null;
+          // A key that cannot be read (logged once): the model is left out until it is entered again.
+          if (r.api_key_enc && apiKey === null) continue;
+          if (r.provider === "anthropic" && !apiKey) continue;
+          // Saved before AWS Bedrock's address rules (its key elsewhere, over http): left out, and said once per version.
+          const refused = targetProblem({ provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey })?.reason;
+          if (refused) {
+            if (!this.refusedLogged.has(`${r.id}:${stamp}`)) this.log.warn({ connection: r.id, tenantId: r.tenant_id, reason: refused }, "model connection left out: AWS Bedrock's address rules refuse it");
+            this.refusedLogged.add(`${r.id}:${stamp}`);
+            continue;
+          }
+          entry = {
+            stamp,
+            // What its calls go to: a change forgets its failures (ModelRegistry.setTenantDeployments).
+            target: createHash("sha256").update(JSON.stringify([r.provider, r.base_url, r.model, apiKey])).digest("base64url"),
+            model: buildChatModel(
+              { id: r.id, provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey, vision: r.vision, contextTokens: r.context_tokens, trustedPrivate: r.trusted_private, region: savedRegion(r) },
+              this.d.allowPrivate,
+              this.d.firstTokenTimeoutMs,
+              this.d.stallTimeoutMs,
+            ),
+          };
         }
-        entry = {
-          stamp,
-          // What its calls go to: a change forgets its failures (ModelRegistry.setTenantDeployments).
-          target: createHash("sha256").update(JSON.stringify([r.provider, r.base_url, r.model, apiKey])).digest("base64url"),
-          model: buildChatModel(
-            { id: r.id, provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey, vision: r.vision, contextTokens: r.context_tokens, trustedPrivate: r.trusted_private, region: savedRegion(r) },
-            this.d.allowPrivate,
-            this.d.firstTokenTimeoutMs,
-            this.d.stallTimeoutMs,
-          ),
-        };
+        built.set(r.id, entry);
+        const list = byTenant.get(r.tenant_id) ?? [];
+        list.push({ model: entry.model, aliases: r.aliases, target: entry.target });
+        byTenant.set(r.tenant_id, list);
+      } catch (err) {
+        failed.set(r.id, stamp);
+        if (this.failed.get(r.id) !== stamp) {
+          this.log.warn({ connection: r.id, tenantId: r.tenant_id, err: logDetail(err) }, "a model connection could not be loaded: it is left out until it is changed");
+        }
       }
-      built.set(r.id, entry);
-      const list = byTenant.get(r.tenant_id) ?? [];
-      list.push({ model: entry.model, aliases: r.aliases, target: entry.target });
-      byTenant.set(r.tenant_id, list);
     }
+    this.failed = failed;
     for (const t of this.models.tenantsWithDeployments()) if (!byTenant.has(t)) this.models.setTenantDeployments(t, []);
     for (const [t, list] of byTenant) this.models.setTenantDeployments(t, list);
     this.built = built;

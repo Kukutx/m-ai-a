@@ -1488,6 +1488,7 @@
 "The API key is missing: enter it.": "Manca la chiave API: inseriscila.",
 "{0}: paste only the key, without spaces or line breaks, quotes, «Bearer» or a variable's name.": "{0}: incolla solo la chiave, senza spazi o a capo, virgolette, «Bearer» o il nome di una variabile.",
 "Not used: an AWS Bedrock key goes only to AWS Bedrock's own address, over https. Correct the address or the key with Edit.": "Non in uso: una chiave di AWS Bedrock va solo all'indirizzo di AWS Bedrock, in https. Correggi l'indirizzo o la chiave con Modifica.",
+"Not used: the server cannot load it. Check its details with Edit, or disconnect it and connect it again.": "Non in uso: il server non riesce a caricarlo. Controlla i dati con «Modifica», oppure scollegalo e collegalo di nuovo.",
 "A key is saved (…{0}). Leave empty to keep it.": "C'è una chiave salvata (…{0}). Lascia vuoto per mantenerla.",
 "Not shown again after saving.": "Dopo il salvataggio non sarà più visibile.",
 "Only if the server asks for one. Stored encrypted.": "Solo se il server la richiede. Salvata cifrata.",
