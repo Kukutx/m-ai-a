@@ -78,6 +78,8 @@ export interface Strings {
   maskedData: string;
   errorBudget: string;
   errorNetwork: string;
+  /** The server did not answer within the time a request waits (1.0.58). */
+  errorNoAnswer: string;
   errorUnavailable: string;
   stopped: string;
   untitled: string;
@@ -251,6 +253,8 @@ export interface Strings {
   stillWriting: string;
   /** A question waiting for the answer being written before it. */
   waitingPrevious: string;
+  /** In place of "searching" or "thinking" once a question has waited long for its first words (1.0.58). */
+  takingLonger: string;
   /** A stored file that cannot be downloaded. */
   fileUnavailable: string;
   /** In place of a stored image that cannot be shown. */

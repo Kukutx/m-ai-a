@@ -39,6 +39,69 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** A stream with nothing for this long (not even a keepalive) is taken as broken and reopened. */
 const STREAM_SILENCE_MS = 45_000;
 
+/**
+ * The longest a request waits for its answer. A living server says something before: it refuses as busy after 10 s without
+ * a database connection and at 60 s on one statement (its defaults), the time a reverse proxy commonly waits too.
+ */
+export const ANSWER_MS = 70_000;
+/**
+ * A request that is safe to send twice (a read, a session, a question by its key) goes once more after this long, within
+ * ANSWER_MS: the first may be lost on a dead connection. Longer than the start of a server or its short stop at an update.
+ */
+export const AGAIN_MS = 30_000;
+/** Bytes a file moves per ms at least, on a slow line (16 KB/s): what it needs besides. */
+const SLOWEST = 16;
+
+/** A signal that follows `outer` and also aborts after `ms` without a call of `alive` (`late` then says so), unless `more` gives it that many ms more. */
+function watched(outer: AbortSignal | undefined, ms: number, more?: () => number) {
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  let timer = 0;
+  const w = {
+    signal: abort.signal,
+    stop,
+    late: false,
+    alive(next = ms) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const wait = more?.();
+        if (wait) return w.alive(wait);
+        w.late = true;
+        stop();
+      }, next);
+    },
+    end() {
+      clearTimeout(timer);
+      outer?.removeEventListener("abort", stop);
+    },
+  };
+  if (outer?.aborted) stop();
+  outer?.addEventListener("abort", stop, { once: true });
+  w.alive();
+  return w;
+}
+
+/**
+ * The one place where a request gets its end: `send` (the request and the reading of its answer) with a signal that aborts
+ * when nothing comes in time, then once more if `again` says it may go twice. `alive`: something came, or `bytes` are
+ * still to move. Past the limit an ApiError "timeout" (status 0): whether the server did it is not known.
+ */
+async function bounded<T>(send: (signal: AbortSignal, alive: (bytes?: number) => void) => Promise<T>, o: { signal?: AbortSignal; again?: () => boolean; bytes?: number } = {}): Promise<T> {
+  const rest = ANSWER_MS - AGAIN_MS;
+  for (let first = !!o.again?.(), ms = first ? AGAIN_MS : ANSWER_MS; ; first = false, ms = rest) {
+    // Not again now (stopped meanwhile, or offline): the first one waits on instead.
+    const w = watched(o.signal, ms + (o.bytes ?? 0) / SLOWEST, () => (first && (offline() || !o.again!()) ? ((first = false), rest) : 0));
+    try {
+      return await send(w.signal, (bytes = 0) => w.alive(ANSWER_MS + bytes / SLOWEST));
+    } catch (err) {
+      if (!w.late) throw err;
+      if (!first) throw new ApiError(0, "timeout", "no answer in time");
+    } finally {
+      w.end();
+    }
+  }
+}
+
 /** The browser says it has no network. */
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
@@ -235,6 +298,8 @@ export const IDENTIFY_GRACE_MS = 3000;
 export interface Transfer {
   onProgress?: (share: number) => void;
   signal?: AbortSignal;
+  /** The request may go a second time when nothing answers the first (see bounded). */
+  again?: () => boolean;
 }
 
 /**
@@ -301,6 +366,8 @@ export class Client {
   private prior?: Session;
   /** Sessions of the other ids this tab reaches conversations under (held), apart from its own, by id. */
   private readonly heldSessions = new Map<string, Session>();
+  /** The runs that came once the tab had gone on under another id (a new conversation), with the one that asked: only it can stop them. */
+  private readonly askedAs = new Map<string, Held>();
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -635,7 +702,7 @@ export class Client {
    */
   private async endIdentity(id: string, a: string, next?: string): Promise<boolean> {
     const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id, nextAnonymousId: next });
-    const status = await insist(() => fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit" }).then((r) => r.status));
+    const status = await insist(() => bounded((signal) => fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit", signal }).then((r) => r.status)));
     return status === 204 || status === 404;
   }
 
@@ -645,21 +712,27 @@ export class Client {
   }
 
   /** A request with session token `token` as it is, or none: nothing of this tab's own session starts, renews or changes (see request). */
-  private async sendWith<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
-    let res: Response;
-    try {
-      res = await fetch(this.base + path, {
-        method,
-        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: "omit",
-        cache: "no-store",
-      });
-    } catch {
-      throw new ApiError(0, "network", "network error");
-    }
-    if (!res.ok) throw await this.failure(res);
-    return (res.status === 204 ? undefined : await res.json()) as T;
+  private sendWith<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
+    return bounded(
+      async (signal) => {
+        let res: Response;
+        try {
+          res = await fetch(this.base + path, {
+            method,
+            headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+            body: body === undefined ? undefined : JSON.stringify(body),
+            credentials: "omit",
+            cache: "no-store",
+            signal,
+          });
+        } catch {
+          throw new ApiError(0, "network", "network error");
+        }
+        if (!res.ok) throw await this.failure(res);
+        return (res.status === 204 ? undefined : await res.json()) as T;
+      },
+      { again: () => method === "GET" },
+    );
   }
 
   /**
@@ -1070,28 +1143,34 @@ export class Client {
     const raw = typeof Blob !== "undefined" && body instanceof Blob;
     if (body !== undefined) headers["content-type"] = raw ? (body as Blob).type || "application/octet-stream" : "application/json";
     if (auth) headers.authorization = `Bearer ${(await this.ensureSession()).token}`;
-    let res: Response;
     const payload = body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body);
-    try {
-      res =
-        o?.onProgress && typeof XMLHttpRequest !== "undefined"
-          ? await withProgress(this.base + path, method, headers, payload, o.onProgress, o.signal)
-          : // A visitor's own conversations, files included, are never kept in the browser's cache.
-            await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache: cache ?? (auth ? "no-store" : undefined), signal: o?.signal });
-    } catch {
-      throw new ApiError(0, "network", "network error");
-    }
-    if (res.status === 401 && auth && !retried) {
-      this.session = null;
-      this.set("session", null);
-      return this.request<T>(method, path, body, auth, true, as, cache, o);
-    }
-    // A visitor's own answers only: no cache keeps them, so their time is now.
-    if (auth) this.clock(res);
-    if (!res.ok) throw await this.failure(res);
-    if (res.status === 204) return undefined as T;
-    if (as === "blob") return (await res.blob()) as T;
-    return (await res.json()) as T;
+    const done = await bounded<{ value: T } | null>(
+      async (signal, alive) => {
+        let res: Response;
+        try {
+          res =
+            o?.onProgress && typeof XMLHttpRequest !== "undefined"
+              ? await withProgress(this.base + path, method, headers, payload, (f) => (alive(), o.onProgress!(f)), signal)
+              : // A visitor's own conversations, files included, are never kept in the browser's cache.
+                await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache: cache ?? (auth ? "no-store" : undefined), signal });
+        } catch {
+          throw new ApiError(0, "network", "network error");
+        }
+        if (res.status === 401 && auth && !retried) return null;
+        // A visitor's own answers only: no cache keeps them, so their time is now.
+        if (auth) this.clock(res);
+        if (!res.ok) throw await this.failure(res);
+        if (res.status === 204) return { value: undefined as T };
+        if (as === "json") return { value: (await res.json()) as T };
+        alive(Number(res.headers.get("content-length")) || 0);
+        return { value: (await res.blob()) as T };
+      },
+      { signal: o?.signal, again: () => method === "GET" || path === "/v1/sessions" || !!o?.again?.(), bytes: raw ? (body as Blob).size : 0 },
+    );
+    if (done) return done.value;
+    this.session = null;
+    this.set("session", null);
+    return this.request<T>(method, path, body, auth, true, as, cache, o);
   }
 
   /** The error of a refused request or stream, read from its body. */
@@ -1150,21 +1229,30 @@ export class Client {
   listMessages(conversationId: string, cursor?: string): Promise<MessageList> {
     return this.about("GET", conversationId, `/messages?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
   }
-  createRun(
+  /**
+   * Asks. The same `idempotencyKey` again brings the run the server has for it, also while the first request is still
+   * handled (one at a time per conversation), so it goes twice when nothing answers, unless `stopped` meanwhile.
+   */
+  async createRun(
     conversationId: string,
     content: string,
     context: PageContext | undefined,
     idempotencyKey: string,
     clientTools?: ClientToolDef[],
     attachmentIds?: string[],
+    stopped?: AbortSignal,
   ): Promise<CreateRunResponse> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/runs`, {
+    const body = {
       content,
       ...(context ? { context } : {}),
       ...(clientTools?.length ? { clientTools } : {}),
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       idempotencyKey,
-    });
+    };
+    const as = { a: this.get("anon") ?? "", w: "", c: conversationId, s: this.session };
+    const r = await this.request<CreateRunResponse>("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/runs`, body, true, false, "json", undefined, { again: () => !stopped?.aborted });
+    if (as.a && as.a !== this.get("anon")) this.askedAs.set(r.run.id, as);
+    return r;
   }
   /** `ack`: as for createConversation, needed where the widget asks for it before a search. */
   search(query: string, limit = 5, ack?: string | null): Promise<SearchResponse> {
@@ -1229,7 +1317,9 @@ export class Client {
     return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/messages`, { content, ...(attachmentIds?.length ? { attachmentIds } : {}) });
   }
   cancelRun(runId: string): Promise<unknown> {
-    return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/cancel`);
+    const path = `/v1/runs/${encodeURIComponent(runId)}/cancel`;
+    const as = this.askedAs.get(runId);
+    return as ? this.asHeld(as, "POST", path) : this.request("POST", path);
   }
   /** What the assistant remembers about the signed-in user (empty for anonymous visitors). */
   listMemories(): Promise<MemoryList> {
@@ -1260,6 +1350,9 @@ export class Client {
     // Not reset as the stream opens, only by an event read: a stream that opens and fails as it is read every time
     // would otherwise be asked for again forever (1.0.55).
     let faults = 0;
+    // The last stream opened and said nothing: opening again proves nothing then, only something read does (so one that
+    // stays silent every time ends too).
+    let silent = false;
     let lost = false;
     const setLost = (v: boolean) => {
       if (v !== lost) onConnection?.((lost = v));
@@ -1267,22 +1360,23 @@ export class Client {
     while (!signal.aborted) {
       // One attempt: also ended when the stream stays silent (the server sends a keepalive every 15 s), or when
       // the browser goes offline (a stalled connection may never fail by itself): it resumes once back online.
-      const attemptAbort = new AbortController();
-      const stop = () => attemptAbort.abort();
-      signal.addEventListener("abort", stop, { once: true });
-      window.addEventListener("offline", stop);
-      let silence = 0;
+      const w = watched(signal, STREAM_SILENCE_MS);
+      window.addEventListener("offline", w.stop);
+      let read = false;
       const alive = () => {
-        clearTimeout(silence);
-        silence = setTimeout(stop, STREAM_SILENCE_MS);
+        w.alive();
+        read = true;
+        silent = false;
+        attempt = 0;
+        setLost(false);
       };
       try {
         const session = await this.ensureSession();
-        alive();
+        w.alive();
         const res = await fetch(`${this.base}/v1/runs/${encodeURIComponent(runId)}/events`, {
           headers: { authorization: `Bearer ${session.token}`, accept: "text/event-stream", ...(lastSeq ? { "last-event-id": String(lastSeq) } : {}) },
           credentials: "omit",
-          signal: attemptAbort.signal,
+          signal: w.signal,
         });
         if (res.status === 401) {
           this.session = null;
@@ -1292,8 +1386,10 @@ export class Client {
         // A refusal such as sign_in_required keeps its code, so the widget can show why.
         if (!res.ok) throw await this.failure(res);
         if (!res.body) throw new ApiError(res.status, "stream_failed", `stream failed (${res.status})`);
-        attempt = 0;
-        setLost(false);
+        if (!silent) {
+          attempt = 0;
+          setLost(false);
+        }
         for await (const e of parseSse(res.body, alive)) {
           if (!e.data) continue;
           const event = JSON.parse(e.data) as RunEvent;
@@ -1303,24 +1399,28 @@ export class Client {
           onEvent(event);
           if (TERMINAL.has(event.type)) return;
         }
-        // Stream ended without a terminal event (server limit or proxy timeout): resume.
+        // Stream ended without a terminal event (server limit or proxy timeout): resume; one with nothing in it failed.
+        if (!read) {
+          silent = true;
+          throw new TypeError("empty stream");
+        }
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 429) throw err;
         if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
+        silent ||= w.late;
         if (offline()) {
           // Offline: attempts do not count; the stream resumes when the browser is back online.
           setLost(true);
           await backOnline(signal);
           continue;
         }
-        if (++attempt > 6) throw err instanceof ApiError ? err : new ApiError(0, "network", "network error");
+        if (++attempt > 6) throw err instanceof ApiError ? err : new ApiError(0, silent ? "timeout" : "network", "network error");
         if (attempt > 1) setLost(true);
         await pause(Math.min(8000, 400 * 2 ** attempt), signal);
       } finally {
-        clearTimeout(silence);
-        signal.removeEventListener("abort", stop);
-        window.removeEventListener("offline", stop);
+        w.end();
+        window.removeEventListener("offline", w.stop);
       }
     }
   }
@@ -1344,12 +1444,15 @@ export class Client {
     // As in streamRun: reset only by an event read, so a stream that cannot be read ends as an error (1.0.55).
     let faults = 0;
     while (!signal.aborted) {
+      // Silent (the server sends a keepalive every 15 s): opened again from the last position, as streamRun.
+      const w = watched(signal, STREAM_SILENCE_MS);
       try {
         const session = await this.ensureSession();
+        w.alive();
         const res = await fetch(`${this.base}/v1/conversations/${encodeURIComponent(conversationId)}/events`, {
           headers: { authorization: `Bearer ${session.token}`, accept: "text/event-stream", ...(lastId ? { "last-event-id": lastId } : {}) },
           credentials: "omit",
-          signal,
+          signal: w.signal,
         });
         if (res.status === 401) {
           this.session = null;
@@ -1359,7 +1462,7 @@ export class Client {
         if (!res.body) throw new ApiError(res.status, "stream_failed", `stream failed (${res.status})`);
         this.clock(res);
         attempt = 0;
-        for await (const e of parseSse(res.body)) {
+        for await (const e of parseSse(res.body, () => w.alive())) {
           if (e.id) lastId = e.id;
           if (e.data) onEvent(JSON.parse(e.data) as ConversationEvent);
           faults = 0;
@@ -1373,6 +1476,8 @@ export class Client {
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) throw err;
         if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
         attempt++;
+      } finally {
+        w.end();
       }
       // The server ends streams after a few minutes; reconnect (with backoff after errors).
       await pause(attempt ? Math.min(30_000, 500 * 2 ** attempt) : 100, signal);

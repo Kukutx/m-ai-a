@@ -2,12 +2,12 @@
  * A person on the team: asking for one (handoff), following the conversation while they join and
  * answer, and sending them the visitor's messages. No DOM.
  */
-import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, needsSignIn, notTheirs, teamGone } from "../client.js";
+import type { Conversation, ConversationEvent, HandoffResult, Message, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
+import { ApiError, needsSignIn, notTheirs, pause, teamGone } from "../client.js";
 import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
-import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
+import { refused, UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
 import { fromMessage, handoffOf, handoffParts, langOf, localMessage, type ContactNames, type PendingFile, type ProposalTexts, type TeamChoice, type TeamWords, type ViewMessage } from "./model.js";
 
 /** A notice's text, or its text and what is read out after it. */
@@ -27,6 +27,13 @@ export const TAB_SAYS_MS = 3000;
 
 /** How long after the last such word of another tab the server is asked how the conversation stands: more than two of them missed. */
 export const TAB_ASK_MS = 8000;
+
+/** How long a message to the person that got no answer is looked for on the server before it is given back to the visitor. */
+export const ARRIVED_MS = 10_000;
+
+/** `stored` is what the server keeps of `sent`: the same text, or with its personal data masked. */
+const sameText = (stored: string, sent: string) =>
+  stored === sent || new RegExp(`^${stored.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\[(?:email|tax id|iban|vat|card|phone)\\\]/g, "[^]+")}$`).test(sent);
 
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
 const ANSWERS_KEPT = 20;
@@ -748,9 +755,15 @@ export class Human {
     // A new chat or another conversation opened meanwhile (also while the acknowledgement is sent): the message, sent
     // to the person in this one, still goes there, but nothing of its outcome shows in the chat open now.
     const left = () => chat.conversationId !== conv;
+    const had = new Set(chat.messages.map((m) => m.id));
     chat.append(user);
     try {
-      const m = await chat.withAck(conv, async () => (files.length ? client.sendMessage(conv, content, await chat.uploadFiles(conv, files)) : client.sendMessage(conv, content)));
+      const m = await chat.withAck(conv, async () => (files.length ? client.sendMessage(conv, content, await chat.uploadFiles(conv, files)) : client.sendMessage(conv, content))).catch(async (err: unknown) => {
+        // No answer came, but the server has it: sent. It has no key to send it again by, so only the visitor does that.
+        const m = err instanceof ApiError && !refused(err) && (await this.arrived(conv, user, had));
+        if (!m) throw err;
+        return m;
+      });
       // Sent with the message: sending it again uploads them again.
       for (const p of files) p.uploaded = undefined;
       // The echo on the event stream may have arrived first and appended a copy.
@@ -785,6 +798,14 @@ export class Human {
       if (files.length) view.filesBack(files, content, false);
       else view.putBack(content);
     }
+  }
+
+  /** Message `user`, whose sending got no answer, as the server has it, if it does: a new one of the visitor's (`had`: those before) with its text. */
+  private async arrived(conv: string, user: ViewMessage, had: Set<string | null>): Promise<Pick<Message, "id" | "content"> | undefined> {
+    // Its echo on the conversation's stream came.
+    if (user.id) return { id: user.id, content: user.content };
+    const page = await Promise.race([this.d.client.listMessages(conv).catch(() => null), pause(ARRIVED_MS, new AbortController().signal)]);
+    return page?.items.find((x) => x.role === "user" && !had.has(x.id) && sameText(x.content, user.content));
   }
 
   /**

@@ -415,7 +415,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the group while the request waits.
 // App 304 KB (2026-12-22, 1.0.56; a few bytes over 303 KB): on a phone, after sending, one ring around the box and none on
 // the send button the page moved the focus to.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 304 * 1024, look: 27.5 * 1024 };
+// App 307 KB (2026-12-23, 1.0.58; measured 313,968 B, 3,349 B more than release 1.0.57's 310,619): an end for every request
+// that gets no answer (client.ts, bounded), Stop at once whatever is on its way, a question asked again by its key.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 307 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

@@ -1,7 +1,7 @@
 // The conversation logic without a DOM (Node environment): a scripted client and a recording view.
 import type { Conversation, ConversationEvent, Message, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatController, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
+import { ChatController, SLOW_MS, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS, TAB_ASK_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
 import { STRINGS, type Strings } from "../src/i18n/index.js";
@@ -733,7 +733,7 @@ describe("stopping", () => {
     await s.chat.stop();
     created.resolve({ run: { id: "run_1", conversationId: "conv_1", status: "running", createdAt: NOW }, userMessage: msg({ id: "msg_u", role: "user", content: "Q" }) });
     await asking;
-    expect(s.client.cancelRun).toHaveBeenCalledWith("run_1");
+    await vi.waitFor(() => expect(s.client.cancelRun).toHaveBeenCalledWith("run_1"));
     expect(s.client.streamRun).not.toHaveBeenCalled();
     expect(s.chat.messages[1]).toMatchObject({ status: "cancelled", phase: null });
     expect(s.chat.running).toBeNull();
@@ -1217,7 +1217,7 @@ describe("loading and leaving a conversation", () => {
     await vi.waitFor(() => expect(s.chat.running?.runId).toBe("run_1"));
     first.resolve({ run: { id: "run_old", conversationId: "conv_old", status: "running", createdAt: NOW }, userMessage: msg({ id: "msg_old", role: "user", content: "Q1" }) });
     await asking;
-    expect(s.client.cancelRun).toHaveBeenCalledWith("run_old");
+    await vi.waitFor(() => expect(s.client.cancelRun).toHaveBeenCalledWith("run_old"));
     expect(s.chat.running?.runId).toBe("run_1");
     expect(s.chat.conversationId).toBe("conv_1");
     expect(s.chat.messages.map((m) => m.content)).toEqual(["Q2", ""]);
@@ -3105,8 +3105,8 @@ describe("while the answer is prepared (1.0.55)", () => {
       expect(s.view.announce).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(200);
       expect(s.view.announce.mock.calls).toEqual([[T.thinking]]);
-      // Once only: the answer's own announcement follows when it is complete.
-      await vi.advanceTimersByTimeAsync(10 * THINKING_SAID_MS);
+      // Once only, until it takes longer than usual (1.0.58): the answer's own announcement follows when it is complete.
+      await vi.advanceTimersByTimeAsync(SLOW_MS - THINKING_SAID_MS - 200);
       expect(s.view.announce).toHaveBeenCalledOnce();
       for (const e of ANSWER.slice(1)) s.stream.push(e);
       s.stream.end();

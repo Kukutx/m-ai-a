@@ -450,7 +450,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
-    const phase = { searching: t.searching, thinking: t.thinking, elsewhere: t.stillWriting, queued: t.waitingPrevious };
+    const phase = { searching: vm.slow ? t.takingLonger : t.searching, thinking: vm.slow ? t.takingLonger : t.thinking, elsewhere: t.stillWriting, queued: t.waitingPrevious };
     content.appendChild(h("div", { class: "ga-status" }, h("span", { class: "ga-dots", html: DOTS }), h("span", { text: vm.phase ? phase[vm.phase] : t.thinking })));
   }
   if (streaming && vm.offline) content.appendChild(h("div", { class: "ga-status ga-offline", text: t.reconnecting }));
