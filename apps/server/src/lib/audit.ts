@@ -49,6 +49,7 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /model-connections/models": "model-connections.list-models",
   "POST /sources/test-api": "sources.test",
   "POST /sources/test-feed": "sources.test",
+  "POST /sources/check-address": "sources.test",
   // A test e-mail to the office's saved addresses (1.0.55).
   "POST /handoff-mail/test": "handoff-mail.test",
   // A reply by e-mail to the address a visitor left (1.0.55): recorded with the length of the text, not the text or the address.

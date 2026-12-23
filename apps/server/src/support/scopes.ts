@@ -105,6 +105,7 @@ const WRITE: readonly Entry[] = [
   "PATCH /assistants/{id}/suggestions/{itemId}",
   "POST /assistants/{id}/versions/{version}/restore",
   "POST /sources",
+  "POST /sources/check-address",
   "PATCH /sources/{id}",
   "DELETE /sources/{id}",
   "POST /sources/{id}/sync",

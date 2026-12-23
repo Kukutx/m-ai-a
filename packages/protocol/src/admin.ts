@@ -2149,6 +2149,37 @@ export const SourceSyncError = z.discriminatedUnion("code", [
 ]);
 export type SourceSyncError = z.infer<typeof SourceSyncError>;
 
+/**
+ * Body of `POST /v1/admin/sources/check-address` (1.0.59): the address of a website, single page or sitemap (or
+ * llms.txt) source, looked at before the source is saved.
+ */
+export const SourceAddressCheckInput = z.object({
+  type: z.enum(["website", "url", "sitemap"]),
+  url: HttpUrl,
+});
+export type SourceAddressCheckInput = z.infer<typeof SourceAddressCheckInput>;
+
+/** What a sync of the address would meet (1.0.59). */
+export const SourceAddressCheck = z.object({
+  /**
+   * What stands in the way, as the codes of a failed sync (SourceSyncError): nothing would be read or, with
+   * `robots_closed`, at most the start page. Empty when the address can be read.
+   */
+  problems: z.array(SourceSyncError),
+  /** `website`: the address to use instead, when the one given leads to another site or folder; what follows is about it. */
+  landed: z.string().nullable(),
+  /** Pages found that a sync may read (listed by a sitemap, or linked from the pages looked at), and whether there may be more. */
+  pages: z.number().int(),
+  more: z.boolean(),
+  /** Pages found that the site's robots.txt closes to this crawler. */
+  closed: z.number().int(),
+  /** The pages looked at: how many, and those with text to keep, with content only with JavaScript, asking not to be indexed. */
+  looked: z.object({ pages: z.number().int(), text: z.number().int(), javascript: z.number().int(), noindex: z.number().int() }),
+  /** The largest folders of the pages found, each of which `leftOutFolders` can leave out; none for a single page. */
+  sections: z.array(z.object({ folder: z.string(), pages: z.number().int() })),
+});
+export type SourceAddressCheck = z.infer<typeof SourceAddressCheck>;
+
 export const KnowledgeSource = z.object({
   id: Id,
   name: z.string(),

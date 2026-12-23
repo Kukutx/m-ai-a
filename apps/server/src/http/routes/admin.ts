@@ -30,6 +30,8 @@ import {
   KnowledgeSource,
   KnowledgeSourceInput,
   KnowledgeSourcePatch,
+  SourceAddressCheck,
+  SourceAddressCheckInput,
   SourceSyncInput,
   FileUploadResult,
   ConversationSort,
@@ -116,6 +118,7 @@ import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importA
 import { correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
+import { checkAddress, CHECK_MAX_REQUESTS, CHECK_MS } from "../../knowledge/addressCheck.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
 import { documentEvent } from "../../knowledge/eventDates.js";
@@ -151,6 +154,8 @@ const tid = (c: Context<AppEnv>) => c.get("tenantId");
  * TEST_MAX_REQUESTS requests to the site, so at most 200 a minute leave for sites from one organization's tests.
  */
 export const SOURCE_TESTS_PER_MINUTE = 20;
+/** Checks of an address per tenant per minute, counted apart: each sends up to CHECK_MAX_REQUESTS requests. */
+const ADDRESS_CHECKS_PER_MINUTE = 5;
 
 /** A wildcard on a public suffix (https://*.co.uk) would let anyone's site in: refused, line by line. */
 function refusePublicSuffix(origins: string[] | undefined): void {
@@ -700,6 +705,21 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       // Who may read it, or its description, can change what answers suggested questions.
       await sourceChanged(sql, tid(c), src.id);
       return c.json(toSource(src, s.secretsKey));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/sources/check-address", tag: A, summary: "Look at a site before adding it as a source",
+      description:
+        "What a sync of this website, sitemap (or llms.txt) or single page would meet: `problems`, with the codes of a failed sync (`robots_closed`, `needs_javascript`, `noindex`, " +
+        "`http_status`, `site_unreachable`, `private_network` and the others), empty when it can be read; how many pages were found (`more`: there may be others) and in which `sections`, " +
+        "to leave out with `leftOutFolders` when the source is created; how many robots.txt closes. For a website that leads to another site or folder, `landed` is the address to use. " +
+        `It reads as a sync does, by the same rules and to the same addresses only: at most ${CHECK_MAX_REQUESTS} requests, and it answers within ${CHECK_MS.all / 1000} s with what it knows by then. Nothing is saved. ` +
+        `Up to ${ADDRESS_CHECKS_PER_MINUTE} checks a minute per tenant, then 429 \`rate_limited\` with Retry-After.`,
+      auth: "admin", body: SourceAddressCheckInput, response: { status: 200, schema: SourceAddressCheck },
+    },
+    async (c, { body }) => {
+      await s.limiter.hit(`source-check:${tid(c)}`, ADDRESS_CHECKS_PER_MINUTE, 60);
+      return c.json(await checkAddress(body.type, body.url, { allowPrivate: s.ingest.allowPrivate }));
     });
 
   route(app, {
