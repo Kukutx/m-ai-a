@@ -160,6 +160,8 @@
   [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
   [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
   [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}
+  /* The room for the number comes and goes at once: closing slowly in a menu already narrower, it sent the name to a second line. */
+  [data-resize] .side .nav-item[data-view="inbox"]{transition:padding-inline-start .18s ease-out,gap .18s ease-out,background-color .12s}
   /* The number changes place between the entry's end and its icon once the words have gone from there. */
   [data-resize~="folds"] .side .nav-count{animation:side-count .18s}
 }

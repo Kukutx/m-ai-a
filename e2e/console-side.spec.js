@@ -557,12 +557,14 @@ test("a key pressed while the menu is still moving starts from the width chosen"
   }
 });
 
-test("folded or opened by its button, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
+test("folded or opened, by its button or pulled at any speed, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
+  test.setTimeout(60_000);
   await setFrame(request, false);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await signIn(page);
+  // In Italian: the Inbox's name is as long as a narrow menu.
+  await signIn(page, { lang: "it" });
   await width(page);
-  await expectCardGoesStraight(page, CLASSIC);
+  await expectCardGoesStraight(page, CLASSIC, [12, 24, 400]);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expectCardGoesStraight(page, CLASSIC);
   // A name on two lines, and the organization under the role.

@@ -161,11 +161,14 @@ export function mountSide() {
       const was = under;
       under = w < middle + (under ? SWAY : -SWAY);
       const curtain = !under && w < least;
-      if (under !== was) turn(() => onRail(under));
-      layout.style.setProperty("--side-w", `${w}px`);
-      column.toggleAttribute("data-curtain", curtain);
-      column.style.setProperty("--side-in", `${least}px`);
-      column.style.setProperty("--side-words", curtain ? String((w - middle + SWAY) / (least - middle + SWAY)) : "1");
+      const show = () => {
+        layout.style.setProperty("--side-w", `${w}px`);
+        column.toggleAttribute("data-curtain", curtain);
+        column.style.setProperty("--side-in", `${least}px`);
+        column.style.setProperty("--side-words", curtain ? String((w - middle + SWAY) / (least - middle + SWAY)) : "1");
+      };
+      if (under === was) show();
+      else turn(() => (onRail(under), show()));
       say(under, w);
     };
     const move = (m) => {

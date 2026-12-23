@@ -92,28 +92,37 @@ export async function expectRowsStay(page, where, { label }) {
 
 /**
  * In a menu that fills the window the account's card goes, as the menu is folded and opened, by its button and pulled, from
- * its first place to its last and never past either; and it is as tall in both forms, so its picture never goes up or down
- * at once.
+ * its first place to its last and never past either, in every frame the browser draws; pulled narrower it stays where it
+ * is; and it is as tall in both forms, so its picture never goes up or down at once. `speeds`: the pulls', in px at a time.
  */
-export async function expectCardGoesStraight(page, { card, fold, edge }) {
+export async function expectCardGoesStraight(page, { card, fold, edge }, speeds = [24]) {
   await page.evaluate(() => scrollTo(0, 0));
   const press = () => page.evaluate((fold) => document.querySelector(fold).click(), fold);
-  const pull = (to) => async () => {
+  // `by` px at a time, each drawn before the next.
+  const pull = (to, by) => async () => {
     const { x, width } = await page.locator(edge).boundingBox();
-    await page.mouse.move(x + width / 2, 300);
+    const from = x + width / 2;
+    await page.mouse.move(from, 300);
     await page.mouse.down();
-    await page.mouse.move(to, 300, { steps: 12 });
+    for (let i = 1, n = Math.ceil(Math.abs(to - from) / by); i <= n; i++) {
+      await page.mouse.move(from + ((to - from) * i) / n, 300);
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    }
     await page.mouse.up();
   };
   const tall = () => page.locator(card).evaluate((el) => el.getBoundingClientRect().height);
   const opened = await tall();
-  for (const [way, act] of [["folded", press], ["opened", press], ["pulled to the rail", pull(20)], ["pulled open", pull(400)]]) {
+  const pulls = speeds.flatMap((by) => [[`pulled to the rail, ${by} px at a time`, pull(20, by), -1], [`pulled open, ${by} px at a time`, pull(400, by), 1]]);
+  for (const [way, act, goes] of [["folded", press, -1], ["opened", press, 1], ...pulls, ["pulled narrower", pull(225, 100), 0], ["pulled wider", pull(400, 100), 0]]) {
     await page.evaluate((card) => {
       const [top, seen] = [() => document.querySelector(card).getBoundingClientRect().top, []];
       window.cardTops = seen;
       requestAnimationFrame(function step() {
         if (window.cardTops !== seen) return;
-        seen.push(top());
+        // Once the frame is drawn: what follows the menu's height is set between the layout and the paint.
+        const drawn = new MessageChannel();
+        drawn.port1.onmessage = () => seen.push(top());
+        drawn.port2.postMessage(0);
         requestAnimationFrame(step);
       });
       seen.push(top());
@@ -124,7 +133,8 @@ export async function expectCardGoesStraight(page, { card, fold, edge }) {
     await page.evaluate(() => (window.cardTops = null));
     const [first, last] = [tops[0], tops.at(-1)];
     const said = `${way}: ${tops.map((t) => Math.round(t * 10) / 10).join(" ")}`;
-    expect(way.endsWith("open") || way === "opened" ? last - first : first - last, said).toBeGreaterThan(5);
+    if (goes) expect((last - first) * goes, said).toBeGreaterThan(5);
+    else expect(last, said).toBeCloseTo(first, 0);
     expect(Math.min(...tops), said).toBeGreaterThanOrEqual(Math.min(first, last) - 0.5);
     expect(Math.max(...tops), said).toBeLessThanOrEqual(Math.max(first, last) + 0.5);
     expect(await tall(), way).toBeCloseTo(opened, 1);

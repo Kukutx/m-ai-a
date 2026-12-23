@@ -345,12 +345,13 @@ test("a hand that trembles near the middle neither folds the menu nor opens it",
   await expectNoTrembling(page, APP);
 });
 
-test("folded or opened by its button, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
+test("folded or opened, by its button or pulled at any speed, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
+  test.setTimeout(60_000);
   await setFrame(request, false);
   await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page);
   await width(page);
-  await expectCardGoesStraight(page, APP);
+  await expectCardGoesStraight(page, APP, [12, 24, 400]);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expectCardGoesStraight(page, APP);
   // A name on two lines, and the organization under the role.
