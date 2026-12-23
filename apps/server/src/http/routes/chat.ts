@@ -1,5 +1,4 @@
 import type { Context, Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import {
   ATTACHMENT_FILE_MAX_BYTES,
@@ -76,6 +75,7 @@ import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
 import { streamIds, takesOldNumber } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
+import { eventStream } from "../eventStream.js";
 import type { AppEnv, Services } from "../env.js";
 import { isOriginAllowed } from "../../auth/origin.js";
 import { anonymousIdEnded, type WidgetCache } from "../middleware.js";
@@ -727,7 +727,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       c.header("Cache-Control", "no-store");
       c.header("X-Accel-Buffering", "no");
 
-      return streamSSE(c, async (stream) => {
+      return eventStream(c, SSE_MAX_MS, async (stream) => {
         // Events arrive with their content (from this instance or in the notification); the
         // table is read to catch up at the start, after a gap or for an event too large to deliver.
         const inbox = new RunEventInbox(after);
@@ -1103,7 +1103,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const close = openStream(c, "follow");
       c.header("Cache-Control", "no-store");
       c.header("X-Accel-Buffering", "no");
-      return streamSSE(c, async (stream) => {
+      return eventStream(c, SSE_MAX_MS, async (stream) => {
         let wake: (() => void) | null = null;
         let dirty = false;
         const unsubscribe = s.bus.onConversation(conv.id, () => {
@@ -1135,7 +1135,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
               await stream.write(": keepalive\n\n");
               lastWrite = Date.now();
             }
-            if (dirty) continue;
+            if (dirty || closed) continue;
             await new Promise<void>((resolve) => {
               const t = setTimeout(resolve, SSE_POLL_MS * 2);
               wake = () => {

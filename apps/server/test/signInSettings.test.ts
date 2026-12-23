@@ -8,7 +8,7 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
-import { withConsoleTheme } from "../src/http/consolePage.js";
+import { withConsoleTheme, withConsoleVersion } from "../src/http/consolePage.js";
 import type { Services } from "../src/http/env.js";
 import { forgetConsoleTheme, pageTheme } from "../src/lib/consoleTheme.js";
 import { createLogger } from "../src/lib/log.js";
@@ -34,6 +34,11 @@ describe("the theme on a console's page", () => {
     expect(twice.match(/data-console-theme/g)).toHaveLength(1);
     expect(twice).toContain('data-console-theme="other-theme"');
     for (const bad of ['x" onload="alert(1)', "Institutional", "a b", ""]) expect(withConsoleTheme(page, bad)).toBe(page);
+  });
+
+  it("writes the server's version beside it, and nothing that is not a version", () => {
+    expect(withConsoleTheme(withConsoleVersion(page, "1.2.3-rc.1+x"), "institutional")).toContain('<html lang="it" data-console-version="1.2.3-rc.1+x" data-console-theme="institutional">');
+    for (const bad of ['1.2.3" onload="alert(1)', "1 2", "", "<b>"]) expect(withConsoleVersion(page, bad)).toBe(page);
   });
 });
 

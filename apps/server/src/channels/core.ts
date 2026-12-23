@@ -169,7 +169,7 @@ const pieceSource = (source: string, i: number): string => (i === 0 ? source : `
 const movedSource = (conv: ConversationRow): string | null =>
   conv.handoff_transferred_at && visitorWaitingSince(conv) ? `moved:${conv.id}:${conv.handoff_transferred_at.getTime()}` : null;
 
-/** Which line tells the person that a kind of message is not read (one per conversation for each). */
+/** Which line tells the person that a kind of message is not read; when it is said again: unreadDue(). */
 const UNREAD_GROUP: Record<UnreadKind, "audio" | "image" | "file" | "other"> = {
   audio: "audio",
   image: "image",
@@ -225,9 +225,14 @@ export function saysNo(text: string | null, lang: Language): { more: boolean } |
 const EXPORT_MAX_MESSAGES = 300;
 /** How long a question to erase can be confirmed (1.0.55). */
 const ERASE_CONFIRM_MS = 10 * 60_000;
+/** How long the line that a kind of message is not read answers the ones after it too, with nothing else sent since (1.0.58). */
+const UNREAD_AGAIN_MS = 10 * 60_000;
 /** A copy covers the last EXPORT_DAYS days, at most EXPORT_MAX_BYTES of text (1.0.55). */
 const EXPORT_DAYS = 30;
 const EXPORT_MAX_BYTES = 16_000;
+
+/** A whole message that is a number: it picks a numbered option. */
+const NUMBER = /^\s*(\d{1,2})\s*[.)]?\s*$/;
 
 /** Letters and digits only, lower case: a typed option compares equal with other spacing, case or punctuation. */
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -745,6 +750,8 @@ export class ChannelService {
    * only by what was written after the question was put (1.0.57); while it is still to come again (askAgain), by a no
    * to the line that nothing was deleted: said after anything else, it answers that and goes to the assistant.
    * Put again under another card, what answers that card is for it: a number, where both are lists, erases nothing.
+   * The line that a photo or a voice message is not read asks nothing: what was asked before it is still to answer (1.0.58),
+   * and a typed Yes to an erasure after it is a doubt (act).
    */
   private async pick(ctx: Ctx, { kind, text, created_at }: InboundRow): Promise<StoredChoice | null> {
     if (!text) return null;
@@ -761,7 +768,7 @@ export class ChannelService {
     }
     const [last, above] = await sql<{ choices: StoredChoice[] | null; created_at: Date; source: string; again: Date | null }[]>`
       SELECT choices, created_at, source, (SELECT a.created_at FROM channel_outbound a WHERE a.thread_id = ${ctx.t.id} AND a.state = 'waiting' AND a.kind = 'again') AS again
-      FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND kind <> 'again' ORDER BY seq DESC LIMIT 2`;
+      FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND kind NOT IN ('again', 'unread') ORDER BY seq DESC LIMIT 2`;
     const options = last?.choices;
     if (!options?.length) {
       const no = last?.again && created_at > last.again && last.source.startsWith("kept:") && saysNo(text, await this.language(ctx));
@@ -777,7 +784,7 @@ export class ChannelService {
 
   /** The option a typed text means: by its number, where the options went as a numbered list, or by its words. */
   private typedOption(ctx: Ctx, options: StoredChoice[], text: string): StoredChoice | null {
-    const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
+    const number = NUMBER.exec(text);
     if (number) return this.asButtons(ctx, options) ? null : (options[Number(number[1]) - 1] ?? null);
     return optionByWords(options, text);
   }
@@ -813,6 +820,26 @@ export class ChannelService {
     const conv = await this.currentConversation(ctx);
     const needsAck = () => !!ctx.ack && !ackHeld(ctx.conv!, ctx.ack);
     let texts: { row: InboundRow; text: string }[] = [];
+    const stops = (r: InboundRow) => (r.kind === "text" || r.kind === "reopen") && isStopWord(r.text);
+    /**
+     * Whether words of theirs that get an answer stand next to message `i` in what waits (1.0.58): written before or after
+     * it, or sent with another photo. Not a number, an option's words or a command, nor what a STOP after it drops.
+     */
+    const wordsNextTo = async (i: number): Promise<boolean> => {
+      const stop = rows.findLastIndex(stops);
+      if (stop < i && texts.some((x) => x.row.kind !== "choice" && !NUMBER.test(x.text))) return true;
+      for (const x of rows.slice(Math.max(stop, i) + 1)) {
+        if (late(x) || ctx.answered?.has(x.id) || x.kind === "choice" || !x.text?.trim()) continue;
+        if (x.kind !== "text") {
+          if (x.kind !== "start" && x.kind !== "reopen") return true;
+          continue;
+        }
+        if (NUMBER.test(x.text) || (ctx.dataCommands && (isExportWord(x.text) || isEraseWord(x.text)))) continue;
+        const action = (await this.pick(ctx, x))?.action.type;
+        if (!action || action === "ask" || (action === "keep" && saysNo(x.text, await this.language(ctx))?.more)) return true;
+      }
+      return false;
+    };
     for (const [i, r] of rows.entries()) {
       if (ctx.answered?.has(r.id)) continue;
       if (late(r)) {
@@ -828,7 +855,7 @@ export class ChannelService {
         } else await this.mark([r.id], "late");
         continue;
       }
-      if ((r.kind === "text" || r.kind === "reopen") && isStopWord(r.text)) {
+      if (stops(r)) {
         // Nothing waiting is asked, and nothing more is sent until the person writes again.
         await this.mark(texts.map((x) => x.row.id), "dropped");
         texts.length = 0;
@@ -910,14 +937,20 @@ export class ChannelService {
         else await this.mediaToPerson(ctx, conv, r);
         continue;
       }
-      // A kind that is not words: one polite line per conversation for each. Words sent with it (a caption) are asked
-      // or passed on, and the line then says only that the attachment is not opened.
+      // A kind that is not words: one polite line, again in a new exchange (1.0.58, unreadDue). With words of theirs, sent
+      // with it (a caption, once per conversation) or next to it, the line says that those are answered: one for all the
+      // kinds of a burst, and only where the assistant answers, neither while a person has the chat nor while the channel is
+      // off (once per conversation too). Never no line at all for a photo next to words: a Yes to an erasure typed after it
+      // would then be no doubt (act).
       const group = UNREAD_GROUP[r.kind as UnreadKind] ?? "other";
       const caption = r.text?.trim() ?? "";
-      if (!ctx.t.told_kinds.includes(group)) {
+      const off = ctx.widget.paused_at && conv.mode !== "human";
+      if (caption || off ? !ctx.t.told_kinds.includes(group) : await this.unreadDue(ctx, group)) {
         const t = (await this.texts(ctx)).channel;
-        await this.queue(ctx, { source: `in:${r.id}`, kind: "unread", parts: [{ text: caption ? t.more.captionOnly : t.unread[group], convert: this.plain(ctx) }] });
-        await this.saveThread(ctx, { told_kinds: [...ctx.t.told_kinds, group] });
+        const words = conv.mode !== "human" && !off && (caption || (await wordsNextTo(i)));
+        if (!words) await this.queue(ctx, { source: `in:${r.id}:${group}`, kind: "unread", parts: [{ text: t.unread[group], convert: this.plain(ctx) }] });
+        else if (await this.unreadDue(ctx, "words")) await this.queue(ctx, { source: `in:${r.id}:${group}:words`, kind: "unread", parts: [{ text: t.more.captionOnly, convert: this.plain(ctx) }] });
+        await this.saveThread(ctx, { told_kinds: [...new Set([...ctx.t.told_kinds, group])] });
       }
       if (caption) {
         texts.push({ row: r, text: caption });
@@ -989,6 +1022,26 @@ export class ChannelService {
       else if (err instanceof ApiError && err.code === ErrorCode.Unauthorized) return SUSPENDED;
       else await this.refused(ctx, err, ids);
     }
+  }
+
+  /**
+   * Whether the person hears (again) that a kind of message is not read. Not while a line of its group (`in:<id>:<group>`)
+   * is still to go, nor while the last one answers this message too: sent less than UNREAD_AGAIN_MS ago, with no other
+   * text of ours since (ten photos in a row get one line). Of the whole chat: a line of the conversation before counts.
+   * One that was not delivered told nobody. The line that their words are answered (`in:<id>:<group>:words`) is of the
+   * group `words` too. A server before 1.0.58 wrote `in:<id>`: its group is that of the message, while its row is there.
+   */
+  private async unreadDue(ctx: Ctx, group: string): Promise<boolean> {
+    const kinds = Object.entries(UNREAD_GROUP).flatMap(([kind, g]) => (g === group ? [kind] : []));
+    const [r] = await this.s.sql<{ due: boolean }[]>`
+      SELECT NOT EXISTS (
+        SELECT 1 FROM channel_outbound o CROSS JOIN LATERAL string_to_array(split_part(o.source, '#', 1), ':') AS s(part)
+        WHERE o.thread_id = ${ctx.t.id} AND o.kind = 'unread'
+          AND (${group} = ANY(s.part[3:4]) OR (s.part[3] IS NULL AND EXISTS (SELECT 1 FROM channel_inbound i WHERE i.id = s.part[2] AND i.kind = ANY(${kinds}))))
+          AND (o.state IN ('waiting', 'kept')
+            OR (o.state = 'sent' AND o.sent_at > now() - make_interval(secs => ${UNREAD_AGAIN_MS / 1000})
+              AND NOT EXISTS (SELECT 1 FROM channel_outbound a WHERE a.thread_id = o.thread_id AND a.state = 'sent' AND a.kind <> 'unread' AND a.sent_at > o.sent_at)))) AS due`;
+    return r!.due;
   }
 
   /** The channel is off (paused): nothing is asked, now or later; with `notice` the person hears it once per pause. */
@@ -1095,12 +1148,14 @@ export class ChannelService {
       // Only a recent question that is still the chat's last one with options: an old Yes pressed by mistake (WhatsApp's
       // buttons stay) erases nothing, says so and asks again (1.0.55). Recent when it was pressed: a Yes taken up later,
       // after the process that had it stopped, still erases. `at` as the database has it, to the microsecond.
-      const [latest] = await sql<{ at: string; choices: StoredChoice[] }[]>`
-        SELECT created_at::text AS at, choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND jsonb_typeof(choices) = 'array' AND jsonb_array_length(choices) > 0
-        ORDER BY seq DESC LIMIT 1`;
+      const [latest] = await sql<{ at: string; choices: StoredChoice[]; unread: boolean }[]>`
+        SELECT o.created_at::text AS at, o.choices, EXISTS (SELECT 1 FROM channel_outbound u WHERE u.thread_id = o.thread_id AND u.kind = 'unread' AND u.seq > o.seq) AS unread
+        FROM channel_outbound o WHERE o.thread_id = ${ctx.t.id} AND jsonb_typeof(o.choices) = 'array' AND jsonb_array_length(o.choices) > 0
+        ORDER BY o.seq DESC LIMIT 1`;
       // Gone since it was picked, with its conversation: the next pass drops the Yes.
       if (!latest) return;
-      const old = r.created_at.getTime() - (a.at ?? 0) > ERASE_CONFIRM_MS || !latest.choices.some((c) => c.id === picked.id);
+      // Typed after the line that a photo or a voice message is not read, it may answer that line: asked again (1.0.58).
+      const old = r.created_at.getTime() - (a.at ?? 0) > ERASE_CONFIRM_MS || !latest.choices.some((c) => c.id === picked.id) || (r.kind === "text" && latest.unread);
       const doubt = await this.eraseData(ctx, r, { ...latest, old }, others);
       if (!doubt) return;
       // A No is their answer. Anything else is a doubt: nothing was erased, and they are asked again.
@@ -1796,7 +1851,7 @@ export class ChannelService {
       this.log.info({ widgetId: ctx.widget.id, threadId: ctx.t.id, kind: r.kind, reason: err instanceof Error ? err.constructor.name : "error" }, "a file sent on a channel was not taken");
     }
     if (!att) {
-      await this.queue(ctx, { source: `in:${r.id}`, kind: "unread", parts: [{ text: (await this.texts(ctx)).channel.more.mediaFailed, convert: this.plain(ctx) }] });
+      await this.queue(ctx, { source: `in:${r.id}:media`, kind: "unread", parts: [{ text: (await this.texts(ctx)).channel.more.mediaFailed, convert: this.plain(ctx) }] });
       // The words sent with it still reach the person.
       const caption = r.text?.trim();
       if (caption) await this.postToPerson(ctx, conv, r.id, caption);

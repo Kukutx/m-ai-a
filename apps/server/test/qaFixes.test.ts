@@ -286,6 +286,7 @@ describe("error details for clients", () => {
     expect(documentProblem(new UnsupportedDocumentError("x"))).toBe("file_type");
     expect(documentProblem(new DocumentWithoutTextError("x"))).toBe("file_unreadable");
     expect(documentProblem(new DocumentReadError("x"))).toBe("file_unreadable");
+    expect(documentProblem(new DocumentReadError("x", true))).toBe("busy");
     expect(documentProblem(new Error("x"))).toBeNull();
     const exe = await readFileText(Uint8Array.from([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]), { name: "setup.exe", contentType: "application/octet-stream" }).catch((e: unknown) => e as ApiError);
     expect(exe).toMatchObject({ code: "file_type", status: 400 });

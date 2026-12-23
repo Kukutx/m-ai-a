@@ -647,11 +647,10 @@ test("over the list the alerts are offered on one line and the closed hours said
       return new Set([...r.getClientRects()].map((c) => Math.round(c.bottom / 6))).size;
     });
     expect(lines, `${what}: the closed hours`).toBeLessThanOrEqual(2);
-    // One right edge, one line: the bell's sign, the arrow of «Filtri», the notices, the cards.
-    const [views, bell, search, filters, card] = [await box(".ib-views-btn"), await box(".ib-bell .icon"), await box(".ib-search"), await box(".ib-filters-btn"), await box(".ib-item")];
-    expect(Math.abs(bell.middle - views.middle), what).toBeLessThanOrEqual(1);
+    // One right edge, one line: the arrow of «Filtri», the notices, the cards. The bell waits until the offer is gone (1.0.58).
+    await expect(shown.locator(".ib-bell"), what).toBeHidden();
+    const [views, search, filters, card] = [await box(".ib-views-btn"), await box(".ib-search"), await box(".ib-filters-btn"), await box(".ib-item")];
     expect(Math.abs(filters.middle - search.middle), what).toBeLessThanOrEqual(1);
-    expect(Math.abs(bell.right - card.right), `${what}: the bell`).toBeLessThanOrEqual(3);
     expect(Math.abs(o.x + o.width - card.right), `${what}: the offer`).toBeLessThanOrEqual(1);
     expect(Math.abs(views.right - search.right), `${what}: the fields`).toBeLessThanOrEqual(1);
     // No frame in a frame: a card is as wide as the page's title over it.
@@ -667,6 +666,10 @@ test("over the list the alerts are offered on one line and the closed hours said
   // Closed: not offered again.
   await shown.locator(".ib-alerts-offer").getByRole("button", { name: "Chiudi" }).click();
   await expect(shown.locator(".ib-alerts-offer")).toHaveCount(0);
+  // The bell in its place: on the views' line, its sign where the cards end.
+  const [bell, views, card] = await Promise.all([".ib-bell .icon", ".ib-views-btn", ".ib-item"].map((at) => shown.locator(at).first().boundingBox()));
+  expect(Math.abs(bell.y + bell.height / 2 - views.y - views.height / 2)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bell.x + bell.width - card.x - card.width)).toBeLessThanOrEqual(3);
   await expect((await inboxAt(page, "#/inbox?tab=waiting&groups=all")).locator(".ib-alerts-offer")).toHaveCount(0);
 });
 
