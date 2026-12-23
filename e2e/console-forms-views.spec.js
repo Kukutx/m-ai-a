@@ -723,6 +723,7 @@ test("the editor's categories on a phone: one button with the category's name, a
   await expect(button).toBeFocused();
   // A change in a category stays said on the closed button from any other, by sight and by name.
   await dialog.locator('.sf-panel:visible input[name="name"]').fill("");
+  await expect(button).toHaveAccessibleName(/^Generale ?, modificata[^:]*$/);
   await openCategoryIn(dialog, "Aspetto");
   await expect(button.locator(".sf-mark")).toHaveText("•");
   await expect(button).toHaveAccessibleName(/^Aspetto.*Generale: modificata/);

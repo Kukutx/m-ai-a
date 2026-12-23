@@ -223,7 +223,8 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 /* A figure's value and name break only at their spaces, never inside a number («1.234.567.890 / 98.765.432») or a word: a
    tile narrower than its longest one is as wide as it, so it takes a row of its own rather than splitting it. */
 .stat .v,.stat .k{overflow-wrap:normal}
-.grid>.stat{min-width:min-content}
+/* Not a container, as a card is: its longest number would count for nothing in its width. */
+.grid>.stat{container-type:normal;min-width:min-content}
 /* Nor inside a word of its lines of detail, which are sentences (an id has none of these tiles). */
 .grid>.kpi{overflow-wrap:break-word}
 /* Each cell draws its own line: collapsed ones are shared, and a cell that stays in view (the actions) covered half of its. */

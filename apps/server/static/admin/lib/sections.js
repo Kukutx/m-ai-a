@@ -56,6 +56,7 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       p.panel.hidden = !on;
     }
     pickName.textContent = page.label;
+    refreshMarks();
     main.scrollTop = 0;
     if (!page.shown) {
       page.shown = true;
@@ -105,11 +106,12 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     const worst = all.bad.length ? "bad" : all.changed.length ? "changed" : "";
     pickMark.textContent = { bad: "!", changed: "•" }[worst] ?? "";
     pickMark.className = `sf-mark ${worst}`.trim();
+    // The category shown is not named twice: «Knowledge, changed, not saved yet».
     pickSaid.textContent = [
       [all.bad, tx("has a value to correct")],
       [all.changed, tx("changed, not saved yet")],
     ]
-      .map(([names, state]) => (names.length ? `. ${names.join(", ")}: ${state}` : ""))
+      .map(([names, state]) => (names.length ? (names.join() === pickName.textContent ? `, ${state}` : `. ${names.join(", ")}: ${state}`) : ""))
       .join("");
   }
   const changed = (e) => {
