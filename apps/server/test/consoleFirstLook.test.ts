@@ -183,7 +183,8 @@ describe("classic console: a daily limit in tokens, in answers", () => {
     for (const input of [limit(30_000), limit(30_000)]) await vi.waitFor(() => expect(line(input)).toContain("About 20 answers a day"));
     expect(api).toHaveBeenCalledTimes(2);
     forgetKept();
-    await vi.waitFor(() => expect(line(limit(30_000))).toContain("About 20 answers a day"));
+    const later = limit(30_000);
+    await vi.waitFor(() => expect(line(later)).toContain("About 20 answers a day"));
     expect(api).toHaveBeenCalledTimes(3);
   });
 
