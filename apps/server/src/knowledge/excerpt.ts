@@ -47,7 +47,7 @@ function stopEnds(text: string, dot: number, next: string, language: string | nu
     return !!previous && !/[.!?:;]$/.test(previous) && !ORDINAL_BEFORE.test(previous) && !GERMAN_MONTH.test(next);
   }
   if (!/^\p{L}+$/u.test(word)) return true;
-  // «art. 46», «tel. 035», "No. 5", «pág. 3».
+  // «art. 46», «tel. 0555», "No. 5", «pág. 3».
   if (/^\d/.test(next) && word.length <= SHORT) return false;
   // An acronym («la DSU con l'ISEE. Il modulo»), unless all is in capitals («IL SIG. ROSSI»).
   if (word === word.toUpperCase() && word !== word.toLowerCase() && !/^\p{Lu}{2}/u.test(next)) return true;
@@ -89,10 +89,14 @@ const FINISH = 1.5;
 export function excerpt(content: string, max: number, language: string | null = null): string {
   let text = "";
   const lines: number[] = [];
+  const ends: number[] = [];
   for (const block of content.split(LINE_BREAK)) {
     const line = block.replace(/\s+/g, " ").trim();
     if (!line) continue;
-    text += (text ? " " : "") + line;
+    if (text) text += " ";
+    // Read before the lines are joined: «6.» that opens an item does not close the item before it.
+    ends.push(...sentenceEnds(line, language).map((at) => text.length + at));
+    text += line;
     if (!ANNOUNCES.test(line)) lines.push(text.length);
   }
   if (text.length <= max) return text;
@@ -101,7 +105,7 @@ export function excerpt(content: string, max: number, language: string | null = 
   // A link's address is not read: a sentence with a long one still ends near.
   const read = (at: number) => at - links.reduce((n, l) => n + (l.end <= at ? l.end - l.start - l.text.length : 0), 0);
   const near = (ends: number[]) => ends.findLast((at) => at > max / 2 && at <= max) ?? ends.find((at) => at > max && read(at) <= max * FINISH);
-  const sentences = sentenceEnds(text, language).filter(whole);
+  const sentences = ends.filter(whole);
   const stop = near(sentences) ?? near(lines.filter(whole)) ?? sentences.findLast((at) => at <= max / 2 && at >= max / 5);
   if (stop !== undefined) return stop >= text.length ? text : `${text.slice(0, stop)} …`;
   let cut = text.slice(0, max).replace(/\s+\S*$/, "");

@@ -8,7 +8,7 @@ import type { ChatRequest } from "../src/models/types.js";
 const GOES_ON: readonly (readonly [string, string])[] = [
   ["it", "Come previsto dal D.Lgs. 33/2013, art. 5, co. 2, lett. b"],
   ["it", "Vedi la L. 241/1990 e il Reg. UE 2016/679 e gli artt. 4 e 5 e l'all. 2 a pag. 3"],
-  ["it", "Rivolgersi al Sig. Rossi o alla Dott.ssa Bianchi, tel. 035 123"],
+  ["it", "Rivolgersi al Sig. Rossi o alla Dott.ssa Bianchi, tel. 0555 123"],
   ["it", "ai sensi dell'art. 46"],
   ["it", "ai sensi della lett. c. Dell'articolo"],
   ["it", "Al Geom. Verdi e all'Ing. Neri, Uff. Tecnico, Fraz. Alta, Circ. Min. n. 5"],
@@ -107,6 +107,31 @@ describe("an excerpt", () => {
     const text = excerpt(`Per la domanda servono:\n${items.join("\n")}`, 420, "it");
     expect(text).toMatch(/firma del richiedente; …$/);
     expect(excerpt(`${"voce ".repeat(50)}\n\n## Costi\n\n${"parola ".repeat(200)}`, 420, "it")).toBe(`${"voce ".repeat(50).trim()} …`);
+  });
+  it("finds the end of a sentence in a later paragraph", () => {
+    const second = "La domanda si presenta allo sportello o dal portale dei servizi.";
+    expect(excerpt(`${first}\n\n${second} ${"Parola ".repeat(200)}`, 420, "it")).toBe(`${first} ${second} …`);
+  });
+  it("stops at the end of an item whose list has no full stops, never at the next one's number", () => {
+    const steps = [
+      "Collegarsi al portale dei servizi e accedere con la propria identità digitale",
+      "Scegliere il servizio di refezione e la scuola frequentata dal bambino",
+      "Inserire i dati del genitore che paga e quelli di chi ritira il bambino",
+      "Indicare le diete speciali e allegare il certificato del medico curante",
+      "Allegare l'attestazione ISEE se si chiede la tariffa agevolata",
+      "Controllare il riepilogo e inviare la domanda",
+      "Conservare la ricevuta fino alla conferma dell'ufficio",
+    ].map((step, i) => `${i + 1}. ${step}`);
+    // In Markdown, in a document whose lines are broken where the page ends them, and in a team's own answer.
+    const texts = [`## Come iscriversi\n\n${steps.join("\n")}`, `Come iscriversi:\n${steps.map((s) => s.replace(" e ", " e\n")).join("\n")}`, `Come mi iscrivo alla mensa?\n\nEcco i passaggi:\n\n${steps.join("\n\n")}`];
+    for (const content of texts) {
+      const text = excerpt(content, 420, "it");
+      expect(text.endsWith(" …")).toBe(true);
+      expect(steps.some((step) => text.endsWith(`${step} …`)), text).toBe(true);
+    }
+    const english = ["Open the portal and sign in with your account", "Choose the school and the meal plan for your child", "Enter who pays and who collects your child after school", "Attach the doctor's note if you ask for a special diet", "Check the summary and send the request", "Keep the receipt until the office confirms", "Pay the first instalment before lessons begin", "Tell the school about any change of address"].map((s, i) => `${i + 1}. ${s}`);
+    const cut = excerpt(`How to enrol\n\n${english.join("\n")}\n\nThe office replies within thirty days and writes to the address on the form`, 300, "en");
+    expect(english.some((step) => cut.endsWith(`${step} …`)), cut).toBe(true);
   });
   it("stops at an earlier sentence when nothing near ends, and between two words only without any", () => {
     expect(excerpt(`${"Si presenta allo sportello. ".repeat(4)}${"Parola ".repeat(200)}`, 420, "it")).toBe(`${"Si presenta allo sportello. ".repeat(4).trim()} …`);
