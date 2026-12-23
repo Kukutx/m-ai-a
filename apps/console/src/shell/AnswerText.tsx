@@ -5,7 +5,7 @@
  */
 import * as React from "react";
 import { cn } from "@m-ai-a/ui/lib/utils";
-import { LongText } from "./LongText";
+import { LongText, linePieces } from "./LongText";
 
 type Renderer = { renderMarkdown: (text: string, opts: { citation: (n: number) => Node }) => Node; plainText: (text: string) => string };
 const RENDERER = "/widget/markdown.js";
@@ -15,6 +15,29 @@ let loading: Promise<Renderer | null> | undefined;
 export const loadRenderer = () => (loading ??= import(/* @vite-ignore */ RENDERER).then((m: Renderer) => (renderer = m), () => null));
 
 const cite = (n: number) => Object.assign(document.createElement("sup"), { textContent: `[${n}]` });
+
+/** The laid out answer with its long names and addresses in LongText's pieces, so none is cut in the middle of a word. A block of code scrolls. */
+function longWords(answer: Node): Node {
+  const texts = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+  const found: Text[] = [];
+  while (texts.nextNode()) found.push(texts.currentNode as Text);
+  for (const text of found) {
+    if (text.parentElement?.closest("pre")) continue;
+    const words = text.data.split(/(\s+)/u).map(linePieces);
+    if (words.every((pieces) => pieces.length === 1)) continue;
+    text.replaceWith(
+      ...words.map((pieces) => {
+        if (pieces.length === 1) return pieces[0]!;
+        const domain = pieces.some((piece) => piece.includes("/")) ? -1 : pieces.findIndex((piece) => piece.startsWith("@"));
+        const end = (n: number) => Object.assign(document.createElement("span"), { className: domain > 0 && n > domain ? "max-sm:line-may-end" : "line-may-end" });
+        const word = Object.assign(document.createElement("span"), { className: "long-word" });
+        word.append(...pieces.flatMap((piece, n) => (n ? [end(n), piece] : [piece])));
+        return word;
+      }),
+    );
+  }
+  return answer;
+}
 
 /** The renderer, once it is here. */
 function useRenderer(): Renderer | null {
@@ -49,7 +72,7 @@ export function AnswerText({ children: text, className }: { children: string; cl
   const md = useRenderer();
   const box = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
-    if (md) box.current?.replaceChildren(md.renderMarkdown(text, { citation: cite }));
+    if (md) box.current?.replaceChildren(longWords(md.renderMarkdown(text, { citation: cite })));
   }, [md, text]);
   if (!md)
     return (
