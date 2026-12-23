@@ -172,7 +172,8 @@ describe("a password for more than one organization", () => {
     signIn();
     await passwordSignIn();
     await screen.findByText(/work in more than one organization/);
-    expect(document.activeElement).toBe(field());
+    // An effect moves it there, after the choice is drawn.
+    await waitFor(() => expect(document.activeElement).toBe(field()));
   });
 });
 

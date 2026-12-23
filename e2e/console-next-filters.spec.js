@@ -88,14 +88,18 @@ const clearInLine = (locator, column) =>
   }, column);
 
 /**
- * A finger's target on a touch screen: whether the page reads a coarse pointer, and whether a finger 21 px above or
- * below the middle of `locator` still reaches it (a 2.75rem band, 44 px at 100 % text).
+ * A finger's target on a touch screen: whether the page reads a coarse pointer, and whether a finger half of
+ * --target-touch above or below the middle of `locator`, less a pixel, still reaches it.
  */
 const finger = (locator) =>
   locator.evaluate((el) => {
+    const probe = Object.assign(document.createElement("i"), { style: "position:absolute;height:var(--target-touch)" });
+    document.body.append(probe);
+    const size = probe.getBoundingClientRect().height;
+    probe.remove();
     const r = el.getBoundingClientRect();
     const at = (dy) => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)?.closest("button") === el;
-    return { coarse: matchMedia("(pointer: coarse)").matches, up: at(-21), down: at(21) };
+    return { coarse: matchMedia("(pointer: coarse)").matches, up: at(1 - size / 2), down: at(size / 2 - 1) };
   });
 
 /** The toolbar's controls whose own edge (2 px inside it) a neighbour takes: none, with the larger targets. */
@@ -189,7 +193,7 @@ for (const [name, use, large] of [
         const search = await page.getByRole("searchbox").boundingBox();
         expect(await clearInLine(clear, search.x)).toBe(true);
         expect((await clear.boundingBox()).y).toBeGreaterThan((await period.boundingBox()).y);
-        // A touch screen's finger reaches it in a 2.75rem band at the same look, and takes no field's edge above it.
+        // A touch screen's finger reaches it over --target-touch at the same look, and takes no field's edge above it.
         expect(await finger(clear)).toEqual({ coarse: true, up: true, down: true });
         expect(await edgesTaken(page)).toEqual([]);
       });
@@ -325,7 +329,7 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     await expect(clear).toBeVisible();
     expect(await clearInLine(clear, box.x)).toBe(true);
     expect((await clear.boundingBox()).y).toBeGreaterThan((await chip.boundingBox()).y);
-    // A finger reaches «Azzera filtri» in a 2.75rem band at the same look, and takes no neighbour's edge.
+    // A finger reaches «Azzera filtri» over --target-touch at the same look, and takes no neighbour's edge.
     expect(await finger(clear)).toEqual({ coarse: true, up: true, down: true });
     expect(await edgesTaken(page)).toEqual([]);
     // No page wider than the screen.

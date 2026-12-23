@@ -11,20 +11,19 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AdminConversation, AdminMessageList, AnswerWritten, Message, RunTrace } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
-import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
+import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check } from "lucide-react";
 import { PageLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { fromText, type Sources } from "../../sites";
-import { actionName, dateTime, maskedText } from "../../words";
+import { actionName, dateTime, maskedText, shortQuestion } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
-import { SeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
+import { useSeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
 import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, visitorKind, waitState } from "./conversationText";
@@ -170,41 +169,43 @@ function MessageItem({
   // A message's state; on a visitor's message, its question's run's when that ended without an answer.
   const state = m.status !== "complete" ? m.status : m.role === "user" && trace ? trace.status : null;
   const savedWords = correct?.saved?.inUse ? t("Corrected on {0}", dateTime(lang, correct.saved.written.at)) : t("Saved as a verified answer");
-  const written = correct?.saved?.written ?? corrected;
+  const see = useSeeAnswer(correct?.saved?.written ?? corrected, question, "text-xs");
+  const actions: RowMenuAction[] = [
+    ...(trace ? [{ id: "details", action: "details" as const, name: t("Details"), onSelect: () => onDetails(trace) }] : []),
+    ...(correct && !correct.saved && !corrected ? [{ id: "correct", action: "edit" as const, name: t("Correct this answer"), onSelect: correct.open }] : []),
+    ...see.menu,
+  ];
   const who = m.role === "user" ? t("Visitor") : m.author ? m.author.name : t("Assistant");
-  const marks = (
-    <>
-      {m.feedback ? <Badge variant={m.feedback === "up" ? "success" : "attention"}>{m.feedback === "up" ? t("helpful") : t("not helpful")}</Badge> : null}
-      {state ? <Badge variant="warning">{answerState(t, state, trace)}</Badge> : null}
-      {trace ? (
-        <Button type="button" variant="outline" size="xs" onClick={() => onDetails(trace)}>
-          {t("Details")}
-        </Button>
-      ) : null}
-      {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
-      {correct?.saved ? (
-        <Button type="button" variant="ghost" size="xs" wrap className="max-w-full" aria-disabled="true" aria-label={actionName(savedWords, correct.question)}>
-          <Check aria-hidden="true" />
-          {savedWords}
-        </Button>
-      ) : corrected ? (
-        <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark>
-      ) : correct ? (
-        <Button type="button" variant="outline" size="xs" wrap className="max-w-full" aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open}>
-          {t("Correct this answer")}
-        </Button>
-      ) : null}
-      {written ? <SeeAnswer key="see" written={written} question={question} className="text-xs" /> : null}
-    </>
+  // Who wrote it and what became of it wrap among themselves; the actions stand at the end of their first line, as a list
+  // row's, the eye beside the words it is about.
+  const head = (
+    <div className={cn("flex max-w-full items-start gap-2", assistant && "mb-2")}>
+      <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 self-center", team && "justify-end")}>
+        <Who className={assistant ? "text-primary" : "text-muted-foreground"}>{who}</Who>
+        {m.feedback ? <Badge variant={m.feedback === "up" ? "success" : "attention"}>{m.feedback === "up" ? t("helpful") : t("not helpful")}</Badge> : null}
+        {state ? <Badge variant="warning">{answerState(t, state, trace)}</Badge> : null}
+        {/* Just saved, it takes the focus from the button it stands for. */}
+        {correct?.saved ? (
+          <WrittenMark className="text-xs outline-none" data-done="" tabIndex={-1}>
+            {savedWords}
+          </WrittenMark>
+        ) : corrected ? (
+          <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark>
+        ) : null}
+        {see.rest}
+      </div>
+      {/* As tall as the line of names and badges they stand on. */}
+      <RowActions className="-my-1.5 shrink-0 flex-nowrap empty:hidden pointer-coarse:-mt-1.5 pointer-coarse:-mb-1">
+        {trace ? <RowAction action="details" name={t("Details")} onClick={() => onDetails(trace)} /> : null}
+        {correct && !correct.saved && !corrected ? <RowAction action="edit" name={t("Correct this answer")} aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open} /> : null}
+        {see.icon}
+        <RowMenu touchOnly label={question ? t("More actions for {0}", shortQuestion(question)) : undefined} actions={actions} />
+      </RowActions>
+    </div>
   );
   return (
     <li className={cn("flex max-w-[88%] min-w-0 flex-col gap-1.5", team ? "items-end self-end" : "self-start")}>
-      {assistant ? null : (
-        <div className={cn("flex flex-wrap items-center gap-2", team && "justify-end")}>
-          <Who className="text-muted-foreground">{who}</Who>
-          {marks}
-        </div>
-      )}
+      {assistant ? null : head}
       <div
         className={cn(
           "min-w-0 rounded-xl border px-4 py-3 text-sm",
@@ -213,12 +214,7 @@ function MessageItem({
           team && "rounded-ee-xs border-transparent bg-primary bg-(image:--button-fill) text-button-foreground",
         )}
       >
-        {assistant ? (
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <Who className="text-primary">{who}</Who>
-            {marks}
-          </div>
-        ) : null}
+        {assistant ? head : null}
         <MessageBody message={m} trace={trace} />
         <Attachments conversationId={conversationId} attachments={m.attachments} />
         {m.citations.length ? (
@@ -226,7 +222,7 @@ function MessageItem({
             {t("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · "))}
           </p>
         ) : null}
-        <p className={cn("mt-1.5 text-xs", team ? "" : "text-muted-foreground")}>
+        <p className={cn("mt-1.5 text-xs wrap-anywhere", team ? "" : "text-muted-foreground")}>
           <time dateTime={m.createdAt}>{dateTime(lang, m.createdAt)}</time>
         </p>
       </div>
