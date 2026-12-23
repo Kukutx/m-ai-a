@@ -467,9 +467,11 @@ for (const text of [1, 1.25]) {
 
 test("with the browser's text at 125 % the usual width is the smallest one: the menu is widened, further than at 100 %, or folded", async ({ page, request }) => {
   await setFrame(request, false);
+  await withWaiting(page, 150);
   await textAt(page, 1.25);
   await signIn(page, { lang: "it" });
   await page.setViewportSize({ width: 1526, height: 790 });
+  await expect(page.locator(".side .nav-count")).toBeVisible();
   const { rows } = await menuRows(page, CLASSIC);
   await edge(page).press("Home");
   expect(await width(page)).toBe(USUAL);
@@ -482,6 +484,8 @@ test("with the browser's text at 125 % the usual width is the smallest one: the 
   expect(await kept(page), "kept as at 100 %").toEqual({ width: Math.round(1526 / 4 / 1.25) });
   await edge(page).press("Enter");
   expect(await width(page)).toBe(62.5);
+  const [menu, count] = await Promise.all([".side-col", ".side .nav-count"].map((s) => page.locator(s).boundingBox()));
+  expect(count.x + count.width, "the number, with its ring, inside the rail").toBeLessThanOrEqual(menu.x + menu.width - 2);
 });
 
 test("Escape gives a pull up, and the console drawn again under a held edge lets go of it", async ({ page, request }) => {
