@@ -2176,6 +2176,9 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       return { w, at, to: { widget: w.id, secret: w.secret } };
     };
 
+    /** The first thing the assistant itself says in a chat comes with the notices, also after a colleague's words. */
+    const firstAnswer = (text: string) => `${LANGUAGE_FILES.en.newAssistant.disclaimer}\nPrivacy notice: https://example.com/privacy\n\n${text}`;
+
     it("and an answer of which nothing was said, cut by a colleague, is not said to have failed once they hand the chat back or close it (1.0.59)", async () => {
       for (const [i, text] of ["Half", null].entries()) {
         const { w, at, to } = await slowDesk(`slow-back-${i}`, text);
@@ -2200,10 +2203,10 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
           await play([msg(address, "And on Saturday?")], to);
           await waitFor(() => sentTo(address, w.id).length >= 4, 10_000, "the answer");
           await quiet(address, w.id);
-          expect(sentTo(address, w.id), address).toEqual([...during, line, "Answer to: And on Saturday?"]);
+          expect(sentTo(address, w.id), address).toEqual([...during, line, firstAnswer("Answer to: And on Saturday?")]);
           // Not among the texts the team reads in the Inbox.
           const { items } = await admin("GET", `/conversations/${conv}/channel`);
-          expect(items.map((o: { text: string }) => o.text), address).toEqual([...during, line, "Answer to: And on Saturday?"]);
+          expect(items.map((o: { text: string }) => o.text), address).toEqual([...during, line, firstAnswer("Answer to: And on Saturday?")]);
         }
       }
     }, 90_000);
@@ -2238,7 +2241,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await play([msg("+390904", "When do you open?")], to);
       await waitFor(() => sentTo("+390904", w.id).length >= 1, 10_000, "the answer");
       await quiet("+390904", w.id);
-      expect(sentTo("+390904", w.id)).toEqual(["Answer to: When do you open?"]);
+      expect(sentTo("+390904", w.id)).toEqual([firstAnswer("Answer to: When do you open?")]);
       // What was asked before it can still be answered in words: for them, that is the chat's last message.
       await play([msg("+390907", "I want to talk to a person")], to);
       await waitFor(() => sentTo("+390907", w.id).length === 1, 10_000, "the offer of a person");
