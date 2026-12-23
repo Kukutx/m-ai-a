@@ -451,8 +451,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
      under the actions' column too (a sticky cell paints over it). */
   td.row:last-child,table:has(td.row)>thead th:last-child{position:static}
   td.row:last-child::before,table:has(td.row)>thead th:last-child::before{content:none}
-  /* Overview's «Getting started»: its steps side by side in even rows, each at least 20rem (five: 3 + 2 at 1920 px, one
-     row at 2576), instead of five bands across the page with their text at the start. */
+  /* Overview's «Getting started»: its steps side by side in even rows, each at least 20rem (eight: 4 + 4 from
+     1920 px), instead of bands across the page with their text at the start. */
   .page[data-route^="#/overview"] .steps{display:flex;flex-wrap:wrap;container:steps/inline-size}
   .page[data-route^="#/overview"] .steps>li{flex:1 1 calc((100% - (var(--cols,1) - 1) * var(--space-2)) / var(--cols,1) - .05rem);min-width:0;align-content:start}
   @container steps (min-width:40.5rem){.page[data-route^="#/overview"] .steps:has(>:nth-child(2):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(3):last-child)>li:nth-child(-n+2){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(4):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(5):last-child)>li:nth-child(-n+4){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(6):last-child)>li:nth-child(n+1){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(n+1){--cols:1}.page[data-route^="#/overview"] .steps:has(>:nth-child(7):last-child)>li:nth-child(-n+6){--cols:2}.page[data-route^="#/overview"] .steps:has(>:nth-child(8):last-child)>li:nth-child(n+1){--cols:2}}
