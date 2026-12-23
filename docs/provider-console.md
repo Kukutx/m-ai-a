@@ -12,14 +12,21 @@ It needs the platform API (`PLATFORM_API=on`, or `PLATFORM_ADMIN_TOKEN` set; [op
 and the new console (`CONSOLE_PREVIEW`, still a preview; [configuration.md](configuration.md)). With
 `CONSOLE_PREVIEW=platform` the new console is the provider's alone: a customer's person who signs in there is sent to
 the classic console, and the support sessions operators open are let in. Operators sign in on
-the console's usual sign-in page and land on **Customers**, whatever address of the console they opened. The section
+the console's usual sign-in page, or on the classic one at `/admin/`, and land on **Customers**, whatever address of the
+new console they opened: the classic console hands the sign-in over by itself. It keeps an operator only on a page of its own that the
+address names, or when the sign-in cannot move yet (single sign-on, a passkey as the only second factor); **Customers** in
+its menu then opens the provider's console, for a sign-in that cannot move in another tab, where it asks for one of its own. Their session is
+the browser's: a reload and a new tab stay signed in, and signing out in one tab ends it in all of them, with every
+customer's console open beside it ([access.md](access.md#the-console-session-in-the-browser)). In production this needs
+an `https` address (`PUBLIC_BASE_URL`): on plain `http` the new console's sign-in is refused. The section
 opens only for an operator with two-step verification: one without it sets up the authenticator app right after signing
 in, on the same page (the password again, the QR code, a code, the recovery codes), and goes on to **Customers**. An
 account without a password, or whose only second factor is a passkey, is told what to do instead. The card at the foot
 of the menu names the operator and their platform role; **My account** in its menu opens the page in the classic
-console, in a new tab. Anyone else who opens the address sees
-"Page not found": the server refuses every `/v1/platform/` call to a customer's session (403) whatever the page
-does. The section's code is downloaded only when an operator opens it.
+console, in a new tab: with `CONSOLE_PREVIEW=platform` the operator signs in there once more (the menu says it may ask),
+then changes their password, authenticator app, passkeys and recovery codes, or ends their other sessions. Anyone
+else who opens the address sees "Page not found": the server refuses every `/v1/platform/` call to a customer's
+session (403) whatever the page does. The section's code is downloaded only when an operator opens it.
 
 ## Pages and roles
 
@@ -76,22 +83,24 @@ grants it ended. `GET /v1/platform/tenants?management=` filters by it.
 (`platform:support`, the operator's code every time). `scope` is `configuration` (read only) or `write` (assistants,
 knowledge, playbooks and quality tests, also changed); never conversations, which only an owner's approval opens, and
 never widgets, people, keys or settings. The server approves a grant for the operator at once, or takes the
-operator's active one that covers the scope, opens a support session and answers its token. The customer's audit log
+operator's active one that covers the scope, opens a support session and answers its name (`session`; its token instead to an operator whose own session is in
+`Authorization`). The customer's audit log
 gets `support.request` and `support.approve` (marked `management: true`, nobody is asked by e-mail) and
 `support.enter`; its owners get the e-mail that says support access started. Each grant says what approved it
 (`approvedBy`: `owner`, `standing` or `management`, with who set the management and when). A grant approved by the
 management never reads quality-test cases and runs, which hold visitors' words. Inside, every page the operator opens
 and every change is in the customer's audit log as actor type `support`.
 
-The console opens the customer's console in a new tab (`/console/assistenza`). The token passes from the operator's
-page to that tab only, by a message between the two pages on the same origin, never through the address or the
-browser's storage, and is forgotten after two minutes if the tab never asks for it. The operator's page listens from
-the moment the tab opens, and the tab asks again every half second until the token comes, so a tab that loads before
-the server answers is not missed. A blocked tab asks the server nothing (no session, no log entry, no e-mail), and a
+The console opens the customer's console in a new tab (`/console/assistenza`). The session's name passes from the
+operator's page to that tab only, by a message between the two pages on the same origin, never through the address, and
+is forgotten after two minutes if the tab never asks for it. The operator's page listens from the moment the tab opens,
+and the tab asks again every half second until the name comes, so a tab that loads before the server answers is not
+missed. The tab keeps the name in its own storage, so a reload stays inside the customer's console; the name is no
+credential: it opens nothing but beside the operator's own session in this browser, the one it was opened from. A blocked tab asks the server nothing (no session, no log entry, no e-mail), and a
 tab closed before the answer has its session ended at once. Once in, the tab lets go of the operator's page
 (`window.opener`). The tab shows a banner across the top: whose console it is, who acts, until when, and **Leave**,
-which ends the support session and closes the tab. A support session unused for `SUPPORT_IDLE_MINUTES` (30) ends; the
-tab then says so and offers to close. Operators need an authenticator app: every entry and every change of
+which ends the support session and closes the tab. A support session unused for `SUPPORT_IDLE_MINUTES` (30) ends, and so
+do all of them when the operator signs out or signs in again; the tab then says so, naming a new sign-in when that is why, and offers to close. Operators need an authenticator app: every entry and every change of
 management is confirmed with its code, which a passkey alone cannot give.
 
 The customer stays in charge: its support rule `off` refuses every entry (`403 support_off`) and ends open sessions;

@@ -9,7 +9,6 @@ import { Link } from "@tanstack/react-router";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
-import { bridgeSignedIn } from "./session/api";
 import { useSession } from "./session/session";
 import { findPage, type Page } from "./shell/nav";
 
@@ -76,12 +75,6 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
   );
 });
 
-/**
- * Whether the classic console opens signed in as this one: the session is in the browser's cookie. While it is kept in
- * this page alone (session/api.ts's bridge), a classic page opens in a new tab, or going there would sign the person out.
- */
-const sharedSession = (): boolean => !bridgeSignedIn();
-
 type EntryLinkProps = { page: Page } & Omit<React.ComponentProps<"a">, "href" | "target" | "rel" | "title">;
 
 /**
@@ -100,7 +93,7 @@ export function EntryLink({ page, children, ...rest }: EntryLinkProps) {
     );
   }
   return (
-    <a {...rest} href={classicHref({ pageId: page.id })} {...(sharedSession() ? {} : { target: "_blank", rel: "noopener" })} title={t("Opens in the classic console")}>
+    <a {...rest} href={classicHref({ pageId: page.id })} title={t("Opens in the classic console")}>
       {/* First in the text and last in the row: the entry's name stays the row's last word. */}
       <ArrowUpRight className="order-last ms-auto size-3.5!" aria-hidden="true" />
       {children}

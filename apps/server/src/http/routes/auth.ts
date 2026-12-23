@@ -45,6 +45,7 @@ import {
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, checkResponseIssuer, completeLogin, discover, expectedIssuer, newAuthRequest, OidcError, SSO_SETTINGS_CHANGED, type AuthRequest, type ExpectedIssuer } from "../../auth/oidc.js";
 import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
+import { newConsoleOn } from "../../config.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
@@ -52,7 +53,7 @@ import { readConsoleTheme } from "../../lib/consoleTheme.js";
 import { cachedConsoleFrame, consoleFrameFor, frameShownTo, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
 import { readVendor } from "../../lib/vendor.js";
 import { hasFirstRunName } from "../../lib/firstRunOrganization.js";
-import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
+import { deriveKey, oldSaltKey, sha256 } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
@@ -64,8 +65,8 @@ import type { AppEnv, Services } from "../env.js";
 import { handlerRoute } from "../handlerRoute.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
-import { clearSessionCookie } from "../consoleSession.js";
-import { hasLiveCookieSession } from "../../auth/cookieSession.js";
+import { clearSessionCookie, confirmWith, cookieSessionsRefused } from "../consoleSession.js";
+import { hasLiveCookieSession, type SessionMethod } from "../../auth/cookieSession.js";
 import { signIns } from "./signIn.js";
 
 /**
@@ -299,7 +300,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         await audit(c, sso.tenant_id, "auth.login-denied", { id: null, name: identity.email ?? identity.subject }, { reason: result.reason });
         return fail(result.reason);
       }
-      const browser = cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
+      const browser = newConsoleOn(cfg) && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
       await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email }, browser ? { browserSession: true } : null);
       if (result.user.role === "owner") await afterOwnerSignIn(c, sso.tenant_id, identity.issuer, sso.updated_at);
       return c.redirect(consoleUrl({ code: await createLoginCode(sql, result.user.id) }), 302);
@@ -321,10 +322,22 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ who am I
   const A = "Admin: team";
+  /**
+   * How the provider's console opens for this caller (Me.providerConsole), null when it is not theirs or not there: with
+   * the sign-in they have, when it is in the browser's cookie already or the hand-over takes it (the same test), or with
+   * one of its own.
+   */
+  const providerConsole = async (c: Context<AppEnv>): Promise<Me["providerConsole"] | null> => {
+    const a = c.get("actor");
+    if (!a.platformRole || !newConsoleOn(cfg) || cookieSessionsRefused(cfg)) return null;
+    if (c.get("cookieSession")) return "this-sign-in";
+    const [session] = await sql<{ method: SessionMethod }[]>`SELECT method FROM console_sessions WHERE token_hash = ${sha256(c.get("consoleToken"))}`;
+    return session && confirmWith(session, await signIns(s).account(a.id)).length ? "this-sign-in" : "own-sign-in";
+  };
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const [orgBrand, theme, signInPage, frame, [t], [u], [g]] = await Promise.all([
+      const [orgBrand, theme, signInPage, frame, [t], [u], [g], provider] = await Promise.all([
         readBrand(sql, a.tenantId),
         readConsoleTheme(sql),
         readSignInPage(sql),
@@ -334,6 +347,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         sql<{ label: "groups" | "offices" | null; count: number; mine: number }[]>`
           SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count,
             (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine`,
+        providerConsole(c),
       ]);
       return c.json({
         // An operator in the platform organization's own console says so, with its platform role (its permissions: GET /v1/platform/me).
@@ -341,6 +355,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }, cfg) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
         teams: { label: g?.label ?? "groups", count: g?.count ?? 0, mine: g?.mine ?? 0 },
+        // Where the new console signs in: the classic one opens the provider's console there for its staff.
+        ...(provider ? { providerConsole: provider } : {}),
       });
     });
 
@@ -367,7 +383,9 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session",
-      description: "A session in the browser's cookie (CONSOLE_PREVIEW) ends and its cookie is cleared. An admin key in Authorization is not affected.",
+      description:
+        "A session in the browser's cookie (the new console) ends in every tab and its cookie is cleared; from a tab inside a customer's console, only that " +
+        "support session ends. An admin key in Authorization is not affected.",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {

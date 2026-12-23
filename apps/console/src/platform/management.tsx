@@ -2,8 +2,8 @@
  * How the provider looks after a customer (PUT /v1/platform/tenants/{id}/management): «Managed by us», where the
  * customer entrusted its management to the provider and an operator may enter its console, or «Status only», where
  * the provider sees its state and health only. Entering opens the customer's console in a new tab, in a support
- * session (POST /v1/platform/tenants/{id}/enter): its token goes to that tab by a message between the two pages of
- * this console, never in the address or the browser's storage.
+ * session (POST /v1/platform/tenants/{id}/enter): the page gets the session's name, not a token, and gives it to that
+ * tab in a message between the two pages of this console, never in the address (handOver below).
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,11 +45,11 @@ export function boardColumns<T extends { management: TenantManagement }>(rows: r
   return MANAGEMENT_ORDER.map((management) => ({ management, items: rows.filter((c) => c.management === management) })).filter((c) => c.items.length > 0);
 }
 
-/** The page that receives a support session's token (router: /assistenza). */
+/** The page that receives a support session's name (router: /assistenza). */
 export const SUPPORT_ENTRY_PATH = "/console/assistenza";
 /** The messages between the operator's page and the support tab. */
 export const SUPPORT_READY = "m-ai-a:support-ready";
-export const SUPPORT_TOKEN = "m-ai-a:support-token";
+export const SUPPORT_SESSION = "m-ai-a:support-session";
 
 /** A management mode as a badge: managed in the primary's tone, status only neutral. */
 export function ManagementBadge({ value }: { value: TenantManagement }) {
@@ -205,33 +205,34 @@ export const enterRefusal = (error: unknown): string | null =>
 /** The page that listens for the support tab (the window itself; a stand-in in the tests). */
 export type HandOverHost = Pick<Window, "addEventListener" | "removeEventListener"> & { location: { origin: string } };
 
-/** A hand-over waiting for the support session's token: started when the tab opens, before the call that makes it. */
+/** A hand-over waiting for the support session's name: started when the tab opens, before the call that makes it. */
 export interface HandOver {
-  /** The session's token, once the server answered: it goes to the tab as soon as the tab is ready (at once, if it already said so). */
-  give: (started: Pick<SupportSessionStarted, "token">) => void;
+  /** The session's name, once the server answered: it goes to the tab as soon as the tab is ready (at once, if it already said so). */
+  give: (started: Pick<SupportSessionStarted, "session">) => void;
   /** Nothing to hand over (the call failed, the tab was closed): stop listening. */
   cancel: () => void;
 }
 
 /**
- * Hands a support session's token to the tab opened for it. It listens from the moment the tab opens, so a tab that
- * says it is ready before the server answers is not missed; the token goes once both are there, then is forgotten.
- * Only that tab, on this console's own origin, gets it; nothing is kept after two minutes.
+ * Tells the tab opened for it which support session it is on. The name is not a credential (the browser's cookie proves
+ * whose it is), and still it goes neither through the address nor to any other page. It listens from the moment the tab
+ * opens, so a tab that says it is ready before the server answers is not missed; the name goes once both are there, then
+ * is forgotten. Only that tab, on this console's own origin, gets it; nothing is kept after two minutes.
  */
 export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = window): HandOver {
   const origin = host.location.origin;
   let ready = false;
-  let token: string | null = null;
+  let session: string | null = null;
   let over = false;
   const done = () => {
     over = true;
     host.removeEventListener("message", onMessage);
     clearTimeout(timer);
-    token = null;
+    session = null;
   };
   const send = () => {
-    if (over || !ready || token === null) return;
-    tab.postMessage({ type: SUPPORT_TOKEN, token }, origin);
+    if (over || !ready || session === null) return;
+    tab.postMessage({ type: SUPPORT_SESSION, session }, origin);
     done();
   };
   const onMessage = (e: MessageEvent) => {
@@ -243,7 +244,7 @@ export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = 
   host.addEventListener("message", onMessage);
   return {
     give: (started) => {
-      token = started.token;
+      session = started.session;
       send();
     },
     cancel: done,
@@ -277,7 +278,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
       // The tab was closed before the answer: the session it was for ends at once.
       waiting.current?.cancel();
       waiting.current = null;
-      void api("/v1/admin/logout", { method: "POST", credential: started.token }).catch(() => undefined);
+      void api("/v1/admin/logout", { method: "POST", session: started.session }).catch(() => undefined);
     },
     onError: () => {
       waiting.current?.cancel();

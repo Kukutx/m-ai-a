@@ -3,12 +3,12 @@ import * as React from "react";
 import type { SignInStep, TotpSetup } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { api } from "../session/api";
+import { signInCall } from "../session/api";
 import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
-import { hasEnded } from "./errors";
-import { StartAgain, refusal } from "./parts";
+import { StartAgain } from "./parts";
+import { useSubmit } from "./useSubmit";
 
 export function useCopy(): [boolean, (text: string) => void] {
   const [done, setDone] = React.useState(false);
@@ -32,34 +32,25 @@ export function TotpEnrolment({
   pending,
   setup,
   onAnswer,
+  onLeft,
   onRestart,
 }: {
   pending: string;
   setup: TotpSetup;
   onAnswer: (a: SignInStep) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInStep) => void;
   /** Back to the sign-in. */
   onRestart: () => void;
 }) {
-  const { t } = useI18n();
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<React.ReactNode>(null);
-  const [ended, setEnded] = React.useState(false);
-
-  const confirm = async (code: string) => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const answer = await api<SignInStep>("/auth/setup/totp/confirm", { method: "POST", body: { pending, code } });
+  const { busy, error, ended, run } = useSubmit();
+  const confirm = (code: string) =>
+    run(async (live, signal) => {
+      const answer = await signInCall<SignInStep>("/auth/setup/totp/confirm", { pending, code }, signal);
       codeUsed(code);
+      if (!live()) return onLeft(answer);
       await onAnswer(answer);
-    } catch (err) {
-      setError(refusal(err, t));
-      setEnded(hasEnded(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   return <TotpEnrolmentView setup={setup} busy={busy} ended={ended} error={error} onConfirm={(code) => void confirm(code)} onBack={onRestart} />;
 }

@@ -1,0 +1,499 @@
+// @vitest-environment happy-dom
+// The browser's session as the console's tabs live it (ADR 0008): a reload and a new tab find it, a sign-out reaches
+// every tab, a tab learns that another person signed in before it reads or writes anything as them, and a tab inside a
+// customer's console is on its support session alone. Each tab is its own copy of the console's modules, on one cookie.
+import { act, cleanup, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CONSOLE_HEADER as SERVER_HEADER, CONSOLE_SESSION_HEADER } from "@m-ai-a/protocol";
+import { browser, INSIDE, json, ME, refusal, SUPPORT, type Who } from "./browser";
+
+type Api = typeof import("../src/session/api");
+type Session = ReturnType<typeof import("../src/session/session")["useSession"]>;
+
+const KEPT = "m-ai-a-support-session";
+const KEPT_FROM = "m-ai-a-support-from";
+const CHANNEL = "m-ai-a-console-session";
+const settle = (ms = 20) => act(async () => await new Promise((r) => setTimeout(r, ms)));
+
+/** Opens the console in a tab of its own, as a new tab or a reload does: nothing is left of any other tab's memory. `typed`: a form of its page holds text not saved. */
+async function open(ownWay?: () => boolean, typed = false) {
+  vi.resetModules();
+  const api: Api = await import("../src/session/api");
+  const { SessionProvider, useSession } = await import("../src/session/session");
+  const { useUnsavedChanges } = await import("@m-ai-a/ui/components/unsaved-changes");
+  const tab = { api, session: null as unknown as Session, close: () => undefined as void };
+  function Read() {
+    tab.session = useSession();
+    useUnsavedChanges(typed);
+    return null;
+  }
+  const view = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SessionProvider {...(ownWay ? { ownWay } : {})}>
+        <Read />
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  tab.close = () => view.unmount();
+  await settle();
+  return tab;
+}
+const signedInAs = (who: Who) => ({ status: "signed-in", me: ME[who] });
+/** What another tab of this browser says. */
+async function said(what: "in" | "out") {
+  const bus = new BroadcastChannel(CHANNEL);
+  bus.postMessage(what);
+  await settle();
+  bus.close();
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+describe("a tab of the console", () => {
+  it("names itself and its session with the server's own headers", async () => {
+    const { CONSOLE_HEADER, SESSION_HEADER } = await import("../src/session/api");
+    expect(CONSOLE_HEADER.toLowerCase()).toBe(SERVER_HEADER.toLowerCase());
+    expect(SESSION_HEADER.toLowerCase()).toBe(CONSOLE_SESSION_HEADER.toLowerCase());
+  });
+
+  it("is signed in after a reload and in a new tab, with nothing of the session in the page's reach", async () => {
+    const b = browser();
+    const { id } = b.signIn("A");
+    const first = await open();
+    expect(first.session.state).toEqual(signedInAs("A"));
+    expect(b.calls.map((c) => [c.path, c.session])).toEqual([["/auth/console-session", undefined], ["/v1/admin/me", id]]);
+    const second = await open();
+    expect(second.session.state).toEqual(signedInAs("A"));
+    expect(second.api.sessionId()).toBe(id);
+    for (const c of b.calls) {
+      expect(c.headers["X-M-AI-A-Console"]).toBe("1");
+      expect(Object.keys(c.headers).map((h) => h.toLowerCase())).not.toContain("authorization");
+    }
+    expect([localStorage.length, sessionStorage.length, document.cookie]).toEqual([0, 0, ""]);
+  });
+
+  it("asks to sign in when nobody is, or where this server has no such session", async () => {
+    browser();
+    expect((await open()).session.state).toEqual({ status: "signed-out", ended: false });
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 404)));
+    expect((await open()).session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
+  it("says when it cannot know, and tries again", async () => {
+    const b = browser();
+    b.signIn("A");
+    b.offline = true;
+    const tab = await open();
+    expect(tab.session.state).toEqual({ status: "loading", failed: "open" });
+    b.offline = false;
+    await act(() => tab.session.retry());
+    expect(tab.session.state).toEqual(signedInAs("A"));
+
+    vi.stubGlobal("fetch", vi.fn(async () => refusal(400, "cookie_ambiguous")));
+    expect((await open()).session.state).toEqual({ status: "loading", failed: "two-sessions" });
+  });
+
+  it("looks for nobody where the page signs in by itself (a set-password link)", async () => {
+    const b = browser();
+    b.signIn("A");
+    const tab = await open(() => true);
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+    await said("in");
+    expect(b.calls).toEqual([]);
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+  });
+});
+
+describe("two tabs of one browser", () => {
+  it("sign out together: the other tab leaves its pages at once, and asks nothing more for that person", async () => {
+    const b = browser();
+    b.signIn("A");
+    const [one, two] = [await open(), await open()];
+    await act(() => one.session.signOut());
+    await settle();
+    expect(b.paths().filter((p) => p === "POST /v1/admin/logout")).toHaveLength(1);
+    for (const tab of [one, two]) {
+      expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+      expect(tab.api.sessionId()).toBeNull();
+    }
+    expect((await open()).session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
+  it("sign in together: a tab on the sign-in goes on with who signed in in the other", async () => {
+    const b = browser();
+    const [one, two] = [await open(), await open()];
+    await act(() => one.session.signedIn(b.signIn("A")));
+    await settle();
+    expect(two.session.state).toEqual(signedInAs("A"));
+  });
+
+  it("a sign-in shown stays as it is when the other tab's word leads to nobody, or to no answer", async () => {
+    const b = browser();
+    const tab = await open();
+    await said("in");
+    b.offline = true;
+    await said("in");
+    expect(b.calls).toHaveLength(3);
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
+  it("without a word between them, a tab learns of the sign-out with its next request", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const b = browser();
+    b.signIn("A");
+    const [one, two] = [await open(), await open()];
+    await act(() => one.session.signOut());
+    await settle();
+    expect(two.session.state).toEqual(signedInAs("A"));
+    await act(() => expect(two.api.api("/v1/admin/assistants")).rejects.toMatchObject({ status: 401 }));
+    expect(two.session.state).toEqual({ ...signedInAs("A"), expired: true });
+  });
+
+  it("someone else signed in in the other tab: what this one sends is never done as them, and it starts over with them", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const writes: string[] = [];
+    const b = browser((path, who, init) => (init?.method === "POST" ? (writes.push(who.id), json({ ok: true })) : null));
+    b.signIn("A");
+    const [one, two] = [await open(), await open()];
+    await act(() => one.session.signedIn(b.signIn("B")));
+    let settled = false;
+    void two.api.api("/v1/admin/assistants", { method: "POST", body: { name: "A's own" } }).finally(() => (settled = true));
+    await settle();
+    expect(writes).toEqual([]);
+    expect(settled).toBe(false);
+    expect(two.session.state).toEqual(signedInAs("B"));
+    expect(two.api.sessionId()).toBe(b.cookie!.id);
+  });
+
+  it("someone else signed in in the other tab while something is typed here: it stays under a sign-in, every request is refused, and nothing is done as them", async () => {
+    for (const told of [false, true]) {
+      const writes: string[] = [];
+      const b = browser((path, who, init) => (init?.method === "POST" ? (writes.push(who.id), json({ ok: true })) : null));
+      b.signIn("A");
+      const [one, two] = [await open(), await open(undefined, true)];
+      const mine = two.api.sessionId();
+      const stays = () => expect([told, two.session.state, two.api.sessionId()]).toEqual([told, { ...signedInAs("A"), expired: true }, null]);
+      const save = () => two.api.api("/v1/admin/assistants", { method: "POST", body: { name: "A's own" } });
+      const theirs = b.signIn("B");
+      if (told) {
+        await act(() => one.session.signedIn(theirs));
+        await settle();
+      } else {
+        // Two at once: each is answered, so no form waits for ever.
+        const refused = await act(() => Promise.allSettled([save(), two.api.api("/v1/admin/assistants")]));
+        for (const r of refused) expect(r).toMatchObject({ status: "rejected", reason: { status: 401, code: "session_ended" } });
+        expect(b.calls.filter((c) => c.path === "/v1/admin/assistants").map((c) => c.session)).toEqual([mine, mine]);
+      }
+      stays();
+      // Told again, or for the first time: still whoever typed it, not the one who signed in.
+      await said("in");
+      stays();
+      expect(writes).toEqual([]);
+
+      // Whoever typed it signs in again here, and saves it.
+      await act(() => two.session.signedIn(b.signIn("A")));
+      expect(two.session.state).toEqual(signedInAs("A"));
+      await act(() => expect(save()).resolves.toEqual({ ok: true }));
+      expect(writes).toEqual([ME.A.id]);
+      one.close();
+      two.close();
+    }
+  });
+
+  it("the same person signed in again in the other tab: this one goes on, its request sent once more and done once", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const writes: string[] = [];
+    const b = browser((path, who, init) => (init?.method === "POST" ? (writes.push(who.id), json({ ok: true })) : null));
+    b.signIn("A");
+    const [one, two] = [await open(), await open()];
+    await act(() => one.session.signedIn(b.signIn("A")));
+    const before = b.calls.length;
+    await act(() => expect(two.api.api("/v1/admin/assistants", { method: "POST", body: { name: "New" } })).resolves.toEqual({ ok: true }));
+    expect(writes).toEqual([ME.A.id]);
+    expect(b.calls.slice(before).filter((c) => c.path === "/v1/admin/assistants").map((c) => c.session)).toEqual(["ses_A1", "ses_A2"]);
+    expect(two.session.state).toEqual(signedInAs("A"));
+  });
+
+  it("the session ended while something was typed, and the same person signed in again in the other tab: told of it, this one goes on at once", async () => {
+    const b = browser(() => json({ ok: true }));
+    const { id } = b.signIn("A");
+    const [one, two] = [await open(), await open(undefined, true)];
+    b.over.add(id);
+    await act(() => expect(two.api.api("/v1/admin/assistants")).rejects.toMatchObject({ status: 401 }));
+    expect([two.session.state, two.api.sessionId()]).toEqual([{ ...signedInAs("A"), expired: true }, null]);
+    await act(() => one.session.signedIn(b.signIn("A")));
+    await settle();
+    expect([two.session.state, two.api.sessionId()]).toEqual([signedInAs("A"), "ses_A2"]);
+  });
+
+  it("an operator's tab knows its own person (the session says user, the page operator)", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const b = browser(() => json({ rows: [] }));
+    b.signIn("O");
+    const [one, two] = [await open(), await open()];
+    await act(() => one.session.signedIn(b.signIn("O")));
+    await act(() => expect(two.api.api("/v1/platform/tenants")).resolves.toEqual({ rows: [] }));
+    expect(two.session.state).toEqual(signedInAs("O"));
+  });
+
+  it("the same person in another role starts over: the pages of the first role do not stay", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const b = browser(() => json({}));
+    b.signIn("A");
+    const tab = await open();
+    const info = b.signIn("A");
+    b.info = () => ({ ...info, actor: { ...info.actor, role: "viewer" } });
+    let settled = false;
+    void tab.api.api("/v1/admin/assistants").finally(() => (settled = true));
+    await settle();
+    expect(settled).toBe(false);
+    expect(b.paths().filter((p) => p === "GET /auth/console-session")).toHaveLength(2);
+  });
+});
+
+describe("a session that ends", () => {
+  it("is noticed when the tab is looked at again, back from the browser's page cache, and while it only lies open", async () => {
+    const ways: [string, () => void][] = [
+      ["looked at again", () => document.dispatchEvent(new Event("visibilitychange"))],
+      ["looked at again beside another window", () => window.dispatchEvent(new Event("focus"))],
+      ["restored", () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }))],
+      ["lying open", () => vi.advanceTimersByTime(4 * 60_000)],
+    ];
+    for (const [how, happens] of ways) {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const b = browser();
+      const { id } = b.signIn("A");
+      const tab = await open();
+      const asked = () => b.paths().filter((p) => p === "POST /v1/admin/session/keep-alive").length;
+      await act(async () => happens());
+      await settle();
+      expect([how, asked()]).toEqual([how, 1]);
+      expect(tab.session.state).toEqual(signedInAs("A"));
+      b.over.add(id);
+      await act(async () => happens());
+      await settle();
+      expect([how, tab.session.state]).toEqual([how, { ...signedInAs("A"), expired: true }]);
+      // Over: it asks no more.
+      const before = asked();
+      await act(async () => happens());
+      expect(asked()).toBe(before);
+      tab.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it("is not a mistyped code: setting up the authenticator app with a wrong one leaves the person signed in", async () => {
+    const b = browser((path) => (path === "/v1/admin/me/totp/confirm" ? refusal(401, "code_wrong") : path === "/v1/admin/me/totp" ? refusal(401, "code_used") : null));
+    b.signIn("A");
+    const tab = await open();
+    for (const path of ["/v1/admin/me/totp/confirm", "/v1/admin/me/totp"]) {
+      await act(() => expect(tab.api.api(path, { method: "POST", body: { code: "000000" } })).rejects.toMatchObject({ status: 401 }));
+      expect(tab.session.state).toEqual(signedInAs("A"));
+    }
+  });
+
+  it("a refusal for the session of before ends nothing: the request goes once more, on the one this tab is on now", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let first = true;
+    const b = browser(async () => {
+      if (!first) return json({ ok: true });
+      first = false;
+      await held;
+      return refusal(401, "session_ended");
+    });
+    b.signIn("A");
+    const tab = await open();
+    const slow = tab.api.api("/v1/admin/slow");
+    b.signIn("A");
+    await act(() => tab.api.api("/v1/admin/me"));
+    release();
+    await act(() => expect(slow).resolves.toEqual({ ok: true }));
+    expect(tab.session.state).toEqual(signedInAs("A"));
+  });
+});
+
+describe("signing out", () => {
+  it("that does not reach the server says so, shows nothing of the person, and tries again", async () => {
+    const b = browser();
+    b.signIn("A");
+    const [one, two] = [await open(), await open()];
+    b.offline = true;
+    await act(() => one.session.signOut());
+    expect(one.session.state).toEqual({ status: "loading", failed: "sign-out" });
+    await settle();
+    // Nothing was ended, so the other tab was told nothing.
+    expect(two.session.state).toEqual(signedInAs("A"));
+    b.offline = false;
+    await act(() => one.session.retry());
+    await settle();
+    expect(b.cookie).toBeNull();
+    for (const tab of [one, two]) expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
+  it("of a session already over is a sign-out all the same", async () => {
+    const b = browser();
+    const { id } = b.signIn("A");
+    const tab = await open();
+    b.over.add(id);
+    await act(() => tab.session.signOut());
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+  });
+});
+
+describe("a tab inside a customer's console", () => {
+  /** The operator signed in on this browser, and the tab opened for the customer. */
+  async function inside() {
+    const b = browser(() => json({ rows: [] }));
+    const { id } = b.signIn("O");
+    b.support = { of: id };
+    const tab = await open(() => location.pathname === "/console/assistenza");
+    await act(() => tab.session.enterSupport(SUPPORT));
+    await settle();
+    return { b, tab };
+  }
+  const at = (path: string) => history.replaceState(null, "", path);
+  afterEach(() => at("/console/"));
+
+  it("is on the support session alone, and still is after a reload; the name is in this tab's storage only", async () => {
+    at("/console/assistenza");
+    const { b, tab } = await inside();
+    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE });
+    // Beside it, the public id of the operator's session it was entered from: neither is a credential.
+    expect([sessionStorage.getItem(KEPT), sessionStorage.getItem(KEPT_FROM), sessionStorage.length, localStorage.length, location.href.includes("sps_")]).toEqual([SUPPORT, b.cookie!.id, 2, 0, false]);
+    tab.close();
+    at("/console/");
+    const before = b.calls.length;
+    const again = await open();
+    expect(again.session.state).toEqual({ status: "signed-in", me: INSIDE });
+    await act(() => again.api.api("/v1/admin/sources"));
+    // Every call names the support session: none is made as the operator.
+    expect(b.calls.slice(before).map((c) => c.session)).toEqual([SUPPORT, SUPPORT]);
+  });
+
+  it("is not kept alive: it ends without use, as the customer was told", async () => {
+    at("/console/assistenza");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { b } = await inside();
+    vi.advanceTimersByTime(60 * 60_000);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(b.paths()).not.toContain("POST /v1/admin/session/keep-alive");
+  });
+
+  it("ended from elsewhere: it says so, now and after a reload, and never turns into the operator's own console", async () => {
+    at("/console/assistenza");
+    const { b, tab } = await inside();
+    b.support = null;
+    await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
+    await settle();
+    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true });
+    expect([sessionStorage.getItem(KEPT), sessionStorage.getItem(KEPT_FROM)]).toEqual([null, null]);
+    // Closed while the tab was away: the reload finds it over.
+    tab.close();
+    at("/console/");
+    sessionStorage.setItem(KEPT, SUPPORT);
+    sessionStorage.setItem(KEPT_FROM, b.cookie!.id);
+    const again = await open();
+    expect(again.session.state).toEqual({ status: "signed-out", ended: true, support: true });
+    await said("in");
+    expect(again.session.state).toEqual({ status: "signed-out", ended: true, support: true });
+    expect(b.cookie!.who).toBe("O");
+  });
+
+  it.each([["out", {}], ["in", { replaced: true }]] as const)("ends as the operator signs %s in another tab, and knows when it was a new sign-in", async (what, why) => {
+    at("/console/assistenza");
+    const { tab } = await inside();
+    await said(what);
+    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true, ...why });
+    expect(tab.api.sessionId()).toBeNull();
+  });
+
+  it("knows that a new sign-in replaced the operator's also when no tab said so (one made in the classic console), at once and after a reload", async () => {
+    at("/console/assistenza");
+    const { b, tab } = await inside();
+    const from = b.cookie!.id;
+    b.signIn("O");
+    await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
+    await settle();
+    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true, replaced: true });
+    tab.close();
+    at("/console/");
+    for (const [kept, why] of [[from, { replaced: true }], [b.cookie!.id, {}], [null, {}]] as const) {
+      sessionStorage.setItem(KEPT, SUPPORT);
+      if (kept) sessionStorage.setItem(KEPT_FROM, kept);
+      const again = await open();
+      expect(again.session.state).toEqual({ status: "signed-out", ended: true, support: true, ...why });
+      expect(sessionStorage.length).toBe(0);
+      again.close();
+    }
+    // Nobody signed in since: only that it is over.
+    sessionStorage.setItem(KEPT, SUPPORT);
+    sessionStorage.setItem(KEPT_FROM, from);
+    b.cookie = null;
+    expect((await open()).session.state).toEqual({ status: "signed-out", ended: true, support: true });
+  });
+
+  it("reloaded once it is over, a sign-in in another tab while it asks why does not open that person's console in it", async () => {
+    const b = browser();
+    const from = b.signIn("O").id;
+    b.signIn("O");
+    sessionStorage.setItem(KEPT, SUPPORT);
+    sessionStorage.setItem(KEPT_FROM, from);
+    const server = globalThis.fetch;
+    let told = false;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path === "/auth/console-session" && !told) {
+        told = true;
+        const bus = new BroadcastChannel(CHANNEL);
+        bus.postMessage("in");
+        await new Promise((r) => setTimeout(r, 10));
+        bus.close();
+      }
+      return server(path, init);
+    });
+    const tab = await open();
+    await settle();
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: true, support: true, replaced: true });
+    expect(b.calls.map((c) => [c.path, c.session])).toEqual([["/v1/admin/me", SUPPORT], ["/auth/console-session", undefined]]);
+  });
+
+  it("is left alone when it is left: the operator's other tabs stay signed in", async () => {
+    at("/console/assistenza");
+    const { b, tab } = await inside();
+    at("/console/");
+    const heard = vi.fn();
+    const bus = new BroadcastChannel(CHANNEL);
+    bus.onmessage = heard;
+    await act(() => tab.session.signOut());
+    await settle();
+    bus.close();
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false, support: true });
+    expect(b.calls.at(-1)).toMatchObject({ path: "/v1/admin/logout", session: SUPPORT });
+    expect([heard.mock.calls.length, b.cookie!.who, sessionStorage.getItem(KEPT)]).toEqual([0, "O", null]);
+  });
+
+  it("goes nowhere on a name that is not one, or that the server refuses", async () => {
+    at("/console/assistenza");
+    const b = browser();
+    b.signIn("O");
+    const tab = await open(() => true);
+    for (const name of ["ses_O1", "", "sps_short", `${SUPPORT}x`, SUPPORT]) await act(() => expect(tab.session.enterSupport(name)).rejects.toBeInstanceOf(Error));
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+    expect(b.calls.map((c) => c.session)).toEqual([SUPPORT]);
+    expect(sessionStorage.getItem(KEPT)).toBeNull();
+    // Something else under the key (another page's, a hand's): not a name, so the browser's own session is opened.
+    at("/console/");
+    sessionStorage.setItem(KEPT, "ga_cc_something");
+    expect((await open()).session.state).toEqual(signedInAs("O"));
+  });
+});
