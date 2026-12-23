@@ -2555,6 +2555,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         }
         if (!input.isConnected) return;
         if (revision !== at) return draftNote.replaceChildren(tx("The draft was not used: the reply changed while it was being written."));
+        // For a browser that does not size the box by its text (look.css).
         toFill = r.toFill ?? [];
         input.value = r.draft;
         input.dispatchEvent(new Event("input", { bubbles: true }));

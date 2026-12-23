@@ -27,6 +27,12 @@
 - **«Send» ends the row of the reply box at every width.** What the row says about delivery gives way.
 - **Under the notice of a new version the Inbox ends inside the window**, with its reply box whole.
 - **A request with one button has it beside its title**, which takes two lines, and the facts under it are whole.
+- **The reply box is as tall as what is written**, up to a third of the window (six lines on a phone), then it scrolls by whole
+  lines. The newest message stays right over it.
+- **Choosing a filter in the Inbox moves nothing**: «Filters (1)» counts it, as on the other pages. In the panel each filter has
+  its name over it and is as wide as the panel.
+- **The tick box of a request shows at the end of its last line**, with no empty column kept for it at the left. «Select» ends
+  where the search does when there is no bell beside it.
 - **«Groups» says what happens without any**: every request reaches everyone who can answer.
 
 ## Per i clienti
@@ -41,4 +47,5 @@
   apre da «Canali», con una ricerca per nome.
 - **L'elenco delle richieste non ha più righe vuote** e, se non attende nessuno, lo dice una volta sola.
 - **Nell'elenco un simbolo segnala chi aspetta oltre il limite** e chi segue la richiesta, non più solo il colore.
+- **La casella di risposta cresce con il testo** e, quando è piena, scorre per righe intere.
 - **«Invia» resta sempre in fondo alla riga** e la casella di risposta è sempre intera nella finestra.

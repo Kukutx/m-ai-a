@@ -371,10 +371,13 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 /* The reply box as a card: the text, then a row of compact tools and Send. */
 .ib-composer{margin:0 var(--ib-pad,18px) var(--space-4);padding:var(--space-2) var(--space-3) var(--space-2);border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs);gap:var(--space-1)}
 .ib-composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 30%,transparent)}
-.ib-input{border:0;background:transparent;padding:6px 2px;min-height:64px}
+/* As tall as what is written, up to a third of the window (six lines on a phone); then it scrolls. Its height is whole
+   lines and the room above and below is outside it, so scrolled it never shows half a line. */
+.ib-input{border:0;background:transparent;margin-block:8px;padding:0 2px;field-sizing:content;min-height:2lh;max-height:round(down,33vh,1lh)}
 .ib-input:focus{box-shadow:none}
-/* A phone: the reply box is tall enough for its longest hint (three lines), not cut in the middle of one. */
-@media (max-width:480px){.ib-input{min-height:calc(3lh + 12px)}}
+@media (max-width:900px){.ib-input{max-height:6lh}}
+/* A phone: tall enough for its longest hint (three lines), not cut in the middle of one. */
+@media (max-width:480px){.ib-input{min-height:3lh}}
 .ib-tools{gap:var(--space-1);padding-top:var(--space-1);border-top:1px solid var(--divider)}
 .ib-tools .btn.ib-tool{padding:4px 10px;font-size:var(--text-xs);color:var(--fg);background:transparent}
 .ib-tools .btn.ib-tool:hover{background:var(--hover)}
