@@ -114,7 +114,7 @@ export function robotsRuleMatches(rule: string, path: string): boolean {
   return anchored ? path.length - tail.length >= at && path.endsWith(tail) : path.indexOf(tail, at) >= 0;
 }
 
-/** Each site's rules once, the longest first and Allow before a Disallow of the same length; `searched`: how many have a `*`. */
+/** Each site's rules once, the longest first and Allow before a Disallow of the same length; `searched`: the characters of those with a `*`. */
 interface OrderedRules {
   rules: { rule: string; allow: boolean }[];
   searched: number;
@@ -126,23 +126,24 @@ function orderedRules(robots: Robots): OrderedRules {
     const of = (list: string[], allow: boolean) => [...new Set(list)].map((rule) => ({ rule, allow }));
     // The sort keeps the order of rules of one length.
     const rules = [...of(robots.allow, true), ...of(robots.disallow, false)].sort((a, b) => b.rule.length - a.rule.length);
-    ordered = { rules, searched: rules.filter((r) => r.rule.includes("*")).length };
+    ordered = { rules, searched: rules.reduce((n, r) => (r.rule.includes("*") ? n + r.rule.length : n), 0) };
     ORDERED.set(robots, ordered);
   }
   return ordered;
 }
 
 /**
- * Characters read at most to match one address: each rule with a `*` may read all of it. Rules in their hundreds leave
- * room for any address; past it (ten thousand such rules and an address of over 2,000 characters) the address counts as
- * closed, since leaving a rule out may only forbid more.
+ * Comparisons of characters at most to match one address: the characters of the rules with a `*` times those of the
+ * address, as each part of a rule may be tried at each place. 50 KiB of such rules leave room for an address of 7,800
+ * characters, a whole file of them for one of 760; past it the address counts as closed, since leaving a rule out may
+ * only forbid more.
  */
-export const ROBOTS_MATCH_MAX_CHARS = 20_000_000;
+export const ROBOTS_MATCH_MAX = 400_000_000;
 
 /** Longest matching rule wins; Allow wins a tie (RFC 9309). A path no rule matches is allowed. */
 export function robotsAllows(robots: Robots, pathAndQuery: string): boolean {
   const { rules, searched } = orderedRules(robots);
-  if (searched * pathAndQuery.length > ROBOTS_MATCH_MAX_CHARS) return false;
+  if (searched * pathAndQuery.length > ROBOTS_MATCH_MAX) return false;
   return rules.find((r) => robotsRuleMatches(r.rule, pathAndQuery))?.allow ?? true;
 }
 

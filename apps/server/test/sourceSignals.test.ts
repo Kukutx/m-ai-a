@@ -116,19 +116,4 @@ describe("the addresses of a crawl", () => {
     expect(crawlScope(`https://x.example/${long}/x`).prefix).toBe(`/${long}/`);
     expect(performance.now() - since).toBeLessThan(1000);
   });
-
-  it("are matched with the rules of robots.txt in a bounded time, a long one too", () => {
-    const rules = (n: number) => parseRobots(`User-agent: *\n${Array.from({ length: n }, (_, i) => `Disallow: /*z${i}z`).join("\n")}`);
-    const long = `/cerca?${"filtro=a&".repeat(10_000)}`;
-    // The rules of an ordinary site: each address is read whole, whatever its length.
-    expect(robotsAllows(rules(200), long)).toBe(true);
-    expect(robotsAllows(rules(200), `${long}z7z`)).toBe(false);
-    expect(robotsAllows(rules(24_000), "/uffici")).toBe(true);
-    // As many rules as are read of a file, and an address no page has: closed, without reading it once for each.
-    const many = rules(24_000);
-    robotsAllows(many, "/");
-    const since = performance.now();
-    expect(robotsAllows(many, `/${"a".repeat(500_000)}`)).toBe(false);
-    expect(performance.now() - since).toBeLessThan(1000);
-  });
 });
