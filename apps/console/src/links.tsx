@@ -59,12 +59,9 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
   const { t } = useI18n();
   const support = useSupport();
   const here = opensHere({ pageId, open, query });
-  if (support) {
-    // Support access opens this console alone, and not all of it: its page without the item where there is one, else the
-    // words without a link; a button that would lead nowhere is not there.
-    const page = findPage(pageId)?.page;
-    if (!page || closedToSupport(page)) return "data-slot" in rest ? null : <span>{children}</span>;
-  }
+  // Support access opens this console alone, and not all of it: its page without the item where there is one, else the
+  // words without a link; a button that would lead nowhere is not there.
+  if (useClosedPage(pageId)) return "data-slot" in rest ? null : <span>{children}</span>;
   if (here || support) {
     const days = Number(query?.days);
     return (
@@ -96,6 +93,13 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
 export function useSupport(): boolean {
   const { state } = useSession();
   return state.status === "signed-in" && state.me.type === "support";
+}
+
+/** Whether the console is open with support access and that access does not open the page: a sentence that sends there is left out. */
+export function useClosedPage(pageId: string): boolean {
+  const support = useSupport();
+  const page = findPage(pageId)?.page;
+  return support && (!page || closedToSupport(page));
 }
 
 /** Whether the person may open a page: their permissions, and, inside a customer's console, what support access reads. */

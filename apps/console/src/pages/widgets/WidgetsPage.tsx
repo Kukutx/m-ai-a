@@ -14,6 +14,7 @@ import { useQueryKey } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
 import { LongText } from "../../shell/LongText";
 import { PageHeading } from "../../shell/PageHeading";
+import { useSupport } from "../../links";
 import { ClassicConsoleLink } from "../ClassicPage";
 
 /** "https://www.example.com" → "www.example.com". */
@@ -24,6 +25,8 @@ export function WidgetsPage() {
   const key = useQueryKey();
   const widgets = useQuery({ queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) });
   const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) });
+  // The provider's support access does not open the classic console, where widgets are made and changed.
+  const support = useSupport();
   const assistantName = (id: string) => assistants.data?.find((a) => a.id === id)?.name ?? "—";
 
   return (
@@ -44,7 +47,9 @@ export function WidgetsPage() {
               <SquareMousePointer aria-hidden="true" />
             </EmptyMedia>
             <EmptyTitle>{t("No widgets yet")}</EmptyTitle>
-            <EmptyDescription>{t("Create the first one in the classic console: it gives you the code to paste into your site.")}</EmptyDescription>
+            <EmptyDescription>
+              {support ? t("The customer's own people see to it.") : t("Create the first one in the classic console: it gives you the code to paste into your site.")}
+            </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <ClassicConsoleLink pageId="widgets" />
@@ -121,10 +126,12 @@ export function WidgetsPage() {
               </TableBody>
             </Table>
           </div>
-          <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
-            <ClassicConsoleLink pageId="widgets" />
-          </div>
+          {support ? null : (
+            <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
+              <ClassicConsoleLink pageId="widgets" />
+            </div>
+          )}
         </div>
       )}
     </>

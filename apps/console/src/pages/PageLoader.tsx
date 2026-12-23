@@ -58,6 +58,12 @@ function Loading() {
 
 let prefetched = false;
 
+/** The built pages this person may open (`support`: with the provider's support access). */
+export const pagesToPrefetch = (can: (perm: Page["perm"]) => boolean, support: boolean): string[] =>
+  GROUPS.flatMap((g) => g.pages)
+    .filter((p) => p.built && can(p.perm) && !(support && closedToSupport(p)))
+    .map((p) => p.id);
+
 /** After the first page is on screen: the other built pages this person may open, once per visit. */
 function PrefetchOthers() {
   const session = useSessionIfAny();
@@ -65,9 +71,7 @@ function PrefetchOthers() {
     if (prefetched || !session) return;
     prefetched = true;
     const support = session.state.status === "signed-in" && session.state.me.type === "support";
-    const ids = GROUPS.flatMap((g) => g.pages)
-      .filter((p) => p.built && session.can(p.perm) && !(support && closedToSupport(p)))
-      .map((p) => p.id);
+    const ids = pagesToPrefetch(session.can, support);
     window.setTimeout(() => ids.forEach(prefetchPage), PREFETCH_MS);
   }, [session]);
   return null;

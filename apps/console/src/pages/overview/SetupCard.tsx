@@ -10,7 +10,7 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { PageLink } from "../../links";
+import { PageLink, useSupport } from "../../links";
 import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
@@ -106,6 +106,8 @@ export function useSetup(enabled: boolean, ready: boolean): { facts: SetupFacts 
 export function SetupCard({ facts }: { facts: SetupFacts | null }) {
   const { t } = useI18n();
   const { can } = useSession();
+  // The quick setup is in the classic console, which the provider's support access does not open.
+  const support = useSupport();
   if (!facts) return null;
   const { steps, quick } = setupSteps(facts);
   const done = steps.filter((s) => s.done).length;
@@ -119,7 +121,7 @@ export function SetupCard({ facts }: { facts: SetupFacts | null }) {
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-4">
-          {quick && can("config:write") ? (
+          {quick && can("config:write") && !support ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button asChild>
                 <PageLink pageId="overview" open="quick-setup">

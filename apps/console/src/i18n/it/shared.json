@@ -269,5 +269,6 @@
   "The current password or code is wrong.": "La password attuale o il codice sono errati.",
   "Your session ended or the key was revoked: sign in again, then try again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo, poi riprova.",
   "Your session ended or the key was revoked: sign in again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo.",
-  "Your session has ended: sign in again, then add the passkey.": "La sessione è terminata: accedi di nuovo, poi aggiungi la passkey."
+  "Your session has ended: sign in again, then add the passkey.": "La sessione è terminata: accedi di nuovo, poi aggiungi la passkey.",
+  "The customer's own people see to it.": "Se ne occupano le persone del cliente."
 }

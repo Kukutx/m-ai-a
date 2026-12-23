@@ -17,7 +17,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Info } from "lucide-react";
 import { intoView } from "../inView";
 import { useInstallation } from "../languages/installation";
-import { PageLink } from "../links";
+import { PageLink, useSupport } from "../links";
 import { api, ApiError } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
 import { ErrorNotice } from "../shell/ErrorNotice";
@@ -110,7 +110,9 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   const refresh = useRefreshReadiness();
   const [tone, label] = STATE[item.state === "todo" ? (item.later ? "later" : item.severity) : item.state] ?? ["warning", item.state];
   const c = item.confirmation;
-  const canWrite = can("config:write");
+  // A confirmation is the customer's own word: the provider's support access gives, renews and withdraws none.
+  const support = useSupport();
+  const canWrite = can("config:write") && !support;
   const [confirming, setConfirming] = React.useState(false);
   const [withdrawing, setWithdrawing] = React.useState(false);
   const [failed, setFailed] = React.useState<unknown>(null);

@@ -16,7 +16,7 @@ import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/c
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { PageLink } from "../../links";
+import { PageLink, useClosedPage } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { AnswerText } from "../../shell/AnswerText";
@@ -56,6 +56,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const [details, setDetails] = React.useState<RunTrace | null>(null);
   const { can } = useSession();
   const corrects = can("knowledge:write");
+  const inboxClosed = useClosedPage("inbox");
   /** The reply being corrected, and what was saved for the others in this visit (each says so on its button). */
   const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
   const [saved, setSaved] = React.useState<ReadonlyMap<string, SavedHere>>(new Map());
@@ -74,7 +75,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
             {wait ? <span className="block">{`${t("Request for a person")}: ${wait}`}</span> : null}
           </DialogDescription>
           {/* An open request is handled in the Inbox: one step there, on this request. */}
-          {tab ? (
+          {tab && !inboxClosed ? (
             <p className="text-sm">
               <PageLink pageId="inbox" query={{ tab, c: c.id }} className="text-primary underline underline-offset-4">
                 {t("Open in the Inbox")}

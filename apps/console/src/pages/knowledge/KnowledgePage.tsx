@@ -15,7 +15,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { useI18n } from "@m-ai-a/ui/i18n";
+import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { BookOpen, Check, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
@@ -274,7 +274,7 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
           <span className="break-words">{accessText(t, s.access)}</span>
         </span>
       )}
-      {readsWithHeaders(s.type) && rights.edit && !rights.editApi ? <span className="text-sm text-muted-foreground">{t("Only the Owner and Admin roles can change it.")}</span> : null}
+      {readsWithHeaders(s.type) && rights.edit && !rights.editApi ? <span className="text-sm text-muted-foreground">{t(rights.apiReason(msg("Only the Owner and Admin roles can change it.")))}</span> : null}
       {headersUnreadable(s) ? <HeadersUnreadable /> : null}
     </div>
   );

@@ -255,6 +255,7 @@
   "The question lines are too long together ({0} of {1} characters): remove some.": "Le righe della domanda insieme sono troppo lunghe ({0} di {1} caratteri): rimuovine alcune.",
   "The response is not a list of items.": "La risposta non è un elenco di elementi.",
   "API sources and feeds: only Owners and Admins can add, change or test them.": "Fonti API e feed: solo proprietari e amministratori possono aggiungerli, modificarli o provarli.",
+  "Support access does not add or change API sources and feeds: they can hold an address's credentials.": "L'accesso di assistenza non aggiunge né modifica fonti API e feed: possono contenere le credenziali di un indirizzo.",
   "The saved headers cannot be read: they were saved under another server key.": "Le intestazioni salvate non sono leggibili: sono state salvate con un'altra chiave del server.",
   "The secure connection failed: the certificate of the site is not valid.": "La connessione sicura non è riuscita: il certificato del sito non è valido.",
   "The server there answered with error {0}.": "Il server di destinazione ha risposto con l'errore {0}.",
