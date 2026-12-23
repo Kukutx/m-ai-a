@@ -77,7 +77,7 @@ export default {
   handoffClosed: "Ihre Anfrage wurde abgeschlossen. Sie können dem Assistenten weiterhin Fragen stellen.",
   messagePerson: "Nachricht schreiben…",
   memoryUpdated: "Erinnerung aktualisiert",
-  stepSearch: "Suche in der Wissensdatenbank",
+  stepSearch: "Suche in den Informationen der Website",
   stepHandoff: "Team wird kontaktiert",
   stepPlaybook: "Anleitung wird gelesen",
   stepPage: "Seite wird gelesen",

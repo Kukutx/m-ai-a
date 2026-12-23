@@ -6,9 +6,9 @@ export default {
   englishName: "Portuguese",
   address: { default: "informal", formal: { takeoverGreeting: "Olá, sou {operator}. Em que posso ajudar?" } },
   messages: {
-    extractiveIntro: "Veja o que encontrei na documentação:",
+    extractiveIntro: "Veja o que encontrei nas fontes disponíveis:",
     extractiveNothing:
-      "Não encontrei nada sobre isso na documentação que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato com a equipe de atendimento.",
+      "Não encontrei nada sobre este assunto nas fontes que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato diretamente com a organização.",
     refusal: "Desculpe, não posso ajudar com essa solicitação.",
     failed: {
       model_error: "O serviço de IA está temporariamente indisponível. Tente novamente em instantes.",
@@ -34,7 +34,7 @@ export default {
     draftNothingNew: "O visitante não escreveu nada desde a última resposta da equipe.",
     draftFailed: "O modelo não retornou um rascunho. Tente novamente ou verifique o modelo em Modelos de IA.",
     teamName: "Equipe de atendimento",
-    searchStep: "Pesquisando na base de conhecimento",
+    searchStep: "Pesquisando nas informações do site",
     pageStep: "Lendo a página",
     handoffStep: "Contatando a equipe",
     playbookStep: "Consultando o guia",
@@ -147,8 +147,10 @@ export default {
       leaveRequestSent: "Obrigado: um atendente vai responder aqui o mais breve possível.",
     },
   },
-  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  // For a public administration (ServerLanguage.publicSector).
   publicSector: {
+    extractiveNothing:
+      "Não encontrei nada sobre este assunto nas fontes que posso consultar. Pode ajudar reformular a pergunta ou procurar o setor responsável.",
     handoffLine: "A solicitação vai para a equipe do escritório.",
     channelQueued: "Uma pessoa do escritório vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
   },

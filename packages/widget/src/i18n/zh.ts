@@ -77,7 +77,7 @@ export default {
   handoffClosed: "您的人工服务请求已结束，可以继续向 AI 助手提问。",
   messagePerson: "输入消息…",
   memoryUpdated: "已更新记忆",
-  stepSearch: "正在检索知识库",
+  stepSearch: "正在检索网站信息",
   stepHandoff: "正在联系工作人员",
   stepPlaybook: "正在查看操作指南",
   stepPage: "正在阅读页面",

@@ -6,9 +6,9 @@ export default {
   englishName: "French",
   address: { default: "formal", informal: { takeoverGreeting: "Salut, je suis {operator}. Comment je peux t'aider ?" } },
   messages: {
-    extractiveIntro: "Voici ce que j'ai trouvé dans la documentation :",
+    extractiveIntro: "Voici ce que j'ai trouvé dans les sources disponibles :",
     extractiveNothing:
-      "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Il est possible de reformuler la question ou de contacter l'équipe d'assistance.",
+      "Je n'ai rien trouvé à ce sujet dans les sources que je peux consulter. Il est possible de reformuler la question ou de contacter directement l'organisation.",
     refusal: "Désolé, je ne peux pas répondre à cette demande.",
     failed: {
       model_error: "Le service d'IA est momentanément indisponible. Veuillez réessayer dans un instant.",
@@ -34,7 +34,7 @@ export default {
     draftNothingNew: "Le visiteur n'a rien écrit depuis la dernière réponse de l'équipe.",
     draftFailed: "Le modèle n'a pas renvoyé de brouillon. Réessayez ou vérifiez le modèle dans Modèles d'IA.",
     teamName: "Équipe d'assistance",
-    searchStep: "Recherche dans la base de connaissances",
+    searchStep: "Recherche dans les informations du site",
     pageStep: "Lecture de la page",
     handoffStep: "Contact avec l'équipe",
     playbookStep: "Lecture du guide",
@@ -145,8 +145,10 @@ export default {
       leaveRequestSent: "Merci : un conseiller vous répondra ici dès que possible.",
     },
   },
-  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  // For a public administration (ServerLanguage.publicSector).
   publicSector: {
+    extractiveNothing:
+      "Je n'ai rien trouvé à ce sujet dans les sources que je peux consulter. Il est possible de reformuler la question ou de s'adresser au service compétent.",
     handoffLine: "La demande est transmise au personnel du bureau.",
     channelQueued: "Une personne du bureau vous répondra ici, dans cette conversation, dès que possible. Vous pouvez fermer l'application : la réponse arrivera ici.",
   },

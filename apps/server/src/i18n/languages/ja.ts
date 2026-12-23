@@ -6,9 +6,9 @@ export default {
   englishName: "Japanese",
   address: { default: "formal", informal: { takeoverGreeting: "こんにちは、{operator}です。何か手伝えることはある？" } },
   messages: {
-    extractiveIntro: "ドキュメントで見つかった内容は次のとおりです：",
+    extractiveIntro: "利用できる情報源で見つかった内容は次のとおりです：",
     extractiveNothing:
-      "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、運営元に直接お問い合わせください。",
+      "参照できる情報源には、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、運営元に直接お問い合わせください。",
     refusal: "申し訳ありませんが、このご依頼にはお応えできません。",
     failed: {
       model_error: "AI サービスは一時的に利用できません。しばらくしてからもう一度お試しください。",
@@ -34,7 +34,7 @@ export default {
     draftNothingNew: "チームの最後の返信以降、訪問者は何も書いていません。",
     draftFailed: "モデルから下書きが返されませんでした。もう一度お試しいただくか、「AI モデル」でモデルを確認してください。",
     teamName: "サポート担当",
-    searchStep: "ナレッジベースを検索中",
+    searchStep: "サイトの情報を検索中",
     pageStep: "ページを確認中",
     handoffStep: "担当者に連絡中",
     playbookStep: "手順を確認中",
@@ -144,10 +144,10 @@ export default {
       leaveRequestSent: "ありがとうございます。担当者からできるだけ早くここで返信します。",
     },
   },
-  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  // For a public administration (ServerLanguage.publicSector).
   publicSector: {
     extractiveNothing:
-      "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
+      "参照できる情報源には、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
     handoffLine: "リクエストは窓口の担当者に届きます。",
     // The same as the usual line: it names no office.
     channelQueued: "担当者がこのチャットでできるだけ早く返信します。アプリを閉じても大丈夫です。返信はここに届きます。",

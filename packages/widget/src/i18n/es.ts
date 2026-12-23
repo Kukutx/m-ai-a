@@ -77,7 +77,7 @@ export default {
   handoffClosed: "Tu solicitud se ha cerrado. Puedes seguir preguntando al asistente.",
   messagePerson: "Escribe un mensaje…",
   memoryUpdated: "Memoria actualizada",
-  stepSearch: "Buscando en la base de conocimiento",
+  stepSearch: "Buscando en la información del sitio",
   stepHandoff: "Contactando con el equipo",
   stepPlaybook: "Consultando la guía",
   stepPage: "Leyendo la página",

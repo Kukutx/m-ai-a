@@ -7,9 +7,9 @@ export default {
   englishName: "English",
   address: {},
   messages: {
-    extractiveIntro: "Here is what I found in the documentation:",
+    extractiveIntro: "Here is what I found in the available sources:",
     extractiveNothing:
-      "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team.",
+      "I couldn't find anything on this topic in the sources I can consult. Try rephrasing your question, or contact the organisation directly.",
     refusal: "Sorry, I can't help with that request.",
     failed: {
       model_error: "The AI service is temporarily unavailable. Please try again in a moment.",
@@ -34,7 +34,7 @@ export default {
     draftNothingNew: "The visitor has not written since the team's last reply.",
     draftFailed: "The model did not return a draft. Try again, or check the model under AI models.",
     teamName: "Support team",
-    searchStep: "Searching the knowledge base",
+    searchStep: "Searching the site's information",
     pageStep: "Reading the page",
     handoffStep: "Contacting the team",
     playbookStep: "Reading the guide",
@@ -144,8 +144,10 @@ export default {
       leaveRequestSent: "Thank you: an operator will reply to you here as soon as possible.",
     },
   },
-  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  // For a public administration (ServerLanguage.publicSector).
   publicSector: {
+    extractiveNothing:
+      "I couldn't find anything on this topic in the sources I can consult. Try rephrasing your question, or contact the relevant office.",
     handoffLine: "Your request goes to the office staff.",
     channelQueued: "Someone from the office will answer you here, in this chat, as soon as possible. You can close the app: the answer will arrive here.",
   },
