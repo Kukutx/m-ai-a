@@ -26,6 +26,7 @@
 .help-topics :is(h3,h4){margin:var(--space-3) 0 4px;font-size:.75rem;font-weight:600;color:var(--muted)}
 .help-topics ul{display:grid;margin:0;padding:0;list-style:none}
 .help-topic{justify-content:flex-start;width:100%;min-height:2.25rem;padding-inline:8px;text-align:start;white-space:normal;font-weight:400}
+.help-topics .btn{color:var(--accent)}
 @media (pointer:coarse){.help-topic{min-height:2.75rem}}
 .help-starter{justify-content:flex-start;width:100%;min-height:2.75rem;text-align:start;white-space:normal;font-weight:500;color:var(--accent)}
 .help-turn+.help-turn{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--border)}
@@ -49,7 +50,7 @@
 .help-pages .btn{color:var(--accent);font-weight:600}
 .help-pages p{flex:1 1 100%;margin:0}
 .help-from{font-size:.8125rem;color:var(--muted)}
-.help-from>summary{padding-block:4px;cursor:pointer}
+.help-from>summary{padding-block:4px}
 .help-from>.help-parts{margin-top:6px;color:var(--fg)}
 .help-parts{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 .help-part{border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel)}

@@ -228,7 +228,7 @@ describe("the conversation in the Help panel", () => {
   it("puts the answer first, its source in one closed line, and links only to the console's pages this person opens", async () => {
     await askAndAnswer("How do I add a website?", written("Press **Add source**.", [{ page: "knowledge", open: true, roles: [] }, { page: "team", open: false, roles: ["owner"] }, { page: "https://evil.example", open: true, roles: [] }]));
     const kids = [...$(".help-answer")!.children].map((el) => el.className);
-    expect(kids).toEqual(["help-text", "help-pages", "help-from"]);
+    expect(kids).toEqual(["help-text", "help-pages", "small help-from"]);
     expect([...document.querySelectorAll(".help-pages a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open Knowledge", "#/knowledge"]]);
     const from = $(".help-from") as HTMLDetailsElement;
     expect(from.open).toBe(false);
@@ -308,7 +308,7 @@ describe("the Help panel for the keyboard and screen readers", () => {
 
   it("without a model, gives the steps of a «How to», or a part's first lines with the rest one click away", async () => {
     await askAndAnswer("How do I add a colleague?", reply({ reason: "no_model", more: [STEPS, PART], pages: [{ page: "team", open: true, roles: [] }] }));
-    expect([...last().children].map((el) => el.className)).toEqual(["help-first", "help-pages", "help-from"]);
+    expect([...last().children].map((el) => el.className)).toEqual(["help-first", "help-pages", "small help-from"]);
     expect(last().querySelector("h4")!.textContent).toBe("Add a colleague");
     // No Markdown renderer here: the steps as a list are in e2e/console-help.spec.js.
     expect(last().querySelector(".help-first .help-text")!.textContent).toMatch(/^They get an invitation\.\s+1\. Press \*\*Invite\*\*\.\s+2\. Pick the role\.$/);

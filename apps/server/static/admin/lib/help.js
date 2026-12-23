@@ -122,7 +122,7 @@ const partNode = (part, md) =>
 /** Where an answer comes from, in one line; opened, the parts of the guide. */
 function sources(parts, md) {
   if (!parts.length) return null;
-  return h("details", { class: "help-from" }, h("summary", { text: tx("From the guide: {0}", parts.map(nameOf).join(", ")) }), h("div", { class: "help-parts" }, parts.map((p) => partNode(p, md))));
+  return h("details", { class: "small help-from" }, h("summary", { text: tx("From the guide: {0}", parts.map(nameOf).join(", ")) }), h("div", { class: "help-parts" }, parts.map((p) => partNode(p, md))));
 }
 
 /** The pages an answer is about: a button to each this person can open, and who can do what they cannot. */
@@ -176,7 +176,7 @@ function answered(r, md, question) {
     // A topic chosen from the list is its own heading.
     h("div", { class: "help-first" }, nameOf(first) === question ? null : h("h4", { text: nameOf(first) }), first.lead ? h("div", { class: "help-text" }, answerNode(first.lead, md)) : null),
     pageLinks(r.pages),
-    read.length ? h("details", { class: "help-from", open: !first.lead }, h("summary", { text: tx("Read in the guide") }), h("div", { class: "help-parts" }, read.map((p) => partNode(p, md)))) : null,
+    read.length ? h("details", { class: "small help-from", open: !first.lead }, h("summary", { text: tx("Read in the guide") }), h("div", { class: "help-parts" }, read.map((p) => partNode(p, md)))) : null,
   ];
 }
 
