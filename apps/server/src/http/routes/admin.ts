@@ -122,6 +122,7 @@ import { documentEvent } from "../../knowledge/eventDates.js";
 import { encrypt } from "../../lib/crypto.js";
 import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
+import { withoutWords } from "../../lib/audit.js";
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
 import { redactPii } from "../../lib/pii.js";
@@ -918,6 +919,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const { fromVisitor, origin, ...input } = body;
       const r = await saveAnswer(s.ingest, src, fromVisitor ? { ...input, question: redactPii(input.question), fromVisitor } : input, actorName(c));
       if (!r) throw notFound("answer");
+      // Written from a conversation, or with a visitor's words as its question: the audit log keeps the lengths.
+      if (fromVisitor || origin || r.answer.questionFromVisitor) c.set("auditChanges", withoutWords(body, ["question", "answer"]));
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);
       if (!origin) return c.json(r.answer);
