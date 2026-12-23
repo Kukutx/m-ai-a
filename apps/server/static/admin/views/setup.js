@@ -91,7 +91,7 @@ function examplesOffer(examples) {
   return h(
     "div",
     { class: "examples-offer" },
-    h("p", { class: "small", text: tx("The installation holds examples to try the product: {0}. They do not count above.", list) }),
+    h("p", { class: "small", text: tx("Examples to try the product: {0}.", list) }),
     h("div", { class: "row" }, remove, keep),
   );
 }

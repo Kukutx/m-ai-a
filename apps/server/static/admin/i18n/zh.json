@@ -424,7 +424,7 @@
 "something that stays uses it": "被保留的内容所使用",
 "Delete the examples": "删除示例",
 "Keep them": "保留",
-"The installation holds examples to try the product: {0}. They do not count above.": "此安装包含用于试用产品的示例：{0}。它们不计入上方步骤。",
+"Examples to try the product: {0}.": "用于试用产品的示例：{0}。",
 "Delete the examples? What you changed is yours and stays. This cannot be undone.": "删除示例？你修改过的内容归你所有，会保留。此操作无法撤销。",
 "Examples deleted.": "示例已删除。",
 "Something changed meanwhile, so nothing was deleted. This is the list now.": "期间有内容发生变化，因此未删除任何内容。以下是最新列表。",
