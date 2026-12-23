@@ -1,0 +1,31 @@
+### Changed
+
+- **A request for a person goes once more after 30 seconds without an answer**, beside the first one, unless it was
+  cancelled or ended meanwhile. `POST /v1/conversations/{id}/handoff` keeps an open request as it is, with its place in the
+  queue, so the team has one request; each sending counts towards the visitor's limit of requests.
+- **A file whose bytes stop on the way is given up after 70 seconds**, instead of 5 minutes. The 5 minutes hold once all of
+  it was sent, when it may wait for other visitors' files on the server.
+
+### Fixes
+
+- **What a person of the office writes is no longer missed while the chat opens its connection.** A reply written after the
+  conversation was read and before its stream was open, or while the first stream failed, showed only after a reload. The
+  chat now reads the messages once the stream is open, whenever it has no position in it to go on from, and tries again if
+  that reading fails. This costs two short reads each time a stored conversation is opened on a page; a conversation begun on
+  the page needs none, as its stream starts from its beginning.
+- **Back on the page, or back online, the chat opens its connection at once**, also while it waits for an answer that will
+  not come or for its next try. A person's reply could take up to a minute more.
+- **A request for a person, or a contact left with the form, that the server answers after the 70 seconds is shown as taken**,
+  and the sentence that it failed goes. A contact changed in the form meanwhile stays as typed.
+- **«A person joined» shows once after a reload** when one tab heard it and another one read it.
+
+## Per i clienti
+
+### Correzioni
+
+- **La risposta dell'ufficio non si perde più se arriva mentre la chat si sta collegando.** In rari casi compariva solo
+  ricaricando la pagina.
+- **Tornando sulla pagina, o quando torna la connessione, la chat si ricollega subito.** Prima la risposta di un operatore poteva
+  arrivare fino a un minuto dopo.
+- **La richiesta di un operatore presa in carico in ritardo non risulta più come non riuscita.** Se il server è lento la chat la
+  conferma appena arriva la risposta; lo stesso vale per il contatto lasciato con il modulo.

@@ -306,18 +306,18 @@ test("what another tab asked shows when this one is shown again, and moves nothi
 
 test("a person answered and closed, then another tab asked the assistant: shown again, this one has it all in the same order", async ({ page, request }) => {
   w = await handoffWidget(request);
-  // What a person writes reaches a tab whose stream is open.
-  const following = (p) => p.waitForResponse(/\/conversations\/[^/]+\/events$/);
-  const here = following(page);
   const { panel, id } = await talk(page, w);
-  await here;
   await turn(page, true);
+  // The person writes after the other tab has read the conversation, before its stream is open.
   const other = await page.context().newPage();
-  const second = following(other);
+  let open;
+  const written = new Promise((r) => (open = r));
+  await other.route("**/v1/conversations/*/events", async (route) => (await written, route.continue()));
   const { panel: there } = await openChat(other, w.widget.id);
-  await second;
+  await expect(there.locator(".ga-msg-assistant")).toBeVisible();
   const say = async (text) => (await there.getByRole("textbox").fill(text), await there.getByRole("textbox").press("Enter"));
   await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, sono dell'ufficio." });
+  open();
   await expect(there.locator(".ga-msg-person")).toBeVisible();
   const taken = page.context().waitForEvent("response", (r) => r.request().method() === "POST" && /\/messages$/.test(r.url()));
   await say("Grazie mille");

@@ -1578,7 +1578,8 @@ export class ChatController {
     const { [id]: own = [], ...others } = this.notes();
     // Kept once per event (or per message, for an assistant's handoff or offer), also when another tab keeps it too.
     const key = (n: Note) => (n.m ? `m${n.a}` : n.p ? `p${n.a}` : n.k);
-    if (key(note) && own.some((n) => key(n) === key(note))) return;
+    // Heard from its event in one tab and read by another (Human.unheard), it is the same one.
+    if (own.some((n) => (key(note) && key(n) === key(note)) || (!n.k !== !note.k && n.t && n.t === note.t && n.a === note.a))) return;
     const all = { ...others, [id]: [...own, note].slice(-NOTES_PER_CONVERSATION) };
     const ids = Object.keys(all);
     for (const k of ids.slice(0, Math.max(0, ids.length - NOTES_CONVERSATIONS))) delete all[k];

@@ -1432,6 +1432,43 @@ describe("what a person writes while the page has no position in the conversatio
     expect(theirs(p)).toEqual(["Meanwhile"]);
   });
 
+  for (const reads of ["first", "last"])
+    it(`a person joins while two tabs are open, one hears it and one reads it (${reads}): said once in each, and once after a reload`, async () => {
+      await loaded();
+      await after(1000);
+      const a = p;
+      server.fate = (r) => (isEvents(r) ? "lost" : undefined);
+      const b = page();
+      b.chat.human.look(true);
+      void b.chat.load(conv);
+      await after(SHOWN_SILENCE_MS + 1000);
+      server.fate = () => undefined;
+      const back = async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await after(2000);
+      };
+      const joins = () => server.update(conv, { mode: "human", agentName: "Anna" });
+      if (reads === "last") joins();
+      else {
+        // The first tab's stream is slower than the other's reading.
+        const slow = deferred();
+        const heard = vi.spyOn(a.chat.human as unknown as { onEvent(...x: unknown[]): void }, "onEvent");
+        const real = heard.getMockImplementation() ?? Object.getPrototypeOf(a.chat.human).onEvent;
+        heard.mockImplementation(function (this: unknown, ...x) {
+          void slow.promise.then(() => real.apply(a.chat.human, x));
+        });
+        joins();
+        await back();
+        slow.done();
+      }
+      await back();
+      const said = T.agentJoined.replace("{name}", "Anna");
+      const c = page();
+      void c.chat.load(conv);
+      await after(1000);
+      for (const x of [a, b, c]) expect(x.chat.messages.filter((m) => m.content === said)).toHaveLength(1);
+    });
+
   it("a server that takes 40 s for each answer: read all the same, though it takes longer than a stream may stay silent", async () => {
     server.fate = () => undefined;
     await loaded();
@@ -1566,7 +1603,8 @@ describe("a request for a person without an answer", () => {
     });
 
   it("answered past the limit: shown then, though told as failed before; it moves no reader", async () => {
-    const { p, end } = await ask((r) => (isAsk(r) ? wait(90) : undefined));
+    // Its stream says nothing: what is shown comes from the answer.
+    const { p, end } = await ask((r) => (isAsk(r) ? wait(90) : r.path.endsWith("/events") ? "mute" : undefined));
     expect((await end)!.err).toMatchObject({ code: "timeout" });
     expect(notices(p)).toEqual([]);
     const synced = p.told("syncHandoff").length;
