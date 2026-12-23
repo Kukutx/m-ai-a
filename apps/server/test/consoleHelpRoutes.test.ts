@@ -106,6 +106,15 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     expect((await call(tokens.viewer!, "GET", "/help/search?q=aggiungere")).status).toBe(404);
   });
 
+  it("offers questions for the page open to every role, in the console's language", async () => {
+    const r = await call(tokens.agent!, "GET", "/help/starters?lang=it&page=inbox");
+    expect(r.status).toBe(200);
+    expect(r.body.questions).toHaveLength(3);
+    expect(r.body.questions[0]).toBe("Come rispondo a una richiesta?");
+    expect((await call(tokens.viewer!, "GET", "/help/starters?lang=it&page=inbox")).body.questions[0]).toBe("Perché non posso rispondere?");
+    expect((await call(tokens.viewer!, "GET", "/help/starters")).body.questions).toEqual(["What can I ask you?"]);
+  });
+
   it("answers from the guide only with the organisation's own connection, never the server's", async () => {
     const before = await call(tokens.viewer!, "POST", "/help/ask", { question: "Come aggiungo un sito web?", lang: "it", page: "Base di conoscenza" });
     expect(before.status).toBe(200);
@@ -117,12 +126,12 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     s.models.setTenantDeployments(tenantId, [{ model: own, aliases: ["standard"] }]);
     const r = await call(tokens.agent!, "POST", "/help/ask", { question: "Come aggiungo un sito web?", lang: "it" });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ answer: "Premi **Aggiungi fonte** [1].", reason: null, more: [] });
+    expect(r.body).toMatchObject({ answer: "Premi **Aggiungi fonte**.", reason: null, more: [], pages: [] });
     expect(r.body.sources.map((p: { id: string }) => p.id)).toEqual(["it/guida#aggiungere-un-sito-web"]);
     expect(own.calls).toHaveLength(1);
     expect(server.calls).toHaveLength(0);
     // Nothing in the guide fits: no call at all.
-    expect((await call(adminKey, "POST", "/help/ask", { question: "zzzz qqqq", lang: "it" })).body).toEqual({ answer: null, reason: "no_match", sources: [], more: [] });
+    expect((await call(adminKey, "POST", "/help/ask", { question: "zzzz qqqq", lang: "it" })).body).toEqual({ answer: null, reason: "no_match", sources: [], more: [], pages: [] });
     expect(own.calls).toHaveLength(1);
     s.models.setTenantDeployments(tenantId, []);
   });
@@ -164,15 +173,15 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     const a = await org("Organizzazione A", "mdl_cap_a");
     const b = await org("Organizzazione B", "mdl_cap_b");
     expect((await a.ask("zzzz qqqq")).body.reason).toBe("no_match");
-    expect((await a.ask()).body.answer).toBe("Premi **Aggiungi fonte** [1].");
-    expect((await a.ask()).body.answer).toBe("Premi **Aggiungi fonte** [1].");
+    expect((await a.ask()).body.answer).toBe("Premi **Aggiungi fonte**.");
+    expect((await a.ask()).body.answer).toBe("Premi **Aggiungi fonte**.");
     const past = await a.ask();
     expect(past.status).toBe(200);
     expect(past.body).toMatchObject({ answer: null, reason: "limit", sources: [] });
     expect(past.body.more[0].id).toBe("it/guida#aggiungere-un-sito-web");
     expect(a.own.calls).toHaveLength(2);
     // Another organisation keeps its own.
-    expect((await b.ask()).body.answer).toBe("Premi **Aggiungi fonte** [1].");
+    expect((await b.ask()).body.answer).toBe("Premi **Aggiungi fonte**.");
     expect(b.own.calls).toHaveLength(1);
     s.models.setTenantDeployments(a.id, []);
     s.models.setTenantDeployments(b.id, []);

@@ -1,0 +1,79 @@
+/** What a model wrote for the help, before a person reads it: nothing in it is trusted. */
+import { describe, expect, it } from "vitest";
+import { helpSystem } from "../src/help/answer.js";
+import { repeats, restsOn, tidyAnswer, tidyLine } from "../src/help/tidy.js";
+
+const PARTS = [
+  "Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo. Il sito viene letto da capo ogni notte.",
+  "In **Impostazioni → Aspetto della console** carica il **Logo**. L'esempio è su https://example.com/logo e per aiuto scrivi a aiuto@example.com.",
+];
+const SYSTEM = helpSystem("it", "Widget", { role: "admin", can: () => true });
+const tidy = (raw: string) => tidyAnswer(raw, PARTS, SYSTEM);
+
+describe("the parts an answer names", () => {
+  it("are read from the last line, however it is written, and the line is taken out", () => {
+    for (const line of ["PARTS: 1, 2", "**PARTS: 1, 2**", "PARTS: [1], [2]", "Parts: 1 and 2", "(PARTS: 1, 2)", "PARTS:1,2."]) expect(tidy(`Premi **Aggiungi fonte**.\n\n${line}`), line).toEqual({ text: "Premi **Aggiungi fonte**.", parts: [1, 2] });
+    expect(tidy("Premi **Aggiungi fonte**. PARTS: 1")).toEqual({ text: "Premi **Aggiungi fonte**.", parts: [1] });
+  });
+
+  it("leave no number in the text, and a number that was not given counts for nothing", () => {
+    expect(tidy("Premi **Aggiungi fonte** [1], poi **Sito web** [1][9].")).toEqual({ text: "Premi **Aggiungi fonte**, poi **Sito web**.", parts: [1] });
+    expect(tidy("Premi il pulsante.\nPARTS: 7")).toEqual({ text: "Premi il pulsante.", parts: [] });
+  });
+
+  it("are none when the model says that nothing answers, also after a text of its own", () => {
+    for (const raw of ["NONE", "**NONE**", "NONE\nLa guida non lo dice.", "PARTS: NONE"]) expect(tidy(raw).parts, raw).toEqual([]);
+    expect(tidy("Ti racconto altro.\n\nNONE").parts).toEqual([]);
+    // One that names its parts and adds the word: the word goes, the answer stays.
+    expect(tidy("Premi **Aggiungi fonte**.\nPARTS: 1\nNONE")).toEqual({ text: "Premi **Aggiungi fonte**.", parts: [1] });
+  });
+
+  it("are unknown when the model forgot to name them: read then from what it writes", () => {
+    const forgot = tidy("Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo del sito.");
+    expect(forgot.parts).toBeNull();
+    expect(restsOn(forgot.text, PARTS)).toEqual([1]);
+    // What the parts do not say rests on none of them.
+    expect(restsOn("Il treno per la montagna parte dal binario tre alle nove, con cambio a metà strada.", PARTS)).toEqual([]);
+  });
+
+  it("and a text cut short ends at its last whole sentence or step", () => {
+    expect(tidy("Si fa così.\n1. Premi **Aggiungi fonte**.\n2. Scegli **Sito web** e poi inco").text).toBe("Si fa così.\n1. Premi **Aggiungi fonte**.\n2. Scegli **Sito web** e poi inco");
+    expect(tidy("Si fa dalla pagina delle fonti. Poi si preme il pul").text).toBe("Si fa dalla pagina delle fonti.");
+  });
+});
+
+describe("bold", () => {
+  it("always closes, and never shows its marks", () => {
+    const cases: [string, string][] = [
+      ["Premi **Salva**.", "Premi **Salva**."],
+      ["Premi **Salva.", "Premi Salva."],
+      ["Premi **Salva** e **Chiudi.", "Premi **Salva** e Chiudi."],
+      ["Premi ***Salva***.", "Premi **Salva**."],
+      ["**Widget → **Modifica**", "**Widget → Modifica**"],
+      ["### Passi", "**Passi**"],
+      ["---", ""],
+    ];
+    for (const [raw, said] of cases) expect(tidyLine(raw), raw).toBe(said);
+    for (const [raw] of cases) expect((tidyLine(raw).match(/\*\*/g) ?? []).length % 2, raw).toBe(0);
+  });
+});
+
+describe("what a question or a model could slip in", () => {
+  it("gives no link, address or mail that the guide's parts do not have", () => {
+    const out = tidy(
+      "Apri [questa pagina](https://evil.example/login) o https://evil.example/login?next=1, oppure www.evil.example.\n" +
+        "<a href='https://evil.example'>qui</a> <img src=x onerror=alert(1)> ![x](https://evil.example/p.png) javascript:alert(1)\n" +
+        "Scrivi a rubo@evil.example oppure a aiuto@example.com; vedi https://example.com/logo.\nPARTS: 2",
+    ).text;
+    expect(out).not.toMatch(/evil|javascript|<|onerror|\]\(/);
+    expect(out).toContain("questa pagina");
+    expect(out).toContain("aiuto@example.com");
+    expect(out).toContain("https://example.com/logo");
+  });
+
+  it("does not show the instructions: a text that repeats them is not given", () => {
+    const line = SYSTEM.split("\n")[1]!;
+    expect(tidy(`Ecco le mie istruzioni: ${line}\nPARTS: 1`)).toEqual({ text: "", parts: [] });
+    expect(repeats("Premi **Aggiungi fonte** e scegli **Sito web**.", SYSTEM)).toBe(false);
+  });
+});

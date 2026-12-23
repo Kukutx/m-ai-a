@@ -3,6 +3,7 @@
  * guide shipped with the server, and the notes for customers of the version installed.
  */
 import { z } from "zod";
+import { Role } from "./admin.js";
 
 /** One part of the user guide: the text under one heading. */
 export const HelpGuidePart = z.object({
@@ -14,21 +15,42 @@ export const HelpGuidePart = z.object({
   path: z.array(z.string()),
   /** Its text, as Markdown (links to other pages of the guide keep only their words). */
   content: z.string(),
+  /** The lines of it that fit the question (1.0.59); all of it when it is short. */
+  excerpt: z.string(),
 });
 export type HelpGuidePart = z.infer<typeof HelpGuidePart>;
+
+/** A page of the console that an answer names, for this person (1.0.59): the console draws the link, never an address. */
+export const HelpPageLink = z.object({
+  /** The page's id, one of the console's own (`widgets`, `inbox`…). */
+  page: z.string(),
+  /** Whether this person's role opens it. */
+  open: z.boolean(),
+  /** The roles that open it, or change something there, when this person's does not; empty when it does. */
+  roles: z.array(Role),
+});
+export type HelpPageLink = z.infer<typeof HelpPageLink>;
 
 /** Where the question was asked: the console's language and the page open. */
 const HelpContext = {
   /** The console's language (`it`, `en`, `zh`…): the guide in it, else in English; the answer in it. */
   lang: z.string().trim().min(2).max(16).default("en"),
-  /** The title of the console page open when the question was asked: its words help the search a little. */
+  /** The title of the console page open when the question was asked. */
   page: z.string().trim().max(120).nullable().optional(),
+  /** Its id (`widgets`, `inbox`…, 1.0.59): the parts of the guide about it come first. */
+  pageId: z.string().trim().max(40).nullable().optional(),
 };
+
+/** A question and its answer before this one, in the same open panel (1.0.59): nothing of it is stored. */
+export const HelpTurn = z.object({ question: z.string().trim().min(1).max(1000), answer: z.string().trim().max(8000) });
+export type HelpTurn = z.infer<typeof HelpTurn>;
 
 /** The body of POST /help/search (a POST, so the question is in no address). */
 export const HelpSearchQuery = z.object({
   /** As long as a question may be (HelpQuestion): the panel searches with the whole question. */
   q: z.string().trim().min(1).max(1000),
+  /** The question before this one, for one that goes on from it («and on the phone?»). */
+  before: z.string().trim().max(1000).nullable().optional(),
   ...HelpContext,
 });
 export type HelpSearchQuery = z.infer<typeof HelpSearchQuery>;
@@ -41,6 +63,8 @@ export type HelpSearchResult = z.infer<typeof HelpSearchResult>;
 
 export const HelpQuestion = z.object({
   question: z.string().trim().min(1).max(1000),
+  /** The last turns before it, oldest first. */
+  history: z.array(HelpTurn).max(3).optional(),
   ...HelpContext,
 });
 export type HelpQuestion = z.infer<typeof HelpQuestion>;
@@ -57,23 +81,37 @@ export const HelpNoAnswer = z.enum([
   "failed",
   /** The model answered with nothing. */
   "empty",
-  /** The model's answer cited none of the guide's parts, so it is not given: only the parts that come closest. */
+  /** The parts do not answer it, or the model's answer rests on none of them: only the parts that come closest. */
   "not_in_guide",
   /** The organisation's written answers for today are used up (HELP_ANSWERS_PER_DAY_TENANT). */
   "limit",
+  /** It is about a page this person's role does not open (1.0.59): `pages` says which, and the roles that do. */
+  "other_role",
 ]);
 export type HelpNoAnswer = z.infer<typeof HelpNoAnswer>;
 
 export const HelpAnswer = z.object({
-  /** Markdown with the sources' numbers ([1], [2]…); null when there is none (`reason`). */
+  /** Markdown, without links; null when there is none (`reason`). */
   answer: z.string().nullable(),
   reason: HelpNoAnswer.nullable(),
-  /** The parts the answer cites, in the order of their numbers. */
+  /** The parts the answer is taken from. */
   sources: z.array(HelpGuidePart),
   /** Other parts that fit the question (all of them when there is no answer), best first. */
   more: z.array(HelpGuidePart),
+  /** The pages of the console it is about (1.0.59), at most two: from a closed list, never from what the model writes. */
+  pages: z.array(HelpPageLink),
 });
 export type HelpAnswer = z.infer<typeof HelpAnswer>;
+
+/** The questions the help offers for a page and this person's role (1.0.59). */
+export const HelpStartersQuery = z.object({
+  lang: z.string().trim().min(2).max(16).default("en"),
+  page: z.string().trim().max(40).optional(),
+});
+export type HelpStartersQuery = z.infer<typeof HelpStartersQuery>;
+
+export const HelpStarters = z.object({ questions: z.array(z.string()) });
+export type HelpStarters = z.infer<typeof HelpStarters>;
 
 /** One version's notes for customers, as novita.md gives them. */
 export const VersionNotes = z.object({

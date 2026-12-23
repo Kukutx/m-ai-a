@@ -88,6 +88,7 @@ const VIEWER_ROUTES = [
   // The console's help (1.0.55): the shipped user guide and an answer from it, and the notes of the version installed.
   "POST /v1/admin/help/search",
   "POST /v1/admin/help/ask",
+  "GET /v1/admin/help/starters",
   "GET /v1/admin/me/whats-new",
   "POST /v1/admin/me/whats-new/seen",
   // Each person's own sign-in (password, second factor, sessions): every role, viewers included.

@@ -1,0 +1,49 @@
+/** The questions the help offers on each page: in every console language, for who can do what they ask, each with an answer in the guide. */
+import { describe, expect, it } from "vitest";
+import { ROLE_PERMISSIONS, Role } from "@m-ai-a/protocol";
+import { loadGuide, resolveGuideDir, searchGuide } from "../src/help/guide.js";
+import { HELP_PAGES, mayRead, type Asker } from "../src/help/pages.js";
+import { STARTERS, starterPart, startersFor } from "../src/help/starters.js";
+
+const guide = loadGuide(resolveGuideDir(undefined));
+const who = (role: Role): Asker => ({ can: (p) => ROLE_PERMISSIONS[role].includes(p) });
+const LANGS = ["it", "en", "zh"] as const;
+
+describe("the questions offered before anything is asked", () => {
+  it("are written in every language, once each on a page", () => {
+    for (const s of STARTERS) for (const l of LANGS) expect(s.text[l]?.trim(), `${s.page} ${s.text.en} ${l}`).toBeTruthy();
+    for (const page of new Set(STARTERS.map((s) => s.page))) {
+      const texts = STARTERS.filter((s) => s.page === page).map((s) => s.text.it);
+      expect(new Set(texts).size, page).toBe(texts.length);
+    }
+  });
+
+  it("are three on every page a role opens, and each finds the part of the guide that answers it first, one the role may read", () => {
+    for (const role of Role.options) {
+      for (const page of HELP_PAGES.filter((p) => !p.open || who(role).can(p.open))) {
+        for (const lang of LANGS) {
+          const offered = startersFor(page.id, lang, who(role));
+          expect(offered, `${role} ${page.id} ${lang}`).toHaveLength(offered.length > 2 ? 3 : 2);
+          const language = lang === "it" ? "it" : "en";
+          for (const q of offered) {
+            const part = starterPart(q, page.id, language);
+            const section = guide.sections[language].find((s) => s.id === part);
+            expect(section, `${q} → ${part}`).toBeDefined();
+            expect(mayRead(language, section!, who(role)), `${role}: ${q}`).toBe(true);
+            expect(searchGuide(guide, q, lang, { page: page.id, who: who(role), part })[0]!.section.id).toBe(part);
+          }
+        }
+      }
+    }
+  });
+
+  it("ask only for what the role can do, and speak English to a console in a language they are not written in", () => {
+    expect(startersFor("inbox", "it", who("agent"))).toEqual(["Come rispondo a una richiesta?", "Come ricevo un avviso quando arriva una richiesta?", "Come passo una richiesta a un altro ufficio?"]);
+    expect(startersFor("inbox", "it", who("editor"))[0]).toBe("Perché non posso rispondere?");
+    expect(startersFor("widgets", "fr", who("admin"))[0]).toBe("How do I change the chat's colors?");
+    expect(starterPart("come cambio i colori della chat", "widgets", "it")).toBe("it/guida-amministratori#aspetto-e-schermata-iniziale");
+    expect(starterPart("Come cambio i colori della chat? E il logo?", "widgets", "it")).toBeNull();
+    // A page the console does not have: what the help can do, nothing about «this page».
+    expect(startersFor("nowhere", "en", who("admin"))).toEqual(["What can I ask you?"]);
+  });
+});

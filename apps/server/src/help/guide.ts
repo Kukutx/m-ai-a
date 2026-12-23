@@ -1,13 +1,13 @@
 /**
  * The user guides shipped with the server (docs/guide, copied into the image as GUIDE_DIR), read once into sections
- * for the console's help assistant: a keyword search over them (no model, no database), and the customers' release
+ * for the console's help assistant (search.ts finds the ones that answer a question), and the customers' release
  * notes (novita.md) for the update notice. The guide is the installed version's own, so it always describes the
  * console the person is looking at.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { queryTokens, searchTokens, termMatches, foldLanguage } from "../knowledge/tokenize.js";
+import { findParts, type GuideHit, type SearchOptions } from "./search.js";
 
 /** Languages the guide is written in; any other console language reads the English one. */
 export const GUIDE_LANGUAGES = ["it", "en"] as const;
@@ -23,20 +23,16 @@ export interface GuideSection {
   guide: string;
   /** The headings above and of this part, the guide's title left out (empty for the text before the first heading). */
   path: string[];
+  /** The parts above it, from the guide's chapter down, as `<file>#<anchor>`. */
+  under: string[];
   /** The text as Markdown, without links to other files of the guide (their words stay). */
   content: string;
-}
-
-interface Indexed extends GuideSection {
-  tokens: string[];
-  set: Set<string>;
-  head: Set<string>;
 }
 
 export interface Guide {
   /** Where it was read from; null when no guide was found. */
   dir: string | null;
-  sections: Record<GuideLanguage, Indexed[]>;
+  sections: Record<GuideLanguage, GuideSection[]>;
   /** novita.md as it is, or null. */
   notes: string | null;
 }
@@ -78,13 +74,15 @@ export function sectionsOf(language: string, file: string, text: string): GuideS
   let title = name;
   const out: GuideSection[] = [];
   const path: string[] = [];
+  /** The anchor of each heading in `path`. */
+  const anchors: string[] = [];
   let body: string[] = [];
   let anchor = "";
   let fence = false;
   const used = new Map<string, number>();
   const flush = () => {
     const content = withoutGuideLinks(body.join("\n")).trim();
-    if (content) out.push({ id: `${language}/${name}${anchor ? `#${anchor}` : ""}`, guide: title, path: [...path], content });
+    if (content) out.push({ id: `${language}/${name}${anchor ? `#${anchor}` : ""}`, guide: title, path: [...path], under: anchors.slice(0, -1).filter(Boolean).map((x) => `${name}#${x}`), content });
     body = [];
   };
   for (const line of lines) {
@@ -102,22 +100,21 @@ export function sectionsOf(language: string, file: string, text: string): GuideS
       continue;
     }
     flush();
-    path.length = Math.min(path.length, level - 2);
-    while (path.length < level - 2) path.push("");
+    path.length = anchors.length = Math.min(path.length, level - 2);
+    while (path.length < level - 2) {
+      path.push("");
+      anchors.push("");
+    }
     path.push(heading);
     const base = anchorOf(heading);
     const n = used.get(base) ?? 0;
     used.set(base, n + 1);
     anchor = n ? `${base}-${n}` : base;
+    anchors.push(anchor);
   }
   flush();
   return out.map((s) => ({ ...s, path: s.path.filter(Boolean) }));
 }
-
-const index = (s: GuideSection): Indexed => {
-  const tokens = searchTokens(`${s.path.join(" ")} ${s.content}`);
-  return { ...s, tokens, set: new Set(tokens), head: new Set(searchTokens(`${s.guide} ${s.path.join(" ")}`)) };
-};
 
 const readText = (file: string): string | null => {
   try {
@@ -129,7 +126,7 @@ const readText = (file: string): string | null => {
 
 /** Reads the guide from `dir` (each language's folder, every `.md` but the release notes). */
 export function loadGuide(dir: string | null): Guide {
-  const sections = { it: [], en: [] } as Record<GuideLanguage, Indexed[]>;
+  const sections: Record<GuideLanguage, GuideSection[]> = { it: [], en: [] };
   if (!dir || !existsSync(dir)) return { dir: null, sections, notes: null };
   for (const language of GUIDE_LANGUAGES) {
     let files: string[] = [];
@@ -140,7 +137,7 @@ export function loadGuide(dir: string | null): Guide {
     }
     for (const file of files) {
       const text = readText(join(dir, language, file));
-      if (text) sections[language].push(...sectionsOf(language, file, text).map(index));
+      if (text) sections[language].push(...sectionsOf(language, file, text));
     }
   }
   return { dir, sections, notes: readText(join(dir, "it", NOTES_FILE)) };
@@ -152,58 +149,9 @@ export const guideLanguage = (lang: string | null | undefined): GuideLanguage =>
   return (GUIDE_LANGUAGES as readonly string[]).includes(base!) ? (base as GuideLanguage) : "en";
 };
 
-/** A found part with how well it fits (higher is better). */
-export interface GuideHit {
-  section: GuideSection;
-  score: number;
-}
-
-const K1 = 1.2;
-const B = 0.75;
-
-/** BM25 of a query's terms over the parts (a term matches a word that starts with it, see termMatches). */
-function scores(list: Indexed[], terms: string[]): number[] {
-  const out: number[] = list.map(() => 0);
-  if (!terms.length || !list.length) return out;
-  const avg = list.reduce((a, s) => a + s.tokens.length, 0) / list.length || 1;
-  for (const term of terms) {
-    const has = list.map((s) => termMatches(term, s.set));
-    const df = has.filter(Boolean).length;
-    if (!df) continue;
-    const idf = Math.log(1 + (list.length - df + 0.5) / (df + 0.5));
-    list.forEach((s, i) => {
-      if (!has[i]) return;
-      let tf = 0;
-      for (const t of s.tokens) if (t === term || t.startsWith(term)) tf++;
-      tf = Math.max(tf, 1);
-      out[i]! += idf * ((tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * s.tokens.length) / avg)));
-      // A word of the heading says what the part is about.
-      if (termMatches(term, s.head)) out[i]! += idf * 0.8;
-    });
-  }
-  return out;
-}
-
-/**
- * The parts that best answer `query`, best first. `page`: the console page's title, whose words count a little (a
- * question asked on Knowledge is likely about Knowledge), never alone.
- */
-export function searchGuide(guide: Guide, query: string, lang: string | null | undefined, opts: { page?: string | null; limit?: number } = {}): GuideHit[] {
-  const list = guide.sections[guideLanguage(lang)];
-  const terms = queryTokens(query, foldLanguage(query) ?? (guideLanguage(lang) === "it" ? "it" : null));
-  const main = scores(list, terms);
-  const pageTerms = opts.page ? queryTokens(opts.page).filter((t) => !terms.includes(t)) : [];
-  const extra = pageTerms.length ? scores(list, pageTerms) : list.map(() => 0);
-  return list
-    .map((section, i) => ({ section, score: main[i]! > 0 ? main[i]! + extra[i]! * 0.25 : 0 }))
-    .filter((h) => h.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, opts.limit ?? 5)
-    .map(({ section, score }) => ({ section: publicSection(section), score: Math.round(score * 100) / 100 }));
-}
-
-/** The part without its search index. */
-export const publicSection = (s: GuideSection): GuideSection => ({ id: s.id, guide: s.guide, path: s.path, content: s.content });
+/** The parts of the guide in a console's language that answer `question`, best first (search.ts). */
+export const searchGuide = (guide: Guide, question: string, lang: string | null | undefined, opts: SearchOptions = {}): GuideHit[] =>
+  findParts(guide, question, lang, guideLanguage(lang), opts).hits;
 
 // ------------------------------------------------------------------ release notes for customers
 

@@ -5,9 +5,11 @@
  */
 import { existsSync } from "node:fs";
 import type { Context, Hono } from "hono";
-import { ErrorCode, HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult, WhatsNew, WhatsNewSeen } from "@m-ai-a/protocol";
-import { answerHelp } from "../../help/answer.js";
-import { loadGuide, parseNotes, resolveGuideDir, searchGuide, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
+import { ErrorCode, HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult, HelpStarters, HelpStartersQuery, WhatsNew, WhatsNewSeen, type Permission } from "@m-ai-a/protocol";
+import { can } from "../../auth/permissions.js";
+import { answerHelp, findHelp, guidePart } from "../../help/answer.js";
+import { loadGuide, parseNotes, resolveGuideDir, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
+import { startersFor } from "../../help/starters.js";
 import { ApiError, badRequest } from "../../lib/errors.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -32,7 +34,7 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
   const allNotes = (): VersionNotes[] => (notes ??= parseNotes(theGuide().notes ?? ""));
   const who = (c: Context<AppEnv>) => {
     const a = c.get("actor");
-    return { a, key: `${a.type}:${a.id}` };
+    return { a, key: `${a.type}:${a.id}`, asker: { role: a.role, can: (perm: Permission) => can(a, perm), provider: Boolean(a.platformRole) } };
   };
 
   const H = "Admin: console help";
@@ -40,31 +42,34 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/help/search", tag: H, summary: "Search the user guide",
       description:
         "The parts of the user guide shipped with this version that best fit `q`, best first (a keyword search, no model). " +
-        "`lang`: the console's language (the guide in it, else in English); `page`: the title of the console page open, " +
-        "whose words count a little. A POST, so the question is in no address a proxy's log keeps; it changes nothing and " +
+        "`lang`: the console's language (the guide in it, else in English); `pageId` (or `page`, its title): the console page " +
+        "open, whose parts come first; `before`: the question this one goes on from. Parts about pages the caller's role does " +
+        "not open are left out. `excerpt`: the lines of a part that fit. A POST, so the question is in no address a proxy's log keeps; it changes nothing and " +
         "is not recorded in the audit log. Any signed-in console user or admin key.",
       auth: "admin", body: HelpSearchQuery, response: { status: 200, schema: HelpSearchResult },
     },
     async (c, { body: query }) => {
       await s.limiter.hit(`console-help-search:${who(c).key}`, SEARCHES_PER_MINUTE, 60);
-      const hits = searchGuide(theGuide(), query.q, query.lang, { page: query.page ?? null, limit: 6 });
-      return c.json({ parts: hits.map((h) => h.section) } satisfies HelpSearchResult);
+      const { hits } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
+      return c.json({ parts: hits.map(guidePart) } satisfies HelpSearchResult);
     });
 
   route(app, {
       method: "post", path: "/v1/admin/help/ask", tag: H, summary: "Ask the console's help assistant",
       description:
         "Searches the user guide and, when a part fits, asks the organisation's own model connection (Models; never the " +
-        "server's own models) to answer from those parts only, in `lang`, citing them as [1], [2]… (`sources`). Without a " +
-        "connection that answers, `answer` is null with `reason` (`no_model`, `timeout`, `failed`, `empty`) and `more` holds " +
-        "the parts found; `no_match` when nothing in the guide fits; `not_in_guide` when the model's answer cites none of " +
-        "the parts (it is not given); `limit` past the organisation's written answers for the day (HELP_ANSWERS_PER_DAY_TENANT). " +
-        "The question is not stored (the audit log keeps who asked and when); the call's tokens count in Usage like other " +
+        "server's own models) to answer from those parts only, in `lang` (`sources`: the parts used). `history`: the turns " +
+        "before it, for a question that goes on from them. `pages`: the console's pages it is about, with whether the caller's " +
+        "role opens them and which roles do. Without a connection that answers, `answer` is null with `reason` (`no_model`, " +
+        "`timeout`, `failed`, `empty`) and `more` holds the parts found; `no_match` when nothing in the guide fits; " +
+        "`not_in_guide` when the parts do not answer or the answer rests on none of them (it is not given); `other_role` when " +
+        "it is about a page the caller's role does not open; `limit` past the organisation's written answers for the day " +
+        "(HELP_ANSWERS_PER_DAY_TENANT). Neither question nor history is stored (the audit log keeps who asked and when); the call's tokens count in Usage like other " +
         "calls outside conversations.",
       auth: "admin", body: HelpQuestion, response: { status: 200, schema: HelpAnswer },
     },
     async (c, { body }) => {
-      const { a, key } = who(c);
+      const { a, key, asker } = who(c);
       await s.limiter.hit(`console-help-ask:${key}`, ASKS_PER_MINUTE, 60);
       // Counted only when the model is about to be called: a question the guide has nothing on costs nothing.
       const mayAnswer = async (): Promise<boolean> => {
@@ -76,14 +81,20 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
           throw err;
         }
       };
-      const r = await answerHelp(theGuide(), s.models.forTenant(a.tenantId).ownConnections(), { question: body.question, lang: body.lang, page: body.page ?? null }, {
+      const r = await answerHelp(theGuide(), s.models.forTenant(a.tenantId).ownConnections(), { question: body.question, lang: body.lang, page: body.page ?? null, pageId: body.pageId, history: body.history, who: asker }, {
         timeoutMs: ANSWER_TIMEOUT_MS,
         signal: c.req.raw.signal,
         mayAnswer,
       });
-      const out: HelpAnswer = r.answer === null ? { answer: null, reason: r.reason, sources: [], more: r.more } : { answer: r.answer, reason: null, sources: r.sources, more: r.more };
-      return c.json(out);
+      return c.json(r satisfies HelpAnswer);
     });
+
+  route(app, {
+      method: "get", path: "/v1/admin/help/starters", tag: H, summary: "Questions to start from",
+      description: "A few questions about the console page `page` (its id) the caller can do something with, in `lang`; each has its answer in the guide.",
+      auth: "admin", query: HelpStartersQuery, response: { status: 200, schema: HelpStarters },
+    },
+    (c, { query }) => c.json({ questions: startersFor(query.page, query.lang, who(c).asker) } satisfies HelpStarters));
 
   const ME = "Admin: my account";
   const seenOf = async (c: Context<AppEnv>): Promise<string | null> => {

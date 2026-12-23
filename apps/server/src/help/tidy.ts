@@ -1,0 +1,120 @@
+/**
+ * What the model wrote, made ready for the console: the line naming the parts it used read and taken out, bold that does
+ * not close or opens twice mended, links and addresses that are not the guide's removed. Nothing here trusts the model.
+ */
+import { isTopicWord, searchTokens, stem, stripAccents } from "../knowledge/tokenize.js";
+
+/** «PARTS: 1, 3», alone or at the end of the last sentence, bold or in brackets, however the model dressed it. */
+const PARTS_LINE = /[ \t]*[*_([]*\bPARTS?\b[*_]*\s*[::]\s*[*_]*((?:NONE|\[?\d{1,2}\]?)(?:\s*(?:,|;|&|and|e|\s)\s*\[?\d{1,2}\]?)*)[*_)\].]*[ \t]*$/gimu;
+/** Numbers left in the text: [1], [1, 2]. */
+const INLINE = /[ \t]*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g;
+const NOTHING = /^[\s*_"«]*NONE\b/;
+/** The same word alone on a line after a text: with no part named, the text is not the guide's. */
+const NONE_LINE = /^[ \t]*[*_"«([]*NONE[*_"»)\].]*[ \t]*$/gmu;
+
+/** The answer to show (empty: nothing of it can be) and the parts it names (1-based; null when the model named none at all). */
+export function tidyAnswer(raw: string, parts: readonly string[], system: string): { text: string; parts: number[] | null } {
+  if (NOTHING.test(raw)) return { text: "", parts: [] };
+  const named = new Set<number>();
+  let said = false;
+  const name = (list: string) => {
+    said = true;
+    for (const n of list.match(/\d+/g) ?? []) if (Number(n) >= 1 && Number(n) <= parts.length) named.add(Number(n));
+  };
+  let text = raw.replace(/\r\n?/g, "\n").replace(PARTS_LINE, (_, list: string) => (name(list), ""));
+  text = text.replace(INLINE, (_, list: string) => (name(list), "")).replace(NONE_LINE, () => ((said = true), ""));
+  if (!said) text = whole(text);
+  text = withoutLinks(text, parts.join("\n"));
+  text = text.split("\n").map(tidyLine).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (repeats(text, system)) return { text: "", parts: [] };
+  return { text, parts: said ? [...named] : null };
+}
+
+/** A text cut short (the end is missing) up to its last whole line or sentence. */
+function whole(text: string): string {
+  const t = text.trimEnd();
+  if (/[.!?:;»”")*。！？：]$/u.test(t)) return t;
+  const lines = t.split("\n");
+  const last = lines.pop()!;
+  const end = Math.max(last.lastIndexOf(". "), last.lastIndexOf("。"));
+  // A step or a short line without its full stop is whole as it is.
+  if (lines.length && last.length < 160 && /^\s*(?:\d+\.|[-*])\s/.test(last)) return t;
+  return end > 0 ? [...lines, last.slice(0, end + 1)].join("\n") : lines.length ? lines.join("\n") : t;
+}
+
+/** Links as their words; an address or an e-mail only when a given part of the guide has it. */
+function withoutLinks(text: string, guide: string): string {
+  const known = (address: string) => guide.includes(address);
+  return text
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/<\/?[a-z][^>\n]*>/gi, "")
+    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s<>"'`*)]+/gi, (url) => {
+      const address = url.replace(/[.,;:!?]+$/, "");
+      return known(address) ? url : url.slice(address.length);
+    })
+    .replace(/\b(?:javascript|data|mailto):\S*/gi, "")
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (mail) => (known(mail) ? mail : ""));
+}
+
+/** One line: headings and rules as plain text, bold that opens and closes. */
+export function tidyLine(line: string): string {
+  if (/^\s*(?:[-*_]\s*){3,}$/.test(line)) return "";
+  const heading = /^\s*#{1,6}\s+(.*?)\s*#*$/.exec(line);
+  const text = heading ? `**${heading[1]!.replaceAll("**", "")}**` : line;
+  const pieces = text.replace(/\*{3,}/g, "**").split("**");
+  let out = pieces[0]!;
+  let open = false;
+  for (let i = 1; i < pieces.length; i++) {
+    const before = pieces[i - 1]!;
+    const after = pieces[i]!;
+    if (open) {
+      // A second opening inside bold is dropped; the one that closes stays.
+      const closes = /\S$/.test(before) && (!/^\S/.test(after) || !/^[\p{L}\p{N}«]/u.test(after) || i === pieces.length - 1);
+      if (closes) {
+        out += `**${after}`;
+        open = false;
+      } else out += after;
+    } else if (i < pieces.length - 1 && /^\S/.test(after)) {
+      out += `**${after}`;
+      open = true;
+    } else out += after;
+  }
+  // Never closed: the mark that opened it goes.
+  if (open) {
+    const at = out.lastIndexOf("**");
+    out = out.slice(0, at) + out.slice(at + 2);
+  }
+  return out.replace(/\*\*\*\*/g, "").replace(/[ \t]+([.,;:!?])/g, "$1").trimEnd();
+}
+
+/** Whether a text gives the instructions away: eight words of theirs in a row. */
+export function repeats(text: string, system: string): boolean {
+  const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const own = words(system);
+  const said = ` ${words(text).join(" ")} `;
+  for (let i = 0; i + 8 <= own.length; i++) if (said.includes(` ${own.slice(i, i + 8).join(" ")} `)) return true;
+  return false;
+}
+
+/** How much of an answer's words a part must hold to be one it rests on. */
+const HOLDS = 0.35;
+
+/**
+ * The parts an answer rests on, read from what it writes, for a model that did not name them: the names it gives in bold
+ * and its words, held against each part. None: it is not the guide's.
+ */
+export function restsOn(answer: string, parts: readonly string[]): number[] {
+  const root = (w: string) => stripAccents(stem(w)).slice(0, 6);
+  const wordsOf = (t: string) => new Set(searchTokens(t).filter((w) => isTopicWord(w) && w.length > 3).map(root));
+  const names = [...answer.matchAll(/\*\*([^*\n]+)\*\*/g)].flatMap((m) => m[1]!.split(/\s*(?:→|>|›)\s*/)).map((n) => n.toLowerCase().trim()).filter(Boolean);
+  const said = wordsOf(answer);
+  const held = parts.map((part, i) => {
+    const own = wordsOf(part);
+    const lower = part.toLowerCase();
+    const words = said.size ? [...said].filter((w) => own.has(w)).length / said.size : 0;
+    const named = names.length ? names.filter((n) => lower.includes(n)).length / names.length : 0;
+    return { n: i + 1, share: Math.max(words, named >= 0.5 ? 0.5 * named + 0.5 * words : 0) };
+  });
+  const best = Math.max(0, ...held.map((h) => h.share));
+  return held.filter((h) => h.share >= HOLDS && h.share >= best * 0.8).sort((x, y) => y.share - x.share).slice(0, 2).map((h) => h.n);
+}
