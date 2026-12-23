@@ -381,6 +381,8 @@ async function refusedInTheGap({ page, context, request, baseURL }, typed = true
     await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE carrier = 'cookie' AND user_id = (SELECT id FROM console_users WHERE email = ${email})`, preview.database);
     await pageApi(page, "GET", "/me").catch(() => {});
     await expect(again).toBeVisible();
+    // The page asked whose session the browser has before it asked the person: it has done with that answer too.
+    await expect.poll(() => page.evaluate(() => window.__asked - window.__heard)).toBe(0);
   };
   await end();
   const heard = () => page.evaluate(() => window.__heard);
@@ -465,13 +467,14 @@ test("the browser's session is told late to a tab whose person signed in there m
   const { email, draft, name, again, password, heard, runsOn, ownKey } = await refusedInTheGap({ page, context, request, baseURL });
   await cookieOf(context, baseURL, email);
   const session = await hold(page, SESSION);
+  const before = await heard();
   await lookAgain(page);
   await expect.poll(session.asked).toBe(1);
   await password.fill(PW);
   await password.press("Enter");
   await expect(again).toHaveCount(0);
   session.open();
-  await expect.poll(heard).toBe(1);
+  await expect.poll(heard).toBe(before + 1);
   expect([await runsOn(), await ownKey()]).toEqual([null, true]);
   await expect(name).toHaveValue(draft);
 });
@@ -480,12 +483,13 @@ test("the browser's session is told late to a tab that went to the sign-in page 
   const { email, again, heard, runsOn } = await refusedInTheGap({ page, context, request, baseURL });
   await cookieOf(context, baseURL, email);
   const session = await hold(page, SESSION);
+  const before = await heard();
   await lookAgain(page);
   await expect.poll(session.asked).toBe(1);
   await again.getByRole("button", { name: "Go to the sign-in page" }).click();
   await expect(page.locator(".login")).toBeVisible();
   session.open();
-  await expect.poll(heard).toBe(1);
+  await expect.poll(heard).toBe(before + 1);
   expect(await runsOn()).toBeNull();
   await expect(page.locator(".login")).toBeVisible();
 });
@@ -495,12 +499,13 @@ test("a password being typed in \"Sign in again\" is not cut short: the tab goes
   await cookieOf(context, baseURL, email);
   // The click into the field is what the tab is looked at again for: the answer comes while the person types.
   const session = await hold(page, SESSION);
+  const before = await heard();
   await lookAgain(page);
   await expect.poll(session.asked).toBe(1);
   await password.click();
   await page.keyboard.type("a quiet ");
   session.open();
-  await expect.poll(heard).toBe(1);
+  await expect.poll(heard).toBe(before + 1);
   await page.keyboard.type("bookshelf");
   await expect(password).toHaveValue("a quiet bookshelf");
   await expect(name).toHaveValue(draft);

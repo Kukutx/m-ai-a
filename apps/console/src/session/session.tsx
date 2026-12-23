@@ -19,7 +19,7 @@
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ConsoleSessionInfo, ConsoleSessionProbe, ConsoleSessionStarted, Me } from "@m-ai-a/protocol";
+import type { ConsoleSessionInfo, ConsoleSessionProbe, Me } from "@m-ai-a/protocol";
 import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { abortDownloads, api, ApiError, isSupportId, runOn, sessionId, watchSession } from "./api";
 
@@ -35,10 +35,11 @@ export type SessionState =
 
 interface SessionApi {
   state: SessionState;
-  /** Takes the session a sign-in just put in the browser's cookie (`session` of its last answer). */
-  signedIn: (started: ConsoleSessionInfo) => Promise<void>;
-  /** Signs in with an admin key, sent once and kept nowhere. */
-  signInWithKey: (key: string) => Promise<void>;
+  /**
+   * Takes the session a sign-in just put in the browser's cookie (`session` of its last answer). `wanted`: asked again
+   * once the server said who it is; false when the person has left that sign-in, and this tab does not go on with it.
+   */
+  signedIn: (started: ConsoleSessionInfo, wanted?: () => boolean) => Promise<void>;
   /** Puts this tab inside a customer's console, on the support session of this name (platform/SupportEntry.tsx). */
   enterSupport: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -158,13 +159,13 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     [forget, setState],
   );
 
-  /** Goes on with a session, once the server says who it is. False: something else happened meanwhile. */
+  /** Goes on with a session, once the server says who it is. False: something else happened meanwhile, or it is no longer `wanted`. */
   const take = React.useCallback(
-    async (id: string, idle: number): Promise<boolean> => {
+    async (id: string, idle: number, wanted = () => true): Promise<boolean> => {
       const move = ++moves.current;
       // A session refused here is a failed sign-in, not an ended session: it is named with this check only.
       const me = await api<Me>("/v1/admin/me", { session: id });
-      if (move !== moves.current) return false;
+      if (move !== moves.current || !wanted()) return false;
       runOn(id);
       setIdleMinutes(idle);
       const s = now.current;
@@ -367,17 +368,13 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   }, [forget, leaveTo, setState]);
 
   const value = React.useMemo<SessionApi>(() => {
-    const signedIn = async (started: ConsoleSessionInfo) => {
-      await take(started.id, started.idleMinutes);
-      others.current?.postMessage("in");
+    const signedIn = async (started: ConsoleSessionInfo, wanted = () => true) => {
+      await take(started.id, started.idleMinutes, wanted);
+      if (wanted()) others.current?.postMessage("in");
     };
     return {
       state,
       signedIn,
-      signInWithKey: async (key) => {
-        const { session } = await api<ConsoleSessionStarted>("/auth/console-session/key", { method: "POST", body: { key } });
-        await signedIn(session);
-      },
       enterSupport,
       signOut,
       hold,

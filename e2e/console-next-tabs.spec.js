@@ -56,6 +56,126 @@ test.describe("a session of the browser, with an admin key", () => {
   });
 });
 
+test.describe("a sign-in the person leaves while its last answer is on its way", () => {
+  test.beforeEach(() => clearSignInLimits(preview.database));
+
+  const code = (secret) => new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate();
+  /** A code of theirs not used yet (each counts once: the step used last is forgotten first). */
+  const freshCode = async (who) => {
+    await withTestDatabase((sql) => sql`UPDATE console_users SET totp_last_step = NULL WHERE email = ${who.email}`, preview.database);
+    return code(who.secret);
+  };
+  let made = 0;
+  /** A person of this console with a password; `app`: with the authenticator app too, else an owner still has to set it up. */
+  const person = async (request, baseURL, { name, role, app = false }) => {
+    const email = `left-${Date.now()}-${++made}@example.com`;
+    const post = async (path, data, headers = { origin: baseURL }) => {
+      const res = await request.post(path, { headers, data });
+      expect(res.ok(), `${path}: ${res.status()} ${await res.text()}`).toBe(true);
+      return res.json();
+    };
+    const admin = { authorization: `Bearer ${seed(preview.state).adminKey}` };
+    const { id } = await post("/v1/admin/users", { email, role, name }, admin);
+    const link = await post(`/v1/admin/users/${id}/password-link`, { purpose: "invite", send: false }, admin);
+    const { pending } = await post("/auth/password-link", { token: new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token"), password: PW });
+    if (!app) return { email, name };
+    const { secret } = await post("/auth/setup/totp", { pending });
+    const who = { email, name, secret: secret.replace(/\s/g, "") };
+    await post("/auth/setup/totp/confirm", { pending, code: code(who.secret) });
+    return who;
+  };
+  const signIn = async (page, who) => {
+    await signInField(page).fill(who.email);
+    await page.getByLabel("Password", { exact: true }).fill(PW);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  };
+  const theirs = (page, who) => page.getByRole("button", { name: new RegExp(who.name) }).first();
+  /** The server has answered `path`; the browser gets that answer, with its cookie, only with `arrive()`. */
+  const answerOnItsWay = async (page, path) => {
+    const context = page.context();
+    let arrive = () => {};
+    const gate = new Promise((r) => (arrive = r));
+    let over = () => {};
+    const done = new Promise((r) => (over = r));
+    let come = () => {};
+    const answered = new Promise((r) => (come = r));
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        // Asking from here puts the answer's cookie in the browser at once: its cookies are as before until it arrives.
+        const before = await context.cookies();
+        const response = await route.fetch();
+        await context.clearCookies();
+        await context.addCookies(before);
+        come();
+        await gate;
+        // A request the page has stopped takes no answer.
+        await route.fulfill({ response }).catch(() => {});
+        over();
+      },
+      { times: 1 },
+    );
+    return { answered, arrive: () => (arrive(), done) };
+  };
+  /** The page asks the server whose session the browser has, as when it is looked at again. */
+  const lookedAt = async (page) => {
+    const told = page.waitForResponse("**/v1/admin/session/keep-alive");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    expect((await told).status()).toBeLessThan(300);
+  };
+
+  test("Back to sign-in while the app's first code is checked: no recovery codes and nobody signed in; the app counts from then on", async ({ page, context, request, baseURL }) => {
+    const who = await person(request, baseURL, { name: "Ada Neri", role: "owner" });
+    await page.goto("/console/");
+    await signIn(page, who);
+    await page.getByRole("button", { name: "Authenticator app" }).click();
+    who.secret = ((await page.locator("code").first().textContent()) ?? "").replace(/\s/g, "");
+    await page.getByLabel("Enter the 6-digit code it shows").fill(code(who.secret));
+    const answer = await answerOnItsWay(page, "/auth/setup/totp/confirm");
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await answer.answered;
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    await expect(signInField(page)).toBeVisible();
+    await answer.arrive();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("list", { name: "Recovery codes" })).toHaveCount(0);
+    await expect(signInField(page)).toBeVisible();
+    expect(await consoleCookie(context)).toBeUndefined();
+    await page.reload();
+    await expect(signInField(page)).toBeVisible();
+
+    // The server had set the app up: they sign in with its code.
+    await signIn(page, who);
+    await page.getByLabel("Verification code").fill(await freshCode(who));
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    await expect(theirs(page, who)).toBeVisible();
+  });
+
+  for (const where of ["this tab", "another tab"])
+    test(`Change account while a code is checked, and someone else signs in in ${where}: they stay signed in`, async ({ page, context, request, baseURL }) => {
+      const first = await person(request, baseURL, { name: "Ada Neri", role: "owner", app: true });
+      const next = await person(request, baseURL, { name: "Bea Costa", role: "editor" });
+      await page.goto("/console/");
+      await signIn(page, first);
+      await page.getByLabel("Verification code").fill(await freshCode(first));
+      const answer = await answerOnItsWay(page, "/auth/second-factor");
+      await page.getByRole("button", { name: "Verify and sign in" }).click();
+      await answer.answered;
+      await page.getByRole("button", { name: "Change account" }).click();
+      const tab = where === "this tab" ? page : await context.newPage();
+      if (tab !== page) await tab.goto("/console/");
+      await signIn(tab, next);
+      for (const p of new Set([tab, page])) await expect(theirs(p, next)).toBeVisible();
+      await answer.arrive();
+      for (const p of new Set([tab, page])) {
+        await lookedAt(p);
+        await expect(theirs(p, next)).toBeVisible();
+      }
+      await page.reload();
+      await expect(theirs(page, next)).toBeVisible();
+    });
+});
+
 test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
   const origin = `http://localhost:${platform.port}`;
   let child;

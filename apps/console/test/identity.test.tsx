@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, download, runOn, sessionId } from "../src/session/api";
+import { api, download, runOn, sessionId, signInCall } from "../src/session/api";
 import { pagesOf, SessionProvider, useQueryKey, useSession } from "../src/session/session";
 import { browser, json, ME, refusal, type Who } from "./browser";
 
@@ -269,7 +269,7 @@ describe("between two people on one tab", () => {
     server({});
     const { client } = await start();
     client.setQueryData(["auth", "methods"], { keyFirst: true });
-    await act(() => expect(session.signInWithKey("a mistyped key")).rejects.toMatchObject({ status: 401 }));
+    await act(() => expect(signInCall("/auth/console-session/key", { key: "a mistyped key" }, new AbortController().signal)).rejects.toMatchObject({ status: 401 }));
     await settle();
     expect(session.state).toEqual({ status: "signed-out", ended: false });
     expect(sessionId()).toBeNull();

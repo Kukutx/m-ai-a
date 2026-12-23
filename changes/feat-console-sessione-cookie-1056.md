@@ -23,6 +23,9 @@
 - **Closing the recovery codes asks first.** They are shown once: in the classic console, closing their window in **My
   account** now asks first, until **I have saved them** is ticked. In both consoles a sign-in in another tab does not take
   them off the page.
+- **New console: a sign-in that is left stays left.** After **Change account** or **Back to sign-in**, an answer still on
+  its way signs nobody in and shows nothing. Whoever leaves while the first code of a new authenticator app is checked may
+  find the app set up: they sign in with its code, and **My account** makes new recovery codes.
 - **New console: after too many wrong codes the sign-in says how many minutes to wait.** It said a few minutes; the
   classic console gives the number.
 - **A tab of the classic console whose session ended does not stay on someone else's.** On the browser's session (`CONSOLE_PREVIEW=true`), when someone else signed in meanwhile the page is loaded again for them, once. Whoever stays on the page to keep what they typed reads in the form that nothing was saved and why, and saves it after signing in again; its button stayed busy before. A tab whose own sign-in ends does the same: it goes on with the browser's session only when that is the same person's, and the browser asks before typed text is lost. In the new console what is typed stays under a sign-in when someone else signs in in another tab.

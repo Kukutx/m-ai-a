@@ -11,7 +11,7 @@ import type { AuthMethods } from "@m-ai-a/protocol";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { ThemeProvider } from "../src/prefs";
-import { runOn } from "../src/session/api";
+import { runOn, sessionId } from "../src/session/api";
 import { SessionProvider } from "../src/session/session";
 import { AuthLayout, SignInPreview, type SignInLook } from "../src/signin/AuthLayout";
 import { SignIn } from "../src/signin/SignIn";
@@ -432,6 +432,129 @@ describe("an answer that comes late", () => {
     await screen.findByLabelText("Recovery code");
     slow.send(json({ next: "setup", pending: "p2", postponable: false, dueAt: null }));
     expect(await screen.findByRole("heading", { level: 1, name: "Set up two-step verification" })).toBeTruthy();
+  });
+
+  const LINK = { purpose: "reset", email: "sam@example.com", organisation: null, minPasswordLength: 12 };
+  const TOTP = { secret: "ABCD EFGH IJKL MNOP", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml;base64,PHN2Zy8+" };
+  const CODES = { next: "done", session: SESSION, recoveryCodes: ["AAAA-BBBB-CCCC"] };
+  const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
+  const setUp = { "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2099-01-01T00:00:00.000Z" }) };
+  const newPassword = async () => {
+    for (const field of ["New password", "Repeat the password"]) fireEvent.change(await screen.findByLabelText(field), { target: { value: "a long walk by the quiet river" } });
+    await press("Save the password");
+  };
+  const sendLink = async () => {
+    fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: "sam@example.com" } });
+    await press("Send the link");
+  };
+  /** Every request of a sign-in: the way to it, the way out while it waits, its answer, and whether that holds a session. */
+  const CALLS: [what: string, path: string, answers: Record<string, Answer>, send: () => Promise<void>, out: string, answer: unknown, session: boolean][] = [
+    ["the password", "/auth/password", {}, () => passwordSignIn(), "Forgot password?", { next: "done", session: SESSION }, true],
+    [
+      "an admin key",
+      "/auth/console-session/key",
+      {},
+      async () => {
+        fireEvent.change(await screen.findByLabelText("Admin key"), { target: { value: "a key" } });
+        fireEvent.submit(screen.getByLabelText("Admin key").closest("form")!);
+      },
+      "Forgot password?",
+      { session: SESSION },
+      true,
+    ],
+    [
+      "a code",
+      "/auth/second-factor",
+      { "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp"] }) },
+      async () => {
+        await passwordSignIn();
+        fireEvent.change(await screen.findByLabelText("Verification code"), { target: { value: "123456" } });
+        await press("Verify and sign in");
+      },
+      "Change account",
+      { next: "done", session: SESSION },
+      true,
+    ],
+    [
+      "a passkey",
+      "/auth/passkey",
+      { "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["passkey"] }), "/auth/passkey/options": () => json({ challenge: "c1" }) },
+      async () => {
+        vi.stubGlobal("isSecureContext", true);
+        vi.stubGlobal("PublicKeyCredential", class {});
+        vi.mocked(startAuthentication).mockReset().mockResolvedValue({ id: "k1" } as never);
+        await passwordSignIn();
+        await press("Use a passkey");
+      },
+      "Change account",
+      { next: "done", session: SESSION },
+      true,
+    ],
+    ["the set-up put off", "/auth/setup/postpone", setUp, async () => (await passwordSignIn(), press(/^Later/)), "Back to sign-in", { next: "done", session: SESSION }, true],
+    ["the app's key", "/auth/setup/totp", setUp, async () => (await passwordSignIn(), press("Authenticator app")), "Back to sign-in", TOTP, false],
+    [
+      "the app's first code",
+      "/auth/setup/totp/confirm",
+      { ...setUp, "/auth/setup/totp": () => json(TOTP) },
+      async () => {
+        await passwordSignIn();
+        await press("Authenticator app");
+        fireEvent.change(await screen.findByLabelText("Enter the 6-digit code it shows"), { target: { value: "123456" } });
+        await press("Confirm");
+      },
+      "Back to sign-in",
+      CODES,
+      true,
+    ],
+    [
+      "a new password",
+      "/auth/password-link",
+      { "/auth/password-link/check": () => json(LINK) },
+      () => newPassword(),
+      "Back to sign-in",
+      CODES,
+      true,
+    ],
+    ["the forgotten password", "/auth/forgot-password", {}, async () => (await press("Forgot password?"), await sendLink()), "Back to sign-in", {}, false],
+  ];
+
+  it.each(CALLS)("%s, left before its answer: nobody is signed in, nothing of theirs is shown, and an answer that comes all the same ends its session", async (_what, path, answers, send, out, answer, session) => {
+    if (path === "/auth/password-link") history.replaceState(null, "", "/console/#/set-password?token=tok_1");
+    const slow = later();
+    const calls = server({ ...answers, [path]: () => slow.answer, "/v1/admin/logout": () => json(undefined, 204), "/v1/admin/me": () => json({}, 500) });
+    signIn();
+    await send();
+    await waitFor(() => expect(calls.filter((c) => c.path === path)).toHaveLength(1));
+    await press(out);
+    await waitFor(() => expect(screen.queryByRole("button", { name: out }) === null || out === "Forgot password?").toBe(true));
+    const heading = screen.getByRole("heading", { level: 1 }).textContent;
+    // Stopped: the browser takes no cookie from it. Asking for an e-mail signs nobody in, and goes on.
+    const { signal } = vi.mocked(fetch).mock.calls.find(([p]) => p === path)![1] as RequestInit;
+    expect(signal?.aborted ?? false).toBe(path !== "/auth/forgot-password");
+    slow.send(json(answer));
+    if (session) await waitFor(() => expect(endedSessions()).toEqual([SESSION.id]));
+    else await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(heading);
+    expect(document.body.textContent).not.toMatch(/AAAA-BBBB-CCCC|ABCD EFGH/);
+    expect(calls.filter((c) => c.path === "/v1/admin/me")).toEqual([]);
+  });
+
+  it("with the page asking who the new session is, then Change account: nobody goes on, and that session ends", async () => {
+    const who = later();
+    await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION }), "/v1/admin/me": () => who.answer, "/v1/admin/logout": () => json(undefined, 204) });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([p]) => p === "/v1/admin/me")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Change account" }));
+    await screen.findByLabelText("Password");
+    who.send(json({ tenantId: "ten_1", type: "user", id: "usr_1", role: "owner" }));
+    await waitFor(() => expect(endedSessions()).toEqual([SESSION.id]));
+    expect(sessionId()).toBeNull();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("over the page that says how many recovery codes are left, a session that is over leads back to the sign-in", async () => {
+    await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION, recoveryCodesLeft: 3 }), "/v1/admin/me": () => refused(401, "session_ended") });
+    await press("Continue");
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
   });
 });
 

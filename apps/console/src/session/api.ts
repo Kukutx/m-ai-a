@@ -163,6 +163,19 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   return (await res.json().catch(() => null)) as T;
 }
 
+/**
+ * A call of a sign-in the person may leave (`left`). Until the server's answer is here it is stopped, and the browser
+ * takes no cookie from it. Once here, its cookie is set: the answer is read to its end, for its session to be ended.
+ */
+export async function signInCall<T>(path: string, body: unknown, left: AbortSignal): Promise<T> {
+  left.throwIfAborted();
+  const own = new AbortController();
+  const stop = () => own.abort();
+  left.addEventListener("abort", stop, { once: true });
+  const res = await request(path, { method: "POST", body, signal: own.signal }, "application/json").finally(() => left.removeEventListener("abort", stop));
+  return (await res.json().catch(() => null)) as T;
+}
+
 /** The pictures a page may show from a blob: raster images only. Anything else, SVG included, is offered as a download. */
 export const isPicture = (contentType: string | null): boolean => ["image/png", "image/jpeg", "image/gif", "image/webp"].includes((contentType ?? "").split(";")[0]!.trim().toLowerCase());
 
