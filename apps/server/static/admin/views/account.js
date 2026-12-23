@@ -32,7 +32,7 @@ export async function account(main) {
   const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
   main.append(visitorNameCard());
   // Alerts on this computer (1.0.55), for people who answer requests.
-  if (answers()) main.append(h("div", { class: "card" }, h("h2", { text: tx("Alerts on this computer") }), alertsPanel()));
+  if (answers()) main.append(h("div", { class: "card" }, h("h2", { text: tx("Alerts on this device") }), alertsPanel()));
   // The e-mail reminder is the person's, wherever they sign in (shown only where the server sends e-mail).
   if (answers()) main.append(reminderSwitch({ card: true }));
   if (sec.password && sec.localPasswords) {

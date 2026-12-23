@@ -132,8 +132,6 @@ export interface ChannelAdapter {
   readonly local?: boolean;
   readonly fields: readonly ChannelField[];
   capabilities(conn: Pick<Connection, "settings">): ChannelCapabilities;
-  /** Fields required only with some settings (an app secret with the signature check, say). */
-  requiredFor?(settings: Connection["settings"]): string[];
   /** A first handshake the provider makes with GET (a verify token echoed back); null = not this adapter's. */
   handshake?(req: InboundRequest, conn: Connection): { status: number; body: string } | null;
   /** True only when the call really comes from the provider. Runs before anything is stored. */
@@ -223,3 +221,18 @@ export const CHANNEL_FIELDS: readonly ChannelField[] = [
 
 /** Retryable HTTP statuses of a provider: limited, or failing for now. */
 export const retryableStatus = (status: number) => status === 408 || status === 425 || status === 429 || status >= 500;
+
+/**
+ * The fields required only with some settings: those whose `neededWith` holds (an app secret with the signature check),
+ * a setting left empty counting as its default. The console reads the same fields (views/channels.js).
+ */
+export function requiredFor(adapter: Pick<ChannelAdapter, "fields">, settings: Connection["settings"]): string[] {
+  const valueOf = (name: string) => {
+    const v = settings[name];
+    const value = v === null || v === undefined || (typeof v === "string" && v.trim() === "") ? (adapter.fields.find((f) => f.name === name)?.default ?? null) : v;
+    return value === null || value === undefined ? "" : String(value).trim();
+  };
+  return adapter.fields
+    .filter((f) => f.neededWith && (f.neededWith.value === undefined ? valueOf(f.neededWith.field) !== "" : valueOf(f.neededWith.field) === f.neededWith.value))
+    .map((f) => f.name);
+}
