@@ -44,7 +44,7 @@ test.describe("a session of the browser, with an admin key", () => {
     await second.goto("/console/widgets");
     await expect(widgets(second)).toBeVisible();
 
-    await second.getByRole("button", { name: /Admin key ·/ }).click();
+    await second.getByRole("button", { name: /Key ·/ }).click();
     await second.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(second.locator("#signin-key")).toBeAttached();
     // The other tab, not touched: its pages are gone too.

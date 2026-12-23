@@ -276,7 +276,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       head: t("Needs a look"),
       stack: true,
       line: true,
-      glance: (c) => (c.health && signals(i18n, c.health).length ? <Signals h={c.health} customerId={c.id} /> : null),
+      glance: (c) => (c.health && signals(i18n, c.health).length ? <SignalLines h={c.health} customerId={c.id} /> : null),
       cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
     },
   ];
