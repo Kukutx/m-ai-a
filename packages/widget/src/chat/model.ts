@@ -115,7 +115,7 @@ export interface ViewMessage {
   quotes?: boolean;
   /** Its stream is down: the browser is offline or reconnects keep failing. */
   offline?: boolean;
-  /** No words for a while (SLOW_MS): the visitor is told that it takes longer than usual. */
+  /** No words for a while (SLOW_MS): the visitor is told that it is still waited for. */
   slow?: boolean;
   /** Stopped by a pause of the widget: the pause's notice and links under it, until the server takes a question again. */
   paused?: boolean;

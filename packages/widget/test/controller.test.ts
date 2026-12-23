@@ -1105,6 +1105,51 @@ describe("page tools and approvals", () => {
     expect(s.view.announce).toHaveBeenLastCalledWith(T.declined);
   });
 
+  /** The first step is approved, its answer on its way, and the stream already has that step's end and the second one asking. */
+  async function twoSteps(refusal?: ApiError) {
+    const ask = (callId: string, title: string) => ev("tool.input_required", { callId, name: callId, title, kind: "confirmation", input: {}, timeoutMs: 60000 });
+    const s = setup({ hold: true, events: [ask("c1", "Send the email")] });
+    const asking = s.chat.send("Write to the office, then book");
+    await vi.waitFor(() => expect(s.chat.messages[1]?.confirm).toBeTruthy());
+    const vm = s.chat.messages[1]!;
+    const answer = deferred<undefined>();
+    s.client.toolResult.mockImplementationOnce(async () => {
+      await answer.promise;
+      if (refusal) throw refusal;
+      return undefined;
+    });
+    const deciding = s.chat.decide(vm, true);
+    s.stream.push(ev("tool.completed", { callId: "c1", name: "c1", isError: false }));
+    s.stream.push(ask("c2", "Book the visit"));
+    return { s, vm, answer, deciding, asking };
+  }
+
+  it("the second step asks before the first approval is answered: its card stays, and can be answered (1.0.58)", async () => {
+    const { s, vm, answer, deciding, asking } = await twoSteps();
+    answer.resolve(undefined);
+    await deciding;
+    expect(vm.confirm).toMatchObject({ callId: "c2", title: "Book the visit", busy: false });
+    expect(vm.tools.map((x) => x.state)).toEqual(["done", "waiting"]);
+    expect(s.view.announce).toHaveBeenLastCalledWith(`${T.approvalNeeded} Book the visit`);
+    await s.chat.decide(vm, true);
+    expect(s.client.toolResult).toHaveBeenLastCalledWith("run_1", { callId: "c2", approved: true });
+    expect(vm.confirm).toBeNull();
+    s.stream.end();
+    await asking;
+  });
+
+  it("the first approval fails while the second step asks: its card stays; a refusal is said, no answer is not (1.0.58)", async () => {
+    for (const [err, said] of [[new ApiError(409, "conflict", "too late"), 1], [new ApiError(0, "timeout", "no answer in time"), 0]] as const) {
+      const { s, vm, answer, deciding, asking } = await twoSteps(err);
+      answer.resolve(undefined);
+      await deciding;
+      expect(vm.confirm).toMatchObject({ callId: "c2", busy: false });
+      expect(s.view.banner).toHaveBeenCalledTimes(said);
+      s.stream.end();
+      await asking;
+    }
+  });
+
   it("a step ends done, failed or, where the server could not tell, unknown (1.0.56)", async () => {
     const ends = [{ isError: false }, { isError: true }, { isError: true, outcome: "unknown" }, { isError: false, outcome: "unknown" }];
     const s = setup({
@@ -2607,7 +2652,7 @@ describe("page tools belong to the page that asked (other tabs, reloads)", () =>
     });
     try {
       const s = tab(() => "A");
-      expect(listening).toBe(2);
+      expect(listening).toBe(3);
       s.chat.destroy();
       expect(listening).toBe(0);
     } finally {
@@ -3105,7 +3150,7 @@ describe("while the answer is prepared (1.0.55)", () => {
       expect(s.view.announce).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(200);
       expect(s.view.announce.mock.calls).toEqual([[T.thinking]]);
-      // Once only, until it takes longer than usual (1.0.58): the answer's own announcement follows when it is complete.
+      // Once only, until SLOW_MS says that it is still waited for (1.0.58): the answer's own announcement follows when it is complete.
       await vi.advanceTimersByTimeAsync(SLOW_MS - THINKING_SAID_MS - 200);
       expect(s.view.announce).toHaveBeenCalledOnce();
       for (const e of ANSWER.slice(1)) s.stream.push(e);

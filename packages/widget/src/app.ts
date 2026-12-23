@@ -513,7 +513,11 @@ class App {
   private identify(p: UserTokenProvider | null) {
     // Signing out, or in after a session in use (also after a refused token): start from a clean slate. Otherwise
     // the session decides (see Client.setTokenProvider): the same user keeps what they had.
-    if (this.client.setTokenProvider(p)) this.newVisitor(false);
+    if (this.client.setTokenProvider(p)) {
+      // An answer still waited for is stopped, as who asked it: nobody sees it here any more.
+      void this.chat.stop();
+      this.newVisitor(false);
+    }
     // Signed-in users only: signing in opens the chat, signing out shows the sign-in screen.
     if (this.built && this.client.signInOnly) void this.checkAccess();
     // A request for a person kept for this identity can be followed now.

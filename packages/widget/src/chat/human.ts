@@ -3,11 +3,11 @@
  * answer, and sending them the visitor's messages. No DOM.
  */
 import type { Conversation, ConversationEvent, HandoffResult, Message, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, needsSignIn, notTheirs, pause, teamGone } from "../client.js";
+import { ApiError, needsSignIn, notTheirs, pause, refused, teamGone } from "../client.js";
 import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
-import { refused, UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
+import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
 import { fromMessage, handoffOf, handoffParts, langOf, localMessage, type ContactNames, type PendingFile, type ProposalTexts, type TeamChoice, type TeamWords, type ViewMessage } from "./model.js";
 
 /** A notice's text, or its text and what is read out after it. */
@@ -32,7 +32,7 @@ export const TAB_ASK_MS = 8000;
 export const ARRIVED_MS = 10_000;
 
 /** `stored` is what the server keeps of `sent`: the same text, or with its personal data masked. */
-const sameText = (stored: string, sent: string) =>
+export const sameText = (stored: string, sent: string) =>
   stored === sent || new RegExp(`^${stored.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\[(?:email|tax id|iban|vat|card|phone)\\\]/g, "[^]+")}$`).test(sent);
 
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
@@ -283,7 +283,7 @@ export class Human {
       .followConversation(id, (e) => this.onEvent(id, e), abort.signal, from, (e) => {
         this.at = { c: id, e };
         if (this.note()?.c === id) this.keep({ e });
-      })
+      }, () => void this.unheard(id).catch(() => {}))
       .catch((err: unknown) => {
         if (this.following?.abort !== abort) return;
         this.following = null;
@@ -294,6 +294,15 @@ export class Human {
         // Opened but never readable (1.0.55): said, instead of asking for it again forever.
         else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
       });
+  }
+
+  /** The stream of conversation `id` ended without a byte: a person joining and what they wrote are read once instead. */
+  private async unheard(id: string) {
+    if (id !== this.chat.conversationId) return;
+    await this.reread();
+    const { items } = await this.d.client.listMessages(id);
+    if (this.chat.destroyed) return;
+    for (const m of items) if (m.author) this.message(id, m);
   }
 
   unfollow() {
@@ -324,12 +333,21 @@ export class Human {
       this.updated(e.data.conversation, `e${e.id}`);
       return;
     }
-    const m = e.data.message;
-    if (chat.messages.some((x) => x.id === m.id)) return;
+    this.message(id, e.data.message);
+  }
+
+  /** A message of conversation `id` the server has, once. */
+  private message(id: string, m: Message) {
+    const { chat } = this;
+    if (id !== chat.conversationId || chat.messages.some((x) => x.id === m.id)) return;
     // Our own message, echoed before the send request returned its id.
-    const pending = m.role === "user" ? chat.messages.find((x) => x.role === "user" && x.id === null && x.content === m.content) : undefined;
+    const pending = m.role === "user" ? [...this.sending.keys()].find((x) => x.id === null && chat.messages.includes(x) && this.same(m, x)) : undefined;
     if (pending) {
       pending.id = m.id;
+      if (pending.content !== m.content) {
+        pending.content = m.content;
+        this.d.view.changed(pending);
+      }
       return;
     }
     chat.append(fromMessage(m));
@@ -756,6 +774,7 @@ export class Human {
     // to the person in this one, still goes there, but nothing of its outcome shows in the chat open now.
     const left = () => chat.conversationId !== conv;
     const had = new Set(chat.messages.map((m) => m.id));
+    this.sending.set(user, files);
     chat.append(user);
     try {
       const m = await chat.withAck(conv, async () => (files.length ? client.sendMessage(conv, content, await chat.uploadFiles(conv, files)) : client.sendMessage(conv, content))).catch(async (err: unknown) => {
@@ -768,7 +787,9 @@ export class Human {
       for (const p of files) p.uploaded = undefined;
       // The echo on the event stream may have arrived first and appended a copy.
       const echo = chat.messages.find((x) => x !== user && x.id === m.id);
-      if (echo) chat.remove(echo);
+      // Taken for another message alike, still on its way: that one waits for its own.
+      if (echo && this.sending.has(echo)) echo.id = null;
+      else if (echo) chat.remove(echo);
       user.id = m.id;
       if (m.content !== content) {
         user.content = m.content;
@@ -793,19 +814,36 @@ export class Human {
         } else if (!chat.answering && !chat.sendWaiting && !files.length) return chat.send(content, false, files);
       } else if (needsSignIn(err)) view.signIn();
       // Not acknowledged (a newer notice, or asked again after some days): the notice shows.
-      else if (!chat.ackRefused(err)) view.banner(errorText(this.d.env.t, err));
+      else if (!chat.ackRefused(err)) view.banner(err instanceof ApiError && err.code === "timeout" ? this.d.env.t.messageNoAnswer : errorText(this.d.env.t, err));
       // Not sent: back in the box, to send again (or next, after the other message), the files back in the tray.
       if (files.length) view.filesBack(files, content, false);
       else view.putBack(content);
+    } finally {
+      this.sending.delete(user);
     }
   }
 
-  /** Message `user`, whose sending got no answer, as the server has it, if it does: a new one of the visitor's (`had`: those before) with its text. */
+  /** The messages to the person on their way, with their files. */
+  private readonly sending = new Map<ViewMessage, PendingFile[]>();
+
+  /** `m`, as the server has it, is message `user`, on its way: the same text and the same files. */
+  private same(m: Message, user: ViewMessage): boolean {
+    const files = this.sending.get(user) ?? [];
+    const stored = m.attachments ?? [];
+    return m.role === "user" && sameText(m.content, user.content) && stored.length === files.length && files.every((p) => stored.some((a) => a.id === p.uploaded?.id));
+  }
+
+  /**
+   * Message `user`, whose sending got no answer, as the server has it, if it does: a new one of the visitor's (`had`: those
+   * before), none that another message on screen is.
+   */
   private async arrived(conv: string, user: ViewMessage, had: Set<string | null>): Promise<Pick<Message, "id" | "content"> | undefined> {
     // Its echo on the conversation's stream came.
     if (user.id) return { id: user.id, content: user.content };
     const page = await Promise.race([this.d.client.listMessages(conv).catch(() => null), pause(ARRIVED_MS, new AbortController().signal)]);
-    return page?.items.find((x) => x.role === "user" && !had.has(x.id) && sameText(x.content, user.content));
+    const m = page?.items.find((x) => !had.has(x.id) && !this.chat.messages.some((o) => o.id === x.id) && this.same(x, user));
+    if (m) user.id = m.id;
+    return m;
   }
 
   /**

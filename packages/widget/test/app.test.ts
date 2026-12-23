@@ -1052,7 +1052,7 @@ describe("views", () => {
     expect(w.$(".ga-banner-text")!.textContent).toBe(IT.errorTryAgain);
   });
 
-  it("a double click or tap on Send asks once and does not stop the answer; a press on its own stops it at once (1.0.58)", async () => {
+  it("a double click or tap on Send asks once and does not stop the answer; pressing on stops it (1.0.58)", async () => {
     const w = mount(undefined, {}, (path) => (path === "/v1/runs/run_1/events" ? new Promise<Response>(() => {}) : undefined));
     const asked = () => w.sent.filter((r) => r.path.endsWith("/runs")).map((r) => (r.body as { content: string }).content);
     const stopped = () => w.sent.filter((r) => r.path.endsWith("/cancel")).length;
@@ -1073,9 +1073,9 @@ describe("views", () => {
     type("Prima");
     await press(10_000);
     await until(() => asked().length === 1);
-    for (const ms of [10_080, 10_350, 10_700]) await press(ms); // one tap after the other: still the same gesture
+    for (const ms of [10_080, 10_350]) await press(ms); // the same gesture
     expect([asked(), stopped(), w.$(".ga-send")!.getAttribute("aria-label")]).toEqual([["Prima"], 0, IT.stop]);
-    await press(11_300);
+    await press(10_600); // pressed again and again: it stops
     await until(() => stopped() === 1);
     expect(w.$(".ga-msg-assistant")!.textContent).toContain(IT.stopped);
     // The other way round: a double tap on Stop does not send what was typed meanwhile.
@@ -1089,6 +1089,33 @@ describe("views", () => {
     expect([asked(), input.value]).toEqual([["Prima", "Seconda"], "Terza"]);
     await press(41_000);
     await until(() => asked().length === 3);
+  });
+
+  it("an Enter key held down on the round button presses it once (1.0.58)", async () => {
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const key = (o: KeyboardEventInit) => w.$(".ga-send")!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...o }));
+    // The browser makes a press of a key that is not prevented.
+    expect([key({ key: "Enter" }), key({ key: "Enter", repeat: true }), key({ key: "Tab", repeat: true })]).toEqual([true, false, true]);
+  });
+
+  it("signing out stops the answer being waited for, as who asked it (1.0.58)", async () => {
+    const stops: (string | null)[] = [];
+    const w = mount(undefined, {}, (path, method, body, init) => {
+      if (path === "/v1/sessions" && (body as Json).userToken) return json({ token: "tok_user", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "u1", kind: "user", name: "Anna" } });
+      if (path === "/v1/runs/run_1/events") return new Promise<Response>(() => {});
+      if (path.endsWith("/cancel")) return stops.push(new Headers(init?.headers).get("authorization")), json({});
+      return undefined;
+    });
+    w.handle.identify(async () => "jwt");
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.sent.some((r) => r.path === "/v1/runs/run_1/events"));
+    w.handle.identify(null);
+    await until(() => stops.length);
+    expect(stops).toEqual(["Bearer tok_user"]);
   });
 
   it("asked with Enter, the first press on Stop stops it, however soon (1.0.58)", async () => {
@@ -1195,7 +1222,8 @@ describe("views", () => {
     });
   });
 
-  it("a question the server did not take goes before what the visitor typed since (1.0.58)", async () => {
+  for (const tapped of [false, true])
+  it(`a ${tapped ? "suggestion tapped" : "question"} the server did not take ${tapped ? "never joins" : "goes before"} what the visitor typed since (1.0.58)`, async () => {
     let refuse: (() => void) | undefined;
     const w = mount(undefined, {}, (path, method) =>
       path === "/v1/conversations/conv_1/runs" && method === "POST"
@@ -1209,13 +1237,16 @@ describe("views", () => {
       input.value = text;
       input.dispatchEvent(new Event("input"));
     };
-    type("Quando aprite?");
-    w.$<HTMLButtonElement>(".ga-send")!.click();
+    if (tapped) w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    else {
+      type("Quando aprite?");
+      w.$<HTMLButtonElement>(".ga-send")!.click();
+    }
     await until(() => refuse);
     type("E il sabato?");
     refuse!();
     await until(() => !w.$(".ga-msg-user"));
-    expect(input.value).toBe("Quando aprite?\nE il sabato?");
+    expect(input.value).toBe(tapped ? "E il sabato?" : "Quando aprite?\nE il sabato?");
   });
 
   it("an error beside Retry says what happened in one sentence; a banner with no Retry says to try again (1.0.55)", async () => {
