@@ -133,10 +133,20 @@ export function quickReplies(input, vars) {
     // Closed meanwhile, or asked for the other way.
     if (!open || fromSlash !== slash) return n;
     search.hidden = slash;
-    // Within the conversation, whose edge would cut it in a low window.
+    // Within the conversation, whose edge would cut it in a low window, and under the console's bar where there is one (a
+    // phone), over the request's title when there is no room for it below (inbox.css).
     const pane = picker.closest(".ib-pane");
-    if (pane) picker.style.setProperty("--qr-room", `${Math.max(160, Math.floor(picker.parentElement.getBoundingClientRect().top - Math.max(0, pane.getBoundingClientRect().top) - 2))}px`);
+    const box = (el) => el.getBoundingClientRect();
+    const bar = Math.max(0, document.querySelector(".mobilebar")?.getBoundingClientRect().bottom ?? 0);
+    const place = (down) => {
+      const { top } = box(picker.parentElement);
+      picker.style.setProperty("--qr-down", `${down}px`);
+      picker.style.setProperty("--qr-room", `${Math.max(160, Math.floor(top + down - Math.max(bar, box(pane).top) - 2))}px`);
+    };
+    if (pane) place(0);
     picker.hidden = false;
+    // Two replies do not fit there: with a search of its own it covers the reply box's text too, until it closes.
+    if (pane && bar && !slash && list.children[1] && box(list.children[1]).bottom > box(list).bottom + 1) place(Math.floor(box(input).bottom - box(picker.parentElement).top) - 6);
     if (!slash) {
       search.value = "";
       search.focus();
@@ -207,7 +217,7 @@ export function quickReplies(input, vars) {
   // A click elsewhere closes it.
   document.addEventListener("pointerdown", function away(e) {
     if (!picker.isConnected) return document.removeEventListener("pointerdown", away);
-    if (open && !picker.contains(e.target) && e.target !== button && e.target !== input) hide(false);
+    if (open && !picker.contains(e.target) && !button.contains(e.target) && e.target !== input) hide(false);
   });
   /**
    * A reply that is only «/word» asks for a quick reply: never sent as typed, or the person would get «/word». The list
