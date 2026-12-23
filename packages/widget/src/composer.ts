@@ -119,6 +119,9 @@ export interface ComposerDeps {
   chooseFirst(): boolean;
 }
 
+/** Two presses closer than this are one double click or tap (the time computers use for it). */
+export const DOUBLE_PRESS_MS = 500;
+
 export class Composer {
   readonly footer: HTMLDivElement;
   readonly input: HTMLTextAreaElement;
@@ -200,7 +203,13 @@ export class Composer {
         if (below > 0) this.footer.scrollTop += below;
       }
     });
-    this.sendBtn.addEventListener("click", () => {
+    // The button is Send, then Stop: a second press of a double click or tap would do the other thing (cancel the question
+    // just asked, or send what was typed meanwhile). Such a press does nothing; Stop meant as such comes later than that.
+    let pressed = { at: -DOUBLE_PRESS_MS, stop: false };
+    this.sendBtn.addEventListener("click", (ev) => {
+      const again = ev.timeStamp - pressed.at < DOUBLE_PRESS_MS && pressed.stop !== chat.answering;
+      pressed = { at: ev.timeStamp, stop: again ? pressed.stop : chat.answering };
+      if (again) return;
       // Turned off while it had the focus (syncSendButton): a press does nothing, not even stop a dictation (submit would).
       if (this.sendBtn.getAttribute("aria-disabled") === "true") return;
       if (chat.answering) void chat.stop();

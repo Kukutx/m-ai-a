@@ -1052,6 +1052,57 @@ describe("views", () => {
     expect(w.$(".ga-banner-text")!.textContent).toBe(IT.errorTryAgain);
   });
 
+  it("a double click or tap on Send asks once and does not stop the answer; a press on its own stops it at once (1.0.58)", async () => {
+    const w = mount(undefined, {}, (path) => (path === "/v1/runs/run_1/events" ? new Promise<Response>(() => {}) : undefined));
+    const asked = () => w.sent.filter((r) => r.path.endsWith("/runs")).map((r) => (r.body as { content: string }).content);
+    const stopped = () => w.sent.filter((r) => r.path.endsWith("/cancel")).length;
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    const type = (text: string) => {
+      input.value = text;
+      input.dispatchEvent(new Event("input"));
+    };
+    /** A press on the round button, `ms` on the browser's clock. */
+    const press = async (ms: number) => {
+      const click = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(click, "timeStamp", { value: ms });
+      w.$(".ga-send")!.dispatchEvent(click);
+      await tick();
+    };
+    type("Prima");
+    await press(10_000);
+    await until(() => asked().length === 1);
+    for (const ms of [10_080, 10_350, 10_700]) await press(ms); // one tap after the other: still the same gesture
+    expect([asked(), stopped(), w.$(".ga-send")!.getAttribute("aria-label")]).toEqual([["Prima"], 0, IT.stop]);
+    await press(11_300);
+    await until(() => stopped() === 1);
+    expect(w.$(".ga-msg-assistant")!.textContent).toContain(IT.stopped);
+    // The other way round: a double tap on Stop does not send what was typed meanwhile.
+    await press(20_000);
+    type("Seconda");
+    await press(30_000);
+    await until(() => asked().length === 2);
+    type("Terza");
+    await press(40_000);
+    await press(40_200);
+    expect([asked(), input.value]).toEqual([["Prima", "Seconda"], "Terza"]);
+    await press(41_000);
+    await until(() => asked().length === 3);
+  });
+
+  it("asked with Enter, the first press on Stop stops it, however soon (1.0.58)", async () => {
+    const w = mount(undefined, {}, (path) => (path === "/v1/runs/run_1/events" ? new Promise<Response>(() => {}) : undefined));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Prima";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$(".ga-msg-assistant")?.textContent?.includes(IT.stopped));
+  });
+
   describe("words that come back while the visitor writes on (1.0.58)", () => {
     /** The chat while a person has it: each message sent waits until the test refuses it. */
     async function withPerson(features: Json = {}) {
