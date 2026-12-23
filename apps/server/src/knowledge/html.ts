@@ -216,7 +216,7 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   const h1 = root.querySelector("h1")?.text.replace(/\s+/g, " ").trim() ?? "";
   const title =
     meta("meta[property='og:title']") ||
-    pageTitle(root.querySelector("title")?.text.replace(/\s+/g, " ").trim() ?? "", h1, meta("meta[property='og:site_name']") || meta("meta[name='application-name']")) ||
+    pageTitle(plain(textWithoutTags(root.querySelector("title"))), h1, meta("meta[property='og:site_name']") || meta("meta[name='application-name']")) ||
     h1 ||
     baseUrl;
   const canonicalHref = root.querySelector("link[rel='canonical']")?.getAttribute("href");
@@ -658,6 +658,10 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     out.push("\n");
     return 0;
   }
+  if (tag === "textarea" || tag === "title") {
+    out.push(textWithoutTags(el).replace(/\s+/g, " "));
+    return 0;
+  }
   const target = tag === "a" && !ctx.inLink ? linkTarget(el, ctx) : null;
   if (target && !el.querySelector(BLOCK_INSIDE)) {
     const inner = new Written();
@@ -688,6 +692,12 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
   }
   return headings;
 }
+
+/**
+ * The text of a title or a text area, without the tags and the comments written in it (code to copy, a tag pasted by
+ * mistake): a browser shows them as they are, but they are no words of the page. One written with `&lt;` stays.
+ */
+const textWithoutTags = (el: HTMLElement | null) => (el ? decode(el.rawText.replace(/<!--[^<>]{0,2000}-->|<\/?[a-z][^<>]{0,2000}>/gi, " ")) : "");
 
 /** An empty paragraph: written so, or made by a `</p>` that ends none. */
 const isEmptyParagraph = (node: Node) => node.nodeType === NodeType.ELEMENT_NODE && (node as HTMLElement).tagName === "P" && !node.childNodes.length;

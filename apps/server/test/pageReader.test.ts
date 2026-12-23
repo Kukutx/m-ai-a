@@ -631,7 +631,10 @@ describe("stray end tags", () => {
     expect(page("", "Orari <!-- 2026")).toMatchObject({ title: "Orari <!-- 2026", text: orari });
     // Character references are decoded there.
     expect(page("", "Caff&egrave; &amp; T&#232;").title).toBe("Caffè & Tè");
-    expect(extractPage("<p>a <textarea>b &amp; <i>c</i></textarea></p><xmp><b>d</b></xmp>", `${site}/p`).text).toBe("a b & <i>c</i>\n\n<b>d</b>");
+    // Tags written there are no words of the page, but one written with "&lt;" is text.
+    const code = `<textarea><iframe src="/mappa" title="Mappa"></iframe><!-- codice --> Copia &lt;b&gt; il <b>codice</b> &amp; incolla</textarea>`;
+    expect(extractPage(`<p>Codice: ${code}</p>`, `${site}/p`).text).toBe("Codice: Copia <b> il codice & incolla");
+    expect(page("", "<b>Orari</b> estivi<br><!-- 2026 -->").title).toBe("Orari estivi");
     // A page of frames has its text and its links in <noframes>.
     const frames = extractPage(`<frameset><frame src="/menu"><noframes><p>Vai al <a href="/menu">menu</a></p></noframes></frameset>`, `${site}/p`);
     expect(frames).toMatchObject({ text: `Vai al [menu](${site}/menu)`, links: [`${site}/menu`] });
