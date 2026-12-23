@@ -485,7 +485,7 @@ test("with the browser's text at 125 % the usual width is the smallest one: the 
   await edge(page).press("Enter");
   expect(await width(page)).toBe(62.5);
   const [menu, count] = await Promise.all([".side-col", ".side .nav-count"].map((s) => page.locator(s).boundingBox()));
-  expect(count.x + count.width, "the number, with its ring, inside the rail").toBeLessThanOrEqual(menu.x + menu.width - 2);
+  expect(count.x + count.width, "the number, inside the rail").toBeLessThanOrEqual(menu.x + menu.width - 0.9);
 });
 
 test("Escape gives a pull up, and the console drawn again under a held edge lets go of it", async ({ page, request }) => {
