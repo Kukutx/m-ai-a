@@ -23,6 +23,8 @@
   the message before.
 - **A conversation whose creation got no answer can be kept on the device.** «Try again» made a second one under the same
   visitor id, and keeping either was refused (`other_conversations`): the first one is looked for before.
+- **Two tabs open side by side show each other's questions.** The tab that asks tells the others of the same browser, which
+  read the conversation once; hidden, they read it when shown, as before.
 - **«Still waiting for the answer…» also comes after a step that was under way at 15 seconds**, and a question asked while the
   conversation loads is told once to a screen reader, not twice.
 - **«A person joined» shows once after a reload** when one tab heard it and another one read it.
@@ -36,6 +38,6 @@
 - **Tornando sulla pagina, o quando torna la connessione, la chat si ricollega subito.** Prima la risposta di un operatore poteva
   arrivare fino a un minuto dopo.
 - **Uscendo dal proprio account dopo aver ricaricato la pagina si ferma anche la risposta in corso.**
-- **Una domanda fatta in un'altra scheda compare sempre sopra la sua risposta.**
+- **Una domanda fatta in un'altra scheda compare sempre, sopra la sua risposta, anche con due schede affiancate.**
 - **La richiesta di un operatore presa in carico in ritardo non risulta più come non riuscita.** Se il server è lento la chat la
   conferma appena arriva la risposta; lo stesso vale per il contatto lasciato con il modulo.

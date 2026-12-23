@@ -304,6 +304,27 @@ test("what another tab asked shows when this one is shown again, and moves nothi
   await expect(panel.locator(".ga-msg")).toHaveCount(24);
 });
 
+test("two tabs side by side: what one asks shows in the other too, with its answer, and moves nothing there", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 20);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 20 della")).toBeVisible();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  const reading = await topOf(page, "Messaggio 20 della");
+  const other = await page.context().newPage();
+  const { panel: there } = await openChat(other, w.widget.id);
+  await expect(there.getByText("Messaggio 20 della")).toBeVisible();
+  await there.getByRole("textbox").fill("Quando apre lo sportello?");
+  await there.getByRole("textbox").press("Enter");
+  const asked = panel.locator(".ga-msg-user", { hasText: "Quando apre lo sportello?" });
+  await expect(asked).toHaveCount(1);
+  await expect(panel.locator(".ga-msg-assistant .ga-meta time").last()).toBeAttached();
+  await expect.poll(async () => (await panel.locator(".ga-msg").last().textContent()) === (await there.locator(".ga-msg").last().textContent())).toBe(true);
+  expect(await topOf(page, "Messaggio 20 della")).toBe(reading);
+});
+
 test("a person answered and closed, then another tab asked the assistant: shown again, this one has it all in the same order", async ({ page, request }) => {
   w = await handoffWidget(request);
   const { panel, id } = await talk(page, w);

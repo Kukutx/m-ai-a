@@ -487,6 +487,7 @@ class App {
       pausedOnScreen: () => this.nav.view === "paused",
       taken: () => {
         if (this.raw?.paused && this.raw.paused === this.assumedPause) this.raw = { ...this.raw, paused: null };
+        this.tabs?.adds(this.chat.conversationId);
       },
       ackNeeded: () => this.built && this.ack.needed(),
       ackGiven: (version, days) => this.built && this.ack.given(version, days),
@@ -1044,6 +1045,8 @@ class App {
       client.key("tabs"),
       () => (this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null),
       (id) => chat.human.heard(id),
+      // Side by side with this one; hidden, it reads once it is shown (onVisibility).
+      () => document.hidden || void chat.catchUp(),
     );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
