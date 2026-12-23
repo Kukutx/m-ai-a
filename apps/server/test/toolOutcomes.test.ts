@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createServer as createTcp, type AddressInfo, type Server as TcpServer, type Socket } from "node:net";
 import { createServer as createTls } from "node:tls";
+import type { TransactionSql } from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { callAction, writes, type ActionRow } from "../src/actions/actions.js";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -1437,14 +1438,17 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   describe("an answer the database does not store, or stores without the server hearing so", () => {
     /** While `work` runs, `does` (PL/pgSQL) goes before each of these writes: a table's writes of a kind, those `when` is true of. */
     const beforeWrites = async <T>(writes: readonly { table: string; write: string; when: string }[], does: string, work: () => Promise<T>): Promise<T> => {
+      // What a test that ran out of time left behind goes first, so that it fails alone.
+      const clear = "DROP FUNCTION IF EXISTS before_write CASCADE; DROP SEQUENCE IF EXISTS seen_writes;";
       await sql.unsafe(`
+        ${clear}
         CREATE SEQUENCE seen_writes;
         CREATE FUNCTION before_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${does} RETURN NEW; END $$;
         ${writes.map(({ table, write, when }, i) => `CREATE TRIGGER before_write_${i} BEFORE ${write} ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION before_write();`).join("\n")}`);
       try {
         return await work();
       } finally {
-        await sql.unsafe(`${writes.map(({ table }, i) => `DROP TRIGGER before_write_${i} ON ${table};`).join(" ")} DROP FUNCTION before_write; DROP SEQUENCE seen_writes;`);
+        await sql.unsafe(clear);
       }
     };
     /** While `work` runs, the database refuses the first `times` of these writes. */
@@ -1760,19 +1764,43 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       const runId = await ask(v, "batch");
       await reached("/slow/A-1");
       const { messageId } = await waitEvent(runId, "message.started");
+      const own = async (tx: TransactionSql<{}>) => (await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+      /** Waits until `n` connections wait behind these two transactions, and no other's. */
+      const behind = async (pids: number[], n: number) => {
+        for (const end = Date.now() + 8000; ; await new Promise((r) => setTimeout(r, 10))) {
+          if ((await sql`SELECT 1 FROM pg_stat_activity WHERE pg_blocking_pids(pid) && ${pids}::int[]`).length >= n) return;
+          if (Date.now() > end) throw new Error(`${n} connections did not wait`);
+        }
+      };
       let release!: () => void;
       const held = new Promise<void>((r) => (release = r));
+      let locked!: (pid: number) => void;
+      const isLocked = new Promise<number>((r) => (locked = r));
       const holding = sql.begin(async (tx) => {
+        const pid = await own(tx);
         await tx`SELECT 1 FROM messages WHERE id = ${messageId} FOR UPDATE`;
+        locked(pid);
         await held;
       });
+      // Only once the answer's row is held: a deletion that comes first is done at once, and leaves no run to stop.
+      const holder = await isLocked;
       // The deletion comes to the answer first, the stop behind it. Without the routes' second try, which would hide it.
-      const deleting = sql.begin((tx) => tx`DELETE FROM conversations WHERE id = ${v.conv} RETURNING id`);
-      await waiting("Lock", 1);
-      await json(req("POST", `/v1/runs/${runId}/cancel`, { token: v.token }), 202);
-      await waiting("Lock", 2);
-      release();
-      await holding;
+      let begun!: (pid: number) => void;
+      const isBegun = new Promise<number>((r) => (begun = r));
+      const deleting = sql.begin(async (tx) => {
+        begun(await own(tx));
+        return tx`DELETE FROM conversations WHERE id = ${v.conv} RETURNING id`;
+      });
+      try {
+        const deleter = await isBegun;
+        await behind([holder], 1);
+        await json(req("POST", `/v1/runs/${runId}/cancel`, { token: v.token }), 202);
+        await behind([holder, deleter], 2);
+      } finally {
+        // Also when a step failed: a row left held would stop the tests after this one.
+        release();
+        await holding;
+      }
       expect(await deleting).toHaveLength(1);
       await idle();
       expect(logs.filter((l) => l.run === runId)).toEqual([]);
