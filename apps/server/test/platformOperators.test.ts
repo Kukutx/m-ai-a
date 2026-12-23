@@ -15,7 +15,8 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { PLATFORM_LIMITS } from "../src/http/platformAuth.js";
 import { signInTenant } from "../src/lib/brand.js";
 import { encrypt } from "../src/lib/crypto.js";
-import { tenantMayChangeInstance } from "../src/lib/instanceSettings.js";
+import { PLATFORM_OPERATOR, tenantMayChangeInstance } from "../src/lib/instanceSettings.js";
+import { writeSignInPage } from "../src/lib/signInPage.js";
 import { onOperatorEnded } from "../src/platform/hooks.js";
 import { createOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization, platformApiOn } from "../src/platform/organization.js";
@@ -441,6 +442,42 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
     expect(blocked.status).toBe(429);
     // Another address is not held up.
     expect((await platform(TOKEN, "GET", "/me", undefined, { ip: "192.0.2.78" })).status).toBe(200);
+  });
+});
+
+describe.skipIf(!DB)("the name in an operator's invitation (postgres)", () => {
+  it("is the installation's, never one a customer saved for the sign-in page: in the e-mail and on the link's page", async () => {
+    const t = await consoleApp(DB!, { PLATFORM_ADMIN_TOKEN: TOKEN });
+    try {
+      /** Invites the first operator, and reads the name in the e-mail and the one the link's page gets. */
+      const invited = async (email: string) => {
+        // The token invites only while there is no provider administrator.
+        await t.sql`UPDATE console_users SET disabled = true WHERE platform_role = 'platform_owner'`;
+        const res = await t.app.request("/v1/platform/operators", {
+          method: "POST",
+          headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json", "x-forwarded-for": "192.0.2.12" },
+          body: JSON.stringify({ email, role: "platform_owner" }),
+        });
+        expect(res.status, await res.clone().text()).toBe(201);
+        const [mail] = t.mail.to(email);
+        const token = /#\/set-password\?token=(\S+)/.exec(mail!.text)![1];
+        const page = await t.auth("/auth/password-link/check", { token });
+        return { mail: `${mail!.subject}\n${mail!.text}`, page: page.body.organisation as string };
+      };
+      // Saved by the customer while it was the only organization.
+      await writeSignInPage(t.sql, { logoName: "Assistente di Esempio" }, { name: "Ada Example", tenantId: t.tenantId });
+      const first = await invited("first-operator@example.org");
+      expect(first.page).toBe("M-AI-A");
+      expect(first.mail).toContain("M-AI-A");
+      expect(first.mail).not.toContain("Assistente di Esempio");
+      // The provider's own name for the sign-in page does name it.
+      await writeSignInPage(t.sql, { logoName: "Servizi digitali" }, { name: PLATFORM_OPERATOR, tenantId: null });
+      const second = await invited("second-operator@example.org");
+      expect(second.page).toBe("Servizi digitali");
+      expect(second.mail).toContain("Servizi digitali");
+    } finally {
+      await t.close();
+    }
   });
 });
 

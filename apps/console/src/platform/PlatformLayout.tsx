@@ -127,7 +127,9 @@ function OperatorArea({ me, children }: { me: Me; children: React.ReactNode }) {
         <Spinner aria-hidden="true" />
       </div>
     );
-  if (platform.isError) {
+  // Only while who they are was never read: a later request that fails (the connection back, a busy server, a session
+  // that ended) leaves the open page, and what is typed in it, where it is.
+  if (!platform.data) {
     // The platform API off (404), or refused: nothing here to open, and a way on.
     const off = err !== null && err.status >= 400 && err.status < 500 && err.status !== 429;
     return (

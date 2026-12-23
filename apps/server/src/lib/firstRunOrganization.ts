@@ -7,7 +7,7 @@ import type { Sql } from "../db/pool.js";
 import { hasPlatformDefaultName, platformApiOn } from "../platform/organization.js";
 import { readBrand } from "./brand.js";
 import { readInstanceSetting, writeInstanceSetting } from "./instanceSettings.js";
-import { readSignInPage } from "./signInPage.js";
+import { readSignInPage, signInPageFor } from "./signInPage.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 /** What says whether the platform API is on (platformApiOn): PLATFORM_API, else the token. */
@@ -44,10 +44,10 @@ export async function hasFirstRunName(sql: Tx, tenant: { id: string; name: strin
 /**
  * The organization's name as the console's e-mails and authenticator apps give it: while it still has the first
  * setup's name, or the one the provider's own organization is made with, the name the console itself shows (its brand,
- * the sign-in page's, else the product's, as in the console's brandName); with a name of its own, or a customer's beside
- * other organizations, that name.
+ * the sign-in page's unless another organization saved it, else the product's, as in the console's brandName); with a
+ * name of its own, or a customer's beside other organizations, that name.
  */
 export async function organizationForPeople(sql: Tx, tenant: { id: string; name: string }, cfg: ApiConfig): Promise<string> {
   if (!(await hasPlatformDefaultName(sql, tenant)) && !(await hasFirstRunName(sql, tenant, cfg))) return tenant.name;
-  return (await readBrand(sql, tenant.id)).name?.trim() || (await readSignInPage(sql)).page.logoName?.trim() || PRODUCT_NAME;
+  return (await readBrand(sql, tenant.id)).name?.trim() || signInPageFor(await readSignInPage(sql), tenant.id).logoName?.trim() || PRODUCT_NAME;
 }

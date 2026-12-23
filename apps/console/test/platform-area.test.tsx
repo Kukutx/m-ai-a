@@ -146,6 +146,23 @@ describe("the card at the foot of the menu", () => {
   });
 });
 
+describe("asking again who is calling, with a page open", () => {
+  it.each([["the server is busy", 503], ["the session ended, under the sign-in", 401]])("keeps the page when %s", async (_what, status) => {
+    await open("/console/platform");
+    const page = await heading("Customers");
+    server["GET /v1/platform/me"] = refusal(status);
+    await act(() => client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", "me"] }));
+    expect(client.getQueryState(["ten_platform", "operator:usr_op", "platform", "me"])?.status).toBe("error");
+    expect(page.isConnected).toBe(true);
+  });
+
+  it("says it could not be opened when nothing was ever read", async () => {
+    server["GET /v1/platform/me"] = refusal(503);
+    await open("/console/platform");
+    expect(await screen.findByText("The provider console could not be opened")).toBeTruthy();
+  });
+});
+
 describe("an operator without an authenticator app", () => {
   const confirmPassword = async (password: string) => {
     fireEvent.change(await screen.findByLabelText("Password"), { target: { value: password } });
