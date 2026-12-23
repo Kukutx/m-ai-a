@@ -1,0 +1,32 @@
+// @vitest-environment happy-dom
+/**
+ * Why a quality test without checks failed, in the console: an answer that cites a page and still counts as one without
+ * an answer says that its sources lack what was asked (1.0.59), not that it found or cited nothing.
+ */
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("../static/admin/lib/auth.js", () => ({ allowed: () => true }));
+
+let notAnswered: (r: { outcome: string; answer: string; citations: unknown[] }) => string;
+
+beforeAll(async () => {
+  localStorage.setItem("m-ai-a-admin-lang", "en");
+  // @ts-expect-error plain browser module without types
+  ({ notAnswered } = await import("../static/admin/views/evals.js"));
+});
+
+describe("console: why a quality test without checks failed", () => {
+  const answer = "The sources do not say how to apply; page [1] says who the service is for.";
+
+  it("says that the answer cites a page but the sources lack it", () => {
+    expect(notAnswered({ outcome: "answer", answer, citations: [{ index: 1 }] })).toMatch(/^Not answered: it cites a page, but says that the sources do not have what was asked/);
+  });
+  it("says that nothing was found or cited when the answer cites nothing", () => {
+    expect(notAnswered({ outcome: "answer", answer: "I don't know.", citations: [] })).toMatch(/^Not answered: it found nothing for it or cites none of its sources/);
+  });
+  it("names a refusal, a hand-off and an empty answer first", () => {
+    expect(notAnswered({ outcome: "refuse", answer, citations: [] })).toBe("Not answered: it refused.");
+    expect(notAnswered({ outcome: "handoff", answer, citations: [] })).toBe("Not answered: it handed over to a person.");
+    expect(notAnswered({ outcome: "answer", answer: " ", citations: [] })).toBe("Not answered: no answer.");
+  });
+});

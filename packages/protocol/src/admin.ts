@@ -4107,7 +4107,10 @@ export const Insights = z.object({
   to: Timestamp,
   conversations: z.number().int(),
   questions: z.number().int(),
-  /** Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none. */
+  /**
+   * Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none,
+   * or (from 1.0.59) an answer opens by saying that the sources lack what was asked, also when it cites a page beside that.
+   */
   unanswered: z.number().int(),
   handoffs: z.number().int(),
   feedbackUp: z.number().int(),
@@ -4177,7 +4180,10 @@ export const OverviewPeriod = z.object({
   /** Engaged conversations the assistant resolved on its own (same rule as Insights). */
   resolved: z.number().int(),
   questions: z.number().int(),
-  /** Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none. */
+  /**
+   * Questions without an answer: retrieval found nothing, or (from 1.0.46) an answer only from the sources searched again and cites none,
+   * or (from 1.0.59) an answer opens by saying that the sources lack what was asked, also when it cites a page beside that.
+   */
   unanswered: z.number().int(),
   handoffs: z.number().int(),
   feedbackUp: z.number().int(),
