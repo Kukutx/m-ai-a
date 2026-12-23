@@ -72,7 +72,8 @@ export async function fromCard(from, send, failed) {
   const mine = ++sent;
   let card = from;
   let holds = false;
-  const here = () => mine === sent && card.isConnected;
+  // A dialog that is closed leaves the page a moment later.
+  const here = () => mine === sent && card.isConnected && !card.closest("dialog:not([open])");
   const goOn = () => {
     if (!here()) throw LEFT;
   };

@@ -706,10 +706,10 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(customers(again)).toBeVisible();
     await expect(over).toHaveCount(0);
     await expect(name).toHaveValue(draft);
-    await expect(banner(tab)).toContainText("Support access to Meadow Clinic");
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     const saved = () => withTestDatabase((sql) => sql`SELECT tenant_id FROM knowledge_sources WHERE name = ${draft}`, platform.database);
     await expect.poll(saved).toEqual([{ tenant_id: customer.id }]);
+    await expect(banner(tab)).toContainText("Support access to Meadow Clinic");
   });
 
   const ACCOUNT = "/admin/#/account";

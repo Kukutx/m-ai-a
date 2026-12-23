@@ -377,7 +377,8 @@ test("an admin key sent while the password is answered: the tab is the key's", a
   expect(await kept(page)).toBe(seed().adminKey);
 });
 
-test("«Sign in again» closed, or Back in it, while a code is checked: the tab still asks, and what was typed is kept", async ({ page, request, baseURL }) => {
+/** Someone in the console whose session ended: at "Sign in again" (`dlg`); `asks()` opens it once more. */
+async function atSignInAgain(page, request, baseURL) {
   await fromSources(page);
   allowConsoleError(page, /status of 401/);
   const who = await person(request, baseURL, { role: "owner", app: true });
@@ -394,7 +395,11 @@ test("«Sign in again» closed, or Back in it, while a code is checked: the tab 
   await page.evaluate(() => import("/admin/lib/ui.js").then(({ api }) => api("GET", "/me")).catch(() => {}));
   const dlg = page.getByRole("dialog", { name: "Sign in again" });
   if (!(await dlg.isVisible())) await asks();
+  return { who, dlg, asks };
+}
 
+test("«Sign in again» closed, or Back in it, while a code is checked: the tab still asks, and what was typed is kept", async ({ page, request, baseURL }) => {
+  const { who, dlg, asks } = await atSignInAgain(page, request, baseURL);
   for (const leave of ["Back", "Close"]) {
     await dlg.locator('input[autocomplete="current-password"]').fill(PW);
     await dlg.locator("form.signin-form button[type=submit]").click();
@@ -422,6 +427,23 @@ test("«Sign in again» closed, or Back in it, while a code is checked: the tab 
   await expect(dlg).toHaveCount(0);
   await expect(named(page)).toHaveText(who.name);
   expect(await kept(page)).toMatch(/^ga_cs_/);
+});
+
+test("«Sign in again» closed: an answer that comes before the dialog has left the page goes nowhere either", async ({ page, request, baseURL }) => {
+  const { who, dlg } = await atSignInAgain(page, request, baseURL);
+  await dlg.locator('input[autocomplete="current-password"]').fill(PW);
+  await dlg.locator("form.signin-form button[type=submit]").click();
+  await dlg.locator('input[name="code"]').fill(await freshCode(who));
+  const answer = await answerOnItsWay(page, "/auth/second-factor");
+  await dlg.getByRole("button", { name: "Verify and sign in" }).click();
+  const { token } = (await answer.answered).json;
+  // The browser says a frame later that a dialog closed: here it does not come at all.
+  await page.evaluate(() => document.querySelector("dialog.sign-in-again").addEventListener("close", (e) => e.stopImmediatePropagation(), true));
+  await dlg.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.locator("dialog.sign-in-again:not([open])")).toHaveCount(1);
+  await answer.arrive();
+  await isOver(request, token);
+  expect(await kept(page)).toBeNull();
 });
 
 test("a second way pressed while a code, a passkey or «Later» is answered is not sent: the right answer signs in", async ({ page, request, baseURL }) => {

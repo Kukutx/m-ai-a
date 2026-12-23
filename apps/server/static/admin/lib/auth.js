@@ -649,7 +649,7 @@ async function resumed(before, close = () => {}, quiet = false, who = null) {
     close();
     for (const d of document.querySelectorAll("dialog[open]")) d.close();
     // Not drawn for them after all: the sign-in page, not the page of the one before.
-    return signedIn(undefined, next).catch((err) => toSignInPage(errorText(err)));
+    return signedIn().catch((err) => toSignInPage(errorText(err)));
   }
   me = next;
   setBrand(next.brand, "console");
