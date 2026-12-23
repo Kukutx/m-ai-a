@@ -2,6 +2,7 @@
  * Fixes of the 1.0.42 QA pass against Postgres (TEST_DATABASE_URL; the schema is dropped and
  * recreated): races, rollback safety, stable error codes and the visitor-facing contracts.
  */
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { SignJWT } from "jose";
@@ -25,6 +26,7 @@ import { noteFailover, noteHelperUsage } from "../src/runs/timings.js";
 import { HANDOFF_TOOL } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 import { listTemplates } from "../src/templates/assistants.js";
+import { withoutThreads } from "./faultyReaders.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.comune.example";
@@ -790,6 +792,16 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
         ["broken.docx", "file_unreadable"],
         ["hours.md", null],
       ]);
+    });
+
+    it("says of a file it had no room to read that the server was busy, not the file at fault", async () => {
+      const src = await admin("POST", "/sources", { name: "Busy", type: "manual" }, 201);
+      const form = new FormData();
+      form.append("file", new File([readFileSync(new URL("./fixtures/returns.pdf", import.meta.url))], "resi.pdf", { type: "application/pdf" }));
+      const send = () => app.request(`/v1/admin/sources/${src.id}/files`, { method: "POST", headers: { authorization: `Bearer ${adminKey}` }, body: form });
+      const refused = await json(await withoutThreads(async () => send()), 200);
+      expect(refused.results).toEqual([expect.objectContaining({ name: "resi.pdf", documentId: null, code: "busy", error: expect.stringContaining("try again") })]);
+      expect((await json(await send(), 200)).results).toEqual([expect.objectContaining({ code: null, changed: true })]);
     });
 
     it("imports what it can, lists the rows it left out by line, and refuses binary files", async () => {

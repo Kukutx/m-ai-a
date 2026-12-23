@@ -58,6 +58,9 @@ import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { resolveConsoleBundle, serveConsoleBundle } from "./consoleBundle.js";
 import { allowInlineScripts, themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
+import { isPageVisit, NOT_FOUND_CSP, notFoundPage, toRoot } from "../lib/notFoundPage.js";
+import { pageLanguage } from "../lib/securityPage.js";
+import { defaultLanguage } from "../i18n/messages.js";
 import { serveDir, widgetCacheControl } from "./static.js";
 import { demoSitesPayload, findDemoGallery, type InstalledSite, withInstalled } from "../templates/gallery.js";
 
@@ -234,7 +237,16 @@ export function createApp(s: Services): Hono<AppEnv> {
     const body: ErrorBody = { error: { code: ErrorCode.Internal, message: "internal error", requestId } };
     return c.json(body, 500);
   });
-  app.notFound((c) => {
+  app.notFound(async (c) => {
+    if (isPageVisit(c.req.method, c.req.path, c.req.header("accept"), c.req.header("sec-fetch-mode"))) {
+      const html = notFoundPage({
+        language: pageLanguage(undefined, c.req.header("accept-language"), defaultLanguage()),
+        theme: await pageTheme(s.sql),
+        root: toRoot(new URL(c.req.url).pathname),
+        console: s.cfg.SERVE_CONSOLE,
+      });
+      return c.body(html, 404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": NOT_FOUND_CSP, vary: "Accept, Accept-Language, Sec-Fetch-Mode" });
+    }
     const body: ErrorBody = { error: { code: ErrorCode.NotFound, message: "route not found", requestId: c.get("requestId") } };
     return c.json(body, 404);
   });
@@ -305,6 +317,9 @@ export function createApp(s: Services): Hono<AppEnv> {
   app.use("/v1/admin/*", auditTrail(s));
 
   registerRoutes(app, s, widgets);
+  // Fixed pages typed with a final slash. The target is written here, relative so that it follows a path prefix.
+  const dropSlash = (name: string) => app.get(`/${name}/`, (c) => c.redirect(`../${name}${new URL(c.req.url).search}`, 308));
+  dropSlash("security");
 
   if (s.cfg.SERVE_WIDGET) {
     const widgetDir = resolveWidgetDir(s.cfg.WIDGET_DIST_DIR);
@@ -324,8 +339,8 @@ export function createApp(s: Services): Hono<AppEnv> {
     // The built server gives the console in a few files (consoleBundle.ts), unless CONSOLE_BUNDLE is off.
     const bundleDir = resolveConsoleBundle(s.cfg.CONSOLE_BUNDLE, s.log);
     const serveBundle = bundleDir ? serveConsoleBundle(bundleDir, { "content-security-policy": CONSOLE_CSP }) : null;
-    // The console's page carries the installation's theme (consolePage.ts).
-    const consolePage = themedPage(bundleDir ? join(bundleDir, "index.html") : join(CONSOLE_DIR, "admin", "index.html"), () => pageTheme(s.sql), (html) => ({
+    // The console's page carries the server's version and the installation's theme (consolePage.ts).
+    const consolePage = themedPage(bundleDir ? join(bundleDir, "index.html") : join(CONSOLE_DIR, "admin", "index.html"), s.version, () => pageTheme(s.sql), (html) => ({
       "content-security-policy": allowInlineScripts(CONSOLE_CSP, html),
     }));
     // The fonts a theme names, from the tokens package: a browser downloads one only when the theme's stack uses it.
@@ -364,6 +379,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     });
     // The demo page embeds the widget like a third-party site would, on the console's origin: its own rule (DEMO_CSP).
     app.get("/demo", async (c) => (await serveDemo(c, "demo.html")) ?? c.notFound());
+    dropSlash("demo");
     app.get("/demo/demo.js", async (c) => (await serveDemo(c, "demo.js")) ?? c.notFound());
     // Every site, with the installed gallery's widget (null when not installed) and its colour: /demo without parameters
     // shows those. Looked up at most every 10 s, as the page is public; without the database, the sites without widgets.
