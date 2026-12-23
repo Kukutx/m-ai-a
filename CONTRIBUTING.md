@@ -2,7 +2,7 @@
 
 1. `npm install -g pnpm@10` (or `corepack enable` on Node.js 24 and older), then `pnpm install`
 2. `./scripts/dev.sh` (or start Postgres yourself and run `pnpm -r build && pnpm seed && pnpm --filter @m-ai-a/server dev`; `dev`, `seed` and `migrate` read the root `.env` if there is one, without overriding variables already set)
-3. `pnpm -r typecheck && pnpm lint && pnpm test` (and `pnpm test:db` with a Postgres + pgvector database: `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:5432/m_ai_a_test`, whose schema is dropped and recreated)
+3. `pnpm -r typecheck && pnpm lint && pnpm test` (and `pnpm test:db` with a Postgres + pgvector database: `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:5432/m_ai_a_test`, whose schema is dropped and recreated; with `TEST_DATABASES=2`, as in CI, two test files run at a time, each worker on a database of its own, the second made beside the first as `<name>_2`)
 4. Browser tests of the admin console: `pnpm -r build`, `npx playwright install chromium` once, then `pnpm e2e`. They need the same Postgres (`E2E_DATABASE_URL`, default `postgres://postgres:postgres@localhost:5432/m_ai_a_e2e`; the database is dropped and recreated on each run) and use port 8788 (`E2E_PORT`). With a Chromium already installed, set `PLAYWRIGHT_CHROMIUM_PATH` instead of installing one.
 
 Guidelines:

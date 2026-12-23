@@ -305,7 +305,7 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
     }
     const shutGate = () => holding((tx) => tx`SELECT pg_advisory_xact_lock(${GATE})`);
     async function atGate() {
-      for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted`).length; i++) {
+      for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).length; i++) {
         if (i > 300) throw new Error("nothing reached the gate");
         await new Promise((ok) => setTimeout(ok, 10));
       }
@@ -683,7 +683,7 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
         let second: Promise<unknown> | undefined;
         try {
           first = k.update(midway, row.id, { title: "Changed by the first" });
-          for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted`).length; i++) {
+          for (let i = 0; !(await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${GATE} AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).length; i++) {
             if (i > 300) throw new Error("the first save never reached the gate");
             await new Promise((ok) => setTimeout(ok, 10));
           }

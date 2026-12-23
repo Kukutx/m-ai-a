@@ -425,7 +425,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
         await done;
       };
     };
-    const someoneWaits = () => waitFor(async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).length > 0, 5_000, "a writer waiting for the address");
+    const someoneWaits = () => waitFor(async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).length > 0, 5_000, "a writer waiting for the address");
 
     // Erased before SECRET_KEY was rotated (its record kept under the former key): what they sent before, delivered
     // again, is still dropped.

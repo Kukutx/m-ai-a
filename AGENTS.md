@@ -29,4 +29,5 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for c
 - The server and the widget import the protocol's `dist/`: after changing `packages/protocol`, run `pnpm --filter @m-ai-a/protocol build` before typechecking them.
 - `packages/widget/build.mjs` enforces bundle budgets (the numbers are there). The loader runs on every page view: keep libraries and anything not needed before the chat opens out of it.
 - Database tests drop and recreate the schema of `TEST_DATABASE_URL`: never point it at a real database. One file: `node scripts/test-db.mjs inbox`. Agents working in parallel need one test database each.
+- CI runs two server test files at a time, each on its own database but on the same PostgreSQL (`TEST_DATABASES`): a test that reads `pg_locks` or `pg_stat_activity` names its database, one that needs a fixed port has a number no other file uses, a role or a database it creates is named after its own, and none changes a setting of the whole server.
 - On Windows use the Node scripts (`scripts/test-db.mjs`); `scripts/*.sh` need a POSIX shell.

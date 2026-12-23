@@ -176,7 +176,7 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
   const waitForLock = async (text: string, count = 1) => {
     for (let i = 0; i < 200; i++) {
       const [w] = await sql<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND strpos(query, ${text}) > 0`;
+        SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND strpos(query, ${text}) > 0`;
       if (w!.n >= count) return;
       await new Promise((ok) => setTimeout(ok, 25));
     }
