@@ -169,8 +169,9 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
             </AlertDescription>
           </Alert>
         ) : (
-          <p className="flex items-center gap-2 text-muted-foreground">
-            <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
+          <p className="flex items-start gap-2 text-muted-foreground">
+            {/* On the first line of the words, however many they take. */}
+            <CircleCheck aria-hidden="true" className="h-lh w-4 shrink-0 text-success" />
             {t("All in order: no site blocked, no source failing, every owner with two-step verification.")}
           </p>
         )}

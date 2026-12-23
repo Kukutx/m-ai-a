@@ -16,6 +16,8 @@
   buttons on one line, and the list in sight under them.
 - **The new console (preview): in the provider's operators an operator's two kinds of verification are read whole** on a
   phone held sideways with large text, and the roles under the list are no longer pushed down when the list arrives.
+- **The new console (preview): a tick or a label no longer stands in the middle of several lines of words.** For a customer
+  in order the tick is on the first line; in Overview, with nothing to check, the words go under «all good».
 - **The new console (preview): «Advanced settings» and «Model types» answer a finger over 44 px** on a touch screen.
 
 ## Per i clienti

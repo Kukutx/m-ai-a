@@ -152,6 +152,26 @@ for (const [width, height, text] of [
   });
 }
 
+test("390 × 844, text at 125 %: with nothing to check in Overview, the words that do not fit beside «tutto a posto» go under it", async ({ page }) => {
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const attention = Object.fromEntries(Object.entries(body.attention).map(([k, v]) => [k, Array.isArray(v) ? [] : typeof v === "number" ? 0 : typeof v === "boolean" ? false : v]));
+    await route.fulfill({ response: res, json: { ...body, attention } });
+  });
+  await page.route(/\/v1\/admin\/readiness\?/, (route) => route.fulfill({ json: { items: [] } }));
+  await open(page, "/console/overview", { width: 390, height: 844, text: 1.25 });
+  const words = page.getByText("Al momento non c'è nulla che richieda un intervento.");
+  await expect(words).toBeVisible();
+  const at = await words.evaluate((p) => {
+    const range = document.createRange();
+    range.selectNodeContents([...p.childNodes].findLast((n) => n.nodeType === Node.TEXT_NODE));
+    const [badge, text] = [p.querySelector("[data-slot=badge]").getBoundingClientRect(), range.getBoundingClientRect()];
+    return { under: text.top >= badge.bottom, start: Math.abs(text.left - badge.left) < 1.5 };
+  });
+  expect(at).toEqual({ under: true, start: true });
+});
+
 for (const [width, height] of [
   [390, 844],
   [844, 390],

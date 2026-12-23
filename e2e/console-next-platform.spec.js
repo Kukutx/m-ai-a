@@ -1059,6 +1059,23 @@ test.describe("the provider console's customers", () => {
     expect(past).toEqual([]);
   });
 
+  test("on a phone a customer in order says so with its tick on the first line of the words", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/customers/ten_e2e_5/overview");
+    const words = page.getByText(/^Tutto in ordine: /);
+    await expect(words).toBeVisible();
+    const at = await words.evaluate((p) => {
+      const range = document.createRange();
+      range.selectNodeContents([...p.childNodes].findLast((n) => n.nodeType === Node.TEXT_NODE));
+      const [tick, first] = [p.querySelector("svg").getBoundingClientRect(), range.getClientRects()[0]];
+      return { lines: range.getClientRects().length, off: Math.abs(tick.top + tick.height / 2 - (first.top + first.height / 2)) };
+    });
+    expect(at.lines).toBeGreaterThan(1);
+    expect(at.off).toBeLessThan(1.5);
+  });
+
   test("the operators' roles come with the list above them, which never pushes them down", async ({ page }) => {
     await asOperator(page);
     await signIn(page, "/console/");

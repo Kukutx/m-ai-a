@@ -441,7 +441,7 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
             ))}
           </ul>
         ) : (
-          <p className="flex items-center gap-2 text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
             <Badge variant="success">
               <CircleCheck aria-hidden="true" />
               {t("all good")}
