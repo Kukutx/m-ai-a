@@ -9,6 +9,7 @@ import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fm
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
+import { readSharedLimit, tellAnswers } from "../lib/tokenEstimate.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
 /** The channel's name people know; the adapter's own title says the format. */
@@ -982,7 +983,15 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(sources, tx("Show sources")),
       check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
       check(files, tx("Photos and documents to the person handling the chat"), tx("While someone of the team handles the conversation, what the person sends reaches them in the Inbox, as files sent from the website.")),
-      narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
+      // Empty: the limit in Settings, as for a widget of a website.
+      narrow(
+        tellAnswers(
+          field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website.")),
+          budget,
+          readSharedLimit(),
+          tx("Past it, answers are passages of the sources, as on the website."),
+        ),
+      ),
     ),
     // The readiness check before Save, which stays at the dialog's foot as in every dialog; its items link to the
     // other pages where they are fixed, not to Messaging, where this dialog is.

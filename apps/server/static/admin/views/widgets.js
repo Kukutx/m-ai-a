@@ -14,7 +14,7 @@ import { installation, installationLanguage, interfaceLanguages, languageBar, la
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
 import { answerLanguagesField, mainLanguage } from "../lib/answerLanguages.js";
-import { tellAnswers } from "../lib/tokenEstimate.js";
+import { sharedLimit, tellAnswers } from "../lib/tokenEstimate.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
@@ -1369,7 +1369,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const canWrite = allowed("config:write");
   const t = w?.theme ?? {};
   // What an empty budget means: the Settings value, else the server's default (null = no limit).
-  const shared = settings ? (settings.dailyTokenBudget ?? settings.serverDefaults?.dailyTokenBudget ?? null) : undefined;
+  const shared = settings ? sharedLimit(settings) : undefined;
   const f = {
     name: h("input", { value: w?.name ?? "", required: true, maxlength: 100 }),
     assistantId: namesSelect(h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name })))),

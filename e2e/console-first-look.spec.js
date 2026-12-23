@@ -1,6 +1,6 @@
 // The classic console for someone who opens it for the first time (1.0.59), in Italian: Quick setup ends by saying what is
 // still missing, not that the assistant is ready; pages nobody needs say they are optional, what happens without them and
-// who prepares them; the page of the messaging services has a name of its own; the weekly summary says when nobody
+// who gives their connection details; the page of the messaging services has a name of its own; the weekly summary says when nobody
 // receives it; a limit in tokens is told in answers; no variable of the server stands in a sentence.
 import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
 
@@ -38,11 +38,21 @@ test("Quick setup ends with what is still missing, then the code: nothing says t
     expect(states).not.toContain("Fatto");
     await expectAccessible(page, { include: "dialog[open]" });
     // The whole check, done items included, opens on the widget just made.
+    const code = await dialog.locator("pre").innerText();
+    await expect(dialog).toContainText("Lo ritrovi in Widget → Incorpora.");
     await dialog.getByRole("link", { name: "Vedi il controllo completo" }).click();
     const whole = page.getByRole("dialog", { name: "Verifica prima della pubblicazione" });
     await expect(whole).toContainText(name);
     await expect(dialog).toHaveCount(0);
     await expect(whole.locator(".rd-list [data-check]").nth(states.length)).toBeAttached();
+    // The link left Quick setup: the code is where its last line said, under those very names.
+    await page.keyboard.press("Escape");
+    await expect(whole).toHaveCount(0);
+    await openPage(page, "overview");
+    await expect(page.locator('.nav [data-view="widgets"]')).toHaveText("Widget");
+    await openPage(page, "widgets");
+    await main(page).getByRole("row").filter({ hasText: name }).getByRole("button", { name: "Incorpora", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Incorpora" }).locator("pre").first()).toHaveText(code);
   } finally {
     const widgets = await (await page.request.get("/v1/admin/widgets", { headers: auth() })).json();
     for (const w of widgets.filter((x) => x.name?.includes(name))) await page.request.delete(`/v1/admin/widgets/${w.id}`, { headers: auth() });
@@ -52,11 +62,11 @@ test("Quick setup ends with what is still missing, then the code: nothing says t
 });
 
 for (const [view, path, example, optional, without, who] of [
-  ["actions", "/actions", "per esempio lo stato di una pratica", "Facoltativo: nessuna azione è configurata.", "Senza azioni l'assistente risponde dalla base di conoscenza", "Le prepara chi gestisce il programma da collegare."],
+  ["actions", "/actions", "per esempio lo stato di una pratica", "Facoltativo: nessuna azione è configurata.", "Senza azioni l'assistente risponde dalla base di conoscenza", "Servono i dati di collegamento da chi gestisce il programma."],
   ["mcp", "/mcp-servers", "per esempio per prenotare un appuntamento", "Facoltativo: nessun server MCP è collegato.", "senza, l'assistente risponde dalla base di conoscenza", "L'indirizzo e le credenziali li dà il fornitore del programma."],
-  ["webhooks", "/webhooks", "per esempio per aprire un ticket", "Facoltativo: nessun webhook è configurato.", "Senza webhook, conversazioni e richieste di un operatore si leggono comunque in questa console.", "Li prepara chi gestisce il programma da avvisare."],
+  ["webhooks", "/webhooks", "per esempio per aprire un ticket", "Facoltativo: nessun webhook è configurato.", "Senza webhook, conversazioni e richieste di un operatore si leggono comunque in questa console.", "Servono i dati di collegamento da chi gestisce il programma."],
 ])
-  test(`${view}: empty, the page says it is optional, what happens without it and who prepares it`, async ({ page }) => {
+  test(`${view}: empty, the page says it is optional, what happens without it and who gives its connection details`, async ({ page }) => {
     await answer(page, path, []);
     await signIn(page, { lang: "it" });
     await openPage(page, view);
@@ -77,7 +87,7 @@ test("the page of the messaging services is «Messaggistica», in the menu, in i
   await expect(page).toHaveURL(/#\/channels$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Messaggistica");
   await expect(page).toHaveTitle(/^Messaggistica/);
-  await expect(main(page)).toContainText("Nessun servizio di messaggistica è collegato: l'assistente risponde solo sui siti.");
+  await expect(main(page)).toContainText("Nessun servizio di messaggistica in questo elenco. Senza, l'assistente risponde solo sui siti.");
 });
 
 test("Settings: the weekly summary ticked with no webhook that receives it says so, with the way to add one", async ({ page }) => {
@@ -87,8 +97,13 @@ test("Settings: the weekly summary ticked with no webhook that receives it says 
   await signIn(page, { lang: "it" });
   const digest = () => main(page).getByRole("checkbox", { name: "Riepilogo settimanale delle analisi" });
   const said = () => main(page).getByRole("status").filter({ hasText: "Nessun webhook riceve questo riepilogo" });
-  // None at all, one for another event, one for this event but switched off: nobody receives it.
-  for (const list of [[], [hook({})], [hook({ events: ["insights.digest"], enabled: false })]]) {
+  // None at all, one for another event, one for this event but switched off: nobody receives it. One that exists is put
+  // right in the list, so the link names the list.
+  for (const [list, link] of [
+    [[], "Aggiungi un webhook"],
+    [[hook({})], "Webhook"],
+    [[hook({ events: ["insights.digest"], enabled: false })], "Webhook"],
+  ]) {
     hooks = list;
     await openPage(page, "overview");
     await openPage(page, "settings");
@@ -96,7 +111,7 @@ test("Settings: the weekly summary ticked with no webhook that receives it says 
     await expect(said()).toHaveCount(0);
     await digest().check();
     await expect(said()).toBeVisible();
-    await expect(said().getByRole("link", { name: "Aggiungi un webhook" })).toHaveAttribute("href", "#/webhooks");
+    await expect(said().getByRole("link", { name: link, exact: true })).toHaveAttribute("href", "#/webhooks");
     await expectAccessible(page, { include: ".set-data" });
     await digest().uncheck();
     await expect(said()).toHaveCount(0);
@@ -108,26 +123,52 @@ test("Settings: the weekly summary ticked with no webhook that receives it says 
   await expect(said()).toHaveCount(0);
 });
 
-test("Settings and a widget: a limit in tokens says how many answers it is, from what this installation used", async ({ page }) => {
+test("Settings, a widget and a messaging channel: a limit in tokens says how many answers it is, from what this installation used", async ({ page, request }) => {
   await page.route((url) => url.pathname === "/v1/admin/capacity" && url.searchParams.get("days") === "30", async (route) => {
     const res = await route.fetch();
     const report = await res.json();
-    Object.assign(report.current, { inputTokens: 50_000, outputTokens: 10_000, byKind: { cloud: 40, local: 0, extractive: 7, other: 0 } });
+    report.current.extractiveNoModel = 0;
+    report.daily = [{ ...report.daily[0], answers: 47, failed: 0, extractive: 7, inputTokens: 50_000, outputTokens: 10_000 }];
     await route.fulfill({ response: res, json: report });
   });
-  await signIn(page, { lang: "it" });
-  await openPage(page, "settings");
-  const limit = main(page).getByLabel("Limite giornaliero di token per widget");
-  await limit.fill("200000");
-  await expect(limit).toHaveAccessibleDescription(/Circa 130 risposte al giorno, secondo la media degli ultimi 30 giorni\./);
-  await limit.fill("");
-  await openPage(page, "widgets");
-  await main(page).getByRole("button", { name: "Modifica" }).first().click();
-  const dialog = page.locator("dialog[open]");
-  await dialog.getByText("Impostazioni avanzate", { exact: true }).first().click();
-  const own = dialog.getByLabel(/^Limite giornaliero di token/);
-  await own.fill("3000");
-  await expect(own).toHaveAccessibleDescription(/Circa 2 risposte al giorno/);
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const name = `Canale limite ${Date.now().toString(36)}`;
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "it" } })).json();
+  try {
+    await signIn(page, { lang: "it" });
+    await openPage(page, "settings");
+    const limit = main(page).getByLabel("Limite giornaliero di token per widget");
+    // Empty: the server's own limit, said before the field is used, so a click on it moves nothing below.
+    await expect(limit).toHaveValue("");
+    await expect(limit).toHaveAccessibleDescription(/Circa [\d.]+ risposte al giorno, secondo la media di tutti i widget negli ultimi 30 giorni\./);
+    const below = () => main(page).getByRole("checkbox", { name: "Riepilogo settimanale delle analisi" }).evaluate((el) => Math.round(el.getBoundingClientRect().top - document.querySelector(".set-data").getBoundingClientRect().top));
+    const stood = await below();
+    await limit.focus();
+    expect(await below()).toBe(stood);
+    await limit.fill("200000");
+    await expect(limit).toHaveAccessibleDescription(/Circa 130 risposte al giorno, secondo la media di tutti i widget negli ultimi 30 giorni\./);
+    await limit.fill("");
+    await openPage(page, "widgets");
+    await main(page).getByRole("button", { name: "Modifica" }).first().click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByText("Impostazioni avanzate", { exact: true }).first().click();
+    const own = dialog.getByLabel(/^Limite giornaliero di token/);
+    const had = await own.inputValue();
+    await own.fill("3000");
+    await expect(own).toHaveAccessibleDescription(/Circa 2 risposte al giorno/);
+    await own.fill(had);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    // A messaging channel has the same limit, and its own line stays first.
+    await openPage(page, "channels");
+    await main(page).getByRole("row").filter({ hasText: name }).getByRole("button", { name: "Configura" }).click();
+    const channels = page.locator("dialog[open]").getByLabel(/^Limite giornaliero di token/);
+    await expect(channels).toHaveAccessibleDescription(/^Oltre questo limite, .*Circa [\d.]+ risposte al giorno/);
+    await channels.fill("3000");
+    await expect(channels).toHaveAccessibleDescription(/Circa 2 risposte al giorno/);
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
 });
 
 test("Overview: the alerts say a model type by its name, and the server's settings only under «Dettagli tecnici»", async ({ page }) => {
