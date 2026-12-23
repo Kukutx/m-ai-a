@@ -5,38 +5,12 @@
 // leaving a page.
 import { tx } from "./i18n.js";
 import { h, icon, mayLeave } from "./ui.js";
+import { consoleVersion, knownVersion, learnVersion, serverVersion } from "./version.js";
 
 /** When the tab comes back (shown again, or focused), it asks at most once in this time. */
 const RETURN_EVERY = 60_000;
 /** While the tab is in view, it asks this often. */
 const EVERY = 5 * 60_000;
-
-/** A request that hangs is given up after this, so the next checks still run. */
-const WAIT = 10_000;
-
-/** The server's version now, also while it is not ready (its 503 names it too); null when it cannot tell. */
-async function readVersion() {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), WAIT);
-  try {
-    // Never an answer kept by the browser or a proxy: it would hide the upgrade.
-    const r = await fetch("/readyz", { cache: "no-store", signal: stop.signal });
-    const v = (await r.json())?.version;
-    return typeof v === "string" && v ? v : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-let loaded = document.documentElement.dataset.consoleVersion || null;
-let loading = null;
-/**
- * The console's own version: the one its page names, which stays true in a tab the browser brought back from its cache
- * after an upgrade. A page that names none: the server's when it loaded, or null while unknown.
- */
-export const consoleVersion = () => (loaded ? Promise.resolve(loaded) : (loading ??= readVersion().then((v) => void (loaded ??= v))).then(() => loaded));
 
 /** A version seen on the server other than the console's own, and the one whose line was closed. */
 let latest = null;
@@ -110,12 +84,12 @@ function check() {
   running ??= (async () => {
     lastAsked = Date.now();
     await consoleVersion();
-    const now = await readVersion();
-    // Not known when the page loaded (the check failed then): the first answer is the console's own version.
-    loaded ??= now;
+    const now = await serverVersion();
     if (!now) return;
+    // Not known when the page loaded (the check failed then): the first answer is the console's own version.
+    const own = learnVersion(now);
     // The console's own again (the upgrade was taken back): nothing newer to load.
-    latest = now === loaded ? null : now;
+    latest = now === own ? null : now;
     paint();
   })().finally(() => (running = null));
   return running;
@@ -142,7 +116,7 @@ export function watchVersion() {
     check().finally(later);
   };
   // A tab brought back by the browser may be older than the server from its first moment.
-  void (loaded ? check() : consoleVersion());
+  void (knownVersion() ? check() : consoleVersion());
   lastAsked = Date.now();
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);

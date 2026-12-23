@@ -3,7 +3,7 @@
 // shared stylesheet frame.css (from @m-ai-a/tokens, the new console's too); this file sets <html data-console-frame>
 // and its variables, and draws the band and the footer around the console's box (.layout).
 import { tx } from "./i18n.js";
-import { consoleVersion } from "./update.js";
+import { consoleVersion } from "./version.js";
 
 const FRAME_ATTRIBUTE = "data-console-frame";
 const HEX = /^#[0-9a-f]{6}$/;
