@@ -262,8 +262,9 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
     .map((c) => ({ c, node: glanceOf(folds || c === first || c.wide || typeof c.glance !== "function" ? c : { ...c, glance: true }, row) }))
     .filter(({ node }) => node !== null && node !== undefined && node !== false);
   const shown = folds ? inside : facts.filter((c) => !c.glance);
+  // Where the whole row is pressed (WHOLE_ROW), a finger just beside the menu still means the menu.
   const menu = corner.map((c) => (
-    <div key={c.head} className="relative z-10 -my-1 shrink-0">
+    <div key={c.head} className="relative z-10 -my-1 shrink-0 [--touch-reach:--spacing(-1)]">
       {c.cell(row)}
     </div>
   ));
