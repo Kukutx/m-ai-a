@@ -33,7 +33,7 @@ export default {
     draftNoVisitor: "Le visiteur n'a encore rien écrit.",
     draftNothingNew: "Le visiteur n'a rien écrit depuis la dernière réponse de l'équipe.",
     draftFailed: "Le modèle n'a pas renvoyé de brouillon. Réessayez ou vérifiez le modèle dans Modèles d'IA.",
-    teamName: "Équipe d'assistance",
+    teamName: "Conseiller",
     searchStep: "Recherche dans les informations du site",
     pageStep: "Lecture de la page",
     handoffStep: "Contact avec l'équipe",

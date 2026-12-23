@@ -33,7 +33,7 @@ export default {
     draftNoVisitor: "El visitante aún no ha escrito nada.",
     draftNothingNew: "El visitante no ha escrito nada desde la última respuesta del equipo.",
     draftFailed: "El modelo no ha devuelto un borrador. Inténtalo de nuevo o revisa el modelo en Modelos de IA.",
-    teamName: "Equipo de atención",
+    teamName: "Operador",
     searchStep: "Buscando en la información del sitio",
     pageStep: "Leyendo la página",
     handoffStep: "Contactando con el equipo",

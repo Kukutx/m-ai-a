@@ -1809,7 +1809,7 @@
 "By model": "Per modello",
 "Daily token budget by widget": "Limite giornaliero di token per widget",
 "The count starts again every day at {0}.": "Il conteggio riparte ogni giorno alle {0}.",
-"Support team": "Operatore",
+"Operator": "Operatore",
 "\"{0}\" allows {1}, which lets no site in": "«{0}» autorizza {1}, che non abilita nessun sito",
 "A * on a shared ending such as .co.uk or .github.io would cover anyone's site, so it is ignored.": "Un * su una terminazione condivisa come .co.uk o .github.io coprirebbe i siti di chiunque, quindi viene ignorato.",
 "A model outside your network can answer for Private only when it is approved for confidential data.": "Un modello fuori dalla tua rete può rispondere per Privato solo se è autorizzato ai dati riservati.",

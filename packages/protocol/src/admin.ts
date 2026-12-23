@@ -228,7 +228,7 @@ export const HandoffConfig = z.object({
   urlLabel: z.string().trim().max(60).nullable().optional(),
   /**
    * Name visitors see when the person answering has no name of their own (e.g. an API key).
-   * null: a localized "Support team". Omitted on update: unchanged.
+   * null: a localized "Operator". Omitted on update: unchanged.
    */
   agentName: VisibleLine().min(1).max(80).nullable().optional(),
   /**
@@ -2982,7 +2982,7 @@ export type InboxCounts = z.infer<typeof InboxCounts>;
 export const AssignRequest = z.object({
   /**
    * Name shown to the visitor. Default: a console user's name for visitors (`Me.visitorName`: the one set in My account,
-   * else their first name, 1.0.51), else the assistant's `handoff.agentName`, else a localized "Support team". An API
+   * else their first name, 1.0.51), else the assistant's `handoff.agentName`, else a localized "Operator". An API
    * key's label is never shown.
    */
   displayName: VisibleLine().min(1).max(80).optional(),

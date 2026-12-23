@@ -33,7 +33,7 @@ export default {
     draftNoVisitor: "訪問者はまだ何も書いていません。",
     draftNothingNew: "チームの最後の返信以降、訪問者は何も書いていません。",
     draftFailed: "モデルから下書きが返されませんでした。もう一度お試しいただくか、「AI モデル」でモデルを確認してください。",
-    teamName: "サポート担当",
+    teamName: "担当者",
     searchStep: "サイトの情報を検索中",
     pageStep: "ページを確認中",
     handoffStep: "担当者に連絡中",

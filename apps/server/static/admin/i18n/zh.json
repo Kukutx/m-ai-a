@@ -1809,7 +1809,7 @@
 "By model": "按模型",
 "Daily token budget by widget": "各聊天组件的每日 token 上限",
 "The count starts again every day at {0}.": "每天 {0} 重新计数。",
-"Support team": "人工客服",
+"Operator": "人工客服",
 "\"{0}\" allows {1}, which lets no site in": "“{0}”允许 {1}，但它不会放行任何网站",
 "A * on a shared ending such as .co.uk or .github.io would cover anyone's site, so it is ignored.": "在 .co.uk 或 .github.io 这类公共后缀上使用 * 会涵盖任何人的网站，因此该条目被忽略。",
 "A model outside your network can answer for Private only when it is approved for confidential data.": "你网络之外的模型只有获准处理机密数据后，才能为“私有”类型回答。",

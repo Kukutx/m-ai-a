@@ -33,7 +33,7 @@ export default {
     draftNoVisitor: "The visitor has not written anything yet.",
     draftNothingNew: "The visitor has not written since the team's last reply.",
     draftFailed: "The model did not return a draft. Try again, or check the model under AI models.",
-    teamName: "Support team",
+    teamName: "Operator",
     searchStep: "Searching the site's information",
     pageStep: "Reading the page",
     handoffStep: "Contacting the team",

@@ -78,6 +78,8 @@ describe("server texts by sector", () => {
       const t = messages(l, undefined, sector);
       for (const text of [t.extractiveIntro, t.extractiveNothing, t.searchStep]) expect(text, `${sector}: ${text}`).not.toMatch(PRODUCT_WORDS);
     }
+    // Who answers after a hand-off, without a name of their own; in Chinese the usual word for a person who answers has 客服 in it.
+    if (l !== "zh") expect(messages(l).teamName).not.toMatch(PRODUCT_WORDS);
   });
 
   it.each(Object.keys(PUBLIC))("a chat channel's waiting line: %s names the office only for public, in every form of address", (l) => {

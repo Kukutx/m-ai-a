@@ -33,7 +33,7 @@ export default {
     draftNoVisitor: "Der Besucher hat noch nichts geschrieben.",
     draftNothingNew: "Der Besucher hat seit der letzten Antwort des Teams nichts geschrieben.",
     draftFailed: "Das Modell hat keinen Entwurf geliefert. Versuchen Sie es erneut oder prüfen Sie das Modell unter KI-Modelle.",
-    teamName: "Support-Team",
+    teamName: "Ansprechperson",
     searchStep: "Suche in den Informationen der Website",
     pageStep: "Seite wird gelesen",
     handoffStep: "Team wird kontaktiert",
