@@ -499,14 +499,16 @@ function confirmDialog(widgetId, item) {
  * The list of one widget's items; `refresh` reloads it after a confirmation. `here`: the page it is shown on (in one of
  * its dialogs), whose items get no link to it: the person is there already. `inPlace(item)`: for an item fixed in the
  * form the list is shown over, { text, go }: its link keeps its address but acts there (go), so nothing typed is lost.
- * `openOnly`: just what is still to do, with a link to the whole check (Quick setup, where the code comes after it).
+ * `openOnly`: just what holds back publishing (the open blocking items), then how many pieces of advice there are and a
+ * link to the whole check, which lists them too (Quick setup, where the code comes after it).
  */
 export function readinessPanel(r, refresh, { here = null, inPlace = null, openOnly = false } = {}) {
   const canWrite = allowed("config:write");
   const titles = TITLES();
   const pages = PAGES();
   const states = STATE();
-  const advice = r.open.advice ? h("span", { class: "rd-note", text: gap() + tx("Advice to consider: {0}.", r.open.advice) }) : null;
+  const count = r.open.advice ? tx("Advice to consider: {0}.", r.open.advice) : null;
+  const advice = count && !openOnly ? h("span", { class: "rd-note", text: gap() + count }) : null;
   const summary = r.ready
     ? h("p", { class: "rd-summary ok" }, h("strong", { text: tx("Ready: nothing blocking is open.") }), advice)
     : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
@@ -568,14 +570,14 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null, openOn
       ),
     );
   };
-  const listed = r.items.filter((item) => !item.later && (!openOnly || item.state === "todo"));
+  const listed = r.items.filter((item) => !item.later && (!openOnly || (item.state === "todo" && item.severity === "blocking")));
   const later = openOnly ? [] : r.items.filter((item) => item.later);
   return h(
     "section",
     { class: "readiness", "aria-label": tx("Readiness check") },
     summary,
     listed.length ? h("ul", { class: "rd-list" }, listed.map(row)) : null,
-    openOnly ? h("p", { class: "small" }, h("a", { href: `#/widgets?readiness=${encodeURIComponent(r.widgetId)}`, text: tx("See the whole check") })) : null,
+    openOnly ? h("p", { class: "small" }, count ? count + gap() : null, h("a", { href: `#/widgets?readiness=${encodeURIComponent(r.widgetId)}`, text: tx("See the whole check") })) : null,
     later.length ? laterGroup(later.map(row)) : null,
   );
 }

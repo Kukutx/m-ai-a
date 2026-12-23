@@ -1,8 +1,9 @@
 ### Changed
 
 - **Quick setup ends with what is still missing, not with «Your assistant is ready».** It says that the assistant was
-  created and what to do before publishing it; the items of the readiness check still to complete come first, with a
-  link to the whole check, and the code for the website comes after them, with where to find it again.
+  created and what to do before publishing it; the blocking items of the readiness check come first, with how many
+  pieces of advice there are and a link to the whole check, and the code for the website comes after them, with where to
+  find it again.
 - **Quick setup and New assistant list the starting points in an order that fits the organization.** What serves the
   public comes first, then what serves the organization's own people; for a public administration (Settings, «Type of
   organization») Public services is the first. Nothing is chosen in advance, as before.

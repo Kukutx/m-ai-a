@@ -39,24 +39,45 @@ const item = (over: Record<string, unknown>) => ({ severity: "blocking", state: 
 const websites = item({ id: "allowed_websites", reason: "none" });
 const model = item({ id: "model", state: "ok" });
 const review = item({ id: "privacy_review", manual: true, later: true });
-const panel = (items: unknown[], options?: Record<string, unknown>) => readinessPanel({ widgetId: "wgt_1", ready: false, open: { blocking: 1, advice: 0 }, items }, () => {}, options);
+const notice = item({ id: "privacy_notice", severity: "advice" });
+const panel = (items: Record<string, unknown>[], options?: Record<string, unknown>) => {
+  // As the server counts them: what is for later is in neither count.
+  const open = (severity: string) => items.filter((i) => i.state === "todo" && !i.later && i.severity === severity).length;
+  return readinessPanel({ widgetId: "wgt_1", ready: !open("blocking"), open: { blocking: open("blocking"), advice: open("advice") }, items }, () => {}, options);
+};
 const checks = (el: Element) => [...el.querySelectorAll("[data-check]")].map((x) => x.getAttribute("data-check"));
+const whole = (el: Element) => [...el.querySelectorAll("a")].find((a) => a.textContent === "See the whole check");
+const summary = (el: Element) => el.querySelector(".rd-summary")!.textContent;
 
 describe("classic console: the check at the end of Quick setup", () => {
-  it("lists only what is still to do, with a link to the whole check of that widget", () => {
+  it("lists only what holds back publishing, with a link to the whole check of that widget", () => {
     const p = panel([model, websites, review], { openOnly: true });
     expect(checks(p)).toEqual(["allowed_websites"]);
-    expect([...p.querySelectorAll("a")].find((a) => a.textContent === "See the whole check")!.getAttribute("href")).toBe("#/widgets?readiness=wgt_1");
+    expect(whole(p)!.getAttribute("href")).toBe("#/widgets?readiness=wgt_1");
+    expect(whole(p)!.parentElement!.textContent).toBe("See the whole check");
   });
 
-  it("everywhere else lists what is done and what is for later too, with no such link", () => {
-    const p = panel([model, websites, review]);
-    expect(checks(p)).toEqual(["model", "allowed_websites", "privacy_review"]);
-    expect(p.textContent).not.toContain("See the whole check");
+  it("does not list advice: how many there are stands beside the link, not in the line at the top", () => {
+    const p = panel([model, websites, notice, review], { openOnly: true });
+    expect(checks(p)).toEqual(["allowed_websites"]);
+    expect(whole(p)!.parentElement!.textContent).toBe("Advice to consider: 1. See the whole check");
+    expect(summary(p)).toBe("Not ready: 1 blocking item is open.");
   });
 
-  it("shows no empty list when nothing is missing", () => {
+  it("shows no list when nothing holds back publishing; advice left is still counted beside the link", () => {
+    const p = panel([model, notice], { openOnly: true });
+    expect(p.querySelector("ul")).toBeNull();
+    expect(whole(p)!.parentElement!.textContent).toBe("Advice to consider: 1. See the whole check");
+    expect(summary(p)).toBe("Ready: nothing blocking is open.");
     expect(panel([model], { openOnly: true }).querySelector("ul")).toBeNull();
+  });
+
+  it("everywhere else lists advice, what is done and what is for later too, with the count at the top and no such link", () => {
+    const p = panel([model, websites, notice, review]);
+    expect(checks(p)).toEqual(["model", "allowed_websites", "privacy_notice", "privacy_review"]);
+    expect(summary(p)).toBe("Not ready: 1 blocking item is open. Advice to consider: 1.");
+    expect(whole(p)).toBeUndefined();
+    expect(p.textContent!.split("Advice to consider")).toHaveLength(2);
   });
 });
 

@@ -32,10 +32,16 @@ test("Quick setup ends with what is still missing, then the code: nothing says t
     });
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order[0]).toBeGreaterThanOrEqual(0);
-    // Only what is to do: a badge per item, none of them done.
+    // Only what holds back publishing, as many as the check counts; advice is counted beside the link, not listed.
     const states = await dialog.locator(".rd-list [data-check] .badge").allTextContents();
     expect(states.length).toBeGreaterThan(0);
-    expect(states).not.toContain("Fatto");
+    expect(new Set(states)).toEqual(new Set(["Da fare"]));
+    const { widgetId, open } = (await (await page.request.get("/v1/admin/readiness", { headers: auth() })).json()).items.find((r) => r.widgetName?.includes(name));
+    expect(widgetId).toBeTruthy();
+    expect(states).toHaveLength(open.blocking);
+    expect(open.advice).toBeGreaterThan(0);
+    await expect(dialog.locator("p", { has: page.getByRole("link", { name: "Vedi il controllo completo" }) })).toHaveText(`Consigli da valutare: ${open.advice}. Vedi il controllo completo`);
+    await expect(dialog.locator(".rd-summary")).not.toContainText("Consigli da valutare");
     await expectAccessible(page, { include: "dialog[open]" });
     // The whole check, done items included, opens on the widget just made.
     const code = await dialog.locator("pre").innerText();
