@@ -4,7 +4,7 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { address, api, ApiError, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, icon, markField, modal, present, rowMenu, safely, srOnly, viewerZone } from "../lib/ui.js";
 import { filterField } from "../lib/filters.js";
 import { field, row } from "../lib/form.js";
-import { answerNode, loadMarkdown } from "../lib/markdown.js";
+import { loadMarkdown, pageNodes } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { clock, toast } from "../lib/saving.js";
@@ -287,13 +287,18 @@ export async function sourcePagesDialog(s) {
     for (const part of d.sections) {
       const at = part.heading?.split(" › ") ?? [];
       if (at.length) text.append(h("h4", { dir: "auto" }, at.length > 1 ? h("span", { class: "small muted", text: `${at.slice(0, -1).join(" › ")} › ` }) : null, at.at(-1)));
-      text.append(answerNode(part.text));
+      text.append(...pageNodes(part.text));
     }
     // A wide table scrolls by itself; the text around it keeps its width.
     for (const t of text.querySelectorAll("table")) {
-      const box = h("div", { class: "sp-table", tabindex: "0", role: "region", "aria-label": tx("Table") });
-      t.replaceWith(box);
-      box.append(t);
+      // The renderer's tables have such a frame already.
+      const box = t.closest(".ga-table") ?? h("div");
+      if (!box.contains(t)) {
+        t.replaceWith(box);
+        box.append(t);
+      }
+      box.classList.add("sp-table");
+      for (const [name, value] of [["tabindex", "0"], ["role", "region"], ["aria-label", tx("Table")]]) box.setAttribute(name, value);
     }
     open(
       [

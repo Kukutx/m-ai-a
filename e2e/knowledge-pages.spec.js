@@ -1,7 +1,7 @@
 // Knowledge: what the assistant has read of a document, and leaving documents and folders of a site out of the answers.
 // A small site of this test is read by a source; everything is done as a person does it, by mouse and by keyboard.
 import { createServer } from "node:http";
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const words = "The office answers by phone every morning and by appointment in the afternoon.";
@@ -95,7 +95,7 @@ test("a document is left out, found among those not used, and used again", async
     await dialog.getByRole("searchbox", { name: "Search titles and addresses" }).fill("nothing like it");
     await expect(dialog.getByText("No document matches.")).toBeVisible();
     // The list of sources says how many are not used.
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.locator(".dlg-close").click();
     await expect(page.locator("section.page:not(.pending) tr", { hasText: source.name }).getByText("1 not used")).toBeVisible();
   });
 });
@@ -146,6 +146,7 @@ test("a folder of the site is left out and used again", async ({ page, request }
     await expect(dialog.getByRole("heading", { name: "Folders not used" })).toBeFocused();
     await expect(dialog.getByText("None: the whole site is read.")).toBeVisible();
     // Typed wrong: the field says why, and nothing changes.
+    allowConsoleError(page, /400 \(Bad Request\) .*\/left-out$/);
     const folder = dialog.getByLabel("Another folder");
     for (const [typed, why] of [["/", "This is the whole site"], ["https://other.example/archive/", "of another site"], ["/fees?id=3", "the address of one page"]]) {
       await folder.fill(typed);

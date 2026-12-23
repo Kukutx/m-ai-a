@@ -52,8 +52,8 @@ test("a site is checked before it is added, and the folders ticked are left out 
     await add.getByLabel(/^Name/).fill(name);
     // Without an address there is nothing to look at.
     await add.getByRole("button", { name: "Check the site" }).click();
-    await expect(add.getByLabel("URL")).toBeFocused();
-    await add.getByLabel("URL").fill(`${base}/`);
+    await expect(add.getByRole("textbox", { name: "URL", exact: true })).toBeFocused();
+    await add.getByRole("textbox", { name: "URL", exact: true }).fill(`${base}/`);
     await add.getByRole("button", { name: "Check the site" }).press("Enter");
     await expect(add.getByText("6 pages found.")).toBeVisible();
     await expect(add.getByText("1 page is closed by the site to automatic programs (robots.txt): it stays out.")).toBeVisible();
@@ -80,7 +80,7 @@ test("the check says what stands in the way, what to use instead and what would 
     found({ pages: 1 }),
   );
   const add = await openAdd(page);
-  const url = add.getByLabel("URL");
+  const url = add.getByRole("textbox", { name: "URL", exact: true });
   const max = add.getByLabel("Max pages");
   await url.fill(`${base}/`);
   await add.getByRole("button", { name: "Check the site" }).click();
@@ -128,10 +128,10 @@ test("an answer about an address changed meanwhile is not shown", async ({ page 
     await route.fulfill({ json: found() });
   });
   const add = await openAdd(page);
-  await add.getByLabel("URL").fill("https://first.example/");
+  await add.getByRole("textbox", { name: "URL", exact: true }).fill("https://first.example/");
   await add.getByRole("button", { name: "Check the site" }).click();
   await expect(add.getByText(/^Looking at the site/)).toBeVisible();
-  await add.getByLabel("URL").fill("https://second.example/");
+  await add.getByRole("textbox", { name: "URL", exact: true }).fill("https://second.example/");
   const answered = page.waitForResponse("**/v1/admin/sources/check-address");
   go();
   await answered;

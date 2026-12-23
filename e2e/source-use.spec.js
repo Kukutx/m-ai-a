@@ -1,6 +1,6 @@
 // Knowledge: a source changes the answers only once an assistant uses it. The form asks which, the row says when none
 // does, and the upload of files opens by itself after the source is added.
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const send = async (request, method, path, data) => {
@@ -91,6 +91,7 @@ test("the only assistant there is comes chosen already; one that cannot be chang
     await openPage(page, "knowledge");
     await page.route("**/v1/admin/assistants", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [assistants[0]] }) : route.fallback()));
     await page.route("**/v1/admin/assistants/*/sources", (route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "assistant not found" } } }));
+    allowConsoleError(page, /404 \(Not Found\) .*\/sources$/);
     const add = await addFiles(page, source);
     await expect(add.getByRole("checkbox", { name: assistants[0].name })).toBeChecked();
     await add.getByRole("button", { name: "Add", exact: true }).click();
