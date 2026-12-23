@@ -865,6 +865,55 @@ test("a save's message takes an alert's place only for a while: the alert is sho
   expect((await said()).filter((x) => x === alert)).toHaveLength(2);
 });
 
+test("an alert that comes while a save's message is shown waits until it is gone, and is read out then; only the newest waits", async ({ page, context, baseURL }) => {
+  const { askedAgain } = await ready(page, context, baseURL);
+  const chimes = await countChimes(page);
+  const [a, b] = await waits(page, 2);
+  const toast = page.locator(".toast-host");
+  const text = toast.locator(".toast-text");
+  const form = page.locator("section.page:not(.pending) form", { has: page.locator('input[name="publicName"]') });
+  /** Saved, with the pointer on the message, which stays until it leaves. */
+  const saved = async (name) => {
+    await form.locator('input[name="publicName"]').fill(name);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(text).toHaveText(/^Saved/);
+    await toast.hover();
+  };
+  await saved("Anna R.");
+  const said = await messages(page);
+  await askedAgain(a);
+  await expect.poll(chimes, { timeout: 8000 }).toBe(1);
+  await expect(text).toHaveText(/^Saved/);
+  expect(await said()).toEqual([]);
+  await page.mouse.move(0, 0);
+  await expect(text).toHaveText("New request: Test site", { timeout: 8000 });
+  await expect(page.locator('[role="status"][aria-live]').filter({ hasText: "New request: Test site Open." })).toHaveCount(1);
+
+  // Another comes while a save's message stands over the first: one message for the two, and nothing after it.
+  await saved("Anna Rossi");
+  await askedAgain(b);
+  await expect.poll(chimes, { timeout: 8000 }).toBe(2);
+  await expect(text).toHaveText(/^Saved/);
+  await page.mouse.move(0, 0);
+  await expect(text).toHaveText("2 requests to look at", { timeout: 8000 });
+  await toast.getByRole("button", { name: "Close" }).click();
+  await expect(toast).toBeHidden();
+  await saved("Anna");
+  await page.mouse.move(0, 0);
+  await expect(toast).toBeHidden({ timeout: 8000 });
+});
+
+test("a new request is said without its site's name when the list of sites does not answer", async ({ page, context, baseURL }) => {
+  await ready(page, context, baseURL);
+  const said = await messages(page);
+  await page.route(/\/v1\/admin\/widgets$/, () => {});
+  const asks = async () => expect(await asksForPerson(page, await visitor(page))).toBe(200);
+  await asks();
+  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request"]);
+  await asks();
+  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request", "2 new requests"]);
+});
+
 test("many requests at once: one message with their number, which only grows while it is there, three sounds, and three notifications from a tab in the background", async ({ page, context, baseURL }) => {
   test.setTimeout(90_000);
   await ready(page, context, baseURL);
