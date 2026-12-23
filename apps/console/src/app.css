@@ -2,6 +2,8 @@
 @import "@m-ai-a/ui/styles.css";
 /* The installation's frame (shell/Frame.tsx): one stylesheet for both consoles; nothing applies while it is off. */
 @import "@m-ai-a/tokens/frame.css";
+/* The sign-in pages' places and measures, the same as the classic console's. */
+@import "./signin/signin.css";
 @source "./";
 
 /* A row of tiles (shell/TileGrid.tsx): each tile --cols to its row (the fuller rows first), so no row ends in an empty

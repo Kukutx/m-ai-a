@@ -3,7 +3,7 @@
 // and the kit's gallery: a finger just inside the edge of a control reaches that control, never a neighbour (rows and
 // segments are taller there, buttons answer a little outside their box: styles.css, touch-target), and just outside
 // a button it reaches that button or nothing else that can be used.
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -11,11 +11,7 @@ test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile
 
 async function signIn(page, path) {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   // The sign-in page has its own heading: the console's is the one once the sign-in has gone.

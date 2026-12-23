@@ -772,6 +772,8 @@ async function waits(page, count) {
   await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now(), handoff_asked_at = now() WHERE id IN ${sql(all.map((v) => v.id))}`);
   return all;
 }
+/** The tab's own list stays as it is: it reads it again by itself meanwhile, and would say the requests that `waits` made. */
+const listStays = (page) => page.route(/\/v1\/admin\/conversations\?handoff=waiting/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
 /** Another person signs in in this page, with the alerts on here. */
 const signsIn = (page, { id, token }) =>
   page.evaluate(
@@ -785,6 +787,7 @@ const signsIn = (page, { id, token }) =>
 
 test("signed out with an alert's message on screen, it goes at once, also with the pointer on it, and does not come back for the next person", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const next = await anotherPerson(page, "agent");
   const [v] = await waits(page, 1);
   const toast = page.locator(".toast-host");
@@ -801,6 +804,7 @@ test("signed out with an alert's message on screen, it goes at once, also with t
 
 test("an alert is its person's: one said to them is not counted for the next, and one handed over when they had just left is neither said nor remembered", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const [second, third] = [await anotherPerson(page, "agent"), await anotherPerson(page, "agent")];
   const [a, b, c] = await waits(page, 3);
   const said = await messages(page);
@@ -821,6 +825,7 @@ test("an alert is its person's: one said to them is not counted for the next, an
 
 test("the focus on an alert's button stays in the message when another alert comes, and goes back to the field the person was in once it is closed", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const [a, b] = await waits(page, 2);
   const toast = page.locator(".toast-host");
   const field = page.locator('section.page:not(.pending) input[name="publicName"]');
@@ -844,6 +849,7 @@ test("the focus on an alert's button stays in the message when another alert com
 
 test("a save's message takes an alert's place only for a while: the alert is shown again after it, until the person closes it", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const [v] = await waits(page, 1);
   const said = await messages(page);
   const toast = page.locator(".toast-host");
@@ -863,6 +869,56 @@ test("a save's message takes an alert's place only for a while: the alert is sho
   await save("Anna Rossi");
   await expect(toast).toBeHidden({ timeout: 8000 });
   expect((await said()).filter((x) => x === alert)).toHaveLength(2);
+});
+
+test("an alert that comes while a save's message is shown waits until it is gone, and is read out then; only the newest waits", async ({ page, context, baseURL }) => {
+  const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
+  const chimes = await countChimes(page);
+  const [a, b] = await waits(page, 2);
+  const toast = page.locator(".toast-host");
+  const text = toast.locator(".toast-text");
+  const form = page.locator("section.page:not(.pending) form", { has: page.locator('input[name="publicName"]') });
+  /** Saved, with the pointer on the message, which stays until it leaves. */
+  const saved = async (name) => {
+    await form.locator('input[name="publicName"]').fill(name);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(text).toHaveText(/^Saved/);
+    await toast.hover();
+  };
+  await saved("Anna R.");
+  const said = await messages(page);
+  await askedAgain(a);
+  await expect.poll(chimes, { timeout: 8000 }).toBe(1);
+  await expect(text).toHaveText(/^Saved/);
+  expect(await said()).toEqual([]);
+  await page.mouse.move(0, 0);
+  await expect(text).toHaveText("New request: Test site", { timeout: 8000 });
+  await expect(page.locator('[role="status"][aria-live]').filter({ hasText: "New request: Test site Open." })).toHaveCount(1);
+
+  // Another comes while a save's message stands over the first: one message for the two, and nothing after it.
+  await saved("Anna Rossi");
+  await askedAgain(b);
+  await expect.poll(chimes, { timeout: 8000 }).toBe(2);
+  await expect(text).toHaveText(/^Saved/);
+  await page.mouse.move(0, 0);
+  await expect(text).toHaveText("2 requests to look at", { timeout: 8000 });
+  await toast.getByRole("button", { name: "Close" }).click();
+  await expect(toast).toBeHidden();
+  await saved("Anna");
+  await page.mouse.move(0, 0);
+  await expect(toast).toBeHidden({ timeout: 8000 });
+});
+
+test("a new request is said without its site's name when the list of sites does not answer", async ({ page, context, baseURL }) => {
+  await ready(page, context, baseURL);
+  const said = await messages(page);
+  await page.route(/\/v1\/admin\/widgets$/, () => {});
+  const asks = async () => expect(await asksForPerson(page, await visitor(page))).toBe(200);
+  await asks();
+  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request"]);
+  await asks();
+  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request", "2 new requests"]);
 });
 
 test("many requests at once: one message with their number, which only grows while it is there, three sounds, and three notifications from a tab in the background", async ({ page, context, baseURL }) => {
@@ -1003,10 +1059,13 @@ async function withPassword(request, baseURL) {
   const { secret } = await post("/auth/setup/totp", { pending });
   const totp = new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret.replace(/\s/g, "")) });
   let last = 0;
-  /** A code works once, one step (30 s) before or after its time: the next one, waited for when it is too early. */
+  /**
+   * A code works once, one step (30 s) before or after its time: the next one, waited for when it is too early. Not the
+   * step before when this one is about to end: its code would arrive too late.
+   */
   const code = async () => {
     const step = () => Math.floor(Date.now() / 30_000);
-    last = Math.max(last + 1, step() - 1);
+    last = Math.max(last + 1, Math.floor((Date.now() + 10_000) / 30_000) - 1);
     while (last > step() + 1) await new Promise((r) => setTimeout(r, 500));
     return totp.generate({ timestamp: last * 30_000 + 1000 });
   };

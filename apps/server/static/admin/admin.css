@@ -495,7 +495,7 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .cmp-value{white-space:pre-wrap;max-height:240px;overflow:auto;font-size:.78125rem}
 
 /* ---------------------------------------------------------------- sign-in
-   Computer: the installation's texts | the form | a panel with its picture and background; tablet: texts and picture |
+   Computer: the installation's texts | the form | a panel with its picture, or its background without one; tablet: texts and picture |
    the form; phone: a short header and the form below at full width. Without a picture or a background the texts and
    the form stand side by side. Sizes in rem, so text follows the person's own text size. */
 .login{min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(23.75rem,27.5rem);grid-template-areas:"intro panel";align-items:center;gap:5rem;padding:2.5rem 12% 2.5rem 3.5rem;background:var(--bg)}
@@ -508,23 +508,22 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 @media (min-width:73.8125rem){
   .login:not(.has-mascot){grid-template-columns:minmax(0,26rem) minmax(23.75rem,27.5rem);justify-content:center;padding-inline:3.5rem}
 }
-/* Computer: the column beside the form is one quiet panel of the primary colour, with the form's top and bottom (also
-   when a step makes the form taller): the installation's picture on it, its background in it, faint behind a picture and
-   as the panel's content without one (in dark, dimmed: it is made for a light page). The page is one flat surface. */
+/* Computer: the column beside the form is one panel in an even, light tint of the primary colour, with the form's top
+   and bottom (also when a step makes the form taller). On it the installation's picture, centred and as large as the
+   panel carries, and nothing behind it; without a picture, the installation's background fills the panel (in dark,
+   dimmed: it is made for a light page). The page is one flat surface. The same in the new console (signin.css). */
 @media (min-width:73.8125rem){
   .login.has-mascot{grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"intro . ." "intro panel mascot" "intro . .";row-gap:0}
-  .login.has-mascot .login-mascot{--login-panel:color-mix(in srgb,var(--accent) 7%,var(--bg));align-self:stretch;justify-self:stretch;width:auto;margin:0;display:grid;place-items:center;padding:2.5rem;border-radius:var(--radius-large);background:var(--login-panel)}
-  .login.has-mascot.has-background .login-mascot{--login-veil:color-mix(in srgb,var(--login-panel) 90%,transparent);background:linear-gradient(var(--login-veil),var(--login-veil)),var(--login-panel) var(--login-background) center/cover no-repeat}
-  .login.has-mascot.has-background .login-mascot:not(:has(img)){--login-veil:color-mix(in srgb,var(--login-panel) 30%,transparent)}
-  :root[data-theme="dark"] .login.has-mascot.has-background .login-mascot:not(:has(img)){background:var(--login-panel)}
-  :root[data-theme="dark"] .login.has-mascot.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;filter:brightness(.45);opacity:.5}
+  .login.has-mascot .login-mascot{align-self:stretch;justify-self:stretch;width:auto;margin:0;border-radius:var(--radius-large);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
+  .login.has-mascot .login-mascot img{position:absolute;inset:2rem;width:calc(100% - 4rem);height:calc(100% - 4rem);object-fit:contain}
+  .login.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;opacity:.7}
+  :root[data-theme="dark"] .login.has-background .login-mascot:not(:has(img))::before{filter:brightness(.45);opacity:.5}
 }
 @media (min-width:87.5rem){
   .login.has-mascot{padding-block:max(2.5rem,calc((100dvh - 56rem) / 2))}
 }
 @media (min-width:73.8125rem) and (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]) .login.has-mascot.has-background .login-mascot:not(:has(img)){background:var(--login-panel)}
-  :root:not([data-theme="light"]) .login.has-mascot.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;filter:brightness(.45);opacity:.5}
+  :root:not([data-theme="light"]) .login.has-background .login-mascot:not(:has(img))::before{filter:brightness(.45);opacity:.5}
 }
 .login-intro{grid-area:intro;align-self:stretch;display:flex;flex-direction:column;gap:1.5rem;min-width:0}
 .login-intro .brand{--mark:2.5rem;padding:0;font-family:var(--font-heading);font-size:1.25rem;font-weight:700;color:var(--ink)}
@@ -558,13 +557,15 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login-links{margin:1.125rem 0 0;text-align:center;font-size:.875rem;color:var(--muted)}
 .login-card form .login-links{margin:.125rem 0 0}
 /* Whose sign-in this is, after the password. */
-.login-account{display:flex;align-items:center;gap:.75rem;margin:0 0 1.375rem;padding:.625rem .75rem;border:1px solid var(--border);border-radius:var(--radius-control)}
+.login-account{display:flex;align-items:flex-start;gap:.75rem;margin:0 0 1.375rem;padding:.625rem .75rem;border:1px solid var(--border);border-radius:var(--radius-control)}
 .login-avatar{display:grid;place-items:center;flex:none;width:2.25rem;height:2.25rem;border-radius:var(--radius-pill);background:var(--fill-primary);color:var(--fill-fg);font-size:.8125rem;font-weight:600}
-.login-account>div{flex:1;min-width:0;line-height:1.3}
-.login-account strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem;font-weight:600;color:var(--ink)}
+.login-account>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem .75rem;flex:1;min-width:0;line-height:1.3}
+.login-account strong{flex:0 0 100%;overflow-wrap:anywhere;font-size:.875rem;font-weight:600;color:var(--ink)}
 .login-account>div>span{font-size:.8125rem;color:var(--muted)}
 .login-account .login-link{font-size:.8125rem;white-space:nowrap}
-.login-card>h1+:not(.login-sub){margin-top:1.25rem}
+.login-card>h1+:not(.login-sub),.login-card>h1+.login-sub[hidden]+*{margin-top:1.25rem}
+/* No line under the heading (the key comes first): what is said before the form keeps the same distance from both. */
+.login-card>.login-sub[hidden]~div>.notice{margin-bottom:1.25rem}
 .login-card>p:not(.login-sub){margin:0 0 1rem}
 /* A hint about the button above it, and a line after a step's main button: apart from it, as a field's hint is. */
 .login-card>.btn.block+p.small{margin:.75rem 0 1rem}
@@ -578,6 +579,8 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login-card label .hint{font-size:.78125rem;line-height:1.45}
 .login-card form{gap:1rem}
 .login input:where(:not([type=checkbox]):not([type=radio])),.login select:not(.login-lang select){height:3.125rem;padding:0 .875rem;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--field);font-size:.9375rem;color:var(--ink)}
+/* 16 px on a touch screen: with less, a phone's browser zooms the page when the field is touched. */
+@media (pointer:coarse){.login input:where(:not([type=checkbox]):not([type=radio]):not([name=code])){font-size:1rem}}
 .login input::placeholder{color:var(--placeholder);opacity:1}
 .login input:not([type=checkbox]):focus{background:var(--panel);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
 .login input[aria-invalid="true"]:not([type=checkbox]){border-color:var(--danger);background:var(--panel)}
@@ -604,15 +607,16 @@ label.password-field>input{grid-row:2;grid-column:1;padding-right:5.25rem}
 .login-rules li.ok{color:var(--ok)}
 .login-rules li.ok i{border-color:var(--ok);background:var(--ok)}
 .login-rules li.ok i::after{content:"";width:.5rem;height:.28rem;border:2px solid var(--panel);border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
-.login .btn.block,.sign-in-again .btn.block{width:100%;justify-content:center}
+.login .btn.block,.sign-in-again .btn.block{width:100%;justify-content:center;text-align:center;white-space:normal}
 .sign-in-again .btn.ghost{color:var(--accent)}
-.login .btn{min-height:3rem;border-radius:var(--radius-control);font-weight:600;font-size:1rem}
+.login .btn{min-height:3rem;padding:.375rem .75rem;gap:.375rem;border-radius:var(--radius-control);font-weight:600;font-size:1rem}
 .login .btn.primary{min-height:3.25rem}
 .login .btn.ghost{min-height:2.5rem;font-size:.875rem;font-weight:500;color:var(--accent)}
 .login .btn:not(.primary):not(.ghost){color:var(--accent);border:var(--control-border) solid var(--accent);background:var(--panel)}
 .login .btn:not(.primary):not(.ghost):hover{background:var(--tint)}
 .login form>div:empty,.sign-in-again form>div:empty{display:none}
 .login .login-card>.btn.block,.login .login-card>div>.btn.block,.sign-in-again .dlg-body>div>.btn.block{margin-top:.5rem}
+:is(.login .login-card,.sign-in-again .dlg-body>div)>:is(form,.totp-setup)+.btn.login-again{margin-top:1rem}
 .login form .notice,.sign-in-again form .notice{margin-bottom:0}
 /* Messages on the sign-in steps: an icon in front in the text's colour; information on the primary colour's tint, a
    warning with a bar at its start. */
@@ -648,6 +652,7 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
 .login-lang svg.icon{position:absolute;left:.6875rem;width:1rem;height:1rem;color:var(--muted);pointer-events:none}
 .login-lang svg.icon:last-child{left:auto;right:.6875rem}
 .login-lang select{appearance:none;-webkit-appearance:none;width:auto;height:2.375rem;padding:0 2.125rem;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--panel);font-size:.84375rem;color:var(--fg);cursor:pointer}
+@media (pointer:coarse){.login-lang select{min-height:2.75rem}}
 .login-mascot{grid-area:mascot;position:relative;justify-self:center;width:min(100%,16rem);margin-top:3.75rem}
 .login-mascot img{display:block;width:min(100%,16rem);height:auto}
 /* Tablet: the picture under the texts, the form beside them. */
@@ -676,10 +681,6 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
   .login-mascot{position:absolute;top:4.125rem;right:5%;width:26%;max-width:7.5rem;margin:0}
   .login-panel{align-self:stretch;border-width:1px 0 0;border-radius:var(--radius-large) var(--radius-large) 0 0;margin-top:-1.125rem;padding:1.875rem 1.375rem 2.125rem;box-shadow:none}
   .login h1.step{font-size:var(--text-2xl)}
-  /* "Change account" under the address when they do not fit side by side (large text). */
-  .login-account{flex-wrap:wrap;row-gap:.25rem}
-  .login-account>div{flex-basis:9rem}
-  .login-account .login-link{margin-left:3rem}
   .login-foot-row{flex-direction:column-reverse;justify-content:center}
   .login-lang{margin:0}
 }
@@ -689,9 +690,10 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
   :root:not([data-theme="light"]) :is(.login-service,.login-powered) img{background:#fff;box-shadow:0 0 0 .25rem #fff;border-radius:.125rem}
 }
 @media (prefers-reduced-motion:reduce){.other-ways>summary>svg.icon:last-child{transition:none}}
-.totp-setup .qr{display:block;margin:8px auto 12px;width:200px;max-width:100%;height:auto;background:#fff;padding:8px;border-radius:var(--radius-control)}
+.totp-setup .qr{display:block;margin:.5rem auto .75rem;width:12.5rem;max-width:100%;height:auto;background:#fff;padding:.5rem;border-radius:var(--radius-control)}
 .totp-setup .key{font-size:.875rem;letter-spacing:.04em;overflow-wrap:anywhere}
-.totp-setup>.row{margin-bottom:16px}
+.totp-setup>.row{margin-bottom:1rem}
+.login :is(.totp-setup,.recovery-codes) .row{gap:.5rem}
 /* Two columns where a code fits whole in each, else one (a phone, large text): a code never breaks across lines. */
 .recovery-codes ol.codes{columns:2 9rem;column-gap:1.75rem;font-size:.9375rem;padding-left:4ch;margin:.5rem 0 .875rem}
 .recovery-codes ol.codes li{padding:.125rem 0;break-inside:avoid;white-space:nowrap}

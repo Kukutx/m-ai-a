@@ -8,13 +8,15 @@ import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PLATFORM_CODE_HEADER, PLATFORM_ROLE_PERMISSIONS, PLATFORM_TOKEN_PERMISSIONS, platformKeyPermissions, type PlatformRole } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
+import { CODE_CHECKS_PER_ACCOUNT } from "../src/auth/limits.js";
 import { createLoginCode, createUser, enabledSsoTenants, redeemLoginCode } from "../src/auth/console.js";
 import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { PLATFORM_LIMITS } from "../src/http/platformAuth.js";
 import { signInTenant } from "../src/lib/brand.js";
 import { encrypt } from "../src/lib/crypto.js";
-import { tenantMayChangeInstance } from "../src/lib/instanceSettings.js";
+import { PLATFORM_OPERATOR, tenantMayChangeInstance } from "../src/lib/instanceSettings.js";
+import { writeSignInPage } from "../src/lib/signInPage.js";
 import { onOperatorEnded } from "../src/platform/hooks.js";
 import { createOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization, platformApiOn } from "../src/platform/organization.js";
@@ -111,6 +113,10 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
     expect(first.status).toBe(201);
     expect(first.body.operator).toMatchObject({ email: "owner@example.org", role: "platform_owner", disabled: false, secondFactors: [], password: false });
     expect(first.body.invitation.url).toMatch(/^https:\/\/console\.example\.com\//);
+    // The link's page names the console, not the English name this organization is made with.
+    const token = new URL(first.body.invitation.url.replace("#/set-password", "set-password")).searchParams.get("token");
+    const link = await t.app.request("/auth/password-link/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+    expect(await link.json()).toMatchObject({ email: "owner@example.org", organisation: "M-AI-A" });
     const org = await t.sql<{ id: string; kind: string; name: string }[]>`SELECT id, kind, name FROM tenants WHERE kind = 'platform'`;
     expect(org).toHaveLength(1);
     platformId = org[0]!.id;
@@ -170,14 +176,28 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
     expect(asked.body.error.details).toMatchObject({ reason: "confirm_required", action: "platform.operator", methods: ["totp"] });
     const wrong = await platform(owner.token, "POST", "/operators", invite, { code: "000000" });
     expect(wrong.status).toBe(403);
-    expect(wrong.body.error.details).toMatchObject({ reason: "step_up" });
+    expect(wrong.body.error.details).toEqual({ reason: "step_up", cause: "code_wrong", methods: ["totp"] });
     const c = await code(owner);
     expect((await platform(owner.token, "POST", "/operators", invite, { code: c })).status).toBe(201);
-    // The same code does not work twice.
-    expect((await platform(owner.token, "POST", "/keys", { name: "ci", role: "viewer" }, { code: c })).body.error.details).toMatchObject({ reason: "step_up" });
+    // The same code does not work twice, and the refusal says so: the next one does.
+    const again = await platform(owner.token, "POST", "/keys", { name: "ci", role: "viewer" }, { code: c });
+    expect([again.status, again.body.error.details]).toEqual([403, { reason: "step_up", cause: "code_used", methods: ["totp"] }]);
+    // A role without the right is refused for that, whatever its code: not a word about the code.
+    const viewer = await operator("viewer");
+    const noRight = await platform(viewer.token, "POST", "/operators", invite, { code: "000000" });
+    expect([noRight.status, noRight.body.error.details]).toEqual([403, expect.objectContaining({ reason: "platform_permission", role: "viewer" })]);
     // Nothing was made on the refused calls.
     expect(await t.sql`SELECT 1 FROM console_users WHERE email = 'ops-invited@example.org'`).toHaveLength(1);
     expect(await t.sql`SELECT 1 FROM platform_keys`).toHaveLength(0);
+  });
+
+  it("says when it is the limit of codes that refuses, right ones included, and how long to wait", async () => {
+    const owner = await operator("platform_owner");
+    const invite = { email: "ops-limit@example.org", role: "viewer", send: false };
+    for (let i = 0; i < CODE_CHECKS_PER_ACCOUNT.limit; i++) expect((await platform(owner.token, "POST", "/operators", invite, { code: "000000" })).status).toBe(403);
+    const r = await platform(owner.token, "POST", "/operators", invite, { code: await code(owner) });
+    expect(r.status).toBe(429);
+    expect(r.body.error).toMatchObject({ code: "rate_limited", details: { reason: "code_limit", limit: CODE_CHECKS_PER_ACCOUNT.limit, windowSeconds: CODE_CHECKS_PER_ACCOUNT.seconds } });
   });
 
   it("changes operators: not oneself, never the last platform owner, and a change ends their sessions and support access", async () => {
@@ -422,6 +442,42 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
     expect(blocked.status).toBe(429);
     // Another address is not held up.
     expect((await platform(TOKEN, "GET", "/me", undefined, { ip: "192.0.2.78" })).status).toBe(200);
+  });
+});
+
+describe.skipIf(!DB)("the name in an operator's invitation (postgres)", () => {
+  it("is the installation's, never one a customer saved for the sign-in page: in the e-mail and on the link's page", async () => {
+    const t = await consoleApp(DB!, { PLATFORM_ADMIN_TOKEN: TOKEN });
+    try {
+      /** Invites the first operator, and reads the name in the e-mail and the one the link's page gets. */
+      const invited = async (email: string) => {
+        // The token invites only while there is no provider administrator.
+        await t.sql`UPDATE console_users SET disabled = true WHERE platform_role = 'platform_owner'`;
+        const res = await t.app.request("/v1/platform/operators", {
+          method: "POST",
+          headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json", "x-forwarded-for": "192.0.2.12" },
+          body: JSON.stringify({ email, role: "platform_owner" }),
+        });
+        expect(res.status, await res.clone().text()).toBe(201);
+        const [mail] = t.mail.to(email);
+        const token = /#\/set-password\?token=(\S+)/.exec(mail!.text)![1];
+        const page = await t.auth("/auth/password-link/check", { token });
+        return { mail: `${mail!.subject}\n${mail!.text}`, page: page.body.organisation as string };
+      };
+      // Saved by the customer while it was the only organization.
+      await writeSignInPage(t.sql, { logoName: "Assistente di Esempio" }, { name: "Ada Example", tenantId: t.tenantId });
+      const first = await invited("first-operator@example.org");
+      expect(first.page).toBe("M-AI-A");
+      expect(first.mail).toContain("M-AI-A");
+      expect(first.mail).not.toContain("Assistente di Esempio");
+      // The provider's own name for the sign-in page does name it.
+      await writeSignInPage(t.sql, { logoName: "Servizi digitali" }, { name: PLATFORM_OPERATOR, tenantId: null });
+      const second = await invited("second-operator@example.org");
+      expect(second.page).toBe("Servizi digitali");
+      expect(second.mail).toContain("Servizi digitali");
+    } finally {
+      await t.close();
+    }
   });
 });
 

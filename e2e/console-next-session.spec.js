@@ -5,7 +5,7 @@
 // the side menu's shortcut (on a phone) stay with it, and nothing that opens later is reachable. Another person signing in on it starts afresh: nothing of the
 // last one's page is left, and none of their calls is sent again.
 import AxeBuilder from "@axe-core/playwright";
-import { allowConsoleError, clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -15,11 +15,7 @@ const NOTE = "Checked with the front desk";
 
 /** Signs in with an admin key (the seeded one by default) on the sign-in shown now (the page, or the one over it). */
 async function withKey(page, key = seed(preview.state).adminKey) {
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key);
   await field.press("Enter");
 }
@@ -84,7 +80,7 @@ test("the session ends while a note is typed: signing in again keeps the dialog 
 
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible();
-  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").or(again.locator("#signin-key")).first()).toBeVisible();
+  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").last()).toBeVisible();
   // The page under it is out of reach: inert (screen readers, pointer and keyboard, live regions included), and the
   // keyboard stays in the sign-in.
   await expect.poll(() => confirm.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);

@@ -4,7 +4,7 @@
 // stays in memory): the menu opens there (a drawer below the side menu's breakpoint) and leads to the page, nothing is
 // wider than the screen, no control is beyond its edges, and on a touch screen each control is big enough for a finger;
 // no table has to be scrolled sideways, and the page's title is not squeezed beside its actions.
-import { clearSignInLimits, consolePages, expect, seed, settled, test as base } from "./helpers.js";
+import { clearSignInLimits, consolePages, expect, nextKeyField, seed, settled, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const test = base.extend({
@@ -57,10 +57,7 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 
 async function signIn(page) {
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await expect(field).toBeHidden();

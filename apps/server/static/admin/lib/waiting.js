@@ -206,7 +206,8 @@ async function alertHere(alert, asked = false) {
   if (inFront() && (await onScreen(key, conversationId))) return;
   if (alertSettings().sound && !counted) chime();
   const title = words?.title ?? (kind === "message" ? tx("New message in a request") : tx("New request"));
-  const site = words ? words.body : widgetId ? await siteName(widgetId) : "";
+  // Without the name when the list of sites is late: nothing else would say this alert, which counts as said by now.
+  const site = words ? words.body : widgetId ? await Promise.race([siteName(widgetId), new Promise((late) => setTimeout(late, 1500, ""))]) : "";
   const text = [title, site].filter(Boolean).join(": ");
   // Someone else signed in meanwhile: it is not theirs.
   if (signedIn.aborted) return;

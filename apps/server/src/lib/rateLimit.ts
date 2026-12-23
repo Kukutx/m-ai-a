@@ -72,8 +72,8 @@ export class RateLimiter {
     throw new ApiError(ErrorCode.RateLimited, "too many requests, slow down", { limit, windowSeconds }, retryAfter);
   }
 
-  /** Whether the last `windowSeconds` already hold `limit` requests under `key` (as `hit` counts them); counts nothing. */
-  async full(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+  /** How many more requests `hit` would let through now under `key`, 0 at the least; counts nothing. */
+  async left(key: string, limit: number, windowSeconds: number): Promise<number> {
     const now = this.clock();
     const span = windowSeconds * 1000;
     const start = this.windowOf(windowSeconds, now);
@@ -82,7 +82,12 @@ export class RateLimiter {
     const [r] = await this.sql<{ n: number }[]>`
       SELECT coalesce(sum(CASE WHEN window_start = ${start} THEN count ELSE count * ${weight}::float8 END), 0)::float8 AS n
       FROM rate_limits WHERE key = ${this.storedKey(key)} AND window_start IN (${previous}, ${start})`;
-    return r!.n + 1 > limit;
+    return Math.max(0, Math.floor(limit - r!.n));
+  }
+
+  /** Whether the last `windowSeconds` already hold `limit` requests under `key`; counts nothing. */
+  async full(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+    return (await this.left(key, limit, windowSeconds)) === 0;
   }
 
   /**
