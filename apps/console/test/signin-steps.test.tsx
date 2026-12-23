@@ -398,6 +398,23 @@ describe("an answer that comes late", () => {
     expect(screen.getByLabelText("Password")).toBeTruthy();
   });
 
+  it("with the set-up put off after Back to sign-in: its session ends, and the page stays on the e-mail and password", async () => {
+    const slow = later();
+    server({
+      "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2099-01-01T00:00:00.000Z" }),
+      "/auth/setup/postpone": () => slow.answer,
+      "/v1/admin/logout": () => json(undefined, 204),
+    });
+    signIn();
+    await passwordSignIn();
+    fireEvent.click(await screen.findByRole("button", { name: /^Later/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign-in" }));
+    await screen.findByLabelText("Password");
+    slow.send(json({ next: "done", session: SESSION }));
+    await waitFor(() => expect(endedSessions()).toEqual([SESSION.id]));
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
   it("with the sign-in done once the page went on by itself ends no session: the browser's may be another tab's", async () => {
     const slow = later();
     await toCodeStep({ "/auth/second-factor": () => slow.answer });

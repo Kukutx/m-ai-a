@@ -42,6 +42,8 @@ interface SessionApi {
   /** Puts this tab inside a customer's console, on the support session of this name (platform/SupportEntry.tsx). */
   enterSupport: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** The sign-in shows something it shows only now (recovery codes): no other tab's sign-in takes its place meanwhile. */
+  hold: (on: boolean) => void;
   /** Tries again what `failed`. */
   retry: () => Promise<void>;
   /** A permission of the signed-in caller (the menu is drawn from these; the server refuses as today). */
@@ -128,6 +130,8 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   const moves = React.useRef(0);
   /** A sign-out of this tab is on its way: a refusal of it is not an ended session. */
   const leaving = React.useRef(false);
+  const held = React.useRef(false);
+  const hold = React.useCallback((on: boolean) => void (held.current = on), []);
 
   /**
    * Between two people: stop what is running for the last one (files too) and forget every answer they got.
@@ -306,7 +310,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       }
       // This tab's session was replaced (asking tells it by whom), or it has none and there is one now.
       if (s.status === "signed-in" && !s.expired) void keepAlive();
-      else if (!own.current() && !supportTab.name() && !(s.status === "signed-out" && s.support)) void find();
+      else if (!held.current && !own.current() && !supportTab.name() && !(s.status === "signed-out" && s.support)) void find();
     };
     return () => {
       bus.close();
@@ -376,11 +380,12 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       },
       enterSupport,
       signOut,
+      hold,
       retry: () => (state.status === "loading" && state.failed === "sign-out" ? signOut() : open()),
       can: (permission) =>
         permission === null || (state.status === "signed-in" && (state.me.permissions as string[]).includes(permission)),
     };
-  }, [state, take, enterSupport, signOut, open]);
+  }, [state, take, enterSupport, signOut, hold, open]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

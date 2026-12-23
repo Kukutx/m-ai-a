@@ -1273,10 +1273,10 @@ export function markUnsaved(el) {
   }
 }
 /**
- * A secret shown once and not copied yet (widgets.js secretBox): it carries the question that names what is lost, in
- * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
+ * A secret shown once and not copied yet (widgets.js secretBox; the recovery codes, lib/signin.js): it carries the
+ * question that names what is lost, in `data-uncopied`, until its Copy works (the codes: until they are said to be saved). Leaving it is asked like leaving unsaved changes.
  */
-const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
+export const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
 /**
  * The button that saves `form`: its first submit button that can be pressed, when it saves (it says «Save», or the save
  * pattern draws it, lib/saving.js trackSave). None when the form cannot be saved from here, or when its button does

@@ -582,6 +582,59 @@ test("someone else signs in while a form is open: whoever stays is told that not
   expect(asked.prompts).toEqual(["beforeunload"]);
 });
 
+for (const change of ["someone else signs in", "the same person signs in again after their sites were narrowed"]) {
+  test(`recovery codes are on the page and ${change}: the browser asks first, and they stay until they are saved`, async ({ page, context, request, baseURL }) => {
+    allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+    await english(page);
+    const email = await editorWithPassword(request, baseURL);
+    const asked = browserAsks(page);
+    await cookieOf(context, baseURL, email);
+    // The answer to the app's right code, without an app: what the page does with the codes is looked at here.
+    const codes = ["aaaa-bbbb-cccc", "dddd-eeee-ffff"];
+    await page.route("**/v1/admin/me/totp/confirm", (route) => route.fulfill({ json: { recoveryCodes: codes } }));
+    await page.goto("/admin/#/account");
+    await expect(title(page)).toHaveText("My account");
+    await page.locator("section.page:not(.pending)").getByRole("button", { name: "Set up", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Set up an authenticator app" });
+    await dialog.locator('input[autocomplete="current-password"]').fill(PW);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.locator('input[name="code"]').fill("123456");
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    const list = dialog.locator("ol.codes li");
+    await expect(list).toHaveText(codes);
+
+    // Closing them asks first.
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const sure = page.locator("dialog[open]").filter({ hasText: "Close without saving the recovery codes? They are not shown again." });
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await expect(sure).toHaveCount(0);
+    await expect(list).toHaveText(codes);
+
+    await steadyCount(page);
+    if (change.startsWith("someone")) await cookieOf(context, baseURL, await editorWithPassword(request, baseURL));
+    else {
+      const id = (await (await admin(request, "GET", "/users")).json()).find((u) => u.email === email).id;
+      const site = (await (await admin(request, "GET", "/widgets")).json())[0].id;
+      expect((await admin(request, "PATCH", `/users/${id}`, { widgetScope: [site] })).status()).toBe(200);
+      await cookieOf(context, baseURL, email);
+    }
+    await lookAgain(page);
+    await expect.poll(() => asked.prompts).toEqual(["beforeunload"]);
+    if (change.startsWith("someone")) {
+      await signInAgain(page).locator('input[autocomplete="current-password"]').fill(PW);
+      await signInAgain(page).getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(signInAgain(page)).toHaveCount(0);
+    }
+    await expect(list).toHaveText(codes);
+
+    await dialog.getByLabel("I have saved them").check();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(named(page)).toHaveText(email);
+    expect(asked.prompts).toEqual(["beforeunload"]);
+  });
+}
+
 test("someone else signs in while something is typed in the new console: it stays under a sign-in, and is saved as whoever typed it", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   const email = await editorWithPassword(request, baseURL);

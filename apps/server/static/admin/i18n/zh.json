@@ -2948,6 +2948,7 @@
 "Close without copying the key? It is not shown again.": "不复制密钥就关闭吗？它不会再显示。",
 "Close without copying the signing secret? It is not shown again.": "不复制签名密钥就关闭吗？它不会再显示。",
 "Close without copying the identity secret? It is not shown again.": "不复制身份密钥就关闭吗？它不会再显示。",
+"Close without saving the recovery codes? They are not shown again.": "不保存恢复码就关闭吗？它们不会再显示。",
 "The topics of the questions cover every channel: people with access to every channel see them.": "问题主题涵盖所有渠道：只有能访问所有渠道的人才能看到。",
 "This conversation is not here: it may be on a channel you do not work on, or it was deleted.": "这里没有这个对话：它可能属于你不负责的渠道，或已被删除。",
 "Greet the person when someone takes a request over": "有人接管请求时向对方问好",

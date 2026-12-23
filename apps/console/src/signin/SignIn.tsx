@@ -90,6 +90,16 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
   // Every sign-in ends in one of these two, wherever it went through: the server's last answer, or the admin key.
   const enter = (answer: Done) => session.signedIn(answer.session!);
   const enterWithKey = (key: string) => session.signInWithKey(key);
+  /**
+   * After the recovery codes, which stay until the person goes on: the session they came with may be over by then
+   * (someone signed in or out in another tab), and whoever is signed in now goes on, else the sign-in starts again.
+   */
+  const enterAfterCodes = (answer: Done) =>
+    enter(answer).catch(async (err: unknown) => {
+      if (!(err instanceof ApiError && (err.status === 401 || err.status === 409))) throw err;
+      restart();
+      if (!kept) await session.retry();
+    });
 
   const methods = useQuery({ queryKey: ["auth", "methods"], queryFn: () => api<AuthMethods>("/auth/methods") });
   // A set-password link opens its own step; not over the pages (kept), which only sign the same person in again.
@@ -97,6 +107,13 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     const token = kept ? null : takeLinkToken();
     return token ? { kind: "set-password", token } : { kind: "sign-in" };
   });
+
+  const { hold } = session;
+  React.useEffect(() => {
+    if (step.kind !== "codes") return;
+    hold(true);
+    return () => hold(false);
+  }, [hold, step.kind]);
 
   // A link opened in a tab that already shows the sign-in (pasted in its address bar) changes only the fragment.
   React.useEffect(() => {
@@ -175,7 +192,8 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       </AuthLayout>
     );
   }
-  if (methods.isError || !methods.data) {
+  // Asked again when the connection is back: without an answer then, the step shown stays.
+  if (!methods.data) {
     return (
       <AuthLayout title={t("Sign in")}>
         <Alert variant="destructive">
@@ -230,6 +248,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           due={step.dueAt ? dueText(step.dueAt, lang) : null}
           onTotp={(setup) => setStep({ kind: "totp", pending: step.pending, setup, email: step.email })}
           onAnswer={(answer) => follow(answer, step.email)}
+          onLeft={drop}
           onRestart={restart}
         />
       );
@@ -243,7 +262,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
         />
       );
     case "codes":
-      return <RecoveryCodesView codes={step.codes} onDone={() => enter(step.answer)} />;
+      return <RecoveryCodesView codes={step.codes} onDone={() => enterAfterCodes(step.answer)} />;
     case "codes-left":
       return <CodesLeftStep left={step.left} onContinue={() => void enter(step.answer)} />;
   }
@@ -506,12 +525,15 @@ function Setup({
   due,
   onTotp,
   onAnswer,
+  onLeft,
   onRestart,
 }: {
   step: Extract<Step, { kind: "setup" }>;
   due: string | null;
   onTotp: (setup: TotpSetup) => void;
   onAnswer: (a: SignInAnswer) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInAnswer) => void;
   onRestart: (email?: string) => void;
 }) {
   const { busy, error, ended, run } = useSubmit();
@@ -531,7 +553,10 @@ function Setup({
       }}
       onLater={() => {
         setPressed("later");
-        void run(async () => onAnswer(await api<SignInAnswer>("/auth/setup/postpone", { method: "POST", body })));
+        void run(async (live) => {
+          const answer = await api<SignInAnswer>("/auth/setup/postpone", { method: "POST", body });
+          return live() ? onAnswer(answer) : onLeft(answer);
+        });
       }}
       onRestart={() => onRestart(step.email)}
     />

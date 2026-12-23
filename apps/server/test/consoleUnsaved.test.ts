@@ -210,6 +210,27 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     expect(await left).toBe(true);
   });
 
+  it("recovery codes are asked about until they are said to be saved", async () => {
+    const { recoveryCodesPanel } = await import("../static/admin/lib/signin.js");
+    const panel = recoveryCodesPanel(["aaaa-bbbb-cccc"], "anna@example.org", () => {});
+    document.body.append(panel);
+    /** Whether the browser asks before the page is reloaded or closed. */
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const saved = panel.querySelector("input[type=checkbox]");
+    const say = (yes: boolean) => ((saved.checked = yes), saved.dispatchEvent(new Event("change")));
+    expect(asks()).toBe(true);
+    const left = ui.mayLeave();
+    const ask = [...document.querySelectorAll("dialog")].at(-1)!;
+    expect(ask.textContent).toContain("Close without saving the recovery codes?");
+    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+    expect(await left).toBe(false);
+    say(true);
+    expect(asks()).toBe(false);
+    expect(await ui.mayLeave()).toBe(true);
+    say(false);
+    expect(asks()).toBe(true);
+  });
+
   it("a dialog not of modal() that closed and stays may be shown again: its changed form and its secret still count", async () => {
     const { form, name } = drawForm();
     const dlg = document.createElement("dialog");

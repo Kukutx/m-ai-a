@@ -6,7 +6,7 @@ import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { WAY_KEY, passwordForm, signInCard, signInErrorText, stepHead } from "./signin.js";
 import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
-import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, writing } from "./ui.js";
+import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, uncopiedSecret, writing } from "./ui.js";
 
 export let me = null;
 export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm);
@@ -480,10 +480,10 @@ async function resumed(before, dlg, quiet = false) {
   const to = goTo;
   goTo = null;
   if (!sameIdentity(before, next)) {
-    // The same person whose role or sites changed, with something typed: the page reloads for them, as for a changed
-    // role found by a request, so the browser asks first and Stay keeps what was typed. What modules kept is forgotten;
-    // their requests on the way are theirs and go on, so a save already sent still answers after Stay.
-    if (samePerson(before, next) && hasUnsaved()) {
+    // The same person whose role or sites changed, with something typed or a secret shown once: the page reloads for
+    // them, as for a changed role found by a request, so the browser asks first and Stay keeps it. What modules kept is
+    // forgotten; their requests on the way are theirs and go on, so a save already sent still answers after Stay.
+    if (samePerson(before, next) && (hasUnsaved() || uncopiedSecret())) {
       dlg?.close();
       forgetKept();
       location.reload();

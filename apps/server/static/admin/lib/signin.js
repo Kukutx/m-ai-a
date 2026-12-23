@@ -784,7 +784,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
   const text = [tx("Recovery codes for {0}", email ?? ""), ...codes, ""].join("\n");
   const saved = h("input", { type: "checkbox" });
   const go = h("button", { class: "btn primary block", type: "button", text: tx("Continue"), disabled: true, onclick: (e) => busy(e.currentTarget, onDone) });
-  saved.onchange = () => (go.disabled = !saved.checked);
+  saved.onchange = () => {
+    go.disabled = !saved.checked;
+    if (saved.checked) delete panel.dataset.uncopied;
+    else panel.dataset.uncopied = question;
+  };
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = h("a", { href: url, download: "recovery-codes.txt" });
@@ -793,9 +797,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return h(
+  // Until they are said to be saved, leaving them asks first (lib/ui.js mayLeave).
+  const question = tx("Close without saving the recovery codes? They are not shown again.");
+  const panel = h(
     "div",
-    { class: "recovery-codes" },
+    { class: "recovery-codes", "data-uncopied": question },
     heading ? h("h2", { text: tx("Recovery codes") }) : null,
     h("p", { text: tx("Each code works once. Keep them somewhere safe: they are shown only now.") }),
     h("ol", { class: "mono codes" }, codes.map((c) => h("li", { text: c }))),
@@ -803,6 +809,7 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     h("label", { class: "check" }, saved, tx("I have saved them")),
     go,
   );
+  return panel;
 }
 
 /**

@@ -2948,6 +2948,7 @@
 "Close without copying the key? It is not shown again.": "Chiudere senza copiare la chiave? Non verrà più mostrata.",
 "Close without copying the signing secret? It is not shown again.": "Chiudere senza copiare il segreto di firma? Non verrà più mostrato.",
 "Close without copying the identity secret? It is not shown again.": "Chiudere senza copiare il segreto di identità? Non verrà più mostrato.",
+"Close without saving the recovery codes? They are not shown again.": "Chiudere senza salvare i codici di recupero? Non verranno più mostrati.",
 "The topics of the questions cover every channel: people with access to every channel see them.": "I temi delle domande riguardano tutti i canali: li vede chi ha accesso a tutti i canali.",
 "This conversation is not here: it may be on a channel you do not work on, or it was deleted.": "Questa conversazione non è qui: può essere di un canale su cui non lavori, oppure è stata eliminata.",
 "Greet the person when someone takes a request over": "Saluta la persona quando qualcuno prende in carico una richiesta",
