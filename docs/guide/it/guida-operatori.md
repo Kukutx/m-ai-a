@@ -88,7 +88,7 @@ Se la tua organizzazione ha creato degli **Uffici** (o **Gruppi**), il visitator
 - Finisce nel campo di risposta. **Non viene inviato né salvato nulla** finché non premi **Invia**.
 - Quando un solo dato deve venire da te, lascia un **segnaposto tra parentesi quadre**, ad esempio `[da verificare: data di consegna]` (nella lingua del visitatore: per un visitatore inglese sarà `[check: …]`). Sostituisci ogni segnaposto con l'informazione corretta oppure elimina la frase. **Non inviare mai una risposta che contiene ancora parentesi quadre.** Se ne restano quando premi **Invia**, ti chiede conferma (**Invia comunque**) e seleziona la prima.
 - Sotto il campo, **Fonti:** elenca i documenti usati: aprili per controllare. «Non sono stati trovati contenuti pertinenti.» significa che la bozza non si basa su nessuna fonte: verifica ogni affermazione.
-- Se l'ultimo messaggio è del tuo ufficio (per esempio «Verifico e ti rispondo»), il visitatore non ha scritto nulla di nuovo: ti chiede se preparare comunque il messaggio successivo (**Prepara il messaggio successivo**).
+- Se l'ultimo messaggio è del tuo ufficio (per esempio «Verifico e ti rispondo»), il visitatore non ha scritto nulla di nuovo: ti chiede se preparare comunque il messaggio successivo (**Prepara il messaggio successivo**). Il saluto inviato quando prendi in carico non conta: puoi chiedere la bozza subito dopo.
 - Se avevi già scritto qualcosa, ti chiede **Sostituire quello che hai scritto con una bozza?**. Se continui a scrivere mentre la bozza è in preparazione, la bozza viene scartata («La bozza non è stata usata…»), così il tuo testo non viene mai sovrascritto.
 - Serve un modello linguistico. Se non ce n'è uno collegato compare un errore: scrivi tu la risposta e avvisa l'amministratore.
 
