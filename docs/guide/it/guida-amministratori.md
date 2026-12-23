@@ -508,7 +508,7 @@ Se il primo modello di un alias va in errore prima di iniziare a scrivere (chiav
 
 ## Conversazioni
 
-**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se la persona ha chiesto un operatore; sotto, «autenticato» o «anonimo», con l'identificativo della persona), **Canale**, **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o persona** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). In alto ci sono **Esporta gli ultimi 30 giorni (CSV)** ed **Esporta gli ultimi 30 giorni (NDJSON)**.
+**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se la persona ha chiesto un operatore; sotto, «autenticato» o «anonimo», con l'identificativo della persona), **Canale**, **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o persona** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). **Esporta** scarica gli ultimi 30 giorni, in CSV o NDJSON.
 
 ### Leggere una conversazione
 

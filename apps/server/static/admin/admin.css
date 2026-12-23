@@ -368,6 +368,7 @@ table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anyw
 /* Its buttons read as words beside the name, as in the Inbox (inbox.css .ib-msg-who): a finger still gets its 44 px. */
 .msg .who .btn{padding:0 6px;font-size:.75rem;border:0;background:transparent;color:var(--muted)}
 .msg .who .btn:hover{background:var(--hover);color:var(--fg)}
+@media (pointer:coarse){.msg .who .btn{text-decoration:underline;text-underline-offset:2px}}
 /* A code without spaces (a visitor's, a tool's) goes on to the next line at the window's edge. */
 .dlg-body :is(p .mono,div.mono){overflow-wrap:anywhere}
 .msg .who{flex-wrap:wrap;gap:4px 8px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}

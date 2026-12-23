@@ -508,7 +508,7 @@ If the first model of an alias fails before it starts writing (key refused, no c
 
 ## Conversations
 
-**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the person asked for someone on the team; below it "signed in" or "anonymous", with the person's id), **Channel**, **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and people** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). At the top, **Export last 30 days (CSV)** and **Export last 30 days (NDJSON)**.
+**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the person asked for someone on the team; below it "signed in" or "anonymous", with the person's id), **Channel**, **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and people** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). **Export** downloads the last 30 days, in CSV or NDJSON.
 
 ### Read a conversation
 

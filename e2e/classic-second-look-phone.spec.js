@@ -49,9 +49,12 @@ for (const width of [360, 390]) {
     });
     expect(seen.past).toBeLessThanOrEqual(0.5);
     expect(seen.aside).toBeLessThanOrEqual(0);
-    const details = dialog.getByRole("button", { name: "Details" }).first();
-    expect((await details.boundingBox()).height).toBeGreaterThanOrEqual(44);
-    expect(await details.evaluate((el) => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).backgroundColor])).toEqual(["0px", "rgba(0, 0, 0, 0)"]);
+    // Underlined, as in the Inbox: without a frame nothing else says that they can be pressed.
+    for (const name of ["Details", "Correct this answer"]) {
+      const word = dialog.locator(".who").getByRole("button", { name }).first();
+      expect((await word.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect(await word.evaluate((el) => ((s) => [s.borderTopWidth, s.backgroundColor, s.textDecorationLine])(getComputedStyle(el))), name).toEqual(["0px", "rgba(0, 0, 0, 0)", "underline"]);
+    }
   });
 }
 

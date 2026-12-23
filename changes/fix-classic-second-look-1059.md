@@ -20,8 +20,8 @@
   saved, which itself begins with «Saved». It shows only where no such window opens.
 - **A long name shows from its start** when a widget, an assistant or any other window opens on its name. What one types still
   goes on at its end.
-- **In a conversation's window on a phone the visitor's code stays whole**, on as many lines as it needs, and **Details** beside
-  an answer is a word, as in the Inbox.
+- **In a conversation's window on a phone the visitor's code stays whole**, on as many lines as it needs, and **Details** and
+  **Correct this answer** beside an answer are words, underlined under a finger, as in the Inbox.
 
 ## Per i clienti
 

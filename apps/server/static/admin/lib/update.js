@@ -19,6 +19,8 @@ let skipped = null;
 let said = null;
 /** What is drawn in the shell now: the menu's row, the two icons and their panel. */
 let drawn = [];
+/** Sees the menu's own changes that ask for another form of the offer. */
+let watching = null;
 
 const offered = () => !!latest && latest !== skipped;
 const SENTENCE = () => tx("An updated version of the console is available.");
@@ -79,14 +81,22 @@ function settle(resized = false) {
   if (waits) return show(was);
   if (form) {
     if (!was && !matchMedia("(prefers-reduced-motion: reduce)").matches) for (const el of drawn.slice(0, 3)) el.animate?.([{ opacity: 0 }, { opacity: 1 }], 200);
-    if (said === latest) return;
-    said = latest;
-    announce(SENTENCE());
-    return;
+    // Reached by Tab where it is drawn: folded over «Help», open after it.
+    const [folded, help, rail] = [drawn[1], foot.querySelector(".help-open"), document.documentElement.dataset.side === "rail"];
+    const there = rail ? help?.previousElementSibling : help?.nextElementSibling;
+    if (help && there !== folded && folded !== document.activeElement) help[rail ? "before" : "after"](folded);
+    return tell();
   }
   foot.classList.remove("update-gone");
   for (const el of drawn) el.remove();
   drawn = [];
+}
+
+/** Says it to a screen reader, once for each version, where someone is there to hear it. */
+function tell() {
+  if (said === latest || document.visibilityState !== "visible" || !drawn[0]?.parentElement?.dataset.update) return;
+  said = latest;
+  announce(SENTENCE());
 }
 
 /** A row over «Help» where the menu has blank for it, else an icon on that line: a row would push the menu's foot down. */
@@ -111,7 +121,7 @@ addEventListener("keydown", (e) => down.add(e.code), quietly);
 // (With a Mac's command key the browser does not tell of the other keys let go.)
 addEventListener("keyup", (e) => (e.key === "Meta" ? down.clear() : down.delete(e.code), free()), quietly);
 addEventListener("blur", (e) => e.target === window && lost());
-document.addEventListener("visibilitychange", lost);
+document.addEventListener("visibilitychange", () => (lost(), tell()));
 addEventListener("resize", () => {
   const panel = drawn.at(-1);
   if (panel?.matches(":popover-open")) panel.hidePopover();
@@ -159,9 +169,13 @@ function draw() {
     panel.querySelector("button").focus({ preventScroll: true });
   });
   foot?.closest(".side").addEventListener("mouseleave", free);
-  // The menu folded or opened: once it has come to rest.
+  // The menu folded or opened: once it has come to rest. Or another line has come under «Help» («New console»).
   const layout = foot?.closest(".layout");
-  if (layout && typeof MutationObserver === "function") new MutationObserver(() => settle()).observe(layout, { attributeFilter: ["data-resize"] });
+  if (!layout || typeof MutationObserver !== "function") return;
+  watching?.disconnect();
+  watching = new MutationObserver(() => settle());
+  watching.observe(layout, { attributeFilter: ["data-resize"] });
+  watching.observe(foot, { childList: true });
 }
 
 /** Beside the menu, with its foot by the icon's; under a phone's bar, at its end. */

@@ -783,6 +783,26 @@ test("the widget's privacy choices say what they do and remind once of the priva
 
 /** The request that reads this widget's readiness. */
 const reads = (widget) => new RegExp(`/widgets/${widget.id}/readiness\\?`);
+/**
+ * The readiness check of `path` answers at once, in the page itself, with what the server says of it now: how busy the
+ * machine is does not decide whether the save is said before it. Call it signed in.
+ */
+async function answersAtOnce(page, request, path) {
+  const r = await request.get(`/v1/admin${path}`, { headers: { authorization: `Bearer ${seed().adminKey}` } });
+  expect(r.ok(), await r.text()).toBe(true);
+  await page.evaluate(
+    ([start, body]) => {
+      const real = window.fetch;
+      window.answered = 0;
+      window.fetch = (url, ...rest) => {
+        if (!String(url).includes(start)) return real(url, ...rest);
+        window.answered++;
+        return Promise.resolve(new Response(body, { headers: { "content-type": "application/json" } }));
+      };
+    },
+    [`/v1/admin${path}`, await r.text()],
+  );
+}
 /** An assistant and a widget of its own that is not ready: no site may show it. */
 async function pair(request, run) {
   const stamp = Date.now() % 100000;
@@ -810,6 +830,7 @@ for (const [w, h] of [
     await page.setViewportSize({ width: w, height: h });
     await pair(request, async (_, widget) => {
       await signIn(page);
+      await answersAtOnce(page, request, `/widgets/${widget.id}/readiness?tz=`);
       await page.goto(`/admin/#/widgets?open=${widget.id}`);
       await expect(page.locator("dialog[open]")).toBeVisible();
       await toasts(page);
@@ -819,6 +840,7 @@ for (const [w, h] of [
       // Heard as well as read; and no message at the bottom, not even for a moment.
       await expect(check.getByRole("status").filter({ hasText: /^Saved at \d{1,2}[:.]\d{2}/ })).toHaveCount(1);
       expect(await saidSoFar(page)).toEqual([]);
+      expect(await page.evaluate(() => window.answered)).toBeGreaterThan(0);
       await expect(page.locator(".toast-host:popover-open")).toHaveCount(0);
       await check.getByRole("button", { name: "Close" }).first().click();
       // The same items open, so the check does not open again: the toast says it, in one line.
@@ -836,6 +858,7 @@ test("an assistant's save is said once too, its version with it", async ({ page,
   await page.setViewportSize({ width: 1366, height: 768 });
   await pair(request, async (a) => {
     await signIn(page);
+    await answersAtOnce(page, request, `/readiness?assistantId=${a.id}&tz=`);
     await openPage(page, "assistants");
     await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Edit" }).click();
     await toasts(page);
@@ -844,6 +867,7 @@ test("an assistant's save is said once too, its version with it", async ({ page,
     await expect(check).toContainText("Saved. The widget");
     await expect(check.getByRole("status").filter({ hasText: /^Saved at .* \(version \d+\)$/ })).toHaveCount(1);
     expect(await saidSoFar(page)).toEqual([]);
+    expect(await page.evaluate(() => window.answered)).toBeGreaterThan(0);
   });
 });
 

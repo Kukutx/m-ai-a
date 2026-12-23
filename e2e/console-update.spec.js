@@ -143,7 +143,7 @@ for (const folded of [false, true])
         await expect.poll(() => items(page)).toEqual(before);
       });
 
-test("a wait for the pointer or a key ends when the key is let go, and when the tab is hidden and shown again", async ({ page }) => {
+test("a wait for the pointer or a key ends when the key is let go, and when the tab is hidden; it is said once the tab is shown again", async ({ page }) => {
   const server = await upgradable(page);
   await page.setViewportSize({ width: 1366, height: 800 });
   await signIn(page);
@@ -170,9 +170,42 @@ test("a wait for the pointer or a key ends when the key is let go, and when the 
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => now });
       document.dispatchEvent(new Event("visibilitychange"));
     }, state);
+  const said = page.getByRole("status").filter({ hasText: TEXT });
+  await page.evaluate(() => document.querySelectorAll("[role=status]").forEach((el) => (el.textContent = "")));
+  await tab("hidden");
+  await expect(icon).toBeVisible();
+  await page.clock.runFor(500);
+  await expect(said).toHaveCount(0);
+  await tab("visible");
+  await expect(said).toHaveCount(1);
+  await expect(icon).toBeVisible();
+  // Once: not each time the tab comes back.
+  await page.evaluate(() => document.querySelectorAll("[role=status]").forEach((el) => (el.textContent = "")));
   await tab("hidden");
   await tab("visible");
+  await page.clock.runFor(500);
+  await expect(said).toHaveCount(0);
+});
+
+test("a line that comes late under «Help» takes the row's room: the offer becomes its icon", async ({ page }) => {
+  const server = await upgradable(page);
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await signIn(page);
+  await away(page);
+  // Room for the row, not for another line as well.
+  const line = (await page.locator(".side .help-open").boundingBox()).height;
+  await page.setViewportSize({ width: 1366, height: Math.ceil((await needs(page)) + line) + 4 });
+  const [row, icon] = [page.locator(".help-entry .update-row"), page.locator(".help-entry .update-open")];
+  server.version = "99.0.0";
+  await server.later();
+  await expect(row).toBeVisible();
+  await page.locator(".help-entry").evaluate((foot) => {
+    const late = foot.querySelector(".help-open").cloneNode(true);
+    late.className = "nav-item";
+    foot.append(late);
+  });
   await expect(icon).toBeVisible();
+  await expect(row).toBeHidden();
 });
 
 test("the row's × leaves everything in its place; folded and open again, and a window made taller or lower, show the right form", async ({ page }) => {
@@ -199,6 +232,13 @@ test("the row's × leaves everything in its place; folded and open again, and a 
   await page.setViewportSize({ width: 1366, height: (await needs(page)) + 4 });
   await offerMovesNothing(page, () => offer("99.0.1"), icon);
   await expect(row).toBeHidden();
+  // Tab reaches it where it is seen: after «Help», before the button that folds.
+  const [help, fold] = [page.locator(".side .help-open"), page.locator(".side .side-fold")];
+  await help.focus();
+  for (const next of [icon, fold]) {
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+  }
   await page.setViewportSize({ width: 1366, height: 1000 });
   await expect(row).toBeVisible();
   await expect(icon).toBeHidden();
@@ -209,6 +249,10 @@ test("the row's × leaves everything in its place; folded and open again, and a 
   await away(page);
   await offerMovesNothing(page, () => offer("99.0.2"), icon);
   await expect(row).toBeHidden();
+  // Folded it stands over «Help», and comes before it.
+  await icon.focus();
+  await page.keyboard.press("Tab");
+  await expect(help).toBeFocused();
   // Its panel stands beside the menu. Escape and a press elsewhere close it and put nothing off; the focus is on the icon.
   const panel = page.getByRole("dialog", { name: TEXT });
   for (const close of [() => page.keyboard.press("Escape"), () => page.mouse.click(900, 400)]) {
