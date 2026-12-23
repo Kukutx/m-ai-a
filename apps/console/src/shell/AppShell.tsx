@@ -19,7 +19,6 @@ import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFold,
   SidebarFooter,
   SidebarHeader,
   SidebarInset,
@@ -46,7 +45,7 @@ import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
 import { MENU_KEPT, MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
-import { UpdateLine } from "./UpdateLine";
+import { MenuFoot, UpdateInBar, UpdateSaid } from "./UpdateNotice";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
 import { ACCOUNT_PAGE, GROUPS, currentPageId } from "./nav";
 
@@ -91,12 +90,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AppSidebar me={me} help={help === true} onHelp={toggleHelp} />
       <SidebarInset>
         {me.type === "support" ? <SupportBanner /> : null}
+        <UpdateSaid />
         <PhoneBar me={me} frame={frame} help={help === true} onHelp={toggleHelp} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's; what a
               narrower menu gives goes to it. */}
           <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
-            <UpdateLine closable className="mb-6" />
             {children}
           </div>
         </main>
@@ -153,7 +152,7 @@ interface HelpProps {
 }
 
 // Whole words in a plain string, so Tailwind finds each class (side-menu:hidden right before ${…} it would not).
-const PHONE_BAR = "sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 sm:px-6 side-menu:hidden";
+const PHONE_BAR = "sticky top-0 z-20 flex h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 sm:px-6 side-menu:hidden";
 
 /**
  * On phones, tablets and narrow windows (below the side menu's breakpoint, side-menu:): the bar that opens the menu,
@@ -164,10 +163,12 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
   return (
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
     <header className={frame ? `${PHONE_BAR} cf-phone-bar` : PHONE_BAR}>
-      {/* Both buttons are as large as a finger needs on a touch screen; the blank around their icons is taken back. */}
-      <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
+      {/* Both buttons are as large as a finger needs on a touch screen; the blank around their icons is taken back at
+          the bar's edges: beside the brand the focus ring needs it. */}
+      <SidebarTrigger className="pointer-coarse:-ms-1.5" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
       <FrameBarLogo frame={frame} />
+      <UpdateInBar />
       <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
         <HelpIcon className="size-4.5" aria-hidden="true" />
       </IconButton>
@@ -195,7 +196,7 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
         />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarMenu className="flex-row items-stretch group-data-[collapsible=icon]:flex-col">
+        <MenuFoot className="flex-row items-stretch justify-end group-data-[collapsible=icon]:flex-col">
           <SidebarMenuItem className="min-w-0 grow">
             <SidebarMenuButton
               type="button"
@@ -210,8 +211,7 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
               <span>{t("Help")}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarFold />
-        </SidebarMenu>
+        </MenuFoot>
         <AccountMenu me={me} />
       </SidebarFooter>
     </Sidebar>

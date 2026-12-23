@@ -26,7 +26,6 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import {
   Sidebar,
   SidebarContent,
-  SidebarFold,
   SidebarFooter,
   SidebarHeader,
   SidebarInset,
@@ -52,7 +51,7 @@ import { AppShell } from "../shell/AppShell";
 import { MENU_KEPT, MenuPages } from "../shell/menu";
 import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
-import { UpdateLine } from "../shell/UpdateLine";
+import { MenuFoot, UpdateInBar, UpdateSaid } from "../shell/UpdateNotice";
 import { BrandMark } from "../signin/AuthLayout";
 import { ACCOUNT_IN_CLASSIC } from "./account";
 import { PlatformProvider, usePlatformMe } from "./platformSession";
@@ -211,14 +210,15 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
       </a>
       <PlatformSidebar me={me} platform={platform} />
       <SidebarInset>
+        <UpdateSaid />
         {/* The organisation's bar (AppShell's PhoneBar), as tall as its words need: with large text they take a line more. */}
-        <header className="sticky top-0 z-10 flex min-h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 py-1 sm:px-6 side-menu:hidden">
-          <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
+        <header className="sticky top-0 z-20 flex min-h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 py-1 sm:px-6 side-menu:hidden">
+          <SidebarTrigger className="pointer-coarse:-ms-1.5" aria-label={t("Open the menu")} />
           <PlatformBrand me={me} compact />
+          <UpdateInBar />
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
-            <UpdateLine closable className="mb-6" />
             {children}
           </div>
         </main>
@@ -266,9 +266,7 @@ function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe | null
         />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarMenu className="items-end">
-          <SidebarFold />
-        </SidebarMenu>
+        <MenuFoot className="flex-row justify-end group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-end" />
         <OperatorMenu me={me} role={platform?.role ?? null} />
       </SidebarFooter>
     </Sidebar>

@@ -1,6 +1,7 @@
 // A server upgraded while a tab of the new console is open (preview at /console/, e2e/preview.js): the tab notices the
-// new version (GET /readyz) and offers a reload in a calm line, at the top of a page and on the sign-in's first step. It
-// never reloads by itself; with changes that are not saved the browser asks first; × closes the line for that version.
+// new version (GET /readyz) and offers a reload: in the frame, where nothing already there moves, and in a line on the sign-in's first step. It
+// never reloads by itself; with changes that are not saved the browser asks first; «Later» puts it off for that version.
+// Where the notice stands on a phone and on a laptop: console-next-second-look.spec.js.
 // The upgrade is stood in for (upgrade.js). The classic console's: console-update.spec.js. The provider's pages: apps/console/test/platform-area.test.tsx.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
@@ -17,29 +18,32 @@ async function withKey(page) {
   await field.press("Enter");
   await expect(field).toBeHidden();
 }
-const lineOf = (page) => page.locator("main [data-slot=update][role=status]").filter({ hasText: TEXT });
+const lineOf = (page) => page.locator("[data-slot=update][role=status]").filter({ hasText: TEXT });
+/** The notice's button in the frame, and its panel once pressed. */
+const notice = (page) => page.locator("[data-slot=update-button]").filter({ visible: true });
+const panelOf = async (page) => {
+  await notice(page).click();
+  return page.getByRole("dialog", { name: TEXT });
+};
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
-test("on a page: the line offers Reload, never reloads by itself, and × closes it for that version", async ({ page }) => {
+test("on a page: the frame offers Reload, never reloads by itself, and «Later» puts it off for that version", async ({ page }) => {
   const server = await upgradable(page);
   await page.goto("/console/overview");
   await withKey(page);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const line = lineOf(page);
-  await expect(page.locator("main [data-slot=update][role=status]")).toHaveCount(1);
+  await expect(page.locator("[data-slot=update][role=status]")).toHaveCount(1);
   await server.later();
   await expect(line).toHaveCount(0);
 
   await page.evaluate(() => (window.__sameDocument = true));
   server.version = "99.0.0";
   await server.later();
-  await expect(line).toBeVisible();
-  const heading = page.getByRole("heading", { level: 1 });
-  const [above, below] = [await line.boundingBox(), await heading.boundingBox()];
-  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
-  expect((await new AxeBuilder({ page }).include("[data-slot=update]").analyze()).violations).toEqual([]);
-
-  await line.getByRole("button", { name: "Close" }).press("Enter");
+  await expect(line).toHaveCount(1);
+  const panel = await panelOf(page);
+  expect((await new AxeBuilder({ page }).include("[role=dialog]").analyze()).violations).toEqual([]);
+  await panel.getByRole("button", { name: "Later" }).press("Enter");
   await expect(line).toHaveCount(0);
   await expect(page.locator("main#main")).toBeFocused();
   await server.later();
@@ -49,13 +53,14 @@ test("on a page: the line offers Reload, never reloads by itself, and × closes 
   await page.setViewportSize({ width: 360, height: 640 });
   server.version = "99.0.1";
   await server.later();
-  await expect(line).toBeVisible();
+  await expect(line).toHaveCount(1);
+  await panelOf(page);
   expect(await noSideScroll(page)).toBe(true);
-  for (const name of ["Reload", "Close"]) await expect(line.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+  for (const name of ["Reload", "Later"]) await expect(panel.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
 
-  // Reload loads the console again, still signed in, and the new version has no line.
-  await Promise.all([page.waitForEvent("load"), line.getByRole("button", { name: "Reload" }).click()]);
+  // Reload loads the console again, still signed in, and the new version has no notice.
+  await Promise.all([page.waitForEvent("load"), panel.getByRole("button", { name: "Reload" }).click()]);
   expect(await page.evaluate(() => window.__sameDocument)).toBeUndefined();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await server.later();
@@ -69,8 +74,7 @@ test("with changes that are not saved the browser asks first, and staying keeps 
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   server.version = "99.0.0";
   await server.later();
-  const line = lineOf(page);
-  await expect(line).toBeVisible();
+  const panel = await panelOf(page);
   // A form with typed text stands in: the kit's guard asks through the browser's own event (unsaved-changes.tsx).
   await page.evaluate(() => {
     window.__sameDocument = true;
@@ -81,9 +85,9 @@ test("with changes that are not saved the browser asks first, and staying keeps 
     await dialog.dismiss();
     return dialog.type();
   });
-  await line.getByRole("button", { name: "Reload" }).click();
+  await panel.getByRole("button", { name: "Reload" }).click();
   expect(await asked).toBe("beforeunload");
-  await expect(line).toBeVisible();
+  await expect(panel).toBeVisible();
   expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
 });
 
@@ -99,7 +103,7 @@ test("on the sign-in: the line stands above the form, without ×, and its Reload
   await server.later();
   const line = lineOf(page);
   await expect(line).toBeVisible();
-  await expect(line.getByRole("button", { name: "Close" })).toHaveCount(0);
+  await expect(line.getByRole("button")).toHaveCount(1);
   expect(before.width).toBe((await card.boundingBox()).width);
   await Promise.all([page.waitForEvent("load"), line.getByRole("button", { name: "Reload" }).click()]);
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
@@ -116,5 +120,5 @@ test("a tab brought back older than the server offers Reload at once, on the sig
   await expect(lineOf(page)).toBeVisible();
   await withKey(page);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(lineOf(page).getByRole("button", { name: "Close" })).toBeVisible();
+  await expect((await panelOf(page)).getByRole("button", { name: "Later" })).toBeVisible();
 });

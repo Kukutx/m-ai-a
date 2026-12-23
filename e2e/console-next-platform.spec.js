@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 import { moving, movingWhilePressed } from "./still.js";
+import { upgradable } from "./upgrade.js";
 
 const test = base.extend({
   // The browser's own text size, 1.25 for 125 % (as console-next-devices.spec.js).
@@ -1171,6 +1172,28 @@ test.describe("the provider console's customers", () => {
       await page.evaluate(() => document.fonts.ready);
       const tops = await values.evaluateAll((all) => all.map((v) => Math.round(v.getBoundingClientRect().top)));
       expect(new Set(tops).size, JSON.stringify(tops)).toBe(1);
+    });
+
+    test("360 px, text at 125 %: a newer version is an icon in the bar, and only the bar's name gives it room", async ({ page }) => {
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await page.setViewportSize({ width: 360, height: 780 });
+      const server = await upgradable(page);
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform");
+      const bar = page.locator("header").first();
+      const held = [bar, bar.getByRole("button").first(), page.getByRole("heading", { level: 1 })];
+      const places = () => Promise.all(held.map((l) => l.boundingBox()));
+      const before = await places();
+      server.version = "99.0.0";
+      await server.later();
+      const icon = bar.getByRole("button", { name: "Nuova versione" });
+      await expect(icon).toBeInViewport({ ratio: 1 });
+      expect(await places()).toEqual(before);
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, "provider-360-version.png") });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await icon.click();
+      await expect(page.getByRole("dialog", { name: "È disponibile una versione aggiornata della console." }).getByRole("button", { name: "Più tardi" })).toBeInViewport({ ratio: 1 });
     });
 
     test("360 px: the use of a customer's daily ceiling keeps off the pencil beside it", async ({ page }) => {
