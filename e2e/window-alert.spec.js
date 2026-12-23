@@ -16,8 +16,8 @@ const alert = (page) =>
 const placed = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
 /**
- * What of the open window lies under the alert: its buttons and links (a press in the middle of what shows of each does not
- * reach it, or some of it is covered), and its words. `room`: the free height under or over the window.
+ * What of the open window lies under the alert, in part or whole: all that is pressed there (`buttons`: buttons, links,
+ * folds, lists, boxes to tick with their words), and its words. `room`: the free height under or over the window.
  */
 const under = (page) =>
   page.evaluate(() => {
@@ -33,15 +33,17 @@ const under = (page) =>
     };
     // Not a text for screen readers only, one pixel large.
     const over = (r) => r.right - r.left > 1 && r.bottom - r.top > 1 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
-    const own = [...dlg.querySelectorAll("*")].filter((el) => !host.contains(el));
+    const own = [...dlg.querySelectorAll("*")].filter((el) => !host.contains(el) && el.checkVisibility());
     const name = (el) => el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40);
-    const buttons = own.filter((el) => el.matches("button:not(.hint-more), a[href]") && el.getClientRects().length);
+    const buttons = own.filter((el) => el.matches("button:not(.hint-more), a[href], summary, select, [role=button], [role=option], input:is([type=checkbox], [type=radio], [type=file]), label:has(input:is([type=checkbox], [type=radio]))"));
     return {
       inWindow: dlg.contains(host),
       buttons: buttons.filter((el) => over(shows(el))).map(name),
       words: own.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && over(shows(el))).map(name),
       room: Math.round(Math.max(innerHeight - box.bottom, box.top)),
       height: Math.round(t.height),
+      top: Math.round(t.top),
+      bottom: Math.round(t.bottom),
       onScreen: t.top >= 0 && t.bottom <= innerHeight && t.left >= 0 && t.right <= innerWidth,
     };
   });
@@ -88,7 +90,6 @@ const WINDOWS = {
     });
     // Its buttons are at its end.
     await page.evaluate(() => document.querySelector("dialog[open] .dlg-body").scrollTo(0, 1e6));
-    await page.waitForTimeout(250);
     return "Accept";
   },
 };
@@ -122,38 +123,148 @@ for (const [width, height, text] of [[360, 640, 16], [360, 640, 20], [390, 844, 
     }
   });
 
-test("an alert over a window with no room around it stands where the window says nothing, not on its words", async ({ page }) => {
+for (const fold of [false, true])
+  test(`an alert over a window with no room around it stands where the window says nothing, not on its words${fold ? ", also over what a closed fold holds" : ""}`, async ({ page }) => {
+    await fromSources(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+    await page.evaluate(async (fold) => {
+      const { h, modal } = await import("/admin/lib/ui.js");
+      const dlg = modal(
+        "Publish the page",
+        h(
+          "div",
+          {},
+          h("p", { text: "This is how the page will look." }),
+          fold ? h("details", {}, h("summary", { text: "More" }), h("button", { class: "btn", type: "button", style: "display:block;width:100%;height:150px", text: "In the fold" })) : null,
+          // A preview still being drawn: nothing to read there yet.
+          h("div", { style: "height:160px" }),
+          h("p", { text: "Whoever has the address can read it, search engines too, until it is taken back." }),
+          h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: "Cancel", onclick: () => dlg.close() }), h("button", { class: "btn primary", type: "button", text: "Publish" })),
+        ),
+      );
+    }, fold);
+    const dialog = page.locator("dialog[open]");
+    await expect(dialog.getByRole("button", { name: "Publish", exact: true })).toBeVisible();
+    // The screen just taller than the window.
+    const tall = await dialog.evaluate((d) => Math.ceil(d.getBoundingClientRect().height));
+    await page.setViewportSize({ width: 390, height: tall + 60 });
+    await alert(page);
+    await expect(toast(page)).toBeVisible();
+    await placed(page);
+    const at = await under(page);
+    expect(await dialog.evaluate((d) => d.querySelector(".dlg-body").scrollHeight - d.querySelector(".dlg-body").clientHeight), "the window does not scroll").toBeLessThanOrEqual(1);
+    expect(at.room, "no room around the window").toBeLessThan(at.height);
+    expect(at, JSON.stringify(at)).toMatchObject({ inWindow: true, buttons: [], words: [], onScreen: true });
+  });
+
+test("an alert twice as high, over the same windows on the smallest phone with the text at 125 %: none of their buttons, and whole on the screen", async ({ page }) => {
+  await fromSources(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await signIn(page);
+  await page.addStyleTag({ content: ".toast{min-height:115px}" });
+  for (const [what, open] of Object.entries(WINDOWS)) {
+    await open(page);
+    const dialog = page.locator("dialog[open]");
+    await expect(dialog).toBeVisible();
+    await alert(page);
+    await expect(toast(page)).toBeVisible();
+    await placed(page);
+    const at = await under(page);
+    expect(at.height, what).toBeGreaterThanOrEqual(115);
+    expect(at, `${what}: ${JSON.stringify(at)}`).toMatchObject({ inWindow: true, buttons: [], onScreen: true });
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await toast(page).getByRole("button", { name: "Close" }).click();
+    await expect(toast(page)).toBeHidden();
+  }
+});
+
+test("an alert over the form of an MCP server on a phone covers no fold and nothing else that is pressed there", async ({ page }) => {
+  await fromSources(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.evaluate(() => (location.hash = "#/mcp"));
+  await page.locator("section.page:not(.pending)").getByRole("button", { name: "Connect MCP server" }).click();
+  await expect(page.locator("dialog[open] summary").first()).toBeVisible();
+  await alert(page);
+  await expect(toast(page)).toBeVisible();
+  await placed(page);
+  const at = await under(page);
+  expect(at, JSON.stringify(at)).toMatchObject({ inWindow: true, buttons: [], onScreen: true });
+});
+
+test("an alert over a window full of buttons, with no free place, leaves the window's × free, and stands still", async ({ page }) => {
   await fromSources(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.evaluate(async () => {
     const { h, modal } = await import("/admin/lib/ui.js");
-    const dlg = modal(
-      "Publish the page",
-      h(
-        "div",
-        {},
-        h("p", { text: "This is how the page will look." }),
-        // A preview still being drawn: nothing to read there yet.
-        h("div", { style: "height:160px" }),
-        h("p", { text: "Whoever has the address can read it, search engines too, until it is taken back." }),
-        h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: "Cancel", onclick: () => dlg.close() }), h("button", { class: "btn primary", type: "button", text: "Publish" })),
-      ),
-    );
+    modal("Choose an office", h("div", { style: "display:grid;gap:10px" }, Array.from({ length: 13 }, (_, i) => h("button", { class: "btn", type: "button", style: "height:40px", text: `Office ${i + 1}` }))));
   });
   const dialog = page.locator("dialog[open]");
-  await expect(dialog.getByRole("button", { name: "Publish", exact: true })).toBeVisible();
-  // The screen just taller than the window.
-  const tall = await dialog.evaluate((d) => Math.ceil(d.getBoundingClientRect().height));
-  await page.setViewportSize({ width: 390, height: tall + 60 });
+  await expect(dialog.getByRole("button", { name: "Office 13" })).toBeVisible();
+  // The screen just taller than the window, which does not scroll.
+  await page.setViewportSize({ width: 390, height: (await dialog.evaluate((d) => Math.ceil(d.getBoundingClientRect().height))) + 50 });
   await alert(page);
   await expect(toast(page)).toBeVisible();
   await placed(page);
   const at = await under(page);
-  expect(await dialog.evaluate((d) => d.querySelector(".dlg-body").scrollHeight - d.querySelector(".dlg-body").clientHeight), "the window does not scroll").toBeLessThanOrEqual(1);
-  expect(at.room, "no room around the window").toBeLessThan(at.height);
-  expect(at, JSON.stringify(at)).toMatchObject({ inWindow: true, buttons: [], words: [], onScreen: true });
+  expect(at.buttons.length, `no free place: ${JSON.stringify(at)}`).toBeGreaterThan(0);
+  expect(at.onScreen).toBe(true);
+  /** How often its place was written, and worked out (which asks for every part of the window), in `frames` frames. */
+  const count = (frames, widen = false) =>
+    dialog.evaluate(
+      async (d, [frames, widen]) => {
+        const seen = { written: 0, asked: 0 };
+        const watch = new MutationObserver((all) => (seen.written += all.length));
+        watch.observe(d.querySelector(".toast-host"), { attributes: true, attributeFilter: ["style"] });
+        d.querySelectorAll = (what) => {
+          if (what === "*") seen.asked++;
+          return Element.prototype.querySelectorAll.call(d, what);
+        };
+        if (widen) d.querySelector(".dlg-body .btn").style.marginInlineEnd = "-2px";
+        for (let i = 0; i < frames; i++) await new Promise(requestAnimationFrame);
+        seen.written += watch.takeRecords().length;
+        watch.disconnect();
+        delete d.querySelectorAll;
+        return seen;
+      },
+      [frames, widen],
+    );
+  expect(await count(30), "nothing moved").toEqual({ written: 0, asked: 0 });
+  // The first button a little wider, far from the alert: worked out again, once, and the place is the same.
+  expect(await count(10, true), "something moved").toEqual({ written: 0, asked: 1 });
+  const close = await dialog.locator(".dlg-close").boundingBox();
+  await page.mouse.click(close.x + close.width / 2, close.y + close.height / 2);
+  await expect(dialog).toHaveCount(0);
 });
+
+for (const where of ["window", "page"])
+  test(`a phone turned on its side while an alert stands high over a ${where}: the alert is whole on the screen again`, async ({ page }) => {
+    await fromSources(page);
+    await page.setViewportSize({ width: 414, height: 896 });
+    await signIn(page);
+    await page.evaluate(async (inWindow) => {
+      const { h, modal } = await import("/admin/lib/ui.js");
+      const save = () => h("button", { class: "btn primary", type: "button", text: "Save" });
+      // A window with buttons from top to bottom but under its head; or a page with a bar over half of it.
+      if (inWindow) modal("Offices", h("div", {}, h("div", { style: "height:90px" }), h("div", { style: "display:grid;gap:10px" }, Array.from({ length: 13 }, (_, i) => h("button", { class: "btn", type: "button", style: "height:40px", text: `Office ${i + 1}` })))));
+      else document.querySelector("section.page:not(.pending)").append(h("div", { class: "save-bar", style: "position:fixed;inset:auto 0 0 0;height:60vh;margin:0" }, save()));
+    }, where === "window");
+    await alert(page);
+    await expect(toast(page)).toBeVisible();
+    await placed(page);
+    const look = () => toast(page).evaluate((el) => (({ top, bottom }) => ({ top, bottom, whole: top >= -1 && bottom <= innerHeight + 1 }))(el.getBoundingClientRect()));
+    const before = await look();
+    expect(before.whole, JSON.stringify(before)).toBe(true);
+    // So high that the turned screen, 482 px less, would leave it over its top.
+    expect(before.bottom, JSON.stringify(before)).toBeLessThan(482);
+    await page.setViewportSize({ width: 896, height: 414 });
+    await expect.poll(async () => (await look()).whole).toBe(true);
+    await expect(toast(page)).toBeVisible();
+  });
 
 test("an alert over a window that scrolls goes off the button that comes to rest under it", async ({ page, request }) => {
   const server = await (await request.post("/v1/admin/mcp-servers", { headers: headers(), data: { name: `al${Date.now().toString(36).slice(-6)}`, title: "Alert desk", url: "http://127.0.0.1:9/mcp" } })).json();

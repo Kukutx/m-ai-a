@@ -806,12 +806,15 @@ function inSight(el) {
   const { name, label, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
   said?.scrollIntoView?.({ block: "nearest" });
   // A box too tall for its window (a long text), its name and its top in sight already: the window stays where it is.
-  if (!name && label && scroller) {
+  if (!name && scroller) {
     const view = scroller.getBoundingClientRect();
-    if (label.getBoundingClientRect().top >= view.top && el.getBoundingClientRect().top < view.bottom - covered) return;
+    if (starts(el, label, view.top, view.bottom - covered)) return;
   }
   (name ?? el).scrollIntoView?.({ block: "nearest" });
 }
+
+/** The control's name (`label`) and its top are both in sight, between `top` and `bottom`. */
+const starts = (el, label, top, bottom) => !!label && label.getBoundingClientRect().top >= top && el.getBoundingClientRect().top < bottom;
 
 // Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
 // stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
@@ -867,7 +870,10 @@ export function clearOfFooter(el, footer = ".sf-foot") {
   const free = foot.getBoundingClientRect().top - 8;
   const start = scroller.getBoundingClientRect().top + 8;
   // Never so far that the control leaves the view at its top (a tall text box), nor its name when it fits with it.
-  const room = shownPart(el, free - start).top - start;
+  const part = shownPart(el, free - start);
+  // Too tall to stand whole over the footer, its name and its top in sight already: it stays, as in inSight.
+  if (!part.name && !said && starts(el, part.label, scroller.getBoundingClientRect().top, free)) return;
+  const room = part.top - start;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 

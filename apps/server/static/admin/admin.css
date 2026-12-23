@@ -1322,19 +1322,19 @@ table.mcp-list td .more-names{margin-inline-start:-2px}
     table.mcp-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) max-content}
     table.mcp-list :is(thead,tbody,tr){display:grid;grid-column:1/-1;grid-template-columns:subgrid}
     table.mcp-list:has(td.row) tr>:first-child{min-width:0}
-    table.mcp-list>thead th:nth-child(2){display:none}
     table.mcp-list>tbody>tr{border-bottom:1px solid var(--border)}
     table.mcp-list>tbody>tr:last-child,table.mcp-list>tbody>tr>td{border-bottom:0}
     table.mcp-list:has(td.row)>tbody>tr>td:nth-child(2){grid-area:2/1/auto/-1;padding-top:0;padding-inline:10px}
     table.mcp-list>tbody>tr>td:nth-child(2)::before{content:attr(data-label);display:block;font-size:.6875rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-    /* A server without tools: nothing under it, as on a phone. */
-    table.mcp-list>tbody>tr>td:nth-child(2):has(>span:only-child){display:none}
+    /* The column's name in the head, and the «—» of a server without tools, are out of sight only: a screen reader counts as
+       many heads as cells. */
+    table.mcp-list>thead th:nth-child(2),table.mcp-list:has(td.row)>tbody>tr>td:nth-child(2):has(>span:only-child){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   }
   /* Narrower still (text at 125 % on a tablet, at 200 % anywhere): the actions on a last line of their own, so the server
      and its state have the card between them. */
   @container (max-width:38rem){
     table.mcp-list{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-    table.mcp-list>thead th:last-child{display:none}
+    table.mcp-list>thead th:last-child{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
     table.mcp-list>tbody>tr>td.row:last-child{grid-column:1/-1;position:static;padding-inline:10px;text-align:start;white-space:normal}
     table.mcp-list>tbody>tr>td.row:last-child::before{content:none}
     table.mcp-list>tbody>tr>td.row>*{margin:0 6px 0 0}

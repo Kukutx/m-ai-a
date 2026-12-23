@@ -2,7 +2,7 @@
 // the server's operator sets show their values as text. A topic's suggested article shows two points, the rest behind
 // «Show all». The operator-set cards and the topics are answered here (page.route): nothing on the server changes for
 // them.
-import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 import { openCards, openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
@@ -1148,6 +1148,43 @@ test("A dialog in a short window: Tab into a text box taller than it, its name a
   expect(await look()).toEqual(before);
 });
 
+test("A window with categories on a small screen: Tab into a text box taller than it, its name and top in view, leaves the window where it is", async ({ page }) => {
+  await fromSources(page);
+  await page.setViewportSize({ width: 740, height: 420 });
+  await signIn(page);
+  await page.evaluate(async () => {
+    const { h, modal } = await import("/admin/lib/ui.js");
+    const { field } = await import("/admin/lib/form.js");
+    const { sections } = await import("/admin/lib/sections.js");
+    const parts = sections({ items: [{ key: "a", label: "General", content: h("div", {}, field("Name", h("input", { name: "probe_name" })), field("Steps", h("textarea", { name: "probe_steps", style: "height:600px" }))) }] });
+    modal("Edit", h("form", { class: "sf-form" }, parts.el, h("div", { class: "sf-foot" }, h("button", { class: "btn", type: "button", text: "Save" }))), { full: true });
+  });
+  const dialog = page.locator("dialog[open]");
+  const look = () =>
+    dialog.evaluate((d) => {
+      const body = d.querySelector(".dlg-body");
+      const box = body.querySelector("textarea");
+      const view = body.getBoundingClientRect();
+      const foot = body.querySelector(".sf-foot");
+      const name = (box.closest(".fm-field")?.querySelector(".fm-label") ?? box.labels[0]).getBoundingClientRect();
+      return { sticky: getComputedStyle(foot).position, scroll: Math.round(body.scrollTop), name: Math.round(name.top - view.top), over: Math.round(foot.getBoundingClientRect().top - box.getBoundingClientRect().top), taller: box.offsetHeight > view.height };
+    });
+  await dialog.evaluate((d) => {
+    const body = d.querySelector(".dlg-body");
+    body.scrollTop += body.querySelector("textarea").getBoundingClientRect().top - body.getBoundingClientRect().top - 120;
+    body.querySelector("[name=probe_name]").focus({ preventScroll: true });
+  });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const before = await look();
+  expect(before, JSON.stringify(before)).toMatchObject({ sticky: "sticky", taller: true });
+  expect(before.name, JSON.stringify(before)).toBeGreaterThan(0);
+  expect(before.over, JSON.stringify(before)).toBeGreaterThan(20);
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("textarea")).toBeFocused();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await look()).toEqual(before);
+});
+
 test("Knowledge on a wide screen: Test search beside the search glossary, the sources' list across both; Analytics' cards keep one gap", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe files ${stamp()}`, type: "manual" } })).json();
   try {
@@ -1193,7 +1230,7 @@ async function serverWith(page, request, title, tools, over = {}) {
   return made.id;
 }
 
-test("MCP servers: a row says how many tools are in use and names five, those to approve and those that run without asking first; the others are in the Tools window its button opens", async ({ page, request }) => {
+test("MCP servers: a row says how many tools are in use and names five, first those to approve, then those that run without asking; the others are in the Tools window its button opens", async ({ page, request }) => {
   const tools = Array.from({ length: 30 }, (_, i) => ({ name: `tool_${i}`, description: "", approval: "approved", confirm: true }));
   Object.assign(tools[29], { approval: "new", confirm: undefined });
   Object.assign(tools[20], { approval: "changed", confirm: undefined });
@@ -1211,10 +1248,15 @@ test("MCP servers: a row says how many tools are in use and names five, those to
     await expect(cell).toContainText("In use: 27 of 30");
     const more = cell.getByRole("button");
     await expect(more).toHaveText(/^25 more/);
+    // The one that runs without asking is named: no count of them.
+    await expect(cell.getByText(/tools? runs? without asking/)).toHaveCount(0);
     // A row stays a row, on a tablet too.
     for (const width of [768, 1024, 1366]) {
       await page.setViewportSize({ width, height: 1024 });
       expect(await row.evaluate((tr) => tr.getBoundingClientRect().height), `${width} px`).toBeLessThan(360);
+      // As many heads as cells for a screen reader, also where the tools stand under the server.
+      await expect(shownPage(page).locator("table.mcp-list").getByRole("columnheader"), `${width} px`).toHaveCount(4);
+      await expect(row.getByRole("cell"), `${width} px`).toHaveCount(4);
     }
     const asked = page.waitForRequest(`**/v1/admin/mcp-servers/${id}/tools`);
     await more.click();
@@ -1233,6 +1275,35 @@ test("MCP servers: a row says how many tools are in use and names five, those to
     await request.delete(`/v1/admin/mcp-servers/${id}`, { headers: auth() });
   }
 });
+
+for (const [what, waiting, unasked, others, named] of [
+  ["five to approve before them", 5, 3, 4, 0],
+  ["more of them than are named", 0, 9, 0, 5],
+])
+  test(`MCP servers: tools that run without asking are among those not named (${what}): the row says how many there are`, async ({ page, request }) => {
+    const tools = [
+      ...Array.from({ length: others }, (_, i) => ({ name: `asks_${i}`, description: "", approval: "approved", confirm: true })),
+      ...Array.from({ length: unasked }, (_, i) => ({ name: `reads_${i}`, description: "", approval: "approved", confirm: false })),
+      ...Array.from({ length: waiting }, (_, i) => ({ name: `waits_${i}`, description: "", approval: "new" })),
+    ];
+    const id = await serverWith(page, request, "Unasked desk", tools, { pendingTools: waiting });
+    try {
+      await page.setViewportSize({ width: 1526, height: 790 });
+      await signIn(page);
+      await openPage(page, "mcp");
+      const row = shownPage(page).locator("tr", { hasText: "Unasked desk" });
+      const cell = row.locator('td[data-label="Tools"]');
+      await expect(cell.locator("code")).toHaveCount(5);
+      await expect(cell.getByText("runs without asking", { exact: true })).toHaveCount(named);
+      const said = cell.locator(".badge.warn", { hasText: `${unasked} tools run without asking` });
+      await expect(said).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openRow(row);
+      await expect(said).toBeVisible();
+    } finally {
+      await request.delete(`/v1/admin/mcp-servers/${id}`, { headers: auth() });
+    }
+  });
 
 test("MCP servers: six tools are all named, with no button for one more; tool names of 64 characters stay in the card at 1366 px, and nothing scrolls sideways with the text at 200 %", async ({ page, request }) => {
   const long = "check_the_state_of_a_payment_for_waste_and_for_public_ground_use".padEnd(64, "x");

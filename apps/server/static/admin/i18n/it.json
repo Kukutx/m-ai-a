@@ -187,6 +187,8 @@
 "{0} tools were approved. The server changed the others while you were reading: they were not approved. Check them again below.": "{0} strumenti sono stati approvati. Il server ha modificato gli altri mentre li stavi leggendo: non sono stati approvati. Controllali di nuovo qui sotto.",
 "Only an Owner or Admin can approve tools. With your role you can see them, not approve them.": "Solo un proprietario o un amministratore può approvare gli strumenti. Con il tuo ruolo puoi vederli, ma non approvarli.",
 "runs without asking": "senza chiedere conferma",
+"1 tool runs without asking": "1 strumento senza chiedere conferma",
+"{0} tools run without asking": "{0} strumenti senza chiedere conferma",
 "The server changed these tools while you were reading: nothing was approved. Check them again below.": "Il server ha modificato questi strumenti mentre li stavi leggendo: non è stato approvato nulla. Controllali di nuovo qui sotto.",
 "Ask the visitor before each call": "Chiedi conferma al visitatore prima di ogni chiamata",
 "Approve": "Approva",

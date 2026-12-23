@@ -39,6 +39,7 @@ const TOOLS_NAMED = 5;
  * A server's tools in its row: how many are in use, then their names, those that ask for a look first (to approve, then
  * those that run without asking), those hidden by Allowed tools last. Of many, the first five and how many more, a button
  * that opens the Tools window (`open`), which lists them all; never one more alone, which takes the line its button would.
+ * When some of those not named run without asking, the row says how many of the server's tools do.
  */
 function toolsCell(x, open) {
   if (!x.tools.length) return h("span", { class: "muted", text: "—" });
@@ -49,8 +50,10 @@ function toolsCell(x, open) {
   const named = all.length > TOOLS_NAMED + 1 ? all.slice(0, TOOLS_NAMED) : all;
   // `confirm` comes only for a tool in use: whether a call asks the visitor, as the server works it out.
   const inUse = all.filter((t) => t.confirm !== undefined).length;
+  const unasked = all.slice(named.length).some((t) => t.confirm === false) ? all.filter((t) => t.confirm === false).length : 0;
   return [
     h("div", { class: "muted", text: tx("In use: {0} of {1}", fmtNumber(inUse), fmtNumber(all.length)) }),
+    unasked ? h("div", {}, h("span", { class: "badge warn", text: plural(unasked, tx("1 tool runs without asking"), tx("{0} tools run without asking", fmtNumber(unasked))) })) : null,
     ...named.map((t) =>
       h(
         "div",
