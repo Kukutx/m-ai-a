@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, inMarkers, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, inMarkers, maskedIn, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { filterField } from "../lib/filters.js";
 import { check, field, row, saveBar } from "../lib/form.js";
@@ -443,11 +443,13 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   // What is hidden, and what of the conversation could not be checked: seen before saving.
   const hiddenLine = h("p", { class: "hidden-data", role: "status", tabindex: "-1" });
   const uncheckedLine = h("div");
+  /** The answer whose question lines a stopped save put in the field with those typed (`asked`, its first): joined once. */
+  let joined = null;
   const showChecks = (stopped = false) => {
     const kinds = [...new Set(checks.flatMap((c) => c.masked))];
     hiddenLine.textContent = [
       kinds.length ? tx("Personal data: {0}. It stays hidden when saved.", listed(kinds.map((k) => maskedText(MARKER[k]).slice(1, -1)))) : "",
-      checks.some((c) => c.everyDetail) ? tx("Too many to compare: all are hidden, also your organization's.") : "",
+      checks.some((c) => c.everyDetail) ? tx("Too many to compare: check what is hidden and the numbers left.") : "",
       stopped ? tx("Not saved yet: check the texts, then save.") : "",
     ].filter(Boolean).join(LANG.startsWith("zh") ? "" : " ");
     hiddenLine.hidden = !hiddenLine.textContent;
@@ -460,8 +462,16 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     uncheckedLine.hidden = !left.length;
   };
   showChecks();
-  /** Saved, but a later step failed: closed as it is, the page still learns of the answer. */
+  /** Saved, but a later step failed: the answer, until a save finishes it; closed as it is, the page still learns of it. */
   let unfinished = null;
+  /** What is not done yet of an answer saved, in words. */
+  const notDone = (done) => {
+    const left = !done ? [] : [
+      ...useIn.filter(({ a, box }) => box.checked && !a.sourceIds.includes(done.sourceId)).map(({ a }) => tx("used by {0}", a.name)),
+      ...(evalPick?.value && caseIn !== evalPick.value ? [tx("added to the test set {0}", evalPick.selectedOptions[0].textContent)] : []),
+    ];
+    return left.length ? [h("div", { class: "notice warn", role: "alert", text: tx("The answer is saved, but it is not yet {0}. Save again to finish.", listed(left)) })] : [];
+  };
   const msg = h("div");
   const dlg = modal(
     tx("Save as verified answer"),
@@ -474,19 +484,47 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
           const answer = inMarkers(f.answer.value);
           /** The answer this try saved, and in which source: what a later step's failure leaves undone is said. */
           let savedNow = null;
-          unfinished = null;
           try {
-            if (conversationId && !(checked?.[0] === question && checked[1] === answer)) {
+            // Where the other answer is: the source this dialog saves in.
+            let where = pick.selectedOptions[0]?.textContent ?? "";
+            // A question the source already answers (in any of its wordings) gets its answer replaced, not a second one;
+            // after a failed later step, trying again updates the answer saved the first time.
+            const again = pick.value && savedAnswer?.sourceId === pick.value ? savedAnswer : null;
+            const list = again || !pick.value ? [] : await api("GET", `/sources/${pick.value}/answers`);
+            const before = joined?.sourceId === pick.value ? joined : null;
+            const existing = again ?? list.find((x) => x.id === before?.id) ?? findIn(list, question);
+            // One whose text the dialog did not show (saved meanwhile, or found by a question rewritten here) is replaced
+            // only once the person agrees, its text in view.
+            if (existing && !again && existing.id !== shown?.id && existing.answer.trim() !== answer.trim()) {
+              const details = h("p", { class: "small clamp", dir: "auto", text: existing.answer });
+              if (!(await confirmAction(ask(tx("Replace the answer this question already has? It is in “{0}”: yours takes its place."), where), tx("Replace"), { details }))) {
+                msg.replaceChildren(h("div", { class: "notice warn", role: "status", text: tx("Not saved: the answer the question already has stays as it is.") }));
+                msg.scrollIntoView({ block: "center" });
+                return;
+              }
+              shown = existing;
+            }
+            if (existing && !seen.has(existing.id)) seen.set(existing.id, { revision: existing.revision });
+            // The one an earlier try made is saved as written now, its first line and mark too.
+            const own = !!again && made;
+            const merged = existing && !own && existing.id !== before?.id ? mergeLines(existing.question, question) : question;
+            if (merged.length > 2000) throw new Error(tx("The question lines are too long together ({0} of 2000 characters): remove some.", merged.length));
+            if (conversationId && !(checked?.[0] === merged && checked[1] === answer)) {
               // Typed since, an answer saved before, or something the person gave meanwhile: what would be hidden is
               // shown first, and saved the next time.
-              const now = await hideIn([question, answer]);
-              const more = now.masked.length || (now.partial && !checks.some((c) => c.partial)) || now.unchecked.some((u) => !checks.some((c) => c.unchecked.includes(u)));
+              const now = await hideIn([merged, answer]);
+              const more =
+                now.masked.length ||
+                (now.partial && !checks.some((c) => c.partial)) ||
+                (now.everyDetail && !checks.some((c) => c.everyDetail)) ||
+                now.unchecked.some((u) => !checks.some((c) => c.unchecked.includes(u)));
               checked = now.texts;
               if (more) {
+                if (existing && !own) joined = { sourceId: pick.value, id: existing.id, asked: before?.asked ?? firstQuestion(question) };
                 checks.push(now);
                 [f.question.value, f.answer.value] = now.texts.map(maskedText);
                 showMark();
-                msg.replaceChildren();
+                msg.replaceChildren(...notDone(unfinished));
                 showChecks(true);
                 hiddenLine.focus();
                 hiddenLine.scrollIntoView({ block: "center" });
@@ -501,34 +539,13 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               pick.value = created.id;
             }
             const sourceId = pick.value;
-            // Where the other answer is: the source this dialog saves in.
-            const where = pick.selectedOptions[0]?.textContent ?? "";
-            // A question the source already answers (in any of its wordings) gets its answer replaced, not a second one;
-            // after a failed later step, trying again updates the answer saved the first time.
-            const again = savedAnswer?.sourceId === sourceId ? savedAnswer : null;
-            const existing = again ?? findIn(await api("GET", `/sources/${sourceId}/answers`), question);
-            // One whose text the dialog did not show (saved meanwhile, or found by a question rewritten here) is replaced
-            // only once the person agrees, its text in view.
-            if (existing && !again && existing.id !== shown?.id && existing.answer.trim() !== answer.trim()) {
-              const details = h("p", { class: "small clamp", dir: "auto", text: existing.answer });
-              if (!(await confirmAction(ask(tx("Replace the answer this question already has? It is in “{0}”: yours takes its place."), where), tx("Replace"), { details }))) {
-                msg.replaceChildren(h("div", { class: "notice warn", role: "status", text: tx("Not saved: the answer the question already has stays as it is.") }));
-                msg.scrollIntoView({ block: "center" });
-                return;
-              }
-              shown = existing;
-            }
-            // The one an earlier try made is saved as written now, its first line and mark too.
-            const own = !!again && made;
-            const merged = existing && !own ? mergeLines(existing.question, question) : question;
-            if (merged.length > 2000) throw new Error(tx("The question lines are too long together ({0} of 2000 characters): remove some.", merged.length));
+            where = pick.selectedOptions[0]?.textContent ?? "";
             // A question copied from a visitor is masked by the server: roles that only read configuration see answers.
             // Added to an answer the source has: its first line stays, and so does its mark.
             const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: visitorsWords(maskedText(question)) } : {};
             // Saved over the answer as this dialog first read it: one saved since is asked about first (see savedMeanwhile).
             // What it is written for (a reply, a gap), so Insights and the conversation say it is done.
             const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark, ...(origin ? { origin } : {}), ...(conversationId ? { conversationId } : {}) };
-            if (existing && !seen.has(existing.id)) seen.set(existing.id, { revision: existing.revision });
             const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? seen.get(existing.id) : null, {
               ask: ask(tx("Someone else saved this verified answer meanwhile. Replace their answer with yours? To see theirs, open Knowledge and choose Answers on the source “{0}”."), where),
               notSaved: tx("Not saved. To see their answer, open Knowledge and choose Answers on the source “{0}”.", where),
@@ -545,8 +562,16 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             }
             if (evalPick?.value && caseIn !== evalPick.value) {
               // The visitor's wording as the question; the saved answer's document as the source to cite.
-              await api("POST", `/evals/${evalPick.value}/cases`, { cases: [{ question: firstQuestion(question), expectedAnswer: answer.trim(), expectedSources: [saved.documentId], ...(fromVisitor ? { fromVisitor } : {}), ...(conversationId ? { conversationId } : {}) }] });
+              await api("POST", `/evals/${evalPick.value}/cases`, { cases: [{ question: before?.asked ?? firstQuestion(question), expectedAnswer: answer.trim(), expectedSources: [saved.documentId], ...(fromVisitor ? { fromVisitor } : {}), ...(conversationId ? { conversationId } : {}) }] });
               caseIn = evalPick.value;
+            }
+            unfinished = null;
+            // The person gave something more after the check: the texts as saved take the place of those shown.
+            const moreHidden = !!conversationId && maskedIn(saved.question) + maskedIn(saved.answer) > maskedIn(merged) + maskedIn(answer);
+            if (moreHidden) {
+              checked = [saved.question, saved.answer];
+              [f.question.value, f.answer.value] = checked.map(maskedText);
+              showMark();
             }
             savedForm?.();
             const at = clock(new Date(saved.updatedAt));
@@ -555,6 +580,12 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
               // answer again (savedAnswer), which marks it.
               msg.replaceChildren(h("div", { class: "notice warn", role: "alert", text: tx("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", at) }));
               // Whole, above the buttons that stay at the dialog's bottom edge (a phone).
+              msg.scrollIntoView({ block: "center" });
+              return;
+            }
+            if (moreHidden) {
+              unfinished = savedNow;
+              msg.replaceChildren(h("div", { class: "notice warn", role: "alert", text: tx("Verified answer saved at {0} with more personal data hidden: these are the texts as saved.", at) }));
               msg.scrollIntoView({ block: "center" });
               return;
             }
@@ -579,13 +610,10 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             else toast(tx("Verified answer saved at {0}: in use from the next question.", at), { action: see });
             onSaved?.(written, { inUse });
           } catch (err) {
-            const left = !savedNow ? [] : [
-              ...useIn.filter(({ a, box }) => box.checked && !a.sourceIds.includes(savedNow.sourceId)).map(({ a }) => tx("used by {0}", a.name)),
-              ...(evalPick?.value && caseIn !== evalPick.value ? [tx("added to the test set {0}", evalPick.selectedOptions[0].textContent)] : []),
-            ];
-            if (left.length) unfinished = savedNow;
+            const left = notDone(savedNow ?? unfinished);
+            if (left.length) unfinished = savedNow ?? unfinished;
             msg.replaceChildren(
-              ...(left.length ? [h("div", { class: "notice warn", role: "alert", text: tx("The answer is saved, but it is not yet {0}. Save again to finish.", listed(left)) })] : []),
+              ...left,
               errorNotice(err, dlg.querySelector("form")),
             );
           }
@@ -600,7 +628,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             { class: "personal-data" },
             hiddenLine,
             uncheckedLine,
-            helpLine(tx("Check names, addresses and ID numbers: they are not hidden."), tx("E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay.")),
+            helpLine(tx("Read the texts before saving: names, addresses and ID numbers are not hidden."), tx("E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay.")),
           )
         : null,
       row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),

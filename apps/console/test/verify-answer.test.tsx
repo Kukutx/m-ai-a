@@ -306,10 +306,10 @@ describe("what an answer is written for", () => {
 });
 
 describe("an answer written from a conversation", () => {
-  type Check = { masked?: string[]; partial?: boolean; unchecked?: string[]; everyDetail?: boolean };
+  type Check = { texts?: string[]; masked?: string[]; partial?: boolean; unchecked?: string[]; everyDetail?: boolean };
   /** The visitor's e-mail and phone, which the server hides in what is saved; `more` is what else it says of each check. */
   const hide = (text: string) => text.replaceAll("luca.verdi@example.com", "[email]").replaceAll("+39 000 000 0000", "[phone]");
-  function server(more: (n: number) => Check = () => ({}), o: { answers?: unknown[]; failing?: { use?: string; cases?: boolean } } = {}) {
+  function server(more: (n: number) => Check = () => ({}), o: { answers?: unknown[]; failing?: { use?: string; cases?: boolean; put?: boolean } } = {}) {
     const checks: Record<string, unknown>[] = [];
     const puts: Record<string, unknown>[] = [];
     const uses: string[] = [];
@@ -328,8 +328,9 @@ describe("an answer written from a conversation", () => {
       }
       if (path === ANSWERS && opts.method !== "PUT") return o.answers ?? [];
       if (path === ANSWERS) {
+        if (o.failing?.put) throw down();
         puts.push(opts.body!);
-        return { ...stored(puts.length, String(opts.body!.question)), answer: opts.body!.answer, updatedAt: "2026-12-22T10:00:00Z", origin: { linked: true } };
+        return { ...stored(puts.length, hide(String(opts.body!.question))), answer: hide(String(opts.body!.answer)), updatedAt: "2026-12-22T10:00:00Z", origin: { linked: true } };
       }
       const assistant = /^\/v1\/admin\/assistants\/(.+)\/sources$/.exec(path)?.[1];
       if (assistant) {
@@ -347,7 +348,7 @@ describe("an answer written from a conversation", () => {
   }
   const value = async (label: string) => ((await screen.findByLabelText(label)) as HTMLTextAreaElement).value;
   const save = () => fireEvent.submit(document.getElementById("verify-form")!);
-  const NOT_HIDDEN = "Check names, addresses and ID numbers: they are not hidden.";
+  const NOT_HIDDEN = "Read the texts before saving: names, addresses and ID numbers are not hidden.";
   const NOT_SAVED = "Not saved yet: check the texts, then save.";
   const dialog = (over: Partial<React.ComponentProps<typeof VerifyAnswerDialog>> = {}) =>
     show(<VerifyAnswerDialog question="When is the desk open?" answer="Mornings." conversationId="conv_1" fromVisitor onClose={noop} {...over} />);
@@ -425,10 +426,72 @@ describe("an answer written from a conversation", () => {
     }
   });
 
-  it("says when every detail is hidden because there are too many to compare", async () => {
+  it("checks the question lines an answer has together with those typed, shows them, and saves what it showed", async () => {
+    const there = { ...stored(2, "When is the desk open?\nCan you write to luca.verdi@example.com?"), answer: "Mornings." };
+    const { checks, puts, cases } = server(undefined, { answers: [there] });
+    const onClose = vi.fn();
+    dialog({ onClose });
+    fireEvent.change(await screen.findByLabelText("Question"), { target: { value: "When is the desk open?\nAnd on Saturdays?" } });
+    fireEvent.change(screen.getByLabelText("Also add to a test set"), { target: { value: "e1" } });
+    save();
+    expect(await screen.findByText(`Personal data: e-mail hidden. It stays hidden when saved. ${NOT_SAVED}`)).toBeTruthy();
+    expect(await value("Question")).toBe("When is the desk open?\nCan you write to [e-mail hidden]?\nAnd on Saturdays?");
+    expect(puts).toEqual([]);
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(puts).toEqual([expect.objectContaining({ id: "ans_2", revision: there.revision, question: "When is the desk open?\nCan you write to [email]?\nAnd on Saturdays?" })]);
+    expect(checks).toHaveLength(2);
+    expect(cases[0]!["question"]).toBe("When is the desk open?");
+  });
+
+  it("shows the texts as saved when more was hidden in them than the check showed", async () => {
+    server((n) => (n > 1 ? { texts: ["When is the desk open?", "Call +39 000 000 0000."], masked: [] } as Check : {}));
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    dialog({ onSaved, onClose });
+    fireEvent.change(await screen.findByLabelText("Answer"), { target: { value: "Call +39 000 000 0000." } });
+    save();
+    expect(await screen.findByText(/^Verified answer saved at .+ with more personal data hidden: these are the texts as saved\.$/)).toBeTruthy();
+    expect(await value("Answer")).toBe("Call [phone number hidden].");
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("goes on saying what an answer saved is not yet, until a save finishes it", async () => {
+    const LEFT = "The answer is saved, but it is not yet added to the test set Basics. Save again to finish.";
+    const { failing } = server(undefined, { failing: { cases: true } });
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    dialog({ onSaved, onClose });
+    fireEvent.change(await screen.findByLabelText("Also add to a test set"), { target: { value: "e1" } });
+    save();
+    expect(await screen.findByText(LEFT)).toBeTruthy();
+    // The next try fails earlier, then one stops to show what it hides.
+    failing.put = true;
+    save();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true));
+    expect(await screen.findByText(LEFT)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Call +39 000 000 0000." } });
+    save();
+    expect(await screen.findByText(new RegExp(NOT_SAVED))).toBeTruthy();
+    expect(screen.getByText(LEFT)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Mornings." } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((b) => b.dataset["variant"] === "outline")!);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when there are too many details to compare, and stops a save where it is news", async () => {
+    const { puts } = server((n) => (n > 1 ? { everyDetail: true } : {}));
+    dialog();
+    await screen.findByLabelText("Answer");
+    save();
+    expect(await screen.findByText(`Too many to compare: check what is hidden and the numbers left. ${NOT_SAVED}`)).toBeTruthy();
+    expect(puts).toEqual([]);
+    cleanup();
     server(() => ({ masked: ["phone"], everyDetail: true }));
     dialog();
-    expect(await screen.findByText("Personal data: phone number hidden. It stays hidden when saved. Too many to compare: all are hidden, also your organization's.")).toBeTruthy();
+    expect(await screen.findByText("Personal data: phone number hidden. It stays hidden when saved. Too many to compare: check what is hidden and the numbers left.")).toBeTruthy();
   });
 
   it("does not show the form when the check fails, and tries again", async () => {

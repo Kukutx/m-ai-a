@@ -75,8 +75,11 @@ const MASKED = () => ({
 /** A stored text with its masked-data markers ("[email]", "[tax id]"…) in words. */
 export function maskedText(text) {
   const words = MASKED();
-  return String(text ?? "").replace(/\[(email|tax id|iban|vat|card|phone)\]/g, (_, kind) => words[kind]);
+  return String(text ?? "").replace(MARKERS, (_, kind) => words[kind]);
 }
+const MARKERS = /\[(email|tax id|iban|vat|card|phone)\]/g;
+/** How many details a text has masked. */
+export const maskedIn = (text) => text.match(MARKERS)?.length ?? 0;
 
 /** The way back: a text to save, its masked data in the server's markers, the same in every language. */
 export const inMarkers = (text) => Object.entries(MASKED()).reduce((x, [kind, words]) => x.replaceAll(words, `[${kind}]`), text);

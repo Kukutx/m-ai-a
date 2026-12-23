@@ -39,8 +39,11 @@ export const actionName = (label: string, question: string): string => (question
 
 /** A stored text with its masked-data markers ("[email]", "[tax id]"…) in words. */
 export function maskedText(t: I18n["t"], text: string | null | undefined): string {
-  return String(text ?? "").replace(/\[(email|tax id|iban|vat|card|phone)\]/g, (_, kind: string) => t(MASKED[kind]!));
+  return String(text ?? "").replace(MARKERS, (_, kind: string) => t(MASKED[kind]!));
 }
+const MARKERS = /\[(email|tax id|iban|vat|card|phone)\]/g;
+/** How many details a text has masked. */
+export const maskedIn = (text: string): number => text.match(MARKERS)?.length ?? 0;
 
 /** The way back: a text to save, its masked data in the server's markers, the same in every language. */
 export const inMarkers = (t: I18n["t"], text: string): string => Object.entries(MASKED).reduce((x, [kind, words]) => x.replaceAll(t(words), `[${kind}]`), text);

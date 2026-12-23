@@ -31,7 +31,7 @@ test("a corrected answer and its test case are saved without the visitor's conta
     await expect(answer).toHaveValue("Scriveremo a [e-mail hidden]. L'anagrafe risponde al +39 000 111 2222, dalle 9 alle 12.");
     const hidden = dialog.locator(".hidden-data");
     await expect(hidden).toHaveText("Personal data: e-mail hidden. It stays hidden when saved.");
-    await expect(dialog).toContainText("Check names, addresses and ID numbers: they are not hidden.");
+    await expect(dialog).toContainText("Read the texts before saving: names, addresses and ID numbers are not hidden.");
     await expect(dialog.locator(".personal-data .notice")).toBeHidden();
     await expectAccessible(page, { include: "dialog[open]" });
 
@@ -50,7 +50,17 @@ test("a corrected answer and its test case are saved without the visitor's conta
     allowConsoleError(page, /status of 503/);
     await page.route("**/v1/admin/evals/*/cases", (route) => (refused ? route.fallback() : ((refused = true), route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "unavailable" } } }))));
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(dialog.locator(".form-answer .notice.warn")).toHaveText(`The answer is saved, but it is not yet added to the test set ${suite.name}. Save again to finish.`);
+    const left = dialog.locator(".form-answer .notice.warn");
+    await expect(left).toHaveText(`The answer is saved, but it is not yet added to the test set ${suite.name}. Save again to finish.`);
+    // A try that fails earlier goes on saying it.
+    let down = false;
+    await page.route("**/v1/admin/sources/*/answers", (route) =>
+      down || route.request().method() !== "PUT" ? route.fallback() : ((down = true), route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "unavailable" } } })),
+    );
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => down).toBe(true);
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+    await expect(left).toHaveText(`The answer is saved, but it is not yet added to the test set ${suite.name}. Save again to finish.`);
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -61,6 +71,34 @@ test("a corrected answer and its test case are saved without the visitor's conta
     expect(JSON.stringify([saved, items])).not.toMatch(/luca\.verdi/i);
   } finally {
     await admin(page, "DELETE", `/evals/${suite.id}`);
+    await admin(page, "DELETE", `/sources/${source.id}`);
+    await conv.remove();
+  }
+});
+
+test("the lines an answer has already are checked with those typed, and more hidden while saving is shown", async ({ page }) => {
+  const word = unique();
+  const conv = await visitorConversation(word, seed().widgetId);
+  const source = await admin(page, "POST", "/sources", { name: `Corrected ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  const asked = question(word).replace("luca.verdi@example.com", "[email]");
+  try {
+    await admin(page, "PUT", `/sources/${source.id}/answers`, { question: `${asked}\nScrivete a luca.verdi@example.com?`, answer: "Dalle 9 alle 12." });
+    const dialog = await correct(page, conv.title);
+    const [asks, answer, hidden] = [dialog.locator('textarea[name="question"]'), dialog.locator('textarea[name="answer"]'), dialog.locator(".hidden-data")];
+    await expect(answer).toHaveValue("Dalle 9 alle 12.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(hidden).toContainText("Not saved yet: check the texts, then save.");
+    await expect(asks).toHaveValue(`${asked}\nScrivete a [email]?`.replaceAll("[email]", "[e-mail hidden]"));
+
+    // As if the visitor gave it between the check and the save: the window stays, with the texts as saved.
+    await page.route("**/without-visitor-data", (route) => route.fulfill({ json: { texts: route.request().postDataJSON().texts, masked: [], partial: false, unchecked: [], everyDetail: false } }));
+    await answer.fill("Scritto a luca.verdi@example.com.");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.locator(".form-answer .notice.warn")).toHaveText(/^Verified answer saved at .+ with more personal data hidden: these are the texts as saved\.$/);
+    await expect(answer).toHaveValue("Scritto a [e-mail hidden].");
+    const saved = await admin(page, "GET", `/sources/${source.id}/answers`);
+    expect(saved.map((a) => [a.question, a.answer])).toEqual([[`${asked}\nScrivete a [email]?`, "Scritto a [email]."]]);
+  } finally {
     await admin(page, "DELETE", `/sources/${source.id}`);
     await conv.remove();
   }

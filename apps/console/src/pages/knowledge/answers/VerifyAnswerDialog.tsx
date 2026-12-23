@@ -49,7 +49,7 @@ import { CheckField, FORM_STACK, HelpLine, Note } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
-import { inMarkers, listOf, maskedText, sentences } from "../../../words";
+import { inMarkers, listOf, maskedIn, maskedText, sentences } from "../../../words";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "verify";
@@ -149,6 +149,8 @@ export function VerifyAnswerDialog({
   ];
   /** The texts a save checked last: sent again unchanged, they are not checked twice. */
   const checked = React.useRef<{ question: string; answer: string } | null>(null);
+  /** The answer whose question lines a stopped save put in the field with those typed (`asked`, its first): joined once. */
+  const joined = React.useRef<{ sourceId: string; id: string; asked: string } | null>(null);
   /** A save stopped to show what it would hide. */
   const [stopped, setStopped] = React.useState(false);
   const hiddenRef = React.useRef<HTMLDivElement>(null);
@@ -190,10 +192,10 @@ export function VerifyAnswerDialog({
   const caseIn = React.useRef(NEW);
   /** The texts as last saved here: with an answer saved and the window still open, only what changed since is unsaved. */
   const [kept, setKept] = React.useState<{ question: string; answer: string } | null>(null);
-  /** Saved, with something still to say: not marked as written for the question, or not read by the reply's assistant. */
-  /** Saved, but a later step failed: what is not done yet, which saving again finishes. */
+  /** Saved, but a later step failed: what is not done yet, until a save finishes it. */
   const [unfinished, setUnfinished] = React.useState<readonly string[]>([]);
-  const [after, setAfter] = React.useState<{ kind: "unmarked" | "unread"; at: string; source: string } | null>(null);
+  /** Saved, with something still to say: not marked as written for the question, not read by the reply's assistant, or with more hidden than shown. */
+  const [after, setAfter] = React.useState<{ kind: "unmarked" | "unread" | "hidden"; at: string; source: string } | null>(null);
   const noticeRef = React.useRef<HTMLDivElement>(null);
   const closeRef = React.useRef<HTMLButtonElement>(null);
   /** The answer a save found saved by someone else meanwhile (409 `changed`), to read again. */
@@ -237,6 +239,8 @@ export function VerifyAnswerDialog({
       // an answer the source had. Any other is read again when saving.
       if (earlier.current?.saved.id === o.id) earlier.current = fresh ? { saved: fresh, made: false } : null;
       if (fresh) seen.current.set(fresh.id, fresh.revision);
+      // Its question lines may be others now: they are joined again.
+      joined.current = null;
       setReloaded(fresh ? "kept" : "gone");
       setError(null);
     },
@@ -276,18 +280,38 @@ export function VerifyAnswerDialog({
     setSaving(true);
     setError(null);
     setAfter(null);
-    setUnfinished([]);
     setStopped(false);
     let target = sourceId;
     let savedNow = false;
     try {
-      if (conversationId && !(checked.current?.question === q && checked.current.answer === text)) {
+      const again = target !== NEW && earlier.current?.saved.sourceId === target ? earlier.current : null;
+      const list = again || target === NEW ? [] : await api<VerifiedAnswer[]>(`/v1/admin/sources/${target}/answers`);
+      const before = joined.current?.sourceId === target ? joined.current : null;
+      const existing = again?.saved ?? list.find((a) => a.id === before?.id) ?? answerIn(list, q);
+      if (existing && !again && !seen.current.has(existing.id) && existing.answer.trim() !== text.trim()) {
+        setSaving(false);
+        return setReplacing({ answer: existing, source: answerSources.find((s) => s.id === target)?.name ?? "" });
+      }
+      const revision = existing && !again ? (seen.current.get(existing.id) ?? existing.revision) : existing?.revision;
+      // The one an earlier try made is saved as written now, its first line and mark too.
+      const own = Boolean(again?.made);
+      const merged = existing && !own && existing.id !== before?.id ? mergeLines(existing.question, q) : q;
+      if (merged.length > VERIFIED_QUESTION_MAX) throw new TooLong(t("The question lines are too long together ({0} of {1} characters): remove some.", merged.length.toLocaleString(lang), VERIFIED_QUESTION_MAX.toLocaleString(lang)));
+      if (conversationId && !(checked.current?.question === merged && checked.current.answer === text)) {
         // Typed since, an answer saved before, or something the visitor gave meanwhile: what would be hidden is shown
         // first, and saved the next time.
-        const now = await hideIn([q, text]);
-        const more = now.masked.length > 0 || (now.partial && !checks.some((c) => c.partial)) || now.unchecked.some((u) => !checks.some((c) => c.unchecked.includes(u)));
+        const now = await hideIn([merged, text]);
+        const more =
+          now.masked.length > 0 ||
+          (now.partial && !checks.some((c) => c.partial)) ||
+          (now.everyDetail && !checks.some((c) => c.everyDetail)) ||
+          now.unchecked.some((u) => !checks.some((c) => c.unchecked.includes(u)));
         checked.current = { question: now.texts[0]!, answer: now.texts[1]! };
         if (more) {
+          if (existing && !own) {
+            joined.current = { sourceId: target, id: existing.id, asked: before?.asked ?? firstQuestion(q) };
+            seen.current.set(existing.id, revision!);
+          }
           setLater((was) => [...was, now]);
           setQuestion(maskedText(t, now.texts[0]));
           setTyped(maskedText(t, now.texts[1]));
@@ -306,17 +330,6 @@ export function VerifyAnswerDialog({
       }
       setPick(target);
       const source = made.current?.id === target ? made.current.name : (answerSources.find((s) => s.id === target)?.name ?? "");
-      const again = earlier.current?.saved.sourceId === target ? earlier.current : null;
-      const existing = again?.saved ?? answerIn(await api<VerifiedAnswer[]>(`/v1/admin/sources/${target}/answers`), q);
-      if (existing && !again && !seen.current.has(existing.id) && existing.answer.trim() !== text.trim()) {
-        setSaving(false);
-        return setReplacing({ answer: existing, source });
-      }
-      const revision = existing && !again ? (seen.current.get(existing.id) ?? existing.revision) : existing?.revision;
-      // The one an earlier try made is saved as written now, its first line and mark too.
-      const own = Boolean(again?.made);
-      const merged = existing && !own ? mergeLines(existing.question, q) : q;
-      if (merged.length > VERIFIED_QUESTION_MAX) throw new TooLong(t("The question lines are too long together ({0} of {1} characters): remove some.", merged.length.toLocaleString(lang), VERIFIED_QUESTION_MAX.toLocaleString(lang)));
       // Added to an answer the source has: its first line stays, and so does its mark.
       const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: firstQuestion(question) === firstQuestion(start.question) } : {};
       writing = existing ? { sourceId: target, id: existing.id } : null;
@@ -351,7 +364,7 @@ export function VerifyAnswerDialog({
           body: {
             cases: [
               {
-                question: firstQuestion(q),
+                question: before?.asked ?? firstQuestion(q),
                 expectedAnswer: text.trim(),
                 expectedSources: saved.documentId ? [saved.documentId] : [],
                 ...(fromVisitor ? { fromVisitor } : {}),
@@ -363,14 +376,25 @@ export function VerifyAnswerDialog({
         caseIn.current = suite;
       }
       await Promise.all([queryClient.invalidateQueries({ queryKey: key("sources") }), queryClient.invalidateQueries({ queryKey: key("assistants") })]);
+      setUnfinished([]);
       setSaving(false);
       const said = { at: new Date(saved.updatedAt).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), source };
+      // The visitor gave something more after the check: the texts as saved take the place of those shown.
+      const moreHidden = conversationId ? maskedIn(saved.question) + maskedIn(saved.answer) > maskedIn(merged) + maskedIn(text) : false;
+      if (moreHidden) {
+        const now = { question: maskedText(t, saved.question), answer: maskedText(t, saved.answer) };
+        checked.current = { question: saved.question, answer: saved.answer };
+        setQuestion(now.question);
+        setTyped(now.answer);
+        setKept(now);
+      }
       // Saved, but not linked to the reply or the gap: the window stays, and Save sends the same answer again, which
       // links it.
       if (saved.origin?.linked === false) return setAfter({ kind: "unmarked", ...said });
       const inUse = tell(saved, target);
       // They could not see it before saving: said here, before the window closes.
       if (!assistants.data && inUse === false) return setAfter({ kind: "unread", ...said });
+      if (moreHidden) return setAfter({ kind: "hidden", ...said });
       onClose();
     } catch (err) {
       if (savedNow) {
@@ -390,6 +414,13 @@ export function VerifyAnswerDialog({
 
   // The answers only as the window opens: a list read after a save leaves the form where it is.
   const loading = sources.isPending || (config && assistants.isPending) || (Boolean(conversationId) && opened.isPending) || (!saving && !kept && lists.some((l) => l.isPending));
+  // Until a save finishes it, whatever the save stops for meanwhile.
+  const notDone =
+    unfinished.length && !saving ? (
+      <div role="alert">
+        <Note id="verify-unfinished">{t("The answer is saved, but it is not yet {0}. Save again to finish.", listOf(lang, unfinished))}</Note>
+      </div>
+    ) : null;
   return (
     <>
       <Dialog open onOpenChange={(o) => o || saving || guard.leave(close)}>
@@ -467,7 +498,7 @@ export function VerifyAnswerDialog({
                     id="verify-personal"
                     more={t("E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay.")}
                   >
-                    {t("Check names, addresses and ID numbers: they are not hidden.")}
+                    {t("Read the texts before saving: names, addresses and ID numbers are not hidden.")}
                   </HelpLine>
                 ) : null}
                 {hidden.length || stopped ? (
@@ -477,7 +508,7 @@ export function VerifyAnswerDialog({
                       {sentences(
                         lang,
                         hidden.length ? t("Personal data: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]).slice(1, -1)))) : null,
-                        checks.some((c) => c.everyDetail) ? t("Too many to compare: all are hidden, also your organization's.") : null,
+                        checks.some((c) => c.everyDetail) ? t("Too many to compare: check what is hidden and the numbers left.") : null,
                         stopped ? t("Not saved yet: check the texts, then save.") : null,
                       )}
                     </p>
@@ -533,8 +564,10 @@ export function VerifyAnswerDialog({
                     : t("Someone else deleted this answer meanwhile: saving adds it again.")}
                 </p>
               ) : null}
+              {words ? null : notDone}
               {overtaken && changedMeanwhile(error) ? (
                 <div ref={intoView} className="flex flex-col items-start gap-2">
+                  {notDone}
                   <ErrorNotice error={error} />
                   <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate(overtaken)}>
                     {reload.isPending ? <Spinner aria-hidden="true" /> : null}
@@ -548,11 +581,7 @@ export function VerifyAnswerDialog({
                 </div>
               ) : words ? (
                 <div ref={intoView} className="flex flex-col gap-2">
-                  {unfinished.length ? (
-                    <div role="alert">
-                      <Note id="verify-unfinished">{t("The answer is saved, but it is not yet {0}. Save again to finish.", listOf(lang, unfinished))}</Note>
-                    </div>
-                  ) : null}
+                  {notDone}
                   {error instanceof TooLong ? (
                     <Alert variant="destructive">
                       <AlertCircle />
@@ -584,7 +613,9 @@ export function VerifyAnswerDialog({
               {after ? (
                 <div ref={noticeRef} role="alert">
                   <Note id="verify-after">
-                    {t("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", after.at)}
+                    {after.kind === "hidden"
+                      ? t("Verified answer saved at {0} with more personal data hidden: these are the texts as saved.", after.at)
+                      : t("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", after.at)}
                   </Note>
                 </div>
               ) : null}

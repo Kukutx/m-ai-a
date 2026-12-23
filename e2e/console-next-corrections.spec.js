@@ -35,7 +35,7 @@ for (const [name, size] of [["a laptop", { width: 1366, height: 900 }], ["a phon
       await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(question(word).replace("luca.verdi@example.com", "[e-mail hidden]"));
       await expect(answer).toHaveValue("Scriveremo a [e-mail hidden]. L'anagrafe risponde al +39 000 111 2222, dalle 9 alle 12.");
       await expect(dialog.getByText("Personal data: e-mail hidden. It stays hidden when saved.")).toBeVisible();
-      await expect(dialog.getByText("Check names, addresses and ID numbers: they are not hidden.")).toBeVisible();
+      await expect(dialog.getByText("Read the texts before saving: names, addresses and ID numbers are not hidden.")).toBeVisible();
       await expect(dialog.getByText(/^Not checked/)).toHaveCount(0);
       await expectAccessible(page, { include: "[role=dialog]" });
       expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth), "the window scrolls sideways").toBeLessThanOrEqual(0);
