@@ -323,9 +323,14 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     // Allowed is not ready: the step says how many items the site's own check has open.
     const check = async () => (await a.admin("GET", `/widgets/${site.widget.id}/readiness`)).body;
     const website = async () => (await setup()).steps.find((x) => x.id === "website");
-    const { open } = await check();
+    const { open, items: rows } = await check();
     expect(open.blocking).toBeGreaterThan(1);
     expect(await website()).toEqual({ id: "website", done: true, widgetId: site.widget.id, left: open.blocking });
+    // As many as the rows that must be done before publishing: not what is only advised, nor what is for later.
+    const todo = (sort: (i: any) => boolean) => rows.filter((i: any) => i.state === "todo" && sort(i)).length;
+    expect(open.blocking).toBe(todo((i) => i.severity === "blocking" && !i.later));
+    expect(todo((i) => i.severity === "advice" && !i.later)).toBeGreaterThan(0);
+    expect(todo((i) => i.later)).toBeGreaterThan(0);
     await a.admin("PATCH", `/widgets/${site.widget.id}`, { theme: { privacyUrl: "https://www.example.org/privacy" } });
     expect(await steps()).toEqual(["account", "knowledge", "assistant", "website", "privacy"]);
     // A second site without one opens it again.
