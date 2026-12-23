@@ -12,6 +12,9 @@ export interface Strings {
   resumePrevious: string;
   /** The round button to the newest content, while it is out of view (1.0.54). */
   toLatest: string;
+  /** The same button while the visitor reads further up and one new message, or `{n}`, came below (1.0.58). */
+  newMessage: string;
+  newMessages: string;
   /** A file pasted or dropped while the question whether to continue shows: choose first; {continue} and {new} are the buttons. */
   resumeFirst: string;
   /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
@@ -78,6 +81,10 @@ export interface Strings {
   maskedData: string;
   errorBudget: string;
   errorNetwork: string;
+  /** The server did not answer within the time a request waits (1.0.58). */
+  errorNoAnswer: string;
+  /** The same for a message to a person, back in the box: whether it arrived is not known (1.0.58). */
+  messageNoAnswer: string;
   errorUnavailable: string;
   stopped: string;
   untitled: string;
@@ -251,6 +258,8 @@ export interface Strings {
   stillWriting: string;
   /** A question waiting for the answer being written before it. */
   waitingPrevious: string;
+  /** In place of "searching" or "thinking" once a question has waited a while for its first words (1.0.58); true also where every answer takes that long. */
+  stillWaiting: string;
   /** A stored file that cannot be downloaded. */
   fileUnavailable: string;
   /** In place of a stored image that cannot be shown. */

@@ -2,8 +2,8 @@
  * A person on the team: asking for one (handoff), following the conversation while they join and
  * answer, and sending them the visitor's messages. No DOM.
  */
-import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, needsSignIn, notTheirs, teamGone } from "../client.js";
+import type { Conversation, ConversationEvent, HandoffResult, Message, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
+import { ApiError, needsSignIn, notTheirs, pause, refused, teamGone } from "../client.js";
 import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
@@ -27,6 +27,13 @@ export const TAB_SAYS_MS = 3000;
 
 /** How long after the last such word of another tab the server is asked how the conversation stands: more than two of them missed. */
 export const TAB_ASK_MS = 8000;
+
+/** How long a message to the person that got no answer is looked for on the server before it is given back to the visitor. */
+export const ARRIVED_MS = 10_000;
+
+/** `stored` is what the server keeps of `sent`: the same text, or with its personal data masked. */
+export const sameText = (stored: string, sent: string) =>
+  stored === sent || new RegExp(`^${stored.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\[(?:email|tax id|iban|vat|card|phone)\\\]/g, "[^]+")}$`).test(sent);
 
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
 const ANSWERS_KEPT = 20;
@@ -135,11 +142,11 @@ export class Human {
   private seen = 0;
   private following: { id: string; abort: AbortController } | null = null;
   /** Where the conversation's events were last read: following it again picks up from there. */
-  private at: { c: string; e: string } | null = null;
+  at: { c: string; e: string } | null = null;
   /** The visitor looks at the chat (open, page shown). */
   looking = false;
   /** A notice still waiting for its text (a hand-back's, see setMode): the notices after it wait, so all keep their order. */
-  private waitingNotice: Promise<void> | null = null;
+  waitingNotice: Promise<void> | null = null;
 
   constructor(
     private readonly chat: ChatController,
@@ -187,8 +194,12 @@ export class Human {
   began = 0;
   /** Another tab asks for a person in this conversation (1.0.56), until the server says here how that stands: the timer that asks it (heard). */
   elsewhere: number | null = null;
-  /** Requests for a person on their way to the server: sent, not answered yet. */
-  requesting = 0;
+  /** The conversations whose request for a person is on its way to the server: sent, not answered yet. */
+  private readonly asking: string[] = [];
+  /** How many of them are this conversation's. */
+  get requesting(): number {
+    return this.asking.filter((id) => id === this.chat.conversationId).length;
+  }
 
   /**
    * Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting). The other tabs hear
@@ -197,14 +208,14 @@ export class Human {
   async sent<T>(id: string, send: () => Promise<T>): Promise<T> {
     const say = () => this.d.view.asks(id);
     this.began++;
-    this.requesting++;
+    this.asking.push(id);
     say();
     const again = setInterval(say, TAB_SAYS_MS);
     try {
       return await send();
     } finally {
       clearInterval(again);
-      this.requesting--;
+      this.asking.splice(this.asking.indexOf(id), 1);
     }
   }
 
@@ -276,7 +287,7 @@ export class Human {
       .followConversation(id, (e) => this.onEvent(id, e), abort.signal, from, (e) => {
         this.at = { c: id, e };
         if (this.note()?.c === id) this.keep({ e });
-      })
+      }, () => this.unheard(id).catch(() => {}))
       .catch((err: unknown) => {
         if (this.following?.abort !== abort) return;
         this.following = null;
@@ -287,6 +298,15 @@ export class Human {
         // Opened but never readable (1.0.55): said, instead of asking for it again forever.
         else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
       });
+  }
+
+  /** The stream of conversation `id` ended without a byte: a person joining and what they wrote are read once instead. */
+  private async unheard(id: string) {
+    if (id !== this.chat.conversationId) return;
+    await this.reread();
+    const { items } = await this.d.client.listMessages(id);
+    if (this.chat.destroyed) return;
+    for (const m of items) if (m.author) this.message(id, m);
   }
 
   unfollow() {
@@ -317,15 +337,24 @@ export class Human {
       this.updated(e.data.conversation, `e${e.id}`);
       return;
     }
-    const m = e.data.message;
-    if (chat.messages.some((x) => x.id === m.id)) return;
+    this.message(id, e.data.message);
+  }
+
+  /** A message of conversation `id` the server has, once. */
+  private message(id: string, m: Message) {
+    const { chat } = this;
+    if (id !== chat.conversationId || chat.messages.some((x) => x.id === m.id)) return;
     // Our own message, echoed before the send request returned its id.
-    const pending = m.role === "user" ? chat.messages.find((x) => x.role === "user" && x.id === null && x.content === m.content) : undefined;
+    const pending = m.role === "user" ? [...this.sending.keys()].find((x) => x.id === null && chat.messages.includes(x) && this.same(m, x)) : undefined;
     if (pending) {
       pending.id = m.id;
+      if (pending.content !== m.content) {
+        pending.content = m.content;
+        this.d.view.changed(pending);
+      }
       return;
     }
-    chat.append(fromMessage(m));
+    chat.append(fromMessage(m), undefined, true);
     if (m.role === "assistant") {
       this.d.view.announce(m.author ? `${m.author.name}: ${plainText(m.content)}` : plainText(m.content));
       chat.emitMessage({ conversationId: id, messageId: m.id, content: m.content, citations: m.citations, ...(m.author ? { author: m.author } : {}) });
@@ -347,6 +376,7 @@ export class Human {
     const movedKey = transfer ? `moved:${transfer.at}` : undefined;
     const once = (ended === "expired" || ended === "cancelled") && conv.handoffRequestedAt ? `end:${askedAt(conv)}` : this.mode === "human" && movedKey ? movedKey : key;
     const was = this.waiting;
+    const person = this.mode === "human";
     const movedAt = this.moved?.at;
     this.moved = conv.handoffTransfer;
     // A waiting request moved to another group: where it went, and it waits with no limit now. One a person had taken is
@@ -357,6 +387,8 @@ export class Human {
     }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
+    // They are done: what another tab asked the assistant since.
+    if (person && assistant) void this.chat.catchUp();
     // The card to change the request's group (1.0.56) goes with the wait. An offer made as the wait ended (the server offers
     // once nothing waits; its event may come first): open now.
     if (was && !this.waiting) {
@@ -488,7 +520,7 @@ export class Human {
     const say = (notice: Notice) => {
       if (id !== this.chat.conversationId || this.chat.destroyed) return;
       const [text, more] = typeof notice === "string" ? [notice] : notice;
-      if (text) this.chat.append(localMessage("notice", text, extra), key);
+      if (text) this.chat.append(localMessage("notice", text, extra), key, true);
       const all = [text, more].filter(Boolean).join(" ");
       if (all) this.d.view.announce(all);
     };
@@ -519,7 +551,7 @@ export class Human {
     this.askedAt = askedAt(conv);
     this.contactGiven = this.waiting && !!conv.handoffContactLeft;
     this.times(conv);
-    for (const m of this.chat.messages) if (m.proposal) Object.assign(m.proposal, { open: this.offered(m), said: this.said(m) });
+    this.offers(this.chat.messages);
     this.missedEnd(conv);
     // Moved to another group meanwhile: told as a move seen as it happens (updated).
     const move = this.waiting && conv.handoffTransfer;
@@ -550,6 +582,11 @@ export class Human {
   }
 
   // ---------------------------------------------------------------- offers of a person (1.0.47)
+  /** The offers in messages read from the server: still open, and how the visitor answered them. */
+  offers(list: ViewMessage[]) {
+    for (const m of list) if (m.proposal) Object.assign(m.proposal, { open: this.offered(m), said: this.said(m) });
+  }
+
   /**
    * Whether an offer is still open: it is the newest message, nobody was asked for after it (or is being waited for),
    * nobody handles the conversation, and the visitor did not answer it in this browser. Both times are the server's; an
@@ -640,9 +677,9 @@ export class Human {
     this.d.view.changed(vm);
   }
 
-  /** Every open offer closes: a person was asked for or joined, or the visitor moved on. */
-  closeOffers() {
-    for (const m of [...this.chat.messages]) if (m.proposal?.open) this.closeOffer(m);
+  /** Every open offer closes: a person was asked for or joined, or the visitor moved on (`kept`: in another tab; the person button's card opened here stays). */
+  closeOffers(kept = false) {
+    for (const m of [...this.chat.messages]) if (m.proposal?.open && !(kept && m.role === "notice")) this.closeOffer(m);
   }
 
   /**
@@ -748,14 +785,23 @@ export class Human {
     // A new chat or another conversation opened meanwhile (also while the acknowledgement is sent): the message, sent
     // to the person in this one, still goes there, but nothing of its outcome shows in the chat open now.
     const left = () => chat.conversationId !== conv;
+    const had = new Set(chat.messages.map((m) => m.id));
+    this.sending.set(user, files);
     chat.append(user);
     try {
-      const m = await chat.withAck(conv, async () => (files.length ? client.sendMessage(conv, content, await chat.uploadFiles(conv, files)) : client.sendMessage(conv, content)));
+      const m = await chat.withAck(conv, async () => (files.length ? client.sendMessage(conv, content, await chat.uploadFiles(conv, files)) : client.sendMessage(conv, content))).catch(async (err: unknown) => {
+        // No answer came, but the server has it: sent. It has no key to send it again by, so only the visitor does that.
+        const m = err instanceof ApiError && !refused(err) && (await this.arrived(conv, user, had));
+        if (!m) throw err;
+        return m;
+      });
       // Sent with the message: sending it again uploads them again.
       for (const p of files) p.uploaded = undefined;
       // The echo on the event stream may have arrived first and appended a copy.
       const echo = chat.messages.find((x) => x !== user && x.id === m.id);
-      if (echo) chat.remove(echo);
+      // Taken for another message alike, still on its way: that one waits for its own.
+      if (echo && this.sending.has(echo)) echo.id = null;
+      else if (echo) chat.remove(echo);
       user.id = m.id;
       if (m.content !== content) {
         user.content = m.content;
@@ -780,11 +826,36 @@ export class Human {
         } else if (!chat.answering && !chat.sendWaiting && !files.length) return chat.send(content, false, files);
       } else if (needsSignIn(err)) view.signIn();
       // Not acknowledged (a newer notice, or asked again after some days): the notice shows.
-      else if (!chat.ackRefused(err)) view.banner(errorText(this.d.env.t, err));
+      else if (!chat.ackRefused(err)) view.banner(err instanceof ApiError && err.code === "timeout" ? this.d.env.t.messageNoAnswer : errorText(this.d.env.t, err));
       // Not sent: back in the box, to send again (or next, after the other message), the files back in the tray.
       if (files.length) view.filesBack(files, content, false);
       else view.putBack(content);
+    } finally {
+      this.sending.delete(user);
     }
+  }
+
+  /** The messages to the person on their way, with their files. */
+  private readonly sending = new Map<ViewMessage, PendingFile[]>();
+
+  /** `m`, as the server has it, is message `user`, on its way: the same text and the same files. */
+  private same(m: Message, user: ViewMessage): boolean {
+    const files = this.sending.get(user) ?? [];
+    const stored = m.attachments ?? [];
+    return m.role === "user" && sameText(m.content, user.content) && stored.length === files.length && files.every((p) => stored.some((a) => a.id === p.uploaded?.id));
+  }
+
+  /**
+   * Message `user`, whose sending got no answer, as the server has it, if it does: a new one of the visitor's (`had`: those
+   * before), none that another message on screen is.
+   */
+  private async arrived(conv: string, user: ViewMessage, had: Set<string | null>): Promise<Pick<Message, "id" | "content"> | undefined> {
+    // Its echo on the conversation's stream came.
+    if (user.id) return { id: user.id, content: user.content };
+    const page = await Promise.race([this.d.client.listMessages(conv).catch(() => null), pause(ARRIVED_MS, new AbortController().signal)]);
+    const m = page?.items.find((x) => !had.has(x.id) && !this.chat.messages.some((o) => o.id === x.id) && this.same(x, user));
+    if (m) user.id = m.id;
+    return m;
   }
 
   /**
