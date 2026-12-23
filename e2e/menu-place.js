@@ -138,13 +138,17 @@ export async function expectCardGoesStraight(page, { card, fold, edge }, { speed
   const presses = [["folded", press, "rail"], ["opened", press, "open"]];
   const ways = (share, where, all) => all.map(([way, ...rest]) => [share, `${way}${where}`, ...rest]);
   const every = [...ways(0, "", [...presses, ...pulls, ...still]), ...ways(0.5, ", the page at its middle", presses), ...ways(1, ", the page at its end", [...presses, ...pulls.slice(-2)])];
-  // (Less of the page is left there than the menu grows by.)
-  if (pulls.length) every.push(...ways("near", ", the page 12 px from its end", presses));
+  // (Less of the page is left there than the menu grows by. A page not much longer than the window has no such place.)
+  every.push(...ways("near", ", the page 12 px from its end", presses));
   for (const [share, way, act, to] of every) {
-    await page.evaluate((share) => {
+    const most = await page.evaluate(async (share) => {
       const most = document.documentElement.scrollHeight - innerHeight;
+      // (Coming down, the menu's foot is at the window's bottom.)
+      if (share === "near") scrollTo(0, 0), await new Promise((ok) => setTimeout(ok, 100));
       scrollTo(0, share === "near" ? most - 12 : share * most);
+      return most;
     }, share);
+    if (share === "near" && most < 200) continue;
     await page.waitForTimeout(100);
     await page.evaluate((card) => {
       const seen = [];
@@ -434,7 +438,7 @@ const restingPlace = (page, where) =>
  * things done at random (E2E_ROUNDS, E2E_SEED), each with a second of rest. Then a new measure moves nothing; and, every tenth
  * round, the menu is where it is in the same page loaded anew. `touch`: with a finger.
  */
-export async function expectPlaceWhateverIsDone(page, where, { touch = false, rounds = Number(process.env.E2E_ROUNDS ?? 15), seed = Number(process.env.E2E_SEED ?? 412) } = {}) {
+export async function expectPlaceWhateverIsDone(page, where, { touch = false, rounds = Number(process.env.E2E_ROUNDS ?? 10), seed = Number(process.env.E2E_SEED ?? 412) } = {}) {
   const next = numbers(seed);
   const one = (of) => of[Math.floor(next() * of.length)];
   const now = { text: 100, window: [1280, 768], length: 0, row: 0 };

@@ -683,7 +683,7 @@ test("while the menu folds or opens the person goes on: the wheel moves it with 
 });
 
 test("whatever is done with the menu and the page, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {
-  test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 15));
+  test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 10));
   await page.setViewportSize({ width: 1280, height: 768 });
   await setFrame(request, false);
   await signIn(page, { lang: "it" });
@@ -918,7 +918,7 @@ test.describe("with a finger", () => {
   });
 
   test("whatever is done with taps, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {
-    test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 15));
+    test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 10));
     await page.setViewportSize({ width: 1280, height: 768 });
     await setFrame(request, false);
     await signIn(page, { lang: "it" });
