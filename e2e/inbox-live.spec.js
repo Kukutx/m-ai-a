@@ -203,6 +203,22 @@ test("a message alone brings its request to the top of those in progress, and as
   expect(asked.since(at)).toEqual({});
 });
 
+test("in «Mine», a request somebody else asks for changes the numbers only; one that becomes theirs is there at once", async ({ page, request }) => {
+  await signInAs(page, "agent");
+  await inboxFollowed(page, request);
+  const asked = requests(page);
+  await inboxOpen(page, "#/inbox?tab=mine");
+  const at = Date.now();
+  const v = await visitor(request);
+  await v.asks();
+  await expect(shownIn(page).locator('.ib-view[data-view="waiting"] .ib-count')).toHaveText("2", { timeout: SOON });
+  await page.waitForTimeout(1500);
+  expect(asked.since(at)).toEqual({ counts: 1, number: 1 });
+  const token = await page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"));
+  expect((await page.request.post(`/v1/admin/conversations/${v.id}/assign`, { headers: { authorization: `Bearer ${token}` }, data: {} })).status()).toBe(200);
+  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
+});
+
 test("a request made before writing anything gets its title from what the person writes next, which no event tells of", async ({ page, request }) => {
   await signInAs(page, "agent");
   await inboxOpen(page);
