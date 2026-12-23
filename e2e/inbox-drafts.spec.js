@@ -227,7 +227,7 @@ test("signing out names the request a reply waits in: «Resta qui» keeps it, le
   await expect(dialog(page)).toContainText("Uscire senza inviare 2 risposte?");
   await expect(dialog(page)).toContainText("Sono nelle richieste «Richiesta prima», «Dove si trova lo sportello?» e andranno perse.");
   await dialog(page).getByRole("button", { name: "Esci senza inviare" }).click();
-  await expect(page.locator("#signin-key")).toBeAttached();
+  await expect(page.locator(".login-card")).toBeVisible();
   // Someone else in the same tab, the page never loaded again.
   const left = await page.evaluate(() => import("/admin/lib/drafts.js").then((d) => d.draftTitles()));
   expect(left).toEqual([]);

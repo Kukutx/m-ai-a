@@ -597,8 +597,11 @@ test("a view with no request has no search and no filters over it, and says so n
     await expectAccessible(page, { include: ".ib-listpane" });
     await watch(page, { title: { at: size === LAPTOP ? ".ib-listtitle h2" : ".ib-views-btn" }, bell: { at: ".ib-bell" }, offer: { at: ".ib-alerts-offer" }, hours: { at: ".ib-listhead > .notice.warn" } });
     empty = false;
-    await readAgain(page);
-    await expect(shown.locator(".ib-item").first(), what).toBeVisible();
+    // A reading already on its way still finds it empty: asked again until the request is there.
+    await expect(async () => {
+      await readAgain(page);
+      await expect(shown.locator(".ib-item").first(), what).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 30_000 });
     await expect(shown.locator(".ib-search"), what).toBeVisible();
     await expect(shown.locator(".ib-filters-btn"), what).toBeVisible();
     // The other column says what to do with it, near the top.
