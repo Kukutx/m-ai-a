@@ -1267,9 +1267,13 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
 @media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(5){display:none}table.ks-list .ks-when{display:block}}}
-/* Actions and MCP servers in a card narrower than a laptop's (a tablet, a small window with larger text): a long code
-   name (an action's, a server's, a tool's) wraps instead of widening the table, so it neither scrolls sideways nor
-   passes under the row's pinned buttons. */
+/* Actions and MCP servers in a card narrower than a laptop's: a long code name (an action's, a server's, a tool's)
+   wraps instead of widening the table, so it neither scrolls sideways nor passes under the row's pinned buttons. It
+   breaks after its «_» (address() in lib/ui.js) in a card narrower than 60rem (a tablet held sideways), and inside a
+   piece, in a card narrower than 50rem (a tablet held upright, a small window with larger text), only when that piece
+   is wider than the column. In a wider card (a laptop) it stays whole, as other code names do. */
+table:is(.act-list,.mcp-list) td code .addr wbr{display:none}
+@container (max-width:60rem){table:is(.act-list,.mcp-list) td code .addr wbr{display:inline}}
 @container (max-width:50rem){table:is(.act-list,.mcp-list) td code{overflow-wrap:anywhere}}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}

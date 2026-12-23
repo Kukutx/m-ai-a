@@ -1595,7 +1595,7 @@ test.describe("on a tablet, upright and sideways", () => {
 
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
-  test("MCP servers on a touch tablet: the list does not scroll sideways and no tool name passes under the row's pinned buttons, 1024x768 and 820x1180, text 100 and 125 %", async ({ page, request }) => {
+  test("MCP servers on a touch tablet: the list does not scroll sideways and no tool name passes under the row's pinned buttons or is cut inside a piece that fits, 1024x768 and 820x1180, text 100 and 125 %", async ({ page, request }) => {
     const names = ["prenota_appuntamento_cie", "richiedi_certificato_di_residenza", "verifica_stato_pagamento_tassa_rifiuti_online"];
     const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `touch${stamp().slice(-6)}`, title: "Righe touch desk", url: "http://127.0.0.1:9/mcp" } })).json();
     try {
@@ -1625,12 +1625,37 @@ test.describe("on a touch screen", () => {
             const card = tr.closest(".card");
             const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect().left;
             const ends = [...tr.querySelectorAll("td[data-label] code")].map((c) => Math.max(...[...c.getClientRects()].map((r) => r.right)));
-            return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned) };
+            // A name breaks after its «_»: a piece of it («appuntamento_») drawn on two lines though it fits its column is a cut.
+            const cut = [...tr.querySelectorAll("td[data-label] code")].flatMap((c) => {
+              const nodes = [];
+              const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+              while (walker.nextNode()) nodes.push(walker.currentNode);
+              const at = (index) => {
+                let left = index;
+                for (const n of nodes) {
+                  if (left <= n.length) return [n, left];
+                  left -= n.length;
+                }
+              };
+              const s = getComputedStyle(c.closest("td"));
+              const room = c.closest("td").clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 10;
+              return [...c.textContent.matchAll(/[^_]+_*/g)]
+                .filter((m) => {
+                  const range = document.createRange();
+                  range.setStart(...at(m.index));
+                  range.setEnd(...at(m.index + m[0].length));
+                  const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+                  return new Set(rects.map((r) => Math.round(r.top))).size > 1 && rects.reduce((sum, r) => sum + r.width, 0) <= room;
+                })
+                .map((m) => `${c.textContent}: ${m[0]}`);
+            });
+            return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned), cut };
           });
           const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
           expect(at.coarse, where).toBe(true);
           expect(at.sideways, where).toBeLessThanOrEqual(0);
           expect(at.under, where).toBeLessThanOrEqual(0);
+          expect(at.cut, where).toEqual([]);
         }
     } finally {
       await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
