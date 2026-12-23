@@ -66,10 +66,10 @@ test("Tab past the last filter closes the panel over the list; a move inside it,
     }
     // A tap after a Tab is still a tap outside: it closes the panel and opens nothing under the finger.
     await open(page, "conversations");
-    await filtersButton(page).click();
     const stack = await Promise.all([oneRequest(), oneRequest(), oneRequest(), oneRequest()]);
     try {
       await page.reload();
+      await expect(shown(page).locator(".cv-list .cell-btn").nth(4)).toBeVisible();
       await filtersButton(page).click();
       await panelOf(page).locator("select").first().focus();
       await page.keyboard.press("Tab");
@@ -169,6 +169,13 @@ test("Conversations: a channel chosen keeps the period, also after a reload; «C
     await expect(shown(page)).not.toHaveAttribute("data-route", /site=|days=/);
     await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
     await expect(period()).toHaveValue("");
+    // A period chosen opens no panel on a later visit: it changed the list where it was.
+    await filtersButton(page).click();
+    await period().selectOption("1");
+    await expect(shown(page)).toHaveAttribute("data-route", "#/conversations");
+    await page.evaluate(() => (location.hash = "#/conversations"));
+    await expect(period()).toHaveValue("");
+    await expect(panelOf(page)).toBeHidden();
   } finally {
     await waiting.remove();
   }
