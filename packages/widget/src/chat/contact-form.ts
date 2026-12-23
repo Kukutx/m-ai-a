@@ -6,7 +6,7 @@
  * asks for it again (its notice shows when it is not given here), and never thanked for when a person joined meanwhile.
  */
 import type { HandoffResult } from "@m-ai-a/protocol";
-import { ApiError, teamGone, type Client } from "../client.js";
+import { errIs, reasonOf, teamGone, type Client } from "../client.js";
 import { h, link } from "../dom.js";
 import { webUrl } from "../links.js";
 import { RTL } from "../rtl.js";
@@ -165,7 +165,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
         form.removeAttribute("aria-busy");
         // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
         if (d.chat.ackRefused(err)) return;
-        if (err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "handoff_taken") return closed(t.contactFormTaken);
+        if (errIs(err, 409) && reasonOf(err) === "handoff_taken") return closed(t.contactFormTaken);
         // The group chosen is no longer offered (1.0.55): the form goes, nothing was left; the card asks again, saying so.
         if (teamGone(err)) {
           const gone = h("span", { hidden: true });
@@ -173,7 +173,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
           forms.set(vm, gone);
           return void d.chat.human.regroup();
         }
-        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : err instanceof ApiError && err.code === "rate_limited" ? t.handoffLimited : t.contactFormFailed);
+        fail(errIs(err, 400) ? t.contactFormInvalid : errIs(err, "rate_limited") ? t.handoffLimited : t.contactFormFailed);
       });
   });
   forms.set(vm, form);

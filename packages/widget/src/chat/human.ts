@@ -3,7 +3,7 @@
  * answer, and sending them the visitor's messages. No DOM.
  */
 import type { Conversation, ConversationEvent, HandoffResult, Message, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, needsSignIn, notTheirs, pause, refused, teamGone } from "../client.js";
+import { ApiError, errIs, needsSignIn, notTheirs, pause, refused, teamGone } from "../client.js";
 import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
@@ -301,7 +301,7 @@ export class Human {
         // The assistant is now for signed-in users only: the sign-in screen instead of retrying.
         if (needsSignIn(err)) this.d.view.signIn();
         // Opened but never readable (1.0.55): said, instead of asking for it again forever.
-        else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
+        else if (errIs(err, "stream_unreadable")) this.d.view.banner(errorText(this.d.env.t, err));
       });
   }
 
@@ -826,7 +826,7 @@ export class Human {
         view.filesBack(files, content, uploadCode(err.reason) === "files_unavailable");
         return;
       }
-      if (err instanceof ApiError && err.status === 409) {
+      if (errIs(err, 409)) {
         // The person handed the conversation back in the meantime: to the assistant, unless another message went there
         // already, or the widget is paused (the paused view shows): then it stays, marked as not sent, its text in the box.
         this.setMode("assistant", null, true);
@@ -837,7 +837,7 @@ export class Human {
         } else if (!chat.answering && !chat.sendWaiting && !files.length) return chat.send(content, false, files);
       } else if (needsSignIn(err)) view.signIn();
       // Not acknowledged (a newer notice, or asked again after some days): the notice shows.
-      else if (!chat.ackRefused(err)) view.banner(err instanceof ApiError && err.code === "timeout" ? this.d.env.t.messageNoAnswer : errorText(this.d.env.t, err));
+      else if (!chat.ackRefused(err)) view.banner(errIs(err, "timeout") ? this.d.env.t.messageNoAnswer : errorText(this.d.env.t, err));
       // Not sent: back in the box, to send again (or next, after the other message), the files back in the tray.
       if (files.length) view.filesBack(files, content, false);
       else view.putBack(content);

@@ -12,7 +12,7 @@
  *   views/paused.ts                     paused screen (the widget is paused)
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
-import { ApiError, Client, notTheirs } from "./client.js";
+import { Client, errIs, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
@@ -2424,11 +2424,11 @@ class App {
       return await this.chat.human.request(offer, team, quiet);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
-      if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();
+      if (errIs(err, "widget_paused")) this.pausedByServer();
       // Asked in another tab meanwhile: nothing to try again.
       else if (!this.chat.ackRefused(err) && !this.chat.human.pending) {
         const t = this.env.t;
-        const limited = err instanceof ApiError && err.code === "rate_limited";
+        const limited = errIs(err, "rate_limited");
         this.failed = this.showBanner(limited ? t.handoffLimited : t.handoffFailed);
         // Past the limits (up to an hour): the contact page the site set, when it set one.
         const href = limited && this.env.cfg?.handoff?.url ? webUrl(this.env.cfg.handoff.url) : null;

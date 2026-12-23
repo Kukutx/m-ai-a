@@ -17,6 +17,12 @@
   not come or for its next try. A person's reply could take up to a minute more.
 - **A request for a person, or a contact left with the form, that the server answers after the 70 seconds is shown as taken**,
   and the sentence that it failed goes. A contact changed in the form meanwhile stays as typed.
+- **After a reload, signing out stops the answer being written too.** The page asked for it as another visitor, and the server
+  refused.
+- **A question another tab asks while this one reads the conversation shows, above its answer.** The answer could show under
+  the message before.
+- **«Still waiting for the answer…» also comes after a step that was under way at 15 seconds**, and a question asked while the
+  conversation loads is told once to a screen reader, not twice.
 - **«A person joined» shows once after a reload** when one tab heard it and another one read it.
 
 ## Per i clienti
@@ -27,5 +33,7 @@
   ricaricando la pagina.
 - **Tornando sulla pagina, o quando torna la connessione, la chat si ricollega subito.** Prima la risposta di un operatore poteva
   arrivare fino a un minuto dopo.
+- **Uscendo dal proprio account dopo aver ricaricato la pagina si ferma anche la risposta in corso.**
+- **Una domanda fatta in un'altra scheda compare sempre sopra la sua risposta.**
 - **La richiesta di un operatore presa in carico in ritardo non risulta più come non riuscita.** Se il server è lento la chat la
   conferma appena arriva la risposta; lo stesso vale per il contatto lasciato con il modulo.

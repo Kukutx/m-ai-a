@@ -260,11 +260,14 @@ export class ApiError extends Error {
   late?: Promise<unknown>;
 }
 
+/** A failure of the API with this status or code. */
+export const errIs = (err: unknown, is: number | string): err is ApiError => err instanceof ApiError && (err.status === is || err.code === is);
+
 /** The server refused: it did nothing of what was asked. Any other failure leaves that unknown. */
 export const refused = (err: unknown): boolean => err instanceof ApiError && err.status >= 400 && err.status < 500 && !err.unsure;
 
 /** The server (or the client, without a user token) refused because the visitor is not signed in. */
-export const needsSignIn = (err: unknown): boolean => err instanceof ApiError && err.code === "sign_in_required";
+export const needsSignIn = (err: unknown): boolean => errIs(err, "sign_in_required");
 
 /** A question refused until the privacy notice is acknowledged (428 privacy_ack_required): the version to acknowledge, else null. */
 export function privacyAckVersion(err: unknown): string | null {
@@ -277,7 +280,7 @@ export function privacyAckVersion(err: unknown): string | null {
 export const notTheirs = (err: unknown): boolean => err instanceof ApiError && (err.status === 404 || err.code === "forbidden");
 
 /** The group chosen on a card is no longer offered (1.0.55, 409 `team_not_offered`): nothing was recorded, the visitor chooses again. */
-export const teamGone = (err: unknown): boolean => err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "team_not_offered";
+export const teamGone = (err: unknown): boolean => errIs(err, 409) && reasonOf(err) === "team_not_offered";
 
 /** Why the server refused the page's user token (`error.details.reason`), for the site's developer. */
 const TOKEN_REASONS: Record<string, string> = {
@@ -288,8 +291,8 @@ const TOKEN_REASONS: Record<string, string> = {
 
 /** A refused user token: the reason goes to the console (the visitor only sees the sign-in screen, or stays anonymous). */
 function warnToken(err: ApiError) {
-  const reason = (err.details as { reason?: unknown } | null)?.reason;
-  const why = typeof reason === "string" ? (TOKEN_REASONS[reason] ?? reason) : err.message;
+  const reason = reasonOf(err);
+  const why = reason === null ? err.message : (TOKEN_REASONS[reason] ?? reason);
   console.warn(`[m-ai-a] the user token was refused: ${why}`);
 }
 
@@ -382,8 +385,10 @@ const parsed = (v: string | null): unknown => {
 };
 
 /** Why the server refused, where it says (`details.reason`). */
-const reasonOf = (err: unknown): string | null =>
-  err instanceof ApiError && typeof (err.details as { reason?: unknown } | null)?.reason === "string" ? (err.details as { reason: string }).reason : null;
+export const reasonOf = (err: unknown): string | null => {
+  const reason = err instanceof ApiError && (err.details as { reason?: unknown } | null)?.reason;
+  return typeof reason === "string" ? reason : null;
+};
 
 /** Where the API has what is `id`, and what is under it. */
 const pathOf = (kind: string, id: string, rest = "") => `/v1/${kind}/${encodeURIComponent(id)}${rest}`;
@@ -1178,7 +1183,7 @@ export class Client {
       await this.ensureSession();
       return true;
     } catch (err) {
-      if (err instanceof ApiError && err.code === "sign_in_required") return false;
+      if (errIs(err, "sign_in_required")) return false;
       throw err;
     }
   }
@@ -1408,7 +1413,7 @@ export class Client {
     try {
       return await this.request<Conversation>("POST", "/v1/conversations", body);
     } catch (err) {
-      if (err instanceof ApiError && err.code === "timeout") this.newId = this.get("anon");
+      if (errIs(err, "timeout")) this.newId = this.get("anon");
       // This visitor id is closed to the conversation kept with it (close-identity): the new one under a new id.
       if (reasonOf(err) !== "identity_closed") throw err;
       this.newVisitor();
@@ -1474,7 +1479,7 @@ export class Client {
     try {
       await this.asAsker(q.s, "POST", `${q.path}/cancel`, { idempotencyKey: key });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) return false;
+      if (errIs(err, 404)) return false;
       throw err;
     }
     return this.questions.delete(key);
@@ -1598,6 +1603,8 @@ export class Client {
       };
       try {
         const session = await this.ensureSession();
+        // One found on load too: stopped as who followed it here, once another visitor uses the page.
+        if (!this.questions.has(runId)) this.questions.set(runId, { path: "", s: session });
         w = watchedStream(signal, patience(ANSWER_MS));
         const res = await fetch(this.base + pathOf("runs", runId, "/events"), {
           headers: { authorization: `Bearer ${session.token}`, accept: "text/event-stream", ...(lastSeq ? { "last-event-id": String(lastSeq) } : {}) },

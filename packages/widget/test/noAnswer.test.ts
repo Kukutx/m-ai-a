@@ -852,6 +852,12 @@ describe("a server that takes long for every answer", () => {
     await after(SLOW_MS + 1000);
     expect(p.last().slow).toBeFalsy();
     expect(p.told("announce")).not.toContain(T.stillWaiting);
+    // The step is done and no words come: said then, once.
+    server.event(server.questions[0]!.run, "tool.completed", { callId: "c1", name: "search_knowledge", isError: false });
+    await after(6000);
+    expect(p.last().slow).toBe(true);
+    await after(SLOW_MS);
+    expect(p.told("announce").filter((x) => x === T.stillWaiting)).toHaveLength(1);
   });
 });
 
@@ -877,6 +883,17 @@ describe("a question asked while the conversation loads, and the server is silen
     expect(p.chat.messages.map((m) => m.content)).toEqual(["Earlier", "Q1", "Answer to Q1"]);
     expect(server.questions).toHaveLength(1);
     expect(p.told("restore")).toEqual([]);
+  });
+
+  it("screen readers hear each state once, before and after the load has ended", async () => {
+    const p = await loading();
+    server.fate = (r) => (r.path.endsWith("/runs") ? "lost" : undefined);
+    await after(AGAIN_MS);
+    expect(server.asked("/runs")).toHaveLength(1);
+    // Still waited for: it reads so, without starting over.
+    expect(p.last().slow).toBe(true);
+    await after(SLOW_MS);
+    for (const said of [T.thinking, T.stillWaiting]) expect(p.told("announce").filter((x) => x === said), said).toHaveLength(1);
   });
 
   it("the load fails: the question goes all the same, shown once", async () => {
@@ -909,6 +926,35 @@ describe("a question asked while the conversation loads, and the server is silen
     expect(server.questions.map((q) => q.content)).toEqual(["Q0"]);
     p.chat.disconnect();
   });
+});
+
+describe("another tab asks between two readings of this one", () => {
+  for (const how of ["load", "catchUp"] as const)
+    it(`${how === "load" ? "as the conversation is opened" : "as the page is shown again"}: its question shows, and the answer under it`, async () => {
+      const a = page();
+      await a.chat.ensureConversation();
+      const conv = a.chat.conversationId!;
+      server.said.push({ conv, id: "p_0", content: "Earlier" });
+      const p = page();
+      const loads = async () => {
+        void p.chat.load(conv);
+        await after(1000);
+      };
+      if (how === "catchUp") await loads();
+      const from = server.seen.length;
+      server.fate = (r) => {
+        // The messages are read already; how the conversation stands is not.
+        const read = server.seen.slice(from).some((x) => x.method === "GET" && x.path.endsWith("/messages"));
+        if (read && r.path.endsWith(`/conversations/${conv}`) && !server.questions.length)
+          server.questions.push({ conv, key: "other", run: "run_900", content: "Asked there", status: "running" });
+        return undefined;
+      };
+      if (how === "load") await loads();
+      else void p.chat.catchUp();
+      await after(2000);
+      expect(server.questions).toHaveLength(1);
+      expect(p.chat.messages.map((m) => m.content)).toEqual(["Earlier", "Asked there", "Answer to Asked there"]);
+    });
 });
 
 describe("Stop while the question is on its way", () => {
@@ -1196,6 +1242,33 @@ describe("Stop while the question is on its way", () => {
       expect(server.questions.map((q) => q.status), String(fate)).toEqual(["cancelled"]);
       expect(server.asked("/cancel").map((r) => r.token)).toEqual(["Bearer t_anna"]);
     }
+  });
+
+  it("the visitor signs out after a reload: the answer found under way is stopped as who asked it", async () => {
+    const signed = () => {
+      const p = page();
+      p.client.setTokenProvider(async () => "anna");
+      return p;
+    };
+    const before = signed();
+    server.hold = true;
+    void before.chat.send("Q1");
+    await after(1000);
+    const conv = before.chat.conversationId!;
+    before.chat.destroy();
+    const p = signed();
+    void p.chat.load(conv);
+    await after(1000);
+    expect(p.chat.answering).toBe(true);
+    // As App.identify(null).
+    expect(p.client.setTokenProvider(null)).toBe(true);
+    void p.chat.stop();
+    p.chat.forget();
+    p.chat.reset(false);
+    await p.client.canStart();
+    await after(1000);
+    expect(server.asked("/cancel").map((r) => r.token)).toEqual(["Bearer t_anna"]);
+    expect(server.questions.map((q) => q.status)).toEqual(["cancelled"]);
   });
 
   it("New conversation meanwhile: the late answer lands nowhere and its run is stopped", async () => {

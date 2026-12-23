@@ -1862,7 +1862,7 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("an answer not started yet (still queued): the conversation's active run is followed from its first event", async () => {
     const s = setup({ hold: true });
-    s.client.listMessages.mockResolvedValueOnce({ items: [question], nextCursor: null });
+    s.client.listMessages.mockResolvedValue({ items: [question], nextCursor: null });
     s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_7" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun.mock.calls[0]![0]).toBe("run_7");
@@ -1882,7 +1882,7 @@ describe("an answer still being written when the conversation loads (e.g. after 
 
   it("a complete answer whose run still sends its follow-up questions: nothing to follow", async () => {
     const s = setup();
-    s.client.listMessages.mockResolvedValueOnce({ items: [question, written], nextCursor: null });
+    s.client.listMessages.mockResolvedValue({ items: [question, written], nextCursor: null });
     s.client.getConversation.mockResolvedValueOnce(conv({ activeRunId: "run_1" }));
     await s.chat.load("conv_1");
     expect(s.client.streamRun).not.toHaveBeenCalled();
