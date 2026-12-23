@@ -305,6 +305,20 @@ for (const [width, height] of [
     const dialog = page.getByRole("dialog", { name: "Conferma l'operazione" });
     await expect(dialog.getByRole("listitem").filter({ hasText: FILE })).toBeVisible();
     expect(await past(dialog.getByRole("list", { name: "Documenti da rimuovere" }))).toEqual([]);
+    // Its bullet stands by the name's first line: an empty word put at the item's start is where the bullet is.
+    const bullet = await dialog.getByRole("listitem").filter({ hasText: FILE }).evaluate((item) => {
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      const lines = [...range.getClientRects()].filter((r) => r.width > 20).map((r) => Math.round(r.top));
+      const mark = document.createElement("span");
+      mark.textContent = "\u2060";
+      item.prepend(mark);
+      const at = mark.getBoundingClientRect().top - Math.min(...lines);
+      mark.remove();
+      return { lines: new Set(lines).size, at };
+    });
+    expect(bullet.lines).toBeGreaterThan(1);
+    expect(Math.abs(bullet.at), "px between the bullet's line and the name's first line").toBeLessThan(3);
     expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
   });
 
@@ -348,7 +362,7 @@ for (const [width, height, text] of [
         const range = document.createRange();
         range.selectNodeContents(title);
         const [lines, cross] = [[...range.getClientRects()], close.getBoundingClientRect()];
-        const all = { lines: lines.length, beside: cross.left - Math.max(...lines.map((l) => l.right)), clear: under.getBoundingClientRect().top - lines.at(-1).bottom };
+        const all = { lines: lines.length, beside: cross.left - title.getBoundingClientRect().right, clear: under.getBoundingClientRect().top - lines.at(-1).bottom };
         title.textContent = "Regolamento";
         under.hidden = true;
         return { ...all, alone: d.querySelector("[data-slot=dialog-header]").nextElementSibling.getBoundingClientRect().top - close.querySelector("svg").getBoundingClientRect().bottom };

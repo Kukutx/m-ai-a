@@ -54,10 +54,12 @@
 }
 
 /* long-word: a long name or address in a text (shell/LongText.tsx): on the next line whole where it fits there, broken only
-   when it is longer than a line. A box of its own is not underlined with its link: it says it too. */
+   when it is longer than a line. At the top of its line: a list's bullet stands by its first line, not by its last. A
+   box of its own is not underlined with its link: it says it too. */
 @utility long-word {
   display: inline-block;
   max-width: 100%;
+  vertical-align: top;
   text-decoration: inherit;
   :is(a, button):hover & {
     text-decoration-line: underline;
