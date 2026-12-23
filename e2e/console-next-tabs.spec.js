@@ -2,9 +2,10 @@
 // signed in, signing out in one tab ends the others, and no page can read the session. First with an admin key against
 // the preview (e2e/preview.js); then the provider's console (CONSOLE_PREVIEW=platform: a server of its own started here,
 // with the real platform API): an operator's first sign-in from their invitation, a customer entered with a code in a
-// tab of its own that survives a reload and ends with the operator's session, an operator who signs in to the classic
-// console and is at the customers with that one sign-in (or, when it cannot move, opens them in another tab), an operator's own account in the classic console, and a
-// customer's person, who gets no session there and goes on in the classic console.
+// tab of its own that survives a reload, goes on when the same operator signs in again and ends with the operator's
+// session, text typed in a tab while another one signs out, an operator who signs in to the classic console and is at the
+// customers with that one sign-in (or, when it cannot move, opens them in another tab), an operator's own account in the
+// classic console, and a customer's person, who gets no session there and goes on in the classic console.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -247,10 +248,10 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
   };
   let made = 0;
   /** A provider administrator invited with the shared token (it invites the first one only, so the ones before are set aside), who signs in from the invitation. */
-  const operator = async (page, request) => {
+  const operator = async (page, request, name = "Olga Neri") => {
     const email = `operator-${Date.now()}-${++made}@provider.example.com`;
     await withTestDatabase((sql) => sql`UPDATE console_users SET disabled = true WHERE platform_role = 'platform_owner'`, platform.database);
-    const { invitation } = await byToken(request, "POST", "/operators", { email, name: "Olga Neri", role: "platform_owner", send: false });
+    const { invitation } = await byToken(request, "POST", "/operators", { email, name, role: "platform_owner", send: false });
     // The invitation opens in the new console: their first sign-in ends in the browser's session, and the provider's
     // console asks for the authenticator app first (the server refuses the platform API until it is there).
     allowConsoleError(page, /status of 403 .*\/v1\/platform\/me/);
@@ -266,7 +267,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
     await page.getByText("I have saved them").click();
     await page.getByRole("button", { name: "Continue" }).click();
-    await expect(page.getByRole("button", { name: /Olga Neri/ }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(name) }).first()).toBeVisible();
     return { email, secret };
   };
   const signOut = async (page) => {
@@ -510,21 +511,118 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     expect(pages.filter((p) => p.startsWith("/console"))).toEqual([]);
   });
 
-  test("a customer's tab says why it ended when someone signed in again in this browser", async ({ page, context, request }) => {
+  /** The form where text is typed in a tab of the new console, and its two fields. */
+  const addKnowledge = async (p) => {
+    await p.goto("/console/knowledge");
+    await p.getByRole("button", { name: "Add knowledge" }).first().click();
+    const dialog = p.getByRole("dialog", { name: "Add knowledge" });
+    return { dialog, name: dialog.getByLabel("Name"), url: dialog.getByLabel("URL", { exact: true }) };
+  };
+
+  test("the same operator signs in to the classic console in another tab: the customer's tab goes on, and what was typed there is saved", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    const customer = await managed(request, "Lakeside Theatre");
+    const tab = await enter(page, op, customer);
+    const { dialog, name, url } = await addKnowledge(tab);
+    const draft = `Typed before the other sign-in ${Date.now()}`;
+    await url.fill("https://www.example.invalid/typed/");
+    await name.fill(draft);
+    const again = await context.newPage();
+    // The operator's own tab hears of it, and goes on with the new session.
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/session\/keep-alive/);
+    await classicSignIn(again, op);
+    await expect(customers(again)).toBeVisible();
+    await expect(tab.getByRole("dialog", { name: "The support session has ended" })).toHaveCount(0);
+    await expect(name).toHaveValue(draft);
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    const saved = () => withTestDatabase((sql) => sql`SELECT tenant_id FROM knowledge_sources WHERE name = ${draft}`, platform.database);
+    await expect.poll(saved).toEqual([{ tenant_id: customer.id }]);
+    await expect(banner(tab)).toContainText("Support access to Lakeside Theatre");
+    await tab.reload();
+    await expect(banner(tab)).toContainText("Support access to Lakeside Theatre");
+    // Signing out, in whichever tab, still ends it.
+    await signOut(again);
+    await expect(tab.getByRole("dialog", { name: "The support session has ended" })).toBeVisible();
+  });
+
+  test("a customer's tab says why it ended when someone else signed in in this browser", async ({ page, context, request }) => {
     const op = await operator(page, request);
     const tab = await enter(page, op, await managed(request, "Lakeside Theatre"));
     const again = await context.newPage();
-    await classicSignIn(again, op);
-    await expect(customers(again)).toBeVisible();
+    // Another operator, from their invitation.
+    await operator(again, request, "Rosa Bruni");
     // At once: nobody touches the tab.
     allowConsoleError(tab, /status of 401/);
     // The operator's own tab hears of it too, and goes on with the new session.
-    allowConsoleError(page, /status of 409 .*\/v1\/admin\/session\/keep-alive/);
+    allowConsoleError(page, /status of (401|409) /);
     const over = tab.getByRole("dialog", { name: "The support session has ended" });
     await expect(over).toContainText("Someone signed in again in this browser");
     await expect(over).not.toContainText("It ended after a while without use");
-    await page.getByRole("navigation").getByRole("link", { name: "Customers" }).first().click();
-    await expect(customers(page)).toBeVisible();
+    // The first one's own tab is the other's now. It opened before they had set the app up, and asks for it: looked at
+    // again, it knows that they have.
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("button", { name: /Rosa Bruni/ }).first()).toBeVisible();
+  });
+
+  test("signing out in another tab while something is typed: it waits, covered, for whoever typed it, and nobody else sees it", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    allowConsoleError(page, /status of 404 .*\/v1\/platform\/sign-in-policy\/floor/);
+    await page.goto("/console/platform/settings");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const before = await page.title();
+    const accent = () => page.evaluate(() => [document.documentElement.getAttribute("style"), document.documentElement.getAttribute("data-theme")]);
+    const look = await accent();
+    await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Edit the vendor details" });
+    const typed = `Example Provider, typed ${Date.now()}`;
+    await dialog.getByLabel("Legal name").fill(typed);
+    const second = await context.newPage();
+    await second.goto("/console/platform");
+    await expect(customers(second)).toBeVisible();
+    await signOut(second);
+    await expect(signInField(second)).toBeVisible();
+
+    const over = page.getByRole("dialog", { name: "Sign in again" });
+    await expect(over).toBeVisible();
+    expect(await page.title()).toMatch(/^Sign in/);
+    // Nothing of the page is there for whoever sits down next: not on screen, not for a screen reader, not with the keyboard.
+    const box = await over.boundingBox();
+    // Beside the page's width there is only the room kept for a scroll bar.
+    const room = await page.evaluate(() => ({ right: document.body.getBoundingClientRect().right, bottom: innerHeight }));
+    expect([box.x, box.y, box.x + box.width >= room.right, box.y + box.height >= room.bottom]).toEqual([0, 0, true, true]);
+    // Once it has faded in.
+    await expect.poll(() => over.evaluate((el) => { const c = getComputedStyle(el); return [c.opacity, /rgba?\([^)]*, 0(\.\d+)?\)|transparent/.test(c.backgroundColor)]; })).toEqual(["1", false]);
+    await expect(dialog).toHaveCount(0);
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => { const at = document.activeElement; return at === document.body || !!at.closest('[role="dialog"]')?.querySelector("#signin-email"); })).toBe(true);
+    }
+
+    // The same person signs in again there: the form is as they left it, and the tab has its own title and colours again.
+    await over.getByLabel("E-mail").fill(op.email);
+    await over.getByLabel("Password", { exact: true }).fill(PW);
+    await over.getByRole("button", { name: "Sign in", exact: true }).click();
+    await over.getByLabel("Verification code").fill(await freshCode(op));
+    await over.getByRole("button", { name: "Verify and sign in" }).click();
+    await expect(over).toHaveCount(0);
+    await expect(dialog.getByLabel("Legal name")).toHaveValue(typed);
+    expect(await page.title()).toBe(before);
+    expect(await accent()).toEqual(look);
+
+    // Again, and this time someone else signs in over it: they start afresh, with nothing of it.
+    allowConsoleError(page, /status of (401|409) /);
+    await signOut(second);
+    await expect(over).toBeVisible();
+    const other = await operator(second, request, "Rosa Bruni");
+    await expect(over).toBeVisible();
+    await over.getByLabel("E-mail").fill(other.email);
+    await over.getByLabel("Password", { exact: true }).fill(PW);
+    await over.getByRole("button", { name: "Sign in", exact: true }).click();
+    await over.getByLabel("Verification code").fill(await freshCode(other));
+    await over.getByRole("button", { name: "Verify and sign in" }).click();
+    await expect(page.getByRole("button", { name: /Rosa Bruni/ }).first()).toBeVisible();
+    expect(await page.content()).not.toContain(typed);
+    expect(await page.locator("input").evaluateAll((all) => all.map((i) => i.value))).not.toContain(typed);
   });
 
   const ACCOUNT = "/admin/#/account";

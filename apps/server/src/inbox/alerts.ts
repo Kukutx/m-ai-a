@@ -17,7 +17,7 @@
 import { createECDH, createHmac, ECDH } from "node:crypto";
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import type { Logger } from "pino";
-import type { Config } from "../config.js";
+import { isHttps, type Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
 import { enqueueJob, held, NotThisServer, type JobRow } from "../knowledge/jobs.js";
@@ -113,7 +113,7 @@ type PushConfig = Pick<Config, "WEB_PUSH" | "WEB_PUSH_PUBLIC_KEY" | "WEB_PUSH_PR
 /** Who to contact about this server, for the push services: the setting, else the server's https address, else the mail sender. */
 export function pushSubject(cfg: PushConfig): string {
   if (cfg.WEB_PUSH_SUBJECT) return cfg.WEB_PUSH_SUBJECT;
-  if (cfg.PUBLIC_BASE_URL.startsWith("https://")) return new URL(cfg.PUBLIC_BASE_URL).origin;
+  if (isHttps(cfg.PUBLIC_BASE_URL)) return new URL(cfg.PUBLIC_BASE_URL).origin;
   const mail = cfg.MAIL_FROM ? /<([^<>]+)>$/.exec(cfg.MAIL_FROM)?.[1] ?? cfg.MAIL_FROM : null;
   return `mailto:${mail ?? "alerts@example.invalid"}`;
 }

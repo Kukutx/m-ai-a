@@ -32,7 +32,7 @@ function Console() {
   return (
     <>
       {state.expired ? <p>Sign in again</p> : null}
-      {state.me.type === "operator" ? <SecondFactorSetup me={state.me} onDone={async () => undefined} /> : <h1>{state.me.name}</h1>}
+      {state.me.type === "operator" ? <SecondFactorSetup me={state.me} letIn={false} onLetIn={() => undefined} onDone={async () => undefined} /> : <h1>{state.me.name}</h1>}
     </>
   );
 }
@@ -97,6 +97,41 @@ describe("the recovery codes of an operator who sets the app up first", () => {
     await said("in");
     expect(screen.getByText("Sign in again")).toBeTruthy();
     expect(shown()).toEqual(CODES);
+    // And when they sign out there: no one saves them for the person who left the page.
+    b.cookie = null;
+    await said("out");
+    expect(screen.getByText("Sign in again")).toBeTruthy();
+    expect(shown()).toEqual(CODES);
+  });
+});
+
+describe("a password being typed at the sign-in", () => {
+  it("is not cut short by someone who signs in in another tab; with nothing typed the page goes on with them", async () => {
+    const b = browser((path) => (path === "/auth/methods" ? json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false }) : null));
+    open();
+    const password = await screen.findByLabelText<HTMLInputElement>("Password");
+    // Filled in by the browser or a password manager: nobody typed it.
+    fireEvent.change(password, { target: { value: "filled in" } });
+    const type = (value: string) => {
+      fireEvent(password, new InputEvent("beforeinput", { bubbles: true, cancelable: true }));
+      fireEvent.change(password, { target: { value } });
+    };
+    type("a quiet book");
+    b.signIn("B");
+    await said("in");
+    expect([screen.getByLabelText("Password"), password.value]).toEqual([password, "a quiet book"]);
+    type("");
+    await said("in");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.B.name);
+  });
+
+  it("filled in by itself does not keep the page from going on", async () => {
+    const b = browser((path) => (path === "/auth/methods" ? json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false }) : null));
+    open();
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "filled in" } });
+    b.signIn("B");
+    await said("in");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.B.name);
   });
 });
 

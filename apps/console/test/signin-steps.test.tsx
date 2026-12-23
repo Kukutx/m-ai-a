@@ -162,7 +162,7 @@ describe("the code step", () => {
 });
 
 describe("too many wrong codes from this address", () => {
-  it.each([["540", "Wait 9 minutes"], ["61", "Wait 2 minutes"], [null, "Wait 1 minutes"]])("says how long to wait (Retry-After %s)", async (seconds, words) => {
+  it.each([["540", "Wait 9 minutes"], ["61", "Wait 2 minutes"], ["60", "Wait one minute and"], ["1", "Wait one minute and"], [null, "Wait one minute and"]])("says how long to wait (Retry-After %s)", async (seconds, words) => {
     server({
       "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp"] }),
       "/auth/second-factor": () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "x", details: { reason: "held" } } }), { status: 429, headers: seconds ? { "retry-after": seconds } : {} }),

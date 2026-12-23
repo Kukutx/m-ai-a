@@ -875,6 +875,8 @@
 "This e-mail also signs in to another organization on this server: its held attempts end on their own.": "此邮箱也用于登录本服务器上的其他组织：其被暂缓的尝试会自动恢复。",
 "The code is wrong. Check that your phone's time is correct.": "验证码错误。请检查手机时间是否正确。",
 "Too many wrong codes. Wait {0} minutes and try again.": "错误的验证码太多。请等待 {0} 分钟后再试。",
+"Too many wrong codes. Wait one minute and try again.": "错误的验证码太多。请等待 1 分钟后再试。",
+"The sign-out did not reach the server. Check the connection and try again before you leave this device.": "退出登录的请求未送达服务器。离开此设备前，请检查网络连接后再试。",
 "Two-step verification is required now: set it up.": "现在必须使用两步验证：请设置。",
 "Your authenticator app cannot be checked on this server. Use a recovery code, or ask an administrator to reset your two-step verification.": "此服务器无法验证你的身份验证器应用。请使用恢复码，或请管理员重置你的两步验证。",
 "Recovery code": "恢复码",

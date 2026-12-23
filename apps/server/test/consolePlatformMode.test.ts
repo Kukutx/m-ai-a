@@ -276,7 +276,7 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect((await call(owner.token, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "user", tenantId: t.tenantId });
   });
 
-  it("ends the session of the cookie the browser had, the support sessions opened from it included", async () => {
+  it("ends the session of the cookie the browser had, and the customers' consoles opened from it go on for the same operator", async () => {
     const { who, tab } = await signedIn();
     const customer = await createTenant(t.sql, "Customer with a tab open");
     await t.sql`UPDATE tenants SET management = 'managed' WHERE id = ${customer}`;
@@ -288,8 +288,12 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect(r.status).toBe(200);
     expect(await cookieSessionsOf(who.id)).toHaveLength(1);
     const now = cookieOf(r)!;
-    expect(reasonOf(await c.admin({ cookie: now, id: entered.body.session }, "GET", "/me"))).toBe("support_ended");
+    expect((await c.admin({ cookie: now, id: entered.body.session }, "GET", "/me")).body).toMatchObject({ type: "support", tenantId: customer });
+    expect((await c.admin(inside, "GET", "/me")).status).toBe(401);
     expect(reasonOf(await c.admin({ cookie: now, id: tab.id }, "GET", "/me"))).toBe("session_changed");
+    // Another operator's hand-over in the same browser ends them.
+    const other = await handOver(await classicSignIn(await c.operator(platformId, "operations")), { cookie: now });
+    expect(reasonOf(await c.admin({ cookie: cookieOf(other)!, id: entered.body.session }, "GET", "/me"))).toBe("support_ended");
   });
 
   it("lets an operator change their own sign-in from either console: password, recovery codes, authenticator app, other sessions", async () => {

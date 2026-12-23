@@ -53,7 +53,7 @@ describe("signing in again", () => {
   it("over pages with typed text, says single sign-on loses it, and adds no step to the pages' history", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-    const methods: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: true, tenantRequired: false }, keyFirst: false };
+    const methods: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: true, tenantRequired: false }, keyFirst: false, consolePreview: true };
     client.setQueryData(["auth", "methods"], methods);
     function Typed() {
       useUnsavedChanges(true);
@@ -246,6 +246,45 @@ describe("new password rules", () => {
     expect(screen.getByRole("button", { name: "Show the repeated password" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Save the password" }));
     expect(onSubmit).toHaveBeenCalledWith("a long walk by the river");
+  });
+});
+
+describe("single sign-on, which opens the classic console", () => {
+  const open = async (consolePreview: boolean, path: string) => {
+    history.replaceState(null, "", path);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url === "/auth/methods" ? { password: { enabled: true, forgotPassword: true }, sso: { enabled: true, tenantRequired: false }, keyFirst: false, ...(consolePreview ? { consolePreview } : {}) } : {}), { status: 200 })));
+    render(
+      <I18nProvider initial="en" catalogs={CATALOGS}>
+        <ThemeProvider>
+          <QueryClientProvider client={new QueryClient()}>
+            <SessionProvider>
+              <SignIn />
+            </SessionProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    await screen.findByLabelText("Password");
+  };
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    history.replaceState(null, "", "/console/");
+  });
+
+  it.each([[false, "/console/"], [false, "/console/platform"], [true, "/console/platform/customers"]])("is no button where it leads round in a circle (served to everyone: %s, at %s): the page says so, with a way to that console", async (everyone, path) => {
+    await open(everyone, path);
+    expect(screen.queryByRole("button", { name: "Sign in with single sign-on" })).toBeNull();
+    expect(screen.getByText(/^Single sign-on does not open the provider console/)).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Open the classic console" });
+    // A tab of its own: over a page with typed text nothing is lost.
+    expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual(["/admin/", "_blank"]);
+  });
+
+  it("is offered as before to an organization's people where the console is served to everyone", async () => {
+    await open(true, "/console/");
+    expect(screen.getByRole("button", { name: "Sign in with single sign-on" })).toBeTruthy();
+    expect(screen.queryByText(/^Single sign-on does not open/)).toBeNull();
   });
 });
 

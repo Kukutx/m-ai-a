@@ -11,12 +11,12 @@ import type { AuthMethods, ConsoleSessionInfo, ConsoleSessionStarted, PasswordLi
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 import { AlertCircle } from "lucide-react";
 import { ApiError, api, endSession, signInCall } from "../session/api";
 import { useSession } from "../session/session";
+import { typedHere, watchTyping } from "../session/typed";
 import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
 import { FormError, refusal } from "./parts";
@@ -142,10 +142,14 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     return token ? { kind: "set-password", token } : { kind: "sign-in" };
   });
 
+  const typed = React.useRef<ReturnType<typeof watchTyping> | null>(null);
+  React.useEffect(() => {
+    const watch = (typed.current = watchTyping());
+    return watch.stop;
+  }, []);
   const { hold } = session;
   React.useEffect(() => {
-    if (step.kind !== "codes") return;
-    hold(true);
+    hold(step.kind === "codes" || (() => typed.current?.any() === true));
     return () => hold(false);
   }, [hold, step.kind]);
 
@@ -238,7 +242,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           methods={methods.data}
           email={step.email}
           notice={kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : null}
-          losesTyped={kept && hasUnsavedChanges()}
+          losesTyped={kept && typedHere()}
           onAnswer={follow}
           onLeft={drop}
           onKey={enter}
@@ -396,6 +400,9 @@ function FirstStep({
       askTenant={askTenant}
       organizations={organizations}
       ssoLosesTyped={losesTyped}
+      // It ends in the classic console's page until this one takes it: no way into the provider's console, whose menu
+      // entry there leads back here.
+      ssoElsewhere={!methods.consolePreview || location.pathname.startsWith("/console/platform")}
       onSubmit={submit}
       onForgot={onForgot}
       onSso={(tenant) => {

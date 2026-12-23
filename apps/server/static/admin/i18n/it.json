@@ -875,6 +875,8 @@
 "This e-mail also signs in to another organization on this server: its held attempts end on their own.": "Questo indirizzo e-mail accede anche a un'altra organizzazione su questo server: i suoi tentativi sospesi riprendono da soli.",
 "The code is wrong. Check that your phone's time is correct.": "Il codice è errato. Controlla che l'ora del telefono sia giusta.",
 "Too many wrong codes. Wait {0} minutes and try again.": "Troppi codici errati. Attendi {0} minuti e riprova.",
+"Too many wrong codes. Wait one minute and try again.": "Troppi codici errati. Attendi un minuto e riprova.",
+"The sign-out did not reach the server. Check the connection and try again before you leave this device.": "L'uscita non è arrivata al server. Controlla la connessione e riprova prima di lasciare questo dispositivo.",
 "Two-step verification is required now: set it up.": "Ora la verifica in due passaggi è obbligatoria: attivala.",
 "Your authenticator app cannot be checked on this server. Use a recovery code, or ask an administrator to reset your two-step verification.": "Su questo server non è possibile verificare la tua app di autenticazione. Usa un codice di recupero oppure chiedi a un amministratore di azzerare la tua verifica in due passaggi.",
 "Recovery code": "Codice di recupero",

@@ -151,9 +151,60 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   throw err;
 }
 
-/** Ends the browser's session of this public id, even as the page leaves (the server lets this call through for whoever it does not serve). */
+/**
+ * The sessions of this browser that somebody left and the server has not confirmed as ended, by public id: kept for the
+ * pages opened next too, so that none of them opens the console on one (session.tsx, `find`).
+ */
+const LEFT_KEY = "m-ai-a-console-left";
+function leftIds(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(LEFT_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function keepLeft(ids: string[]): void {
+  try {
+    if (ids.length) localStorage.setItem(LEFT_KEY, JSON.stringify(ids.slice(-5)));
+    else localStorage.removeItem(LEFT_KEY);
+  } catch {
+    // Storage refused: this page goes on trying, the next one does not know.
+  }
+}
+/** Somebody left this session: it is to be ended, by this page or by the next one opened. */
+export const leaveSession = (id: string): void => keepLeft([...leftIds().filter((other) => other !== id), id]);
+/** Whether somebody left the browser's session of now. Every other one left is gone from this browser, and forgotten. */
+export function wasLeft(id: string | null): boolean {
+  const left = leftIds();
+  const now = id !== null && left.includes(id);
+  if (left.length && !now) keepLeft([]);
+  return now;
+}
+/** Asks the server to end it. False: no answer, or one that ended nothing. Settled: ended, over already (401), or no longer this browser's (409). */
+export async function endLeft(id: string): Promise<boolean> {
+  const res = await fetch("/v1/admin/logout", { method: "POST", headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id }, credentials: "same-origin", keepalive: true }).catch(() => null);
+  if (!res || !(res.ok || [401, 404, 409].includes(res.status))) return false;
+  keepLeft(leftIds().filter((other) => other !== id));
+  return true;
+}
+
+/** Ends the browser's session of this public id, even as the page leaves (the server lets this call through for whoever it does not serve); asked again until the server answers. */
 export function endSession(id: string): void {
-  void fetch("/v1/admin/logout", { method: "POST", headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id }, credentials: "same-origin", keepalive: true }).catch(() => undefined);
+  leaveSession(id);
+  let wait = 2_000;
+  const ask = async () => {
+    if (await endLeft(id)) return;
+    const again = () => {
+      clearTimeout(timer);
+      removeEventListener("online", again);
+      void ask();
+    };
+    const timer = setTimeout(again, wait);
+    wait = Math.min(wait * 2, 60_000);
+    addEventListener("online", again);
+  };
+  void ask();
 }
 
 export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {

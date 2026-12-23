@@ -245,11 +245,11 @@ export async function handOver(credential) {
   return { ok, status: res?.status ?? 0, data };
 }
 
-/** Someone signed in: the new console's tabs of this browser change at once (CHANNEL in apps/console/src/session/session.tsx). */
-function tellNewConsole() {
+/** Someone signed in, or `out`: the new console's tabs of this browser change at once (CHANNEL in apps/console/src/session/session.tsx). */
+export function tellNewConsole(word = "in") {
   if (typeof BroadcastChannel === "undefined") return;
   const tabs = new BroadcastChannel("m-ai-a-console-session");
-  tabs.postMessage("in");
+  tabs.postMessage(word);
   tabs.close();
 }
 

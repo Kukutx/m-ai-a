@@ -138,8 +138,10 @@ export function signInErrorText(err) {
       return tx("Too many codes or passwords in a short time. Wait a few minutes and try again.");
     case "too_many_codes":
       return tx("Too many wrong codes. For your safety, sign in again from the start.");
-    case "held":
-      return tx("Too many wrong codes. Wait {0} minutes and try again.", Math.max(1, Math.ceil((err.retryAfter ?? 60) / 60)));
+    case "held": {
+      const minutes = Math.ceil((err.retryAfter ?? 60) / 60);
+      return minutes > 1 ? tx("Too many wrong codes. Wait {0} minutes and try again.", minutes) : tx("Too many wrong codes. Wait one minute and try again.");
+    }
     case "not_postponable":
       return tx("Two-step verification is required now: set it up.");
     case "secret_unreadable":

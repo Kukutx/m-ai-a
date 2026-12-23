@@ -96,6 +96,7 @@ export function SignInStep({
   askTenant = false,
   organizations = null,
   ssoLosesTyped = false,
+  ssoElsewhere = false,
   email = "",
   otherOpen = false,
   onSubmit,
@@ -119,6 +120,8 @@ export function SignInStep({
   organizations?: readonly SignInOrganization[] | null;
   /** Over pages holding typed text: single sign-on leaves the page, so its button says that text is lost. */
   ssoLosesTyped?: boolean;
+  /** Single sign-on does not open this console (the provider's): the page says so in the button's place. */
+  ssoElsewhere?: boolean;
   /** The address typed before ("Change account" brings it back). */
   email?: string;
   otherOpen?: boolean;
@@ -209,7 +212,7 @@ export function SignInStep({
       </FieldGroup>
     </SignInForm>
   ) : null;
-  const sso = ways.sso ? (
+  const sso = ways.sso && !ssoElsewhere ? (
     <SignInForm key="sso" onSubmit={ssoSubmit}>
       <FieldGroup spacing="tight">
         {ways.ssoTenant ? (
@@ -226,14 +229,26 @@ export function SignInStep({
       </FieldGroup>
     </SignInForm>
   ) : null;
+  const elsewhere =
+    ways.sso && ssoElsewhere ? (
+      <div className={`flex flex-col items-start gap-2 ${password ? "mt-5" : ""}`}>
+        <FieldDescription>{t("Single sign-on does not open the provider console. Sign in with e-mail and password: if your account has no password, ask a provider administrator for one.")}</FieldDescription>
+        <Button wrap asChild variant="link" size="inline">
+          <a href="/admin/" target="_blank" rel="noopener">
+            {t("Open the classic console")}
+          </a>
+        </Button>
+      </div>
+    ) : null;
   /** The ways besides the key, one after the other. */
   const all =
-    password || sso ? (
+    password || sso || elsewhere ? (
       <div>
         {password}
         {password && sso ? <p className="signin-or text-muted-foreground before:flex-1 before:border-t before:border-border after:flex-1 after:border-t after:border-border">{t("or")}</p> : null}
         {password ? null : <FormError message={error} />}
         {sso}
+        {elsewhere}
       </div>
     ) : null;
   return (

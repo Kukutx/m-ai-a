@@ -45,7 +45,7 @@ import {
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, checkResponseIssuer, completeLogin, discover, expectedIssuer, newAuthRequest, OidcError, SSO_SETTINGS_CHANGED, type AuthRequest, type ExpectedIssuer } from "../../auth/oidc.js";
 import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
-import { newConsoleOn } from "../../config.js";
+import { isHttps, newConsoleOn } from "../../config.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
@@ -97,7 +97,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   // A sign-in started on a server before 1.0.45 signed its state with the old HKDF salt: alias until 1.0.48.
   const oldStateKey = new Uint8Array(oldSaltKey(stateKeys)!);
   const redirectUri = ssoRedirectUri(cfg.PUBLIC_BASE_URL);
-  const secure = cfg.PUBLIC_BASE_URL.startsWith("https://");
+  const secure = isHttps(cfg.PUBLIC_BASE_URL);
   const state = secure ? { name: HOST_STATE_COOKIE, path: "/" } : { name: STATE_COOKIE, path: STATE_PATH };
   const allowPrivate = cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS;
   const consoleUrl = (fragment: Record<string, string>) => `${cfg.PUBLIC_BASE_URL.replace(/\/+$/, "")}/admin/#/login?${new URLSearchParams(fragment)}`;

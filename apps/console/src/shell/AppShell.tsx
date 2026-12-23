@@ -35,6 +35,7 @@ import { KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { EntryLink } from "../links";
 import { useThemeChoice } from "../prefs";
+import { covered } from "../session/covered";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
 import { SupportBanner } from "../platform/SupportBanner";
@@ -64,8 +65,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const accent = me?.brand.accentColor ?? null;
   // The installation's theme as the server names it now (Settings may have changed it since the page loaded).
   const themeName = (me?.brand as { theme?: string | null } | undefined)?.theme;
-  React.useEffect(() => setThemeName(themeName), [themeName]);
-  React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
+  const under = covered(state);
+  React.useEffect(() => {
+    if (!under) setThemeName(themeName);
+  }, [themeName, under]);
+  React.useEffect(() => {
+    if (!under) setBrandAccent(accent, theme);
+  }, [accent, theme, under]);
   useTabIcon(me ? brandLogos(me.brand) : []);
   // The installation's frame (Frame.tsx), while it is on: a band above the box, a footer below it.
   const rawFrame = me?.brand.frame;

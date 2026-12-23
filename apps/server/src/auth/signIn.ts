@@ -45,7 +45,7 @@ import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import { iso } from "../lib/time.js";
 import { createSession, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
-import { createCookieSession, endCookieSessions, hasLiveCookieSession, type NewCookieSession } from "./cookieSession.js";
+import { hasLiveCookieSession, replaceCookieSession, type NewCookieSession } from "./cookieSession.js";
 import {
   BACKOFF_FAILURES_PER_HOUR,
   BACKOFF_TRY_SECONDS,
@@ -541,8 +541,7 @@ export class SignIns {
     let cookie: NewCookieSession | null = null;
     if (meta.cookie) {
       // A replaced cookie leaves no live session behind, as with the hand-over.
-      await endCookieSessions(tx, meta.cookie.replaces);
-      cookie = await createCookieSession(tx, { userId: account.id }, { method: "password", factor, hours, ...client });
+      cookie = await replaceCookieSession(tx, meta.cookie.replaces, account.id, { method: "password", factor, hours, idleMinutes: this.s.cfg.CONSOLE_IDLE_MINUTES, ...client });
     } else bearer = await createSession(tx, account.id, hours, client, "password", factor);
     await tx`UPDATE console_users SET last_login_at = now() WHERE id = ${account.id}`;
     // A classic sign-in while the person has a live session in a browser's cookie (the new console) is marked.

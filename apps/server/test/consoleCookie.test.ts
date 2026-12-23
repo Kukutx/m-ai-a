@@ -846,9 +846,12 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       }
       expect(http.classic).toBe(200);
       expect(await cookies()).toBe(before);
-      for (const address of ["https://console.internal.example", "http://localhost:44209"]) {
+      // The scheme counts, however it is written.
+      for (const address of ["https://console.internal.example", "HTTPS://Console.internal.example", "http://localhost:44209"]) {
         const r = await signIns(address);
         expect([r.key.status, r.handedOver.status, r.classic], address).toEqual([200, 200, 200]);
+        const secure = /^https:/i.test(address);
+        for (const a of [r.key, r.handedOver]) expect([address, /^__Host-ga_console=/.test(a.headers.get("set-cookie") ?? ""), /; Secure/.test(a.headers.get("set-cookie") ?? "")]).toEqual([address, secure, secure]);
       }
     });
   });

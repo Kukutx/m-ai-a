@@ -1200,21 +1200,62 @@ test("a tab signed out on purpose stays so until someone signs in again, and one
   await page.waitForTimeout(500);
   expect(asked).toHaveLength(1);
 
-  // The sign-out does not reach the server, so that session is still in the cookie: it is not taken up again.
+  // The sign-out does not reach the server, so this browser is still signed in: the page says so instead of looking signed out.
   await cookieOf(context, baseURL, email);
   await page.reload();
   await expect(named(page)).toHaveText(email);
   await page.route("**/v1/admin/logout", (route) => route.abort());
   await page.locator("details.account summary").click();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.locator(".login form.signin-form")).toBeVisible();
+  const said = page.locator("dialog.shown-error");
+  await expect(said).toContainText("The sign-out did not reach the server.");
   expect(await consoleCookie(context)).toBeTruthy();
+  await said.getByRole("button", { name: "Close" }).last().click();
+  await expect(named(page)).toHaveText(email);
+  await page.unroute("**/v1/admin/logout");
+  await page.locator("details.account summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".login form.signin-form")).toBeVisible();
+  expect(await consoleCookie(context)).toBeUndefined();
   await lookedAt(page);
   await expect(page.locator(".login form.signin-form")).toBeVisible();
 
+  // Someone signs in in another tab: a password being typed here is not cut short, and none of it goes elsewhere.
+  const password = page.locator('.login input[autocomplete="current-password"]');
+  await password.click();
+  await page.keyboard.type("a quiet book");
   await cookieOf(context, baseURL, email);
   await lookAgain(page);
+  await page.waitForTimeout(500);
+  await expect(password).toHaveValue("a quiet book");
+  await password.press("ControlOrMeta+a");
+  await password.press("Delete");
+  await lookAgain(page);
   await expect(named(page)).toHaveText(email);
+});
+
+test("signing out of the classic console reaches the new console's tabs at once; what is typed in one waits under a sign-in", async ({ page, context, request, baseURL }) => {
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  const [open, typing] = [await context.newPage(), await context.newPage()];
+  await open.goto("/console/widgets");
+  await expect(open.getByRole("heading", { name: "Widgets", level: 1 })).toBeVisible();
+  await typing.goto("/console/knowledge");
+  await typing.getByRole("button", { name: "Add knowledge" }).first().click();
+  await typing.getByRole("dialog", { name: "Add knowledge" }).getByLabel("Name").fill("Typed before");
+  await page.goto("/admin/");
+  await expect(named(page)).toHaveText(email);
+  await page.locator("details.account summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".login form.signin-form")).toBeVisible();
+  // Nobody touches them.
+  await expect(open.getByRole("heading", { name: "Widgets", level: 1 })).toHaveCount(0);
+  await expect(open.getByLabel("E-mail")).toBeVisible();
+  await expect(signInAgain(typing)).toBeVisible();
+  // Out of reach under it, and there.
+  await expect(typing.getByRole("dialog", { name: "Add knowledge" })).toHaveCount(0);
+  expect(await typing.locator("input").evaluateAll((all) => all.map((i) => i.value))).toContain("Typed before");
 });
 
 /**

@@ -5,7 +5,7 @@ import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { WAY_KEY, fromCard, passwordForm, signInCard, signInErrorText, stepHead } from "./signin.js";
-import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, tellNewConsole, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, uncopiedSecret, writing } from "./ui.js";
 
 export let me = null;
@@ -181,10 +181,15 @@ export function loginView(error) {
   };
   load();
   const old = tooOld() ? h("div", { class: "notice warn", text: tx("This browser is too old for the console: some pages will not work. Update it to Chrome or Edge 117, Firefox 128, Safari 17 or later.") }) : null;
-  return (signInPage = signInCard(null, lead, old, msg, methods, others));
+  typedSignIn = new Set();
+  signInPage = signInCard(null, lead, old, msg, methods, others);
+  signInPage.addEventListener("input", (e) => e.isTrusted && typedSignIn.add(e.target));
+  return signInPage;
 }
 /** The sign-in page shown last: on screen (isConnected) until a step after it, a set-password link or the console takes its place. */
 let signInPage = null;
+/** The fields the person typed in there. */
+let typedSignIn = new Set();
 
 /** Single sign-on: one button, and the organization id when several organizations use it. */
 function ssoForm(o, { primary }) {
@@ -234,18 +239,24 @@ function toSignInPage(error) {
   render(error);
 }
 
-/** The browser's session this tab was signed out of on purpose. */
-let signedOutOf = null;
 export async function signOut() {
   if (!(await mayLeave())) return;
-  signedOutOf = cookieSession()?.id ?? null;
   // This browser keeps no push subscription of theirs (the server forgets its computer with the sign-in).
   await alertsSignedOut();
   const key = getKey();
   // The page's requests still on their way are cancelled before the session ends (they would come back refused).
   changeIdentity();
   // On the browser's console session: the server ends it and clears the cookie.
-  if (!key && cookieSession()) await api("POST", "/logout").catch(() => {});
+  if (!key && cookieSession()) {
+    const refused = await api("POST", "/logout").then(() => null, (err) => err);
+    // Not over already (401), nor someone else's by now (409): this browser is still signed in, and the page says so.
+    if (refused && refused.status !== 401 && refused.status !== 409) {
+      render();
+      void resumeAlerts();
+      return showError(tx("The sign-out did not reach the server. Check the connection and try again before you leave this device."));
+    }
+    tellNewConsole("out");
+  }
   else if (key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")) await api("POST", "/logout").catch(() => {}); // alias until 1.0.48
   toSignInPage();
 }
@@ -446,17 +457,17 @@ let looking = null;
  * again in another tab meanwhile, and once its own sign-in ended. The same person goes on where they were, with what was
  * open and typed (drawn afresh when their role or sites changed), but not while they sign in in "Sign in again". For
  * anyone else the page is loaded again, and whoever stays on it keeps being asked to sign in: this tab never runs on a
- * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. One signed out on
- * purpose stays so until another session than that one is there.
+ * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. The sign-in
+ * page goes on with whoever signed in in another tab, but not while something is typed or sent there.
  */
 async function backAgain() {
   const before = me;
-  if (signedInHere() || signingInAgain() || !(before || signInPage?.isConnected)) return;
+  if (signedInHere() || signingIn() || !(before || signInPage?.isConnected)) return;
   const session = await (looking ??= browserSession().finally(() => (looking = null)));
   // Signed in here meanwhile (another look may have been faster) or about to, or signed out.
-  if (!session || me !== before || signedInHere() || signingInAgain()) return;
+  if (!session || me !== before || signedInHere() || signingIn()) return;
   if (!before) {
-    if (session.id === signedOutOf || !signInPage?.isConnected) return;
+    if (!signInPage?.isConnected) return;
     useSession(session);
     return render();
   }
@@ -478,11 +489,12 @@ async function backAgain() {
   }
 }
 /**
- * Whether the person is signing in in "Sign in again": they typed something there, or what they sent is being answered.
- * A password filled in by the browser or a password manager is there before they did anything: it does not count.
+ * Whether the person is signing in, in "Sign in again" or on the sign-in page: they typed something there, or what they
+ * sent is being answered. A password filled in by the browser or a password manager is there before they did anything: it
+ * does not count.
  */
-const signingInAgain = () =>
-  !!againDialog && (!!againDialog.querySelector('[aria-busy="true"]') || [...typedAgain].some((el) => el.isConnected && !!el.value && !el.matches(":autofill")));
+const signingIn = () => typingIn(againDialog, typedAgain) || (!!signInPage?.isConnected && typingIn(signInPage, typedSignIn));
+const typingIn = (el, typed) => !!el && (!!el.querySelector('[aria-busy="true"]') || [...typed].some((i) => i.isConnected && !!i.value && !i.matches(":autofill")));
 /**
  * Closes "Sign in again" though nobody signed in there. The person may be about to type their password (the click into
  * its field is what the tab was looked at again for): the focus goes to the title of what is open, not back into a text,
