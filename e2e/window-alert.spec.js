@@ -122,6 +122,39 @@ for (const [width, height, text] of [[360, 640, 16], [360, 640, 20], [390, 844, 
     }
   });
 
+test("an alert over a window with no room around it stands where the window says nothing, not on its words", async ({ page }) => {
+  await fromSources(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.evaluate(async () => {
+    const { h, modal } = await import("/admin/lib/ui.js");
+    const dlg = modal(
+      "Publish the page",
+      h(
+        "div",
+        {},
+        h("p", { text: "This is how the page will look." }),
+        // A preview still being drawn: nothing to read there yet.
+        h("div", { style: "height:160px" }),
+        h("p", { text: "Whoever has the address can read it, search engines too, until it is taken back." }),
+        h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: "Cancel", onclick: () => dlg.close() }), h("button", { class: "btn primary", type: "button", text: "Publish" })),
+      ),
+    );
+  });
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog.getByRole("button", { name: "Publish", exact: true })).toBeVisible();
+  // The screen just taller than the window.
+  const tall = await dialog.evaluate((d) => Math.ceil(d.getBoundingClientRect().height));
+  await page.setViewportSize({ width: 390, height: tall + 60 });
+  await alert(page);
+  await expect(toast(page)).toBeVisible();
+  await placed(page);
+  const at = await under(page);
+  expect(await dialog.evaluate((d) => d.querySelector(".dlg-body").scrollHeight - d.querySelector(".dlg-body").clientHeight), "the window does not scroll").toBeLessThanOrEqual(1);
+  expect(at.room, "no room around the window").toBeLessThan(at.height);
+  expect(at, JSON.stringify(at)).toMatchObject({ inWindow: true, buttons: [], words: [], onScreen: true });
+});
+
 test("an alert over a window that scrolls goes off the button that comes to rest under it", async ({ page, request }) => {
   const server = await (await request.post("/v1/admin/mcp-servers", { headers: headers(), data: { name: `al${Date.now().toString(36).slice(-6)}`, title: "Alert desk", url: "http://127.0.0.1:9/mcp" } })).json();
   try {
