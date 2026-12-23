@@ -31,8 +31,8 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/m_ai_a_test
-      # Two test files at a time, as in ci.yml: one after another they no longer fit in this job's limit.
-      TEST_DATABASES: 2
+      # Three test files at a time, as in ci.yml: one after another they no longer fit in this job's limit.
+      TEST_DATABASES: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

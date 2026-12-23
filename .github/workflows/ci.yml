@@ -40,9 +40,9 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/m_ai_a_test
-      # The server's test files two at a time, each worker with a database of its own (apps/server/vitest.config.ts):
+      # The server's test files three at a time, each worker with a database of its own (apps/server/vitest.config.ts):
       # one after another they took 16 to 23 minutes.
-      TEST_DATABASES: 2
+      TEST_DATABASES: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
