@@ -174,7 +174,7 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
     // By the page's own width: four across where each keeps its words on one line (a laptop beside the side menu, @5xl),
     // else two by two, so a phone shows them without a long scroll. Where two would not hold their longest word
     // («aggiornamento»: a phone at 125 % text, under @xs) they are one under the other, each a line with its icon beside
-    // its words, as on a wider screen: no taller than two rows of two.
+    // its words, as on a wider screen.
     <div className="@container/summary">
       <ul className="grid grid-cols-1 gap-3 @xs/summary:grid-cols-2 @5xl/summary:grid-cols-4" aria-label={t("Summary")}>
         {items.map((it) => (
