@@ -23,7 +23,8 @@ const ONE_DROP_AT_A_TIME = `
 
 export default async function (): Promise<void> {
   const first = process.env.TEST_DATABASE_URL;
-  if (!first) return; // what needs a database is skipped
+  // Without it the tests that need a database would be skipped, and the run green.
+  if (!first) throw new Error("TEST_DATABASES asks for databases of its own for each worker, but TEST_DATABASE_URL is not set.");
   const open = (url: string) => postgres(url, { max: 1, onnotice: () => {} });
   const sql = open(first);
   try {
