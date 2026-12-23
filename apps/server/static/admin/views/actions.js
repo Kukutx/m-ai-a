@@ -86,7 +86,7 @@ export async function actions(main) {
         : optionalEmpty(
             tx("Optional: no action is set up."),
             tx("Without actions the assistant answers from the knowledge base and, where that is on, passes the request to a person."),
-            tx("Whoever manages the program to connect prepares them."),
+            tx("You need the connection details from whoever manages the program."),
           ),
     ),
   );

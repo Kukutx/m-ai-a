@@ -129,7 +129,7 @@ export async function webhooks(main) {
         : optionalEmpty(
             tx("Optional: no webhook is set up."),
             tx("Without webhooks, conversations and requests for a person are still read in this console."),
-            tx("Whoever manages the program to notify prepares them."),
+            tx("You need the connection details from whoever manages the program."),
           ),
     ),
   );
