@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai
 import { ProgressRing } from "@m-ai-a/ui/components/chart";
 import { FieldHelp } from "@m-ai-a/ui/components/field";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
-import { RowAction, RowActions, RowMenu } from "@m-ai-a/ui/components/row-actions";
+import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
