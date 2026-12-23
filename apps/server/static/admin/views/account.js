@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ my account
 // The signed-in person's own sign-in: password, second factor, recovery codes and sessions; their alerts on this computer.
-import { me } from "../lib/auth.js";
+import { isPerson, me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
@@ -17,20 +17,20 @@ const codeOnly = (sec) => !!sec.totp && !!cookieSession();
 
 /** An error in words: the sign-in reasons first, then the console's usual texts. */
 const errorBox = (err, form) => {
-  const text = err instanceof ApiError ? (err.details?.reason === "step_up" ? tx("The current password or code is wrong.") : signInErrorText(err)) : passkeyCancelText(err);
+  const text = err instanceof ApiError ? (signInErrorText(err) ?? (err.details?.reason === "step_up" ? tx("The current password or code is wrong.") : null)) : passkeyCancelText(err);
   return text ? notice(text, true) : errorNotice(err, form);
 };
 
 const passwordInput = (autocomplete, name) => h("input", { type: "password", name, autocomplete, required: true, maxlength: 1024, spellcheck: "false", autocapitalize: "off" });
 
 export async function account(main) {
-  if (me?.type !== "user") {
-    // A provider's operator is a person, whose own account is elsewhere; an admin key is nobody's.
-    main.append(h("div", { class: "card" }, notice(me?.type === "operator" ? tx("You work here for the provider: your own password and two-step verification are in the provider's console.") : tx("You are signed in with an admin key: it has no account of its own."))));
+  if (!isPerson()) {
+    main.append(h("div", { class: "card" }, notice(tx("You are signed in with an admin key: it has no account of its own."))));
     return;
   }
   const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
-  main.append(visitorNameCard());
+  // The provider's staff answer no visitor.
+  if (me.type === "user") main.append(visitorNameCard());
   // Alerts on this computer (1.0.55), for people who answer requests.
   if (answers()) main.append(h("div", { class: "card" }, h("h2", { text: tx("Alerts on this device") }), alertsPanel()));
   // The e-mail reminder is the person's, wherever they sign in (shown only where the server sends e-mail).
@@ -126,9 +126,9 @@ function passwordCard(sec) {
 
 function factorCard(sec) {
   const missing = sec.secondFactorRequired && !sec.secondFactors.length;
-  // Owners and admins keep their last factor: no Remove for it.
+  // Owners and admins keep their last factor: no Remove for it. Nor for the provider's staff: the provider's console asks for one.
   const factorCount = (sec.totp ? 1 : 0) + sec.passkeys.length;
-  const keepLast = sec.secondFactorRequired && factorCount === 1;
+  const keepLast = (sec.secondFactorRequired || me.type === "operator") && factorCount === 1;
   const showCodes = (codes, dlg) => {
     const body = dlg.querySelector(".dlg-body");
     body.replaceChildren(recoveryCodesPanel(codes, me.email, () => (dlg.close(), route())));

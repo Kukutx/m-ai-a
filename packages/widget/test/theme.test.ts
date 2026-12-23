@@ -328,7 +328,7 @@ describe("theme resolution", () => {
     expect(token(themeCss(s), "--ga-z-index-open")).toBe("5000");
     expect(token(themeCss(state({ zIndexOpen: undefined })), "--ga-z-index-open")).toBe(String(DEFAULT_Z_INDEX_OPEN));
     // The declarations of the rule that starts with the selector (a line or a "}" before it).
-    const rule = (selector: string) => new RegExp(`(?:^|[}\\n])${selector.replace(/\./g, "\\.")}(?:,[^{]*)?\\{([^}]*)`).exec(STYLES)?.[1] ?? "";
+    const rule = (selector: string) => new RegExp(`(?:^|[}\\n])${selector.replace(/[.\\]/g, "\\$&")}(?:,[^{]*)?\\{([^}]*)`).exec(STYLES)?.[1] ?? "";
     expect(rule(".ga-panel")).toContain("z-index:var(--ga-z-index-open)");
     expect(rule(".ga-panel.ga-inline")).toContain("z-index:var(--ga-z-index)");
     expect(token(STYLES, "--ga-z-index-open")).toBe(String(DEFAULT_Z_INDEX_OPEN));

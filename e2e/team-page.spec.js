@@ -54,9 +54,9 @@ test("an operator's account card says their platform role alone", async ({ page 
   expect(organization).toBeTruthy();
   await expect(card).not.toContainText(organization);
   await expect(card).not.toHaveAttribute("title", new RegExp(organization));
-  // Their own sign-in is not here, and they did not come with an admin key.
-  await page.evaluate(() => (location.hash = "#/account"));
-  await expect(shown(page).locator(".card .notice")).toHaveText("Lavori qui per conto del fornitore: la tua password e la verifica in due passaggi si gestiscono nella console del fornitore.");
+  // Their own account is in the menu, as any person's (what is in it: console-next-tabs.spec.js, with a real sign-in).
+  await card.click();
+  await expect(page.locator(".account-menu").getByRole("button", { name: "Il mio account" })).toBeVisible();
 });
 
 test("an admin key's account page says it has no account of its own", async ({ page }) => {

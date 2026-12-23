@@ -366,8 +366,9 @@ export async function teams(main) {
 /**
  * «Transfer to…» in the Inbox: another group (or the general queue) and a note for the people who get it. A request a
  * person handles leaves them and waits in that group's queue; the visitor reads that it moved. `done` after it moved.
+ * `move` runs the request to the server, sent by a button of the dialog, for a page that follows what changes it.
  */
-export async function transferDialog(conv, done) {
+export async function transferDialog(conv, done, move = (send) => send()) {
   const list = await api("GET", "/teams");
   const current = conv.team?.id ?? null;
   const options = [...list.teams.map((t) => [t.id, t.name, t.status.open]), [null, tx("General queue"), true]].filter(([id]) => id !== current);
@@ -391,7 +392,7 @@ export async function transferDialog(conv, done) {
             fromTeamId: current,
           };
           try {
-            await api("POST", `/conversations/${encodeURIComponent(conv.id)}/transfer`, body);
+            await move(() => api("POST", `/conversations/${encodeURIComponent(conv.id)}/transfer`, body), e.submitter);
             saved();
             dlg.close();
             const name = options.find(([id]) => (id ?? "") === (picked?.value ?? ""))?.[1] ?? "";

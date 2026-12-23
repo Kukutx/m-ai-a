@@ -55,7 +55,7 @@ export async function settings(main) {
   const retentionWarning = h("p", {
     id: "retention-warning",
     class: "notice warn small",
-    style: "margin:0",
+    style: "margin-block:0",
     text: owner
       ? tx("Conversations are kept forever: set a retention period.")
       : tx("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period."),

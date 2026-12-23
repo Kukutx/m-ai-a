@@ -4715,7 +4715,7 @@ export const Me = z.object({
   tenantName: z.string().optional(),
   /**
    * True while the organization has the name the installation's first setup gave it ("Default", 1.0.55): the console
-   * does not show that name. False once it is renamed, and for every other organization.
+   * does not show that name, also beside other organizations (1.0.57). False once it is renamed, and for every other.
    */
   tenantNameFromSetup: z.boolean().optional(),
   /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
@@ -4740,6 +4740,13 @@ export const Me = z.object({
    * are and how many of them the caller belongs to (`mine`, 1.0.56; none for an API key).
    */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int(), mine: z.number().int().optional() }).optional(),
+  /**
+   * The provider's console is at `/console/platform` (1.0.57): only for an operator, where the new console is served; left
+   * out for everyone else. `this-sign-in`: it goes on with this sign-in, so the classic console takes the operator there
+   * after the sign-in and from its menu. `own-sign-in`: this one cannot be moved there (single sign-on, a passkey as the
+   * only second factor), so the menu opens it in another tab, where it asks for a sign-in of its own.
+   */
+  providerConsole: z.enum(["this-sign-in", "own-sign-in"]).optional(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -4812,7 +4819,7 @@ export const AuthMethods = z.object({
   password: z.object({ enabled: z.boolean(), forgotPassword: z.boolean() }),
   /** No console account has a password and no single sign-on is set up (a new installation): the admin key comes first. */
   keyFirst: z.boolean(),
-  /** The new console's preview is on (`CONSOLE_PREVIEW`): the session in the browser's cookie exists. Left out when off. */
+  /** The new console is offered to everyone (`CONSOLE_PREVIEW=true`). Left out when off, and with `platform`. */
   consolePreview: z.literal(true).optional(),
 });
 export type AuthMethods = z.infer<typeof AuthMethods>;
@@ -4830,14 +4837,41 @@ export const PasswordSignIn = z.object({ email: SignInEmail, password: PasswordT
 export const SecondFactorMethod = z.enum(["totp", "passkey", "recovery"]);
 export type SecondFactorMethod = z.infer<typeof SecondFactorMethod>;
 
+/** How a session confirms: a code of the person's authenticator app, the person's password (only without a second factor), or the key again (a key's session). */
+export const ConfirmProof = z.enum(["totp", "password", "key"]);
+export type ConfirmProof = z.infer<typeof ConfirmProof>;
+
+/** A session held in the browser's cookie, as the probe and the calls that set the cookie describe it (more on it below, at CONSOLE_HEADER). */
+export const ConsoleSessionInfo = z.object({
+  /** Public id: send it as CONSOLE_SESSION_HEADER. Not a credential. */
+  id: z.string(),
+  expiresAt: Timestamp,
+  /** The session ends this many minutes after the last request from a console page (0: no such limit): send POST /v1/admin/session/keep-alive while a page is open. */
+  idleMinutes: z.number().int().min(0),
+  method: z.enum(["sso", "password", "key"]),
+  factor: SecondFactorMethod.nullable(),
+  actor: z.object({ type: z.enum(["api_key", "user"]), id: Id, name: z.string().nullable(), email: z.string().nullable(), role: Role }),
+  tenantId: Id,
+  /** The proofs this session can confirm with now (empty: none in this version, e.g. single sign-on). */
+  confirmWith: z.array(ConfirmProof),
+});
+export type ConsoleSessionInfo = z.infer<typeof ConsoleSessionInfo>;
+
 /**
  * Where a password sign-in goes next: `done` (a console session, as POST /auth/session gives), `second-factor`
  * (send a code or passkey with `pending`), or `setup` (owners and admins set up a second factor first; `postponable`
- * until `dueAt`). `pending` lasts 5 minutes and opens nothing but the next step.
+ * until `dueAt`). `pending` lasts 5 minutes and opens nothing but the next step, asked from the same console.
+ *
+ * Asked from a page of the new console (CONSOLE_HEADER) where it is served, the sign-in ends in the browser's cookie
+ * (1.0.57): `done` then has `session`, which names it, and no `token`.
  */
 export const SignInStep = z.discriminatedUnion("next", [
   ConsoleLogin.extend({
     next: z.literal("done"),
+    /** The session's bearer token; left out when the session is in the browser's cookie. */
+    token: z.string().optional(),
+    /** The session in the browser's cookie, when the sign-in was asked from the new console. */
+    session: ConsoleSessionInfo.optional(),
     /** Shown once, right after a second factor was set up. */
     recoveryCodes: z.array(z.string()).optional(),
     /** After signing in with a recovery code: how many are left. */
@@ -4937,16 +4971,20 @@ export const MySecurity = z.object({
 export type MySecurity = z.infer<typeof MySecurity>;
 
 // ---------------------------------------------------------------------------
-// The console's session in the browser (1.0.52, only with CONSOLE_PREVIEW; ADR 0008). An HttpOnly cookie the page
-// cannot read; every request with it carries CONSOLE_HEADER (value "1") and, to /v1/admin, CONSOLE_SESSION_HEADER with
-// the session's public id. Refusals carry `details.reason`: console_header, fetch_site, origin (+ `expected`),
-// session_ended, session_changed (+ `session`), cookie_ambiguous, json_required, credential_invalid,
-// confirm_unavailable, confirm_required (+ `action`, `methods`), step_up (+ `methods`), cookie_only.
+// The console's session in the browser (1.0.52, where the new console is served: CONSOLE_PREVIEW; ADR 0008). An HttpOnly
+// cookie the page cannot read; every request with it carries CONSOLE_HEADER (value "1") and, to /v1/admin,
+// CONSOLE_SESSION_HEADER with the session's public id. Refusals carry `details.reason`: console_header, fetch_site,
+// origin (+ `expected`), session_ended, session_changed (+ `session`), cookie_ambiguous, json_required,
+// credential_invalid, confirm_unavailable, confirm_required (+ `action`, `methods`), step_up (+ `methods`),
+// cookie_only, support_ended (the support session the tab names is over; the operator's own is not).
 // ---------------------------------------------------------------------------
 
 /** Sent with every request of a console page (the value is "1"): a page of another site cannot send it. */
 export const CONSOLE_HEADER = "x-m-ai-a-console";
-/** The public id of the session the tab believes it is in, with every request to /v1/admin on the cookie. */
+/**
+ * The public id of the session the tab believes it is in, with every request to /v1/admin on the cookie. An operator's
+ * tab inside a customer's console names its support session instead (SupportSessionStarted.session).
+ */
 export const CONSOLE_SESSION_HEADER = "x-m-ai-a-session";
 
 /**
@@ -4981,25 +5019,6 @@ export const ConfirmAction = z.enum([
 ]);
 export type ConfirmAction = z.infer<typeof ConfirmAction>;
 
-/** How a session confirms: a code of the person's authenticator app, the person's password (only without a second factor), or the key again (a key's session). */
-export const ConfirmProof = z.enum(["totp", "password", "key"]);
-export type ConfirmProof = z.infer<typeof ConfirmProof>;
-
-/** A session held in the browser's cookie, as the probe, the hand-over and the key sign-in describe it. */
-export const ConsoleSessionInfo = z.object({
-  /** Public id: send it as CONSOLE_SESSION_HEADER. Not a credential. */
-  id: z.string(),
-  expiresAt: Timestamp,
-  /** The session ends this many minutes after the last request from a console page (0: no such limit): send POST /v1/admin/session/keep-alive while a page is open. */
-  idleMinutes: z.number().int().min(0),
-  method: z.enum(["sso", "password", "key"]),
-  factor: SecondFactorMethod.nullable(),
-  actor: z.object({ type: z.enum(["api_key", "user"]), id: Id, name: z.string().nullable(), email: z.string().nullable(), role: Role }),
-  tenantId: Id,
-  /** The proofs this session can confirm with now (empty: none in this version, e.g. single sign-on). */
-  confirmWith: z.array(ConfirmProof),
-});
-export type ConsoleSessionInfo = z.infer<typeof ConsoleSessionInfo>;
 /** GET /auth/console-session: the cookie's session, or null. */
 export const ConsoleSessionProbe = z.object({ session: ConsoleSessionInfo.nullable() });
 export type ConsoleSessionProbe = z.infer<typeof ConsoleSessionProbe>;

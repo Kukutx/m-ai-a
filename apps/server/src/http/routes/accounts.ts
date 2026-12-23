@@ -74,7 +74,7 @@ export function accountRoutes(app: Hono<AppEnv>, s: Services): void {
         return issueLink(tx, u.id, body.purpose, `${actor.type}:${actor.id}`);
       });
       const url = await linkFor(sql, cfg, { tenantId: account.tenant_id }, link.token);
-      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, cfg);
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name });
       const text =
         body.purpose === "invite"
           ? mailText({ kind: "invite", organisation, inviter: actor.type === "user" ? actorName(c) : null, url, hours: LINK_SECONDS.invite / 3600 })

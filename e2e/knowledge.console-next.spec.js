@@ -28,23 +28,26 @@ async function withDatabase(fn) {
   }
 }
 
-/** A session of a new person with this role, as the sign-in would give it (no password to type). */
-async function sessionOf(request, role) {
+/** Signs the browser in as a new person with this role: their session in its cookie, as the sign-in would put it (no password to type). */
+async function signedInAs(context, request, role) {
   const email = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
   const { id } = await admin(request, "POST", "/users", { email, name: `${role[0].toUpperCase()}${role.slice(1)} Example`, role });
-  const { createLoginCode, redeemLoginCode } = await import(pathToFileURL(join(server, "dist", "auth", "console.js")).href);
-  return withDatabase(async (sql) => (await redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: "e2e" })).token);
+  const { createCookieSession } = await import(pathToFileURL(join(server, "dist", "auth", "cookieSession.js")).href);
+  const made = await withDatabase((sql) => sql.begin((tx) => createCookieSession(tx, { userId: id }, { method: "password", factor: null, hours: 1, ip: null, userAgent: "e2e" })));
+  await context.addCookies([{ name: "ga_console", value: made.token, url: `http://localhost:${preview.port}`, httpOnly: true, sameSite: "Strict" }]);
 }
 
-/** Opens Knowledge signed in with a credential (the admin key, or a person's session), in English unless told. */
-async function openKnowledge(page, { credential = key(), lang = "en" } = {}) {
+/** Opens Knowledge, signing in with the admin key unless the browser is signed in already, in English unless told. */
+async function openKnowledge(page, { signedIn = false, lang = "en" } = {}) {
   await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
   await page.goto("/console/knowledge");
-  const field = await nextKeyField(page);
-  await field.fill(credential);
-  await field.press("Enter");
-  // The sign-in page has its own heading: Knowledge's is the one once the sign-in has gone.
-  await expect(field).toBeHidden();
+  if (!signedIn) {
+    const field = await nextKeyField(page);
+    await field.fill(key());
+    await field.press("Enter");
+    // The sign-in page has its own heading: Knowledge's is the one once the sign-in has gone.
+    await expect(field).toBeHidden();
+  }
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
@@ -534,7 +537,8 @@ test.describe("Knowledge, computer", () => {
     const s = await admin(request, "POST", "/sources", { name: "E2E read only", type: "answers", url: null, access: ["public"], maxPages: 1 });
     await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "Read-only question?", answer: "Read-only answer." });
     try {
-      await openKnowledge(page, { credential: await sessionOf(request, "viewer") });
+      await signedInAs(page.context(), request, "viewer");
+      await openKnowledge(page, { signedIn: true });
       await expect(page.getByRole("button", { name: "Add knowledge" })).toHaveCount(0);
       await expect(sourceRow(page, "Getting started (demo)").getByRole("button", { name: "Sync" })).toHaveCount(0);
       await sourceRow(page, "E2E read only").getByRole("button", { name: "Answers: E2E read only", exact: true }).click();

@@ -6,7 +6,7 @@
 // it went by e-mail and to whom (mailReplyMark), so the next person does not take it for one the visitor read in the chat,
 // or that the mail server did not confirm it (it may have gone out: nothing sends it again).
 import { tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice } from "../lib/ui.js";
+import { announce, api, busySubmit, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice, present } from "../lib/ui.js";
 
 /** Why a reply cannot go by e-mail (GET .../reply/email `reason`, and the 409s of sending). */
 const REASONS = () => ({
@@ -23,8 +23,9 @@ const REASONS = () => ({
 /**
  * «Send by e-mail» among the reply box's tools, for a request whose person left an e-mail address (null otherwise, and on a
  * channel, where the chat is the way back). The text in the reply box goes into the dialog, and leaves the box once sent.
+ * `boxNow`: the reply box on screen, another one if the page was drawn again meanwhile; `sending` runs the sending itself.
  */
-export function mailReplyButton(id, state, input) {
+export function mailReplyButton(id, state, input, { boxNow = () => input, sending = (send) => send() } = {}) {
   const to = state?.handoffContact?.email;
   if (!to || state?.channel) return null;
   const path = `/conversations/${encodeURIComponent(id)}/reply/email`;
@@ -38,7 +39,7 @@ export function mailReplyButton(id, state, input) {
       type: "button",
       "aria-label": tx("Send by e-mail"),
       title: tx("Send by e-mail"),
-      onclick: async () => openDialog(path, to, await status, input),
+      onclick: async () => openDialog(path, to, await status, input, { boxNow, sending }),
     },
     icon("mail"),
     label,
@@ -75,7 +76,7 @@ function keepSendInRow(button, label) {
 const newKey = () =>
   typeof crypto?.randomUUID === "function" ? crypto.randomUUID().replace(/-/g, "") : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
-function openDialog(path, shown, status, input) {
+function openDialog(path, shown, status, input, { boxNow, sending }) {
   const reasons = REASONS();
   let to = status?.to ?? shown;
   const key = newKey();
@@ -100,7 +101,7 @@ function openDialog(path, shown, status, input) {
           if (!content) return;
           let sent;
           try {
-            sent = await api("POST", path, { content, to, key });
+            sent = await sending(() => api("POST", path, { content, to, key }));
           } catch (err) {
             const d = err?.details;
             const reason =
@@ -117,9 +118,10 @@ function openDialog(path, shown, status, input) {
           }
           saved();
           // What was in the reply box went by e-mail: it leaves the box, which then counts as unsaved no longer.
-          if (input && fromBox.trim() && input.value === fromBox) {
-            input.value = "";
-            input.dispatchEvent(new Event("input", { bubbles: true }));
+          for (const box of present([input, boxNow()])) {
+            if (!fromBox.trim() || box.value !== fromBox) continue;
+            box.value = "";
+            box.dispatchEvent(new Event("input", { bubbles: true }));
           }
           dlg.close();
           // 202: the mail server did not confirm it; it may have gone out, so it is kept, marked, and not sent again.

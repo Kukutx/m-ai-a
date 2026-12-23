@@ -16,10 +16,14 @@ test("a channel's connection form fits a phone, a saved secret's hint with its l
   expect(created.status()).toBe(201);
   const id = (await created.json()).widget.id;
   try {
+    // Not connected yet: the list says it once, in the badge.
+    await signIn(page);
+    await page.goto("/admin/#/channels");
+    await expect(page.locator("tr", { hasText: name }).locator(".row-head-line")).toHaveText(/^\s*not connected\s*$/i);
     // Saved while off: nothing is sent to the provider.
     const saved = await request.put(`/v1/admin/widgets/${id}/channel`, { headers: headers(), data: { provider: "whatsapp", settings: { phoneNumberId: "100000000000001" }, secrets: { accessToken: "e2e-token-not-real" } } });
     expect(saved.status()).toBe(200);
-    await signIn(page);
+    await page.reload();
     // The menu is a drawer on a phone.
     await page.locator(".mobilebar button[aria-label='Menu']").click();
     await openPage(page, "channels");
