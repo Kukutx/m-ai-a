@@ -648,8 +648,8 @@ const reminderLabel = (m) => (m === 60 ? tx("After 1 hour") : m % 60 === 0 ? tx(
 const escalationHint = () =>
   me?.teams?.count
     ? me.teams.label === "offices"
-      ? tx("If nobody takes an office's request, administrators outside the office also get an alert on their computer.")
-      : tx("If nobody takes a group's request, administrators outside the group also get an alert on their computer.")
+      ? tx("If nobody takes an office's request, administrators outside the office also get an alert on their device.")
+      : tx("If nobody takes a group's request, administrators outside the group also get an alert on their device.")
     : null;
 
 export function mailCard(saved) {
