@@ -437,7 +437,7 @@ describe("an answer that comes late", () => {
   const LINK = { purpose: "reset", email: "sam@example.com", organisation: null, minPasswordLength: 12 };
   const TOTP = { secret: "ABCD EFGH IJKL MNOP", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml;base64,PHN2Zy8+" };
   const CODES = { next: "done", session: SESSION, recoveryCodes: ["AAAA-BBBB-CCCC"] };
-  const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
+  const press = async (name: string | RegExp) => void fireEvent.click(await screen.findByRole("button", { name }));
   const setUp = { "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2099-01-01T00:00:00.000Z" }) };
   const newPassword = async () => {
     for (const field of ["New password", "Repeat the password"]) fireEvent.change(await screen.findByLabelText(field), { target: { value: "a long walk by the quiet river" } });

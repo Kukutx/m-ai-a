@@ -161,7 +161,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
 
   /** Goes on with a session, once the server says who it is. False: something else happened meanwhile, or it is no longer `wanted`. */
   const take = React.useCallback(
-    async (id: string, idle: number, wanted = () => true): Promise<boolean> => {
+    async (id: string, idle: number, wanted: () => boolean = () => true): Promise<boolean> => {
       const move = ++moves.current;
       // A session refused here is a failed sign-in, not an ended session: it is named with this check only.
       const me = await api<Me>("/v1/admin/me", { session: id });
@@ -368,7 +368,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   }, [forget, leaveTo, setState]);
 
   const value = React.useMemo<SessionApi>(() => {
-    const signedIn = async (started: ConsoleSessionInfo, wanted = () => true) => {
+    const signedIn = async (started: ConsoleSessionInfo, wanted: () => boolean = () => true) => {
       await take(started.id, started.idleMinutes, wanted);
       if (wanted()) others.current?.postMessage("in");
     };
