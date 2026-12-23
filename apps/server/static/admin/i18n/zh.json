@@ -3947,6 +3947,7 @@
 "Only the answers given on your sites count.": "只统计你负责的网站上的回答。",
 "Conversations are kept for 1 day.": "对话只保留 1 天。",
 "Conversations are kept for {0} days.": "对话只保留 {0} 天。",
+"There are no answers before {0}.": "{0} 之前没有回答。",
 "Never cited does not mean useless: perhaps nobody has asked about it yet.": "从未引用不代表没用：可能还没有人问到。",
 "added on {0}": "添加于 {0}",
 "last on {0}": "最近一次：{0}",

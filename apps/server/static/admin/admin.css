@@ -1329,10 +1329,11 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 /* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog. */
+.sp{padding-bottom:var(--space-6)}
 .sp-top{margin-bottom:var(--space-2)}
 @media (min-width:761px){.sp-filters{display:contents}.sp-filters input[type=search]{flex:1 1 14rem;width:auto;min-width:0}}
 /* «Filters» is as wide as the list; its panel, over it, needs room in a window with a short list. */
-@media (max-width:760px){.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
+@media (max-width:760px){.sp{padding-bottom:3rem}.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
 @media (max-width:600px){.sp:has(.filter-panel.open){min-height:18rem}}
 .sp-count{margin:0 0 var(--space-2)}
 .sp-title{overflow-wrap:anywhere;font-weight:600}
@@ -1529,6 +1530,8 @@ tbody tr td{transition:background-color .1s}
 /* Clear of a dialog's footer (its Save); on a page with a save bar, above the bar's place at the bottom of the window also
    while no bar is there, so it does not move when one comes or goes. A bar elsewhere: lib/saving.js keepOffBars. */
 body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
+/* The documents window has no footer: the notice stands at the foot of the screen, and the list's end scrolls clear of it. */
+body:has(dialog[open] .sp) .toast-host{bottom:calc(var(--space-6) + env(safe-area-inset-bottom))}
 body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-3))}
 @media (max-width:640px){
   .toast-host{inset:auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);width:auto;max-width:none}

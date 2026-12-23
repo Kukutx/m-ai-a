@@ -78,7 +78,21 @@ test("a document is left out, found among those not used, and used again", async
     // The same button with its other word keeps the focus.
     await expect(fees.getByRole("button", { name: /^Use again/ })).toBeFocused();
     await expect(dialog.getByText("5 documents · 1 not used")).toBeVisible();
-    await expect(dialog.locator(".toast-text")).toHaveText("The answers no longer use it. Its text stays up to date.");
+    const said = dialog.locator(".toast-text");
+    await expect(said).toHaveText("The answers no longer use it. Its text stays up to date.");
+    // The notice covers no button of the last row once the list is at its end, on a phone too.
+    for (const [width, height] of [[1366, 480], [390, 560]]) {
+      const was = page.viewportSize();
+      await page.setViewportSize({ width, height });
+      const free = await dialog.evaluate((el) => {
+        const body = el.querySelector(".dlg-body");
+        body.scrollTop = body.scrollHeight;
+        const row = [...el.querySelectorAll("tbody tr")].at(-1).getBoundingClientRect();
+        return el.querySelector(".toast-host").getBoundingClientRect().top - row.bottom;
+      });
+      expect(free, `room between the last row and the notice at ${width}`).toBeGreaterThanOrEqual(0);
+      await page.setViewportSize(was);
+    }
     expect(await now()).toMatchObject({ documentCount: 5, leftOutPages: 1 });
     await dialog.getByRole("button", { name: "Undo" }).click();
     await expect(fees.getByText("not used", { exact: true })).toHaveCount(0);
@@ -127,6 +141,8 @@ test("the documents say how often answers cite them, and which ones are never ci
       await expect(dialog.getByText(/^Answers from .+ to .+: \d+\. Answers that cite this source: 2\.$/)).toBeVisible();
       await dialog.getByLabel("Answers", { exact: true }).selectOption({ label: "Last 12 months" });
       await expect(cell(/Fees/)).toHaveText(/^in 2 answers/);
+      // Twelve months asked for, half a year of answers: the period says why it starts there.
+      await expect(dialog.getByText(/^Answers from .+\. There are no answers before \d[^.]*\.$/)).toBeVisible();
       const show = dialog.getByLabel("Show", { exact: true });
       await show.selectOption({ label: "Cited, the most cited first" });
       await expect(dialog.getByRole("row")).toHaveCount(3);

@@ -86,6 +86,14 @@ export async function sourcePagesDialog(s) {
   const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more"), onclick: safely(() => load(false)) });
 
   const filtered = () => !!search.value.trim() || show.value !== "all";
+  /** Whether the period starts at the first message there is, on a later day than the first one asked for. */
+  const startsLate = () => {
+    const second = new Date(cited.to);
+    second.setDate(second.getDate() - cited.days + 2);
+    second.setHours(0, 0, 0, 0);
+    return !cited.keptDays && Date.parse(cited.from) >= second.getTime();
+  };
+
   const drawCounts = () => {
     count.textContent = [filtered() ? plural(total, tx("1 document found"), tx("{0} documents found", fmtNumber(total))) : documents(pages), leftOut ? notUsed(leftOut) : null].filter(Boolean).join(" · ");
     count.hidden = !pages;
@@ -95,6 +103,7 @@ export async function sourcePagesDialog(s) {
         cited.answers
           ? tx("Answers from {0} to {1}: {2}. Answers that cite this source: {3}.", day(cited.from), day(cited.to), fmtNumber(cited.answers), fmtNumber(cited.citing))
           : tx("No answers from {0} to {1}: there is nothing to count.", day(cited.from), day(cited.to)),
+        cited.answers && startsLate() ? tx("There are no answers before {0}.", day(cited.from)) : null,
         cited.yourSites ? tx("Only the answers given on your sites count.") : null,
         cited.keptDays ? plural(cited.keptDays, tx("Conversations are kept for 1 day."), tx("Conversations are kept for {0} days.", fmtNumber(cited.keptDays))) : null,
         cited.answers && show.value === "never_cited" ? tx("Never cited does not mean useless: perhaps nobody has asked about it yet.") : null,
