@@ -18,6 +18,8 @@ import {
   channelSubject,
   createConversation,
   getAssistant,
+  GONE_COLUMNS,
+  goneRows,
   handoffEnded,
   handoffEndedAt,
   handoffOf,
@@ -31,10 +33,12 @@ import {
   waitExpiry,
   type AssistantRow,
   type ConversationRow,
+  type GoneRow,
   type WidgetRow,
 } from "../db/store.js";
 import { cachedSector } from "../lib/sector.js";
 import type { Services } from "../http/env.js";
+import type { GoneConversation } from "../runs/events.js";
 import { addressOf, labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
@@ -1576,6 +1580,7 @@ export class ChannelService {
     // Certain only by two different times of the provider's own: where a press has none, its time is that of its arrival.
     const timed = (x: Pick<No, "kind">) => !(x.kind === "choice" && ctx.adapter.pressesUntimed);
     const before = (x: Pick<No, "kind" | "sent_at">) => timed(x) && timed(yes) && x.sent_at < yes.sent_at;
+    let deleted: GoneConversation[] = [];
     // In one transaction with its audit row: erased and recorded, or neither.
     const done = await sql.begin(async (tx): Promise<"erased" | "elsewhere" | No[]> => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
@@ -1604,7 +1609,8 @@ export class ChannelService {
         SELECT r.id FROM runs r JOIN conversations c ON c.id = r.conversation_id
         WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
       for (const r of running) this.s.executor.cancelLocal(r.id);
-      const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
+      const conversations = await tx<GoneRow[]>`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING ${GONE_COLUMNS(tx)}`;
+      deleted = goneRows(conversations);
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Nothing was left: erased, recorded and confirmed already.
       if (!thread && !conversations.length && !memories.length) return "elsewhere";
@@ -1640,6 +1646,7 @@ export class ChannelService {
       return "erased";
     });
     if (Array.isArray(done)) return done;
+    await this.s.bus.conversationsGone(deleted);
     ctx.erased = true;
     if (done === "elsewhere") return null;
     await this.pace(ctx);

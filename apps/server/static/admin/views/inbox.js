@@ -6,7 +6,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, pageWidth, placeMenu, present, safely, showError } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
-import { keepCurrent } from "../lib/live.js";
+import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, countSince, saveAlertSettings, showWith } from "../lib/waiting.js";
@@ -550,8 +550,8 @@ export async function inbox(main) {
     return p.toString();
   };
   // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`).
-  const readCounts = async () => {
-    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`).catch(() => null);
+  const readCounts = async (background = null) => {
+    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, false, background).catch(() => null);
     const [own, all] = await Promise.all([read(filterQuery()), team === "mine" ? read(filterQuery(true)) : null]);
     return own && { ...own, everywhere: all };
   };
@@ -578,7 +578,7 @@ export async function inbox(main) {
   const views = VIEWS(hours);
   const view = views.find((v) => v.id === tab) ?? views[0];
   const { widgets, assistants, siteName } = src;
-  const fetchPage = (after) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
+  const fetchPage = (after, background = null) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
   // The request open, read with the list: its page is drawn once, whole.
   const [first, conv] = await Promise.all([
     fetchPage(),
@@ -715,6 +715,8 @@ export async function inbox(main) {
   // ------------------------------------------------------------ list (middle)
   const list = h("div", { class: "ib-list", role: "list" });
   const nodes = new Map();
+  /** Rows no longer in the list, kept where they are while someone's hand is at it (arrange). */
+  const gone = new Set();
   // Each request picked, with how it was handled when picked (1.0.55): a bulk close sends that, so one that changed
   // hands before the close was asked stays as it is and is named, even when a refresh drew the change on its row.
   const selected = new Map();
@@ -871,6 +873,9 @@ export async function inbox(main) {
     const open = el.querySelector(".ib-open");
     open.href = hrefOf({ c: c.id });
     el.classList.toggle("current", c.id === openId);
+    el.classList.toggle("is-gone", gone.has(c.id));
+    if (gone.has(c.id)) el.title = tx("No longer in this list");
+    else el.removeAttribute("title");
     if (c.id === openId) open.setAttribute("aria-current", "true");
     else open.removeAttribute("aria-current");
     const check = el.querySelector(".ib-check");
@@ -1004,6 +1009,7 @@ export async function inbox(main) {
   };
   let kept = null;
   more.onclick = safely(async () => {
+    arrange(true);
     const page = await fetchPage(cursor);
     const known = new Set(items.map((c) => c.id));
     items = [...items, ...page.items.filter((c) => !known.has(c.id))];
@@ -1128,6 +1134,7 @@ export async function inbox(main) {
     return b.top < Math.min(box.bottom, innerHeight) && b.bottom > Math.max(box.top, 0);
   };
   newPill.addEventListener("click", () => {
+    arrange(true);
     newRow?.scrollIntoView({ block: "nearest" });
     newRow?.querySelector(".ib-open")?.focus({ preventScroll: true });
     newPill.hidden = true;
@@ -1138,6 +1145,10 @@ export async function inbox(main) {
   };
   list.addEventListener("scroll", seen, { passive: true });
   addEventListener("scroll", seen, { passive: true });
+  const pillText = (n, up) =>
+    (newPill.textContent = up
+      ? plural(n, tx("{0} new request ↑", fmtNumber(n)), tx("{0} new requests ↑", fmtNumber(n)))
+      : plural(n, tx("{0} new request ↓", fmtNumber(n)), tx("{0} new requests ↓", fmtNumber(n))));
   const showNew = (ids) => {
     const rows = ids.map((cid) => nodes.get(cid)).filter(Boolean);
     for (const r of rows) {
@@ -1146,9 +1157,9 @@ export async function inbox(main) {
       r.classList.add("ib-new");
     }
     const out = rows.filter((r) => !inSight(r));
-    newRow = out[0] ?? null;
+    newRow = out[0] ?? rows[0] ?? null;
     newPill.hidden = !out.length;
-    if (out.length) newPill.textContent = plural(out.length, tx("{0} new request ↓", fmtNumber(out.length)), tx("{0} new requests ↓", fmtNumber(out.length)));
+    if (out.length) pillText(out.length, newRow.getBoundingClientRect().top < list.getBoundingClientRect().top);
   };
   const resolvedBox = resolved
     ? h("div", { class: "notice ok ib-resolved", role: "status", tabindex: "-1" }, h("span", { dir: "auto", text: tx("Request resolved: {0}.", resolved.title) }), " ", h("a", { href: `#/inbox?${new URLSearchParams({ tab: "resolved", c: resolved.id })}`, text: tx("Open") }))
@@ -1466,12 +1477,12 @@ export async function inbox(main) {
   let checking = null;
   const checkOpen = () => (checking ??= checkOnce().finally(() => (checking = null)));
   /** The list as far as it was read: { fresh, next }. */
-  const readList = async () => {
+  const readList = async (background) => {
     const pages = Math.max(1, Math.ceil(items.length / PAGE));
     const fresh = [];
     let next = null;
     for (let i = 0; i < pages; i++) {
-      const page = await fetchPage(next);
+      const page = await fetchPage(next, background);
       fresh.push(...page.items);
       next = page.nextCursor;
       if (!next) break;
@@ -1480,40 +1491,99 @@ export async function inbox(main) {
   };
   // Every request waiting is in this list: the menu's number is read from it.
   const everyWaiting = view.id === "waiting" && !filterQuery();
-  // Requests that came in while nobody looked: their rows light up once someone does.
-  let unseen = [];
-  const lookedAt = () => {
-    if (!list.isConnected) return document.removeEventListener("visibilitychange", lookedAt);
-    if (document.visibilityState === "hidden" || !unseen.length) return;
-    showNew(unseen);
-    unseen = [];
+  /** The numbers as they were when the list was last read. */
+  let listed = counts;
+  /** The list as last read ({ fresh, next }), while someone's hand is at the rows (lib/live.js handAt). */
+  let latest = null;
+  let arranging = null;
+  /** The one the rows show already, as far as they may; and the new ones the button is about: their place is above. */
+  let laid = null;
+  let above = [];
+  /** New ones said to a screen reader already. */
+  const announced = new Set();
+  /**
+   * The latest list takes its place. While someone's hand is at the rows none of them moves: what changed in a row shows
+   * in it, one no longer in the list stays there, pale, and new ones come in only after the last; a button says how many
+   * others there are. `asked`: the button, or «Load more».
+   */
+  const arrange = (asked) => {
+    clearTimeout(arranging);
+    if (!latest || !list.isConnected) return;
+    const free = asked === true || !handAt(list);
+    if (!free && laid === latest) return void (arranging = setTimeout(arrange, HAND_LOOK));
+    const fresh = keepOpen(latest.fresh);
+    const now = new Map(fresh.map((c) => [c.id, c]));
+    const here = new Set(items.map((c) => c.id));
+    const after = fresh.map((c) => here.has(c.id)).lastIndexOf(true);
+    const last = fresh.slice(after + 1);
+    // The button's own words go with those it was about.
+    if (above.length) newPill.hidden = true;
+    above = fresh.slice(0, after + 1).filter((c) => !here.has(c.id));
+    const stay = fresh.filter((c) => here.has(c.id));
+    const still = !above.length && stay.length === items.length && stay.every((c, i) => c.id === items[i].id);
+    // Rows that only moved up from the next page, which was not on the screen, are not news.
+    const news = cursor ? above : [...above, ...last];
+    const unheard = news.filter((c) => !announced.has(c.id)).length;
+    news.forEach((c) => announced.add(c.id));
+    gone.clear();
+    cursor = latest.next;
+    if (still || free) {
+      items = fresh;
+      latest = null;
+      above = [];
+      drawList();
+      if (news.length) showNew(news.map((c) => c.id));
+    } else {
+      laid = latest;
+      for (const c of items) {
+        if (now.has(c.id)) continue;
+        gone.add(c.id);
+        // Its tick goes at once: what the bar does is for the others.
+        selected.delete(c.id);
+        const el = nodes.get(c.id);
+        el?.classList.remove("picked");
+        if (el?.querySelector(".ib-check")) el.querySelector(".ib-check").checked = false;
+      }
+      items = [...items.map((c) => now.get(c.id) ?? c), ...last];
+      drawList();
+      if (last.length && news.includes(last[0])) showNew(last.map((c) => c.id));
+      if (above.length) {
+        newRow = null;
+        newPill.hidden = false;
+        pillText(above.length, true);
+      }
+      // As soon as the hand has gone.
+      arranging = setTimeout(arrange, HAND_LOOK);
+    }
+    if (unheard) announce(plural(unheard, tx("{0} new conversation in this list.", fmtNumber(unheard)), tx("{0} new conversations in this list.", fmtNumber(unheard))));
   };
-  document.addEventListener("visibilitychange", lookedAt);
   /** One round of the page's refresh (lib/live.js): the list, the numbers beside the views, the menu's and the title's, drawn at once. */
-  const readAgain = async ({ at, all, request, ids, current }) => {
+  const readAgain = async ({ at, all, request, ids, signal, current }) => {
     // The number of requests waiting and those beside the views change with a request, not with a message in one.
-    const list$ = readList();
-    const numbers = request ? readCounts() : null;
-    const number = request ? countSince(at, everyWaiting ? { at: Date.now(), items: list$.then((r) => (r.next ? null : r.fresh), () => null) } : null) : null;
-    const read = Promise.all([list$, numbers]);
+    const numbers = request ? readCounts({ signal }) : null;
+    // «Mine» and «Active» hold what people handle: a request that is not in them changes them only with their number.
+    const theirs = all || !request || (view.id !== "mine" && view.id !== "active") || items.some((c) => ids.has(c.id));
+    const rows = theirs ? readList({ signal }) : numbers.then((now) => (now && countOf(view, now) === countOf(view, listed) ? null : readList({ signal })));
+    const lent = everyWaiting ? { at: Date.now(), items: rows.then((r) => (r.next ? null : r.fresh)), signal } : null;
+    lent?.items.catch(() => {});
+    const number = request ? countSince(at, lent, true) : null;
+    const read = Promise.all([rows, numbers]);
     if (request) showWith(Promise.allSettled([read, number]), 1500);
-    const [{ fresh, next }, now] = await read;
+    const [found, now] = await read;
     // Another tab may be asking for it: the list does not wait for long.
     if (number) await Promise.race([number, new Promise((go) => setTimeout(go, 1000))]);
     if (!current()) return false;
-    const known = new Set(items.map((c) => c.id));
-    const newIds = fresh.filter((c) => !known.has(c.id)).map((c) => c.id);
-    const added = newIds.length;
-    items = keepOpen(fresh);
-    cursor = next;
-    drawList();
-    if (added && document.visibilityState === "hidden") unseen.push(...newIds);
-    else if (added) showNew(newIds);
+    if (found) {
+      latest = found;
+      arrange();
+      if (request) listed = now;
+    }
     drawOldest();
     if (now) drawCounts(now);
-    if (added) announce(plural(added, tx("{0} new conversation in this list.", fmtNumber(added)), tx("{0} new conversations in this list.", fmtNumber(added))));
     // Its own events tell of the request open; read again with the slow check too, in case.
     if (all || (request && ids.has(openId))) checkOpen().catch(() => {});
+    // The numbers without an answer: the round is not over (lib/live.js).
+    if (request && !now) throw new Error("the numbers had no answer");
   };
   /** The counts beside the views, in place: every number on the page at once (the views, the channels, the list's own), so none disagree. */
   const drawCounts = (now) => {
@@ -1549,9 +1619,11 @@ export async function inbox(main) {
   const unnamed = () => items.some((c) => !c.title && c.waitingSince && Date.now() - Date.parse(c.waitingSince) < 10 * 60_000);
   kept = keepCurrent(list, readAgain, {
     from,
-    every: () => [unnamed() ? 8000 : 60_000, 8000],
-    // A message changes the time and the place of a request someone handles, and no list of those that wait.
-    messages: (id) => view.id === "mine" || view.id === "active" || items.some((c) => c.id === id),
+    owed: !counts,
+    light: unnamed,
+    // A message changes the time and the place of a request in this list; one that is not in it is further down in what
+    // people handle, when there is more of it.
+    messages: (id, e) => items.some((c) => c.id === id) || (!!cursor && (view.id === "active" || (view.id === "mine" && e.kind === "message"))),
     number: true,
     redraw: drawList,
     // One's own action draws the page again when it ends.

@@ -6,12 +6,13 @@
 // handle; never with what the visitor wrote. The page shows it even where the browser's worker shows the same by push,
 // with the same tag (one notification), so an alert never depends on the push service alone. Open tabs share one check:
 // the last answer is kept in localStorage, and a tab asks the server only when it is old.
-// What the stream says goes on to the page on screen (onInboxChange, 1.0.57), in every tab: lib/live.js keeps it current.
+// What the stream says goes on to the page on screen (onInboxChange, 1.0.58), in every tab: lib/live.js keeps it current.
 import { alertsOn, answers, onScreen, openAlert, requestHash, showAlert, whose } from "./alerts.js";
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
-import { followEvents } from "./follow.js";
+import { followEvents, signedInAgain } from "./follow.js";
 import { plural, tx } from "./i18n.js";
+import { answerWithin, answered, askedFor, forgetPause, pausedUntil, refused } from "./pause.js";
 import { toast } from "./saving.js";
 import { identitySignal, onIdentityChange } from "./session.js";
 import { announce, api, fmtNumber, h, signedInHere, srOnly } from "./ui.js";
@@ -21,8 +22,6 @@ const EVERY = 25_000;
 const HIDDEN_EVERY = 60_000;
 /** Looked at again, a number read this lately is not asked again. */
 const FRESH = 2000;
-/** A check without an answer after this long is given up. */
-const NO_ANSWER_MS = 15_000;
 /** A new request is announced only against a recent answer (not the one from yesterday's visit). */
 const RECENT = 5 * 60_000;
 /** Requests counted at most (pages of 200); more shows as "1000+". */
@@ -280,27 +279,31 @@ let running = null;
  * Shows the count as it is since `since`: the answer kept by any tab when it is that recent, else asked for. One check at a
  * time; one asked before `since` is followed by another, so a change during a check is never left out. Without `since`, the
  * routine check: every EVERY, or every HIDDEN_EVERY while the stream says what changes. `lent`: the Inbox's own reading of
- * every request waiting, asked for `at` (its `items` come as null when it did not get them all).
+ * every request waiting, asked for `at` (its `items` come as null when it did not get them all, and fail when it was
+ * refused; `signal`: aborted when the page dropped it). `byPage`: with a page's own numbers, which knows when to ask.
  */
-async function check(since = null, lent = null) {
+async function check(since = null, { lent = null, byPage = false } = {}) {
   while (running && since !== null && running.at < since) await running.done;
   if (!running) {
     const mine = (running = { at: Date.now() });
-    mine.done = runCheck(mine, since, lent)
+    mine.done = runCheck(mine, since, lent, byPage)
       .catch(() => {})
       .finally(() => running === mine && (running = null));
   }
   return running.done;
 }
 
-/** `asked`, or a rejection when it has no answer in time or someone else signs in (an answer that never comes, session.js). */
-function answered(asked) {
+/**
+ * What `ask(signal)` answers, or a rejection when it has no answer in time (its requests are given up then: `late`) or
+ * someone else signs in (an answer that never comes, session.js).
+ */
+function inTime(ask) {
   const over = new AbortController();
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(reject, NO_ANSWER_MS, new Error("no answer"));
+    const timeout = setTimeout(reject, answerWithin(), Object.assign(new Error("no answer"), { late: true }));
     over.signal.addEventListener("abort", () => clearTimeout(timeout));
     identitySignal().addEventListener("abort", () => reject(new Error("signed out")), { signal: over.signal });
-    asked.then(resolve, reject);
+    ask(over.signal).then(resolve, reject);
   }).finally(() => over.abort());
 }
 
@@ -317,11 +320,11 @@ async function alone(fn) {
 }
 
 /** Every request waiting, page after page in the server's stable order, so each is counted once: { all, more }. */
-async function readWaiting() {
+async function readWaiting(signal) {
   const all = [];
   let cursor = null;
   do {
-    const r = await api("GET", `/conversations?handoff=waiting&sort=waiting_oldest&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const r = await api("GET", `/conversations?handoff=waiting&sort=waiting_oldest&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, undefined, false, { signal });
     all.push(...r.items);
     cursor = r.nextCursor;
   } while (cursor && all.length < MOST);
@@ -329,7 +332,7 @@ async function readWaiting() {
 }
 
 /** Asks the server unless a tab has an answer since `since`, shows the count, announces new requests (see check). */
-async function runCheck(mine, since, lent) {
+async function runCheck(mine, since, lent, byPage) {
   clearTimeout(timer);
   timer = null;
   if (!watching()) return show(null);
@@ -348,13 +351,17 @@ async function runCheck(mine, since, lent) {
   };
   // Signed out of this tab under the page ("Sign in again", open or closed): nothing is asked, so a check in the
   // background never asks the person to sign in again; their next step does, and the checks go on once signed in.
-  if (!known() && signedInHere()) {
+  // While the server refuses, nothing is asked either (pause.js).
+  let owed = false;
+  if (!known() && signedInHere() && (byPage || Date.now() >= pausedUntil())) {
+    const began = Date.now();
     try {
       await alone(async () => {
         if (known()) return;
         let at = (mine.at = lent?.at ?? Date.now());
-        const items = await answered(lent?.items ?? Promise.resolve(null));
-        const { all, more } = items ? { all: items, more: false } : ((at = mine.at = Date.now()), await answered(readWaiting()));
+        const items = lent ? await inTime(() => lent.items) : null;
+        const { all, more } = items ? { all: items, more: false } : ((at = mine.at = Date.now()), await inTime(readWaiting));
+        answered(at);
         if (!watching()) return show(null);
         // Read again: another tab may have answered meanwhile, and told about the same requests.
         const prev = readShared();
@@ -365,16 +372,20 @@ async function runCheck(mine, since, lent) {
         show(state);
         if (fresh.length) announceNew(fresh);
       });
-    } catch {
-      // Tried again at the next check.
+    } catch (err) {
+      // A round the page dropped (lib/live.js) is no refusal.
+      if (signedInHere() && !lent?.signal.aborted) refused(lent?.at ?? began, { late: !!err?.late });
+      owed = true;
     }
-  }
-  // A little random, so tabs opened together do not ask together. With the stream open, it says what changed.
+  } else owed = Date.now() < pausedUntil();
+  // A little random, so tabs opened together do not ask together. With the stream open, it says what changed. A change
+  // without an answer is asked again as soon as the pause is over, by the page before all if it can.
   clearTimeout(timer);
-  timer = setTimeout(() => check(), every() + Math.random() * 5000);
+  const again = owed && since !== null;
+  timer = setTimeout(() => check(again ? since : null), again ? Math.max(0, pausedUntil() - Date.now()) + 1000 + Math.random() * 1000 : every() + Math.random() * 5000);
 }
 
-// ------------------------------------------------------------------ the pages that show requests (1.0.57)
+// ------------------------------------------------------------------ the pages that show requests (1.0.58)
 const pages = new Set();
 /** When a change was last heard: a page whose reading began before it reads again (lib/live.js). */
 let changedAt = 0;
@@ -392,7 +403,7 @@ export function onInboxChange(fn) {
 }
 const tellPages = (event, again = false) => [...pages].map((fn) => fn(event, again)).some(Boolean);
 /** For a page that shows the count with its own numbers: it is asked again, unless a tab has it `since`; `lent`: see check. */
-export const countSince = (since, lent) => (watching() ? check(since, lent) : Promise.resolve());
+export const countSince = (since, lent = null, byPage = false) => (watching() ? check(since, { lent, byPage }) : Promise.resolve());
 
 // ------------------------------------------------------------------ the inbox's stream (1.0.55)
 let stream = null;
@@ -400,7 +411,7 @@ let soon = null;
 /**
  * A change: told to the page on screen, and the count asked again shortly (changes come in bursts) by the tab that follows
  * the stream; the others (`told`) read it from what that one keeps, and ask when it did not. A visitor's message to this
- * person is said at once. `e` null: changes may have been missed. One that is only a message (`request` false, 1.0.57)
+ * person is said at once. `e` null: changes may have been missed. One that is only a message (`request` false, 1.0.58)
  * leaves the count as it is.
  */
 function changed(e, told = false) {
@@ -414,9 +425,9 @@ function changed(e, told = false) {
 }
 /**
  * One tab of this person follows the stream and tells the others (BroadcastChannel): a browser opens only a few
- * connections to one server over HTTP/1.1, and a stream per tab would use them up. When that tab closes, another takes
- * over (Web Locks). It says too that the stream goes on (each minute, when it opens again) or that it is down (1.0.57).
- * `live()`: followed here, or heard from the tab that follows it within the last 75 s.
+ * connections to one server over HTTP/1.1, and a stream per tab would use them up. When that tab closes, or its sign-in
+ * is over, another takes over (Web Locks). It says too that the stream goes on (each minute, when it opens again) or that
+ * it is down (1.0.58). `live()`: followed here, or heard from the tab that follows it within the last 75 s.
  */
 function follow() {
   if (stream || !watching()) return;
@@ -430,17 +441,27 @@ function follow() {
     heard = up === false ? 0 : Date.now();
     if (up === undefined) changed(m.data, true);
   });
-  const lead = () => {
-    own = followEvents("/conversations/events", {
-      // Gone on from where it was: what came meanwhile comes now, and nothing else is to be read again.
-      onOpen: ({ resumed }) => (resumed ? shared?.postMessage({ live: true }) : (shared?.postMessage(null), changed(null))),
-      onEvent: (e) => (shared?.postMessage(e), changed(e)),
-      onDown: () => shared?.postMessage({ live: false }),
+  /** Follows it until this tab is closed or signed out (null), or it is refused: { status, sentWith }. */
+  const lead = () =>
+    new Promise((resolve) => {
+      const following = (own = followEvents("/conversations/events", {
+        // Gone on from where it was: what came meanwhile comes now, and nothing else is to be read again.
+        onOpen: ({ resumed }) => (resumed ? shared?.postMessage({ live: true }) : (shared?.postMessage(null), changed(null))),
+        onEvent: (e) => (shared?.postMessage(e), changed(e)),
+        onDown: () => shared?.postMessage({ live: false }),
+        // Another tab of this person, whose sign-in goes on, follows it from here.
+        onRefused: (status, sentWith) => ((own = null), (heard = 0), resolve({ status, sentWith })),
+      }));
+      stopper.signal.addEventListener("abort", () => (following.stop(), resolve(null)), { once: true });
     });
-    return new Promise((resolve) => stopper.signal.addEventListener("abort", () => (own.stop(), resolve()), { once: true }));
-  };
-  if (shared) navigator.locks.request(name, { signal: stopper.signal }, lead).catch(() => {});
-  else void lead();
+  (async () => {
+    for (;;) {
+      const over = shared ? await navigator.locks.request(name, { signal: stopper.signal }, lead) : await lead();
+      if (over?.status !== 401) return;
+      await signedInAgain(over.sentWith, stopper.signal);
+      if (stopper.signal.aborted) return;
+    }
+  })().catch(() => {});
   stream = {
     stop: () => (stopper.abort(), shared?.close()),
     live: () => (own ? own.live() : Date.now() - heard < 75_000),
@@ -452,7 +473,13 @@ export function watchWaiting() {
   if (!started) {
     started = true;
     // Looked at again, or connected again: the page reads what it shows, the count with it.
-    const again = () => hidden() || tellPages(null, true) || check(Date.now() - FRESH);
+    const again = (e) => {
+      const online = e.type === "online";
+      if (online) askedFor(online);
+      if (hidden()) return;
+      askedFor();
+      if (!tellPages(null, true)) void check(Date.now() - FRESH);
+    };
     document.addEventListener("visibilitychange", again);
     window.addEventListener("focus", again);
     window.addEventListener("online", again);
@@ -475,7 +502,7 @@ export function watchWaiting() {
 }
 
 /** Asks again now, such as after taking over or resolving a request. */
-export const checkWaitingNow = () => watching() && check(Date.now());
+export const checkWaitingNow = () => watching() && (askedFor(), check(Date.now()));
 
 /** Signed out: no count and no checks. */
 export function stopWaiting() {
@@ -492,6 +519,7 @@ export function stopWaiting() {
 onIdentityChange(() => {
   stopWaiting();
   running = null;
+  forgetPause();
   siteNames = null;
   messageSaid.clear();
 });

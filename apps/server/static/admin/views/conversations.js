@@ -7,7 +7,7 @@ import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { filterField } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
-import { keepCurrent } from "../lib/live.js";
+import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
 /** Visitor kinds and answer states as the API names them. */
@@ -174,7 +174,7 @@ export async function conversations(main) {
           : null,
       ),
     );
-  const readPage = (after) => api("GET", `/conversations?limit=50${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
+  const readPage = (after, background = null) => api("GET", `/conversations?limit=50${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
   /** A conversation with its row. */
   const entry = (c) => {
     const x = { c };
@@ -203,7 +203,7 @@ export async function conversations(main) {
   const deleted = new Set();
   more.onclick = safely(load);
 
-  // ---- the list keeps up by itself (1.0.57, lib/live.js)
+  // ---- the list keeps up by itself (1.0.58, lib/live.js)
   /** The first page as last read, with what is not in the list yet or stands elsewhere in it. */
   let latest = null;
   const newPill = h("button", { class: "btn cv-new", type: "button", hidden: true, onclick: () => comeIn(true) });
@@ -212,19 +212,22 @@ export async function conversations(main) {
     const last = Math.min(...loaded.map((x) => Date.parse(x.c.updatedAt)));
     return latest.items.filter((c) => !deleted.has(c.id) && !loaded.some((x) => x.c.id === c.id) && (last === Infinity || Date.parse(c.updatedAt) > last));
   };
+  /** Those as recent as the first page and not on it: deleted, or no longer one the filters show. */
+  const goneOnes = () => {
+    const ids = new Set(latest.items.map((c) => c.id));
+    const since = latest.nextCursor ? Date.parse(latest.items.at(-1).updatedAt) : -Infinity;
+    return loaded.filter((x) => table.contains(x.row) && !ids.has(x.c.id) && Date.parse(x.c.updatedAt) > since);
+  };
   let looking = null;
-  let touched = 0;
-  table.addEventListener("pointermove", () => (touched = Date.now()));
   /** Someone is at a row: the rows stay where they are. At the top of the list, with nobody at one, they may move. */
   const atRows = () => {
     const chosen = getSelection();
     return (
       !!document.querySelector("dialog[open]") ||
       table.getBoundingClientRect().top < 0 ||
-      table.contains(document.activeElement) ||
+      handAt(table) ||
       (!!chosen && !chosen.isCollapsed && table.contains(chosen.anchorNode)) ||
-      !!table.querySelector('[aria-expanded="true"]') ||
-      (table.matches(":hover") && Date.now() - touched < 3000)
+      !!table.querySelector('[aria-expanded="true"]')
     );
   };
   /** What changed in a conversation already in the list, in its row and in its place; the focus stays. */
@@ -246,6 +249,12 @@ export async function conversations(main) {
     clearTimeout(looking);
     if (!latest || !table.isConnected) return;
     const fresh = newOnes();
+    const lost = goneOnes();
+    for (const x of loaded) {
+      x.row.classList.toggle("is-gone", lost.includes(x));
+      if (lost.includes(x)) x.row.title = tx("No longer in this list");
+      else x.row.removeAttribute("title");
+    }
     if (asked !== true && atRows()) {
       const n = fresh.length;
       if (n && newPill.hidden) announce(plural(n, tx("{0} new conversation in this list.", fmtNumber(n)), tx("{0} new conversations in this list.", fmtNumber(n))));
@@ -255,17 +264,14 @@ export async function conversations(main) {
       newPill.parentElement.style.setProperty("--head-h", head && getComputedStyle(head).position === "sticky" ? `${head.offsetHeight}px` : "0px");
       if (n) newPill.textContent = plural(n, tx("{0} new conversation ↑", fmtNumber(n)), tx("{0} new conversations ↑", fmtNumber(n)));
       // As soon as nobody is at a row any more.
-      looking = setTimeout(comeIn, 1000);
+      looking = setTimeout(comeIn, HAND_LOOK);
       return;
     }
     const here = new Map(loaded.filter((x) => table.contains(x.row)).map((x) => [x.c.id, x]));
     const first = latest.items.filter((c) => !deleted.has(c.id)).map((c) => here.get(c.id) ?? entry(c));
-    const ids = new Set(latest.items.map((c) => c.id));
-    // The others after them; one as recent as those of the first page and not among them is gone (deleted, or no longer one the filters show).
-    const since = latest.nextCursor ? Date.parse(latest.items.at(-1).updatedAt) : -Infinity;
-    const rest = [...here.values()].filter((x) => !ids.has(x.c.id));
-    for (const x of rest) if (Date.parse(x.c.updatedAt) > since) x.row.remove();
-    loaded = [...first, ...rest.filter((x) => table.contains(x.row))];
+    for (const x of lost) x.row.remove();
+    // The others after them.
+    loaded = [...first, ...[...here.values()].filter((x) => !first.includes(x) && table.contains(x.row))];
     let at = table.firstElementChild;
     for (const { row: tr } of loaded) {
       if (tr === at) at = at.nextElementSibling;
@@ -273,6 +279,7 @@ export async function conversations(main) {
     }
     // The older ones go on after the last row.
     if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
+    more.hidden = !cursor;
     latest = null;
     newPill.hidden = true;
     filter();
@@ -285,8 +292,8 @@ export async function conversations(main) {
     scrollTo({ top: 0 });
     (rows[0]?.querySelector(".cell-btn") ?? search).focus({ preventScroll: true });
   };
-  const readAgain = async ({ current }) => {
-    const page = await readPage();
+  const readAgain = async ({ current, signal }) => {
+    const page = await readPage(null, { signal });
     if (!current()) return false;
     latest = page;
     for (const x of loaded) {

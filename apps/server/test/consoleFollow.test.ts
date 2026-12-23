@@ -3,7 +3,7 @@
  * the server after newer ones, and is handed on once, as is every other (by its own id); one read again after a
  * reconnect is left out, and a reconnect goes on from the last position the server sent. Both are opaque strings. When
  * the sign-in ends (401) it waits, asking nothing, until this tab is signed in again (1.0.56). A stream that went silent
- * is opened again, at once when the tab is looked at or the network is back (1.0.57). The browser module runs on a small
+ * is opened again, at once when the tab is looked at or the network is back (1.0.58). The browser module runs on a small
  * stand-in for the browser.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -17,7 +17,7 @@ const keys: (string | undefined)[] = [];
 let accepted: string | null = null;
 /** The next openings: a stream that stays open, where the test writes (`open`), or no network (`down`). */
 let net: "closes" | "open" | "down" = "closes";
-const streams: { write: (text: string) => void; closed: boolean }[] = [];
+const streams: { write: (text: string) => void; end: () => void; closed: boolean }[] = [];
 /** What the browser tells the page. */
 const heard = new Map<string, Set<() => void>>();
 const listen = {
@@ -49,13 +49,16 @@ beforeAll(async () => {
     if (accepted && init.headers?.authorization !== `Bearer ${accepted}`) return { ok: false, status: 401, body: null };
     if (net === "down") throw new TypeError("Failed to fetch");
     if (net === "open") {
-      const stream = { write: (_text: string) => {}, closed: false };
+      const stream = { write: (_text: string) => {}, end: () => {}, closed: false };
       streams.push(stream);
       const body = new ReadableStream({
-        start: (c) => void (stream.write = (text) => c.enqueue(new TextEncoder().encode(text))),
+        start: (c) => {
+          stream.write = (text) => c.enqueue(new TextEncoder().encode(text));
+          stream.end = () => c.close();
+        },
         cancel: () => void (stream.closed = true),
       });
-      stream.write(frames.join(""));
+      if (frames.length) stream.write(frames.join(""));
       return { ok: true, status: 200, body };
     }
     const body = frames.join("");
@@ -147,6 +150,22 @@ describe("the console's stream reader", () => {
     sessionStorage.removeItem("m-ai-a-admin-key");
   });
 
+  it("refused, it ends there for who asked to be told, and says how and with which sign-in", async () => {
+    sessionStorage.setItem("m-ai-a-admin-key", "ga_cs_first");
+    accepted = "ga_cs_second";
+    keys.length = 0;
+    const told: unknown[] = [];
+    const f = follow.followEvents("/conversations/events", { onRefused: (status: number, credential: string) => told.push(status, credential.includes("ga_cs_first")) });
+    await new Promise((r) => setTimeout(r, 100));
+    sessionStorage.setItem("m-ai-a-admin-key", "ga_cs_second");
+    await new Promise((r) => setTimeout(r, 1500));
+    f.stop();
+    expect(told).toEqual([401, true]);
+    expect(keys).toHaveLength(1);
+    accepted = null;
+    sessionStorage.removeItem("m-ai-a-admin-key");
+  });
+
   describe("a stream that goes silent or drops", () => {
     let followed: { stop: () => void; live: () => boolean };
     afterEach(() => {
@@ -156,11 +175,11 @@ describe("the console's stream reader", () => {
       (document as unknown as { visibilityState: string }).visibilityState = "visible";
     });
     const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-    const start = async () => {
+    const start = async (first = [": ready\nid: p1\n\n"]) => {
       vi.useFakeTimers();
       net = "open";
       asked.length = streams.length = 0;
-      frames = [": ready\nid: p1\n\n"];
+      frames = first;
       const told: string[] = [];
       const f = (followed = follow.followEvents("/conversations/events", {
         onOpen: ({ resumed }: { resumed: boolean }) => told.push(resumed ? "resumed" : "open"),
@@ -168,9 +187,39 @@ describe("the console's stream reader", () => {
         onEvent: (e: { id: string }) => told.push(e.id),
       }));
       await pass(10);
-      expect(f.live()).toBe(true);
+      expect(f.live()).toBe(first.length > 0);
       return { f, told };
     };
+
+    it("closed by the server at the end of its minute, it goes on; closed before, anything may have changed", async () => {
+      const { told } = await start();
+      await pass(30_000);
+      streams[0]!.write(": keepalive\n\n");
+      await pass(29_000);
+      streams[0]!.end();
+      await pass(1000);
+      expect(streams).toHaveLength(2);
+      expect(told).toEqual(["open", "resumed"]);
+      // This person's sites or role changed: the server ends it (http/streamAccess.ts).
+      await pass(20_000);
+      streams[1]!.end();
+      await pass(1000);
+      expect(streams).toHaveLength(3);
+      expect(told).toEqual(["open", "resumed", "open"]);
+      // Closed by this side (silent), it goes on from where it was.
+      await pass(47_000);
+      expect(streams).toHaveLength(4);
+      expect(told.at(-1)).toBe("resumed");
+    });
+
+    it("opened without a word from the server, it is not taken for one that goes on", async () => {
+      const { told } = await start([]);
+      expect(told).toEqual([]);
+      frames = [": ready\nid: p1\n\n"];
+      await pass(47_000);
+      expect(streams).toHaveLength(2);
+      expect(told).toEqual(["open"]);
+    });
 
     it("silent past the server's keep-alives, it is open no more, and is opened again from where it was", async () => {
       const { f, told } = await start();

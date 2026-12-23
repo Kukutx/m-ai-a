@@ -1,24 +1,23 @@
-// A page that keeps up by itself (1.0.57): what a notification says is on the page already, and nobody reloads it. The page
+// A page that keeps up by itself (1.0.58): what a notification says is on the page already, and nobody reloads it. The page
 // reads what it shows again, in one round of requests, as soon as the inbox's stream says that something changed
 // (waiting.js onInboxChange), and when the tab is looked at again, the connection is back or a dialog closes; a slow check
 // besides, in case, and a faster one while there is no stream. It draws the answer in place, on the page it was asked for.
+// A tab nobody sees reads nothing: it reads once someone looks at it.
+import { answerWithin, answered, pausedUntil, refused } from "./pause.js";
 import { signedInHere } from "./ui.js";
-import { inboxLive, lastInboxChange, onInboxChange } from "./waiting.js";
+import { countSince, inboxLive, lastInboxChange, onInboxChange } from "./waiting.js";
 
-/** From one round to the next at least: after a change, after messages only, and in a tab nobody sees. */
+/** From one round to the next at least: after a change, and after messages only. */
 const GAP = 1000;
 const MESSAGES_GAP = 5000;
-const HIDDEN_GAP = 10_000;
-/** A change is read after a moment, a little apart for each console: changes come in bursts, and every console hears them at once. */
-const SOON = () => 80 + Math.random() * 220;
+/** A change is read after a moment, apart for each console: changes come in bursts, and every console hears them at once. */
+const SOON = () => 80 + Math.random() * 520;
 /** Looked at again, what was read this lately is not read again. */
 const FRESH = 2000;
 /** How often the page looks whether the slow check is due, and draws again what only time changes. */
 const LOOK_EVERY = 8000;
 /** The same while something waits to be read and cannot be (a dialog open): nothing is asked of the server. */
 const HELD_LOOK = 500;
-/** A round without an answer after this long is given up: its answer, if it comes, is not shown. */
-const GIVEN_UP = 15_000;
 
 const hidden = () => document.visibilityState === "hidden";
 /** The page with `root` cannot be read again now: a dialog is open over it, this tab is signed out under it, or another page takes its place. */
@@ -36,26 +35,37 @@ const elsewhere = () => {
 /**
  * Keeps current what the page with `root` shows, as long as it is on the page: runs `read(why)` for each round, one at a
  * time. `why`: `at` (when the last change was heard), `all` (anything may have changed), `request` (more than messages),
- * `ids` (the conversations that changed) and `current()`, to ask after each answer: false when the round is no longer the
- * page's (it draws nothing then and returns false, and the page reads again when it can).
- * `from`: when the page began to read what it shows. `every()`: the slow check, with the stream and without. `messages(id)`:
- * a message alone, in that conversation, changes what it shows. `number`: it shows the number of requests waiting with its own (waiting.js
- * showWith). `gap`: between rounds. `redraw`: draws again what only time changes. `held()`: the page is at something that a
- * round would get in the way of, and waits.
+ * `ids` (the conversations that changed), `signal` (aborted when the round is given up: for each request, api's
+ * `background`) and `current()`, to ask after each answer: false when the round is no longer the page's (it draws nothing
+ * then and returns false, and the page reads again when it can). A round that throws was refused: the next one waits
+ * (pause.js), whatever changes meanwhile.
+ * `from`: when the page began to read what it shows; `owed`: something of it had no answer. `every()`: the slow check, with
+ * the stream and without. `light()`: something here changes that the stream does not tell: looked for every 8 s, as for a
+ * message. `messages(id, event)`: a message alone, in that conversation, changes what it shows. `number`: it shows the
+ * number of requests waiting with its own (waiting.js showWith). `gap`: between rounds. `redraw`: draws again what only
+ * time changes. `held()`: the page is at something that a round would get in the way of, and waits.
  * Returns `drop()`: the page changed what it shows by itself, so a round on its way is read again.
  */
-export function keepCurrent(root, read, { from = Date.now(), every = () => [60_000, 8000], gap = GAP, messages = () => false, number = false, redraw = () => {}, held = () => false } = {}) {
-  const waits = () => held() || covered(root) || elsewhere();
+export function keepCurrent(
+  root,
+  read,
+  { from = Date.now(), owed = false, every = () => [60_000, 8000], light = () => false, gap = GAP, messages = () => false, number = false, redraw = () => {}, held = () => false } = {},
+) {
+  const busy = () => held() || covered(root) || elsewhere();
+  const waits = () => hidden() || busy();
   /** What is to be read and is not asked yet. */
   let wanted = null;
   // The page is on the address now.
   chosen = null;
-  /** The round on its way: when it began, and why. */
+  /** The round on its way: when it began, why, and what gives it up. */
   let round = null;
-  /** When the last round began, and when what the page shows was asked for. */
+  /** When the last round began, the last whole one, and when what the page shows was asked for. */
   let began = from;
+  let whole = from;
   let shown = from;
   let timer = null;
+  /** The number of requests waiting is this page's to read, and not asked yet. */
+  let promised = false;
 
   const want = (why, wait) => {
     const soonest = Date.now() + wait;
@@ -69,65 +79,91 @@ export function keepCurrent(root, read, { from = Date.now(), every = () => [60_0
     plan();
   };
   const everything = () => ({ at: Date.now(), all: true, request: true, ids: [] });
-  const dueAt = () => Math.max(wanted.soonest, began + (hidden() ? HIDDEN_GAP : wanted.request ? gap : MESSAGES_GAP));
+  const dueAt = () => Math.max(wanted.soonest, began + (wanted.request ? gap : MESSAGES_GAP), pausedUntil());
+  /** The page cannot read the number now, as it said it would: asked without it. */
+  const giveBack = () => {
+    if (promised && wanted) void countSince(wanted.at);
+    promised = false;
+  };
 
   const plan = () => {
     clearTimeout(timer);
-    const next = round ? round.at + GIVEN_UP : wanted ? dueAt() : Infinity;
+    const next = round ? round.at + answerWithin() : wanted ? dueAt() : Infinity;
     timer = setTimeout(look, Math.max(0, Math.min(next - Date.now(), LOOK_EVERY)));
   };
   const look = () => {
     if (!root.isConnected) return stop();
     const now = Date.now();
-    if (round && now - round.at >= GIVEN_UP) {
-      const { why } = round;
+    if (round && now - round.at >= answerWithin()) {
+      const { why, at, over } = round;
       round = null;
+      refused(at, { late: true, page: true });
+      over.abort();
       return want(why, 0);
     }
-    if (!wanted && !round && !hidden() && now - began >= every()[inboxLive() ? 0 : 1]) return want(everything(), 0);
+    if (!wanted && !round && !hidden()) {
+      if (now - whole >= every()[inboxLive() ? 0 : 1]) return want(everything(), 0);
+      if (now - began >= LOOK_EVERY && light()) return want({ at: now, all: false, request: false, ids: [] }, 0);
+    }
     if (wanted && !round && now >= dueAt()) {
       if (!waits()) return void start();
-      timer = setTimeout(look, HELD_LOOK);
+      giveBack();
+      timer = setTimeout(look, hidden() ? LOOK_EVERY : HELD_LOOK);
       return;
     }
-    if (!hidden() && !waits()) redraw();
+    if (!waits()) redraw();
     plan();
   };
   const start = async () => {
     const why = wanted;
     wanted = null;
+    promised = false;
     began = Date.now();
-    const mine = (round = { at: began, why });
+    if (why.request) whole = began;
+    const over = new AbortController();
+    const mine = (round = { at: began, why, over });
     plan();
-    const current = () => round === mine && root.isConnected && !waits();
+    // Drawn also in a tab hidden meanwhile: it is there when someone looks.
+    const current = () => round === mine && root.isConnected && !busy();
     let done = false;
+    let failed = false;
     try {
-      done = (await read({ ...why, current })) !== false;
+      done = (await read({ ...why, signal: over.signal, current })) !== false;
     } catch {
-      // No answer: asked again below.
+      failed = true;
     }
     if (round !== mine) return;
     round = null;
     if (done) {
+      answered(mine.at, { page: true });
       shown = mine.at;
-      plan();
-    } else want(why, waits() ? 0 : LOOK_EVERY);
+      return plan();
+    }
+    // A sign-in that ended is no refusal: read as soon as they signed in again.
+    if (failed && signedInHere()) refused(mine.at, { page: true });
+    want(why, 0);
   };
 
   /** Looked at again, connected again, or a dialog closed. `sure`: also what was read this lately. */
   const again = (sure = false) => {
     if (!root.isConnected) return stop();
     if (sure || Date.now() - Math.max(shown, round?.at ?? 0) > FRESH) want(everything(), 0);
-    else if (wanted) plan();
+    else if (wanted) {
+      wanted.soonest = Date.now();
+      plan();
+    }
   };
   const forget = onInboxChange((event, lookedAt) => {
     if (!root.isConnected) return stop(), false;
-    // A server of 1.0.56 does not say: it may be the request.
+    // A server of 1.0.57 does not say: it may be the request.
     const request = event?.request !== false;
     if (lookedAt) again();
     else if (!event) want(everything(), SOON());
-    else if (request || messages(event.conversationId)) want({ at: Date.now(), all: false, request, ids: [event.conversationId] }, SOON());
-    return number && !hidden() && !waits();
+    else if (request || messages(event.conversationId, event)) want({ at: Date.now(), all: false, request, ids: [event.conversationId] }, SOON());
+    else return false;
+    const reads = number && !waits();
+    if (reads && wanted?.request) promised = true;
+    return reads;
   });
   // A dialog's own `close` goes no further than the dialog, but is seen on its way there. After the question about leaving,
   // what was heard since the other place was chosen may have been left out.
@@ -136,37 +172,52 @@ export function keepCurrent(root, read, { from = Date.now(), every = () => [60_0
   const stop = () => {
     clearTimeout(timer);
     forget();
+    giveBack();
     document.removeEventListener("close", closed, true);
   };
 
-  // A change heard while the page was read: it may not have it.
+  // A change heard while the page was read, or a part without an answer: the page may not have it.
   if (lastInboxChange() >= from) want(everything(), 0);
+  else if (owed) (refused(from, { page: true }), want(everything(), 0));
   else plan();
   return {
     drop: () => {
       if (!round) return;
-      const { why } = round;
+      const { why, over } = round;
       round = null;
+      over.abort();
       want(why, 0);
     },
   };
 }
 
-/** The pointer resting on a part this long reads it no longer. */
-const RESTING = 5000;
+/** Pressed with a finger last (until the mouse or the keyboard is used), and until when the finger counts as there. */
+let finger = false;
+let fingerUntil = 0;
+/** A finger just lifted: the press it ends, and the next one, still mean what they saw. */
+const LIFTED_MS = 600;
+document.addEventListener("pointerdown", (e) => ((finger = e.pointerType === "touch"), (fingerUntil = finger ? Infinity : 0)), true);
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => (fingerUntil = finger ? Date.now() + LIFTED_MS : 0), true);
+document.addEventListener("pointermove", (e) => e.pointerType === "touch" || (finger = false), true);
+document.addEventListener("keydown", () => (finger = false), true);
 /**
- * A part of a page drawn again in its place: `put(next)` puts `next` where `el` is, when it says something else. While
- * the pointer moves over it (`hold`: also while it rests on it), or the focus is on something `next` does not have, once
- * they are gone. `el`: the one on the page.
+ * Someone's hand is at `box`: the pointer over it or the focus in it, however long, or a finger on it. Nothing in it moves
+ * then: the press would land on what took the place of what they meant. (What a finger leaves behind, the focus and the
+ * look of a pointer over it, does not count.)
+ */
+export const handAt = (box) => !hidden() && (finger ? Date.now() < fingerUntil : box.matches(":hover") || box.contains(document.activeElement));
+/** How often what waits for the hand to go looks again. */
+export const HAND_LOOK = 400;
+
+/**
+ * A part of a page drawn again in its place: `put(next)` puts `next` where `el` is, when it says something else. While the
+ * pointer is over it, once it has gone, unless the same links stay in the same places (`hold`: also then); and while the
+ * focus is on something `next` does not have, once it has gone. `el`: the one on the page.
  */
 export function livePart(el, { hold = false } = {}) {
   let next = null;
   let timer = null;
-  let moved = 0;
-  const watch = (x) => {
-    x.addEventListener("pointermove", () => (moved = Date.now()));
-    return x;
-  };
+  const links = (x) => [...x.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
   const swap = () => {
     clearTimeout(timer);
     if (!next || !el.isConnected) return;
@@ -174,13 +225,12 @@ export function livePart(el, { hold = false } = {}) {
     const focused = el.contains(document.activeElement) ? document.activeElement : null;
     const href = focused?.getAttribute("href");
     const same = href ? [...next.querySelectorAll("a[href]")].find((a) => a.getAttribute("href") === href) : null;
-    if ((focused && !same) || (el.matches(":hover") && (hold || Date.now() - moved < RESTING))) return void (timer = setTimeout(swap, 1000));
-    el.replaceWith(watch(next));
+    if ((focused && !same) || (!hidden() && el.matches(":hover") && (hold || links(el).join(" ") !== links(next).join(" ")))) return void (timer = setTimeout(swap, 1000));
+    el.replaceWith(next);
     same?.focus({ preventScroll: true });
     el = next;
     next = null;
   };
-  watch(el);
   return {
     get el() {
       return el;

@@ -12,6 +12,7 @@ import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, reachOf, sealSubscription, usableKeys, type AlertDeps } from "../../inbox/alerts.js";
 import { eventCursor, lateEvents, newestEventId, resumeAfter } from "../../inbox/eventCursor.js";
+import type { GoneConversation } from "../../runs/events.js";
 import { sha256 } from "../../lib/crypto.js";
 import { streamIds } from "../../lib/streamIds.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../../lib/errors.js";
@@ -148,8 +149,9 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
-        "handles (with its `messageId` since 1.0.56) and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). 1.0.57: `request` false for a message only, " +
-        "which leaves the requests waiting, handled and closed as they were. No text of the conversation. Each frame's " +
+        "handles (with its `messageId` since 1.0.56) and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). 1.0.58: `request` false for a message only, " +
+        "which leaves the requests waiting, handled and closed as they were; a conversation deleted is told of too, and the stream ends within " +
+        "seconds when the caller's role or sites change. No text of the conversation. Each frame's " +
         "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
         "(from the last 5 minutes at most). A change written earlier but seen later comes after newer ones: keep each `data.id` once. The server " +
         "closes the stream after a minute; reconnect to continue. 429 with more than " +
@@ -185,6 +187,14 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
             dirty = true;
             wake?.();
           });
+          // Deleted (1.0.58): there is no event of theirs left to read, nor a position.
+          const gone: GoneConversation[] = [];
+          const deaf = s.bus.onConversationsGone((g) => {
+            if (g.tenantId !== tenantId || (scope && !scope.includes(g.widgetId)) || gone.length >= 200) return;
+            gone.push(g);
+            dirty = true;
+            wake?.();
+          });
           let closed = false;
           stream.onAbort(() => {
             closed = true;
@@ -204,6 +214,12 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               const pause = lastRead + STREAM_MIN_GAP_MS - Date.now();
               if (pause > 0) await new Promise((r) => setTimeout(r, pause));
               lastRead = Date.now();
+              if (gone.length && !(await may(true))) break;
+              for (const g of gone.splice(0)) {
+                const data = { id: `gone_${g.id}`, conversationId: g.id, widgetId: g.widgetId, request: g.request, kind: "update" };
+                await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
+                lastWrite = Date.now();
+              }
               const { upTo, held, more, skipped } = await settled(last, await newestEventId(sql));
               late.add(skipped);
               const lateIds = late.ids(last);
@@ -259,6 +275,8 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                 if (rows.length === 200 || more) continue;
               }
               if (Date.now() - lastWrite >= STREAM_KEEPALIVE_MS) {
+                // Nothing to tell, but what the caller may see may be something else by now.
+                if (!(await may(true))) break;
                 await stream.write(": keepalive\n\n");
                 lastWrite = Date.now();
               }
@@ -274,6 +292,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
             }
           } finally {
             unsubscribe();
+            deaf();
             release();
           }
         });

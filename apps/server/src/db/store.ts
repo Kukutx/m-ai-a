@@ -63,6 +63,7 @@ import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
+import type { GoneConversation } from "../runs/events.js";
 import { liftStatementLimit, type Sql } from "./pool.js";
 import type { z } from "zod";
 
@@ -1499,16 +1500,27 @@ export async function listOwnedConversations(
     LIMIT ${limit}`;
 }
 
-/** Visitors' deletions are permanent (messages, runs and events cascade). */
-export async function deleteOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<boolean> {
+/** What a deletion returns for the inbox's streams (runs/events.ts conversationsGone). */
+export const GONE_COLUMNS = (sql: Tx) => sql`id, tenant_id, widget_id, handoff_at IS NOT NULL AS request`;
+export interface GoneRow {
+  id: string;
+  tenant_id: string;
+  widget_id: string;
+  request: boolean;
+}
+export const goneRows = (rows: readonly GoneRow[]): GoneConversation[] =>
+  rows.map((r) => ({ id: r.id, tenantId: r.tenant_id, widgetId: r.widget_id, request: r.request }));
+
+/** Visitors' deletions are permanent (messages, runs and events cascade). What was deleted, or null when nothing was. */
+export async function deleteOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<GoneConversation | null> {
   return inTransaction(sql, async (tx) => {
     await liftStatementLimit(tx);
-    const rows = await tx`
+    const rows = await tx<GoneRow[]>`
       DELETE FROM conversations
       WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
         AND subject_id = ${owner.subjectId}
-      RETURNING id`;
-    return rows.length > 0;
+      RETURNING ${GONE_COLUMNS(tx)}`;
+    return goneRows(rows)[0] ?? null;
   });
 }
 

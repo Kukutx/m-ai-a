@@ -368,7 +368,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const active = await sql<{ id: string }[]>`
         SELECT id FROM runs WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND status IN ('queued', 'running')`;
       for (const r of active) s.executor.cancelLocal(r.id);
-      if (!(await deleteOwnedConversation(sql, owner(c), conv.id))) throw notFound("conversation");
+      const deleted = await deleteOwnedConversation(sql, owner(c), conv.id);
+      if (!deleted) throw notFound("conversation");
+      await s.bus.conversationsGone([deleted]);
       return c.body(null, 204);
     },
   );

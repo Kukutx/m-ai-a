@@ -5,6 +5,7 @@ import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber,
 import { csvSeparator } from "./answers.js";
 import { filterField } from "../lib/filters.js";
 import { keepCurrent, livePart } from "../lib/live.js";
+import { pausedUntil } from "../lib/pause.js";
 import { route } from "../lib/nav.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
@@ -94,7 +95,7 @@ export async function overview(main) {
   let unheard = !!shown.nobodyAlerted && !joining;
   const attention = () => attentionCard({ ...shown, nobodyAlerted: unheard }, days, notReady, toApprove);
   const needs = livePart(attention());
-  const readFigures = () => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`);
+  const readFigures = (background = null) => api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`, undefined, false, background);
   /** Read again once this computer is registered, or could not be; and again while it still tries. */
   const readAlerted = async () => {
     const still = registering();
@@ -150,17 +151,18 @@ export async function overview(main) {
       usageDetails(usage, models, days, exportFrom),
     ),
   );
-  // Its figures, the chart and what needs attention follow what happens (1.0.57), each in its place; the rest of the page
+  // Its figures, the chart and what needs attention follow what happens (1.0.58), each in its place; the rest of the page
   // (health, usage, what is still to set up) is drawn again now and then, when nobody is at it.
   let drawn = from;
   const drawWhole = () => {
     const inUse = document.activeElement !== document.body || main.querySelector("details[open]") || getSelection()?.toString();
-    if (inUse || Date.now() - drawn < WHOLE_EVERY) return;
+    // Not while the server refuses: the page stays as it is.
+    if (inUse || pausedUntil() || Date.now() - drawn < WHOLE_EVERY) return;
     drawn = Date.now();
     void route();
   };
-  const readAgain = async ({ current }) => {
-    const now = await readFigures();
+  const readAgain = async ({ current, signal }) => {
+    const now = await readFigures({ signal });
     if (!current()) return false;
     tilesOf(now).forEach((next, i) => next.isEqualNode(tiles[i]) || tiles[i].replaceChildren(...next.childNodes));
     chart.put(dailyChart(now.daily));

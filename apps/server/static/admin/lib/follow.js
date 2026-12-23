@@ -6,7 +6,7 @@ import { identitySignal } from "./session.js";
 const SIGNED_IN_CHECK_MS = 1000;
 const credential = () => JSON.stringify(authHeaders());
 /** Resolves once this tab is signed in again after the credential `refused`, or when `signal` aborts. */
-const signedInAgain = (refused, signal) =>
+export const signedInAgain = (refused, signal) =>
   new Promise((resolve) => {
     let out = false;
     const done = () => {
@@ -31,6 +31,11 @@ const SILENT_MS = 40_000;
 const QUIET_MS = 25_000;
 /** How long the server goes on from an old position (5 minutes): past it, what changed meanwhile is to be read again. */
 const RESUMED_MS = 4 * 60_000;
+/**
+ * The server closes a stream after a minute. One it closes sooner may be over because this person sees something else now
+ * (their role, their sites: http/streamAccess.ts): what the page shows is read again.
+ */
+const WHOLE_MS = 50_000;
 
 /** A position the server sent (an opaque string), only in a shape that is safe to send back as a header. */
 const POSITION = /^[\w-]{1,64}$/;
@@ -67,11 +72,12 @@ function parseFrame(text) {
  * for each event once (by its own `id`), as the server sends them (in order, but for one written earlier and seen
  * later). After a drop or the server's close it opens again from the last position read (Last-Event-ID), at once after
  * a close and after a growing wait after a failure. When the sign-in ended (401) it asks nothing more until the same
- * person signed in again («Sign in again»), then goes on. It stops for good on stop(), on signing out or in as someone
- * else, and on 403 or 404 (not this person's, or a server without the stream). `live()`: open now, and
- * heard of lately (behind a proxy that holds the stream back it is not).
+ * person signed in again («Sign in again»), then goes on; with `onRefused(status, credential)` it ends there instead, as
+ * on 403 or 404 (not this person's, or a server without the stream), and says so. It stops for good on stop(), and on
+ * signing out or in as someone else. `live()`: open now, and heard of lately (behind a proxy that holds the stream back
+ * it is not).
  */
-export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDown = () => {} } = {}) {
+export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDown = () => {}, onRefused = null } = {}) {
   const stopper = new AbortController();
   const identity = identitySignal();
   const stop = () => stopper.abort();
@@ -81,14 +87,17 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
   const read = new Set();
   /** Open, and the server has said so in it (its first bytes). */
   let open = false;
-  /** When the server was last heard, and last asked. */
+  /** When the server was last heard, when what it sent was last read, and when it was last asked. */
   let heard = 0;
+  let gotAt = 0;
   let asked = 0;
   let failures = 0;
   /** Ends the wait before the next opening. */
   let wakeUp = null;
   /** Ends this opening: another follows. */
   let hangUp = null;
+  /** The server closed the last one sooner than it does by itself: what comes next does not go on from it. */
+  let cut = false;
   // Looked at again, or connected again: no wait, and no trust in a stream that has been silent.
   const back = () => {
     if (document.visibilityState === "hidden") return;
@@ -99,12 +108,15 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
   window.addEventListener("online", back, { signal: stopper.signal });
   const readAll = async (res, resumed) => {
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    const cancel = () => reader.cancel().catch(() => {});
+    const began = Date.now();
+    let mine = false;
+    const cancel = () => ((mine = true), reader.cancel().catch(() => {}));
     stopper.signal.addEventListener("abort", cancel, { once: true });
     hangUp = cancel;
     const silence = setInterval(() => Date.now() - heard > SILENT_MS && cancel(), 5000);
     try {
       await frames(reader, resumed);
+      cut = !mine && Date.now() - began < WHOLE_MS;
     } finally {
       clearInterval(silence);
       hangUp = null;
@@ -116,7 +128,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
     for (;;) {
       const { value, done } = await reader.read();
       if (done || stopper.signal.aborted) return;
-      heard = Date.now();
+      heard = gotAt = Date.now();
       if (!open) {
         open = true;
         onOpen({ resumed });
@@ -161,9 +173,16 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
       clearTimeout(late);
       hangUp = null;
       if (stopper.signal.aborted) break;
-      if (res && [403, 404].includes(res.status)) break;
+      if (res && [403, 404].includes(res.status)) {
+        onRefused?.(res.status, sentWith);
+        break;
+      }
       if (res?.status === 401) {
         onDown();
+        if (onRefused) {
+          onRefused(401, sentWith);
+          break;
+        }
         await signedInAgain(sentWith, stopper.signal);
         failures = 0;
         continue;
@@ -172,7 +191,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
       let closedByServer = false;
       if (res?.ok && res.body) {
         const since = Date.now();
-        const resumed = last !== null && since - heard < RESUMED_MS;
+        const resumed = last !== null && !cut && since - gotAt < RESUMED_MS;
         heard = since;
         try {
           await readAll(res, resumed);

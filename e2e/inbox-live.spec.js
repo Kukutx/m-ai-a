@@ -1,7 +1,8 @@
-// The console keeps up by itself (1.0.57): what the inbox's stream says is on the page within a second or so, in every tab,
+// The console keeps up by itself (1.0.58): what the inbox's stream says is on the page within a second or so, in every tab,
 // and nobody reloads it. The Inbox's list, its numbers, the menu's and the title's change together, in one round of
 // requests; a tab shown again, a connection that is back and a dialog that closes read at once; Overview and Conversations
-// follow in place. Nothing moves under what one reads, types or has the focus on; signed out, nothing is asked.
+// follow in place. Nothing moves under what one reads, types, points at or has the focus on; signed out, nothing is asked,
+// and a server that refuses is asked less and less.
 import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 test.use({ viewport: { width: 1526, height: 790 } });
@@ -33,6 +34,7 @@ async function visitor(request, title) {
 }
 /** Requests waiting already, `minutes` ago, so that a list is long; written to the database, which tells no one. */
 async function waitingAlready(n, { handoff = true, minutes = 600 } = {}) {
+  const ids = [];
   await withTestDatabase(async (sql) => {
     const [w] = await sql`SELECT w.id, w.tenant_id, w.assistant_id FROM widgets w WHERE w.id = ${seed().widgetId}`;
     for (let i = 0; i < n; i++) {
@@ -40,9 +42,22 @@ async function waitingAlready(n, { handoff = true, minutes = 600 } = {}) {
       const at = new Date(Date.now() - (minutes - i) * 60_000);
       await sql`INSERT INTO conversations ${sql({ id, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: w.id, subject_id: `anon:${id}`, subject_kind: "anonymous", title: `Richiesta in lista ${i + 1}`, created_at: at, updated_at: at, ...(handoff ? { handoff_at: at, handoff_notified_at: at, handoff_reason: "Chiede una persona" } : {}) })}`;
       made.push(id);
+      ids.push(id);
     }
   });
+  return ids;
 }
+/** What a colleague does, over the API. */
+const colleague = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, ...(data ? { data } : {}) });
+const takenBy = async (request, id) => expect((await colleague(request, "POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" })).status()).toBe(200);
+/** The row at a place of the screen, whatever it is by now. */
+const under = (page, [x, y]) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".ib-item, tr")?.querySelector(".ib-title, .cv-title .clamp")?.textContent, [x, y]);
+const middle = async (locator) => {
+  const b = await locator.boundingBox();
+  return [b.x + b.width / 2, b.y + b.height / 2];
+};
+const LIST = /\/v1\/admin\/conversations\?(?!.*limit=200)/;
+const COUNTS = "**/v1/admin/conversations/counts*";
 
 /**
  * How long a change may take to show here: the stream waits up to 3 s for an event whose number is missing (eventCursor.ts),
@@ -419,7 +434,6 @@ test("two answers in reversed order: the older one is never drawn over the newer
   const second = await visitor(request);
   // The list as the server gives it after the first request, held back on its way.
   const held = [];
-  const LIST = /\/v1\/admin\/conversations\?(?!.*limit=200)/;
   await page.route(LIST, async (route) => {
     if (held.length) return route.continue();
     held.push(route);
@@ -431,13 +445,13 @@ test("two answers in reversed order: the older one is never drawn over the newer
   expect(old).toContain(first.id);
   expect(old).not.toContain(second.id);
   await second.asks();
-  // The page waits 15 s for that answer, then reads again: both are there.
-  await expect(row(page, second.id)).toBeVisible({ timeout: 20_000 });
+  // The page waits 15 s for that answer, gives it up, and reads again after a pause: both are there.
+  await expect(row(page, second.id)).toBeVisible({ timeout: 30_000 });
   await expect(row(page, first.id)).toBeVisible();
   const numbers = () => page.evaluate(() => [document.title, document.querySelector('.nav [data-view="inbox"] .nav-count > [aria-hidden]')?.textContent, document.querySelectorAll("section.page:not(.pending) .ib-item").length]);
   const before = await numbers();
-  // Now the older answer comes.
-  await held[0].fulfill({ response: held[1] });
+  // Now the older answer comes, for who may still wait for it.
+  await held[0].fulfill({ response: held[1] }).catch(() => {});
   await page.waitForTimeout(1500);
   await expect(row(page, second.id)).toBeVisible();
   expect(await numbers()).toEqual(before);
@@ -520,6 +534,203 @@ test("ticked requests: what comes in leaves the bar as it is, and the focus on i
   await expect(shownIn(page).locator(".ib-bulk-n")).toHaveText("Selected: 2");
 });
 
+test("rows stay where they are under a resting pointer: one that is gone stays, pale, and a press opens the one it is on", async ({ page, request }) => {
+  const ids = await waitingAlready(6);
+  await signInAs(page, "agent");
+  await inboxOpen(page);
+  const at = await middle(row(page, ids[2]));
+  await page.mouse.move(...at);
+  await takenBy(request, ids[0]);
+  await expect(row(page, ids[0])).toHaveClass(/is-gone/, { timeout: SOON });
+  await expect(shownIn(page).locator('.ib-view[data-view="waiting"] .ib-count')).toHaveText("5");
+  // A new one comes after the last, where nobody is.
+  const v = await visitor(request, "Arrivata mentre guardo");
+  await v.asks();
+  await expect(row(page, v.id)).toBeVisible({ timeout: SOON });
+  await page.waitForTimeout(4000);
+  expect(await under(page, at)).toBe("Richiesta in lista 3");
+  await expect(row(page, ids[0])).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(shownIn(page).locator(".ib-head h2")).toHaveText("Richiesta in lista 3");
+  // The hand gone, so is the row.
+  await page.mouse.move(2, 2);
+  await expect(row(page, ids[0])).toHaveCount(0, { timeout: 2500 });
+
+  // The same with the focus on a row, and nothing under the pointer.
+  await row(page, ids[4]).locator(".ib-open").focus();
+  await takenBy(request, ids[1]);
+  await expect(row(page, ids[1])).toHaveClass(/is-gone/, { timeout: SOON });
+  await expect(row(page, ids[4]).locator(".ib-open")).toBeFocused();
+  await page.evaluate(() => document.activeElement.blur());
+  await expect(row(page, ids[1])).toHaveCount(0, { timeout: 2500 });
+});
+
+test("where new ones come in at the top, a button says how many while the pointer is on the rows, and brings them in", async ({ page, request }) => {
+  const ids = await waitingAlready(5);
+  for (const id of ids) await takenBy(request, id);
+  await signInAs(page, "agent");
+  await inboxOpen(page, "#/inbox?tab=active");
+  const rows = shownIn(page).locator(".ib-item");
+  await expect(rows).toHaveCount(5);
+  const at = await middle(rows.nth(1));
+  const before = await under(page, at);
+  await page.mouse.move(...at);
+  const people = [await visitor(request, "Presa da Maria"), await visitor(request, "Presa anche questa")];
+  for (const v of people) {
+    await v.asks();
+    await takenBy(request, v.id);
+  }
+  const pill = shownIn(page).locator(".ib-newpill");
+  await expect(pill).toHaveText("2 new requests ↑", { timeout: SOON + 3000 });
+  await page.waitForTimeout(2000);
+  expect(await under(page, at)).toBe(before);
+  await expect(rows).toHaveCount(5);
+  await pill.click();
+  await expect(rows).toHaveCount(7);
+  await expect(row(page, people[1].id)).toBeInViewport();
+  await expect(pill).toBeHidden();
+});
+
+test("a conversation somebody deletes leaves the list at once", async ({ page, request }) => {
+  const ids = await waitingAlready(3);
+  await signInAs(page, "agent");
+  await inboxFollowed(page, request);
+  expect((await colleague(request, "DELETE", `/conversations/${ids[1]}`)).status()).toBe(204);
+  await expect(row(page, ids[1])).toHaveCount(0, { timeout: 2500 });
+  await expect(shownIn(page).locator('.ib-view[data-view="waiting"] .ib-count')).toHaveText("3");
+});
+
+test("someone who may no longer see a channel does not keep its requests on the page", async ({ page }) => {
+  await waitingAlready(3);
+  const id = await signInAs(page, "agent");
+  await inboxOpen(page);
+  await expect(shownIn(page).locator(".ib-item")).toHaveCount(3);
+  await withTestDatabase((sql) => sql`UPDATE console_users SET widget_scope = ${["wgt_another"]} WHERE id = ${id}`);
+  // Nothing happens there: the stream finds out by itself within 15 s, and opens again.
+  await expect(shownIn(page).locator(".ib-item")).toHaveCount(0, { timeout: 25_000 });
+});
+
+test("a host that refuses is asked less and less, whatever happens; back, the page has it all", async ({ page, request }) => {
+  allowConsoleError(page, /status of 508/);
+  await signInAs(page, "agent");
+  await inboxFollowed(page, request);
+  const asked = requests(page);
+  let refuses = true;
+  await page.route(/\/v1\/admin\/conversations(\/counts)?(\?|$)/, (route) => (refuses ? route.fulfill({ status: 508, contentType: "text/html", body: "<h1>508</h1>" }) : route.continue()));
+  const at = Date.now();
+  const people = [];
+  while (Date.now() - at < 27_000) {
+    people.push(await visitor(request));
+    await people.at(-1).asks();
+    await page.waitForTimeout(2500);
+  }
+  const n = asked.since(at);
+  // Three rounds: at once, after about 8 s and after about 16 s.
+  expect(n.list, JSON.stringify(n)).toBeLessThanOrEqual(3);
+  expect(n.counts).toBe(n.list);
+  expect(n.number ?? 0).toBeLessThanOrEqual(3);
+  refuses = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(row(page, people.at(-1).id)).toBeVisible({ timeout: 7500 });
+  await expect(shownIn(page).locator('.ib-view[data-view="waiting"] .ib-count')).toHaveText(String(people.length + 1));
+});
+
+test("the numbers that had no answer are asked again in seconds, and no number changes before the others", async ({ page, request }) => {
+  allowConsoleError(page, /status of 500/);
+  await signInAs(page, "agent");
+  await inboxFollowed(page, request);
+  let fails = 1;
+  await page.route(COUNTS, async (route) => {
+    if (fails-- > 0) return route.fulfill({ status: 500, contentType: "application/json", body: '{"error":{"code":"internal","message":"x"}}' });
+    return route.continue();
+  });
+  const v = await visitor(request);
+  await v.asks();
+  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
+  await expect(shownIn(page).locator('.ib-view[data-view="waiting"] .ib-count')).toHaveText("2", { timeout: 12_000 });
+
+  // An answer that takes its time holds the others back: the menu's and the title's too.
+  await page.unroute(COUNTS);
+  await page.waitForTimeout(1500);
+  await page.route(COUNTS, async (route) => {
+    await new Promise((r) => setTimeout(r, 700));
+    await route.continue();
+  });
+  await noteChanges(page);
+  const next = await visitor(request);
+  await next.asks();
+  await expect(row(page, next.id)).toBeVisible({ timeout: 4000 });
+  await expect.poll(() => page.evaluate(() => Object.keys(window.__changes).sort())).toEqual(["list", "menu", "rows", "title", "view"]);
+  const times = Object.values(await page.evaluate(() => window.__changes)).flat();
+  expect(Math.max(...times) - Math.min(...times)).toBeLessThanOrEqual(50);
+});
+
+test("while one's own action is on its way, what the stream says of it waits for its answer", async ({ page, request }) => {
+  await signInAs(page, "agent");
+  const v = await visitor(request, "La prendo io");
+  await v.asks();
+  await inboxOpen(page, `#/inbox?tab=waiting&c=${v.id}`);
+  const asked = requests(page);
+  let answer;
+  await page.route("**/assign", async (route) => {
+    const response = await route.fetch();
+    await new Promise((r) => (answer = r));
+    await route.fulfill({ response });
+  });
+  await shownIn(page).locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Take over" }).click();
+  await expect.poll(() => !!answer).toBe(true);
+  const at = Date.now();
+  // The server has done it and the stream has said so: nothing changes under the button.
+  await page.waitForTimeout(4500);
+  expect(asked.since(at).list ?? 0).toBe(0);
+  await expect(row(page, v.id)).toBeVisible();
+  answer();
+  await expect(shownIn(page).locator(".ib-input")).toBeFocused();
+});
+
+test("«Load more» while the list is read again: the answer asked before it does not take the rows away", async ({ page, request }) => {
+  await waitingAlready(120);
+  await signInAs(page, "agent");
+  await inboxOpen(page);
+  const rows = shownIn(page).locator(".ib-item");
+  await expect(rows).toHaveCount(100);
+  const held = [];
+  await page.route(LIST, async (route) => {
+    if (held.length || route.request().url().includes("cursor=")) return route.continue();
+    held.push(route, await route.fetch());
+  });
+  await takenBy(request, made[0]);
+  await expect.poll(() => held.length, { timeout: SOON }).toBe(2);
+  await shownIn(page).getByRole("button", { name: "Load more" }).click();
+  await expect(rows).toHaveCount(120);
+  await held[0].fulfill({ response: held[1] }).catch(() => {});
+  await page.waitForTimeout(300);
+  expect(await rows.count()).toBeGreaterThanOrEqual(119);
+  await page.mouse.move(2, 2);
+  await expect(rows).toHaveCount(119, { timeout: 4000 });
+  await expect(row(page, made[0])).toHaveCount(0);
+});
+
+test("a tab nobody looks at asks only for the number in its title; looked at, the list is there at once", async ({ page, request }) => {
+  await canHide(page);
+  await signInAs(page, "agent");
+  const asked = requests(page);
+  await inboxFollowed(page, request);
+  await page.evaluate(() => window.__hide(true));
+  await page.waitForTimeout(300);
+  const at = Date.now();
+  const v = await visitor(request);
+  await v.asks();
+  await expect(page).toHaveTitle(/^\(2\)/, { timeout: 4000 });
+  await page.waitForTimeout(3000);
+  expect(asked.since(at)).toEqual({ number: 1 });
+  await expect(row(page, v.id)).toHaveCount(0);
+  await page.evaluate(() => window.__hide(false));
+  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
+  await expect(row(page, v.id)).toHaveClass(/ib-new/);
+});
+
 test("signed out, a tab asks nothing more", async ({ page, request }) => {
   await signInAs(page, "agent");
   const asked = requests(page);
@@ -542,6 +753,8 @@ test("Overview's figures and «Needs attention» follow, in place: nothing else 
   // Its figures are read at most every 10 s.
   const FIGURES = 10_000 + SOON;
   await signInAs(page, "analyst");
+  // The first conversation of the period brings the chart, which has a place of its own.
+  await waitingAlready(1, { minutes: 90 });
   await page.goto("/admin/#/overview");
   const waiting = shownIn(page).locator(".attention li").filter({ hasText: /waiting for a person/ });
   await expect(shownIn(page).locator(".figures").first().locator(".kpi")).toHaveCount(5);
@@ -621,6 +834,34 @@ test.describe("Conversations", () => {
       expect(await rows(page).allTextContents().then((all) => all.filter((t) => t.includes("Quella dopo")).length)).toBe(1);
     });
   }
+
+  test("rows stay under a resting pointer, however long; the button says what came, and a press opens the one it is on", async ({ page, request }) => {
+    const ids = await waitingAlready(12, { handoff: false, minutes: 20 });
+    await signInAs(page, "agent");
+    await open(page);
+    const at = await middle(rows(page).nth(3).locator(".cell-btn"));
+    await page.mouse.move(...at);
+    const before = await under(page, at);
+    await page.waitForTimeout(4000);
+    const v = await visitor(request, "Arrivata mentre guardo");
+    await v.asks();
+    await expect(shownIn(page).locator(".cv-new")).toHaveText("1 new conversation ↑", { timeout: SOON });
+    // One above it is deleted: it stays, pale, until the hand has gone.
+    const first = rows(page).filter({ hasText: `Richiesta in lista ${ids.length}` });
+    expect((await colleague(request, "DELETE", `/conversations/${ids.at(-1)}`)).status()).toBe(204);
+    await expect(first).toHaveClass(/is-gone/, { timeout: SOON + 4000 });
+    await page.waitForTimeout(2000);
+    expect(await under(page, at)).toBe(before);
+    await page.mouse.down();
+    await page.mouse.up();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(before);
+    await dialog.locator(".dlg-close").click();
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => document.activeElement.blur());
+    await expect(first).toHaveCount(0, { timeout: 4000 });
+    await expect(rows(page).first()).toContainText("Arrivata mentre guardo");
+  });
 
   test("a conversation with the assistant alone, which no event tells of, is there when the tab is looked at again", async ({ page, request }) => {
     await waitingAlready(8, { handoff: false });

@@ -1,11 +1,12 @@
 /**
  * The console's number of requests waiting (static/admin/lib/waiting.js) and the change it tells the page on screen
- * (1.0.57), in one tab and in two of the same person: the stream (follow.js), the server and the browser are stand-ins, and
+ * (1.0.58), in one tab and in two of the same person: the stream (follow.js), the server and the browser are stand-ins, and
  * the clock is the test's own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Stream = { onOpen: (x: { resumed: boolean }) => void; onEvent: (e: unknown) => void; onDown: () => void; live: boolean; stopped: boolean };
+type Stream = { onOpen: (x: { resumed: boolean }) => void; onEvent: (e: unknown) => void; onDown: () => void; onRefused: (status: number, credential: string) => void; live: boolean; stopped: boolean; tab: number };
+type Lent = { at: number; items: Promise<unknown[] | null>; signal: AbortSignal };
 type Tab = {
   watchWaiting: () => void;
   stopWaiting: () => void;
@@ -13,7 +14,7 @@ type Tab = {
   onInboxChange: (fn: (e: unknown, again?: boolean) => boolean) => () => void;
   inboxLive: () => boolean;
   showWith: (reading: Promise<unknown>, ms: number) => void;
-  countSince: (since: number, lent?: { at: number; items: Promise<unknown[] | null> } | null) => Promise<void>;
+  countSince: (since: number, lent?: Lent | null, byPage?: boolean) => Promise<void>;
 };
 
 const world = {
@@ -21,7 +22,12 @@ const world = {
   waiting: [] as string[],
   takes: 50,
   asked: 0,
+  /** The server refuses; and what gives each request up. */
+  refuses: false,
+  signals: [] as AbortSignal[],
   signedIn: true,
+  /** Signs in again, for those that wait for it (follow.js signedInAgain). */
+  signIn: () => {},
   identity: new AbortController(),
   streams: [] as Stream[],
   /** The number each tab shows (its title), by tab. */
@@ -43,17 +49,25 @@ vi.mock("../static/admin/lib/ui.js", () => ({
   srOnly: () => null,
   fmtNumber: String,
   signedInHere: () => world.signedIn,
-  api: async () => {
+  api: async (_method: string, _path: string, _body: unknown, _again: boolean, background: { signal: AbortSignal }) => {
     world.asked++;
+    world.signals.push(background.signal);
     // As the server has them when it is asked, not when the answer comes.
     const items = world.waiting.map((id) => ({ id }));
+    const refused = world.refuses;
     await new Promise((r) => setTimeout(r, world.takes));
+    if (refused) throw new Error("508");
     return { items, nextCursor: null };
   },
 }));
 vi.mock("../static/admin/lib/follow.js", () => ({
-  followEvents: (_path: string, on: Omit<Stream, "live" | "stopped">) => {
-    const s = { ...on, live: true, stopped: false };
+  signedInAgain: (_credential: string, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      world.signIn = resolve;
+      signal.addEventListener("abort", () => resolve());
+    }),
+  followEvents: (_path: string, on: Omit<Stream, "live" | "stopped" | "tab">) => {
+    const s = { ...on, live: true, stopped: false, tab: world.tab };
     world.streams.push(s);
     return { live: () => s.live, stop: () => void (s.stopped = true) };
   },
@@ -61,7 +75,7 @@ vi.mock("../static/admin/lib/follow.js", () => ({
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, 9) });
-  Object.assign(world, { waiting: [], takes: 50, asked: 0, signedIn: true, identity: new AbortController(), streams: [], shown: [], tab: 0 });
+  Object.assign(world, { waiting: [], takes: 50, asked: 0, refuses: false, signals: [], signedIn: true, signIn: () => {}, identity: new AbortController(), streams: [], shown: [], tab: 0 });
   pages = [];
   const g = globalThis as Record<string, unknown>;
   const kept = new Map<string, string>();
@@ -131,7 +145,9 @@ async function open({ hidden = false } = {}) {
   const tab = (await import("../static/admin/lib/waiting.js")) as Tab;
   tab.watchWaiting();
   await pass(10);
-  return { ...tab, page, tell: (type: string) => page.on.get(type)?.forEach((fn) => fn({})) };
+  // @ts-expect-error plain browser module without types
+  const pause = (await import("../static/admin/lib/pause.js")) as { pausedUntil: () => number };
+  return { ...tab, page, pause, tell: (type: string) => page.on.get(type)?.forEach((fn) => fn({ type })) };
 }
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 let seq = 0;
@@ -226,7 +242,7 @@ describe("the number of requests waiting", () => {
     // Its round: the list it reads anyway is lent, so nothing more is asked; shown when the round ends.
     let drawn = () => {};
     tab.showWith(new Promise<void>((done) => (drawn = done)), 1500);
-    await tab.countSince(Date.now(), { at: Date.now(), items: Promise.resolve([{ id: "conv_1" }]) });
+    await tab.countSince(Date.now(), { at: Date.now(), items: Promise.resolve([{ id: "conv_1" }]), signal: new AbortController().signal }, true);
     expect(world.asked).toBe(0);
     expect(world.shown[0]).toBe("");
     drawn();
@@ -235,7 +251,172 @@ describe("the number of requests waiting", () => {
   });
 });
 
+describe("a server that refuses, or takes its time", () => {
+  it("is asked after waits that grow, whatever changes; then the number is right, and changes count at once again", async () => {
+    await open();
+    await pass(5000);
+    world.asked = 0;
+    world.refuses = true;
+    // A change every 3 s for two minutes.
+    for (let i = 1; i <= 40; i++) {
+      world.waiting = [...world.waiting, `conv_${i}`];
+      change(`conv_${i}`);
+      await pass(3000);
+    }
+    expect(world.asked).toBeGreaterThanOrEqual(3);
+    expect(world.asked).toBeLessThanOrEqual(5);
+    expect(world.shown[0]).toBe("");
+    // No more changes: asked again all the same, not at the next routine check.
+    world.refuses = false;
+    await pass(76_000);
+    expect(world.shown[0]).toBe("40");
+    world.waiting = [];
+    change();
+    await pass(1000);
+    expect(world.shown[0]).toBe("");
+  });
+
+  it("is asked sooner when the person comes back to the page or acts", async () => {
+    const tab = await open();
+    await pass(5000);
+    world.refuses = true;
+    world.waiting = ["conv_1"];
+    change();
+    await pass(80_000);
+    world.asked = 0;
+    world.refuses = false;
+    tab.tell("focus");
+    await pass(100);
+    expect(world.asked).toBe(1);
+    expect(world.shown[0]).toBe("1");
+    world.refuses = true;
+    change();
+    await pass(80_000);
+    world.asked = 0;
+    void tab.checkWaitingNow();
+    await pass(100);
+    expect(world.asked).toBe(1);
+    // Refused a moment ago: a look does not ask again; a connection that is back does.
+    world.waiting = [];
+    world.refuses = false;
+    tab.tell("focus");
+    await pass(100);
+    expect(world.asked).toBe(1);
+    tab.tell("online");
+    await pass(100);
+    expect(world.asked).toBe(2);
+    expect(world.shown[0]).toBe("");
+  });
+
+  it("is waited for longer the second time; the first request is given up", async () => {
+    await open();
+    await pass(5000);
+    world.takes = 20_000;
+    world.signals = [];
+    world.waiting = ["conv_1"];
+    change();
+    await pass(15_000);
+    expect(world.signals.map((s) => s.aborted)).toEqual([false]);
+    await pass(1000);
+    expect(world.signals.map((s) => s.aborted)).toEqual([true]);
+    await pass(33_000);
+    expect(world.signals).toHaveLength(2);
+    expect(world.shown[0]).toBe("1");
+  });
+
+  it("a page's own round is asked with it, and has the number asked again when it had none", async () => {
+    const tab = await open();
+    tab.onInboxChange(() => true);
+    await pass(5000);
+    world.refuses = true;
+    world.asked = 0;
+    world.waiting = ["conv_1"];
+    void tab.countSince(Date.now(), null, true);
+    await pass(100);
+    // The page knows when to ask (lib/live.js): not held back here.
+    void tab.countSince(Date.now(), null, true);
+    await pass(100);
+    expect(world.asked).toBe(2);
+    // Then it is gone: asked again without it.
+    world.refuses = false;
+    await pass(22_000);
+    expect(world.asked).toBe(3);
+    expect(world.shown[0]).toBe("1");
+  });
+
+  it("a round the page dropped is not taken for a refusal", async () => {
+    const tab = await open();
+    await pass(5000);
+    world.asked = 0;
+    world.waiting = ["conv_1"];
+    const over = new AbortController();
+    const items = new Promise<null>((_, reject) => over.signal.addEventListener("abort", () => reject(new Error("dropped"))));
+    void tab.countSince(Date.now(), { at: Date.now(), items, signal: over.signal }, true);
+    await pass(500);
+    over.abort();
+    await pass(1);
+    expect(tab.pause.pausedUntil()).toBe(0);
+    await pass(2500);
+    expect(world.asked).toBe(1);
+    expect(world.shown[0]).toBe("1");
+  });
+});
+
+describe("a tab nobody looks at", () => {
+  it("shows the number in its title at once, as the one that follows the stream for the others", async () => {
+    await open({ hidden: true });
+    await pass(5000);
+    world.asked = 0;
+    world.waiting = ["conv_1"];
+    change();
+    await pass(600);
+    expect(world.asked).toBe(1);
+    expect(world.shown[0]).toBe("1");
+  });
+});
+
 describe("two tabs of one person", () => {
+  it("another one follows the stream when the sign-in of the one that did has ended, until it signs in again", async () => {
+    const first = await open();
+    const second = await open();
+    const heard: string[] = [];
+    second.onInboxChange((e) => (heard.push((e as { conversationId: string } | null)?.conversationId ?? "all"), false));
+    await pass(5000);
+    expect(world.streams).toHaveLength(1);
+    world.streams[0]!.onDown();
+    world.streams[0]!.onRefused(401, "old");
+    await pass(10);
+    expect(world.streams).toHaveLength(2);
+    world.streams[1]!.onOpen({ resumed: false });
+    world.streams[1]!.onEvent({ id: "ev_a", conversationId: "conv_a", kind: "update", request: true });
+    await pass(10);
+    expect(heard).toEqual(["all", "conv_a"]);
+    expect(second.inboxLive()).toBe(true);
+    // Signed in again, it hears of the changes from the other, and takes its turn after it.
+    world.signIn();
+    await pass(10);
+    expect(world.streams).toHaveLength(2);
+    world.streams[1]!.onOpen({ resumed: true });
+    await pass(10);
+    expect(first.inboxLive()).toBe(true);
+    second.stopWaiting();
+    await pass(10);
+    expect(world.streams).toHaveLength(3);
+  });
+
+  it("one that may not follow the stream does not keep it from the other, and does not ask again", async () => {
+    const first = await open();
+    await open();
+    await pass(5000);
+    world.streams[0]!.onRefused(403, "old");
+    await pass(10);
+    expect(world.streams).toHaveLength(2);
+    expect(first.inboxLive()).toBe(false);
+    world.streams[1]!.onRefused(404, "old");
+    await pass(5 * 60_000);
+    expect(world.streams).toHaveLength(2);
+  });
+
   it("follow one stream; both know a change at once, and ask for the number once between them", async () => {
     const first = await open();
     const second = await open();
