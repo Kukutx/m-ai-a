@@ -6,11 +6,11 @@
  */
 import { SOURCE_MAX_PAGES, type SourceAddressCheck, type SourceSyncError } from "@m-ai-a/protocol";
 import { isLlmsTxt } from "./apiSyncState.js";
-import { crawl, crawlScope, fetchRobots, inScope, landedScope, normalizeUrl, RobotsUnreachable, robotsAllows, SiteUnreachable, type Robots } from "./crawl.js";
+import { crawl, crawlScope, fetchRobots, inScope, landedScope, normalizeUrl, pauses, RobotsUnreachable, robotsAllows, SiteUnreachable, type Robots } from "./crawl.js";
 import { extractDocument, readLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { collectSitemapUrls, CRAWL_ACCEPT, MIN_PAGE_TEXT } from "./ingest.js";
+import { collectSitemapUrls, CRAWL_ACCEPT } from "./ingest.js";
 import { holdsStart } from "./leftOut.js";
-import { isHtml, needsJavaScript } from "./pageSignals.js";
+import { MIN_PAGE_TEXT } from "./pageSignals.js";
 import { safeFetch, type FetchedDocument } from "./safeFetch.js";
 import { sectionsOfSite } from "./sourcePages.js";
 import { pageErrorOf, syncErrorOf } from "./syncErrors.js";
@@ -21,7 +21,8 @@ const LOOKED_MAX = 20;
 export const CHECK_MAX_REQUESTS = 60;
 /**
  * A person waits for it, and proxies cut a request after a minute: no sitemap file is waited for after `sitemaps`, no
- * page is asked for after `pages`, and at `all` it answers with what it knows. Tests shorten them.
+ * page is asked for after `pages`, and at `all` it answers with what it knows: no page is read on, and no address is
+ * looked up in the site's rules. Tests shorten them.
  */
 export const CHECK_MS = { sitemaps: 25_000, pages: 35_000, all: 45_000, request: 12_000 };
 
@@ -78,7 +79,7 @@ export async function checkAddress(type: "website" | "url" | "sitemap", url: str
   let failed = 0;
   /** Reads one page as a sync does and counts what it gives; returns its links. */
   const look = async (res: FetchedDocument): Promise<string[]> => {
-    const page = await extractDocument(res.bytes, { contentType: res.contentType, name: res.url, baseUrl: res.url }).catch((err: unknown) => {
+    const page = await extractDocument(res.bytes, { contentType: res.contentType, name: res.url, baseUrl: res.url, signal: all }).catch((err: unknown) => {
       if (err instanceof UnsupportedDocumentError) return null;
       throw err;
     });
@@ -86,7 +87,7 @@ export async function checkAddress(type: "website" | "url" | "sitemap", url: str
     if (!page) return [];
     if (page.noindex) looked.noindex++;
     else if (page.text.trim().length >= MIN_PAGE_TEXT) looked.text++;
-    else if (isHtml(res.contentType) && needsJavaScript(res.body)) {
+    else if (page.needsJavaScript) {
       looked.javascript++;
       scriptUrl ??= res.url;
     }
@@ -141,8 +142,13 @@ export async function checkAddress(type: "website" | "url" | "sitemap", url: str
     const startUrl = normalizeUrl(start)!;
     const found = new Set([startUrl]);
     const closed = new Set<string>();
+    const pause = pauses();
     /** Whether a sync may read this address; counts it. */
     const reads = (address: string | null): boolean => {
+      if (performance.now() - since > ms.all) {
+        result.more = true;
+        return false;
+      }
       if (!address || !inScope(address, scope)) return false;
       if (!robotsAllows(robots, new URL(address).pathname + new URL(address).search)) {
         closed.add(address);
@@ -166,7 +172,11 @@ export async function checkAddress(type: "website" | "url" | "sitemap", url: str
     const { more } = await crawl([startUrl, ...spread(listed, LOOKED_MAX / 2)], { maxPages: LOOKED_MAX, accept: (u) => u === startUrl || reads(u) }, async (address) => {
       const links = address === startUrl ? startLinks : await visit(address);
       // Counted here: the crawl keeps only as many as it may visit.
-      for (const l of links) reads(normalizeUrl(l));
+      for (const l of links) {
+        const turn = pause();
+        if (turn) await turn;
+        reads(normalizeUrl(l));
+      }
       return links;
     });
     // A page found and not looked at may lead to others.
@@ -185,7 +195,7 @@ export async function checkAddress(type: "website" | "url" | "sitemap", url: str
       if (isLlmsTxt(url)) {
         const res = await safeFetch(url, { ...opts, accept: "text/markdown,text/plain,*/*;q=0.5" });
         if (res.status >= 400) throw new Stands({ code: "http_status", params: { status: res.status, url: res.url } });
-        pages = await readLlmsTxt(res.body, res.url);
+        pages = await readLlmsTxt(res.body, res.url, all);
       } else {
         const r = await collectSitemapUrls(url, SOURCE_MAX_PAGES, opts);
         pages = r.urls;

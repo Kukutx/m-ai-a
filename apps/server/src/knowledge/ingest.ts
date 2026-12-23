@@ -21,7 +21,7 @@ import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
-import { isHtml, needsJavaScript } from "./pageSignals.js";
+import { MIN_PAGE_TEXT } from "./pageSignals.js";
 import { dropFolderDocuments, followMoved, holdForSync, inFolder, leftOutNow, pageFingerprint, putBackMeanwhile, refreshMark, settleSource } from "./leftOut.js";
 
 export interface IngestDeps {
@@ -54,8 +54,6 @@ const MAX_HNSW_DIM = 2000;
 /** What a crawl asks for: pages first, then the documents it reads. */
 export const CRAWL_ACCEPT = "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5";
 const indexedDims = new Set<number>();
-/** A page with less text than this (in characters, white space at its ends aside) stores no document. */
-export const MIN_PAGE_TEXT = 20;
 
 /**
  * Insert or replace one document and its chunks. Unchanged content (same hash)
@@ -1076,7 +1074,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         let storedHash: string | null = null;
         const hasText = page.text.trim().length >= MIN_PAGE_TEXT;
         if (page.noindex) noindexPages++;
-        else if (!hasText && isHtml(res.contentType) && needsJavaScript(res.body)) scriptUrl ??= res.url;
+        else if (!hasText && page.needsJavaScript) scriptUrl ??= res.url;
         // A page that turns out to be in a folder left out (a redirect, its canonical address) is not stored; its links count.
         if (inLeftOutFolder(externalId)) {
           // Nothing to store.

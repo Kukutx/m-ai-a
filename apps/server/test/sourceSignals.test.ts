@@ -90,6 +90,20 @@ describe("a page that shows its content only with JavaScript", () => {
     expect(needsJavaScript(shell(`<noscript>${"Orari e uffici. ".repeat(200)}JavaScript</noscript>`))).toBe(false);
     expect(needsJavaScript(shell("<noscript>JavaScript"))).toBe(false);
   });
+
+  it("is told in linear time, whatever the page holds", () => {
+    const size = 256 * 1024;
+    const units = ["<div ", "<div id=x ", '<div id="root" ', '<div id="root">', "<div id=root> ", "<app-root ", "<noscript ", "<noscript>", "</noscript ", " id=root ", " id", " ", "java ", "<"];
+    for (const start of ["", "<div", '<div id="root">', "<noscript>java"]) {
+      for (const unit of units) {
+        const html = shell(start + unit.repeat(size / unit.length));
+        const since = performance.now();
+        needsJavaScript(html);
+        // A few milliseconds; reading a character again for each tag before it takes seconds.
+        expect(performance.now() - since, `${start}, then ${unit}`).toBeLessThan(1000);
+      }
+    }
+  });
 });
 
 describe("the addresses of a crawl", () => {
