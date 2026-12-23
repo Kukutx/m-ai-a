@@ -32,9 +32,13 @@ let watching = false;
 let changes = null;
 /** Where the focus was before it went into the toast: it goes back there when the toast closes. */
 let cameFrom = null;
-/** The toast shown ({ text, options }), and the alert that waits until it is gone (toast's `onGone`); `unread`: not shown yet. */
+/**
+ * The toast shown ({ text, options }), and those that wait until it is gone: an alert (toast's `onGone`), then the messages
+ * the person closes (`until`), the last one first; `unread`: not shown yet.
+ */
 let shown = null;
 let aside = null;
+let kept = [];
 const isModal = (d) => {
   try {
     return d.matches(":modal");
@@ -55,14 +59,23 @@ const toastPlace = () => [...document.querySelectorAll("dialog[open]")].filter(i
  * `onGone`, for an alert, which comes by itself and not after what the person did: it never takes the place of another
  * toast (how a save went), but is shown after it; one that was shown before that toast is shown again. A newer alert takes
  * an alert's place for good. Called once it is gone: pressed, closed, or its time over.
+ * `until`, for how something went that the person no longer waited for: "closed", until they close it or press its button;
+ * another message takes its place only for its own time, and an alert goes first. "seen": its time is over only with the
+ * page in front. Neither goes with a page left or a form changed.
  */
 export function toast(text, options = {}) {
-  const { tone = "ok", action = null, quiet = false, onGone = null } = options;
-  if (onGone && shown && !shown.options.onGone) {
+  const { tone = "ok", action = null, quiet = false, onGone = null, until = null } = options;
+  const now = shown?.options;
+  if (onGone && now && !now.onGone && now.until !== "closed") {
     aside = { text, options, unread: true };
     return;
   }
+  if (until === "closed" && (now?.onGone || aside)) {
+    kept.push({ text, options, unread: true });
+    return;
+  }
   if (!host) {
+    document.addEventListener("visibilitychange", () => shown?.options.until === "seen" && later(TOAST_MS));
     // In the top layer (a popover), so it shows over an open dialog too.
     host = h("div", { class: "toast-host", popover: "manual" });
     host.addEventListener("mouseenter", () => clearTimeout(hideTimer));
@@ -74,7 +87,7 @@ export function toast(text, options = {}) {
     host.addEventListener("focusout", () => later(TOAST_MS));
     if (typeof MutationObserver === "function") {
       changes = new MutationObserver((records) => {
-        if (!host.hidden && !host.querySelector(".toast-action") && records.some((r) => r.oldValue === null && r.target.dataset.dirty)) hide();
+        if (!host.hidden && !stays() && records.some((r) => r.oldValue === null && r.target.dataset.dirty)) hide();
       });
       changes.observe(document.body, { subtree: true, attributeFilter: ["data-dirty"], attributeOldValue: true });
     }
@@ -82,7 +95,8 @@ export function toast(text, options = {}) {
   // The focus on a button of the toast shown goes on one of the new toast's, and from there back where it was before.
   const held = host.contains?.(document.activeElement) ?? false;
   const back = cameFrom;
-  if (!onGone && shown?.options.onGone) aside = shown;
+  if (!onGone && now?.onGone) aside = shown;
+  if (now?.until === "closed") kept.push(shown);
   shown = { text, options };
   settle();
   const close = h("button", { class: "toast-close", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => hide() });
@@ -167,8 +181,12 @@ function keepOffBars() {
   const request = boxes([...shown(".ib-thread .ib-msg").slice(-1), ...shown(".ib-head")]);
   hold(own.bottom - (lowest([...bars, ...picker, ...request]) ?? lowest([...bars, ...picker]) ?? lowest(bars) ?? own.bottom));
 }
+/** The message shown names what it is about: it stays when a form is changed or another page opens. */
+const stays = () => !!(shown?.options.action || shown?.options.until);
 function later(ms) {
   clearTimeout(hideTimer);
+  const until = shown?.options.until;
+  if (until === "closed" || (until === "seen" && document.hidden)) return;
   hideTimer = setTimeout(hide, ms);
 }
 function hide() {
@@ -182,7 +200,7 @@ function hide() {
   // Closed from the keyboard (×, its button): the focus goes back where it was, not to the page's start.
   if (focused && cameFrom?.isConnected) cameFrom.focus();
   cameFrom = null;
-  const [gone, again] = [shown, aside];
+  const [gone, again] = [shown, aside ?? kept.pop()];
   shown = aside = null;
   gone?.options.onGone?.();
   // Read out once: when it came, if it was shown then.
@@ -192,6 +210,7 @@ function hide() {
 onIdentityChange(() => {
   aside?.options.onGone();
   aside = null;
+  kept = [];
   hide();
 });
 /**
@@ -199,7 +218,7 @@ onIdentityChange(() => {
  * page's. One with a button names what it is about, and stays.
  */
 export function leaveToast() {
-  if (host && !host.hidden && !host.querySelector(".toast-action")) hide();
+  if (host && !host.hidden && !stays()) hide();
 }
 /** The message shown now, if any (tests). */
 export const toastText = () => (host && !host.hidden ? (host.querySelector(".toast-text")?.textContent ?? "") : "");

@@ -1,0 +1,221 @@
+// The classic console says what it does (1.0.59): an upload with no file, too many or too large says so at the field and,
+// its window closed, how it went, until the person has seen it; «Default» of a colour leaves nothing to save when nothing
+// changed; a piece of an answer reads in plain words; a question names what goes and says what happens to it, also before
+// a link is replaced; each action has its icon.
+import { allowConsoleError, expect, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
+import { openCards } from "./dialog-actions.js";
+
+const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const api = async (request, method, path, data) => {
+  const res = await request.fetch(`/v1/admin${path}`, { method, headers: headers(), data });
+  expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+};
+const stamp = () => Date.now().toString(36);
+const shown = (page) => page.locator("section.page:not(.pending)");
+const asked = (page) => page.locator("dialog[open]").last();
+const files = (n) => Array.from({ length: n }, (_, i) => ({ name: `sheet-${i + 1}.txt`, mimeType: "text/plain", buffer: Buffer.from(`Sheet ${i + 1}`) }));
+
+/** The upload window of a source of its own; `posts`: how many uploads reached the server. */
+async function uploadWindow(page, request, answer) {
+  const source = await api(request, "POST", "/sources", { name: `Sheets ${stamp()}`, type: "manual" });
+  const seen = { posts: 0 };
+  await page.route(`**/v1/admin/sources/${source.id}/files`, (route) => {
+    seen.posts++;
+    return answer(route);
+  });
+  await page.setViewportSize({ width: 1526, height: 780 });
+  await signIn(page);
+  await openPage(page, "knowledge");
+  await shown(page).locator("tr", { hasText: source.name }).getByRole("button", { name: "Upload files", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: `Upload to ${source.name}` });
+  return { source, seen, dialog, input: dialog.locator('input[type="file"]'), upload: dialog.getByRole("button", { name: "Upload", exact: true }), remove: () => api(request, "DELETE", `/sources/${source.id}`) };
+}
+const results = (n, refused = 0) => ({ results: files(n).map((f, i) => (i < refused ? { name: f.name, documentId: null, title: null, changed: false, error: "the file is empty", code: "file_empty" } : { name: f.name, documentId: `doc_${i}`, title: f.name, changed: true, error: null, code: null })) });
+
+test("Upload files: no file, more than 25, or files too large, is said under the field before anything is sent", async ({ page, request }) => {
+  const w = await uploadWindow(page, request, (route) => route.fulfill({ json: results(2) }));
+  try {
+    const said = w.dialog.locator("[data-field-error]");
+    // The limit stands with the field's hint, and nothing is marked before a press.
+    await expect(w.input).toHaveAccessibleDescription(/at most 25 files and 100 MB at a time, up to 20 MB each/);
+    await expect(w.dialog.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    await expect(said).toHaveCount(0);
+    await w.upload.click();
+    await expect(said).toHaveText("Choose one or more files.");
+    await expect(w.input).toBeFocused();
+    await expect(w.input).toHaveAccessibleDescription(/Choose one or more files\./);
+    // Too many: as soon as they are chosen, also after the mark of no file, and Upload sends nothing.
+    await w.input.setInputFiles(files(26));
+    await expect(said).toHaveText("At most 25 files at a time: 26 are chosen.");
+    await w.upload.click();
+    await expect(said).toHaveText("At most 25 files at a time: 26 are chosen.");
+    await w.input.setInputFiles(files(27));
+    await expect(said).toHaveText("At most 25 files at a time: 27 are chosen.");
+    // Too large, one or all together: the server would take the time of the whole upload to say so.
+    const choose = (n, mb) =>
+      w.input.evaluate((el, [n, mb]) => {
+        const bytes = new Uint8Array(mb * 1024 * 1024);
+        const list = new DataTransfer();
+        for (let i = 1; i <= n; i++) list.items.add(new File([bytes], `large-${i}.txt`, { type: "text/plain" }));
+        el.files = list.files;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }, [n, mb]);
+    await choose(1, 21);
+    await expect(said).toHaveText("Files over 20 MB are not accepted: large-1.txt");
+    await w.upload.click();
+    await choose(6, 18);
+    await expect(said).toHaveText("At most 100 MB at a time: the files chosen are 108 MB in all.");
+    await w.upload.click();
+    await expect(said).toHaveCount(1);
+    expect(w.seen.posts).toBe(0);
+    // Within the limit the mark goes and they are sent, once.
+    await w.input.setInputFiles(files(25));
+    await expect(said).toHaveCount(0);
+    await w.upload.click();
+    await expect(w.dialog.getByRole("status").or(w.dialog.locator(".notice")).first()).toHaveText("2 files read.");
+    expect(w.seen.posts).toBe(1);
+  } finally {
+    await w.remove();
+  }
+});
+
+test("Upload files: closed while the files are read, the console says it goes on, then how it went, with the files not read one press away", async ({ page, request }) => {
+  allowConsoleError(page, /status of 503/);
+  let release;
+  let answer = { json: results(3, 1) };
+  const w = await uploadWindow(page, request, async (route) => {
+    await new Promise((resolve) => (release = resolve));
+    await route.fulfill(answer);
+  });
+  const toast = page.locator(".toast-text");
+  const again = async (n) => {
+    await shown(page).locator("tr", { hasText: w.source.name }).getByRole("button", { name: "Upload files", exact: true }).click();
+    await w.input.setInputFiles(files(n));
+    await w.upload.click();
+    await expect(w.dialog).toContainText("Reading");
+    await page.keyboard.press("Escape");
+    await expect(w.dialog).toHaveCount(0);
+  };
+  try {
+    await w.input.setInputFiles(files(3));
+    await w.upload.click();
+    // Before closing: what closing does.
+    await expect(w.dialog).toContainText("Reading 3 files…");
+    await expect(w.dialog).toContainText("This window can be closed; keep the console open until the reading ends.");
+    // Not «Cancel»: the files are sent, and closing does not take them back.
+    await expect(w.dialog.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+    await w.dialog.locator(".form-actions").getByRole("button", { name: "Close", exact: true }).click();
+    await expect(w.dialog).toHaveCount(0);
+    await expect(toast).toHaveText(`The upload to “${w.source.name}” goes on: a message will say how it went.`);
+    // The list is read again once it ended, as after closing the window with the results in it.
+    const read = page.waitForRequest((r) => r.method() === "GET" && new URL(r.url()).pathname === "/v1/admin/sources");
+    release();
+    await expect(toast).toHaveText(`Upload to “${w.source.name}”: 2 of 3 files read.`);
+    await read;
+    // On a phone the button goes under the words, which keep the width.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [box, words, close, see] = await Promise.all([".toast", ".toast-text", ".toast-close", ".toast-action"].map((x) => page.locator(x).boundingBox()));
+    expect(words.width / box.width).toBeGreaterThan(0.6);
+    expect(see.y).toBeGreaterThanOrEqual(words.y + words.height);
+    expect(close.y).toBeLessThan(words.y + words.height);
+    await page.setViewportSize({ width: 1526, height: 780 });
+    await page.locator(".toast-action", { hasText: "See the results" }).click();
+    await expect(asked(page).locator("tbody tr")).toHaveCount(3);
+    await expect(asked(page).locator("tbody tr").first()).toContainText("The file is empty.");
+    await page.keyboard.press("Escape");
+    // All read: said, with nothing more to look at.
+    answer = { json: results(2) };
+    await again(2);
+    release();
+    await expect(toast).toHaveText(`Upload to “${w.source.name}”: 2 of 2 files read.`);
+    await expect(page.locator(".toast-action")).toHaveCount(0);
+    // Refused as a whole: said too, not lost with the window.
+    answer = { status: 503, json: { error: { code: "busy", message: "busy" } } };
+    await again(1);
+    release();
+    await expect(toast).toContainText(`Upload to “${w.source.name}” failed: `);
+  } finally {
+    await w.remove();
+  }
+});
+
+test("Upload files: with the window closed, that files were not read or the upload failed stays until it is closed, and that all were read until the page is looked at", async ({ page, request }) => {
+  allowConsoleError(page, /status of 503/);
+  await page.clock.install();
+  let release = null;
+  let answer = { json: results(3, 1) };
+  const w = await uploadWindow(page, request, async (route) => {
+    await new Promise((resolve) => (release = resolve));
+    await route.fulfill(answer);
+  });
+  const toast = page.locator(".toast-text:visible");
+  const closed = async (n) => {
+    await w.input.setInputFiles(files(n));
+    await w.upload.click();
+    await expect(w.dialog).toContainText("Reading");
+    await page.keyboard.press("Escape");
+    await expect(w.dialog).toHaveCount(0);
+    await expect.poll(() => !!release).toBe(true);
+    release();
+    release = null;
+  };
+  const inFront = (yes) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, !yes);
+  try {
+    await closed(3);
+    const said = `Upload to “${w.source.name}”: 2 of 3 files read.`;
+    await expect(toast).toHaveText(said);
+    await page.clock.fastForward(60_000);
+    await expect(toast).toHaveText(said);
+    // Another message takes its place only for its own time, and it goes to another page with the person.
+    await page.evaluate(async () => (await import("/admin/lib/saving.js")).toast("Something else."));
+    await expect(toast).toHaveText("Something else.");
+    await page.clock.fastForward(6_000);
+    await expect(toast).toHaveText(said);
+    await openPage(page, "webhooks");
+    await expect(toast).toHaveText(said);
+    await page.locator(".toast-close").click();
+    await expect(toast).toHaveCount(0);
+
+    await openPage(page, "knowledge");
+    await shown(page).locator("tr", { hasText: w.source.name }).getByRole("button", { name: "Upload files", exact: true }).click();
+    answer = { json: results(2) };
+    await inFront(false);
+    await closed(2);
+    await expect(toast).toHaveText(`Upload to “${w.source.name}”: 2 of 2 files read.`);
+    await page.clock.fastForward(60_000);
+    await expect(toast).toHaveText(`Upload to “${w.source.name}”: 2 of 2 files read.`);
+    await inFront(true);
+    await page.clock.fastForward(6_000);
+    await expect(toast).toHaveCount(0);
+
+    answer = { status: 503, json: { error: { code: "busy", message: "busy" } } };
+    await shown(page).locator("tr", { hasText: w.source.name }).getByRole("button", { name: "Upload files", exact: true }).click();
+    await closed(1);
+    await expect(toast).toContainText(`Upload to “${w.source.name}” failed: `);
+    await page.clock.fastForward(60_000);
+    await expect(toast).toContainText(`Upload to “${w.source.name}” failed: `);
+  } finally {
+    await w.remove();
+  }
+});
+
+test("Upload files: closed after the results, nothing more is said", async ({ page, request }) => {
+  const w = await uploadWindow(page, request, (route) => route.fulfill({ json: results(2) }));
+  try {
+    await w.input.setInputFiles(files(2));
+    await w.upload.click();
+    await expect(w.dialog.locator("tbody tr")).toHaveCount(2);
+    await expect(w.dialog).not.toContainText("This window can be closed");
+    await page.keyboard.press("Escape");
+    await expect(w.dialog).toHaveCount(0);
+    await expect(page.locator(".toast-text")).toHaveCount(0);
+  } finally {
+    await w.remove();
+  }
+});
+

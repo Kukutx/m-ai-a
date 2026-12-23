@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, KNOWLEDGE_UPLOAD_MAX_BYTES, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
 import { statementStopped } from "../db/pool.js";
 import { auditTrail } from "../lib/audit.js";
 import { metrics } from "../lib/metrics.js";
@@ -264,7 +264,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   // sign-in, within the same limit.
   // File uploads get a larger limit; everything else in the admin API stays small.
   const adminLimit = signedInBodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
-  const uploadLimit = signedInBodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
+  // With the form's few bytes around the files.
+  const uploadLimit = signedInBodyLimit({ maxSize: KNOWLEDGE_UPLOAD_MAX_BYTES + 64 * 1024, onError: tooLarge });
   // A file of verified answers: its own limit, with the form's few bytes around it, refused with the file's code.
   const answersFileLimit = signedInBodyLimit({
     maxSize: ANSWERS_FILE_MAX_BYTES + 64 * 1024,

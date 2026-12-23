@@ -3,7 +3,7 @@
  * the caller is signed in, and a signed-in upload of a large file still passes, with or without Content-Length.
  * Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
-import { ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, KNOWLEDGE_FILE_MAX_BYTES } from "@m-ai-a/protocol";
+import { ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, KNOWLEDGE_FILE_MAX_BYTES, KNOWLEDGE_UPLOAD_MAX_BYTES } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -125,6 +125,14 @@ describe.skipIf(!DB)("request bodies before and after sign-in (postgres)", () =>
     const res = await send("POST", "/v1/admin/sources/any/files", body.stream, { "content-length": String(101 * MB) });
     expect(res.status).toBe(413);
     expect(body.taken()).toBe(0);
+    await body.stream.cancel().catch(() => {});
+  });
+
+  it("takes the form around the 100 MB of files the consoles let choose", async () => {
+    const body = countedBody(MB);
+    const res = await send("POST", "/v1/admin/sources/any/files", body.stream, { "content-length": String(KNOWLEDGE_UPLOAD_MAX_BYTES + 10 * 1024) });
+    // Not 413: only the key is missing.
+    expect(res.status).toBe(401);
     await body.stream.cancel().catch(() => {});
   });
 

@@ -6,9 +6,22 @@
   time.», instead of one sentence for every failure. A server whose stored headers can be read again is no longer listed
   for that old error, as on the MCP servers page. No migration.
 
+### Fixes
+
+- **Classic console: an upload to a source says what it does.** With no file, more than 25, more than 100 MB in all or a
+  file over 20 MB, it is said under the field before anything is sent. The window can be closed while the files are read,
+  also with the button at its foot, which did nothing then: a message says that the upload goes on, then how it went, and
+  opens the results when a file was not read. When files were not read, or the upload failed, it stays until it is closed.
+
 ## Per i clienti
 
 ### Modifiche
 
 - **Panoramica: perché un server MCP non risponde.** «Da controllare» dice il motivo, per esempio che il server non ha
   risposto in tempo o che il suo certificato non è valido.
+
+### Correzioni
+
+- **Caricamento di file in una fonte.** Se non è stato scelto alcun file, o ne sono stati scelti troppi (al massimo 25 e
+  100 MB alla volta, 20 MB ciascuno), la console lo dice subito sotto il campo. La finestra si può chiudere mentre i file
+  vengono letti: un messaggio dice poi com'è andata, e resta finché non lo si chiude se qualche file non è stato letto.

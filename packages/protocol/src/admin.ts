@@ -2278,8 +2278,10 @@ export const SuggestionFeedTestResult = z.object({
 });
 export type SuggestionFeedTestResult = z.infer<typeof SuggestionFeedTestResult>;
 
-/** Largest file uploaded to a knowledge source. */
+/** Largest file uploaded to a knowledge source; how many files one upload carries, and how large they are together. */
 export const KNOWLEDGE_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const KNOWLEDGE_UPLOAD_MAX_FILES = 25;
+export const KNOWLEDGE_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 
 /** Why a file was not added (1.0.42): stable codes for clients. */
 export const FileUploadCode = z.enum(["file_type", "file_empty", "file_unreadable", "file_too_large"]);
