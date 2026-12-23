@@ -1011,6 +1011,8 @@ test("a request sent between the tab's own sign-in that ended and the session fo
   await page.evaluate(() => {
     window.__stray = import("/admin/lib/ui.js").then((ui) => ui.api("GET", "/widgets")).catch((err) => err.status);
   });
+  // The tab says that it goes on a moment after the turn in which it would have asked: only then is no question a proof.
+  await expect(page.getByText("Signed in again.", { exact: true })).toHaveCount(1);
   await expect(named(page)).toHaveText(email);
   await expect(page.getByRole("dialog", { name: "Sign in again" })).toHaveCount(0);
   await expect(page.locator(".login")).toHaveCount(0);
