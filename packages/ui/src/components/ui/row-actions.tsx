@@ -64,7 +64,8 @@ function RowAction({
     <Tooltip open={open && !done} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
         <NamedButton
-          // Done, it is words like others of the row, with no box: two of them in a row look alike.
+          // Done, it is words like others of the row, with no box: two of them in a row look alike. At once: a weight
+          // and a size on their way would change the line's width under the eye.
           variant={done ? null : danger ? "action-danger" : "action"}
           size={done ? null : "action"}
           data-row-action={done ? undefined : CLEAR_ALONE.has(action) ? "clear" : ""}
@@ -74,7 +75,7 @@ function RowAction({
           off={off}
           aria-disabled={done || off ? true : undefined}
           onClick={done || off ? still : onClick}
-          className={cn(done && "max-w-full min-w-0 shrink items-start justify-start gap-1.5 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground", className)}
+          className={cn(done && "max-w-full min-w-0 shrink items-start justify-start gap-1.5 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground transition-none", className)}
           {...props}
         >
           {done ? <Check aria-hidden="true" className="h-lh w-4" /> : busy ? <Spinner aria-hidden="true" /> : <Icon aria-hidden="true" />}

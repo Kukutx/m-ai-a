@@ -263,6 +263,9 @@ describe("a row's action", () => {
     expect(document.activeElement).toBe(first);
     expect(button("Answer written")).toBe(first);
     expect(first.textContent).toBe("Answer written");
+    // The words come up as they stay, not from the button's weight and size.
+    expect(first.className).toMatch(/(^| )transition-none( |$)/);
+    expect(first.className).not.toContain("transition-all");
     expect(first.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(first);
     expect(click).toHaveBeenCalledTimes(1);
