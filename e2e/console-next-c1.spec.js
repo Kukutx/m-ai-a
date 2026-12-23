@@ -432,6 +432,8 @@ test.describe("Conversations in the new console", () => {
       await expectScreenOk(page);
 
       // The transcript: who wrote what, the person of the team on the right, the visitor's photo and file.
+      // In a low window, where the photo is further down than what shows.
+      await page.setViewportSize({ width: 1440, height: 480 });
       const title = row.getByRole("button").first();
       await title.click();
       const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
@@ -450,6 +452,7 @@ test.describe("Conversations in the new console", () => {
       const thumb = transcript.getByRole("button", { name: "Open meter.png" });
       await expect(thumb).toBeVisible();
       await expect.poll(() => thumb.locator("img").evaluate((img) => img.naturalWidth)).toBe(40);
+      await page.setViewportSize({ width: 1440, height: 900 });
       const [saved] = await Promise.all([page.waitForEvent("download"), transcript.getByRole("button", { name: /^Download notes\.txt / }).click()]);
       expect(saved.suggestedFilename()).toBe("notes.txt");
       expect(readFileSync(await saved.path(), "utf8")).toBe("Meter reading: 12345\n");
