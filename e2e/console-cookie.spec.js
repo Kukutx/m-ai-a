@@ -260,6 +260,106 @@ test("a password sign-in moves into the cookie; a copy of its tab goes on there;
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
 });
 
+test("while a sign-in moves to the new console, the page it came from takes no click; one that cannot move goes on there", async ({ page, request, baseURL }) => {
+  await fromSources(page);
+  const email = await editorWithPassword(request, baseURL);
+  await english(page);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
+  const signIn = async () => {
+    await page.goto("/admin/");
+    await page.locator(".login input[type=email]").first().fill(email);
+    await page.locator('.login input[autocomplete="current-password"]').fill(PW);
+    await page.locator(".login form.signin-form button[type=submit]").click();
+  };
+  const forgot = page.getByRole("button", { name: "Forgot password?" });
+  const still = page.locator("#app > [inert]");
+  const handover = "**/auth/console-session/handover";
+
+  allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
+  await page.route(handover, (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message: "refused" } } }), { times: 1 });
+  await signIn();
+  await expect(title(page)).toBeVisible();
+  await expect(still).toHaveCount(0);
+  await page.evaluate(() => sessionStorage.clear());
+
+  let go;
+  const gate = new Promise((r) => (go = r));
+  const asked = page.waitForRequest(handover);
+  await page.route(handover, async (route) => (await gate, route.continue()), { times: 1 });
+  await signIn();
+  await asked;
+  await expect(still).toHaveClass(/login/);
+  await expect(forgot.click({ timeout: 1000 })).rejects.toThrow();
+  go();
+  await page.waitForURL(/\/console\//);
+});
+
+test("a sign-in that moves to the new console: no answer opens this one, and a page that does not load leaves this one usable", async ({ page, request, baseURL }) => {
+  await fromSources(page);
+  const email = await editorWithPassword(request, baseURL);
+  await english(page);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
+  await page.clock.install();
+  const signIn = async () => {
+    await page.goto("/admin/");
+    await page.locator(".login input[type=email]").first().fill(email);
+    await page.locator('.login input[autocomplete="current-password"]').fill(PW);
+    await page.locator(".login form.signin-form button[type=submit]").click();
+  };
+  const still = page.locator("#app > [inert]");
+  const handover = "**/auth/console-session/handover";
+
+  let first;
+  const held = new Promise((r) => (first = r));
+  await page.route(handover, (route) => (first ? (first(route), (first = null)) : route.fallback()));
+  await signIn();
+  const move = await held;
+  await expect(still).toHaveClass(/login/);
+  await page.clock.fastForward(16_000);
+  await expect(title(page)).toBeVisible();
+  await expect(still).toHaveCount(0);
+  // Answered after all: this console goes on, on the session that moved.
+  const kept = () => page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"));
+  expect(await kept()).toMatch(/^ga_cs_/);
+  await move.continue();
+  await expect.poll(kept).toBeNull();
+  const before = await title(page).innerText();
+  await page.evaluate(() => void (location.hash = "#/knowledge"));
+  await expect(title(page)).not.toHaveText(before);
+  await expect(page.locator("dialog[open], section.page .notice.error")).toHaveCount(0);
+  await page.context().clearCookies();
+
+  // Nor is the question whether this sign-in can move answered in time: it stays here, also when the answer comes after all.
+  const security = await hold(page, /\/v1\/admin\/me\/security$/);
+  let moves = 0;
+  page.on("request", (r) => new URL(r.url()).pathname === "/auth/console-session/handover" && moves++);
+  await signIn();
+  await expect.poll(security.asked).toBe(1);
+  await expect(still).toHaveClass(/login/);
+  await page.clock.fastForward(16_000);
+  await expect(title(page)).toBeVisible();
+  await expect(still).toHaveCount(0);
+  const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/v1/admin/me/security");
+  security.open();
+  await (await answered).finished();
+  await page.evaluate(() => void (location.hash = "#/conversations"));
+  await expect(title(page)).toHaveText(/Conversations/);
+  expect(await kept()).toMatch(/^ga_cs_/);
+  expect(moves).toBe(0);
+  await page.evaluate(() => sessionStorage.clear());
+
+  // The browser stays where it is, as when the load is stopped.
+  const loads = page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname.startsWith("/console/"));
+  await page.route("**/console/**", (route) => (route.request().isNavigationRequest() ? route.fulfill({ status: 204 }) : route.fallback()));
+  await signIn();
+  await loads;
+  await expect(still).toHaveClass(/login/);
+  await page.clock.fastForward(6_000);
+  await expect(still).toHaveCount(0);
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(page.getByRole("heading", { name: "Forgot password?" })).toBeVisible();
+});
+
 test("a tab on the cookie checks when looked at again: someone else's session reloads it for them, an ended one asks to sign in again", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   const mine = await freshKey(request);
@@ -561,6 +661,31 @@ test("a password filled in by itself in \"Sign in again\" does not keep the tab 
   await expect(again).toHaveCount(0);
   expect([await runsOn(), await ownKey()]).toEqual([null, true]);
   await expect(name).toHaveValue(draft);
+});
+
+test("\"Sign in again\" that waits for a busy server is a sign-in under way: someone else's session does not load the page again", async ({ page, context, request, baseURL }) => {
+  const { asked, draft, name, again, password, ownKey } = await refusedInTheGap({ page, context, request, baseURL });
+  let busy = true;
+  await page.route(ME, (route) => (busy ? route.fulfill({ status: 503, json: { error: { code: "busy", message: "not now" } } }) : route.fallback()));
+  await password.fill(PW);
+  await again.getByRole("button", { name: "Sign in", exact: true }).first().click();
+  await expect(again.getByText(/^The server is not answering yet/)).toBeVisible();
+  await cookieOf(context, baseURL, await editorWithPassword(request, baseURL));
+  // Looked at again, the tab does not even ask whose session the browser has.
+  const asks = await page.evaluate(async () => {
+    const before = window.__asked;
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r));
+    return window.__asked - before;
+  });
+  expect(asks).toBe(0);
+  await expect(again.getByText(/^The server is not answering yet/)).toBeVisible();
+  busy = false;
+  await expect(again).toHaveCount(0);
+  await expect(name).toHaveValue(draft);
+  expect(await ownKey()).toBe(true);
+  // The browser was never asked to leave the page.
+  expect(asked.prompts).toEqual([]);
 });
 
 test("a tab that goes on by itself while its person starts typing the password writes none of it into the page", async ({ page, context, request, baseURL }) => {
