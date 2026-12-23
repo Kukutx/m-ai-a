@@ -118,7 +118,7 @@ export default {
         eraseNo: "Non, les garder",
         eraseKept: "Rien n'a été supprimé.",
         erased: "C'est fait : vos conversations dans ce chat et votre contact ont été supprimés. Pour recommencer, écrivez à nouveau.",
-        captionOnly: "Je ne peux pas encore ouvrir les pièces jointes : je réponds au texte que vous avez écrit avec.",
+        captionOnly: "Je ne peux pas encore ouvrir les pièces jointes ni les messages vocaux : je réponds à ce que vous avez écrit.",
         menu: "Options",
         privateOnly: "Pour vos données, écrivez-moi dans une conversation privée.",
       },

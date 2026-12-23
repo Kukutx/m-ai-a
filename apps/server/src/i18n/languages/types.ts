@@ -206,8 +206,9 @@ export interface ChannelMessages {
     eraseKept: string;
     erased: string;
     /**
-     * Instead of the `unread` line, once per conversation for a kind not read that came with words (a caption): the
-     * words are answered or passed on, and this says only that the attachment is not opened.
+     * Instead of the `unread` line where the assistant answers their words, and only the rest is not read: once per
+     * conversation for a kind that came with words (a caption), and when words were sent next to it (1.0.58). True of a
+     * photo and of a voice message, of a caption and of a message of its own.
      */
     captionOnly: string;
     /** The button that opens a list of options (a WhatsApp list: at most 20 characters), and the list's title. */
