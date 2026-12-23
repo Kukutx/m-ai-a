@@ -383,15 +383,15 @@ test("the rows keep one height when a request is taken over, and what a row has 
       };
       return {
         heights: rows.map((r) => Math.round(box(r).height)),
-        // From the title to the last message, and from that to the channel under it.
+        // From the title to the last message, and from the channel to the row's end.
         gaps: rows.map((r) => Math.round(box(r.querySelector(".ib-line2")).top - end(r.querySelector(".ib-title")))),
-        under: rows.map((r) => Math.round(box(r.querySelector(".ib-line3")).top - end(r.querySelector(".ib-line2")))),
+        ends: rows.map((r) => Math.round(box(r).bottom - box(r.querySelector(".ib-line3")).bottom)),
       };
     }, ids);
   await expect(shown.locator(`.ib-item[data-id="${ids[3]}"]`)).toHaveCount(1);
   const before = await read();
   expect(new Set(before.heights).size, `rows of ${before.heights}`).toBe(1);
-  for (const at of ["gaps", "under"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
+  for (const at of ["gaps", "ends"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
   await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
   await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
   await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");
@@ -400,7 +400,7 @@ test("the rows keep one height when a request is taken over, and what a row has 
   expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);
   const after = await read();
   expect(after.heights).toEqual(before.heights);
-  for (const at of ["gaps", "under"]) after[at].forEach((n, i) => expect(Math.abs(n - before[at][i]), `${at}: ${before[at]}, then ${after[at]}`).toBeLessThanOrEqual(1));
+  for (const at of ["gaps", "ends"]) after[at].forEach((n, i) => expect(Math.abs(n - before[at][i]), `${at}: ${before[at]}, then ${after[at]}`).toBeLessThanOrEqual(1));
 });
 
 test("with only one's own offices shown, an empty view or filter says so and how many there are in all; «Assegnate a me» says none anywhere", async ({ page, request }) => {
@@ -550,4 +550,142 @@ test("choosing a view, a channel or an office keeps the focus on it, or on the b
   await expect(shown.locator(".ib-item .ib-title")).toHaveText(["Carta d'identità"], { timeout: 15_000 });
   await expect(shown.locator(".ib-search")).toHaveValue("carta d'identità");
   await expect(shown.locator(".ib-search")).toBeFocused();
+});
+
+/** The hours closed until `opensAt`; alerts not asked yet: the two lines an operator finds over the list. */
+async function withNotices(page, opensAt = new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString()) {
+  await page.addInitScript(() => Object.defineProperty(Notification, "permission", { configurable: true, get: () => "default" }));
+  await page.route("**/v1/admin/operator-hours", async (r) => {
+    const response = await r.fetch();
+    const now = await response.json();
+    await r.fulfill({ response, json: { ...now, hours: { ...now.hours, timeZone: "Europe/Rome", outsideHours: "message" }, status: { open: false, opensAt, closesAt: null } } });
+  });
+}
+const SMALL_PHONE = { width: 360, height: 640 };
+const HALF = { width: 950, height: 990 };
+/** The same window with the screen at 125 %. */
+const HALF_ENLARGED = { width: 760, height: 790 };
+
+test("a view with no request has no search and no filters over it, and says so near the top; the first request brings them back and moves nothing that stays", async ({ page }) => {
+  test.setTimeout(120_000);
+  await withNotices(page);
+  // Whoever may read the hours.
+  await signInAs(page, "admin", { lang: "it" });
+  let empty = true;
+  await page.route(/\/v1\/admin\/conversations\?/, (r) => (empty ? r.fulfill({ json: { items: [], nextCursor: null } }) : r.continue()));
+  await add("La prima richiesta", 1);
+  for (const size of [SMALL_PHONE, PHONE, HALF_ENLARGED, HALF, LAPTOP]) {
+    empty = true;
+    await page.setViewportSize(size);
+    const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+    const what = `${size.width} px`;
+    const says = shown.locator(".ib-empty");
+    await expect(says, what).toHaveText(/^Nessuno in attesa\./);
+    await expect(shown.locator(".ib-search"), what).toBeHidden();
+    await expect(shown.locator(".ib-filters-btn"), what).toBeHidden();
+    // The other views stay a click away.
+    await expect(size === LAPTOP ? shown.locator('.ib-rail [data-view="active"]') : shown.locator(".ib-views-btn"), what).toBeVisible();
+    const [head, line] = [await shown.locator(".ib-listhead").boundingBox(), await says.locator("span").first().boundingBox()];
+    expect(line.y - head.y - head.height, `${what}: from the head of the list to what it says`).toBeLessThanOrEqual(48);
+    // Beside it, the other column's sentence near the top too.
+    if (size.width > 900) {
+      const [pane, sign] = [await shown.locator(".ib-pane").boundingBox(), await shown.locator(".ib-none > .icon").boundingBox()];
+      expect(sign.y - pane.y, `${what}: from the top of the other column to what it says`).toBeLessThanOrEqual(100);
+    }
+    await expectAccessible(page, { include: ".ib-listpane" });
+    await watch(page, { title: { at: size === LAPTOP ? ".ib-listtitle h2" : ".ib-views-btn" }, bell: { at: ".ib-bell" }, offer: { at: ".ib-alerts-offer" }, hours: { at: ".ib-listhead > .notice.warn" } });
+    empty = false;
+    await expect(shown.locator(".ib-item").first(), what).toBeVisible({ timeout: 20_000 });
+    await expect(shown.locator(".ib-search"), what).toBeVisible();
+    await expect(shown.locator(".ib-filters-btn"), what).toBeVisible();
+    const was = await seen(page);
+    for (const [name, places] of Object.entries(was)) expect(places, `${what}, ${name}`).toHaveLength(1);
+  }
+  // A search or a filter that finds nothing keeps what one searches with.
+  for (const by of ["tab=waiting&groups=all&q=nessuna-con-questo-testo", `tab=active&groups=all&site=${made.widgets[0].id}`]) {
+    const shown = await inboxAt(page, `#/inbox?${by}`);
+    await expect(shown.locator(".ib-empty"), by).toBeVisible();
+    await expect(shown.locator(".ib-search"), by).toBeVisible();
+    await expect(shown.locator(".ib-filters-btn"), by).toBeVisible();
+  }
+});
+
+test("over the list the alerts are offered on one line and the closed hours said in two at most; on a phone each control is wide enough for a finger, and they end where the cards end", async ({ page }) => {
+  await withNotices(page);
+  await signInAs(page, "admin", { lang: "it" });
+  await add("Richiesta di appuntamento per la carta d'identità", 5);
+  for (const size of [SMALL_PHONE, PHONE]) {
+    await page.setViewportSize(size);
+    const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+    const what = `${size.width} px`;
+    const box = async (at) => {
+      const b = await shown.locator(at).first().boundingBox();
+      return { ...b, right: b.x + b.width, middle: b.y + b.height / 2 };
+    };
+    const offer = shown.locator(".ib-alerts-offer");
+    await expect(offer.locator(".ib-offer-text"), what).toHaveText("Avvisi per le nuove richieste");
+    const [turnOn, cross] = [offer.getByRole("button", { name: "Attiva", exact: true }), offer.getByRole("button", { name: "Chiudi" })];
+    const [t, a, x, o] = [await box(".ib-offer-text"), await turnOn.boundingBox(), await cross.boundingBox(), await offer.boundingBox()];
+    for (const b of [a, x]) expect(Math.abs(b.y + b.height / 2 - t.middle), `${what}: on one line`).toBeLessThanOrEqual(1);
+    expect(Math.min(x.width, x.height, a.height), what).toBeGreaterThanOrEqual(44);
+    expect(o.height, what).toBeLessThanOrEqual(56);
+    const lines = await shown.locator(".ib-listhead > .notice.warn").evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return new Set([...r.getClientRects()].map((c) => Math.round(c.bottom / 6))).size;
+    });
+    expect(lines, `${what}: the closed hours`).toBeLessThanOrEqual(2);
+    // One right edge, one line: the bell's sign, the arrow of «Filtri», the notices, the cards.
+    const [views, bell, search, filters, card] = [await box(".ib-views-btn"), await box(".ib-bell .icon"), await box(".ib-search"), await box(".ib-filters-btn"), await box(".ib-item")];
+    expect(Math.abs(bell.middle - views.middle), what).toBeLessThanOrEqual(1);
+    expect(Math.abs(filters.middle - search.middle), what).toBeLessThanOrEqual(1);
+    expect(Math.abs(bell.right - card.right), `${what}: the bell`).toBeLessThanOrEqual(3);
+    expect(Math.abs(o.x + o.width - card.right), `${what}: the offer`).toBeLessThanOrEqual(1);
+    expect(Math.abs(views.right - search.right), `${what}: the fields`).toBeLessThanOrEqual(1);
+    // No frame in a frame: a card is as wide as the page's title over it.
+    const [wide, room] = await shown.evaluate((page) => [".ib-item", ".page-head"].map((at) => page.querySelector(at).getBoundingClientRect().width));
+    expect(Math.abs(wide - room), what).toBeLessThanOrEqual(1);
+  }
+  // Refused by the browser: said under the line, and the offer stays.
+  const shown = shownPage(page);
+  await page.evaluate(() => (Notification.requestPermission = async () => "default"));
+  await shown.locator(".ib-alerts-offer").getByRole("button", { name: "Attiva", exact: true }).click();
+  await expect(shown.locator(".ib-offer-note")).toHaveText("Il browser non ha consentito le notifiche. Riprova e scegli Consenti.");
+  await expect(shown.locator(".ib-alerts-offer")).toBeVisible();
+  // Closed: not offered again.
+  await shown.locator(".ib-alerts-offer").getByRole("button", { name: "Chiudi" }).click();
+  await expect(shown.locator(".ib-alerts-offer")).toHaveCount(0);
+  await expect((await inboxAt(page, "#/inbox?tab=waiting&groups=all")).locator(".ib-alerts-offer")).toHaveCount(0);
+});
+
+test("in a window of 950 px, or of 760, the page is one box, and the availability, the alerts and the quick replies are in one panel behind the list's title, each with its sign", async ({ page, request }) => {
+  await signInAs(page, "admin", { lang: "it" });
+  await add("Avviso TARI", 5);
+  try {
+    for (const [size, frame] of [[HALF, NO_FRAME], [HALF, FRAME], [HALF_ENLARGED, FRAME]]) {
+      await page.setViewportSize(size);
+      await api(request)("PATCH", "/settings/console-frame", frame);
+      const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+      const names = ["Disponibile", "Avvisi", "Senza risposta dopo", "Risposte rapide"];
+      const rail = shown.locator(".ib-rail");
+      await expect(rail).toBeHidden();
+      // The list and the conversation fill the one box there is; where only one of them shows, there is none.
+      if (size === HALF_ENLARGED) expect(await shown.locator(".ib-listpane").evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+      const boxes = size === HALF_ENLARGED ? { top: [], bottom: [], left: 0, right: 0, side: 0 } : await shown.locator(".ib").evaluate((ib) => {
+        const r = (el) => el.getBoundingClientRect();
+        const [b, l, p] = [r(ib), r(ib.querySelector(".ib-listpane")), r(ib.querySelector(".ib-pane"))];
+        return { top: [l.top - b.top, p.top - b.top], bottom: [b.bottom - l.bottom, b.bottom - p.bottom], left: l.left - b.left, right: b.right - p.right, side: p.left - l.right };
+      });
+      for (const gap of [...boxes.top, ...boxes.bottom, boxes.left, boxes.right, boxes.side]) expect(Math.abs(gap), JSON.stringify(boxes)).toBeLessThanOrEqual(1.5);
+      await shown.locator(".ib-views-btn").click();
+      const foot = shown.locator(".ib-rail-foot");
+      await expect(foot).toBeInViewport({ ratio: 1 });
+      for (const name of names) await expect(foot.getByText(name, { exact: true }), name).toBeVisible();
+      await expect(foot.locator(".ib-foot-link").filter({ has: page.locator(".icon") })).toHaveCount(names.length);
+      await page.keyboard.press("Escape");
+      await expect(rail).toBeHidden();
+    }
+  } finally {
+    await api(request)("PATCH", "/settings/console-frame", NO_FRAME);
+  }
 });

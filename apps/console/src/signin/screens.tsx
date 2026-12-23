@@ -1,40 +1,77 @@
 /**
- * The sign-in steps in the designer's sign-in design, the same as the classic console's (same texts, same order):
- * drawn from what they are given and saying what the person did through callbacks, with no session or server calls
- * of their own. SignIn.tsx joins them to the session; the gallery shows each state (/console/gallery/sign-in).
+ * The sign-in steps, the same as the classic console's (same texts, order, places and sizes: signin.css holds the
+ * measures, e2e/console-next-signin-parity.spec.js compares the two): drawn from what they are given and saying what
+ * the person did through callbacks, with no session or server calls of their own. SignIn.tsx joins them to the
+ * session; the gallery shows each state (/console/gallery/sign-in).
  */
 import * as React from "react";
 import type { AuthMethods } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
+import { InputGroup } from "@m-ai-a/ui/components/input-group";
+import { Label } from "@m-ai-a/ui/components/label";
+import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Clock, Info, KeyRound, TriangleAlert } from "lucide-react";
+import { Clock, Info } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
-import { AccountChip, EmailInput, FormError, OtherWays, PasswordInput, PasswordRules, passwordChecks } from "./parts";
+import { KeyIcon } from "./icons";
+import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, SignInForm, StartAgain, passwordChecks } from "./parts";
+
+/** An organization the e-mail and password open. */
+export interface SignInOrganization {
+  id: string;
+  name: string;
+}
 
 const strong = (text: string) => <strong className="font-semibold text-heading">{text}</strong>;
+/** An organization's name stays whole on a line where it fits in one («M-AI-A» does not break at its hyphens). */
+const strongName = (name: string) => <strong className="inline-block max-w-full font-semibold wrap-anywhere text-heading">{name}</strong>;
 
-/** The admin key's field and button: under "Other ways to sign in", or the page itself on a new installation. */
-function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: string | null; busy: boolean; onSubmit: (key: string) => void }) {
+/**
+ * The admin key's field and button: under "Other ways to sign in", or the page itself on a new installation, whose notice
+ * says where the key is (`given` false: no administrator to ask). What is wrong is said under the field, by the button.
+ */
+function KeyForm({ primary, given = true, error, busy, onSubmit }: { primary: boolean; given?: boolean; error: React.ReactNode; busy: boolean; onSubmit: (key: string) => void }) {
   const { t } = useI18n();
+  const field = React.useRef<HTMLInputElement>(null);
+  const [empty, setEmpty] = React.useState(false);
+  const message = empty ? t("Enter the admin key.") : error;
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    onSubmit(String(new FormData(e.currentTarget).get("key") ?? "").trim());
+    const key = field.current!.value.trim();
+    setEmpty(!key);
+    if (key) onSubmit(key);
+    else field.current!.focus();
   };
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} noValidate>
       <FieldGroup spacing="tight">
-        <FormError message={error} />
-        <Field data-invalid={error ? true : undefined}>
+        <Field>
           <FieldLabel variant="strong" htmlFor="signin-key">{t("Admin key")}</FieldLabel>
-          <PasswordInput id="signin-key" name="key" icon={<KeyRound />} showName={t("Show the key")} autoComplete="off" required autoFocus={primary} aria-invalid={error ? true : undefined} aria-describedby="signin-key-hint" />
-          <FieldDescription id="signin-key-hint">{t("The key is sent to the server once and is not kept in this browser.")}</FieldDescription>
+          <InputGroup icon={<KeyIcon />}>
+            <Input
+              ref={field}
+              id="signin-key"
+              name="key"
+              type="password"
+              placeholder="ga_admin_…"
+              autoComplete="off"
+              spellCheck={false}
+              inputSize="lg"
+              autoFocus={primary}
+              onChange={() => setEmpty(false)}
+              aria-invalid={message ? true : undefined}
+              aria-describedby={given ? "signin-key-hint" : undefined}
+            />
+          </InputGroup>
+          {given ? <FieldDescription id="signin-key-hint">{t("Your administrator gives you the key. It is not kept in this browser.")}</FieldDescription> : null}
         </Field>
-        <Button wrap type="submit" variant={primary ? "default" : "outline"} size="xl" className="w-full" disabled={busy}>
+        <FormError message={message} />
+        <Button wrap type="submit" variant={primary ? "flat" : "outline"} size="xl" className="w-full" disabled={busy}>
           {busy ? <Spinner /> : null}
           {t("Sign in with key")}
         </Button>
@@ -50,11 +87,15 @@ function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: 
  */
 export function SignInStep({
   methods,
-  ended = false,
+  notice = null,
   error = null,
+  wrongPassword = false,
+  onPasswordTyped,
   keyError = null,
   busy = null,
   askTenant = false,
+  organizations = null,
+  ssoLosesTyped = false,
   email = "",
   otherOpen = false,
   onSubmit,
@@ -64,19 +105,26 @@ export function SignInStep({
 }: {
   /** The ways this installation offers (GET /auth/methods). */
   methods: AuthMethods;
-  /** The session ended (inactivity, signed out elsewhere): a warning above the form, not an error. */
-  ended?: boolean;
-  error?: string | null;
-  keyError?: string | null;
+  /** Why the sign-in shows again (the session ended, the code expired): a warning above the form, not an error. */
+  notice?: string | null;
+  error?: React.ReactNode;
+  /** The password was refused: its field is marked until it is typed in again (`onPasswordTyped`). */
+  wrongPassword?: boolean;
+  onPasswordTyped?: () => void;
+  keyError?: React.ReactNode;
   /** Which form waits for the server: only its button spins. */
   busy?: "password" | "key" | null;
-  /** The account is in more than one organisation: which one. */
+  /** The account is in more than one organisation: which one, chosen from `organizations` or written. */
   askTenant?: boolean;
+  organizations?: readonly SignInOrganization[] | null;
+  /** Over pages holding typed text: single sign-on leaves the page, so its button says that text is lost. */
+  ssoLosesTyped?: boolean;
   /** The address typed before ("Change account" brings it back). */
   email?: string;
   otherOpen?: boolean;
   onSubmit: (v: { email: string; password: string; tenant: string }) => void;
-  onForgot: () => void;
+  /** With the address typed so far. */
+  onForgot: (email: string) => void;
   onSso: (tenant: string) => void;
   onKey: (key: string) => void;
 }) {
@@ -84,71 +132,117 @@ export function SignInStep({
   const ways = { password: methods.password.enabled, forgotPassword: methods.password.forgotPassword, sso: methods.sso.enabled, ssoTenant: methods.sso.tenantRequired };
   const keyFirst = methods.keyFirst;
   const keyPage = keyFirst || (!ways.password && !ways.sso);
+  const [organization, setOrganization] = React.useState("");
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
     const f = new FormData(e.currentTarget);
-    onSubmit({ email: String(f.get("email") ?? ""), password: String(f.get("password") ?? ""), tenant: String(f.get("tenant") ?? "").trim() });
+    onSubmit({ email: String(f.get("email") ?? ""), password: String(f.get("password") ?? ""), tenant: organizations ? organization : String(f.get("tenant") ?? "").trim() });
   };
   const ssoSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
     onSso(String(new FormData(e.currentTarget).get("tenant") ?? "").trim());
   };
   const password = ways.password ? (
-    <form key="password" onSubmit={submit}>
+    <SignInForm key="password" onSubmit={submit}>
       <FieldGroup spacing="tight">
         <FormError message={error} />
+        {/* Choosing is the next step, not a mistake. */}
+        {(organizations || askTenant) && !error ? (
+          <Alert variant="info" role="status">
+            <Info aria-hidden="true" />
+            <AlertDescription>
+              {organizations
+                ? t("This e-mail and password work in more than one organization: choose one, then sign in.")
+                : t("This e-mail and password work in more than one organization: enter the organization id.")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <Field>
           <FieldLabel variant="strong" htmlFor="signin-email">{t("E-mail")}</FieldLabel>
           <EmailInput id="signin-email" name="email" required autoFocus={!keyPage && !email} defaultValue={email} />
         </Field>
-        <Field>
+        <Field data-invalid={wrongPassword || undefined}>
           <FieldLabel variant="strong" htmlFor="signin-password">{t("Password")}</FieldLabel>
-          <PasswordInput id="signin-password" name="password" showName={t("Show password")} autoComplete="current-password" required autoFocus={!keyPage && !!email} />
-          {ways.forgotPassword ? (
-            <div className="flex justify-end">
-              <Button wrap type="button" variant="link" size="inline" onClick={onForgot}>
-                {t("Forgot password?")}
-              </Button>
-            </div>
-          ) : null}
+          <PasswordInput
+            id="signin-password"
+            name="password"
+            showName={t("Show password")}
+            autoComplete="current-password"
+            required
+            autoFocus={!keyPage && !!email}
+            aria-invalid={wrongPassword || undefined}
+            onChange={onPasswordTyped}
+          />
         </Field>
-        {askTenant ? (
+        {ways.forgotPassword ? (
+          <div className="signin-forgot">
+            <Button wrap type="button" variant="link" size="inline" onClick={(e) => onForgot(String(new FormData(e.currentTarget.form!).get("email") ?? "").trim())}>
+              {t("Forgot password?")}
+            </Button>
+          </div>
+        ) : null}
+        {organizations ? (
+          <div className="signin-organizations flex flex-col gap-1.75">
+            <Label variant="strong" id="signin-tenant-name">
+              {t("Organization")}
+            </Label>
+            <RadioGroup value={organization} onValueChange={setOrganization} aria-labelledby="signin-tenant-name">
+              {organizations.map((o, i) => (
+                <div key={o.id} className="flex min-h-(--target-touch) items-center gap-3 rounded-lg border border-input px-3.5 has-data-[state=checked]:border-primary has-data-[state=checked]:bg-accent">
+                  <RadioGroupItem id={i ? `signin-tenant-${i}` : "signin-tenant"} value={o.id} />
+                  <Label variant="option" htmlFor={i ? `signin-tenant-${i}` : "signin-tenant"} className="min-w-0 grow">
+                    <span dir="auto">{o.name}</span>
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          </div>
+        ) : askTenant ? (
           <Field>
-            <FieldLabel variant="strong" htmlFor="signin-tenant">{t("Organization")}</FieldLabel>
-            <Input id="signin-tenant" name="tenant" autoComplete="organization" inputSize="lg" required />
-            <FieldDescription>{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
+            <FieldLabel variant="strong" htmlFor="signin-tenant">{t("Organization id")}</FieldLabel>
+            <OrganizationInput id="signin-tenant" name="tenant" required aria-describedby="signin-tenant-hint" />
+            <FieldDescription id="signin-tenant-hint">{t("Ask your administrator.")}</FieldDescription>
           </Field>
         ) : null}
-        <Button wrap type="submit" size="xl" className="w-full" disabled={busy === "password"}>
+        <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy === "password"}>
           {busy === "password" ? <Spinner /> : null}
           {t("Sign in")}
         </Button>
       </FieldGroup>
-    </form>
+    </SignInForm>
   ) : null;
   const sso = ways.sso ? (
-    <form key="sso" onSubmit={ssoSubmit}>
+    <SignInForm key="sso" onSubmit={ssoSubmit}>
       <FieldGroup spacing="tight">
         {ways.ssoTenant ? (
           <Field>
-            <FieldLabel variant="strong" htmlFor="signin-sso-tenant">{t("Organization")}</FieldLabel>
-            <Input id="signin-sso-tenant" name="tenant" autoComplete="organization" inputSize="lg" />
+            <FieldLabel variant="strong" htmlFor="signin-sso-tenant">{t("Organization id")}</FieldLabel>
+            <OrganizationInput id="signin-sso-tenant" name="tenant" required aria-describedby="signin-sso-tenant-hint" />
+            <FieldDescription id="signin-sso-tenant-hint">{t("Ask your administrator.")}</FieldDescription>
           </Field>
         ) : null}
-        <Button wrap type="submit" variant={ways.password || keyPage ? "outline" : "default"} size="xl" className="w-full">
+        <Button wrap type="submit" variant={ways.password || keyPage ? "outline" : "flat"} size="xl" className="w-full" aria-describedby={ssoLosesTyped ? "signin-sso-loses" : undefined}>
           {t("Sign in with single sign-on")}
         </Button>
+        {ssoLosesTyped ? <FieldDescription id="signin-sso-loses">{t("Single sign-on reloads the page: what you typed is lost.")}</FieldDescription> : null}
       </FieldGroup>
-    </form>
+    </SignInForm>
   ) : null;
-  const both = password && sso ? <FieldSeparator key="or">{t("or")}</FieldSeparator> : null;
+  /** The ways besides the key, one after the other. */
+  const all =
+    password || sso ? (
+      <div>
+        {password}
+        {password && sso ? <p className="signin-or text-muted-foreground before:flex-1 before:border-t before:border-border after:flex-1 after:border-t after:border-border">{t("or")}</p> : null}
+        {password ? null : <FormError message={error} />}
+        {sso}
+      </div>
+    ) : null;
   return (
     <AuthLayout title={t("Sign in")} description={ways.password && !keyPage ? t("Enter the details of your account.") : undefined}>
       <div className="flex flex-col gap-5">
-        {ended ? (
-          <Alert variant="warning" role="status">
+        {notice ? (
+          <Alert variant="warning" role="alert">
             <Clock aria-hidden="true" />
-            <AlertDescription>{t("Your session ended. Sign in again to go on.")}</AlertDescription>
+            <AlertDescription>{notice}</AlertDescription>
           </Alert>
         ) : null}
         {keyPage ? (
@@ -159,27 +253,14 @@ export function SignInStep({
                 <AlertDescription>{t("No account has a password yet: sign in with the admin key. The installation guide says where to find it.")}</AlertDescription>
               </Alert>
             ) : null}
-            <KeyForm primary error={keyError} busy={busy === "key"} onSubmit={onKey} />
+            <KeyForm primary given={!keyFirst} error={keyError} busy={busy === "key"} onSubmit={onKey} />
           </>
         ) : (
-          <>
-            {password}
-            {both}
-            {password ? sso : (
-              <>
-                <FormError message={error} />
-                {sso}
-              </>
-            )}
-          </>
+          all
         )}
       </div>
       {keyPage ? (
-        <OtherWays open={otherOpen}>
-          {password}
-          {both}
-          {sso}
-        </OtherWays>
+        <OtherWays open={otherOpen}>{all}</OtherWays>
       ) : (
         <OtherWays open={otherOpen}>
           <KeyForm key="key" primary={false} error={keyError} busy={busy === "key"} onSubmit={onKey} />
@@ -189,42 +270,111 @@ export function SignInStep({
   );
 }
 
-/** The second factor after a right password: the authenticator app's code, or a recovery code. */
+/** The ways through the second factor. */
+export type SecondFactorMode = "totp" | "recovery" | "passkey";
+
+/**
+ * The second factor after a right password: the authenticator app's code, a recovery code or a passkey. A passkey stands
+ * under the code; without an authenticator app it is the first way offered.
+ */
 export function SecondFactorStep({
   email,
   methods,
   mode,
+  passkey = false,
   error = null,
+  passkeyError = null,
   busy = false,
+  ended = false,
   code = "",
   onSubmit,
+  onPasskey,
   onMode,
   onRestart,
+  onChangeAccount = onRestart,
 }: {
   email?: string;
   methods: string[];
-  mode: "totp" | "recovery";
-  error?: string | null;
-  busy?: boolean;
+  mode: SecondFactorMode;
+  /** The account has a passkey and this browser can use it. */
+  passkey?: boolean;
+  /** What is wrong with the code. */
+  error?: React.ReactNode;
+  /** What went wrong with the passkey. */
+  passkeyError?: React.ReactNode;
+  /** The way that waits for the server: only its button spins. */
+  busy?: "code" | "passkey" | false;
+  /** This sign-in is over (too many wrong codes, too late): the step says why, and only the way back is left. */
+  ended?: boolean;
   /** A code already typed (the gallery). */
   code?: string;
   onSubmit: (code: string) => void;
-  onMode: (mode: "totp" | "recovery") => void;
+  onPasskey?: () => void;
+  onMode: (mode: SecondFactorMode) => void;
+  /** Back to the first step, the same address in it. */
   onRestart: () => void;
+  /** Back to the first step for someone else. */
+  onChangeAccount?: () => void;
 }) {
   const { t } = useI18n();
   const recovery = mode === "recovery";
-  const both = methods.includes("totp") && methods.includes("recovery");
+  const first = mode === "passkey";
+  // From the passkey a recovery code is the other way; between the two codes, each from the other.
+  const other = !ended && methods.includes("recovery") && (first || methods.includes("totp"));
+  // Back where the person was: the browser's prompt took the focus, and the button was off until the answer.
+  const passkeyRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (passkeyError && !busy) passkeyRef.current?.focus();
+  }, [passkeyError, busy]);
   return (
     <AuthLayout
       title={t("Two-step verification")}
-      description={recovery ? t("Enter one of the recovery codes you saved.") : t("Open the authenticator app on your phone and enter the 6-digit code it shows.")}
-      back={{ onClick: onRestart }}
+      description={
+        first
+          ? t("Confirm with your passkey to finish signing in.")
+          : recovery
+            ? t("Enter one of the recovery codes you saved.")
+            : t("Open the authenticator app on your phone and enter the 6-digit code it shows.")
+      }
+      back={ended ? undefined : { onClick: onRestart }}
     >
-      {email ? <AccountChip email={email} onChange={onRestart} /> : null}
-      <CodeField key={mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={onSubmit} submitLabel={t("Verify and sign in")} initial={code} />
-      {both ? (
-        <p className="mt-4.5 text-center">
+      {email ? <AccountChip email={email} onChange={ended ? undefined : onChangeAccount} /> : null}
+      {first ? (
+        <FormError message={passkeyError} />
+      ) : (
+        <CodeField
+          key={mode}
+          kind={recovery ? "recovery" : "totp"}
+          busy={busy === "code"}
+          blocked={busy === "passkey"}
+          ended={ended}
+          error={error}
+          notice={passkeyError}
+          onSubmit={onSubmit}
+          submitLabel={t("Verify and sign in")}
+          initial={code}
+        />
+      )}
+      {passkey && !ended ? (
+        <Button
+          wrap
+          type="button"
+          id="signin-passkey"
+          ref={passkeyRef}
+          variant={first ? "flat" : "outline"}
+          size="xl"
+          className={first ? "w-full [[role=alert]+&]:mt-4" : "mt-4 w-full"}
+          autoFocus={first}
+          disabled={!!busy}
+          onClick={onPasskey}
+        >
+          {busy === "passkey" ? <Spinner /> : null}
+          {t("Use a passkey")}
+        </Button>
+      ) : null}
+      {ended ? <StartAgain onClick={onRestart} /> : null}
+      {other ? (
+        <p data-other-code="" className="mt-4.5 text-center">
           <Button wrap type="button" variant="link" size="inline" onClick={() => onMode(recovery ? "totp" : "recovery")}>
             {recovery ? t("Use the authenticator app") : t("Use a recovery code")}
           </Button>
@@ -241,16 +391,20 @@ export function SetupStep({
   due = null,
   error = null,
   busy = false,
+  ended = false,
   onTotp,
   onLater,
   onRestart,
 }: {
   afterReset?: boolean;
   postponable?: boolean;
-  /** Until when it can be postponed, written out. */
+  /** From when it can no longer be postponed, written out. */
   due?: string | null;
-  error?: string | null;
-  busy?: boolean;
+  error?: React.ReactNode;
+  /** The button that waits for the server: only it spins. */
+  busy?: "app" | "later" | false;
+  /** This sign-in is over: only the way back is left. */
+  ended?: boolean;
   onTotp: () => void;
   onLater: () => void;
   onRestart: () => void;
@@ -260,39 +414,45 @@ export function SetupStep({
     <AuthLayout
       title={t("Set up two-step verification")}
       description={t("Owners and admins must use two-step verification when they sign in with a password.")}
-      back={{ onClick: onRestart }}
+      back={ended ? undefined : { onClick: onRestart }}
     >
-      <div className="flex flex-col gap-4">
-        {afterReset ? (
-          <Alert variant="warning" role="status">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{t("An owner or an administrator reset your two-step verification: set it up again.")}</AlertDescription>
-          </Alert>
-        ) : null}
-        <p className="text-sm">{t("You need an app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
-        <FormError message={error} />
-        <Button wrap size="xl" className="w-full" disabled={busy} onClick={onTotp}>
-          {busy ? <Spinner /> : null}
-          {t("Set up the authenticator app")}
-        </Button>
-        {postponable ? (
-          <>
-            <Button wrap variant="outline" size="xl" className="w-full" disabled={busy} onClick={onLater}>
-              {t("Later")}
+      {afterReset || error ? (
+        <div className="signin-notices">
+          {afterReset ? (
+            <Alert variant="info" role="status">
+              <Info aria-hidden="true" />
+              <AlertDescription>{t("Your two-step verification was reset: set it up again.")}</AlertDescription>
+            </Alert>
+          ) : null}
+          <FormError message={error} />
+        </div>
+      ) : null}
+      {ended ? (
+        <StartAgain onClick={onRestart} />
+      ) : (
+        <>
+          <Button wrap variant="flat" size="xl" className="mt-2 w-full" disabled={!!busy} onClick={onTotp}>
+            {busy === "app" ? <Spinner /> : null}
+            {t("Authenticator app")}
+          </Button>
+          <p className="signin-hint text-muted-foreground">{t("An app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
+          {postponable ? (
+            // As tall on a touch screen as in the classic sign-in; a finger reaches it 44 px tall all the same (touch-target).
+            <Button wrap variant="ghost" size="lg" className="mt-2 w-full pointer-coarse:min-h-10" disabled={!!busy} onClick={onLater}>
+              {busy === "later" ? <Spinner /> : null}
+              {t("Later (due by {0})", due ?? "")}
             </Button>
-            {due ? <FieldDescription className="text-center">{t("You can postpone it until {0}.", due)}</FieldDescription> : null}
-          </>
-        ) : null}
-      </div>
+          ) : null}
+        </>
+      )}
     </AuthLayout>
   );
 }
 
 /** "Forgot password?": the account's e-mail, for a link to choose a new password. */
-export function ForgotStep({ email = "", error = null, busy = false, onSubmit, onBack }: { email?: string; error?: string | null; busy?: boolean; onSubmit: (email: string) => void; onBack: () => void }) {
+export function ForgotStep({ email = "", error = null, busy = false, onSubmit, onBack }: { email?: string; error?: React.ReactNode; busy?: boolean; onSubmit: (email: string) => void; onBack: () => void }) {
   const { t } = useI18n();
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
     onSubmit(String(new FormData(e.currentTarget).get("email") ?? ""));
   };
   return (
@@ -301,19 +461,19 @@ export function ForgotStep({ email = "", error = null, busy = false, onSubmit, o
       description={t("Enter your account's e-mail: we send you a link to choose a new password.")}
       back={{ onClick: onBack }}
     >
-      <form onSubmit={submit}>
+      <SignInForm onSubmit={submit}>
         <FieldGroup spacing="tight">
           <FormError message={error} />
           <Field>
             <FieldLabel variant="strong" htmlFor="forgot-email">{t("E-mail")}</FieldLabel>
             <EmailInput id="forgot-email" name="email" required autoFocus defaultValue={email} />
           </Field>
-          <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
+          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
             {busy ? <Spinner /> : null}
             {t("Send the link")}
           </Button>
         </FieldGroup>
-      </form>
+      </SignInForm>
     </AuthLayout>
   );
 }
@@ -334,17 +494,17 @@ export function ForgotSentStep({ email, onResend, onBack }: { email: string; onR
       }
       back={{ onClick: onBack }}
     >
-      <div className="flex flex-col gap-4">
+      <div className="signin-notices">
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription>{t("Can't find the e-mail? Check the spam folder, or ask for a new link.")}</AlertDescription>
         </Alert>
-        {onResend ? (
-          <Button wrap type="button" variant="outline" size="xl" className="w-full" onClick={onResend}>
-            {t("Send the link again")}
-          </Button>
-        ) : null}
       </div>
+      {onResend ? (
+        <Button wrap type="button" variant="outline" size="xl" className="mt-2 w-full" onClick={onResend}>
+          {t("Send the link again")}
+        </Button>
+      ) : null}
     </AuthLayout>
   );
 }
@@ -369,7 +529,7 @@ export function SetPasswordStep({
   organisation: string;
   /** False on an installation with one organization: the texts do not name it (its name still counts for the rules). */
   named?: boolean;
-  error?: string | null;
+  error?: React.ReactNode;
   busy?: boolean;
   /** A password already typed (the gallery shows the rules being met). */
   initial?: string;
@@ -384,7 +544,6 @@ export function SetPasswordStep({
   const rulesId = React.useId();
   const checks = passwordChecks(password, again, { email, organisation });
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
     if (password !== again) {
       setMismatch(true);
       document.getElementById("set-password-again")?.focus();
@@ -410,7 +569,7 @@ export function SetPasswordStep({
           named ? (
             <>
               {lead1}
-              {strong(organisation)}
+              {strongName(organisation)}
               {lead2}
             </>
           ) : (
@@ -421,14 +580,14 @@ export function SetPasswordStep({
             {lead1}
             {strong(email)}
             {mid}
-            {named ? strong(organisation) : null}
+            {named ? strongName(organisation) : null}
             {end}
           </>
         )
       }
       back={{ onClick: onBack }}
     >
-      <form onSubmit={submit} noValidate>
+      <SignInForm onSubmit={submit}>
         <FieldGroup spacing="tight">
           <FormError message={mismatch ? t("The two passwords are not the same.") : error} />
           {/* The browser's password manager saves the new password under this address. */}
@@ -474,12 +633,12 @@ export function SetPasswordStep({
             />
           </Field>
           <PasswordRules id={rulesId} checks={checks} />
-          <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
+          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
             {busy ? <Spinner /> : null}
             {invite ? t("Activate the account") : t("Save the password")}
           </Button>
         </FieldGroup>
-      </form>
+      </SignInForm>
     </AuthLayout>
   );
 }
@@ -493,7 +652,7 @@ export function LinkInvalidStep({ forgotPassword, onNew, onBack }: { forgotPassw
       description={t("It has expired, was already used or was replaced by a newer one.")}
       back={{ onClick: onBack }}
     >
-      <Button wrap type="button" size="xl" className="w-full" onClick={onNew}>
+      <Button wrap type="button" variant="flat" size="xl" className="w-full" onClick={onNew}>
         {forgotPassword ? t("Ask for a new link") : t("Go to the sign-in page")}
       </Button>
       <p className="mt-4.5 text-center text-sm text-muted-foreground">{t("If it was an invitation, ask whoever invited you to send a new one.")}</p>
@@ -509,7 +668,7 @@ export function CodesLeftStep({ left, onContinue }: { left: number; onContinue: 
       <div className="flex flex-col gap-4">
         <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", left)}</p>
         <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
-        <Button wrap size="xl" className="w-full" onClick={onContinue}>
+        <Button wrap variant="flat" size="xl" className="w-full" onClick={onContinue}>
           {t("Continue")}
         </Button>
       </div>

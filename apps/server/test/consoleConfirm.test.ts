@@ -295,7 +295,8 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
       const pw = await k.confirm(tab, { ...about, password: PW });
       expect(pw.status).toBe(403);
       expect(pw.body.error.details).toMatchObject({ reason: "step_up", methods: ["totp"] });
-      expect((await k.confirm(tab, { ...about, code: "000000" })).status).toBe(403);
+      const wrong = await k.confirm(tab, { ...about, code: "000000" });
+      expect([wrong.status, wrong.body.error.details]).toEqual([403, { reason: "step_up", cause: "code_wrong", methods: ["totp"] }]);
       expect((await k.confirm(tab, { ...about, code: await k.freshCode(p.id, p.secret!), password: PW })).status).toBe(204);
       expect((await k.admin(tab, "POST", "/users", invite)).status).toBe(201);
     });

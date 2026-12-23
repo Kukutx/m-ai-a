@@ -583,6 +583,9 @@ for (const [width, height] of [
     test.setTimeout(120_000);
     await api(request)("PATCH", "/settings/console-frame", FRAME);
     await page.setViewportSize({ width, height });
+    // A request in «Resolved» too: a view with none has no search.
+    const [resolved] = made.open;
+    await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_resolved_at = now(), handoff_wait_ended_at = now() WHERE id = ${resolved}`);
     await signInAs(page, "admin", { lang: "it" });
     const still = width >= 1280 ? { ...FIXED, ...COLUMN } : FIXED;
     const shown = await inboxAt(page, "#/inbox?tab=waiting");
@@ -687,7 +690,7 @@ for (const [width, height] of [
   [1509, 790],
   [1093, 614],
 ]) {
-  test(`at ${width} × ${height} the actions for the requests ticked take the place of the title and the search only: a notice under them stays`, async ({ page }) => {
+  test(`at ${width} × ${height} the actions for the requests ticked take the place of the title and the search only: a notice over them stays`, async ({ page }) => {
     await page.route("**/v1/admin/operator-hours", async (r) => {
       const response = await r.fetch();
       const now = await response.json();
@@ -703,7 +706,7 @@ for (const [width, height] of [
     await expect(bar).toContainText("Selezionate: 1");
     await expect(notice).toBeVisible();
     const [b, n, s] = [await bar.boundingBox(), await notice.boundingBox(), await shown.locator(".ib-search").boundingBox()];
-    expect(b.y + b.height, "the bar ends before the notice").toBeLessThanOrEqual(n.y + 1);
+    expect(b.y, "the bar begins after the notice").toBeGreaterThanOrEqual(n.y + n.height - 1);
     expect(b.y + b.height, "and covers the search").toBeGreaterThanOrEqual(s.y + s.height);
     await expect(shown.locator(".ib-search")).toBeHidden();
   });

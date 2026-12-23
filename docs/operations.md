@@ -140,8 +140,9 @@ a certificate from your organization's own authority: run the check with
   its stream can be read on any instance. When an instance stops, answers in
   progress get `SHUTDOWN_GRACE_MS` to finish (see
   [stopping and restarting](#stopping-and-restarting)); when it dies, the
-  others end its answers as failed (`executor_lost`) once they had no
-  heartbeat for `RUN_REAPER_STALE_MS` (12 seconds), checking every
+  others end its answers as failed (`executor_lost`), or as completed when
+  they were already stored (1.0.57), once they had no heartbeat for
+  `RUN_REAPER_STALE_MS` (12 seconds), checking every
   `RUN_REAPER_INTERVAL_MS` (5 seconds). A visitor then waits 12 to 17
   seconds, not until the stream times out. An answer marked lost while its
   instance was only stalled (a long database pause) is stopped there at its
@@ -734,9 +735,11 @@ environments), fully isolated in every query. The provider's staff, the
 | `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
 
 **Operators (1.0.55).** Operators are the people of one reserved organization,
-the *platform organization* (made on first need, named «Platform operators»).
-They sign in to the console like anyone else, with a second factor (an
-authenticator app or a passkey; without one the platform API refuses them),
+the *platform organization* (made on first need, named «Platform operators»;
+until it is renamed, its people read the console's name in their invitations,
+e-mails and authenticator app).
+They sign in to the console like anyone else, with an authenticator app
+(without one the platform API refuses them; a passkey alone is not enough),
 and each holds one platform role: `platform_owner`, `operations`, `support`,
 `billing` or `viewer` ([API](api.md#platform-api) lists what each may do). The
 first `platform_owner` is invited with the token:
@@ -749,12 +752,19 @@ curl -X POST "$PUBLIC_BASE_URL/v1/platform/operators" \
 
 They open the invitation (e-mailed, or `invitation.url` in the answer without
 e-mail), set a password and a second factor, and invite the others from then
-on; the token cannot invite once there is a platform owner. An address is an
+on; the token cannot invite once there is a provider administrator. An address is an
 operator's or a customer's person's, never both. Operators never reach a
 customer's `/v1/admin`: their own organization's console shows only My
 account, Team, Audit and Settings, and they act on customers through the
 platform API only. A new role, disabling or removing an operator ends their
 sessions at once.
+
+Every link made for an operator (the invitation, a new link or a reset sent by
+an administrator, the command line's `password-link`) opens the new console
+where it is served to them (`CONSOLE_PREVIEW` `platform` or `true`): the
+password, the authenticator app, the recovery codes, then their customers. A
+reset asked for on a sign-in page opens the console it was asked from. With
+`false` every link opens the classic console.
 
 **Platform keys** (`ga_platform_…`) are for automation: one role
 (`operations`, `billing` or `viewer`), 90 days by default (at most 365),
@@ -893,6 +903,8 @@ open.
 | `safeguards` | blocking, can be confirmed | a safeguard the assistant's template turns on is off (`off`: moderation, prompt-injection checks, masking of personal data); confirm a deliberate difference, with a note on why | Assistants |
 | `handoff` | blocking | handoff is on and nobody receives the requests: no contact page, nobody who answers in the Inbox, no webhook for `handoff.requested` (`nobody`) | Assistants → Human handoff, Team, Webhooks |
 | `paused` | advice, not confirmable | the widget is paused (`paused`; `params`: `since`, `by`, `mode`): it answers nobody until it is resumed ([pausing a widget](api.md#pausing-a-widget)); only while it lasts | Widgets → Resume |
+| `actions_confirm` | advice, can be confirmed | an action of the assistant that may write (any method but GET) runs without asking the visitor first (`not_asking`; `params.actions`: `id`, `title`, `method`). Only for assistants with such actions, and not on a channel (1.0.57). Confirm the list when they only read: it opens again when one is added or its method changes | Actions → Ask the visitor before each call |
+| `actions_channel` | advice, can be confirmed | the widget is a channel and an action of the assistant asks the visitor first (`cannot_ask`; `params.actions`: `id`, `title`, `method`): a channel cannot show the question, so the action is never performed there and the assistant sends people to the website (1.0.57). Only for assistants with actions. Confirm the list when they are meant for the website: it opens again when one is added | Actions → Ask the visitor before each call |
 | `model_expiry` | advice; blocking once a date has passed | a model connection that may answer the assistant is near its *Available until* date (`expiring`) or past it (`expired`) | AI models |
 | `output_marking` | advice | a model that may write the assistant's answers (failovers included) marks nothing (`none`), or nobody stated how (`not_stated`); `params.models` lists them, `connected: false` for the server's own. Only while a language model answers and answers may be longer than 200 tokens (the threshold of the AI Act's Code of Practice; they may be up to 4096) | AI models → How answers are marked; the server's own: `outputMarking` in `models.json` or `*_OUTPUT_MARKING` |
 | `official_sources` | advice | the assistant searches official websites (`officialSources` on, with websites listed), but no model of its aliases has a web search (`no_search_model`: today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), or it keeps its data private (`private`), so the tool is not offered and the answers never check those websites; `params.alias`. Only while a language model answers (1.0.54) | Assistants: a model with a web search, or `officialSources.enabled: false` |

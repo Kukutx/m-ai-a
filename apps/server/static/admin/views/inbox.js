@@ -10,7 +10,7 @@ import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, countSince, saveAlertSettings, showWith } from "../lib/waiting.js";
-import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
+import { alertsOn, alertsPanel, answers, blockedText, notificationsSupported, turnAlertsOn } from "../lib/alerts.js";
 import { readMarker, readPosition, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
@@ -406,8 +406,8 @@ function drawBells() {
 
 const OFFER_CLOSED = () => `m-ai-a-admin-alerts-offer:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
 /**
- * Above the list, for people who answer, until they turn alerts on here or close it: what alerts do, and the button
- * that turns them on (the browser asks only after that click).
+ * Above the list, for people who answer, until they turn alerts on here or close it: one line with the button that turns
+ * them on (the browser asks only after that click). What alerts do is said in the dialog behind the bell.
  */
 function alertsOffer() {
   if (!answers() || !notificationsSupported() || alertsOn() || Notification.permission === "denied") return null;
@@ -428,7 +428,30 @@ function alertsOffer() {
       box.remove();
     },
   });
-  box.append(alertsPanel({ onChange: drawBells }), close);
+  const note = h("span", { class: "ib-offer-note", role: "status" });
+  const text = h("span", { class: "ib-offer-text", id: "ib-offer-text", text: tx("Alerts for new requests") });
+  const turnOn = h("button", {
+    class: "btn",
+    type: "button",
+    "aria-describedby": text.id,
+    text: tx("Turn on"),
+    onclick: (e) =>
+      busy(e.currentTarget, async () => {
+        note.textContent = "";
+        const r = await turnAlertsOn();
+        if (!r.on) {
+          note.textContent = blockedText() ?? tx("The browser did not allow notifications. Try again and choose Allow.");
+          return;
+        }
+        // The offer goes: the focus on the bell, which says they are on.
+        const bell = box.closest(".ib-listpane")?.querySelector(".ib-bell");
+        checkWaitingNow();
+        drawBells();
+        bell?.focus({ preventScroll: true });
+        toast(tx("Notifications are on for this device."));
+      }),
+  });
+  box.append(text, turnOn, close, note);
   return box;
 }
 
@@ -525,11 +548,13 @@ export async function inbox(main) {
   /** The page drawn again with what one's own action changed. */
   const drawAgain = async () => {
     own.changed = true;
+    let later = null;
     try {
-      await route();
+      later = await route();
     } finally {
-      // Still this page: it could not be drawn again, and says what changes as before.
-      own.changed = false;
+      // Still this page: it could not be drawn again, and says what changes as before. Under the question about leaving it
+      // is drawn once that is answered (admin.js).
+      void Promise.resolve(later?.drawn).finally(() => (own.changed = false));
     }
   };
   /** The address of a list: its view, what narrows it and the request open. */
@@ -759,15 +784,30 @@ export async function inbox(main) {
   // Ticked to be taken over or resolved together: in the views where that can be done.
   const pickable = canReply && view.id !== "resolved";
   let lastPicked = null;
+  // On a touch screen, which has no pointer to show a row's tick box, the rows have none until «Select» asks for them
+  // (inbox.css); then a tap anywhere on a row ticks it, and «×» ends it.
+  let picking = false;
+  const pickButton = pickable
+    ? h("button", { class: "btn ghost ib-pick", type: "button", "aria-pressed": "false", "aria-label": tx("Select"), title: tx("Select"), onclick: () => (picking ? clearPicked() : pick(true)) }, icon("pick"), h("span", { text: tx("Select") }))
+    : null;
+  const pick = (on) => {
+    picking = on;
+    list.classList.toggle("picking", on);
+    pickButton.setAttribute("aria-pressed", String(on));
+    pickButton.classList.toggle("on", on);
+    drawBulk();
+    if (on) list.querySelector(".ib-check")?.focus({ preventScroll: true });
+  };
   const bulkBar = h("div", { class: "ib-bulk", hidden: true });
-  /** Those the bar was drawn for: with the same ones it stays as it is, and the focus on its buttons. */
+  /** What the bar was drawn for: the same ones, and it stays as it is, with the focus on its buttons. */
   let bulkFor = "";
   const drawBulk = () => {
     const ids = [...selected.keys()];
-    if (ids.join() === bulkFor) return;
-    bulkFor = ids.join();
-    bulkBar.hidden = !ids.length;
-    if (!ids.length) return bulkBar.replaceChildren();
+    const now = `${picking} ${ids.join()}`;
+    if (now === bulkFor) return;
+    bulkFor = now;
+    bulkBar.hidden = !ids.length && !picking;
+    if (bulkBar.hidden) return bulkBar.replaceChildren();
     const focused = [...bulkBar.children].indexOf(document.activeElement);
     const each = async (button, fn, done, list = ids) =>
       busy(button, async () => {
@@ -801,6 +841,7 @@ export async function inbox(main) {
         ? h("button", {
             class: "btn",
             type: "button",
+            disabled: !ids.length,
             text: tx("Take over"),
             onclick: (e) => each(e.currentTarget, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/assign`, {}), (n) => tx("{0} taken over.", fmtNumber(n))),
           })
@@ -809,6 +850,7 @@ export async function inbox(main) {
         ? h("button", {
             class: "btn",
             type: "button",
+            disabled: !ids.length,
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
@@ -842,16 +884,22 @@ export async function inbox(main) {
     bulkBar.replaceChildren(...parts);
     if (focused >= 0) bulkBar.children[focused]?.focus({ preventScroll: true });
   };
-  // «×»: nothing ticked any more, and the focus back on the last tick.
+  // «×»: nothing ticked any more, and the focus back on the last tick, or on «Select».
   const clearPicked = () => {
     selected.clear();
     for (const el of list.querySelectorAll(".ib-item.picked")) {
       el.classList.remove("picked");
       el.querySelector(".ib-check").checked = false;
     }
-    drawBulk();
-    lastPicked?.focus({ preventScroll: true });
+    if (!picking) {
+      drawBulk();
+      return lastPicked?.focus({ preventScroll: true });
+    }
+    pick(false);
+    pickButton.focus({ preventScroll: true });
   };
+  // The titles more than one row of the list has.
+  let twins = new Set();
   const itemOf = (c) => {
     let el = nodes.get(c.id);
     if (!el) {
@@ -867,7 +915,7 @@ export async function inbox(main) {
       const open = h("a", { class: "ib-open", href: "#" });
       // Opened from the list (by click or Enter): the conversation's heading takes the focus.
       open.addEventListener("click", () => wantFocus("heading"));
-      el = h("div", { class: "ib-item", role: "listitem", "data-id": c.id }, pickable ? check : null, open);
+      el = h("div", { class: "ib-item", role: "listitem", "data-id": c.id, onclick: (e) => picking && e.target !== check && check.click() }, pickable ? check : null, open);
       nodes.set(c.id, el);
     }
     const open = el.querySelector(".ib-open");
@@ -879,7 +927,10 @@ export async function inbox(main) {
     if (c.id === openId) open.setAttribute("aria-current", "true");
     else open.removeAttribute("aria-current");
     const check = el.querySelector(".ib-check");
-    if (check) check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
+    if (check) {
+      check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
+      check.disabled = gone.has(c.id);
+    }
     // In the waiting views, how long the request has waited (see waitedSince); elsewhere, the last activity.
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const age = since ? Date.now() - Date.parse(since) : null;
@@ -899,8 +950,10 @@ export async function inbox(main) {
     const title = person ?? titleText(c);
     // The reason for the request, unless it only repeats the title above it: then who asked.
     const reason = c.handoffReason && !repeats(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
-    const second = reason ?? (person ? titleText(c) : subjectText(c));
-    const key = JSON.stringify([endsHere, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
+    // Two rows with the same title: who asked before the reason, where it is known.
+    const asker = reason && !person && c.subjectKind !== "anonymous" && twins.has(titleText(c)) ? subjectText(c) : null;
+    const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
+    const key = JSON.stringify([endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -968,6 +1021,9 @@ export async function inbox(main) {
     }
     list.classList.toggle("tall", listTall.tall);
     list.style.setProperty("--row-under", `${listTall.under}px`);
+    // Over the text of a row with nothing under it, which stands in the middle: its tick box goes with it.
+    const spare = texts.map((t) => (t.nextElementSibling ? 0 : Math.max(0, t.firstElementChild.getBoundingClientRect().top - t.getBoundingClientRect().top)));
+    texts.forEach((t, i) => t.closest(".ib-item").style.setProperty("--spare", `${spare[i]}px`));
   };
   let listWidth = 0;
   new ResizeObserver(() => {
@@ -982,6 +1038,8 @@ export async function inbox(main) {
   document.fonts?.ready.then(evenRows);
   const drawList = () => {
     const focused = [...nodes].find(([, el]) => el.contains(document.activeElement))?.[0];
+    const titles = items.map(titleText);
+    twins = new Set(titles.filter((t, i) => titles.indexOf(t) !== i));
     const wanted = items.map(itemOf);
     for (const [id, el] of nodes) {
       if (!items.some((c) => c.id === id)) {
@@ -1000,8 +1058,14 @@ export async function inbox(main) {
     // A list only with items in it (an empty "list" role is an error for screen readers).
     if (items.length) list.setAttribute("role", "list");
     else list.removeAttribute("role");
+    // Nothing in the view and nothing that narrows it: no search and no filters over it until a request comes. Not while
+    // someone is using them.
+    const used = search.value.trim() || !filters.hidden || search === document.activeElement || filtersButton === document.activeElement;
+    listPane.classList.toggle("ib-bare", !items.length && !filtered && !used);
     evenRows();
     more.hidden = !cursor;
+    if (pickButton) pickButton.hidden = !items.length;
+    if (picking && !items.length) pick(false);
     drawBulk();
     const place = openId ? items.findIndex((c) => c.id === openId) : -1;
     if (place >= 0) openRow = { id: openId, key: listKey, at: place, item: items[place] };
@@ -1018,7 +1082,6 @@ export async function inbox(main) {
     // A round asked before has the list without them.
     kept?.drop();
   });
-  drawList();
 
   // Search and filters: the search always there, the rest behind «Filters».
   const search = h("input", { type: "search", class: "ib-search", value: q, placeholder: tx("Search requests"), "aria-label": tx("Search requests") });
@@ -1170,9 +1233,8 @@ export async function inbox(main) {
     h(
       "div",
       { class: "ib-listhead" },
-      // What the actions for the requests ticked stand in for; the notices under it stay.
-      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
-      ...present(outsideHoursBanner(hoursView)),
+      // The notices first: what comes and goes under them (the search, with the first request) moves none of them.
+      ...present(outsideHoursBanner(hoursView, new Date(), { short: true })),
       alertsOffer(),
       resolvedBox,
       skipped
@@ -1182,11 +1244,14 @@ export async function inbox(main) {
             skipped.taken ? tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.titles.join(", ")) : tx("Not resolved, they changed meanwhile: {0}.", skipped.titles.join(", ")),
           )
         : null,
+      // What the actions for the requests ticked stand in for; the notices over it stay.
+      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, pickButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
     ),
     list,
     more,
     newPill,
   );
+  drawList();
 
   // ------------------------------------------------------------ conversation (right)
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
@@ -1805,7 +1870,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const unseen = new Set();
   let shownMsgs = [];
   // The name alone would take a colleague of the same name for oneself: only what comes with one's own action.
-  const ours = (m) => (ctx.own.acts > 0 || ctx.own.changed || acted) && !!m.author && m.author.name === visitorName();
+  const ours = (m) => (wrote > 0 || ctx.own.acts > 0 || ctx.own.changed || acted) && !!m.author && m.author.name === visitorName();
   let acted = false;
   const msgOf = (mid) => thread.querySelector(`.ib-msg[data-id="${CSS.escape(mid)}"]`);
   const newButton = h("button", { class: "btn ib-newmsg", type: "button", hidden: true, onclick: () => toUnseen() });
@@ -2124,8 +2189,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       letGo(drawn ? PRESS_AGAIN_MS : 0);
     }
   };
-  // A reply of one's own, from its sending until it is drawn: the newest in sight, wherever the conversation was read.
-  let wrote = false;
+  // Replies of one's own, each from its sending until it is drawn: the newest in sight, wherever the conversation was read.
+  let wrote = 0;
+  /** Sent: until the read that begins now draws it, but no longer than a moment: a slow server holds no button. */
+  const drawSent = () => Promise.race([Promise.resolve(refresh()).catch(() => {}).finally(() => wrote--), new Promise((go) => setTimeout(go, 1000))]);
   /** Sent, on a request drawn again with what it changed: the page that takes this one's place opens at the reply too. */
   const redrawAtReply = () => {
     toNewest();
@@ -2472,7 +2539,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             }
             draftNote.replaceChildren();
             const routeAtSend = pane.closest(".page")?.dataset.route;
-            wrote = true;
+            wrote++;
             // A reply to a request nobody handles takes it over: one's own action too, until the page shows it.
             const takes = human ? 0 : 1;
             own.acts += takes;
@@ -2487,14 +2554,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 return redrawAtReply();
               }
               if (!human) return redrawAtReply();
-              // Sent: read with the other reads (an event's), and a read that fails does not give the sent text back.
-              await refresh();
-              wrote = false;
+              await drawSent();
               // Sent: the focus back in the reply box for the next one, unless the person moved it meanwhile.
               const active = document.activeElement;
               if (input.isConnected && (!active || active === document.body || form.contains(active))) input.focus({ preventScroll: true });
             } catch (err) {
-              wrote = false;
+              wrote--;
               // Give the text back to this conversation's composer, or the one that replaced it during a
               // refresh of the same route; if that conversation is no longer open, show it in the message.
               const composer = input.isConnected
@@ -2527,15 +2592,14 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             boxNow,
             // One's own reply, as one written in the box: in sight, and not counted as new.
             sending: async (send) => {
-              own.acts++;
+              wrote++;
               try {
                 const sent = await send();
-                wrote = true;
-                await Promise.resolve(refresh()).catch(() => {});
+                await drawSent();
                 return sent;
-              } finally {
-                wrote = false;
-                own.acts--;
+              } catch (err) {
+                wrote--;
+                throw err;
               }
             },
           }),
@@ -2657,25 +2721,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // their way (what became of them is not on the stream), and every 15 s otherwise, in case. Everything stops once the
   // page goes.
   let reading = null;
-  let readAgain = false;
-  const readAll = async () => {
-    do {
-      readAgain = false;
-      if (!pane.isConnected) return;
-      try {
-        await draw();
-      } catch {
-        // Read again at the next event or check.
-      }
-    } while (readAgain);
-  };
-  // One read at a time, in order: one asked during a read follows it (a newer answer never drawn over by an older one).
+  let following = null;
+  // One read at a time, in order: one asked during a read follows it (a newer answer never drawn over by an older one). Each
+  // resolves at its own end, however many are asked meanwhile. One that fails: again at the next event or check.
   refresh = () => {
-    if (reading) {
-      readAgain = true;
-      return reading;
-    }
-    return (reading = readAll().finally(() => (reading = null)));
+    if (reading) return (following ??= reading.then(() => ((following = null), refresh())));
+    const read = pane.isConnected ? draw().catch(() => {}) : Promise.resolve();
+    return (reading = read.finally(() => (reading = null)));
   };
   let mode = state?.mode;
   let timer = null;

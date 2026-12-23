@@ -141,6 +141,17 @@ export async function adminKeyForm(page) {
   return page.locator('.login form:has(input[placeholder="ga_admin_…"])');
 }
 
+/**
+ * The admin key's field on the new console's sign-in (the page, or the one over it), in any language: the page's own
+ * form on a new installation, else under "Other ways to sign in", opened here.
+ */
+export async function nextKeyField(page) {
+  const field = page.locator("#signin-key");
+  await expect(field).toBeAttached();
+  if (!(await field.isVisible())) await page.locator("details:has(#signin-key) > summary").click();
+  return field;
+}
+
 /** Opens the console in English and signs in with the admin key the seed printed. */
 export async function signIn(page, { lang = "en" } = {}) {
   await page.addInitScript((l) => {
