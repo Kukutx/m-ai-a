@@ -3,7 +3,9 @@
 - **Channels: a person is always told what the assistant already did for them.** When an answer broke off after an action
   (a booking, say), the line about it could lack «Already done: …»: a server restarted at the wrong moment, a colleague who
   took the chat over while the action ran, a channel switched off without a notice. Now the steps done, and those that may
-  have been, are always said, once. An answer cut off by a colleague is still not sent: only that line goes.
+  have been, are always said, once. An answer cut off by a colleague is still not sent: only that line goes, or nothing when
+  it had done nothing. Once the colleague hands the chat back or closes it, or the channel is on again, the person is no
+  longer told that the answer failed or that the assistant is off.
 - **What an answer that broke off had done is no longer missing for those who read the chat.** The person's copy
   («export») has the line that said it; so has the transcript of the `handoff.requested` webhook; the summary for the team
   and the reply drafted in the Inbox know of it. The unfinished words are in none of them.
@@ -16,7 +18,7 @@
   answer is being written. Nothing waits while a person of the team has the chat or the channel is off.
 - **Channels: an old «Cancel the request» no longer cancels a newer request for a person.** Buttons stay in the chat: one
   of an earlier request now changes nothing, and the person reads «The option you chose is no longer available.» Buttons
-  sent before the update are told apart too.
+  sent before the update are told apart too. A request left to the team after its wait has ended has its own option to cancel.
 
 ## Per i clienti
 

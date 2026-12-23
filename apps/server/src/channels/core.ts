@@ -59,7 +59,7 @@ import { anyDestination, availabilityText, hoursStatus } from "../runs/hours.js"
 import type { ChannelAdapter, Choice, Connection, InboundMedia, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { erasedSince, keepErasure, lockAddress } from "./erasure.js";
-import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, settingsOf, type ConnectionRow } from "./store.js";
+import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, settingsOf, SILENT, type ConnectionRow } from "./store.js";
 import { CHANNEL_MEDIA_MAX_BYTES, storeChannelMedia } from "./media.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText, type Markup, type Part } from "./text.js";
 import { DEFAULT_TIMING, retryDelayMs, type ChannelTiming } from "./timing.js";
@@ -786,7 +786,7 @@ export class ChannelService {
     }
     const [last, above] = await sql<{ choices: StoredChoice[] | null; created_at: Date; source: string; again: Date | null }[]>`
       SELECT choices, created_at, source, (SELECT a.created_at FROM channel_outbound a WHERE a.thread_id = ${ctx.t.id} AND a.state = 'waiting' AND a.kind = 'again') AS again
-      FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND kind NOT IN ('again', 'unread') ORDER BY seq DESC LIMIT 2`;
+      FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND kind NOT IN ('again', 'unread', ${SILENT}) ORDER BY seq DESC LIMIT 2`;
     const options = last?.choices;
     if (!options?.length) {
       const no = last?.again && created_at > last.again && last.source.startsWith("kept:") && saysNo(text, await this.language(ctx));
@@ -1202,7 +1202,7 @@ export class ChannelService {
       return;
     }
     if (a.type === "cancel") {
-      // An option sent before the request that waits now was made is of an earlier one (1.0.58; buttons stay in the chat):
+      // An option sent before the request that waits now was made is of an earlier one (1.0.59; buttons stay in the chat):
       // it ends nothing, and they are told. By the times the database gave both, so for buttons of earlier versions too.
       const [older] = await sql`
         SELECT 1 FROM channel_outbound o JOIN conversations c ON c.id = ${conv.id}
@@ -1274,7 +1274,9 @@ export class ChannelService {
         await this.mark([r.id], "told");
         return;
       }
-      await this.queue(ctx, { source: `in:${r.id}`, kind: "handoff", parts: [{ text: t.leaveRequestSent, convert: this.plain(ctx) }] });
+      // A new request: the option to cancel the one before no longer does, so this one brings its own.
+      const choices: StoredChoice[] = (await this.waiting(conv)) ? [{ id: choiceId(), label: (await this.texts(ctx)).handoffCard.cancel, action: { type: "cancel" } }] : [];
+      await this.queue(ctx, { source: `in:${r.id}`, kind: "handoff", parts: [{ text: t.leaveRequestSent, convert: this.plain(ctx) }], choices });
       if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
       await this.mark([r.id], "told");
       return;
@@ -1614,7 +1616,7 @@ export class ChannelService {
   /**
    * A copy of the person's conversations on this channel, sent in the chat: one line per message, oldest first, with
    * when and who wrote it (the person, the assistant, a person of the team by their name), the most recent
-   * EXPORT_MAX_MESSAGES at most. An answer cut short is there with what it did, as the chat said it (1.0.58): its
+   * EXPORT_MAX_MESSAGES at most. An answer cut short is there with what it did, as the chat said it (1.0.59): its
    * unfinished words were never sent. The person's own chat, back to them: no other address is ever used.
    */
   private async exportData(ctx: Ctx, inboundId: string): Promise<void> {
@@ -2074,8 +2076,7 @@ export class ChannelService {
           // Ended before its answer was written: one line (the run's own, as the widget shows it: a pause, a restart),
           // unless a person took the conversation over.
           if (!seen.has(`run:${run.id}`)) {
-            const text = await this.endText(ctx, run.id, run.status === "cancelled" && conv.mode === "human");
-            if (text) await this.queue(ctx, { source: `run:${run.id}`, kind: "failed", parts: [{ text, convert: plain }] });
+            await this.cutLine(ctx, `run:${run.id}`, await this.endText(ctx, run.id, run.status === "cancelled" && conv.mode === "human"));
           }
         }
         cursor = { at: m.created_at, id: m.id };
@@ -2096,8 +2097,7 @@ export class ChannelService {
       // the answer): it failed, and holds back nothing after it.
       if (m.status === "streaming" && !m.run_ended) break;
       if (m.status !== "complete") {
-        const text = await this.endText(ctx, m.run_id, m.status === "cancelled" && conv.mode === "human", m.tool_calls ?? []);
-        if (text) await this.queue(ctx, { source: `msg:${m.id}`, kind: "failed", parts: [{ text, convert: plain }] });
+        await this.cutLine(ctx, `msg:${m.id}`, await this.endText(ctx, m.run_id, m.status === "cancelled" && conv.mode === "human", m.tool_calls ?? []));
         cursor = { at: m.created_at, id: m.id };
         continue;
       }
@@ -2110,6 +2110,24 @@ export class ChannelService {
     if (all) await this.dropLoneJoined(ctx);
     await this.handoffState(ctx);
     return all;
+  }
+
+  /**
+   * The line for an answer that was not finished goes once, and so does the decision to say nothing of it (1.0.59): a later
+   * pass reads the answer again, when the person who took the chat over has handed it back, or the channel is on again, and
+   * would say that it failed. Kept under its source as a line that never goes (SILENT): the first pass that sees the
+   * answer decides, whichever server it is on and however late the answer was stored.
+   */
+  private async cutLine(ctx: Ctx, source: string, text: string): Promise<void> {
+    if (text) return this.queue(ctx, { source, kind: "failed", parts: [{ text, convert: this.plain(ctx) }] });
+    await this.s.sql.begin(async (tx) => {
+      // The conversation first, then the chat, as queue().
+      if (ctx.conv) await tx`SELECT 1 FROM conversations WHERE id = ${ctx.conv.id} FOR KEY SHARE`;
+      await tx`
+        INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text, state)
+        VALUES (${newId("cout")}, ${ctx.t.tenant_id}, ${ctx.t.widget_id}, ${ctx.t.id}, ${ctx.conv?.id ?? null}, ${source}, ${SILENT}, '', 'cancelled')
+        ON CONFLICT (thread_id, source) DO NOTHING`;
+    });
   }
 
   /**

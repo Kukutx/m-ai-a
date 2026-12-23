@@ -465,7 +465,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   // Changed by the visitor: the request the webhook told of already.
   if (from) return result(open.handoff_at);
 
-  // An answer cut short after it did something elsewhere (1.0.58): the team must know of it before they do it again.
+  // An answer cut short after it did something elsewhere (1.0.59): the team must know of it before they do it again.
   const messages = await sql<{ id: string; role: string; content: string; author_name: string | null; citations: { title: string; url: string | null }[]; created_at: Date; cut: ToolLogEntry[] | null }[]>`
     SELECT id, role, content, author_name, citations, created_at, CASE WHEN status <> 'complete' THEN tool_calls END AS cut FROM messages
     WHERE tenant_id = ${p.tenantId} AND conversation_id = ${p.conversationId} AND (status = 'complete' OR ${cutAfterSteps(sql)})

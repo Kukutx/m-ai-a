@@ -2619,7 +2619,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       expect(await conversationsOf(gone.t.id)).toBe(0);
     }, 90_000);
 
-    it("and while it waits for the reply window the minute sweep leaves the chat alone, until a pass can do something (1.0.58)", async () => {
+    it("and while it waits for the reply window the minute sweep leaves the chat alone, until a pass can do something (1.0.59)", async () => {
       const w = await channelWidget("Waiting question desk", { dataCommands: true });
       const channels = s.channels as unknown as { context(t: { id: string }): Promise<unknown> };
       const looked = vi.spyOn(channels, "context");
@@ -2688,7 +2688,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       }
     }, 60_000);
 
-    it("to a Yes typed after a photo whose line still waits for their words (1.0.58)", async () => {
+    it("to a Yes typed after a photo whose line still waits for their words (1.0.59)", async () => {
       const w = await channelWidget("Photo waits desk", { dataCommands: true });
       const { t } = await askToErase(w, "+391395");
       const pressed = await askToErase(w, "+391396");

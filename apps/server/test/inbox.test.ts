@@ -236,18 +236,18 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     expect(model.requests.at(-1)!.system).toContain(messages("zh").draftPlaceholder);
   });
 
-  describe("an answer cut short after it did something (1.0.58)", () => {
+  describe("an answer cut short after it did something (1.0.59)", () => {
     const BOOKED = "Already done: Book an appointment. To have it done again, ask in other words.";
     const NOTE = "[This answer was cut short before it was finished. Already done: lookup, book.]";
     /** A question whose answer booked and was cut, then one cut with nothing done. */
-    const booked = async () => {
+    const booked = async (outcome = "done") => {
       const c = await fresh("Book me an appointment for the identity card, please.");
       const cut = async (content: string, calls: object[]) => {
         const m = await insertMessage(sql, { tenantId, conversationId: c, role: "assistant", content, status: "failed" });
         await sql`UPDATE messages SET tool_calls = ${sql.json(calls as never)} WHERE id = ${m.id}`;
         return m.id;
       };
-      const id = await cut(`I have found a free\n\n${BOOKED}`, [{ name: "lookup", isError: false, outcome: "done" }, { name: "book", isError: false, outcome: "done", title: "Book an appointment", args: "0".repeat(64) }]);
+      const id = await cut(`I have found a free\n\n${BOOKED}`, [{ name: "lookup", isError: false, outcome: "done" }, { name: "book", isError: outcome !== "done", outcome, title: "Book an appointment", args: "0".repeat(64) }]);
       await cut("The office is", [{ name: "lookup", isError: false, outcome: "done" }, { name: "cancel", isError: true, outcome: "not_done", title: "Cancel an appointment" }]);
       return { c, id };
     };
@@ -260,6 +260,12 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
       expect(question).not.toContain("I have found a free");
       expect(question).not.toContain("The office is");
       expect(question.split("Assistant (AI):")).toHaveLength(2);
+    });
+
+    it("also when it is not known whether that was done (1.0.59)", async () => {
+      const { c } = await booked("unknown");
+      await json(req("POST", `/v1/admin/conversations/${c}/draft`, { token: adminKey }), 200);
+      expect(model.requests.at(-1)!.question).toContain("Assistant (AI): [This answer was cut short before it was finished. Already done: lookup. Outcome unknown, so not to be repeated by itself: book.]");
     });
 
     it("is in the webhook of a request for a person as the line the visitor got, and the summary's model is told that it was cut", async () => {

@@ -63,7 +63,7 @@ export async function draftReply(
   const a = p.assistant;
   const operator = texts(p.operatorLocale);
   if (!models.hasLanguageModel(a.model_alias)) throw new DraftUnavailable(operator.draftNeedsModel, "no_model");
-  // An answer cut short after it did something elsewhere is there as what it did (1.0.58), so that the draft neither
+  // An answer cut short after it did something elsewhere is there as what it did (1.0.59), so that the draft neither
   // promises it again nor says that it was not done.
   const rows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; cut: ToolLogEntry[] | null }[]>`
     SELECT role, content, author_name, CASE WHEN status <> 'complete' THEN tool_calls END AS cut FROM messages

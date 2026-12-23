@@ -497,6 +497,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await pickOption("+390060", EN.handoffCard.yes, w);
     await waitFor(() => sentTo("+390060", w.id).length === 2);
     expect(sentTo("+390060", w.id)[1]).toBe("A person will write to you here.\n\nContact page: https://example.com/contact");
+    const firstCancel = optionsOf("+390060", w.id)[0]!.id;
     const conv = (await threadOf("+390060", w.id))!.conversation_id!;
     // Nobody joined within the limit.
     await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${conv}`;
@@ -512,6 +513,17 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     expect(row!.handoff_resolved_at).toBeNull();
     expect(row!.handoff_contact).toMatchObject({ email: null, phone: null });
     expect(await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${conv}`).toHaveLength(0);
+    // It has its own Cancel (1.0.59): the one of the request that ended at its limit changes nothing.
+    const [cancel, ...others] = optionsOf("+390060", w.id);
+    expect([cancel?.label, others]).toEqual([EN.handoffCard.cancel, []]);
+    await play([msg("+390060", firstCancel, { kind: "choice" })], { widget: w.id, secret: w.secret });
+    await waitFor(() => sentTo("+390060", w.id).length === 5, 10_000, "the old option's line");
+    expect(sentTo("+390060", w.id)[4]).toBe(T.teamGone);
+    expect((await sql`SELECT handoff_resolved_at FROM conversations WHERE id = ${conv}`)[0]!.handoff_resolved_at).toBeNull();
+    await play([msg("+390060", cancel!.id, { kind: "choice" })], { widget: w.id, secret: w.secret });
+    await waitFor(() => sentTo("+390060", w.id).length === 6, 10_000, "the request cancelled");
+    expect(sentTo("+390060", w.id)[5]).toBe(T.cancelled);
+    expect((await sql`SELECT handoff_cancelled_at FROM conversations WHERE id = ${conv}`)[0]!.handoff_cancelled_at).not.toBeNull();
 
     // Cancelled by the person: the request ends, and they are told.
     await play([msg("+390061", "I want to talk to a person")], { widget: w.id, secret: w.secret });
@@ -1656,7 +1668,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     });
   });
 
-  describe("a photo or a voice message waits a moment for the words that may follow it, where the assistant answers (1.0.58)", () => {
+  describe("a photo or a voice message waits a moment for the words that may follow it, where the assistant answers (1.0.59)", () => {
     const voice = (address: string) => msg(address, null, { kind: "audio" });
     const photo = (address: string, caption: string | null = null) => msg(address, caption, { kind: "image" });
     /** `work` with waits that no test sees the end of: what goes meanwhile did not wait. Then the usual ones again, as after a restart. */
@@ -1956,7 +1968,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     return { w, booked: () => actionCalls.filter((c) => c.startsWith(`/${path} `)).length };
   };
 
-  it("a Cancel of an earlier request does not cancel the one that waits now, and says so; the newer one's does (1.0.58)", async () => {
+  it("a Cancel of an earlier request does not cancel the one that waits now, and says so; the newer one's does (1.0.59)", async () => {
     model.handler = null;
     const w = await channelWidget("Old cancel desk");
     const at = { widget: w.id, secret: w.secret };
@@ -2001,9 +2013,17 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await press(third);
     expect((await got(11))[10]).toBe(T.cancelled);
     expect(await waits()).toBe(false);
+    // With no request waiting there is nothing to tell apart: pressed again, whichever it is, nothing is said.
+    const { id: thread } = (await threadOf(address, w.id))!;
+    for (const id of [first, third]) {
+      await press(id);
+      await waitFor(async () => !(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${thread} AND state = 'waiting'`).length, 10_000, "the press read");
+      await s.channels!.idle();
+    }
+    expect(sentTo(address, w.id)).toHaveLength(11);
   }, 60_000);
 
-  describe("a person is told what the assistant did for them also when its answer does not come (1.0.58)", () => {
+  describe("a person is told what the assistant did for them also when its answer does not come (1.0.59)", () => {
     const BOOKED = "Already done: Book. To have it done again, ask in other words.";
     const MAYBE = "It is not known whether this was done: Book; please check. To have it done again, ask in other words.";
     /** A desk that books with an action, begins to answer and never ends: `fail` has its model fail there. */
@@ -2138,6 +2158,134 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await waitFor(() => sentTo("+390885", plain.id).length >= 2, 10_000, "the reply");
       await quiet("+390885", plain.id);
       expect(sentTo("+390885", plain.id)).toEqual([joined, "Marco: At nine."]);
+    }, 60_000);
+
+    /** A desk whose answers to «Slow…» never end, with `text` written first or nothing at all; `began`: how many. */
+    const slowDesk = async (name: string, text: string | null) => {
+      const slow = new ScriptModel(name);
+      const at = { began: 0 };
+      slow.handler = async function* (r) {
+        if (!r.question.startsWith("Slow")) return yield { type: "text", text: `Answer to: ${r.question}` };
+        if (text) yield { type: "text", text };
+        at.began++;
+        await new Promise((_, no) => (r.signal.aborted ? no(r.signal.reason) : r.signal.addEventListener("abort", () => no(r.signal.reason))));
+      };
+      s.models.register(slow, [name]);
+      const a = await admin("POST", "/assistants", { name, modelAlias: name, followUps: false, queryRewrite: false }, 201);
+      const w = await channelWidget(name, {}, a.id);
+      return { w, at, to: { widget: w.id, secret: w.secret } };
+    };
+
+    it("and an answer of which nothing was said, cut by a colleague, is not said to have failed once they hand the chat back or close it (1.0.59)", async () => {
+      for (const [i, text] of ["Half", null].entries()) {
+        const { w, at, to } = await slowDesk(`slow-back-${i}`, text);
+        for (const [k, [resolve, line]] of ([[false, T.released], [true, T.closed]] as const).entries()) {
+          const address = `+39090${i}${k}`;
+          await play([msg(address, "Slow question")], to);
+          await waitFor(() => at.began === k + 1, 10_000, "the answer to begin");
+          const conv = (await threadOf(address, w.id))!.conversation_id!;
+          await admin("POST", `/conversations/${conv}/reply`, { content: "At nine.", displayName: "Marco" }, 201);
+          const during = [T.joined.replace("{name}", "Marco"), "Marco: At nine."];
+          await waitFor(() => sentTo(address, w.id).length === 2, 10_000, "the reply");
+          await waitFor(async () => !(await sql`SELECT 1 FROM runs WHERE conversation_id = ${conv} AND finished_at IS NULL`).length, 10_000, "the answer stopped");
+          await quiet(address, w.id);
+          expect(sentTo(address, w.id), address).toEqual(during);
+          await admin("POST", `/conversations/${conv}/release`, { resolve }, 200);
+          await waitFor(() => sentTo(address, w.id).length >= 3, 10_000, "how it went");
+          await quiet(address, w.id);
+          expect(sentTo(address, w.id), address).toEqual([...during, line]);
+          // Also for a server started afterwards, and the next question is answered.
+          await s.channels!.stop();
+          s.channels!.start({ timing: TIMING });
+          await play([msg(address, "And on Saturday?")], to);
+          await waitFor(() => sentTo(address, w.id).length >= 4, 10_000, "the answer");
+          await quiet(address, w.id);
+          expect(sentTo(address, w.id), address).toEqual([...during, line, "Answer to: And on Saturday?"]);
+          // Not among the texts the team reads in the Inbox.
+          const { items } = await admin("GET", `/conversations/${conv}/channel`);
+          expect(items.map((o: { text: string }) => o.text), address).toEqual([...during, line, "Answer to: And on Saturday?"]);
+        }
+      }
+    }, 90_000);
+
+    it("nor, once the channel is on again, one cut when it was switched off without a notice (1.0.59)", async () => {
+      const action = await admin("POST", "/actions", { name: "look_up", title: "Look up", description: "Look up a slot", method: "GET", url: `${actionBase}/look-up`, confirm: false }, 201);
+      const looks = new ScriptModel("looks-up");
+      looks.handler = async function* (r) {
+        if (r.question.startsWith("Book") && r.messages.at(-1)?.role !== "tool") return yield { type: "tool_call", call: { id: "c1", name: "look_up", input: {} } };
+        yield { type: "text", text: `Answer to: ${r.question}` };
+      };
+      s.models.register(looks, ["looks-up"]);
+      const a = await admin("POST", "/assistants", { name: "Looks up", modelAlias: "looks-up", actionIds: [action.id], handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null }, followUps: false, queryRewrite: false }, 201);
+      const w = await channelWidget("Looks up", {}, a.id);
+      const to = { widget: w.id, secret: w.secret };
+      /** A question cut by the pause, of which nothing is said; then the channel is on again. */
+      const cutByPause = async (address: string) => {
+        const before = sentTo(address, w.id);
+        whileActing = () => admin("POST", `/widgets/${w.id}/pause`, { mode: "hide" }, 200);
+        try {
+          await play([msg(address, "Book a slot")], to);
+          const ended = async () => (await sql`SELECT 1 FROM runs WHERE conversation_id = ${(await threadOf(address, w.id))?.conversation_id ?? ""} AND finished_at IS NOT NULL AND error_code = 'widget_paused'`).length === 1;
+          await waitFor(ended, 10_000, "the answer to end");
+        } finally {
+          whileActing = null;
+        }
+        await quiet(address, w.id);
+        expect(sentTo(address, w.id)).toEqual(before);
+        await admin("POST", `/widgets/${w.id}/resume`, undefined, 200);
+      };
+      await cutByPause("+390904");
+      await play([msg("+390904", "When do you open?")], to);
+      await waitFor(() => sentTo("+390904", w.id).length >= 1, 10_000, "the answer");
+      await quiet("+390904", w.id);
+      expect(sentTo("+390904", w.id)).toEqual(["Answer to: When do you open?"]);
+      // What was asked before it can still be answered in words: for them, that is the chat's last message.
+      await play([msg("+390907", "I want to talk to a person")], to);
+      await waitFor(() => sentTo("+390907", w.id).length === 1, 10_000, "the offer of a person");
+      await cutByPause("+390907");
+      await play([msg("+390907", EN.handoffCard.yes)], to);
+      await waitFor(() => sentTo("+390907", w.id).length === 2, 10_000, "the request");
+      expect(sentTo("+390907", w.id)[1]).toContain("A person will write to you here.");
+    }, 60_000);
+
+    it("while one that no pass had looked at is told when it is stored late, or when the chat is back before the next pass (1.0.59)", async () => {
+      // Stored by a slow transaction, with an earlier time than the last message told.
+      const { w: plain, to } = await slowDesk("slow-late", null);
+      await play([msg("+390905", "Hello?")], to);
+      await waitFor(() => sentTo("+390905", plain.id).length === 1, 10_000, "the answer");
+      await s.channels!.idle();
+      const { conversation_id } = (await threadOf("+390905", plain.id))!;
+      const late = await insertMessage(sql, { tenantId, conversationId: conversation_id!, role: "assistant", content: "Half", status: "failed" });
+      await sql`UPDATE messages SET created_at = (SELECT max(created_at) FROM messages WHERE conversation_id = ${conversation_id} AND id <> ${late.id}) - interval '5 seconds' WHERE id = ${late.id}`;
+      await quiet("+390905", plain.id);
+      expect(sentTo("+390905", plain.id).slice(1)).toEqual([T.failed]);
+
+      // Taken over after an action and closed while no pass ran; the last event of the answer is not stored.
+      const { w, at, to: desk } = await cutDesk("stopped");
+      const append = s.bus.appendNext.bind(s.bus);
+      let store!: () => void;
+      const held = new Promise<void>((ok) => (store = ok));
+      const spy = vi.spyOn(s.bus, "appendNext").mockImplementation(async (...args) => {
+        if (args[1] === "run.cancelled") await held;
+        return append(...args);
+      });
+      try {
+        await play([msg("+390906", "Book a slot")], desk);
+        await waitFor(() => at.began, 10_000, "the answer to begin");
+        const conv = (await threadOf("+390906", w.id))!.conversation_id!;
+        await s.channels!.stop();
+        await admin("POST", `/conversations/${conv}/reply`, { content: "At nine.", displayName: "Marco" }, 201);
+        await waitFor(() => cutAnswer("+390906", w.id), 10_000, "the answer to end");
+        await admin("POST", `/conversations/${conv}/release`, { resolve: true }, 200);
+        s.channels!.start({ timing: TIMING });
+        await waitFor(() => sentTo("+390906", w.id).length >= 2, 10_000, "its line");
+        await quiet("+390906", w.id);
+        expect(sentTo("+390906", w.id).slice(0, 2)).toEqual([BOOKED, "Marco: At nine."]);
+      } finally {
+        store();
+        spy.mockRestore();
+        s.channels!.start({ timing: TIMING });
+      }
     }, 60_000);
 
     it("in the copy of their chat: what it did, without the words that were never sent", async () => {
