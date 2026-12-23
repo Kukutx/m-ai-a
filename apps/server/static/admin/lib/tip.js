@@ -205,6 +205,8 @@ export function startTips() {
     (e) => {
       const on = held;
       held = null;
+      // The keyboard's press: the button may say something else now, or stand elsewhere.
+      if (!e.detail) hide();
       if (!on || !(e.target instanceof Node) || !on.contains(e.target)) return;
       e.preventDefault();
       e.stopImmediatePropagation();

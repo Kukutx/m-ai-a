@@ -62,6 +62,16 @@ export function applyTheme(choice: ThemeChoice): void {
   paintBrand(dark)
 }
 
+/**
+ * Asks for the fonts of the theme the page is served with as it opens, not when their first word is drawn: the menu, drawn
+ * once the person is known, then has its names on the lines they keep. The platform's own fonts need none of this.
+ */
+export function askForFonts(): void {
+  const style = getComputedStyle(document.documentElement)
+  for (const [stack, weights] of Object.entries({ "--typeface-text": [400, 500, 600], "--typeface-heading": [700] }))
+    for (const weight of weights) void document.fonts?.load(`${weight} 1em ${style.getPropertyValue(stack)}`).catch(() => {})
+}
+
 /** Sets (or clears, with null) the organisation's accent colour. */
 export function setBrandAccent(accent: string | null, choice: ThemeChoice): void {
   brandAccent = accent

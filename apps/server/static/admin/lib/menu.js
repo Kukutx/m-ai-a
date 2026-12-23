@@ -2,10 +2,12 @@
 // taller than the window moves with the page: down until its foot is at the window's bottom, up until its first entry is at
 // the window's top, and there it stays. The browser holds it at both (position: sticky, look.css); between the two it stays
 // in its column. What is set here is never seen: where the page's next turn finds the menu in its column (--side-at), noted
-// while it is held. A menu that folds to its icons or opens (side.js) goes straight from its place to the next. The browser
-// is ahead of this script, so while the page moves the place noted is short of the edge, by as
+// while it is held. The browser is ahead of this script, so while the page moves the place noted is short of the edge, by as
 // much as the page is fast: a sudden turn holds the menu that much longer, and does not make it jump. Once the page rests,
 // it is exact.
+// A menu that folds to its icons, opens or gets another width (side.js) gets taller or shorter, and so does the page beside
+// it: meanwhile it is held in the window, and its place is worked out anew in every frame, from where it was before the first
+// change (holdMenu) and how tall it is now, by nothing else: cut short or turned back at any moment, it is where it has to be.
 // packages/ui/src/lib/moving-menu.ts is the new console's copy.
 // The phone's drawer scrolls by itself, with a shade while there is more of it below (data-more).
 /** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
@@ -14,8 +16,10 @@ const REST = 200;
 const SETTLED = 350;
 /** The blank under the account card. */
 const BLANK = 8;
-/** On its way the menu has another height in every frame: none for this long, and it has arrived: ms. */
-const TURNED = 200;
+/** Held while it folds, opens or gets another width, and until nothing of it has changed for this many frames: the page beside it may follow a little later. */
+const STILL = 6;
+/** Less of the page than this under the window: a menu that gets taller may be longer than what is left. More than it grows by as it opens: px. */
+const ROOM = 160;
 
 const drawer = (menu) => getComputedStyle(menu).position === "fixed";
 
@@ -31,16 +35,10 @@ export function showCurrent() {
   else if (at.bottom > box.bottom - shade) menu.scrollTop += at.bottom - box.bottom + shade;
 }
 
-/** What `read` finds once all that moves in `el` has come to its end. */
-export function atEnd(el, read) {
-  const all = el.getAnimations({ subtree: true }).map((a) => ({ a, at: a.currentTime, end: a.effect.getComputedTiming().endTime }));
-  const going = all.filter(({ at, end }) => at !== null && Number.isFinite(end));
-  for (const { a, end } of going) a.currentTime = end;
-  const found = read();
-  for (const { a, at } of going) a.currentTime = at;
-  return found;
-}
+const between = (least, n, most) => Math.max(least, Math.min(n, most));
 
+/** Called just before the menu's form or width changes: nothing where there is no menu beside the page. */
+export let holdMenu = () => {};
 let stop = null;
 /** Watches the menu just drawn. */
 export function mountMenu() {
@@ -52,26 +50,17 @@ export function mountMenu() {
   const on = (target, type, what) => target.addEventListener(type, what, { passive: true, signal: stop.signal });
   let [rest, last, pace, moves, timer] = [0, scrollY, 0, false, 0];
   let [reached, settled] = [null, 0];
-  /** Its height and width when last measured, and where it was then in the window: its top, and its column's end. */
-  let [high, wide, seen] = [0, 0, { top: 0, end: 0 }];
-  /** Its way from one form to the other: heights, and where its top is in the window. `over`: it is there, or back; the page beside it may still be moved. */
-  let [way, turned] = [null, 0];
+  /** While it is held: where its top, or its foot, was in the window before the first change. */
+  let [held, frame, still, size] = [null, 0, 0, ""];
 
-  const write = (name, px) => Number.isFinite(px) && column.style.setProperty(name, `${px}px`);
   const put = (at, least = 0.5) => {
-    if (!Number.isFinite(at) || Math.abs(at - rest) < least) return;
+    if (Math.abs(at - rest) < least) return;
     rest = at;
-    write("--side-at", at);
+    column.style.setProperty("--side-at", `${at}px`);
   };
-  /** Where the top of the menu is in the window, this tall: between its foot at the window's bottom and its top at the window's top, and never over its column. */
-  const held = (tall, at, c) => {
-    const foot = innerHeight - tall;
-    return Math.max(c.top, foot < 0 ? Math.min(0, Math.max(foot, at)) : foot);
-  };
-  const look = (c = column.getBoundingClientRect()) => void (seen = { top: held(high, c.top + rest, c), end: c.bottom });
   /** Notes where the menu is in its column; `step` is the page's last move, 0 at rest. */
   const note = (step) => {
-    if (way) return;
+    if (held) return;
     // The page's speed, step by step; it fades over a few steps, as the browser may be some ahead when the page turns.
     pace = step && Math.max(Math.abs(step), 0.7 * pace);
     const [c, { height }, spare] = [column.getBoundingClientRect(), menu.getBoundingClientRect(), 2 * pace];
@@ -80,70 +69,64 @@ export function mountMenu() {
     if (step >= 0) at = Math.max(at, innerHeight - height - c.top - spare);
     if (step <= 0) at = Math.min(at, spare - c.top);
     put(moves ? Math.max(0, Math.min(at, c.height - height)) : 0);
-    look(c);
   };
 
   /**
-   * As the menu folds or opens its height changes frame by frame: its way from where it was to where it will be. Its entries
-   * stay where they are; where the page ends before the whole menu would, its foot stays at the window's bottom. The page
-   * beside it gets longer or shorter meanwhile, and the browser may move it to follow: the way begins where the menu was
-   * seen last, and what it is decided by is how the page was then; the menu keeps to it in the window.
-   * With less motion it is at its end at once, the same way. Only longer or shorter, as with a new name in it, and at once:
-   * no way.
+   * The menu held in the window, as tall as it is now: its top stays where it was or, near the page's end, its foot does; the
+   * foot never higher than the window's bottom and the top never lower than the window's, nor out of its column.
    */
-  const turn = (height, width) => {
-    const changed = high > 0 && Math.abs(height - high) > 0.01;
-    // It was there already: another way, from here.
-    if (way?.over && changed) way = null;
-    const c = column.getBoundingClientRect();
-    if (!way && changed) {
-      const to = atEnd(menu, () => menu.getBoundingClientRect().height);
-      // Called back before it had moved: it has nowhere to go.
-      if (Math.abs(to - high) < 0.5 || (Math.abs(to - height) < 0.5 && Math.abs(width - wide) < 0.5)) return;
-      const stays = held(to, seen.top, c);
-      way = { from: high, to, top: seen.top, end: seen.end < stays + to ? held(to, -Infinity, c) : stays };
-    }
-    if (!way) return;
-    if (changed) {
-      clearTimeout(turned);
-      turned = setTimeout(arrive, TURNED);
-    }
-    const top = way.top + (way.end - way.top) * Math.min(1, Math.max(0, (height - way.from) / (way.to - way.from)));
-    const at = Math.max(0, Math.min(top - c.top, c.height - height));
-    put(at, 0);
-    write("--side-top", top);
-    seen = { top: c.top + at, end: c.bottom };
-    way.over = Math.min(Math.abs(height - way.from), Math.abs(height - way.to)) < 0.05;
+  const place = (height, c = column.getBoundingClientRect()) => {
+    const top = between(innerHeight - height, held.top ?? held.foot - height, 0);
+    put(between(0, top - c.top, c.height - height), 0);
+    column.style.setProperty("--side-top", `${top}px`);
   };
-
   const measure = () => {
     if (drawer(menu)) {
-      [high, way] = [0, null];
+      letGo();
       moves = false;
-      for (const name of ["data-moves", "data-turns"]) column.removeAttribute(name);
+      column.removeAttribute("data-moves");
       menu.toggleAttribute("data-more", menu.scrollTop + menu.clientHeight < menu.scrollHeight - BLANK - 1);
       return;
     }
-    const { height, width } = menu.getBoundingClientRect();
+    const { height } = menu.getBoundingClientRect();
     moves = height > innerHeight + 0.5;
-    write("--side-h", height);
-    turn(height, width);
-    [high, wide] = [height, width];
-    // (On its way it may be lower than with its top at the window's, as a menu that fits is beside the frame.)
-    column.toggleAttribute("data-moves", moves && !way);
-    column.toggleAttribute("data-turns", Boolean(way));
+    column.style.setProperty("--side-h", `${height}px`);
+    column.toggleAttribute("data-moves", moves);
+    if (held) place(height);
+    else note(0);
+  };
+  const letGo = () => {
+    if (!held) return;
+    cancelAnimationFrame(frame);
+    held = null;
+    column.removeAttribute("data-turns");
     note(0);
   };
-  /** The way is over, or no longer the right one: what was worked out for it goes, and the place is measured afresh. */
-  const arrive = () => {
-    [way, high] = [null, 0];
+  /** One frame of a menu that is held. */
+  const turn = () => {
     measure();
+    if (!held) return;
+    const now = `${menu.getBoundingClientRect().height} ${column.getBoundingClientRect().width}`;
+    still = now === size ? still + 1 : 0;
+    size = now;
+    if (still < STILL) frame = requestAnimationFrame(turn);
+    else letGo();
+  };
+  holdMenu = () => {
+    if (drawer(menu)) return;
+    still = 0;
+    if (held) return;
+    const [{ top, bottom: foot }, c] = [menu, column].map((el) => el.getBoundingClientRect());
+    held = c.bottom - innerHeight < Math.min(ROOM, -c.top) ? { foot } : { top };
+    measure();
+    column.toggleAttribute("data-turns", true);
+    frame = requestAnimationFrame(turn);
   };
 
   on(window, "scroll", () => {
     const step = scrollY - last;
     last = scrollY;
-    if (way) return measure();
+    if (held) return measure();
     note(step);
     if ("onscrollend" in window) return;
     clearTimeout(timer);
@@ -164,6 +147,7 @@ export function mountMenu() {
   };
   on(menu, "focusin", ({ target }) => {
     if (!moves || !target.matches(":focus-visible")) return;
+    letGo();
     scrollTo({ top: scrollY, behavior: "instant" });
     note(0);
     target.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -175,16 +159,14 @@ export function mountMenu() {
     }, SETTLED);
   });
   // The person moves the page on themselves: it goes where they take it.
-  const letGo = () => void (reached = null);
-  for (const type of ["wheel", "touchstart", "pointerdown"]) on(window, type, letGo);
-  on(window, "keydown", ({ key }) => key === "Tab" || key === "Shift" || letGo());
-  on(window, "resize", arrive);
+  const leave = () => void (reached = null);
+  for (const type of ["wheel", "touchstart", "pointerdown"]) on(window, type, leave);
+  for (const type of ["wheel", "touchmove"]) on(window, type, () => document.documentElement.hasAttribute("data-pulling") || letGo());
+  on(window, "keydown", ({ key }) => key === "Tab" || key === "Shift" || leave());
+  on(window, "resize", () => (letGo(), measure()));
   on(menu, "scroll", measure);
   const sizes = new ResizeObserver(measure);
   for (const part of [menu, ...menu.children]) sizes.observe(part);
-  // The page gets longer or shorter of its own: after the menu, which begins its way from how it was.
-  const page = new ResizeObserver(() => way || look());
-  page.observe(column);
-  stop.signal.addEventListener("abort", () => (sizes.disconnect(), page.disconnect(), clearTimeout(turned), clearTimeout(timer), clearTimeout(settled)));
+  stop.signal.addEventListener("abort", () => (sizes.disconnect(), cancelAnimationFrame(frame), clearTimeout(timer), clearTimeout(settled), (holdMenu = () => {})));
   measure();
 }

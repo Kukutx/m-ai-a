@@ -3,7 +3,7 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", edge: ".side-edge", fold: ".side .side-fold", column: ".side-col", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", menu: ".side .account-menu", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", edge: ".side-edge", fold: ".side .side-fold", column: ".side-col", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", menu: ".side .account-menu", role: ".side .who .role", words: [".side .nav .nav-item>span:not(.nav-count)", ".side .brand-text", ".side .who-text"], lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
   edge: '[data-slot="sidebar-edge"]',
@@ -17,6 +17,7 @@ export const APP = {
   help: '[data-slot="sidebar-footer"] button:not([aria-haspopup], [data-slot="sidebar-fold"])',
   menu: '[role="menu"]',
   role: '[data-slot="sidebar-footer"] button[aria-haspopup] [dir="auto"] >> nth=0',
+  words: ['[data-slot="sidebar-container"] nav a > span:last-child', "[data-sidebar=header] .grid", '[data-slot="sidebar-footer"] button[aria-haspopup] > span:last-child'],
   lang: "m-ai-a-console-lang",
   box: ".cf-box",
   main: "main",
@@ -137,8 +138,13 @@ export async function expectCardGoesStraight(page, { card, fold, edge }, { speed
   const presses = [["folded", press, "rail"], ["opened", press, "open"]];
   const ways = (share, where, all) => all.map(([way, ...rest]) => [share, `${way}${where}`, ...rest]);
   const every = [...ways(0, "", [...presses, ...pulls, ...still]), ...ways(0.5, ", the page at its middle", presses), ...ways(1, ", the page at its end", [...presses, ...pulls.slice(-2)])];
+  // (Less of the page is left there than the menu grows by.)
+  if (pulls.length) every.push(...ways("near", ", the page 12 px from its end", presses));
   for (const [share, way, act, to] of every) {
-    await page.evaluate((share) => scrollTo(0, share * (document.documentElement.scrollHeight - innerHeight)), share);
+    await page.evaluate((share) => {
+      const most = document.documentElement.scrollHeight - innerHeight;
+      scrollTo(0, share === "near" ? most - 12 : share * most);
+    }, share);
     await page.waitForTimeout(100);
     await page.evaluate((card) => {
       const seen = [];
@@ -166,8 +172,10 @@ export async function expectCardGoesStraight(page, { card, fold, edge }, { speed
       const [first, last] = [at[0], at.at(-1)];
       const said = `${label}${way}, ${part}: ${at.map((t) => Math.round(t * 10) / 10).join(" ")}`;
       if (!to) expect(last, said).toBeCloseTo(first, 0);
-      expect(Math.min(...at), said).toBeGreaterThanOrEqual(Math.min(first, last) - 0.5);
-      expect(Math.max(...at), said).toBeLessThanOrEqual(Math.max(first, last) + 0.5);
+      // (The browser moves a page by whole px: where it ends, the menu's foot is up to half a one higher in some frames.)
+      const within = share === 1 || share === "near" ? 0.75 : 0.5;
+      expect(Math.min(...at), said).toBeGreaterThanOrEqual(Math.min(first, last) - within);
+      expect(Math.max(...at), said).toBeLessThanOrEqual(Math.max(first, last) + within);
       if (to === "rail" && i && !share) expect(last, said).toBeLessThanOrEqual(rail + 0.5);
     }
   }
@@ -339,6 +347,62 @@ export async function expectOneStep(page, where, { as, times = Number(process.en
   }
 }
 
+/**
+ * Where the menu comes to rest is decided by how it was before the press, and by nothing that comes in the same moment: the
+ * browser moves the page as its text gets other lines, and tells of it (scroll, scrollend) before the menu is measured or
+ * after; the page beside it may get longer or shorter by itself. Each forced at each moment, at the page's end, where one
+ * frame decides whether the card is whole; as many places as there are forms, with motion and without.
+ */
+export async function expectSamePlaceInAnyOrder(page, where) {
+  await livelyPage(page, where, "longer");
+  await page.setViewportSize({ width: 1526, height: 790 });
+  const orders = [["nothing", "at once"]];
+  for (const when of ["at once", "before the frame is laid out", "once it is drawn"]) for (const what of ["told", "longer", "shorter"]) orders.push([what, when]);
+  for (const reducedMotion of ["reduce", "no-preference"]) {
+    await page.emulateMedia({ reducedMotion });
+    const places = { folded: new Map(), opened: new Map() };
+    for (const [what, when] of orders)
+      for (const does of ["folded", "opened"]) {
+        const top = await page.evaluate(
+          async ([fold, card, main, what, when]) => {
+            const [wait, root] = [(ms) => new Promise((ok) => setTimeout(ok, ms)), document.documentElement];
+            const part = [...document.querySelectorAll(main)].at(-1);
+            for (const to of [0, 1]) {
+              scrollTo({ top: to * (root.scrollHeight - innerHeight), behavior: "instant" });
+              await wait(80);
+            }
+            const does = () => {
+              // (Laid out here, so the browser has moved the page already.)
+              void part.offsetHeight;
+              if (what === "told") for (const type of ["scroll", "scrollend"]) dispatchEvent(new Event(type));
+              if (what === "longer") part.style.paddingBottom = "400px";
+              if (what === "shorter") part.style.paddingBottom = "0";
+              void part.offsetHeight;
+            };
+            document.querySelector(fold).click();
+            // (The new console's menu changes its form as the press is over.)
+            await null;
+            if (when === "at once") does();
+            else
+              requestAnimationFrame(() => {
+                if (when === "before the frame is laid out") return does();
+                const after = new MessageChannel();
+                after.port1.onmessage = does;
+                after.port2.postMessage(0);
+              });
+            await wait(450);
+            const { top } = document.querySelector(card).getBoundingClientRect();
+            part.style.paddingBottom = "";
+            return top;
+          },
+          [where.fold, where.card, where.main, what, when],
+        );
+        places[does].set(`${what}, ${when}`, Math.round(top));
+      }
+    for (const [does, all] of Object.entries(places)) expect(new Set(all.values()).size, `${does}, ${reducedMotion}: ${JSON.stringify([...all])}`).toBe(1);
+  }
+}
+
 /** Numbers in a row, the same for the same seed. */
 const numbers = (seed) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -373,7 +437,7 @@ const restingPlace = (page, where) =>
 export async function expectPlaceWhateverIsDone(page, where, { touch = false, rounds = Number(process.env.E2E_ROUNDS ?? 15), seed = Number(process.env.E2E_SEED ?? 412) } = {}) {
   const next = numbers(seed);
   const one = (of) => of[Math.floor(next() * of.length)];
-  const now = { text: 100, window: [1280, 768], length: 0 };
+  const now = { text: 100, window: [1280, 768], length: 0, row: 0 };
   const scroll = (share) => page.evaluate((share) => scrollTo({ top: share * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" }), share);
   const does = {
     press: async () => {
@@ -390,6 +454,15 @@ export async function expectPlaceWhateverIsDone(page, where, { touch = false, ro
     motion: () => page.emulateMedia({ reducedMotion: one(["reduce", "no-preference"]) }),
     window: ([width, height] = one([[1280, 420], [1280, 560], [1280, 720], [1366, 768], [1526, 790], [1280, 1100]])) => page.setViewportSize({ width, height }).then(() => (now.window = [width, height])),
     length: (to = one([0, 700, 2400])) => page.locator(where.main).last().evaluate((el, to) => void (el.style.paddingBottom = to ? `${to}px` : ""), (now.length = to)),
+    // Over «Help», as a notice that comes and goes by itself.
+    row: (tall = one([0, 34, 60])) =>
+      page.evaluate(([help, tall]) => {
+        document.querySelector("[data-row]")?.remove();
+        const line = document.querySelector(help).closest(".help-entry, [data-sidebar=menu]");
+        // (The classic console's line goes on under itself.)
+        const at = line.matches(".help-entry") ? "afterbegin" : "beforebegin";
+        if (tall) line.insertAdjacentHTML(at, `<div data-row style="flex:none;width:100%;height:${tall}px"></div>`);
+      }, [where.help, (now.row = tall)]),
     scroll: (to = one([0, 0.3, 0.5, 1])) => scroll(to),
     wheel: () => page.mouse.wheel(0, one([-900, -200, 200, 900])),
   };
@@ -417,7 +490,7 @@ export async function expectPlaceWhateverIsDone(page, where, { touch = false, ro
       if (anew) {
         await page.reload();
         await page.locator(where.fold).waitFor();
-        for (const name of ["text", "length"]) await does[name](now[name]);
+        for (const name of ["text", "length", "row"]) await does[name](now[name]);
         await page.waitForTimeout(1000);
       }
       for (const share of [0, 0.6]) {
@@ -430,6 +503,170 @@ export async function expectPlaceWhateverIsDone(page, where, { touch = false, ro
     for (const part of ["top", "foot"]) expect(Math.abs(seen[0][part] - seen[1][part]), `${about()}: ${part} ${seen[0][part]}, loaded anew ${seen[1][part]}`).toBeLessThanOrEqual(1);
   }
   console.log(`${rounds} rounds of the menu at random${touch ? " with a finger" : ""}: seed ${seed}`);
+}
+
+/**
+ * The menu folded, or opened, and turned back 0.12 to 0.17 s later, as it is about to arrive: `rounds` times (E2E_TWICE,
+ * E2E_SEED), on a page loaded anew every twentieth; every fourth time the page is then scrolled and the menu folds and opens.
+ */
+export async function expectPlaceAfterTurningBack(page, where, { rounds = Number(process.env.E2E_TWICE ?? 12), seed = Number(process.env.E2E_SEED ?? 412) } = {}) {
+  const next = numbers(seed);
+  const press = () => page.evaluate((fold) => document.querySelector(fold).click(), where.fold);
+  for (let round = 1; round <= rounds; round++) {
+    const [first, apart] = [next() * 16, 120 + next() * 50];
+    const about = `seed ${seed}, round ${round}, ${Math.round(apart)} ms apart`;
+    const right = async (after) => {
+      await page.waitForTimeout(450);
+      const at = await restingPlace(page, where);
+      expect(at.wrong, `${about}${after}: ${at.values.join(", ")}`).toEqual([]);
+    };
+    await page.evaluate(
+      async ([fold, first, apart]) => {
+        const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+        await new Promise(requestAnimationFrame);
+        await wait(first);
+        const start = performance.now();
+        document.querySelector(fold).click();
+        await wait(apart - 6);
+        while (performance.now() - start < apart);
+        document.querySelector(fold).click();
+      },
+      [where.fold, first, apart],
+    );
+    await right("");
+    if (round % 4 === 0) {
+      await page.evaluate((share) => scrollTo({ top: share * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" }), next());
+      await page.waitForTimeout(100);
+      for (const time of ["once more", "and back"]) {
+        await press();
+        await right(`, the page scrolled, ${time}`);
+      }
+    }
+    if (round % 20) continue;
+    await page.reload();
+    await page.locator(where.fold).waitFor();
+    await page.waitForTimeout(500);
+  }
+  console.log(`${rounds} times the menu turned back on its way: seed ${seed}`);
+}
+
+/**
+ * A menu taller than the window made narrower and wider, pulled and with the keys, beside a long text at its middle: the text
+ * gets other lines and the browser moves the page to follow, and the menu stays where it is, in every frame drawn. `touch`:
+ * pulled with a finger.
+ */
+export async function expectStaysWhilePulled(page, where, { touch = false } = {}) {
+  await livelyPage(page, where, "longer");
+  for (const to of [0, 0.5]) {
+    await page.evaluate((share) => scrollTo({ top: share * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" }), to);
+    await page.waitForTimeout(200);
+  }
+  const watch = () =>
+    page.evaluate((side) => {
+      const seen = (window.menuTops = []);
+      requestAnimationFrame(function step() {
+        if (window.menuTops !== seen) return;
+        const drawn = new MessageChannel();
+        drawn.port1.onmessage = () => seen.push([document.querySelector(side).getBoundingClientRect().top, scrollY]);
+        drawn.port2.postMessage(0);
+        requestAnimationFrame(step);
+      });
+    }, where.side);
+  const at = async () => {
+    const { x, width } = await page.locator(where.edge).boundingBox();
+    return x + width / 2;
+  };
+  const does = {
+    pulled: async () => {
+      const x = await at();
+      await page.mouse.move(x, 300);
+      await page.mouse.down();
+      for (const by of [-30, 60, 0, 72, -36, 10]) await page.mouse.move(x + by, 300, { steps: 12 });
+      await page.mouse.up();
+    },
+    "with a finger": async () => {
+      for (const by of [-34, 60, -40, 50]) {
+        const x = await at();
+        await finger(page, [x, 300], [x + by, 300]);
+        await page.waitForTimeout(80);
+      }
+    },
+    "with the keys": async () => {
+      await page.locator(`${where.edge} [role=separator]`).focus();
+      for (const key of ["ArrowLeft", "ArrowLeft", "Home", "End", "ArrowLeft"]) {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(120);
+      }
+    },
+  };
+  for (const how of touch ? ["with a finger"] : ["pulled", "with the keys"]) {
+    await watch();
+    await does[how]();
+    await page.waitForTimeout(400);
+    const seen = await page.evaluate(() => window.menuTops.splice(0));
+    await page.evaluate(() => (window.menuTops = null));
+    const tops = seen.map(([top]) => top);
+    expect(new Set(seen.map(([, page]) => page)).size, `${how}: the browser moves the page`).toBeGreaterThan(1);
+    expect(Math.max(...tops) - Math.min(...tops), `${how}, the menu's top: ${[...new Set(tops.map((t) => Math.round(t * 10) / 10))].join(" ")}`).toBeLessThanOrEqual(0.6);
+  }
+}
+
+/**
+ * While the menu folds, or opens, the person goes on: with the wheel it moves with the page at once, and an entry the keyboard
+ * comes to is in sight at once. In a window lower than the menu in both its forms.
+ */
+export async function expectPersonGoesFirst(page, where) {
+  await longPage(page, where);
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.mouse.move(900, 300);
+  const top = () => page.evaluate((side) => document.querySelector(side).getBoundingClientRect().top, where.side);
+  for (const [how, does] of [["the wheel", "folds"], ["the wheel", "opens"], ["the keyboard", "folds"], ["the keyboard", "opens"]]) {
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForTimeout(400);
+    const from = await top();
+    await page.evaluate((fold) => document.querySelector(fold).click(), where.fold);
+    if (how === "the wheel") {
+      await page.mouse.wheel(0, 60);
+      await page.waitForTimeout(90);
+      expect(await top(), `${how} as the menu ${does}`).toBeLessThan(from - 40);
+    } else {
+      // The last entry is under the window's bottom.
+      const at = await page.evaluate(async (entries) => {
+        const last = [...document.querySelectorAll(entries)].at(-1);
+        document.activeElement.blur();
+        await new Promise((ok) => setTimeout(ok, 30));
+        last.focus({ focusVisible: true, preventScroll: true });
+        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+        const { top, bottom } = last.getBoundingClientRect();
+        return { top, bottom, window: innerHeight };
+      }, where.entries);
+      expect(at.top, `${how} as the menu ${does}: ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(0);
+      expect(at.bottom, `${how} as the menu ${does}: ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.window + 0.5);
+    }
+    await page.waitForTimeout(500);
+  }
+}
+
+/** As the button folds the menu its words fade while the edge closes over them: they are not gone in the first frame. */
+export async function expectWordsFade(page, where) {
+  const seen = await page.evaluate(
+    async ([fold, words]) => {
+      const els = words.map((s) => document.querySelector(s));
+      const all = els.map(() => []);
+      document.querySelector(fold).click();
+      for (const start = performance.now(); performance.now() - start < 350; ) {
+        await new Promise(requestAnimationFrame);
+        for (const [i, el] of els.entries()) all[i].push([Number(getComputedStyle(el).opacity), Math.round(el.getBoundingClientRect().width)]);
+      }
+      return all;
+    },
+    [where.fold, where.words],
+  );
+  for (const [i, all] of seen.entries()) {
+    const said = `${where.words[i]}: ${all.map((at) => at.join("/")).join(" ")}`;
+    expect(all.at(-1)[0], said).toBe(0);
+    expect(all.filter(([shown, wide]) => shown > 0.02 && shown < 0.98 && wide > 10).length, said).toBeGreaterThan(0);
+  }
 }
 
 /** The edge pulled and let go, or given up with Escape, leaves the focus where it was: the next keys neither draw a frame on it nor move it. */

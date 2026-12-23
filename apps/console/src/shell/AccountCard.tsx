@@ -20,7 +20,7 @@ interface Who {
 
 /** The words beside a mark or a picture in the menu: they fade as it folds to its icons, and stay for screen readers. */
 export const MENU_WORDS =
-  "opacity-(--menu-words,1) motion-safe:transition-opacity motion-safe:duration-150 in-data-pulling:transition-none! group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:overflow-hidden group-data-[collapsible=icon]:whitespace-nowrap group-data-[collapsible=icon]:opacity-0";
+  "opacity-(--menu-words,1) motion-safe:transition-opacity motion-safe:duration-150 in-data-pulling:transition-none! group-data-[collapsible=icon]:flex-[1_1_0] group-data-[collapsible=icon]:overflow-x-clip group-data-[collapsible=icon]:whitespace-nowrap group-data-[collapsible=icon]:opacity-0";
 
 /** A «·» goes to the next line with its word, never left at a line's end. */
 export const DOT = " ·\u00a0";

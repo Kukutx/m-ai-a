@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, expectCardGoesStraight, expectCardReached, expectNextPressWorks, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectOneStep, expectPlaceWhateverIsDone, expectRowsStay, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
+import { APP, expectCardGoesStraight, expectCardReached, expectNextPressWorks, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectOneStep, expectPersonGoesFirst, expectPlaceAfterTurningBack, expectPlaceWhateverIsDone, expectRowsStay, expectSamePlaceInAnyOrder, expectStaysWhilePulled, expectWordsFade, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -443,6 +443,40 @@ for (const as of [undefined, "longer", "shorter"])
     await expectOneStep(page, APP, { as });
   });
 
+test("the menu comes to rest where it was to go, whatever the browser tells of first and whatever the page beside it does", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await setFrame(request, false);
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+  await signIn(page);
+  await width(page);
+  await expectSamePlaceInAnyOrder(page, APP);
+});
+
+test("the menu turned back as it is about to arrive comes to rest where it has to be", async ({ page, request }) => {
+  test.setTimeout(60_000 + 1_500 * Number(process.env.E2E_TWICE ?? 12));
+  await setFrame(request, false);
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+  await signIn(page);
+  await width(page);
+  await expectPlaceAfterTurningBack(page, APP);
+});
+
+test("the menu stays where it is while its edge is pulled beside a long text, also with the keys", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+  await signIn(page);
+  await width(page);
+  await expectStaysWhilePulled(page, APP);
+});
+
+test("while the menu folds or opens the person goes on: the wheel moves it with the page, an entry the keyboard comes to is in sight", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+  await signIn(page);
+  await width(page);
+  await expectPersonGoesFirst(page, APP);
+});
+
 test("whatever is done with the menu and the page, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {
   test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 15));
   await page.setViewportSize({ width: 1280, height: 768 });
@@ -480,6 +514,39 @@ test("Escape gives a pull up", async ({ page, request }) => {
   await page.mouse.up();
   expect(await width(page)).toBe(RAIL);
   expect(await kept(page)).toEqual({ rail: true });
+});
+
+test("as the button folds the menu its words fade", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+  await signIn(page);
+  await width(page);
+  await expectWordsFade(page, APP);
+});
+
+test("the menu is drawn with its fonts: nothing in it moves once it is there", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
+  // Slower than a font: the menu is drawn once the person is known.
+  await page.route("**/v1/admin/me", async (route) => {
+    await new Promise((ok) => setTimeout(ok, 400));
+    await route.continue();
+  });
+  await page.addInitScript(([entries, card]) => {
+    const seen = (window.drawn = []);
+    const loaded = () => [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family} ${f.weight}`).sort().join();
+    requestAnimationFrame(function step() {
+      const parts = [entries, card].map((s) => document.querySelector(s));
+      if (parts.every(Boolean)) seen.push(`${parts.map((el) => Math.round(el.getBoundingClientRect().top)).join()} with ${loaded()}`);
+      requestAnimationFrame(step);
+    });
+  }, [APP.entries, APP.card]);
+  await page.reload();
+  await page.locator(APP.card).waitFor();
+  await page.waitForTimeout(800);
+  const drawn = [...new Set(await page.evaluate(() => window.drawn))];
+  expect(drawn, drawn.join(" | ")).toHaveLength(1);
+  expect(drawn[0]).toContain("Poppins");
 });
 
 test("folding takes about 180 ms, and none for a person who asked for less motion", async ({ page, request }) => {
@@ -561,6 +628,15 @@ test.describe("with a finger", () => {
     await width(page);
     await expectOnePressOfTwo(page, APP, { touch: true });
     await expectNextPressWorks(page, APP, ENTRIES, { touch: true });
+  });
+
+  test("the menu stays where it is while its edge is pulled beside a long text", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await setFrame(request, false);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    await width(page);
+    await expectStaysWhilePulled(page, APP, { touch: true });
   });
 
   test("whatever is done with taps, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {

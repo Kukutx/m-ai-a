@@ -7,7 +7,7 @@
 // Widths are kept in px at a text of 100 %; what is chosen over or under the usual width grows with the person's text, as in
 // the new console, which keeps the same choice (packages/ui/src/lib/menu-width.ts).
 import { tx } from "./i18n.js";
-import { atEnd } from "./menu.js";
+import { holdMenu } from "./menu.js";
 import { h, icon } from "./ui.js";
 
 const KEPT = "m-ai-a-admin-side";
@@ -88,6 +88,16 @@ function onlyOnce(first) {
       },
       { capture: true, signal: over.signal },
     );
+}
+
+/** What `read` finds once all that moves in `el` has come to its end. */
+function atEnd(el, read) {
+  const all = el.getAnimations({ subtree: true }).map((a) => ({ a, at: a.currentTime, end: a.effect.getComputedTiming().endTime }));
+  const going = all.filter(({ at, end }) => at !== null && Number.isFinite(end));
+  for (const { a, end } of going) a.currentTime = end;
+  const found = read();
+  for (const { a, at } of going) a.currentTime = at;
+  return found;
 }
 
 /** What the menu drawn last does at a new window size, and its end. */
@@ -174,6 +184,7 @@ export function mountSide() {
   /** From where the edge is now to the choice, in one move. */
   const settle = () => {
     clearTimeout(timer);
+    holdMenu();
     // Before anything changes: the browser moves the edge from where it is once it is told to (look.css). `folds`: the menu
     // changes its form on the way (let go after a pull it has it already).
     const same = (root.dataset.side === "rail") === Boolean(kept.rail);
@@ -212,6 +223,7 @@ export function mountSide() {
     // One write to the page for each frame it draws, however often the pointer tells where it is.
     const draw = () => {
       frame = 0;
+      holdMenu();
       const w = width();
       const was = under;
       under = w < middle + (under ? SWAY : -SWAY);
@@ -294,6 +306,7 @@ export function mountSide() {
     const opens = kept.rail;
     choose({ ...chosen(Math.min(px("--side-most"), Math.max(px("--side-least"), to)), width), ...(opens && { rail: undefined }) });
     if (opens) return settle();
+    holdMenu();
     put();
     say();
   });

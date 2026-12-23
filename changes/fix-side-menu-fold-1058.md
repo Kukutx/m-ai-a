@@ -10,8 +10,10 @@
 - **Folding the side menu no longer makes the account card bounce (both consoles).** Where the menu is as tall as the
   window, the card went down as the fold button took its line under «Help», and then up as the groups' titles closed. It
   now goes straight to its new place, folding and opening, with the button, the keyboard or a pull, slow or fast, also
-  beside a page that has moved and gets longer or shorter meanwhile. Its height changes on the way, with the menu's width,
-  and on the rail the picture is where it was before.
+  beside a page that has moved and gets longer or shorter meanwhile, and turned back on its way. Its height changes on the
+  way, with the menu's width, and on the rail the picture is where it was before.
+- **The menu stays where it is while it gets another width beside a long text (both consoles).** The browser moves the page
+  as the text gets other lines, and a menu taller than the window went with it, by 9 to 20 px.
 - **A double click on the button that folds the menu, or opens it, does that alone (both consoles).** The second press
   landed on what had come under the pointer: on the Overview it opened the conversations. In the same place and within 0.4
   seconds of the one before it now goes nowhere, and so do the next ones, with a mouse and with a finger. A press on
@@ -19,7 +21,12 @@
 - **The menu's edge does not keep the keyboard after a pull with the pointer (both consoles).** The next key drew a frame as
   tall as the window, and an arrow meant for the page changed the menu's width. Who comes to the edge with Tab has both.
 - **Classic console, the hint «Help» no longer shows over the page while the menu folds.** After a press no hint shows until
-  the pointer has moved.
+  the pointer has moved. The hint of the button itself goes with the keyboard's press too: it stayed over the page, away from
+  the button and with the words of before.
+- **New console, the menu folded with its button: the names fade as the edge closes over them,** as in the classic console.
+  They were gone in the first frame, before the menu got any narrower.
+- **New console, a page loaded anew: the menu is drawn with its fonts.** They were asked for once the menu was there, and
+  where the organisation's name took two lines without them everything under it went up 22 px as they came.
 - **Classic console, a menu pulled quickly under its usual width** no longer puts the Inbox's name on two lines for a moment,
   with everything under it going down and back.
 - **Classic console, the menu's edge with the keyboard:** an arrow pressed while the menu is still moving starts from the
