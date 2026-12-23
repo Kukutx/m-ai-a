@@ -75,7 +75,7 @@ let statusText: (status: View["status"], timeZone: string, now?: Date, visitors?
 let whenText: (iso: string, timeZone: string, now?: Date) => string;
 let stateOf: (hours: Record<string, unknown> | null) => Record<string, unknown> & { weekly: Record<string, { from: string; to: string }[]>; timeZone: string; always: boolean };
 let inputOf: (state: unknown) => { hours: Record<string, unknown> | null };
-let outsideHoursBanner: (view: View | null, now?: Date) => El | null;
+let outsideHoursBanner: (view: View | null, now?: Date, how?: { short?: boolean }) => El | null;
 type Range = { from: string; to: string };
 let nextRange: (ranges: Range[]) => { range?: Range; incomplete?: number; room?: false };
 let typedTime: (text: string, end?: boolean) => string | null;
@@ -247,6 +247,17 @@ describe("console: the Inbox outside hours", () => {
       "Outside operator hours, next opening tomorrow at 09:00. Whoever asks for a person now gets the contacts, and no request comes in here. Operator hours",
     );
     expect(outsideHoursBanner({ hours: schedule, status: { open: false, opensAt: null, closesAt: null } }, NOW)?.textContent).toMatch(/^Outside operator hours. Requests received now wait here/);
+  });
+
+  it("says it in a line above the list, with the whole of it in its tip", () => {
+    const never = { open: false, opensAt: null, closesAt: null };
+    const line = (outsideHours: string, status: object) => outsideHoursBanner({ hours: { ...schedule, outsideHours }, status } as View, NOW, { short: true });
+    expect(line("message", closed)?.textContent).toBe("Outside hours. Requests are answered from tomorrow at 09:00. Opening hours");
+    expect(line("message", never)?.textContent).toBe("Outside hours. Requests wait here. Opening hours");
+    expect(line("contact", closed)?.textContent).toBe("Outside hours. No new requests until tomorrow at 09:00. Opening hours");
+    expect(line("contact", never)?.textContent).toBe("Outside hours. No new requests come in here. Opening hours");
+    expect(line("message", { ...closed, open: true })).toBeNull();
+    expect(line("contact", closed)?.getAttribute("title")).toBe("Outside operator hours, next opening tomorrow at 09:00. Whoever asks for a person now gets the contacts, and no request comes in here.");
   });
 });
 
