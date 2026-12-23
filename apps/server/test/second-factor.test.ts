@@ -14,6 +14,7 @@ import { rotateSecrets } from "../src/ops/rotateSecrets.js";
 import { signIns } from "../src/http/routes/signIn.js";
 import { metrics } from "../src/lib/metrics.js";
 import { issueLink } from "../src/auth/links.js";
+import { CODE_CHECKS_PER_ACCOUNT } from "../src/auth/limits.js";
 import { createSql } from "../src/db/pool.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -519,6 +520,18 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       for (let i = 0; i < 8; i++) await t.call(u.token, "POST", "/me/recovery-codes", { current: "not my password at all" });
       const r = await t.call(u.token, "POST", "/me/recovery-codes", { current: PW });
       expect(r.status).toBe(429);
+    });
+
+    it("says how many checks are left when the new app's code is wrong, down to the limit", async () => {
+      const u = await person("editor");
+      const { secret } = (await t.call(u.token, "POST", "/me/totp", { current: PW })).body;
+      // The password was the first of the 10.
+      for (let left = CODE_CHECKS_PER_ACCOUNT.limit - 2; left >= 0; left--) {
+        const r = await t.call(u.token, "POST", "/me/totp/confirm", { code: "000000" });
+        expect([r.status, r.body.error.details]).toEqual([401, { reason: "code_wrong", checksLeft: left }]);
+      }
+      const r = await t.call(u.token, "POST", "/me/totp/confirm", { code: codeOf(secret) });
+      expect([r.status, r.body.error.details.reason]).toEqual([429, "code_limit"]);
     });
 
     it("makes no recovery codes without a second factor", async () => {

@@ -269,6 +269,8 @@ const spread = (page) =>
           least,
           after: Math.round(card.getBoundingClientRect().width - table.getBoundingClientRect().width),
           share: table.getBoundingClientRect().width / card.parentElement.getBoundingClientRect().width,
+          // Its names are held wide: only where it does not fit as it comes.
+          held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0,
         };
       });
   });
@@ -290,6 +292,7 @@ for (const [width, height] of [
         seen++;
         if (t.gap > 400) wrong.push(`${id} «${t.name}»: ${t.gap} px between a name and its first value`);
         if (t.after > 2) wrong.push(`${id} «${t.name}»: ${t.after} px of empty card after the table`);
+        if (t.held) wrong.push(`${id} «${t.name}»: its names held wide, though it fits`);
       }
     }
     await openFromMenu(page, "conversations");

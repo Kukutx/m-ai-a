@@ -58,9 +58,9 @@ export const pendingExpired = () => new ApiError(ErrorCode.NotFound, "this sign-
 /** A setup sign-in ended because a second factor was set up meanwhile (in another tab, or in My account). */
 export const factorAdded = () =>
   new ApiError(ErrorCode.NotFound, "a second factor was set up meanwhile (in another tab, say): sign in again and use it", { reason: "factor_added" }, undefined, 410);
-/** `left`: the checks this sign-in still has (the client warns before the last one). */
-export const codeWrong = (left?: number) =>
-  new ApiError(ErrorCode.Unauthorized, "the code is wrong; check that your phone's time is correct", { reason: "code_wrong", ...(left === undefined ? {} : { left }) });
+/** `left`: the checks this sign-in still has; `checksLeft`: those the signed-in person still has (accountCodeLimit). The client warns before the last one. */
+const codeWrong = (tries: { left: number } | { checksLeft: number }) =>
+  new ApiError(ErrorCode.Unauthorized, "the code is wrong; check that your phone's time is correct", { reason: "code_wrong", ...tries });
 /** A right code whose time step was already used (another tab, or the setup a moment ago): the next one works. */
 const codeUsed = (left: number) => new ApiError(ErrorCode.Unauthorized, "this code was already used; wait for the next one (at most 30 seconds)", { reason: "code_used", left });
 /** The 5th wrong check ends the sign-in. */
@@ -73,6 +73,9 @@ const stepUpRefused = (methods?: readonly ConfirmProof[], cause?: CodeCause) =>
 /** A session in the browser's cookie that has no proof it can give in this version (a passkey as the only factor). */
 export const confirmUnavailable = () =>
   conflictBecause("this can be confirmed only in the classic console for now: a passkey as the only second factor is not accepted here yet", "confirm_unavailable");
+
+/** The count of a person's code checks while signed in or setting up. */
+const accountCodes = (userId: string) => `auth:account-codes:${userId}`;
 
 /** Thrown inside a transaction to undo it when a code is wrong. */
 class WrongCode extends Error {
@@ -204,7 +207,7 @@ export class SecondFactors {
       this.signIns.notice(account, "codes", meta);
       throw tooManyCodes();
     }
-    throw used ? codeUsed(PENDING_WRONG_CODES - checks) : codeWrong(PENDING_WRONG_CODES - checks);
+    throw used ? codeUsed(PENDING_WRONG_CODES - checks) : codeWrong({ left: PENDING_WRONG_CODES - checks });
   }
 
   /**
@@ -355,7 +358,7 @@ export class SecondFactors {
   /** Setup, My account and step-up checks: 10 per 15 minutes per person, right ones included (429 `code_limit`). */
   private async accountCodeLimit(userId: string): Promise<void> {
     try {
-      await this.s.limiter.hit(`auth:account-codes:${userId}`, CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds);
+      await this.s.limiter.hit(accountCodes(userId), CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds);
     } catch (err) {
       if (!(err instanceof ApiError) || err.code !== ErrorCode.RateLimited) throw err;
       throw new ApiError(err.code, "too many codes or passwords checked for this person; wait and try again", { ...(err.details as object), reason: "code_limit" }, err.retryAfterSeconds);
@@ -479,16 +482,18 @@ export class SecondFactors {
     return this.startTotp(account);
   }
 
-  /** POST /v1/admin/me/totp/confirm: returns new recovery codes when the person had none left. */
+  /** POST /v1/admin/me/totp/confirm: returns new recovery codes when the person had none left; a wrong code is `401 code_wrong` with `checksLeft`. */
   async confirmAddTotp(account: AccountRow, code: string, currentToken: string | undefined): Promise<{ recoveryCodes?: string[] }> {
     await this.accountCodeLimit(account.id);
     const out = await this.s.sql.begin(async (tx) => {
-      if (!(await this.confirmTotp(tx, account, code))) throw codeWrong();
+      if (!(await this.confirmTotp(tx, account, code))) return null;
       await this.endOtherSessions(tx, account.id, currentToken);
       await this.endSetups(tx, account.id);
       await this.endPending(tx, account.id);
       return (await this.codesLeft(tx, account.id)) > 0 ? {} : { recoveryCodes: await replaceRecoveryCodes(tx, this.keys, account.id) };
     });
+    // How many checks the person still has, so that the page can warn before the last one.
+    if (!out) throw codeWrong({ checksLeft: await this.s.limiter.left(accountCodes(account.id), CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds) });
     this.mail(account, { kind: "factor-added", organisation: account.tenant_name, email: account.email, at: new Date(), factor: "totp" });
     return out;
   }

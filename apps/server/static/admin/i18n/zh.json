@@ -851,6 +851,7 @@
 "{0} on {1}": "{1} 上的 {0}",
 "Recovery command run on the server": "在服务器上运行了恢复命令",
 "The passkey was not used. Try again, or use another way.": "未使用通行密钥。请重试，或换一种方式。",
+"The passkey was not accepted. Try again, or use another way.": "通行密钥未被接受。请重试，或换一种方式。",
 "This passkey is already registered.": "此通行密钥已注册。",
 "No passkey of this account works on this address of the console. Use a code.": "此账户的通行密钥均不适用于控制台的这个地址。请使用验证码。",
 "The passkey could not be checked. Start adding it again.": "无法验证通行密钥。请重新开始添加。",

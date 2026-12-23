@@ -4894,7 +4894,7 @@ export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
 /**
  * POST /auth/forgot-password. `console` (1.0.55): the console it was asked from; the link opens the new console only for
- * `new` where that one is served to the person (since 1.0.56 also to the provider's staff alone), else the classic one.
+ * `new` where that one is served to the person (since 1.0.57 also to the provider's staff alone), else the classic one.
  */
 export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice, console: z.enum(["classic", "new"]).optional() });
 

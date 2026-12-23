@@ -55,7 +55,7 @@ const buttonVariants = cva(
       // word instead of at the edge of a wide button. The icon's negative margins keep its line as tall as a line of
       // text, so the button is as tall with an icon or a spinner as without.
       wrap: {
-        true: "h-auto text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
+        true: "h-auto max-w-full text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
         false: "",
       },
     },

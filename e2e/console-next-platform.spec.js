@@ -231,7 +231,7 @@ const SUPPORT_SESSION = "sps_01ARZ3NDEKTSV4RRFFQ69G5FAV";
  * The platform API as the test gives it, and the console's own `/me` as an operator's. What the console sent to change
  * a customer's management or to enter its console is in the answer's `changed` and `entered`.
  */
-async function asOperator(page, { name = ME.name } = {}) {
+async function asOperator(page, { name = ME.name, customers = CUSTOMERS } = {}) {
   const changed = [];
   const entered = [];
   const lifecycle = [];
@@ -252,7 +252,7 @@ async function asOperator(page, { name = ME.name } = {}) {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status");
       const management = url.searchParams.get("management");
-      const items = CUSTOMERS.map(now)
+      const items = customers.map(now)
         .filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!status || c.status === status) && (!management || c.management === management))
         .map((c) => ({ ...c, health: { ...c.health, siteList: undefined } }));
       return json({ items, nextCursor: null });
@@ -331,16 +331,34 @@ async function fits(page, label) {
 const settled = (page) =>
   page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
 
-/** A dialog's alert is in view whole: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
+/** A dialog's alert is in view whole, and so is the field it speaks of: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
 async function alertInView(dialog) {
   const hidden = () =>
     dialog.evaluate((d) => {
-      const a = d.querySelector('[role="alert"]').getBoundingClientRect();
       const box = d.getBoundingClientRect();
       const foot = d.querySelector('[data-slot="dialog-footer"]')?.getBoundingClientRect().top ?? box.bottom;
-      return Math.round(Math.max(box.top - a.top, a.bottom - Math.min(box.bottom, foot)));
+      const parts = [...d.querySelectorAll('[role="alert"], [aria-invalid="true"]')].map((el) => el.getBoundingClientRect());
+      return parts.length ? Math.round(Math.max(...parts.map((a) => Math.max(box.top - a.top, a.bottom - Math.min(box.bottom, foot))))) : "no alert";
     });
-  await expect.poll(hidden, { message: "pixels of the alert out of view" }).toBeLessThanOrEqual(0);
+  await expect.poll(hidden, { message: "pixels of the alert or of its field out of view" }).toBeLessThanOrEqual(0);
+}
+
+/** On a phone the bar alone says whose console this is: once, whole, no word of it split, inside the bar with the name above it. */
+async function saysWhoseConsole(page) {
+  const whose = page.getByText("Console del fornitore", { exact: true }).filter({ visible: true });
+  await expect(whose).toHaveCount(1);
+  const seen = await whose.evaluate((el) => {
+    const bar = el.closest("header").getBoundingClientRect();
+    const words = [...el.firstChild.data.matchAll(/\S+/g)].map((w) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild, w.index);
+      range.setEnd(el.firstChild, w.index + w[0].length);
+      return [w[0], range.getClientRects().length];
+    });
+    const all = el.parentElement.getBoundingClientRect();
+    return { cut: el.scrollWidth > el.clientWidth, split: words.filter(([, lines]) => lines > 1).map(([w]) => w), out: all.top < bar.top || all.bottom > bar.bottom || all.right > bar.right };
+  });
+  expect(seen, "the console's name in the bar").toEqual({ cut: false, split: [], out: false });
 }
 
 const PAGES = [
@@ -409,6 +427,10 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
   }
 }
 
+/** What the list says of a customer: its row, with the line under it where the columns that do not fit stand. */
+const said = (page, name) =>
+  page.getByRole("row").filter({ hasText: name }).first().evaluate((tr) => tr.textContent + (tr.nextElementSibling?.querySelector("dl") ? tr.nextElementSibling.textContent : ""));
+
 /** With PLATFORM_SHOTS: a picture of what is on the screen, in its folder's "steps". */
 const step = async (page, name) => {
   if (!SHOTS) return;
@@ -444,13 +466,14 @@ test.describe("an operator's way in", () => {
     const card = page.getByRole("button", { name: /Maria Antonietta Operatrice di esempio/ });
     await expect(card).toContainText("Amministratore del fornitore");
     await page.evaluate(() => document.fonts.ready);
-    const cut = await card.evaluate((el) =>
-      [...el.querySelectorAll("span")]
-        // A card not on the screen measures 0 everywhere: nothing would seem cut.
-        .filter((s) => !s.clientWidth || s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
-        .map((s) => s.textContent),
-    );
-    expect(cut, "texts of the card that do not fit it").toEqual([]);
+    const cut = () =>
+      card.evaluate((el) =>
+        [...el.querySelectorAll("span")]
+          // A card not on the screen measures 0 everywhere: nothing would seem cut.
+          .filter((s) => !s.clientWidth || s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
+          .map((s) => s.textContent),
+      );
+    await expect.poll(cut, { message: "texts of the card that do not fit it" }).toEqual([]);
     await card.click();
     await step(page, "account-menu");
     const opened = context.waitForEvent("page");
@@ -631,6 +654,21 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].inc
   test.describe(`the customers' page, ${size}`, () => {
     test.use({ ...use, locale: "it-IT" });
 
+    test("each filter has its name before it, in the page's language, and nothing goes sideways", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      for (const name of ["Stato", "Gestione"]) {
+        const label = page.locator("main label").filter({ hasText: new RegExp(`^${name}$`) });
+        await expect(label).toBeVisible();
+        const [words, choices] = [await label.boundingBox(), await page.getByRole("combobox", { name, exact: true }).boundingBox()];
+        expect(words.width, `«${name}», seen and not only read out`).toBeGreaterThan(20);
+        expect(words.x + words.width, `«${name}», before its choices`).toBeLessThanOrEqual(choices.x);
+        expect(Math.abs(words.y + words.height / 2 - choices.y - choices.height / 2), `«${name}», on its choices' line`).toBeLessThanOrEqual(1);
+      }
+      await fits(page, "the customers");
+      await step(page, `filters-${size.replace(/\W+/g, "-")}`);
+    });
+
     test("the view is chosen at the end of the title's row, and the last activity takes two lines", async ({ page }) => {
       await asOperator(page);
       await signIn(page, "/console/");
@@ -646,9 +684,11 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].inc
       await expect(page).toHaveURL(/view=list/);
       // Each of the two in few words on a line of its own; read out, and under the mouse, the whole sentence.
       const rows = page.getByRole("row").or(page.getByRole("listitem"));
-      const row = rows.filter({ hasText: "Azienda sanitaria di esempio" });
-      const never = rows.filter({ hasText: "Camera di commercio di esempio" });
-      const longest = rows.filter({ hasText: "Consorzio di esempio" });
+      // A row and the line under it, where what does not fit in its columns stands.
+      const whole = (name) => rows.filter({ hasText: name }).or(rows.filter({ hasText: name }).locator("xpath=following-sibling::*[1][.//dl]"));
+      const row = whole("Azienda sanitaria di esempio");
+      const never = whole("Camera di commercio di esempio");
+      const longest = whole("Consorzio di esempio");
       const words = [[row, "2 ore fa"], [row, "accesso: ieri"], [never, "mese scorso"], [never, "accesso: mai"], [longest, "Ancora nessuna"], [longest, "accesso: mese scorso"]];
       for (const line of words.map(([of, text]) => of.getByText(text, { exact: true }))) {
         await expect(line).toBeVisible();
@@ -698,26 +738,160 @@ test.describe("the customers on a phone, text at 125 %", () => {
     await expect(first).toBeVisible();
     const box = await first.boundingBox();
     expect(box.y + box.height, "the first customer's name, from the top of the page").toBeLessThan(page.viewportSize().height);
+    await saysWhoseConsole(page);
     const filters = page.getByRole("button", { name: /^Filtri/ });
-    const statusOnly = page.getByRole("radio", { name: "Solo stato" });
-    await expect(statusOnly).toBeHidden();
+    const choice = (name) => page.getByRole("combobox", { name, exact: true });
+    await expect(page.locator("main select")).toHaveCount(3);
     // Cards or list too: it waits with the filters, and takes no row under the title.
+    await expect(page.getByRole("combobox")).toHaveCount(0);
     await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(0);
     await step(page, "phone-customers");
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(1);
-    await statusOnly.click();
+    // Each with its name above it, one under the other, all as wide as the search and its button; the phone's own list
+    // then shows one choice per line.
+    const seen = [];
+    for (const name of ["Stato", "Gestione", "Vista"]) {
+      const [words, field] = [await page.locator("main label").filter({ hasText: new RegExp(`^${name}$`) }).boundingBox(), await choice(name).boundingBox()];
+      expect(words.y + words.height, `«${name}», above its choices`).toBeLessThanOrEqual(field.y);
+      if (seen.length) expect(words.y, `«${name}», under the one before`).toBeGreaterThan(seen.at(-1).y + seen.at(-1).height);
+      seen.push(field);
+    }
+    expect(new Set(seen.map((s) => `${Math.round(s.x)} ${Math.round(s.width)}`)).size, "one edge, one width").toBe(1);
+    await choice("Gestione").selectOption("Solo stato");
     await expect(page).toHaveURL(/management=status_only/);
     await expect(filters).toHaveAccessibleName("Filtri (1)");
+    // How the customers are shown is chosen here too, and is not a filter.
+    await choice("Vista").selectOption("Elenco");
+    await expect(page).toHaveURL(/view=list/);
+    await expect(filters).toHaveAccessibleName("Filtri (1)");
+    await choice("Vista").selectOption("Schede");
+    await expect(page).not.toHaveURL(/view=/);
     await fits(page, "the filters");
     await step(page, "phone-filters");
+    // Folded again, the filter that is on is said by its name, and goes with a tap.
+    await filters.click();
+    await expect(page.getByRole("list", { name: "Filtri attivi" }).getByRole("listitem")).toHaveText(["Gestione: Solo stato"]);
+    await step(page, "phone-filter-on");
+    await page.getByRole("button", { name: "Rimuovi il filtro «Gestione: Solo stato»" }).click();
+    await expect(page).not.toHaveURL(/management=/);
+    await expect(filters).toHaveAccessibleName("Filtri");
   });
 });
 
-/** What the list says of a customer: its row, with the line under it where the columns that do not fit stand. */
-const said = (page, name) =>
-  page.getByRole("row").filter({ hasText: name }).first().evaluate((tr) => tr.textContent + (tr.nextElementSibling?.querySelector("dl") ? tr.nextElementSibling.textContent : ""));
+for (const [size, text] of [["1366", 1], ["phone-390-125", 1.25], ["phone-390-125", 1.5]]) {
+  test.describe(`the customers looked for, ${size}, text at ${text * 100} %`, () => {
+    test.use({ ...SIZES.find(([s]) => s === size)[1], textScale: text, locale: "it-IT" });
+
+    test("they do not move while a search or a filter runs, nor once it has answered", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const board = page.locator('main section[aria-labelledby^="board-"]').first();
+      await expect(board).toBeVisible();
+      const phone = size !== "1366";
+      if (phone) await page.getByRole("button", { name: "Filtri" }).click();
+      // The server answers when the test says.
+      let answer = () => undefined;
+      await page.route("**/v1/platform/tenants?**", async (route) => {
+        await new Promise((go) => (answer = go));
+        await route.fallback();
+      });
+      const top = async () => Math.round((await board.boundingBox()).y + (await page.evaluate(() => scrollY)));
+      const running = page.getByRole("status").filter({ hasText: "Aggiornamento…" });
+      const before = await top();
+      for (const [what, ask] of [
+        ["a filter", () => page.getByRole("combobox", { name: "Gestione", exact: true }).selectOption("Solo stato")],
+        ["a search", () => page.getByRole("searchbox").fill("esempio")],
+      ]) {
+        await ask();
+        await expect(running).toHaveCount(1);
+        await expect(page.locator("main .animate-spin")).toHaveCount(1);
+        expect(await top(), `${what}, while it runs`).toBe(before);
+        if (what === "a filter") await step(page, `running-${size}-${text * 100}`);
+        answer();
+        await expect(running).toHaveCount(0);
+        expect(await top(), `${what}, once answered`).toBe(before);
+      }
+    });
+  });
+}
+
+test.describe("the board without half of it empty", () => {
+  test.use({ viewport: { width: 1366, height: 768 }, locale: "it-IT" });
+  const only = (management) => CUSTOMERS.map((c) => ({ ...c, management }));
+
+  for (const [name, customers, heading] of [
+    ["every customer is only looked after by its state", only("status_only"), /^Solo stato/],
+    ["we manage every customer", only("managed"), /^Gestito da noi/],
+    ["there is one customer", CUSTOMERS.slice(1, 2), /^Solo stato/],
+  ])
+    test(`${name}: one column, as wide as the page, its cards from the left`, async ({ page }) => {
+      await asOperator(page, { customers });
+      await signIn(page, "/console/");
+      const columns = page.locator('main section[aria-labelledby^="board-"]');
+      await expect(columns.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3 }) }).or(columns.locator("ul > li")).first()).toBeVisible();
+      await expect(columns).toHaveCount(1);
+      await expect(columns.getByRole("heading", { level: 2 })).toHaveText(heading);
+      const [column, title] = [await columns.boundingBox(), await page.getByRole("heading", { level: 1, name: "Clienti" }).locator("xpath=../..").boundingBox()];
+      expect([column.x, column.width].map(Math.round), "the column, as wide as the page").toEqual([title.x, title.width].map(Math.round));
+      const cards = await columns.locator("ul").first().evaluate((ul) => [...ul.children].map((li) => li.getBoundingClientRect()).map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width) })));
+      expect(cards).toHaveLength(customers.length);
+      // The first row from the left edge, and with more than one customer more than one card in it.
+      expect(cards[0].x - Math.round(column.x), "the first card, from the column's edge").toBeLessThanOrEqual(16);
+      if (cards.length > 1) expect(cards[1].y, "the second card, beside the first").toBe(cards[0].y);
+      expect(new Set(cards.map((c) => c.width)).size, "one width").toBe(1);
+      await step(page, `board-${customers.length}-${heading.source.replace(/\W+/g, "")}`);
+    });
+});
+
+test.describe("the provider's pages on a phone, text at 200 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], textScale: 2, locale: "it-IT" });
+
+  for (const [name, path, heading] of PAGES)
+    test(`${name}: nothing is wider than the screen`, async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, path);
+      await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+      await expect(page.locator('main [data-slot="skeleton"], main .animate-spin')).toHaveCount(0);
+      await step(page, `text-200-${name}`);
+      await fits(page, name);
+      if (name === "customers") {
+        await saysWhoseConsole(page);
+        await page.getByRole("button", { name: "Filtri" }).click();
+        await step(page, `text-200-filters`);
+        await fits(page, "the filters");
+      }
+    });
+
+  test("a step's dialog keeps its words and its buttons inside it", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    for (const [path, open, name] of [
+      ["ten_e2e_1/overview", "Entra nella console", "enter"],
+      ["ten_e2e_1/settings", "Sospendi", "suspend"],
+      ["ten_e2e_5/settings", "Programma l'eliminazione", "delete"],
+    ]) {
+      await go(page, `/console/platform/customers/${path}`);
+      await page.getByRole("button", { name: open }).first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await settled(page);
+      await step(page, `text-200-dialog-${name}`);
+      const wide = await dialog.evaluate((d) => {
+        const inner = d.getBoundingClientRect().right;
+        const out = [...d.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > inner + 0.5 || el.scrollWidth > el.clientWidth + 1);
+        return d.scrollWidth > d.clientWidth ? out.map((el) => `${el.tagName} ${Math.round(el.getBoundingClientRect().right - inner)} ${(el.textContent ?? "").slice(0, 40)}`) : [];
+      });
+      expect.soft(wide, `${name}: wider than the dialog`).toEqual([]);
+      // Lines of a name on two lines do not touch each other.
+      const lines = await dialog.locator("label").evaluateAll((all) => all.filter((el) => parseFloat(getComputedStyle(el).lineHeight) < 1.2 * parseFloat(getComputedStyle(el).fontSize)).map((el) => el.textContent));
+      expect(lines, `${name}: names whose lines touch`).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  });
+});
 
 test.describe("the provider console's customers", () => {
   test.use({ locale: "it-IT" });
@@ -731,7 +905,7 @@ test.describe("the provider console's customers", () => {
     await expect.poll(() => said(page, "Comune di esempio")).toContain("1 sito non pronto");
     await expect.poll(() => said(page, "Azienda sanitaria di esempio")).toContain("Verifica non disponibile");
     await expect.poll(() => said(page, "Unione dei comuni di esempio")).toContain("Tutto in ordine");
-    // The state in one word, and with it what goes with it: why it is suspended, or the day it is deleted.
+    // The state in one word, and under it what goes with it: why it is suspended, or the day it is deleted.
     await expect.poll(() => said(page, "Ente parco di esempio")).toMatch(/Sospeso\s*Contratto terminato/);
     await expect.poll(() => said(page, "Consorzio di esempio")).toMatch(/Eliminazione\s*\d{1,2} \p{L}+ \d{4}/u);
     await page.getByRole("table", { name: "Clienti" }).getByRole("link", { name: "1 sito non pronto" }).first().click();
@@ -743,7 +917,7 @@ test.describe("the provider console's customers", () => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await asOperator(page);
     await signIn(page, "/console/");
-    /** Where each value under the rows starts, by its label; whether the table passes its box, or its names are held wide. */
+    /** Where each value under the rows starts, by its label; whether the table passes its box, and whether it is as wide as it. */
     const drawn = (path) => async () => {
       await go(page, path);
       await expect(page.locator('[role="status"][aria-label]')).toHaveCount(0);
@@ -754,14 +928,14 @@ test.describe("the provider console's customers", () => {
           (starts[label.textContent] ??= new Set()).add(Math.round(text.getBoundingClientRect().left));
         }
         const { left, right } = table.parentElement.getBoundingClientRect();
-        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0, held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0 };
+        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0, fills: Math.abs(table.getBoundingClientRect().width - (right - left)) <= 1 };
       });
     };
     for (const [path, columns] of [["/console/platform/operators", 5], ["/console/platform/access", 5]]) {
-      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false, held: false });
+      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false, fills: true });
     }
     const customers = await drawn("/console/platform?view=list")();
-    expect(customers.past).toBe(false);
+    expect(customers).toMatchObject({ past: false, fills: true });
     expect(Object.keys(customers.starts).length, "columns under the row").toBeGreaterThan(0);
     expect(Object.values(customers.starts).every((n) => n === 1), JSON.stringify(customers.starts)).toBe(true);
   });
@@ -842,7 +1016,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(card(managed, "Unione dei comuni di esempio")).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
     await expect(card(statusOnly, "Comune di esempio")).toHaveCount(0);
-    await page.getByRole("radio", { name: "Solo stato" }).click();
+    await page.getByRole("combobox", { name: "Gestione", exact: true }).selectOption("Solo stato");
     await expect(page).toHaveURL(/management=status_only/);
     await expect(managed).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();

@@ -37,6 +37,10 @@ export async function ensurePlatformOrganization(sql: Tx): Promise<{ id: string;
   return r!;
 }
 
+/** Whether this is the platform organization under the name it was made with: English in every language, it says nothing to a person. */
+export const hasPlatformDefaultName = async (sql: Tx, tenant: { id: string; name: string }): Promise<boolean> =>
+  tenant.name === PLATFORM_ORGANIZATION_NAME && (await isPlatformOrganization(sql, tenant.id));
+
 /** Whether `tenantId` is the platform organization. */
 export async function isPlatformOrganization(sql: Tx, tenantId: string): Promise<boolean> {
   const [r] = await sql<{ platform: boolean }[]>`SELECT kind = 'platform' AS platform FROM tenants WHERE id = ${tenantId}`;

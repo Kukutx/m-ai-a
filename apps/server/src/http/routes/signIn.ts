@@ -21,6 +21,7 @@ import { newConsoleOn, type Config } from "../../config.js";
 import { inBackground } from "../../lib/background.js";
 import { ApiError, badRequest, conflictBecause, forbidden } from "../../lib/errors.js";
 import { organizationForPeople } from "../../lib/firstRunOrganization.js";
+import { hasPlatformDefaultName } from "../../platform/organization.js";
 import { trySend } from "../../lib/mail.js";
 import { cookieValues, sessionCookieName, sessionInfo, setSessionCookie, setsCookie } from "../consoleSession.js";
 import { route } from "../define.js";
@@ -147,7 +148,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
         "Always `202`, at once: whether an account exists, and the e-mail, are dealt with after the answer. A link (30 minutes, single use) " +
         "goes only to accounts that have a password, are enabled and whose organization allows passwords, at most 3 an hour each. " +
         "`console: \"new\"` (1.0.55): the link opens the new console (`/console/#/set-password`) where that one is served to the person: to everyone " +
-        "with `CONSOLE_PREVIEW=true`, to the provider's staff with `platform` (1.0.56); otherwise, and without it, the classic console (`/admin/#/set-password`).",
+        "with `CONSOLE_PREVIEW=true`, to the provider's staff with `platform` (1.0.57); otherwise, and without it, the classic console (`/admin/#/set-password`).",
       auth: "none", body: ForgotPassword, response: { status: 202 },
     },
     async (c, { body }) => {
@@ -183,7 +184,9 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
     const link = await findLink(sql, token);
     if (!link || link.account.disabled || !link.account.tenant_active) throw linkInvalid();
     if (!link.account.local_passwords) throw passwordsOff();
-    return link;
+    // The organization as the link's page names it and as the new password must not: the provider's own as in its e-mails.
+    const tenant = { id: link.account.tenant_id, name: link.account.tenant_name };
+    return { ...link, organisation: (await hasPlatformDefaultName(sql, tenant)) ? await organizationForPeople(sql, tenant, cfg) : tenant.name };
   };
 
   route(app, {
@@ -196,7 +199,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
       const [tenants] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants WHERE kind = 'customer' LIMIT 2) t`;
       const info: PasswordLinkInfo = {
         email: link.account.email,
-        organisation: link.account.tenant_name,
+        organisation: link.organisation,
         purpose: link.purpose,
         expiresAt: link.expires_at.toISOString(),
         sharedInstallation: tenants!.n > 1,
@@ -213,7 +216,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     (c, { body }) => answerStep(c, cfg, async (meta) => {
       const link = await usableLink(body.token, meta.ipKey);
-      const rule = passwordRule(body.password, { email: link.account.email, organisation: link.account.tenant_name });
+      const rule = passwordRule(body.password, { email: link.account.email, organisation: link.organisation });
       if (rule) throw passwordRuleError(rule);
       const phc = await s.passwords.hash(body.password);
       const id = link.account.id;

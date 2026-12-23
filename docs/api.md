@@ -402,7 +402,7 @@ People sign in with a password of the console's own where their organization all
 | `POST /auth/setup/totp`, `/auth/setup/totp/confirm` `{ pending, code }`, `/auth/setup/passkey/options`, `/auth/setup/passkey` `{ pending, response, name }`, `/auth/setup/postpone` | Set up a second factor during sign-in; confirming answers `next: done` with `recoveryCodes` (shown once). `403 not_postponable`; `410 factor_added` when a second factor was set up meanwhile (another tab, or My account), `410 pending_expired` when the sign-in expired |
 | `GET /v1/admin/me/security` | How the signed-in person signs in: password, factors, passkeys, recovery codes left, sessions |
 | `PUT /v1/admin/me/password` `{ current, password }` | Change the password; ends the person's other sessions (`409 password_changed` when a reset changed it meanwhile) |
-| `POST /v1/admin/me/totp`, `/me/totp/confirm`, `DELETE /me/totp` | Add, replace or remove the authenticator app |
+| `POST /v1/admin/me/totp`, `/me/totp/confirm`, `DELETE /me/totp` | Add, replace or remove the authenticator app; a wrong code at `confirm` is `401 code_wrong` with `checksLeft` (the person's checks left before `429 code_limit`) |
 | `POST /v1/admin/me/recovery-codes` | A new set of recovery codes (`409 second_factor_missing` without a factor) |
 | `POST /v1/admin/me/passkeys/options`, `/me/passkeys`, `PATCH`/`DELETE /me/passkeys/{id}` | Add, rename or remove a passkey (`409 passkey_exists`, `passkey_invalid`, `no_session`) |
 | `DELETE /v1/admin/me/sessions` | Sign out the person's other sessions |

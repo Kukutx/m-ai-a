@@ -23,7 +23,6 @@ import {
   DropdownMenuTrigger,
 } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
-import { Separator } from "@m-ai-a/ui/components/separator";
 import {
   Sidebar,
   SidebarContent,
@@ -193,9 +192,9 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
       </a>
       <PlatformSidebar me={me} platform={platform} />
       <SidebarInset>
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 side-menu:hidden">
-          <SidebarTrigger className="-ml-1" aria-label={t("Open the menu")} />
-          <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
+        {/* The organisation's bar (AppShell's PhoneBar), as tall as its words need: with large text they take a line more. */}
+        <header className="sticky top-0 z-10 flex min-h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 py-1 sm:px-6 side-menu:hidden">
+          <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
           <PlatformBrand me={me} compact />
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
@@ -206,22 +205,21 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
   );
 }
 
-/** The installation's mark and name (its sign-in page's), and "Provider console" under it. */
+/**
+ * The installation's mark and name (its sign-in page's), and "Provider console" under it. In the phone's bar (`compact`)
+ * that line is smaller and goes on under itself: it is the only place of the screen that says whose console this is.
+ */
 function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
   const name = brandName({ page: me.brand.page ?? null });
-  const subtitle = t("Provider console");
-  const line = compact ? "truncate" : "wrap-anywhere";
   return (
     <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start"}`}>
       <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
       <div className="grid min-w-0 leading-tight">
-        <span className={`${line} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
+        <span className={`${compact ? "truncate" : "wrap-anywhere"} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
           {name}
         </span>
-        <span className={`${line} text-xs font-semibold tracking-label text-primary uppercase`} title={compact ? subtitle : undefined}>
-          {subtitle}
-        </span>
+        <span className={`${compact ? "text-2xs" : "text-xs"} font-semibold wrap-anywhere tracking-label text-primary uppercase`}>{t("Provider console")}</span>
       </div>
     </div>
   );

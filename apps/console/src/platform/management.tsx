@@ -12,7 +12,7 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -40,9 +40,9 @@ export const MANAGEMENT_HINT: Record<TenantManagement, string> = {
 /** The order customers are grouped in: those we manage first. */
 export const MANAGEMENT_ORDER: readonly TenantManagement[] = ["managed", "status_only"];
 
-/** The board's columns: one per management in MANAGEMENT_ORDER (only `only`'s when given), each its customers in order. */
-export function boardColumns<T extends { management: TenantManagement }>(rows: readonly T[], only?: TenantManagement): { management: TenantManagement; items: T[] }[] {
-  return MANAGEMENT_ORDER.filter((m) => !only || m === only).map((management) => ({ management, items: rows.filter((c) => c.management === management) }));
+/** The board's columns: one per management in MANAGEMENT_ORDER that has customers here, each its customers in order. */
+export function boardColumns<T extends { management: TenantManagement }>(rows: readonly T[]): { management: TenantManagement; items: T[] }[] {
+  return MANAGEMENT_ORDER.map((management) => ({ management, items: rows.filter((c) => c.management === management) })).filter((c) => c.items.length > 0);
 }
 
 /** The page that receives a support session's name (router: /assistenza). */
@@ -91,13 +91,13 @@ export function ManagementCard({ customer }: { customer: Customer }) {
           {managed && customer.status !== "active" ? <p className="text-sm text-muted-foreground">{t("Its console cannot be entered while the customer is suspended.")}</p> : null}
           <div className="flex flex-wrap gap-2">
             {mayEnter ? (
-              <Button onClick={() => setDialog("enter")}>
+              <Button wrap onClick={() => setDialog("enter")}>
                 <LogIn aria-hidden="true" />
                 {t("Enter its console")}
               </Button>
             ) : null}
             {can("platform:tenants.write") ? (
-              <Button variant="outline" onClick={() => setDialog("mode")}>
+              <Button wrap variant="outline" onClick={() => setDialog("mode")}>
                 <Pencil aria-hidden="true" />
                 {t("Change management")}
               </Button>
@@ -155,7 +155,7 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
             {(["managed", "status_only"] as const).map((v) => (
               <div key={v} className="flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`management-${v}`} value={v} className="mt-0.5" aria-describedby={`management-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
                   <Label variant="strong" htmlFor={`management-${v}`}>
                     {t(MANAGEMENT[v])}
                   </Label>
@@ -327,7 +327,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
             ).map(([v, label, hint]) => (
               <div key={v} className="flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`enter-${v}`} value={v} className="mt-0.5" aria-describedby={`enter-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
                   <Label variant="strong" htmlFor={`enter-${v}`}>
                     {t(label)}
                   </Label>
@@ -339,7 +339,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
             ))}
           </RadioGroup>
           <Field>
-            <Label htmlFor="enter-reason">{t("Why")}</Label>
+            <FieldLabel htmlFor="enter-reason">{t("Why")}</FieldLabel>
             <Textarea id="enter-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="enter-reason-hint" />
             <FieldDescription id="enter-reason-hint">{t("The customer reads it in its log. At least 10 characters.")}</FieldDescription>
           </Field>

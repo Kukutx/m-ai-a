@@ -1,7 +1,7 @@
 /**
  * Signing in, joined to the server: e-mail and password, single sign-on, the admin key under "Other ways to sign in",
- * the second factor (authenticator code or recovery code), setting up the authenticator app with its QR code, recovery
- * codes shown once, forgotten password, and a set-password link (`#/set-password?token=…`, from "Forgot password?"
+ * the second factor (authenticator code, recovery code or passkey), setting up the authenticator app with its QR code,
+ * recovery codes shown once, forgotten password, and a set-password link (`#/set-password?token=…`, from "Forgot password?"
  * asked here). The steps are drawn in screens.tsx, as the classic console's. Each step is a state here, never an
  * address: a pending sign-in stays out of the URL, and a link's token leaves the address bar as soon as the page opens.
  */
@@ -19,8 +19,9 @@ import { useSession } from "../session/session";
 import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
 import { FormError, refusal } from "./parts";
+import { passkeySignIn, passkeysAvailable, passkeyWords } from "./passkey";
 import { RecoveryCodesView } from "./RecoveryCodes";
-import { CodesLeftStep, ForgotSentStep, ForgotStep, LinkInvalidStep, SecondFactorStep, SetPasswordStep, SetupStep, SignInStep, type SignInOrganization } from "./screens";
+import { CodesLeftStep, ForgotSentStep, ForgotStep, LinkInvalidStep, SecondFactorStep, SetPasswordStep, SetupStep, SignInStep, type SecondFactorMode, type SignInOrganization } from "./screens";
 import { TotpEnrolment } from "./TotpEnrolment";
 import { hasEnded } from "./errors";
 
@@ -31,7 +32,7 @@ type Step =
   | { kind: "sign-in"; email?: string }
   | { kind: "forgot"; email: string }
   | { kind: "forgot-sent"; email: string }
-  | { kind: "second-factor"; pending: string; methods: string[]; mode: "totp" | "recovery"; email: string }
+  | { kind: "second-factor"; pending: string; methods: string[]; mode: SecondFactorMode; email: string }
   | { kind: "set-password"; token: string }
   | { kind: "setup"; pending: string; postponable: boolean; dueAt: string | null; afterReset: boolean; email: string }
   | { kind: "totp"; pending: string; setup: TotpSetup; email: string }
@@ -140,7 +141,9 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
   /** Where the server's answer leads; `email`: the account's, shown on the code step. */
   const follow = async (answer: SignInAnswer, email: string) => {
     if (answer.next === "second-factor") {
-      setStep({ kind: "second-factor", pending: answer.pending, methods: answer.methods, mode: answer.methods.includes("totp") ? "totp" : "recovery", email });
+      // The app's code first; without the app, the passkey where this browser has them.
+      const mode = answer.methods.includes("totp") ? "totp" : answer.methods.includes("passkey") && passkeysAvailable() ? "passkey" : "recovery";
+      setStep({ kind: "second-factor", pending: answer.pending, methods: answer.methods, mode, email });
     } else if (answer.next === "setup") {
       setStep({ kind: "setup", pending: answer.pending, postponable: answer.postponable, dueAt: answer.dueAt, afterReset: answer.afterReset ?? false, email });
     } else if (answer.recoveryCodes?.length) {
@@ -314,6 +317,10 @@ function FirstStep({
   const [organizations, setOrganizations] = React.useState<SignInOrganization[] | null>(null);
   const [askTenant, setAskTenant] = React.useState(false);
   const [wrongPassword, setWrongPassword] = React.useState(false);
+  // To choose is what is left to do: the focus goes there once the choice is drawn, which may be after the next frame.
+  React.useEffect(() => {
+    if (organizations || askTenant) refocus("signin-tenant");
+  }, [organizations, askTenant]);
 
   const submit = (v: { email: string; password: string; tenant: string }) => {
     // Back to the field to correct, its text selected, instead of the top of the page.
@@ -345,7 +352,7 @@ function FirstStep({
         () => onKey(value),
         (err) => {
           if (!(err instanceof ApiError && err.status === 401)) return false;
-          key.setError(t("This key is not valid, or it was revoked."));
+          key.setError(t("This key is wrong or has been revoked. Check it, or ask your administrator for a new one."));
           return true;
         },
       )
@@ -412,12 +419,32 @@ function SecondFactor({
   step: Extract<Step, { kind: "second-factor" }>;
   onAnswer: (a: SignInAnswer) => Promise<void>;
   onRestart: (email?: string) => void;
-  onMode: (mode: "totp" | "recovery") => void;
+  onMode: (mode: SecondFactorMode) => void;
 }) {
   const { t } = useI18n();
   const { busy, error, ended, setError, run, quiet } = useSubmit();
-  const submit = (code: string) =>
-    run(
+  const [way, setWay] = React.useState<"code" | "passkey">("code");
+  // The browser's prompt goes with this step, and when the person takes another way.
+  const prompt = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => prompt.current?.abort(), []);
+  const submitPasskey = () => {
+    const { signal } = (prompt.current = new AbortController());
+    setWay("passkey");
+    void run(
+      async (live) => {
+        const answer = await passkeySignIn(step.pending, signal);
+        if (live()) await onAnswer(answer);
+      },
+      (err) => {
+        const own = passkeyWords(err, t);
+        if (own) setError(refusal(err, t, own));
+        return !!own;
+      },
+    );
+  };
+  const submit = (code: string) => {
+    setWay("code");
+    return run(
       async (live) => {
         const answer = await api<SignInAnswer>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } });
         codeUsed(code);
@@ -430,20 +457,25 @@ function SecondFactor({
         return true;
       },
     );
+  };
   return (
     <SecondFactorStep
       // Whose sign-in this is, with the way back to another account.
       email={step.email}
       methods={step.methods}
       mode={step.mode}
-      busy={busy}
+      passkey={step.methods.includes("passkey") && passkeysAvailable()}
+      busy={busy && way}
       ended={ended}
-      error={error}
+      error={way === "code" ? error : null}
+      passkeyError={way === "passkey" ? error : null}
       onSubmit={(code) => void submit(code)}
+      onPasskey={submitPasskey}
       // The other way starts clean: an app code's error says nothing about a recovery code, and the other way round,
       // also when it comes late. A code under way that the server accepts still signs in: the same sign-in, now done.
       onMode={(mode) => {
         quiet();
+        prompt.current?.abort();
         onMode(mode);
       }}
       onRestart={() => onRestart(step.email)}

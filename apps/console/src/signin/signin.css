@@ -8,6 +8,40 @@
    a background the texts and the form stand side by side.
 
    data-panel: there is a picture or a background; data-picture: the picture shows; data-background: a background is set. */
+
+/* The page's scroll bar as the classic console's: thin, its room kept also while there is none, so the page stands in the
+   same place in both and stays there when it grows past the window. The room is there while a menu holds the page still
+   (data-scroll-locked) too: nothing more to make up for. */
+html:has(.signin-page) {
+  scrollbar-gutter: stable;
+}
+html:has(.signin-page) body[data-scroll-locked] {
+  margin-right: 0 !important;
+}
+@media (pointer: fine) {
+  html:has(.signin-page)::-webkit-scrollbar {
+    width: 0.625rem;
+    height: 0.625rem;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-thumb {
+    min-height: 2rem;
+    border: 0.125rem solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--input) padding-box;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--muted-foreground);
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  html:has(.signin-page) {
+    scrollbar-width: thin;
+  }
+}
+
 .signin-page {
   position: relative;
   display: grid;
@@ -80,6 +114,29 @@
   line-height: 1;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
+}
+/* Without the installation's mark: the organisation's logo and name, or the product's; the mark by the name's first line. */
+.signin-product {
+  --mark: 2.5rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  & > img {
+    width: var(--mark);
+    height: var(--mark);
+    margin-top: calc((2.775rem - var(--mark)) / 2);
+    border-radius: var(--radius);
+  }
+  & > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 1.25rem;
+    line-height: 1.5;
+    & > :last-child {
+      font-size: 0.75rem;
+      line-height: 0.9rem;
+    }
+  }
 }
 .signin-text {
   max-width: 25rem;
@@ -159,6 +216,9 @@
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
+.signin-page :is(p, [data-slot="field-error"]) {
+  text-wrap: pretty;
+}
 .signin-sub {
   font-size: 0.9375rem;
   line-height: 1.5;
@@ -203,18 +263,12 @@
     font-size: 0.875rem;
     line-height: 1.5;
   }
-  & [data-slot="field-description"] {
+  & :is([data-slot="field-description"], [data-slot="field-error"]) {
     font-size: 0.78125rem;
     line-height: 1.45;
   }
-  /* The classic console draws its own icons, smaller in the same box. */
   & [data-slot="input-group-icon"] {
     color: var(--icon);
-    & svg {
-      width: 1rem;
-      height: 1rem;
-      margin: 0.0625rem;
-    }
   }
   /* 16 px on a touch screen: with less, a phone's browser zooms the page when the field is touched. */
   & [data-slot="input"] {
@@ -273,6 +327,40 @@
   & [data-slot="alert-description"] {
     font-size: inherit;
     line-height: inherit;
+    & details {
+      margin-top: 0.125rem;
+      font-size: 0.78125rem;
+      line-height: inherit;
+    }
+    /* The classic page's disclosure: a small chevron that turns down (form.css). */
+    & summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0.5rem 0.25rem 0;
+      font-weight: 500;
+      color: inherit;
+      list-style: none;
+      &::-webkit-details-marker {
+        display: none;
+      }
+      &::before {
+        content: "";
+        flex: none;
+        box-sizing: content-box;
+        width: 0.4375rem;
+        height: 0.4375rem;
+        margin: 0 0.1875rem 0.1875rem 0.125rem;
+        border: solid var(--muted-foreground);
+        border-width: 0 0.125rem 0.125rem 0;
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+      }
+    }
+    & details[open] > summary::before {
+      margin-bottom: 0.3125rem;
+      transform: rotate(45deg);
+    }
   }
   /* A second way under the main one, and one that can wait: a quiet line around the first, none around the other. */
   & [data-slot="button"][data-variant="outline"] {
@@ -418,11 +506,26 @@
     font-size: inherit;
   }
 }
+/* The organizations to choose from: their name as a field's, each one's as large as what is typed in a field. */
+.signin-organizations [data-slot="label"] {
+  font-size: 0.875rem;
+  &[data-variant="option"] {
+    font-size: 0.9375rem;
+  }
+}
 /* On the password's own line, nearer to it than the next field is. */
 .signin-forgot {
   display: flex;
   justify-content: flex-end;
   margin-block: -0.5rem 0.25rem;
+}
+/* Between the ways to sign in: a word on a line across the card, nothing behind it. */
+.signin-or {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block: 1rem 0.5rem;
+  font-size: 0.8125rem;
 }
 .signin-other {
   margin-top: 1.25rem;
@@ -539,6 +642,9 @@
   }
   .signin-mark img {
     height: 2rem;
+  }
+  .signin-product {
+    --mark: 2rem;
   }
   .signin-mark-name {
     font-size: var(--text-xl);

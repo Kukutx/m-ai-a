@@ -115,11 +115,11 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
   const titleId = React.useId();
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   // Each step moves focus to its title, so a screen reader hears where it is, unless the step put it in its field
-  // (the e-mail, the key), as sign-in pages do.
+  // (the e-mail, the key) or, where a passkey is the first way, on its button, as sign-in pages do.
   const cardRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     const active = document.activeElement;
-    if (active instanceof HTMLInputElement && cardRef.current?.contains(active)) return;
+    if ((active instanceof HTMLInputElement || active?.id === "signin-passkey") && cardRef.current?.contains(active)) return;
     titleRef.current?.focus();
   }, [title]);
   React.useEffect(() => {
@@ -146,11 +146,11 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
       {page.logoName ? <span className="signin-mark-name font-heading font-bold text-heading">{page.logoName}</span> : null}
     </div>
   ) : (
-    <div className="flex items-center gap-3">
-      <BrandMark sources={brandMarks({ logoUrl: brand?.logoUrl })} alt={orgLogo ? orgLogoAlt : ""} />
-      <div className="min-w-0 leading-tight">
-        <div className="font-heading text-xl font-bold break-words text-heading">{name}</div>
-        <div className="text-xs font-medium text-muted-foreground">{subtitle}</div>
+    <div className="signin-product">
+      <BrandMark sources={orgLogo ? [orgLogo] : brandMarks(null)} className="" alt={orgLogo ? orgLogoAlt : ""} onMissing={() => setOrgLogoMissing(true)} />
+      <div>
+        <div className="font-heading font-bold text-heading">{name}</div>
+        <div className="font-medium text-muted-foreground">{subtitle}</div>
       </div>
     </div>
   );

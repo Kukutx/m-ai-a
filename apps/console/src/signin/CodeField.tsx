@@ -7,12 +7,11 @@
 import * as React from "react";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@m-ai-a/ui/components/field";
-import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { KeyRound } from "lucide-react";
-import { FormError } from "./parts";
+import { KeyIcon } from "./icons";
+import { Checked, FieldMark, FormError, SignInForm } from "./parts";
 
 /** A recovery code's shape, as the server reads it: 12 Crockford letters and digits; spaces, dashes and case ignored, O read as 0 and I or L as 1. */
 export function isRecoveryCode(input: string): boolean {
@@ -25,8 +24,10 @@ export function CodeField({
   label,
   hint = true,
   busy,
+  blocked = false,
   ended = false,
   error,
+  notice,
   onSubmit,
   submitLabel,
   autoFocus = true,
@@ -38,9 +39,13 @@ export function CodeField({
   /** The line under the field. */
   hint?: boolean;
   busy: boolean;
+  /** Another way is waiting for its answer: nothing can be sent here meanwhile. */
+  blocked?: boolean;
   /** This sign-in has ended: the field is closed and nothing can be sent. */
   ended?: boolean;
   error: React.ReactNode;
+  /** What was refused beside the field (a passkey): said in the same place, the field unmarked. */
+  notice?: React.ReactNode;
   onSubmit: (code: string) => unknown;
   submitLabel: string;
   /** Off where the person first reads instructions above it (setting up the app). */
@@ -64,9 +69,8 @@ export function CodeField({
     inputRef.current?.select();
   }, [error]);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
+  const submit = () => {
+    if (busy || blocked) return;
     // A code of the wrong shape is said here: the server would count it as a try.
     if (totp ? digits.length !== 6 : !isRecoveryCode(value)) {
       setShort(true);
@@ -89,23 +93,25 @@ export function CodeField({
     autoFocus,
     inputSize: "lg",
     disabled: ended,
+    required: true,
     "aria-invalid": message && !ended ? true : undefined,
     "aria-describedby": hint ? `${id}-hint` : undefined,
   } as const;
 
   return (
-    <form onSubmit={submit} noValidate>
+    <SignInForm onSubmit={submit}>
       <FieldGroup spacing="tight">
-        <FormError message={message} />
+        <FormError message={message || notice} />
         <Field data-invalid={message && !ended ? true : undefined}>
           <FieldLabel variant="strong" htmlFor={id}>{label ?? (totp ? t("Verification code") : t("Recovery code"))}</FieldLabel>
           {totp ? (
-            <Input name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" maxLength={12} variant="otp" {...field} />
+            <Checked name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" maxLength={12} variant="otp" {...field} />
           ) : (
-            <InputGroup icon={<KeyRound />}>
-              <Input name="recovery-code" inputMode="text" autoComplete="off" maxLength={40} {...field} />
+            <InputGroup icon={<KeyIcon />}>
+              <Checked name="recovery-code" inputMode="text" autoComplete="off" maxLength={40} {...field} />
             </InputGroup>
           )}
+          <FieldMark id={id} />
           {hint ? (
             <FieldDescription id={`${id}-hint`}>
               {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
@@ -113,12 +119,12 @@ export function CodeField({
           ) : null}
         </Field>
         {ended ? null : (
-          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
+          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy || blocked}>
             {busy ? <Spinner /> : null}
             {submitLabel}
           </Button>
         )}
       </FieldGroup>
-    </form>
+    </SignInForm>
   );
 }
