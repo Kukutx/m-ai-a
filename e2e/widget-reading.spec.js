@@ -27,6 +27,9 @@ const belowEnd = (page) => bodyOf(page).evaluate((b) => b.scrollHeight - b.scrol
 /** Where the element that holds `text` starts, on screen. */
 const topOf = (page, text) => page.locator(".ga-msg", { hasText: text }).first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
 
+/** The notice that the team closed the request, in the chat: the same words are read out too, in a line of their own. */
+const closedLine = (panel) => panel.locator(".ga-system").filter({ hasText: "Richiesta chiusa." });
+
 /** The tab left for another one (`hidden`), or shown again. */
 const turn = (page, hidden) =>
   page.evaluate((value) => {
@@ -347,7 +350,7 @@ test("a person answered and closed, then another tab asked the assistant: shown 
   await say("Grazie mille");
   await taken;
   await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
-  await expect(there.getByText("Richiesta chiusa.")).toBeVisible();
+  await expect(closedLine(there)).toBeVisible();
   await say("Quando apre lo sportello?");
   await expect(there.locator(".ga-msg-assistant:not(.ga-msg-person) .ga-meta time")).toHaveCount(2, { timeout: 15_000 });
   await turn(page, false);
@@ -371,13 +374,13 @@ test("another tab asked the assistant, then a person answered and closed: shown 
   await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, sono dell'ufficio." });
   await expect(there.locator(".ga-msg-person")).toBeVisible();
   await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
-  await expect(there.getByText("Richiesta chiusa.")).toBeVisible();
+  await expect(closedLine(there)).toBeVisible();
   await turn(page, false);
   const order = (p) => p.locator(".ga-msg").allTextContents().then((all) => ["Quando apre lo sportello?", "Risponde ", "Buongiorno, sono", "Richiesta chiusa."].map((x) => all.findIndex((m) => m.includes(x))));
   expect(await order(there)).toEqual([2, 4, 5, 6]);
   await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
   await expect(panel.locator(".ga-msg")).toHaveCount(7);
-  await expect(panel.getByText("Richiesta chiusa.")).toBeInViewport();
+  await expect(closedLine(panel)).toBeInViewport();
   // As after a reload: the same order, the same place.
   const below = await belowEnd(page);
   await page.reload();
