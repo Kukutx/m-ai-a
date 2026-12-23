@@ -76,6 +76,8 @@ export function useCodeCall<T>({
 }) {
   const [code, setCode] = React.useState("");
   const [refused, setRefused] = React.useState<CodeFieldState["refused"]>(null);
+  // Set on the click itself: a second one before the page shows the call on its way sends nothing.
+  const sending = React.useRef(false);
   const call = useMutation({
     mutationFn: async () => {
       if (!asked) return send({});
@@ -89,6 +91,9 @@ export function useCodeCall<T>({
       if (why === "used") codeUsed(code);
       if (why) setRefused({ why });
       onError?.();
+    },
+    onSettled: () => {
+      sending.current = false;
     },
   });
   const reset = () => {
@@ -113,10 +118,11 @@ export function useCodeCall<T>({
     reset,
     /** Sends it, unless the code cannot work any more. `first`: what has to happen on the click itself, before the call; false stops here. */
     submit: (first?: () => boolean) => {
-      if (call.isPending) return;
+      if (call.isPending || sending.current) return;
       reset();
       if (asked && wasCodeUsed(code)) return setRefused({ why: "used" });
       if (first && !first()) return;
+      sending.current = true;
       call.mutate();
     },
   };

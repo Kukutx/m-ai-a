@@ -3,7 +3,7 @@
 // Italian and in English: a wrong or an already used code is said at the field, brought into view, with the focus in it
 // for the next one; only a missing right speaks of the role; a code used in this page is refused without asking.
 import * as React from "react";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -203,4 +203,21 @@ it("changing the choice that asks for a code forgets the refusal", async () => {
   expect(at("management-code")).toBeNull();
   fireEvent.click(at("management-managed"));
   expect(alerts()).toEqual([]);
+});
+
+it.each(DIALOGS)("$name: a second click before the page shows the first on its way sends nothing", async (d) => {
+  let arrive!: (v: unknown) => void;
+  api.mockImplementation(() => new Promise((r) => (arrive = r)));
+  await show("en", d);
+  type(d.code, "123456");
+  const form = at(d.code).form!;
+  // Both before the page is drawn again.
+  act(() => {
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+  });
+  await waitFor(() => expect(document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.disabled).toBe(true));
+  expect(api.mock.calls.filter(([, o]) => o?.method && o.method !== "GET")).toHaveLength(1);
+  arrive({ ...customer(), token: "t" });
+  await waitFor(() => expect(closed).toHaveBeenCalled());
 });
