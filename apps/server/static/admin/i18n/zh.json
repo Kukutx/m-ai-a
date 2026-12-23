@@ -4048,5 +4048,6 @@
 "Folders to leave out": "不使用的文件夹",
 "Tick what the answers do not need, such as the news of years ago. You can change it later, under Documents.": "勾选回答不需要的内容，例如多年前的新闻。之后也可以在“文档”中更改。",
 "1 page": "1 个页面",
-"{0} pages": "{0} 个页面"
+"{0} pages": "{0} 个页面",
+"{0}: this address is in the folder {1}, which the source does not use. Open Documents and use the folder again first.": "{0}：此地址位于文件夹 {1} 中，而来源不使用该文件夹。请先打开“文档”，重新使用该文件夹。"
 }

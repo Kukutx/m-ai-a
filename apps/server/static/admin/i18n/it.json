@@ -4048,5 +4048,6 @@
 "Folders to leave out": "Cartelle da non usare",
 "Tick what the answers do not need, such as the news of years ago. You can change it later, under Documents.": "Spunta quello che non serve alle risposte, ad esempio le notizie di anni fa. Puoi cambiarlo anche dopo, in Documenti.",
 "1 page": "1 pagina",
-"{0} pages": "{0} pagine"
+"{0} pages": "{0} pagine",
+"{0}: this address is in the folder {1}, which the source does not use. Open Documents and use the folder again first.": "{0}: questo indirizzo è nella cartella {1}, che la fonte non usa. Prima apri Documenti e usa di nuovo la cartella."
 }

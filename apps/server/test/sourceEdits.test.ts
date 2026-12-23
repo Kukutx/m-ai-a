@@ -198,6 +198,20 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     expect(site.asked.at(-1)).toMatchObject({ path: "/api/v2", headers: { "x-key": "two" } });
   });
 
+  it("does not start from a folder that is left out: that folder is used again first", async () => {
+    site.answers = { ...pages("/", 2), ...pages("/old/", 2) };
+    site.answers["/"]!.links!.push("/old/");
+    const id = await create({ url: `${base}/`, leftOutFolders: ["/old/"] });
+    const refused = await admin("PATCH", `/sources/${id}`, { url: `${base}/old/`, name: "Old pages" }, 400);
+    expect(refused.error.details).toMatchObject([{ path: "url", reason: "start_left_out", folder: "/old/" }]);
+    expect(await get(id)).toMatchObject({ name: "Site", url: `${base}/`, status: "succeeded" });
+    expect(await waiting(id)).toEqual([]);
+    await admin("DELETE", `/sources/${id}/left-out?folder=/old/`);
+    expect(await save(id, { url: `${base}/old/` })).toMatchObject({ reread: "queued" });
+    expect(await readAll()).toBe(1);
+    expect(await docs(id)).toEqual(["/old/", "/old/p1", "/old/p2"]);
+  });
+
   it("is read once after many saves in a row", async () => {
     site.answers = { ...pages("/a/", 5), ...pages("/b/", 5) };
     const id = await create({ url: `${base}/a/`, maxPages: 3 });

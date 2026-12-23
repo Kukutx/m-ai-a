@@ -123,6 +123,12 @@ function checkedPatch(w: SourceWriter, before: SourceRow, body: KnowledgeSourceP
   const { config, feed, ...rest } = body;
   if (readsWithHeaders(before.type)) assertHeadersWrite(w.actor);
   if (before.type === "suggestions") assertFeedInterval(rest.syncIntervalHours);
+  // A start address in a folder left out would leave a website without a page to read.
+  const closed = rest.url !== undefined && rest.url !== before.url ? (before.left_out_folders ?? []).find((f) => holdsStart(f, { type: before.type, url: rest.url! })) : undefined;
+  if (closed !== undefined) {
+    const message = "this address is in a folder left out of this source: use the folder again first";
+    throw badRequest(message, [{ path: "url", message, code: "custom", reason: "start_left_out", folder: closed }]);
+  }
   const patch: Parameters<typeof updateSource>[3] = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   /** The headers to store: none when they are not sent, or are the ones there (for another origin they are always stored anew: updateSource drops the kept ones). */
   const newHeaders = (headers: Record<string, string> | undefined) => {
