@@ -117,7 +117,7 @@ export default {
         eraseNo: "Ne, obdrži",
         eraseKept: "Nič ni bilo izbrisano.",
         erased: "Opravljeno: vaši pogovori v tem klepetu in vaš stik so izbrisani. Za nov začetek preprosto znova pišite.",
-        captionOnly: "Prilog še ne morem odpreti: odgovarjam na besedilo, ki ste ga napisali zraven.",
+        captionOnly: "Prilog in glasovnih sporočil še ne morem odpreti: odgovarjam na to, kar ste napisali.",
         menu: "Možnosti",
         privateOnly: "Za svoje podatke mi pišite v zasebnem klepetu.",
       },

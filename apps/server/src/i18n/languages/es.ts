@@ -119,7 +119,7 @@ export default {
         eraseNo: "No, conservarlos",
         eraseKept: "No se ha borrado nada.",
         erased: "Hecho: tus conversaciones en este chat y tu contacto se han borrado. Para empezar de cero, vuelve a escribir.",
-        captionOnly: "Todavía no puedo abrir archivos adjuntos: respondo al texto que escribiste con él.",
+        captionOnly: "Todavía no puedo abrir archivos adjuntos ni mensajes de voz: respondo a lo que escribiste.",
         menu: "Opciones",
         privateOnly: "Para tus datos, escríbeme en un chat privado.",
       },

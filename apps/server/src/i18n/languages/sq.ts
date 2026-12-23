@@ -117,7 +117,7 @@ export default {
         eraseNo: "Jo, mbaji",
         eraseKept: "Nuk u fshi asgjë.",
         erased: "U krye: bisedat tuaja në këtë chat dhe kontakti juaj u fshinë. Për të filluar nga e para, shkruani sërish.",
-        captionOnly: "Ende nuk mund të hap bashkëngjitjet: po u përgjigjem fjalëve që shkruat bashkë me to.",
+        captionOnly: "Ende nuk mund të hap bashkëngjitje ose mesazhe zanore: po i përgjigjem asaj që shkruat.",
         menu: "Opsionet",
         privateOnly: "Për të dhënat tuaja, më shkruani në një bisedë private.",
       },
