@@ -142,11 +142,11 @@ export class Human {
   private seen = 0;
   private following: { id: string; abort: AbortController } | null = null;
   /** Where the conversation's events were last read: following it again picks up from there. */
-  private at: { c: string; e: string } | null = null;
+  at: { c: string; e: string } | null = null;
   /** The visitor looks at the chat (open, page shown). */
   looking = false;
   /** A notice still waiting for its text (a hand-back's, see setMode): the notices after it wait, so all keep their order. */
-  private waitingNotice: Promise<void> | null = null;
+  waitingNotice: Promise<void> | null = null;
 
   constructor(
     private readonly chat: ChatController,
@@ -376,6 +376,7 @@ export class Human {
     const movedKey = transfer ? `moved:${transfer.at}` : undefined;
     const once = (ended === "expired" || ended === "cancelled") && conv.handoffRequestedAt ? `end:${askedAt(conv)}` : this.mode === "human" && movedKey ? movedKey : key;
     const was = this.waiting;
+    const person = this.mode === "human";
     const movedAt = this.moved?.at;
     this.moved = conv.handoffTransfer;
     // A waiting request moved to another group: where it went, and it waits with no limit now. One a person had taken is
@@ -386,6 +387,8 @@ export class Human {
     }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
+    // They are done: what another tab asked the assistant since.
+    if (person && assistant) void this.chat.catchUp();
     // The card to change the request's group (1.0.56) goes with the wait. An offer made as the wait ended (the server offers
     // once nothing waits; its event may come first): open now.
     if (was && !this.waiting) {

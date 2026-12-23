@@ -27,14 +27,14 @@ const belowEnd = (page) => bodyOf(page).evaluate((b) => b.scrollHeight - b.scrol
 /** Where the element that holds `text` starts, on screen. */
 const topOf = (page, text) => page.locator(".ga-msg", { hasText: text }).first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
 
+/** The tab left for another one (`hidden`), or shown again. */
+const turn = (page, hidden) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
 /** The tab left for another one and shown again. */
-const showAgain = (page) =>
-  page.evaluate(() => {
-    for (const hidden of [true, false]) {
-      Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }
-  });
+const showAgain = async (page) => (await turn(page, true), await turn(page, false));
 
 /** A conversation with a first question and its answer, on the demo page; its id. */
 async function talk(page, w, question = "Quali sono gli orari dell'ufficio?") {
@@ -302,6 +302,29 @@ test("what another tab asked shows when this one is shown again, and moves nothi
   await read;
   await expect(panel.locator(".ga-msg-user", { hasText: "Domanda nell'altra scheda" })).toHaveCount(1);
   await expect(panel.locator(".ga-msg")).toHaveCount(24);
+});
+
+test("a person answered and closed, then another tab asked the assistant: shown again, this one has it all in the same order", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await turn(page, true);
+  const { panel: there } = await openChat(await page.context().newPage(), w.widget.id);
+  const say = async (text) => (await there.getByRole("textbox").fill(text), await there.getByRole("textbox").press("Enter"));
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, sono dell'ufficio." });
+  await expect(there.locator(".ga-msg-person")).toBeVisible();
+  const taken = page.context().waitForEvent("response", (r) => r.request().method() === "POST" && /\/messages$/.test(r.url()));
+  await say("Grazie mille");
+  await taken;
+  await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
+  await expect(there.getByText("Richiesta chiusa.")).toBeVisible();
+  await say("Quando apre lo sportello?");
+  await expect(there.locator(".ga-msg-assistant:not(.ga-msg-person) .ga-meta time")).toHaveCount(2, { timeout: 15_000 });
+  await turn(page, false);
+  const order = (p) => p.locator(".ga-msg").allTextContents().then((all) => ["Risponde ", "Buongiorno, sono", "Grazie mille", "Richiesta chiusa.", "Quando apre lo sportello?"].map((x) => all.findIndex((m) => m.includes(x))));
+  const stored = await order(there);
+  expect(stored).toEqual([2, 3, 4, 5, 6]);
+  await expect.poll(() => order(panel)).toEqual(stored);
+  await expect(panel.locator(".ga-msg")).toHaveCount(8);
 });
 
 test("after a short message of another tab the end is still in view: the team's reply comes into view", async ({ page, request }) => {

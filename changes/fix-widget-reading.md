@@ -8,6 +8,8 @@
   ones now come as the visitor scrolls up, and what is in view stays where it is. While the server cannot give them, they are
   asked for again after a pause of at least 5 seconds.
 - **What another tab asked shows when this one is shown again, or its chat is opened.** It comes at the end and moves nothing.
+  What a person of the office wrote there meanwhile stands before it, as it was written, and a question whose answer has not
+  begun shows its answer as soon as it does.
 - **An answer whose connection was lost while the page was hidden shows when the page is shown again**, in place of the
   error, if the server has it.
 

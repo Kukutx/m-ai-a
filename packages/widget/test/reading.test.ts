@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Reading in the chat (1.0.58), its rules without a layout: earlier messages, what another tab added, and an answer's
 // words drawn again in place. What moves on screen: e2e/widget-reading.spec.js.
-import type { Message } from "@m-ai-a/protocol";
+import type { Conversation, Message } from "@m-ai-a/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, EARLIER_PAUSE_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { localMessage } from "../src/chat/model.js";
@@ -20,19 +20,38 @@ let gate: Promise<unknown> | null;
 /** The cursor of each read, and the error the reads end with. */
 let reads: (string | undefined)[];
 let fails: Error | null;
+/** What the server says of the conversation besides its messages. */
+let state: Partial<Conversation>;
+/** Runs as the conversation itself is read. */
+let whenRead: () => void;
 
 /** A chat on conversation c1 with pages of 4 messages. */
 async function chatOn() {
   const calls: [string, unknown[]][] = [];
-  const view = new Proxy({}, { get: (_, k: string) => (...a: unknown[]) => void calls.push([k, a]) }) as ChatView;
+  // The settings are read again for the notice that a person is done: slower than the messages.
+  const readPaused = () => new Promise((r) => setTimeout(() => r(null), 20));
+  const view = new Proxy({}, { get: (_, k: string) => (k === "readPaused" ? readPaused : (...a: unknown[]) => void calls.push([k, a])) }) as ChatView;
+  // The conversation's stream: each time it is opened, and what it says.
+  const streams: { from: string | null; say: (e: object) => void; at: (id: string) => void }[] = [];
+  const runs: string[] = [];
   const client = {
     get: (k: string) => kept[k] ?? null,
     set: (k: string, v: string | null) => (v === null ? delete kept[k] : (kept[k] = v)),
     sweep: () => {},
     now: () => Date.parse(NOW),
     canStart: async () => true,
-    getConversation: async (id: string) => ({ id, title: null, createdAt: NOW, updatedAt: NOW }),
-    followConversation: () => new Promise(() => {}),
+    getConversation: async (id: string) => {
+      whenRead();
+      return { id, title: null, createdAt: NOW, updatedAt: NOW, ...state };
+    },
+    followConversation: (_id: string, say: (e: object) => void, _signal: AbortSignal, from: string | null, at: (id: string) => void) => {
+      streams.push({ from, say, at });
+      return new Promise(() => {});
+    },
+    streamRun: (id: string) => {
+      runs.push(id);
+      return new Promise(() => {});
+    },
     listMessages: async (_id: string, cursor?: string) => {
       const items = stored.slice(0, cursor ? stored.findIndex((m) => m.id === cursor) : undefined);
       reads.push(cursor);
@@ -44,7 +63,7 @@ async function chatOn() {
   const ctx = { emit: () => {}, options: {}, tools: new Map() } as unknown as ChatDeps["ctx"];
   const chat = new ChatController({ client, ctx, env: { t: STRINGS.en }, ready: async () => {}, view }, {});
   await chat.load("c1");
-  return { chat, ids: () => chat.messages.map((m) => m.id ?? m.content), told: (k: string) => calls.filter(([x]) => x === k).map(([, a]) => a) };
+  return { chat, streams, runs, ids: () => chat.messages.map((m) => m.id ?? m.content), told: (k: string) => calls.filter(([x]) => x === k).map(([, a]) => a) };
 }
 
 beforeEach(() => {
@@ -53,6 +72,8 @@ beforeEach(() => {
   gate = null;
   reads = [];
   fails = null;
+  state = {};
+  whenRead = () => {};
 });
 afterEach(() => vi.useRealTimers());
 
@@ -172,6 +193,73 @@ describe("what another tab added", () => {
     chat.sendWaiting = false;
     await chat.catchUp();
     expect(ids().at(-1)).toBe("m12");
+  });
+
+  describe("while a person wrote there too", () => {
+    const person = (n: number): Message => ({ ...msg(n, "assistant"), author: { name: "Maria" } });
+    const update = (id: number, more: Partial<Conversation>) => ({ type: "conversation.updated", id, data: { conversation: { id: "c1", title: null, createdAt: NOW, updatedAt: NOW, ...more } } });
+    const joined = update(1, { mode: "human", agentName: "Maria" });
+    const closed = update(4, { mode: "assistant", agentName: null, handoffRequestedAt: NOW, handoffEnded: "resolved" });
+    const wrote = (m: Message) => ({ type: "message.created", id: 2, data: { message: m } });
+    const t = STRINGS.en;
+    const settled = () => new Promise((r) => setTimeout(r, 60));
+
+    /** The page hidden after its stream was read (or never opened), while a person answers, closes, and another question is asked. */
+    async function hidden(read = true) {
+      const s = await chatOn();
+      s.chat.human.look(true);
+      if (read) s.streams[0]!.at("p1");
+      s.chat.human.look(false);
+      stored.push(person(11), msg(12, "user"), msg(13, "user"), msg(14, "assistant"));
+      return s;
+    }
+
+    const parts = [joined, wrote(person(11)), wrote(msg(12, "user")), closed];
+    for (let before = 0; before <= parts.length; before++)
+      it(`each message and notice is in its place, with ${before} of ${parts.length} events here before the read ends`, async () => {
+        const { chat, ids, streams } = await hidden();
+        const give = holdReads();
+        const read = chat.catchUp();
+        chat.human.look(true);
+        expect(streams[1]!.from).toBe("p1");
+        for (const e of parts.slice(0, before)) streams[1]!.say(e);
+        give();
+        await read;
+        // Shown once more at once.
+        await chat.catchUp();
+        for (const e of parts.slice(before)) streams[1]!.say(e);
+        await settled();
+        expect(ids().slice(3)).toEqual(["m10", t.agentJoined.replace("{name}", "Maria"), "m11", "m12", t.handoffClosed, "m13", "m14"]);
+      });
+
+    it("a stream that never opened brings nothing of before: what they wrote is read, in its place", async () => {
+      const { chat, ids } = await hidden(false);
+      await chat.catchUp();
+      expect(ids().slice(-5)).toEqual(["m10", "m11", "m12", "m13", "m14"]);
+    });
+  });
+
+  it("a question whose answer has not begun: the answer is followed under it, and moves nothing", async () => {
+    const { chat, ids, runs, told } = await chatOn();
+    stored.push(msg(11));
+    state = { activeRunId: "run_1" };
+    await Promise.all([chat.catchUp(), chat.catchUp()]);
+    await chat.catchUp();
+    expect(ids().slice(-2)).toEqual(["m11", ""]);
+    expect(chat.messages.at(-1)).toMatchObject({ role: "assistant", status: "streaming", phase: "searching", runId: "run_1" });
+    expect(runs).toEqual(["run_1"]);
+    expect(told("added").map(([, news]) => news)).toEqual(["kept", "kept"]);
+  });
+
+  it("a question whose run ended without an answer stays as it is; one sent here meanwhile is not mixed up with it", async () => {
+    const { chat, ids, runs } = await chatOn();
+    stored.push(msg(11));
+    await chat.catchUp();
+    expect(ids().at(-1)).toBe("m11");
+    state = { activeRunId: "run_1" };
+    whenRead = () => (chat.sendWaiting = true);
+    await chat.catchUp();
+    expect([ids().at(-1), runs]).toEqual(["m11", []]);
   });
 
   it("more than a page of it comes whole and in order; with nothing here on the server any more, the search ends", async () => {

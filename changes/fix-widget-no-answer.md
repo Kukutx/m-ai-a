@@ -25,8 +25,8 @@
   it stays sent; otherwise its text is back in the box, and the visitor reads that it may not have arrived. Two messages alike,
   or two files sent without words, are told apart. It is never sent again by itself.
 - **What a person of the office writes arrives also after the connection went silent.** The widget opens the conversation's
-  stream again after 45 seconds without a sign from the server (it gives one every 15), at once when the page is shown
-  again after a silence, and as soon as the browser is back online; what was written meanwhile comes too. On a network that
+  stream again after 45 seconds without a sign from the server (it gives one every 15), when the page is shown
+  again after a silence, and when the browser is back online; what was written meanwhile comes too. On a network that
   hands over a stream only once it ends, the messages are read each time instead.
 - **A second step that asks for approval keeps its card.** When it came before the server had answered the first approval, that
   answer took the new card away too, and nobody could approve or decline the step.
@@ -38,7 +38,7 @@
 
 - **La chat non resta più bloccata quando il server non risponde.** Dopo 15 secondi senza parole chi scrive legge che la risposta
   è ancora attesa; se il server non risponde, dopo poco più di un minuto (in rari casi alcuni minuti) legge una frase chiara con
-  «Riprova». La domanda resta visibile e, riprovando, non viene registrata due volte.
+  «Riprova». Con un file l'attesa può essere di qualche minuto. La domanda resta visibile e, riprovando, non viene registrata due volte.
 - **«Interrompi la risposta» funziona subito, anche mentre la domanda sta partendo.** Si può scrivere subito la domanda successiva; la
   risposta a quella interrotta viene fermata anche sul server, appena è raggiungibile.
 - **La domanda scritta mentre la conversazione si sta caricando si vede subito.** Prima spariva finché il caricamento non finiva.

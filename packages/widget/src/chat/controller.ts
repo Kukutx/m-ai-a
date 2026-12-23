@@ -406,17 +406,7 @@ export class ChatController {
       this.messages = this.withNotes(id, page.items.map(fromMessage));
       this.human.resume(id, conv);
       // The latest answer still being written (e.g. the page was reloaded meanwhile): followed again.
-      const latest = last(this.messages.filter((m) => m.role !== "notice"));
-      const active = conv.activeRunId ?? null;
-      if (latest?.role === "assistant" && latest.status === "streaming") {
-        latest.runId ??= active;
-        this.resume(latest);
-      } else if (latest?.role === "user" && active) {
-        // The question's answer has not started yet (still queued): followed from its first event.
-        const vm = localMessage("assistant", "", { status: "streaming", phase: "searching", runId: active });
-        this.messages.push(vm);
-        this.resume(vm);
-      }
+      this.resumeLatest(conv.activeRunId ?? null, (vm) => this.messages.push(vm));
       if (typeof show === "function" ? show() : show) view.showChat();
       this.unaskAll();
     } catch (err) {
@@ -434,6 +424,15 @@ export class ChatController {
       } else if (needsSignIn(err)) view.signIn();
       else view.banner(errorText(this.d.env.t, err));
     }
+  }
+
+  /** The latest answer still being written is followed; one the server has not begun (`active`: its run), from its first event. */
+  private resumeLatest(active: string | null, add: (vm: ViewMessage) => void) {
+    let latest = last(this.messages.filter((m) => m.role !== "notice"));
+    if (latest?.role === "user" && active) add((latest = localMessage("assistant", "", { status: "streaming" })));
+    if (latest?.role !== "assistant" || latest.status !== "streaming") return;
+    latest.runId ??= active;
+    this.resume(latest);
   }
 
   /** The message the server has more of this conversation before (null: all of it is here), and whether it is being read. */
@@ -471,8 +470,9 @@ export class ChatController {
 
   /**
    * What another tab added to the conversation meanwhile (1.0.58), read when the page is shown again: at its end, moving
-   * nothing. Not while something is under way here, a person answers (their stream brings it), or the fate of the latest
-   * question here is not known.
+   * nothing. Not while something is under way here, a person answers, or the fate of the latest question here is not known.
+   * What a person wrote comes with their stream, in its place between its notices; what came after it once they are done
+   * (Human.updated).
    */
   async catchUp() {
     const id = this.conversationId;
@@ -480,6 +480,9 @@ export class ChatController {
     const busy = () => this.running || this.sendWaiting || this.pendingLoad || this.human.mode === "human" || last(talk().filter((m) => m.role === "user"))?.id === null;
     if (!id || !talk().length || busy()) return;
     const seq = this.loadSeq;
+    const stale = () => seq !== this.loadSeq || id !== this.conversationId || busy();
+    // A stream never read here starts from now: it brings nothing of before.
+    const told = this.human.at?.c === id;
     let items: Message[] = [];
     let at = -1;
     // Back to what is here already.
@@ -489,7 +492,9 @@ export class ChatController {
         void err.late?.then((came) => came && seq === this.loadSeq && this.catchUp());
         return null;
       });
-      if (!page || seq !== this.loadSeq || id !== this.conversationId || busy()) return;
+      // That a person is done is said first.
+      await this.human.waitingNotice;
+      if (!page || stale()) return;
       items = [...page.items, ...items];
       cursor = page.nextCursor;
       const here = new Set(talk().map((m) => m.id));
@@ -505,8 +510,9 @@ export class ChatController {
       if (given.status === "complete") this.answered(given);
     }
     const added = items.slice(at + 1);
+    if (told && added.some((m) => m.author)) return;
     // An answer to a question that has one here is that one (stopped or failed before its id was known).
-    if (last(talk())?.role !== "user") while (added[0]?.role === "assistant") added.shift();
+    if (last(talk())?.role !== "user") while (added[0]?.role === "assistant" && !added[0].author) added.shift();
     for (const m of added) {
       const vm = fromMessage(m);
       this.append(vm, undefined, "kept");
@@ -516,7 +522,13 @@ export class ChatController {
     const { t } = this.d.env;
     if (added.length) this.d.view.announce(added.length > 1 ? t.newMessages.replace("{n}", `${added.length}`) : t.newMessage);
     const latest = last(talk())!;
-    if (latest.status === "streaming") this.resume(latest);
+    let active: string | null = null;
+    if (latest.role === "user") {
+      // Its answer has not begun, or its run ended without one.
+      active = (await this.d.client.getConversation(id).catch(() => null))?.activeRunId ?? null;
+      if (stale() || last(talk()) !== latest) return;
+    }
+    this.resumeLatest(active, (vm) => this.append(vm, undefined, "kept"));
   }
 
   /**
