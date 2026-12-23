@@ -64,6 +64,8 @@ export async function offerMovesNothing(page, come, shows) {
       return { at, scroll: scrollY, wide: document.documentElement.scrollWidth - innerWidth };
     });
   await expect(page.locator(".loading")).toHaveCount(0);
+  // (A phone's drawer that closes is on its way for a moment.)
+  await expect.poll(() => page.locator(".side").evaluate((el) => el.getAnimations().length)).toBe(0);
   const before = await places();
   await come();
   await expect(shows).toBeVisible();

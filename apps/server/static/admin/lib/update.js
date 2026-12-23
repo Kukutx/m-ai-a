@@ -1,9 +1,10 @@
 // ------------------------------------------------------------------ a newer console on the server
 // A tab keeps the console's code it was opened with; its page names that version (the server writes it on <html>). After
 // the server is upgraded, the tab notices (the public readiness check names the server's version) and offers a reload in
-// the console's frame, where it covers nothing and nothing moves for it: a row over «Help» in the side menu; an icon in the
-// menu folded to its icons, or without room for a row, and in a phone's bar, which opens a small panel. It never reloads by
-// itself, and its Reload asks first about unsaved changes, like leaving a page.
+// the console's frame, where it covers nothing and nothing moves for it: a row over «Help» in the side menu; without room for
+// a row, and in a phone's bar, an icon that opens a small panel; in the menu folded to its icons, a badge on the account's
+// picture and the first entry of the account's menu. It never reloads by itself, and its Reload asks first about unsaved
+// changes, like leaving a page.
 import { tx } from "./i18n.js";
 import { announce, h, icon, mayLeave } from "./ui.js";
 import { consoleVersion, knownVersion, learnVersion, serverVersion } from "./version.js";
@@ -17,7 +18,10 @@ const EVERY = 5 * 60_000;
 let latest = null;
 let skipped = null;
 let said = null;
-/** What is drawn in the shell now: the menu's row, the two icons and their panel. */
+/**
+ * What is drawn in the shell now: the menu's row, the two icons and their panel; for the menu folded, the badge on the
+ * account's picture, its words and the entry in the account's menu.
+ */
 let drawn = [];
 /** Sees the menu's own changes that ask for another form of the offer. */
 let watching = null;
@@ -51,8 +55,9 @@ function away(yes) {
 }
 
 // ------------------------------------------------------------------ its place in the menu
-// The pointer in the menu may be about to press an item: nothing may move or change size under it. What the offer would
-// move, coming or going, waits until the pointer has left the menu and no key or button is down, or nobody looks at the tab.
+// The pointer in the open menu may be about to press an item: nothing may move or change size under it. What the offer
+// would move, coming or going, waits until the pointer has left the menu and no key or button is down, or nobody looks at
+// the tab.
 
 /** A change that could not be made yet. */
 let waits = false;
@@ -68,23 +73,20 @@ const places = (menu) =>
     .join(" ");
 
 /** Brings the offer in the menu to what it should be now, or leaves it as it is until it can. */
-function settle(resized = false) {
+function settle() {
   const foot = drawn[0]?.parentElement;
   const menu = foot?.closest(".side");
   if (!menu?.isConnected) return;
   const was = foot.dataset.update;
   const show = (form) => (form ? (foot.dataset.update = form) : delete foot.dataset.update);
-  const form = offered() ? fits(foot, menu, show, resized) : null;
+  const form = offered() ? fits(foot, menu, show) : null;
   const before = busy(menu) ? places(menu) : null;
   show(form);
   waits = Boolean(before) && places(menu) !== before;
   if (waits) return show(was);
   if (form) {
-    if (!was && !matchMedia("(prefers-reduced-motion: reduce)").matches) for (const el of drawn.slice(0, 3)) el.animate?.([{ opacity: 0 }, { opacity: 1 }], 200);
-    // Reached by Tab where it is drawn: folded over «Help», open after it.
-    const [folded, help, rail] = [drawn[1], foot.querySelector(".help-open"), document.documentElement.dataset.side === "rail"];
-    const there = rail ? help?.previousElementSibling : help?.nextElementSibling;
-    if (help && there !== folded && folded !== document.activeElement) help[rail ? "before" : "after"](folded);
+    const comes = form !== was && (!was || was === "badge") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (comes) for (const el of drawn) if (el !== drawn[3]) el.animate?.([{ opacity: 0 }, { opacity: 1 }], 200);
     return tell();
   }
   foot.classList.remove("update-gone");
@@ -100,11 +102,11 @@ function tell() {
 }
 
 /** A row over «Help» where the menu has blank for it, else an icon on that line: a row would push the menu's foot down. */
-function fits(foot, menu, show, resized) {
+function fits(foot, menu, show) {
   const now = foot.dataset.update;
-  // Folded, both are the icon over «Help», and no measure of the open menu: a row only if it was one, in a window as tall.
-  if (document.documentElement.dataset.side === "rail") return now === "row" && !resized ? now : "icon";
-  if (menu.closest(".layout")?.dataset.resize) return now ?? "icon";
+  // Folded, the badge on the account's picture, which takes no room; opened, that is still so until the menu is at rest.
+  if (document.documentElement.dataset.side === "rail") return "badge";
+  if (menu.closest(".layout")?.dataset.resize) return now ?? "badge";
   const tall = (form) => (show(form), menu.getBoundingClientRect().height);
   const form = tall("icon") + 0.5 < tall("row") ? "icon" : "row";
   show(now);
@@ -123,9 +125,8 @@ addEventListener("keyup", (e) => (e.key === "Meta" ? down.clear() : down.delete(
 addEventListener("blur", (e) => e.target === window && lost());
 document.addEventListener("visibilitychange", () => (lost(), tell()));
 addEventListener("resize", () => {
-  const panel = drawn.at(-1);
-  if (panel?.matches(":popover-open")) panel.hidePopover();
-  settle(true);
+  if (drawn[3]?.matches(":popover-open")) drawn[3].hidePopover();
+  settle();
 });
 
 function draw() {
@@ -146,22 +147,24 @@ function draw() {
     h("button", { class: "nav-item update-now", type: "button", title: SENTENCE(), "aria-label": `${name} ${tx("Reload")}.`, onclick: reload }, mark(), h("span", { text: tx("New version") })),
     h("button", { class: "btn ghost icon-btn update-later", type: "button", onclick: putOff, "aria-label": tx("Later"), title: tx("Later") }, icon("close")),
   );
-  const folded = h("button", { ...opens, class: "nav-item update-open", title: SENTENCE(), "aria-label": name }, mark());
+  const small = h("button", { ...opens, class: "nav-item update-open", title: SENTENCE(), "aria-label": name }, mark());
   const phone = h("button", { ...opens, class: "btn ghost update-open", title: SENTENCE(), "aria-label": name }, mark());
-  foot?.prepend(row, folded);
+  foot?.prepend(row);
+  foot?.querySelector(".help-open")?.after(small);
   // Beside «Help», which stays where it is, as every button of the bar: its name gives way.
   const help = bar?.querySelector(".help-open");
   if (help) help.before(phone);
   else bar?.append(phone);
   (document.querySelector(".layout") ?? document.body).append(panel);
-  drawn = [row, folded, phone, panel];
-  const opener = () => [folded, phone].find((el) => el.getClientRects().length > 0);
+  drawn = [row, small, phone, panel, ...onAccount(`${name} ${tx("Reload")}.`)];
+  const opener = () => [small, phone].find((el) => el.getClientRects().length > 0);
   panel.addEventListener("beforetoggle", (e) => e.newState === "open" && (panel.style.visibility = "hidden"));
   panel.addEventListener("toggle", (e) => {
     const [open, from] = [e.newState === "open", opener()];
-    for (const el of [folded, phone]) el.setAttribute("aria-expanded", String(open && el === from));
+    for (const el of [small, phone]) el.setAttribute("aria-expanded", String(open && el === from));
     if (!open) {
-      if (panel.contains(document.activeElement) || document.activeElement === document.body) from?.focus();
+      // (Pressed on the page itself, the browser has given the page the focus.)
+      if (panel.contains(document.activeElement) || document.activeElement?.matches("body,main")) from?.focus();
       return;
     }
     place(panel, from);
@@ -178,6 +181,33 @@ function draw() {
   watching.observe(foot, { childList: true });
 }
 
+/**
+ * For the menu folded to its icons (look.css shows them only there): a badge on the account's picture, the words the
+ * account's button and its tip (lib/tip.js) go on with, and the first entry of its menu.
+ */
+function onAccount(name) {
+  const account = document.querySelector(".side .account");
+  const who = account?.querySelector(".who");
+  if (!who) return [];
+  const badge = h("span", { class: "update-badge" }, icon("refresh"));
+  const words = h("span", { class: "update-words visually-hidden" }, " · ", h("span", { text: tx("New version") }));
+  const load = () => {
+    // Back on the account's button, should the person stay.
+    account.open = false;
+    who.focus();
+    void reload();
+  };
+  const entry = h(
+    "div",
+    { class: "update-entry" },
+    h("button", { class: "btn ghost", type: "button", title: SENTENCE(), "aria-label": name, onclick: load }, icon("refresh"), h("span", { text: tx("New version") }), h("span", { class: "muted", text: tx("Reload") })),
+  );
+  who.querySelector(".avatar")?.append(badge);
+  who.append(words);
+  account.querySelector(".account-who")?.after(entry);
+  return [badge, words, entry];
+}
+
 /** Beside the menu, with its foot by the icon's; under a phone's bar, at its end. */
 function place(panel, from) {
   if (!from) return;
@@ -190,7 +220,7 @@ function place(panel, from) {
 
 /** Reloads the page once nothing unsaved would be lost, or the person agrees to lose it (lib/ui.js mayLeave). */
 async function reload() {
-  drawn.at(-1)?.hidePopover?.();
+  drawn[3]?.hidePopover?.();
   if (await mayLeave()) location.reload();
 }
 

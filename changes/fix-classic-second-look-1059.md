@@ -1,11 +1,11 @@
 ### Changed
 
 - **A newer version of the console is offered in the console's frame.** On a computer a row over **Help** in the side menu:
-  a press reloads the page, asking first about unsaved changes, and its × puts it off for that version. In the menu folded
-  to its icons, in a menu without room for one more row, and on a phone (in the bar at the top) it is an icon with a dot,
-  which opens a small panel with **Reload** and **Later**. It was a line at the top of the page, and pushed down what one was
-  reading or about to press. In the menu it comes and goes without moving anything under the pointer: where it would, it waits
-  until the pointer has left.
+  a press reloads the page, asking first about unsaved changes, and its × puts it off for that version. In a menu without
+  room for one more row, and on a phone (in the bar at the top), it is an icon with a dot, which opens a small panel with
+  **Reload** and **Later**. In the menu folded to its icons it is a badge on your account's picture, and the first entry of
+  the account's menu. It was a line at the top of the page, and pushed down what one was reading or about to press. In the
+  menu it comes and goes without moving anything under the pointer: where it would, it waits until the pointer has left.
 - **Conversations has one Export on a computer too**, as Overview and the phone have: a button whose menu names the two
   formats, CSV and NDJSON, for the last 30 days.
 - **After a save, widgets and assistants say «Saved at 21:45»**, an assistant with its version, without repeating the name:
@@ -28,7 +28,9 @@
 ### Modifiche
 
 - **La nuova versione della console si annuncia nel menu, senza spostare la pagina.** Sul computer è una riga sopra **Aiuto**:
-  un clic ricarica la pagina, la × rimanda. Sul telefono è un'icona nella barra in alto, che apre **Ricarica** e **Più tardi**.
+  un clic ricarica la pagina, la × rimanda. Nel menu ridotto alle icone è un segno sulla tua immagine: la voce per
+  ricaricare è la prima del menu dell'account. Sul telefono è un'icona nella barra in alto, che apre **Ricarica** e
+  **Più tardi**.
 - **In Conversazioni c'è un solo pulsante Esporta**, come in Panoramica: i formati CSV e NDJSON sono nel suo menu.
 
 ### Correzioni

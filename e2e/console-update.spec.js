@@ -1,9 +1,9 @@
 // A server upgraded while a console tab is open: the tab notices the new version (GET /readyz) and offers a reload in a
 // row at the foot of the side menu, or in an icon that opens a small panel where the menu has no room for the row (on a phone:
-// classic-second-look-phone.spec.js). Nothing on the page or in the menu moves for it. It never reloads by itself; Reload
+// classic-second-look-phone.spec.js); in the menu folded to its icons, in a badge on the account's picture and in its menu. Nothing on the page or in the menu moves for it. It never reloads by itself; Reload
 // asks first about unsaved changes, as leaving a page does; × puts it off for that version. The upgrade is stood in for
 // (upgrade.js). The menu's own rules: what the offer would move waits until the pointer has left the menu.
-import { expect, openPage, signIn, test } from "./helpers.js";
+import { expect, openPage, signIn, signInAs, test } from "./helpers.js";
 import { withLongNames } from "./menu-place.js";
 import { keptPage, offerMovesNothing, OFFER as TEXT, upgradable } from "./upgrade.js";
 
@@ -75,7 +75,7 @@ test("a tab brought back older than the server offers Reload at once", async ({ 
 /** The menu's items, the offer's own left out: name, place and size; and where «Help» has its icon and word. */
 const items = (page) =>
   page.locator(".side").evaluate((menu) =>
-    [...menu.querySelectorAll(".brand,.nav-item,.account>.who,.help-open>*")]
+    [...menu.querySelectorAll(".brand,.nav-item,.account>.who,.who>.avatar,.help-open>*")]
       .filter((el) => !el.closest(".update-row,.update-open"))
       .map((el) => {
         const r = el.getBoundingClientRect();
@@ -93,55 +93,49 @@ const needs = (page) =>
 const away = (page) => page.mouse.move(900, 300);
 const onMenu = (page) => page.locator('.side [data-view="conversations"]').hover();
 
-for (const folded of [false, true])
-  for (const [room, extra] of [
-    ["with blank over its foot", null],
-    ["just as tall as the window", 4],
-    ["taller than the window", -150],
-  ])
-    for (const px of [16, 20])
-      test(`the menu ${folded ? "folded" : "open"}, ${room}, ${px} px text: no item moves or changes under the pointer as the offer comes and goes`, async ({ page }) => {
-        const server = await upgradable(page);
-        await withLongNames(page);
-        await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: 13 } });
-        await page.setViewportSize({ width: 1366, height: 1300 });
-        await signIn(page);
-        await expect(page.locator(".side .brand-text")).toContainText("Comune di Esempio della Val Lunga");
-        if (folded) await page.getByRole("button", { name: "Collapse the menu" }).click();
-        await expect(page.locator(".layout[data-resize]")).toHaveCount(0);
-        // (The rows are closer in a low window: measured again there.)
-        if (extra !== null) for (let i = 0; i < 3; i++) await page.setViewportSize({ width: 1366, height: (await needs(page)) + extra });
-        const [row, icon] = [page.locator(".help-entry .update-row"), page.locator(".help-entry .update-open")];
-        const offer = extra === null && !folded ? row : icon;
-        await onMenu(page);
-        const before = await items(page);
+for (const [room, extra] of [
+  ["with blank over its foot", null],
+  ["just as tall as the window", 4],
+  ["taller than the window", -150],
+])
+  for (const px of [16, 20])
+    test(`the menu open, ${room}, ${px} px text: no item moves or changes under the pointer as the offer comes and goes`, async ({ page }) => {
+      const server = await upgradable(page);
+      await withLongNames(page);
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: 13 } });
+      await page.setViewportSize({ width: 1366, height: 1300 });
+      await signIn(page);
+      await expect(page.locator(".side .brand-text")).toContainText("Comune di Esempio della Val Lunga");
+      // (The rows are closer in a low window: measured again there.)
+      if (extra !== null) for (let i = 0; i < 3; i++) await page.setViewportSize({ width: 1366, height: (await needs(page)) + extra });
+      const [row, icon] = [page.locator(".help-entry .update-row"), page.locator(".help-entry .update-open")];
+      const offer = extra === null ? row : icon;
+      await onMenu(page);
+      const before = await items(page);
 
-        server.version = "99.0.0";
-        await server.later();
-        if (extra === null) await expect(offer).toBeVisible();
-        else await expect(offer).toBeHidden();
-        expect(await items(page), "as it comes, the pointer in the menu").toEqual(before);
-        await away(page);
-        await expect(offer).toBeVisible();
-        await expect(offer === row ? icon : row).toBeHidden();
-        const there = await items(page);
-        // No item smaller or nearer to the next one. Open, none moves either, and «Help» gives only the blank after its word.
-        const shape = (all) => all.filter((x) => !/help-open/.test(x.what)).map(({ what, left, width, height }) => ({ what, left, width, height }));
-        expect(shape(there)).toEqual(shape(before));
-        const pages = (all) => all.filter((x) => /data-view|nav-item/.test(x.what) && !/help-open|side-fold/.test(x.what)).map((x, i, list) => (i ? Math.round((x.top - list[i - 1].top) * 10) / 10 : 0));
-        expect(pages(there)).toEqual(pages(before));
-        if (!folded) expect(there.map((x) => (/help-open/.test(x.what) ? { ...x, width: 0 } : x))).toEqual(before.map((x) => (/help-open/.test(x.what) ? { ...x, width: 0 } : x)));
+      server.version = "99.0.0";
+      await server.later();
+      if (extra === null) await expect(offer).toBeVisible();
+      else await expect(offer).toBeHidden();
+      expect(await items(page), "as it comes, the pointer in the menu").toEqual(before);
+      await away(page);
+      await expect(offer).toBeVisible();
+      await expect(offer === row ? icon : row).toBeHidden();
+      const there = await items(page);
+      // None moves or is smaller: «Help» gives only the blank after its word.
+      const kept = (all) => all.map((x) => (/help-open/.test(x.what) ? { ...x, width: 0 } : x));
+      expect(kept(there)).toEqual(kept(before));
 
-        // Taken back: out of sight at once; its room closes up once nobody is at the menu.
-        await onMenu(page);
-        server.version = null;
-        await server.later();
-        await expect(page.locator(".update-now:visible,.update-open:visible")).toHaveCount(0);
-        expect(await items(page), "as it goes, the pointer in the menu").toEqual(there);
-        await away(page);
-        await expect(page.locator(".help-entry[data-update]")).toHaveCount(0);
-        await expect.poll(() => items(page)).toEqual(before);
-      });
+      // Taken back: out of sight at once; its room closes up once nobody is at the menu.
+      await onMenu(page);
+      server.version = null;
+      await server.later();
+      await expect(page.locator(".update-now:visible,.update-open:visible")).toHaveCount(0);
+      expect(await items(page), "as it goes, the pointer in the menu").toEqual(there);
+      await away(page);
+      await expect(page.locator(".help-entry[data-update]")).toHaveCount(0);
+      await expect.poll(() => items(page)).toEqual(before);
+    });
 
 test("a wait for the pointer or a key ends when the key is let go, and when the tab is hidden; it is said once the tab is shown again", async ({ page }) => {
   const server = await upgradable(page);
@@ -208,7 +202,7 @@ test("a line that comes late under «Help» takes the row's room: the offer beco
   await expect(row).toBeHidden();
 });
 
-test("the row's × leaves everything in its place; folded and open again, and a window made taller or lower, show the right form", async ({ page }) => {
+test("the row's × leaves everything in its place; in a window made taller or lower the right form shows, and the icon's panel gives the focus back", async ({ page }) => {
   const server = await upgradable(page);
   await page.setViewportSize({ width: 1366, height: 1000 });
   await signIn(page);
@@ -220,8 +214,6 @@ test("the row's × leaves everything in its place; folded and open again, and a 
   const [row, icon] = [page.locator(".help-entry .update-row"), page.locator(".help-entry .update-open")];
   await offerMovesNothing(page, () => offer("99.0.0"), page.locator(".help-entry .update-now"));
   await expect(icon).toBeHidden();
-  // As tall as «Help»: folded, its icon is one of the menu's.
-  expect((await row.boundingBox()).height).toBeCloseTo((await page.locator(".side .help-open").boundingBox()).height, 0);
   const there = await items(page);
   await row.getByRole("button", { name: "Later" }).click();
   await expect(row).toHaveCount(0);
@@ -233,26 +225,11 @@ test("the row's × leaves everything in its place; folded and open again, and a 
   await offerMovesNothing(page, () => offer("99.0.1"), icon);
   await expect(row).toBeHidden();
   // Tab reaches it where it is seen: after «Help», before the button that folds.
-  const [help, fold] = [page.locator(".side .help-open"), page.locator(".side .side-fold")];
-  await help.focus();
-  for (const next of [icon, fold]) {
+  await page.locator(".side .help-open").focus();
+  for (const next of [icon, page.locator(".side .side-fold")]) {
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
   }
-  await page.setViewportSize({ width: 1366, height: 1000 });
-  await expect(row).toBeVisible();
-  await expect(icon).toBeHidden();
-  await row.getByRole("button", { name: "Later" }).click();
-
-  await page.getByRole("button", { name: "Collapse the menu" }).click();
-  await expect(page.locator(".layout[data-resize]")).toHaveCount(0);
-  await away(page);
-  await offerMovesNothing(page, () => offer("99.0.2"), icon);
-  await expect(row).toBeHidden();
-  // Folded it stands over «Help», and comes before it.
-  await icon.focus();
-  await page.keyboard.press("Tab");
-  await expect(help).toBeFocused();
   // Its panel stands beside the menu. Escape and a press elsewhere close it and put nothing off; the focus is on the icon.
   const panel = page.getByRole("dialog", { name: TEXT });
   for (const close of [() => page.keyboard.press("Escape"), () => page.mouse.click(900, 400)]) {
@@ -266,15 +243,179 @@ test("the row's × leaves everything in its place; folded and open again, and a 
     await expect(icon).toBeFocused();
     await expect(icon).toHaveAttribute("aria-expanded", "false");
   }
-  // Opened: the icon by the fold button, which stays under the pointer; once it has left the menu, the row.
-  await page.getByRole("button", { name: "Expand the menu" }).click();
-  await expect(page.locator(".layout[data-resize]")).toHaveCount(0);
-  await expect(icon).toBeVisible();
   await away(page);
+  await page.setViewportSize({ width: 1366, height: 1000 });
   await expect(row).toBeVisible();
   await expect(icon).toBeHidden();
   await row.getByRole("button", { name: "Later" }).click();
   await expect(page.locator("main#main")).toBeFocused();
   await server.later();
   await expect(row).toHaveCount(0);
+});
+
+// Folded to its icons the menu has no room to spare: at 1526 x 780 it just fits. The offer takes none: a badge on the
+// account's picture, its words in the account's name and tip, and the first entry of its menu.
+const badge = (page) => page.locator(".side .avatar .update-badge");
+const card = (page) => page.locator(".side .account>.who");
+const inTheFoot = (page) => page.locator(".update-row:visible,.update-open:visible");
+const turn = async (page, name) => {
+  await page.getByRole("button", { name }).click();
+  await expect(page.locator(".layout[data-resize]")).toHaveCount(0);
+};
+const AWAY = { answers: true, away: true, awaySince: "2026-01-01T09:00:00.000Z" };
+
+for (const [width, height] of [
+  [1526, 780],
+  [1280, 800],
+])
+  test(`the menu folded at ${width} x ${height}: a badge on the account's picture, in sight, beside «Away», and nothing moves as it comes and goes`, async ({ page }) => {
+    const server = await upgradable(page);
+    await page.route("**/v1/admin/me/presence", (route) => route.fulfill({ json: AWAY }));
+    await page.setViewportSize({ width, height });
+    await signInAs(page, "admin");
+    await expect(page.locator(".side .who-away")).toHaveText(/Away/);
+    await turn(page, "Collapse the menu");
+    // The pointer in the menu: there is nothing to wait for.
+    await onMenu(page);
+    const before = await items(page);
+    server.version = "99.0.0";
+    await server.later();
+    await expect(badge(page)).toBeVisible();
+    await expect(inTheFoot(page)).toHaveCount(0);
+    expect(await items(page)).toEqual(before);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    const [at, picture] = [await badge(page).boundingBox(), await page.locator(".side .avatar").boundingBox()];
+    expect(at.y).toBeGreaterThanOrEqual(0);
+    expect(at.y + at.height).toBeLessThanOrEqual(height);
+    // At the picture's upper end corner, whole within the menu; the dot of «Away» is the lower corner's.
+    expect(at.x + at.width).toBeGreaterThan(picture.x + picture.width);
+    expect(at.x + at.width).toBeLessThanOrEqual((await page.locator(".side").boundingBox()).width);
+    const dot = await page.locator(".side .avatar").evaluate((el) => (({ content, height, bottom }) => ({ content, top: el.getBoundingClientRect().bottom - parseFloat(bottom) - parseFloat(height) }))(getComputedStyle(el, "::after")));
+    expect(dot.content).toBe('""');
+    expect(at.y + at.height).toBeLessThan(dot.top);
+    await expect(page.getByRole("status").filter({ hasText: TEXT })).toHaveCount(1);
+
+    // The account's button goes on with it, for a screen reader and in its tip.
+    const cdp = await page.context().newCDPSession(page);
+    const { result } = await cdp.send("Runtime.evaluate", { expression: 'document.querySelector(".side .account>.who")' });
+    const { nodes } = await cdp.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+    expect(nodes[0].name.value).toMatch(/Away.*New version$/);
+    await card(page).hover();
+    await expect(page.locator(".tip")).toBeVisible();
+    expect(await page.locator(".tip").evaluate((el) => el.textContent)).toMatch(/Away\nNew version$/);
+
+    // Taken back.
+    await onMenu(page);
+    server.version = null;
+    await server.later();
+    await expect(badge(page)).toHaveCount(0);
+    await expect(page.locator(".update-entry,.update-words")).toHaveCount(0);
+    expect(await items(page)).toEqual(before);
+  });
+
+test("the menu folded: the account's menu begins with the new version, which reloads, and asks first about unsaved changes", async ({ page }) => {
+  const server = await upgradable(page);
+  await page.setViewportSize({ width: 1526, height: 780 });
+  await signIn(page);
+  await openPage(page, "team");
+  await turn(page, "Collapse the menu");
+  server.version = "99.0.0";
+  await server.later();
+  await expect(badge(page)).toBeVisible();
+  const menu = page.locator(".side .account-menu");
+  const entry = menu.getByRole("button", { name: `New version. ${TEXT} Reload.` });
+  // With the keyboard: the first of its entries; Escape closes the menu, the focus back on its button.
+  await card(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(entry).toBeFocused();
+  await expect(entry.locator("span")).toHaveText(["New version", "Reload"]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(card(page)).toBeFocused();
+
+  await page.evaluate(() => (window.__sameDocument = true));
+  const clientId = page.locator('section.page:not(.pending) input[name="clientId"]');
+  const was = await clientId.inputValue();
+  await clientId.fill(`${was}x`);
+  await card(page).click();
+  await entry.click();
+  const ask = page.locator("dialog[open]", { hasText: ASK });
+  await expect(ask).toBeVisible();
+  await expect(menu).toBeHidden();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
+  await expect(clientId).toHaveValue(`${was}x`);
+  await expect(card(page)).toBeFocused();
+  await expect(badge(page)).toBeVisible();
+  expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
+
+  await card(page).click();
+  await entry.click();
+  await Promise.all([page.waitForEvent("load"), ask.getByRole("button", { name: "Leave without saving" }).click()]);
+  expect(await page.evaluate(() => window.__sameDocument)).toBeUndefined();
+  await server.later();
+  await expect(badge(page)).toHaveCount(0);
+});
+
+for (const [room, height] of [
+  ["with room for the row", 1000],
+  ["without room for it", null],
+])
+  test(`folded and opened while it is offered, ${room}: badge and row change places, nothing else moves, and × puts both off`, async ({ page }) => {
+    const server = await upgradable(page);
+    await page.setViewportSize({ width: 1366, height: height ?? 800 });
+    await signIn(page);
+    if (!height) await page.setViewportSize({ width: 1366, height: (await needs(page)) + 4 });
+    const [row, icon] = [page.locator(".help-entry .update-row"), page.locator(".help-entry .update-open")];
+    const open = await items(page);
+    await turn(page, "Collapse the menu");
+    const folded = await items(page);
+    server.version = "99.0.0";
+    await server.later();
+    await expect(badge(page)).toBeVisible();
+    // Opened, the pointer on the button that did it: what would move something waits.
+    await turn(page, "Expand the menu");
+    await expect(badge(page)).toBeHidden();
+    if (height) await expect(row).toBeVisible();
+    else await expect(inTheFoot(page)).toHaveCount(0);
+    expect(await items(page)).toEqual(open);
+    await expect(page.locator(".side .update-entry")).toBeHidden();
+    await away(page);
+    await expect(height ? row : icon).toBeVisible();
+    await turn(page, "Collapse the menu");
+    await expect(badge(page)).toBeVisible();
+    await expect(inTheFoot(page)).toHaveCount(0);
+    expect(await items(page)).toEqual(folded);
+    await turn(page, "Expand the menu");
+    await away(page);
+    if (height) await row.getByRole("button", { name: "Later" }).click();
+    else {
+      await icon.click();
+      await page.locator(".update-panel").getByRole("button", { name: "Later" }).click();
+    }
+    await away(page);
+    await expect(page.locator(".help-entry[data-update]")).toHaveCount(0);
+    await turn(page, "Collapse the menu");
+    await expect(badge(page)).toHaveCount(0);
+  });
+
+test("in a contrast theme the badge stands out from the picture, with a ring of the ground around it", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  const server = await upgradable(page);
+  await page.setViewportSize({ width: 1526, height: 780 });
+  await signIn(page);
+  await turn(page, "Collapse the menu");
+  server.version = "99.0.0";
+  await server.later();
+  const seen = await badge(page).evaluate((el) => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.forcedColorAdjust = "none";
+    const read = (name) => ((probe.style.color = name), getComputedStyle(probe).color);
+    const [words, ground] = [read("CanvasText"), read("Canvas")];
+    probe.remove();
+    const s = getComputedStyle(el);
+    return { fill: s.backgroundColor === words, sign: s.color === ground, ring: s.boxShadow.includes(ground) };
+  });
+  expect(seen).toEqual({ fill: true, sign: true, ring: true });
 });

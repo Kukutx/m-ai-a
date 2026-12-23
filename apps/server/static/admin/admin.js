@@ -445,7 +445,10 @@ addEventListener("keydown", (e) => leads(e) && document.documentElement.toggleAt
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   closeNav(document.querySelector(".mobilebar .btn"));
-  document.querySelector("details.account[open]")?.removeAttribute("open");
+  const account = document.querySelector("details.account[open]");
+  // The focus that was on one of its entries is back on its button.
+  if (account?.contains(document.activeElement)) account.querySelector("summary").focus();
+  account?.removeAttribute("open");
 });
 document.addEventListener("click", (e) => {
   const open = document.querySelector("details.account[open]");

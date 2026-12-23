@@ -123,8 +123,8 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
 /* A newer console on the server (lib/update.js), in the frame: a row in the menu's foot (look.css) or, there and in a
-   phone's bar, an icon with a dot, and the small panel it opens. */
-.update-row,.help-entry>.update-open{display:none}
+   phone's bar, an icon with a dot, and the small panel it opens; in the menu folded, a badge on the account's picture. */
+.update-row,.help-entry>.update-open,.update-badge,.update-words,.update-entry{display:none}
 .update-mark{position:relative;display:grid;flex:none}
 .update-mark::after{content:"";position:absolute;inset:-2px -3px auto auto;width:.5rem;height:.5rem;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
 .mobilebar .update-mark{--dot-ring:var(--bg)}
@@ -366,7 +366,7 @@ table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anyw
 }
 .msg .who:has(.btn){margin-bottom:4px}
 /* Its buttons read as words beside the name, as in the Inbox (inbox.css .ib-msg-who): a finger still gets its 44 px. */
-.msg .who .btn{padding:0 6px;font-size:.75rem;border:0;background:transparent;color:var(--muted)}
+.msg .who .btn{margin-inline-start:-6px;padding:0 6px;font-size:.75rem;border:0;background:transparent;color:var(--muted)}
 .msg .who .btn:hover{background:var(--hover);color:var(--fg)}
 @media (pointer:coarse){.msg .who .btn{text-decoration:underline;text-underline-offset:2px}}
 /* A code without spaces (a visitor's, a tool's) goes on to the next line at the window's edge. */

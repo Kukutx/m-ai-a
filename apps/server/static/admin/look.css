@@ -93,17 +93,15 @@
   .help-entry{flex-wrap:wrap}
   .side-fold{display:flex}
   .help-entry>.nav-item:not(.help-open,.side-fold){flex:1 0 100%}
-  /* A newer console (lib/update.js): a row over «Help» with its ×; where that would push the menu's foot down, and
-     folded, its icon alone, on the line of «Help» or over it. */
+  /* A newer console (lib/update.js): a row over «Help» with its ×; where that would push the menu's foot down, its icon
+     alone on the line of «Help». Folded: see the rail below. */
   .help-entry[data-update="row"]>.update-row{display:flex;align-items:center;flex:1 0 100%}
   .update-row>.update-now{flex:1;width:auto;min-width:0;color:var(--accent)}
   .update-row>.update-now>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .update-now .icon,.help-entry>.update-open .icon{width:1.125rem;height:1.125rem;color:inherit}
   .help-entry>.update-open{color:var(--accent)}
   .update-row>.update-later{flex:none;padding:4px}
-  .help-entry[data-update="icon"]>.nav-item.update-open{display:flex;flex:none;order:1}
-  .help-entry[data-update="icon"]>.side-fold{order:2}
-  .help-entry[data-update="icon"]>.nav-item:not(.help-open,.side-fold,.update-open){order:3}
+  .help-entry[data-update="icon"]>.nav-item.update-open{display:flex;flex:none}
   .update-gone>:is(.update-row,.update-open){visibility:hidden}
   .nav{container-type:inline-size}
   @container (width<calc(246.5px - 1rem)){
@@ -145,8 +143,16 @@
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
-  [data-side="rail"] .side .help-entry>.update-row{display:none}
-  [data-side="rail"] .side .help-entry[data-update]>.nav-item.update-open{display:flex;order:-1}
+  /* A newer console takes no place in the rail: a badge on the account's picture, at the corner «Away» leaves free, and the
+     first entry of the account's menu. */
+  [data-side="rail"] .side .help-entry>:is(.update-row,.nav-item.update-open){display:none}
+  [data-side="rail"] .side .avatar:has(>.update-badge){position:relative}
+  [data-side="rail"] .side .update-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;display:grid;place-items:center;width:1rem;height:1rem;border-radius:50%;background:var(--accent);color:var(--accent-fg);box-shadow:0 0 0 2px var(--menu-ground)}
+  .update-badge .icon{width:.625rem;height:.625rem;stroke-width:2.5}
+  [data-side="rail"] .side .update-words{display:block}
+  [data-side="rail"] .side .update-entry{display:grid;padding-bottom:var(--space-2);border-bottom:1px solid var(--border)}
+  .update-entry .icon{color:var(--accent)}
+  .update-entry .muted{margin-inline-start:auto}
   [data-side="rail"] .side .account>.who{gap:0;padding-inline:calc((var(--rail-in) - 2px - 32px) / 2);border-color:transparent;background:none;box-shadow:none}
   [data-side="rail"] .side .account>.who:hover,[data-side="rail"] .side .account[open]>.who{background:var(--menu-hover)}
   [data-side="rail"] .side .who-text{height:0}
@@ -169,6 +175,8 @@
   .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:Highlight!important}
   /* The dot of who is away on the rail is a fill with a ring, which the theme drops: in the words' colour, and its ground. */
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}
+  /* So is the badge of a newer console. */
+  [data-side="rail"] .side .update-badge{forced-color-adjust:none;background:CanvasText;color:Canvas;box-shadow:0 0 0 2px Canvas}
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
   [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
