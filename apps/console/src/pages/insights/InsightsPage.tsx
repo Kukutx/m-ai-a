@@ -30,6 +30,7 @@ import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
 import { ListRow } from "../../shell/ListRow";
+import { AnswerText } from "../../shell/AnswerText";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, SELECT_WIDTH, useSourceFilters, useSources } from "../../sites";
 import { actionName, dateTime, isOne, maskedText, shortQuestion } from "../../words";
@@ -537,9 +538,9 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                   </RowActions>
                 }
               >
-                <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
-                  <LongText>{maskedText(t, d.answer)}</LongText>
-                </p>
+                <div className="line-clamp-2 text-sm text-muted-foreground">
+                  <AnswerText className="block">{maskedText(t, d.answer)}</AnswerText>
+                </div>
                 {d.comment ? (
                   <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
                     <LongText>{t("“{0}”", d.comment)}</LongText>

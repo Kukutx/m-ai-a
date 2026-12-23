@@ -19,6 +19,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { PageLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
+import { AnswerText } from "../../shell/AnswerText";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { LongText } from "../../shell/LongText";
 import { fromText, type Sources } from "../../sites";
@@ -233,16 +234,19 @@ function MessageItem({
 
 /**
  * A message's text. An answer without text whose run handed the conversation to a person says so, instead of an
- * empty bubble; an offer of a person says what the visitor was asked, after the assistant's words if it wrote any.
+ * empty bubble; an offer of a person says what the visitor was asked, after the assistant's words if it wrote any. What
+ * the visitor wrote stays as typed; an answer, the assistant's or a person's of the team, reads as in the chat.
  */
 function MessageBody({ message: m, trace }: { message: Message; trace: RunTrace | undefined }) {
   const { t } = useI18n();
   if (handedOver(m, trace)) return <p className="text-muted-foreground">{t("Handed off to a person.")}</p>;
-  const text = m.content.trim() ? (
+  const text = !m.content.trim() ? null : m.role !== "user" ? (
+    <AnswerText>{maskedText(t, m.content)}</AnswerText>
+  ) : (
     <p dir="auto" className="break-words whitespace-pre-wrap">
       <LongText>{maskedText(t, m.content)}</LongText>
     </p>
-  ) : null;
+  );
   if (offeredPerson(m))
     return (
       <>

@@ -34,7 +34,8 @@ import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
 import { LongText } from "../../shell/LongText";
-import { PageHeading } from "../../shell/PageHeading";
+import { loadRenderer } from "../../shell/AnswerText";
+import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences, shortTime } from "../../words";
 import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, requestState, visitorKind } from "./conversationText";
@@ -95,6 +96,7 @@ export function ConversationsPage() {
   const [days, setDays] = React.useState(0);
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
   const [deleting, setDeleting] = React.useState<AdminConversation | null>(null);
+  React.useEffect(() => void loadRenderer(), []);
   // What the last delete did, said under the filters (and to screen readers) until the list is filtered again.
   const [deleted, setDeleted] = React.useState(false);
   React.useEffect(() => setDeleted(false), [filters.site, filters.assistant, filters.q, days]);

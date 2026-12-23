@@ -35,6 +35,7 @@ import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { useSupport } from "../../../links";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
+import { AnswerText } from "../../../shell/AnswerText";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { ListRow } from "../../../shell/ListRow";
 import { useUnsavedGuard } from "../../../shell/unsaved";
@@ -325,9 +326,9 @@ function AnswerList({
                   </p>
                 ) : null}
                 {/* Beside the actions if it fits there, else as wide as the row: its two lines never show less of it. */}
-                <p className="line-clamp-2 w-max max-w-full text-sm wrap-anywhere" dir="auto">
-                  <LongText>{a.answer}</LongText>
-                </p>
+                <div className="line-clamp-2 w-max max-w-full text-sm">
+                  <AnswerText className="block">{a.answer}</AnswerText>
+                </div>
                 <p className="text-sm text-muted-foreground">
                   {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}
                 </p>
