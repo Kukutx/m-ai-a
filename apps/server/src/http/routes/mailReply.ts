@@ -29,6 +29,7 @@ import { getAssistant, getMessage, insertMessage, toMessage, type ConversationRo
 import { operatorName, storedConversationLanguage } from "../../runs/handoff.js";
 import { mailReplyMail } from "../../runs/mailReplyTexts.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
+import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { mailOutcome, SEND_DEADLINE_MS } from "../../lib/mail.js";
 import { metrics } from "../../lib/metrics.js";
 import { param, route } from "../define.js";
@@ -59,7 +60,7 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
       SELECT c.*, t.name AS organisation, t.mail_reply FROM conversations c JOIN tenants t ON t.id = c.tenant_id
       WHERE c.tenant_id = ${tenantId} AND c.id = ${id} ${lock ? tx`FOR UPDATE OF c` : tx``}`;
     if (!row) throw notFound("conversation");
-    return row;
+    return { ...row, organisation: await organizationForPeople(tx, { id: tenantId, name: row.organisation }) };
   };
   const reasonOf = (conv: Row): MailReplyState["reason"] =>
     !conv.mail_reply ? "mail_reply_off" : !s.mailer.configured ? "mail_not_configured" : !conv.handoff_contact?.email ? "no_contact_email" : null;

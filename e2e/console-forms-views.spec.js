@@ -7,7 +7,7 @@
 // change note's label keeps one line, and after an answer the test chat's field and buttons are clear of the save bar.
 // The checks of the look review of 1.0.56 follow at the end. No paid model is called: the e2e server answers the test
 // chat itself.
-import { allowConsoleError, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openCategory, openPage, seed, showCategories, signIn, test } from "./helpers.js";
 import { openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 
@@ -20,11 +20,12 @@ const SIZES = [
 ];
 /** The words the walk through the editors looks for, by the console's language. */
 const UI = {
-  en: { tabs: "Settings categories", advanced: "Advanced settings", newAssistant: "New assistant", edit: "Edit", close: "Close", assistant: "Assistant" },
-  it: { tabs: "Categorie delle impostazioni", advanced: "Impostazioni avanzate", newAssistant: "Nuovo assistente", edit: "Modifica", close: "Chiudi", assistant: "Assistente" },
+  en: { advanced: "Advanced settings", newAssistant: "New assistant", edit: "Edit", close: "Close", assistant: "Assistant" },
+  it: { advanced: "Impostazioni avanzate", newAssistant: "Nuovo assistente", edit: "Modifica", close: "Chiudi", assistant: "Assistente" },
 };
 
-const categories = (dialog, lang = "en") => dialog.getByRole("tablist", { name: UI[lang].tabs });
+/** The editor is open: its categories are there, on a phone behind their button. */
+const categoriesReady = (dialog) => expect(dialog.locator(".sf-side")).toBeVisible();
 
 /**
  * Every category of the editor in `dialog`: at most one «Advanced settings», closed, with nothing after it; the pattern
@@ -32,11 +33,12 @@ const categories = (dialog, lang = "en") => dialog.getByRole("tablist", { name: 
  */
 async function everyCategory(dialog, what, lang = "en") {
   const advanced = UI[lang].advanced;
-  const tabs = categories(dialog, lang).getByRole("tab");
+  const tabs = dialog.locator(".sf-nav [role=tab]");
   const count = await tabs.count();
   expect(count).toBeGreaterThan(1);
   for (let i = 0; i < count; i++) {
     const tab = tabs.nth(i);
+    await showCategories(dialog);
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
     const name = `${what} › ${(await tab.innerText()).split("\n")[0].trim()}`;
@@ -79,9 +81,10 @@ test.describe("the form pattern on the widget and assistant editors", () => {
       try {
         await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
         const dialog = page.locator("dialog[open]");
-        await expect(categories(dialog, lang)).toBeVisible();
+        await categoriesReady(dialog);
         await everyCategory(dialog, "widget", lang);
         // The preview keeps to its column with that name, shown on up to two lines as the chat's own header shows it.
+        await showCategories(dialog);
         await dialog.locator(".sf-nav [role=tab]").first().click();
         await dialog.getByLabel(words.assistant, { exact: true }).selectOption(long.id);
         const aside = dialog.locator(".sf-aside");
@@ -104,7 +107,7 @@ test.describe("the form pattern on the widget and assistant editors", () => {
       ]) {
         await open();
         const dialog = page.locator("dialog[open]");
-        await expect(categories(dialog, lang)).toBeVisible();
+        await categoriesReady(dialog);
         await everyCategory(dialog, what, lang);
         await dialog.getByRole("button", { name: words.close }).first().click();
         await expect(dialog).toHaveCount(0);
@@ -119,7 +122,7 @@ test("the widget editor's fields shown on a choice: «(optional)» or required w
   await signIn(page);
   await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
   const dialog = page.locator("dialog[open]");
-  const tab = (name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+  const tab = (name) => openCategoryIn(dialog, name);
   const panel = dialog.locator(".sf-panel:visible");
   const unfold = async () => {
     for (const fold of await panel.locator("details.fm-more:not([open])").all()) await fold.locator("summary").click();
@@ -199,7 +202,7 @@ test("a new widget's allowed websites: this console's address, and a line that t
 // In English and in Italian, whose labels are longer (the row wrapped there first).
 const WORDS = {
   en: { more: /^More actions for/, test: "Try" },
-  it: { more: /^Altre azioni per/, test: "Prova" },
+  it: { more: /^Altre azioni per/, test: "Apri la prova" },
 };
 for (const [lang, words] of Object.entries(WORDS))
 test(`the widget list at 1366 px (${lang}): each row's actions on one line, the name without the technical id`, async ({ page, request }) => {
@@ -296,6 +299,7 @@ async function cutOptions(dialog) {
   const tabs = dialog.locator(".sf-nav [role=tab]");
   expect(await tabs.count()).toBeGreaterThan(1);
   for (let i = 0; i < (await tabs.count()); i++) {
+    await showCategories(dialog);
     await tabs.nth(i).click();
     await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
     out.push(
@@ -351,7 +355,7 @@ for (const size of [
       await signIn(page, { lang: "it" });
       await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
       let dialog = page.locator("dialog[open]");
-      await expect(dialog.locator(".sf-nav")).toBeVisible();
+      await categoriesReady(dialog);
       expect.soft(await cutOptions(dialog), "widget editor").toEqual([]);
       await page.goto("/admin/#/assistants");
       await page.reload();
@@ -359,7 +363,7 @@ for (const size of [
       await openRow(page.locator("main tbody tr").first());
       await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
       dialog = page.locator("dialog[open]");
-      await expect(dialog.locator(".sf-nav")).toBeVisible();
+      await categoriesReady(dialog);
       expect.soft(await cutOptions(dialog), "assistant editor").toEqual([]);
     } finally {
       await request.delete(`/v1/admin/sources/${source.id}`, { headers });
@@ -378,7 +382,7 @@ for (const [width, height, text] of [[1366, 768, 1], [390, 844, 1.25]]) {
     await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", /^#\/assistants/);
     await page.locator("section.page:not(.pending) .content .btn.primary").first().click();
     const dialog = page.getByRole("dialog", { name: "New assistant" });
-    const tab = (name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+    const tab = (name) => openCategoryIn(dialog, name);
     for (const [category, label] of [["Texts for visitors", "Disclaimer"], ["Guardrails", "Refusal message"]]) {
       await tab(category);
       const box = dialog.getByLabel(new RegExp(`^${label}`)).first();
@@ -393,8 +397,6 @@ for (const [width, height, text] of [[1366, 768, 1], [390, 844, 1.25]]) {
 
 /** A phone with larger text: 390 px wide at 125 % lays out 312 px, as in console-revisions.spec.js. */
 const PHONE = { width: 312, height: 675 };
-/** A category of the editor open in `dialog`, by the start of its name, in any language. */
-const tabOf = (dialog, name) => dialog.locator(".sf-nav [role=tab]", { hasText: new RegExp(`^${name}`) });
 /** An item made through the API for one test, removed after it. */
 async function made(request, path, data) {
   const r = await request.post(`/v1/admin/${path}`, { headers: auth(), data });
@@ -521,7 +523,7 @@ test("the marks of «What visitors see now» stay inside a phone's width", async
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
     await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
     const dialog = page.locator("dialog[open]");
-    await tabOf(dialog, "Testi per i visitatori").click();
+    await openCategoryIn(dialog, "Testi per i visitatori");
     const seen = dialog.locator("details", { has: page.locator(":scope > summary", { hasText: "Cosa vedono ora i visitatori" }) });
     await seen.locator(":scope > summary").click();
     // On a phone a row opens with a tap: which mark its head says already depends on whether the check has ended.
@@ -604,13 +606,13 @@ test("Italian: the masking tick «Oscura i dati personali», the link icon's def
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
   await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
   let dialog = page.locator("dialog[open]");
-  await tabOf(dialog, "Risposte").click();
+  await openCategoryIn(dialog, "Risposte");
   await expect(dialog.getByRole("checkbox", { name: "Oscura i dati personali", exact: true })).toHaveCount(1);
   await dialog.getByRole("button", { name: "Chiudi" }).first().click();
   await expect(dialog).toHaveCount(0);
   await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
   dialog = page.locator("dialog[open]");
-  await tabOf(dialog, "Testi per i visitatori").click();
+  await openCategoryIn(dialog, "Testi per i visitatori");
   await dialog.getByRole("button", { name: "Aggiungi link", exact: true }).click();
   await expect(dialog.getByRole("combobox", { name: "Icona", exact: true }).last().locator("option").first()).toHaveText("Predefinita");
 });
@@ -621,7 +623,7 @@ test("«(z-index)» never breaks at its hyphen, whatever the room of its label",
   await signIn(page, { lang: "it" });
   await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
   const dialog = page.locator("dialog[open]");
-  await tabOf(dialog, "Pulsante e invito").click();
+  await openCategoryIn(dialog, "Pulsante e invito");
   const seen = await dialog.locator(".sf-panel:visible").evaluate((root) => {
     root.querySelectorAll("details").forEach((d) => (d.open = true));
     /** On how many lines the term lies. */
@@ -670,52 +672,81 @@ async function toastOnTop(page, text) {
 
 // The toast «… saved at …» stays above the readiness check that opens after the save (RF-19), for a widget and for an
 // assistant whose widget is not ready; each in a browser of its own, as the check opens once for the same items.
-// RF-18: on a phone the categories are one row that scrolls sideways; the side with more of them fades out (the console's
-// one rule for such rows, lib/edgeFade.js, as the Inbox's views, in place of the fade of 1.0.55), on both sides at once
-// too, and the chosen category is in sight clear of the fade. The text and the gaps stay as they are.
-test("the editor's categories on a phone: the row scrolls, fades where it goes on, and keeps the chosen one in sight", async ({ page }) => {
-  await page.setViewportSize(PHONE);
+// On a phone the categories are a menu under one button, as the Inbox's views (1.0.57): a row of them showed two of six.
+// The button says the category shown and the worst mark of any other; a refused save opens the right one by itself.
+test("the editor's categories on a phone: one button with the category's name, a menu for finger, keyboard and screen reader, and the marks of all", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   await signIn(page, { lang: "it" });
   await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
   const dialog = page.locator("dialog[open]");
   const nav = dialog.locator(".sf-nav");
-  await expect(nav.getByRole("tab", { selected: true })).toHaveText(/^Generale/);
-  /** The row as drawn: the shared rule's classes, the fade's width at each side, where the chosen tab stands. */
-  const seen = () =>
-    nav.evaluate((row) => {
-      const style = getComputedStyle(row);
-      const box = row.getBoundingClientRect();
-      const on = row.querySelector('[aria-selected="true"]').getBoundingClientRect();
-      const tab = getComputedStyle(row.querySelector("[role=tab]"));
-      return {
-        shared: row.classList.contains("edge-fade"),
-        scrolls: row.scrollWidth > row.clientWidth + 1 && ["auto", "scroll"].includes(style.overflowX) && style.flexWrap === "nowrap",
-        start: row.classList.contains("more-start"),
-        end: row.classList.contains("more-end"),
-        mask: style.maskImage || style.webkitMaskImage,
-        fade: parseFloat(style.getPropertyValue("--edge-fade")),
-        clear: on.left >= box.left + (row.classList.contains("more-start") ? 40 : 0) - 1 && on.right <= box.right - (row.classList.contains("more-end") ? 40 : 0) + 1,
-        text: tab.fontSize,
-      };
-    });
-  let now = await seen();
-  expect(now).toMatchObject({ shared: true, scrolls: true, start: false, end: true, fade: 40, clear: true });
-  expect(now.mask).toContain("40px");
-  const text = now.text;
-  // A category in the middle: both sides fade, with the shared fade (not the one of 1.0.55 that won there).
-  await nav.getByRole("tab", { selected: true }).focus();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
-  await expect(nav.getByRole("tab", { selected: true })).toHaveText(/^Testi per i visitatori/);
-  await expect.poll(async () => (await seen()).start).toBe(true);
-  now = await seen();
-  expect(now).toMatchObject({ start: true, end: true, clear: true });
-  expect(now.mask).toContain("40px");
-  expect(now.mask).not.toContain("32px");
+  const pick = dialog.getByRole("button", { name: /^Generale/ });
+  await expect(pick).toHaveAttribute("title", "Categorie delle impostazioni");
+  await expect(pick).toHaveAttribute("aria-expanded", "false");
+  await expect(nav).toBeHidden();
+  expect((await pick.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  // One thing scrolls, the window's body, up and down: the row of categories and the bar around it had a scroll bar each.
+  const scrollers = await dialog.evaluate((d) => [d, ...d.querySelectorAll("*")].filter((el) => el.checkVisibility() && !el.matches("textarea, input, select, pre, .sf-aside *") && (["overflowX", "overflowY"].some((o, i) => /auto|scroll/.test(getComputedStyle(el)[o]) && (i ? el.scrollHeight > el.clientHeight + 1 : el.scrollWidth > el.clientWidth + 1)))).map((el) => el.className));
+  expect(scrollers).toEqual(["dlg-body"]);
+  // With a finger: every category in sight, whole, on 44 px, inside the screen; a choice closes the menu.
+  await pick.click();
+  await expect(pick).toHaveAttribute("aria-expanded", "true");
+  await expect(nav.getByRole("tab", { selected: true })).toBeFocused();
+  const box = await nav.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(352);
+  expect(box.y + box.height).toBeLessThanOrEqual(792);
+  const tabs = await nav.getByRole("tab").evaluateAll((all) => all.map((t) => ({ height: t.getBoundingClientRect().height, cut: t.scrollWidth > t.clientWidth + 1 })));
+  expect(tabs.length).toBeGreaterThan(5);
+  expect(tabs.filter((t) => t.height < 44 || t.cut)).toEqual([]);
+  expect(await nav.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  // A category opens at its title, also from the end of the one before.
+  await page.keyboard.press("Escape");
+  await expect(nav).toBeHidden();
+  await expect(pick).toBeFocused();
+  await expect(dialog).toHaveCount(1);
+  await dialog.locator(".dlg-body").evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await openCategoryIn(dialog, "Aspetto");
+  await expect(nav).toBeHidden();
+  const button = dialog.locator(".sf-pick");
+  await expect(button).toHaveText("Aspetto");
+  await expect(button).toBeFocused();
+  await expect(dialog.getByRole("heading", { level: 3, name: "Aspetto", exact: true })).toBeInViewport({ ratio: 1 });
+  // With the keyboard: Enter opens it on the chosen one, the arrows and End move and choose, Escape goes back.
+  await page.keyboard.press("Enter");
+  await expect(nav.getByRole("tab", { selected: true })).toBeFocused();
   await page.keyboard.press("End");
   await expect(nav.getByRole("tab", { selected: true })).toHaveText(/^Codice di incorporamento/);
-  await expect.poll(async () => (await seen()).end).toBe(false);
-  expect(await seen()).toMatchObject({ start: true, end: false, clear: true, text });
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Escape");
+  await expect(button).toHaveText("Generale");
+  await expect(button).toBeFocused();
+  // A change in a category stays said on the closed button from any other, by sight and by name.
+  await dialog.locator('.sf-panel:visible input[name="name"]').fill("");
+  await expect(button).toHaveAccessibleName(/^Generale ?, modificata[^:]*$/);
+  await openCategoryIn(dialog, "Aspetto");
+  await expect(button.locator(".sf-mark")).toHaveText("•");
+  await expect(button).toHaveAccessibleName(/^Aspetto.*Generale: modificata/);
+  // A refused save opens the category of the value to correct and marks it.
+  await dialog.getByRole("button", { name: "Salva", exact: true }).click();
+  await expect(button).toHaveText(/^Generale/);
+  await expect(dialog.locator('input[name="name"]')).toBeFocused();
+  await expect(button.locator(".sf-mark")).toHaveText("!");
+  await openCategoryIn(dialog, "Aspetto");
+  await expect(button.locator(".sf-mark")).toHaveText("!");
+  await expect(button).toHaveAccessibleName(/^Aspetto.*Generale: /);
+  // On a wide window the same categories are the column again, and nothing of the menu is left.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(button).toHaveCount(0);
+  await expect(nav).toBeVisible();
+  expect(await nav.evaluate((el) => [el.popover, el.getAttribute("style")])).toEqual([null, null]);
 });
+
+/** Chooses a category as a person does: from its button on a phone, else in the column. */
+async function openCategoryIn(dialog, name) {
+  await showCategories(dialog);
+  await dialog.locator(".sf-nav").getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+}
 
 // «Privacy e funzioni» and the confirmation's «Chiedila anche prima di»: each switch says what it does, the section once
 // reminds to write what is turned on in the privacy notice, and nothing sends the administrator to the data protection
@@ -724,7 +755,7 @@ test("the widget's privacy choices say what they do and remind once of the priva
   await signIn(page, { lang: "it" });
   await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
   const dialog = page.locator("dialog[open]");
-  await tabOf(dialog, "Privacy e funzioni").click();
+  await openCategoryIn(dialog, "Privacy e funzioni");
   const privacy = dialog.locator(".sf-panel:visible");
   await expect(privacy.locator(".sf-head")).toContainText("Ricordati di indicare nell'informativa privacy quello che attivi qui.");
   await expect(privacy.getByText("Ricordati di indicare nell'informativa", { exact: false })).toHaveCount(1);
@@ -735,7 +766,7 @@ test("the widget's privacy choices say what they do and remind once of the priva
   const said = await privacy.evaluate((p) => p.textContent);
   expect(said).not.toMatch(/responsabile della protezione|Attivalo solo se/);
 
-  await tabOf(dialog, "Testi per i visitatori").click();
+  await openCategoryIn(dialog, "Testi per i visitatori");
   const texts = dialog.locator(".sf-panel:visible");
   const ask = texts.getByRole("checkbox", { name: /^Chiedi ai visitatori di confermare/ });
   if (!(await ask.isChecked())) await ask.check();
@@ -904,7 +935,7 @@ test("the groups an assistant offers: shown with groups and the confirmation, se
     await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
     const dialog = page.locator("dialog[open]");
     const save = () => dialog.getByRole("button", { name: "Salva", exact: true }).click();
-    await tabOf(dialog, "Inoltro a un operatore").click();
+    await openCategoryIn(dialog, "Inoltro a un operatore");
     const offered = dialog.getByRole("group", { name: "Uffici tra cui scegliere", exact: true });
     await expect(offered).toBeVisible();
     await expect(offered.getByRole("radio", { name: "Solo questi", exact: true })).toBeChecked();
@@ -970,7 +1001,7 @@ test("the groups an assistant offers: a deleted group is left out while the list
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
     await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
     const dialog = page.locator("dialog[open]");
-    await tabOf(dialog, "Inoltro a un operatore").click();
+    await openCategoryIn(dialog, "Inoltro a un operatore");
     await dialog.getByRole("checkbox", { name: "Chiedi conferma prima di passare a un operatore", exact: true }).uncheck();
     await expect(dialog.getByRole("group", { name: "Uffici tra cui scegliere", exact: true })).toBeHidden();
     await dialog.getByRole("button", { name: "Salva", exact: true }).click();
@@ -994,7 +1025,7 @@ for (const choice of ["auto", "visitor"])
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
       await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
       const dialog = page.locator("dialog[open]");
-      await tabOf(dialog, "Inoltro a un operatore").click();
+      await openCategoryIn(dialog, "Inoltro a un operatore");
       await dialog.getByRole("checkbox", { name: "Chiedi conferma prima di passare a un operatore", exact: true }).uncheck();
       const field = dialog.getByRole("group", { name: "Uffici tra cui scegliere", exact: true });
       if (choice === "auto") {

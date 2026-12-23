@@ -5,6 +5,7 @@ import { hashAdminKey, hasKeyPrefix, ADMIN_KEY_PREFIX } from "../auth/adminKey.j
 import { CONSOLE_SESSION_PREFIX, findSessionUser } from "../auth/console.js";
 import { isOriginAllowed } from "../auth/origin.js";
 import { keyActor, personActor } from "../auth/permissions.js";
+import { newConsoleOn } from "../config.js";
 import { adminBearerFor } from "../platform/hooks.js";
 import { findAdminKey, getWidgetById, identityClosure, type Owner, type WidgetRow } from "../db/store.js";
 import { ApiError, badRequest, forbidden, identityEnded, signInRequired, unauthorized } from "../lib/errors.js";
@@ -289,9 +290,9 @@ export function databaseRoom(s: Services): MiddlewareHandler<AppEnv> {
 
 export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    // The console's session in the browser (CONSOLE_PREVIEW only): read only without an Authorization header, which
-    // is handled exactly as before whatever cookie comes with it.
-    if (s.cfg.CONSOLE_PREVIEW && c.req.header("authorization") === undefined) {
+    // The console's session in the browser (where the new console is served): read only without an Authorization header,
+    // which is handled exactly as before whatever cookie comes with it.
+    if (newConsoleOn(s.cfg) && c.req.header("authorization") === undefined) {
       const cookie = sessionCookie(c, s.cfg);
       if (cookie !== null) return cookieAdminAuth(c, s, cookie, next, (id) => signIns(s).account(id));
     }

@@ -96,7 +96,7 @@ function DialogContent({
       {/* m-ai-a: never taller than the screen; a dialog that is (phone held sideways, large text, zoom) scrolls inside.
           On a tall screen its footer stays in view (DialogFooter): the scroll padding keeps a focused item above it (the
           footer's height, a button + pb-6 + its top padding and hairline, about 19 steps (21 from sm up), 30 stacked,
-          and 2 steps of air), and the dialog is a scroll-state container, so the footer can show that more content is
+          and 2 steps of air; on a touch screen, with buttons --target-touch tall, 24 and 35), and the dialog is a scroll-state container, so the footer can show that more content is
           below it. On a taller one its header stays in view too (DialogHeader), and the scroll padding keeps a focused
           item below it (its height, measured, with the focus ring and 2 steps of air). Its one column is the dialog's
           width (grid-cols-1), not its content's: a long word (an address in a visitor's question) wraps instead of
@@ -109,8 +109,8 @@ function DialogContent({
           size === "screen"
             ? "inset-0"
             : size === "reader"
-              ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-23 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
-              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-23",
+              ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-23 pointer-coarse:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-37 sm:pointer-coarse:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-26 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-[calc(100%-(--spacing(8)))] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
+              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-23 pointer-coarse:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-37 sm:pointer-coarse:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-26",
           className
         )}
         onOpenAutoFocus={focusOnOpen(onOpenAutoFocus, opensOn)} // m-ai-a: lib/open-focus.ts
@@ -122,7 +122,7 @@ function DialogContent({
         {showCloseButton && !ownHeader && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="absolute touch-target touch-icon top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
             <span className="sr-only">{kitText("Close")}</span>
@@ -177,7 +177,7 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
       {slot?.close ? (
         <DialogPrimitive.Close
           data-slot="dialog-close"
-          className="col-start-2 row-start-1 -me-2 -my-[calc((--spacing(8)_-_1lh)/2)] inline-flex size-8 items-center justify-center self-start rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
+          className="col-start-2 row-start-1 -me-2 -my-[calc((--spacing(8)_-_1lh)/2)] relative touch-target touch-icon inline-flex size-8 items-center justify-center self-start rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
         >
           <XIcon />
           <span className="sr-only">{kitText("Close")}</span>
@@ -232,8 +232,9 @@ function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       // m-ai-a: balanced lines (text-wrap: balance), so a title that wraps never leaves one word alone on its last line
-      // («Aggiungi a una serie di / test» on a phone with large text).
-      className={cn("font-heading text-lg leading-tight font-semibold text-balance text-heading", className)}
+      // («Aggiungi a una serie di / test» on a phone with large text). The focus is put on it by code (lib/open-focus.ts):
+      // it is no control, so it shows no outline, as the pages' titles.
+      className={cn("font-heading text-lg leading-tight font-semibold text-balance text-heading outline-none", className)}
       {...props}
     />
   )

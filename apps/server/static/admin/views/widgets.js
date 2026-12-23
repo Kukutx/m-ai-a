@@ -386,7 +386,7 @@ function pauseBox(w, changed, addTexts = null) {
             canWrite ? pauseButton(now, after, addTexts, true) : null,
           )
         : canWrite
-          ? h("div", { class: "row", style: "margin-bottom:12px" }, h("span", { class: "muted small", style: "flex:1;min-width:16rem", text: tx("The chat is running. Pause it to stop new questions at once.") }), pauseButton(now, after, addTexts, true))
+          ? h("div", { class: "row", style: "margin-bottom:12px" }, h("span", { class: "muted small", style: "flex:1;min-width:min(16rem,100%)", text: tx("The chat is running. Pause it to stop new questions at once.") }), pauseButton(now, after, addTexts, true))
           : "",
     );
     if (had) (box.querySelector(`[data-focus-key="${had}"]`) ?? box.querySelector('[data-focus-key="pause"]'))?.focus();

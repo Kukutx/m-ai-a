@@ -151,9 +151,10 @@ for (const width of [1366, 2576]) {
       // The page filtered by the seed's assistant: its test set is chosen, not the first in the list.
       const { assistantName } = await setUp(request, baseURL);
       await settled(page, () => page.getByRole("combobox", { name: "Assistant" }).first().selectOption({ label: assistantName }));
-      const toSet = page.getByRole("button", { name: /^Add to a test set/ }).first();
-      await toSet.scrollIntoViewIfNeeded();
-      await toSet.click();
+      const more = page.getByRole("button", { name: /^More actions for / }).first();
+      await more.scrollIntoViewIfNeeded();
+      await more.click();
+      await page.getByRole("menuitem", { name: "Add to a test set" }).click();
       const sets = page.getByRole("dialog", { name: "Add to a test set" });
       await expect(sets).toBeVisible();
       await expect(sets.getByRole("combobox", { name: "Test set" })).toBeFocused();
@@ -297,9 +298,10 @@ test.describe("on a phone, the text at 125 %", () => {
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await signIn(page, "it");
     await openFromMenu(page, "insights");
-    const open = page.getByRole("button", { name: `Aggiungi a una serie di test: ${PHONE_QUESTION}`, exact: true }).first();
+    const open = page.getByRole("button", { name: `Altre azioni per ${PHONE_QUESTION}`, exact: true }).first();
     await open.scrollIntoViewIfNeeded();
     await open.click();
+    await page.getByRole("menuitem", { name: "Aggiungi a una serie di test" }).click();
     const sets = page.getByRole("dialog", { name: "Aggiungi a una serie di test" });
     await expect(sets).toBeVisible();
     await expect(sets.getByRole("combobox", { name: "Serie di test" })).toBeFocused();
@@ -320,9 +322,11 @@ test.describe("on a phone, the text at 125 %", () => {
     expect(await lastLineWords(sets.locator('[data-slot="dialog-title"]'))).not.toBe(1);
     await sets.getByRole("button", { name: "Annulla" }).click();
     await expect(sets).toBeHidden();
-    const suggest = page.getByRole("button", { name: /^Aggiungi alle domande suggerite/ }).first();
+    const top = page.locator('main [data-slot="card"]').filter({ has: page.getByRole("heading", { name: "Domande più frequenti", exact: true }) });
+    const suggest = top.getByRole("button", { name: /^Altre azioni per / }).first();
     await suggest.scrollIntoViewIfNeeded();
     await suggest.click();
+    await page.getByRole("menuitem", { name: "Aggiungi alle domande suggerite" }).click();
     const suggested = page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" });
     await expect(suggested).toBeVisible();
     expect(await lastLineWords(suggested.locator('[data-slot="dialog-title"]'))).not.toBe(1);
@@ -510,7 +514,7 @@ test("Knowledge's other forms at 1366 px: documents, upload, search, a verified 
   await page.keyboard.press("Escape");
   await expect(search).toBeHidden();
 
-  await row("Forms audit answers").getByRole("button", { name: "Answers", exact: true }).click();
+  await row("Forms audit answers").getByRole("button", { name: "Answers: Forms audit answers", exact: true }).click();
   const answers = page.getByRole("dialog", { name: "Forms audit answers", exact: true });
   await expect(answers.getByRole("heading", { name: "Forms audit answers", exact: true })).toBeFocused();
   await answers.getByRole("button", { name: "Add an answer" }).click();

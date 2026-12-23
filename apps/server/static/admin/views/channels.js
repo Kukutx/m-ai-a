@@ -347,7 +347,7 @@ function stateBadge(c) {
   if (c.secretsUnreadable) return h("span", { class: "badge bad", text: tx("secrets to enter again") });
   if (c.enabled) return h("span", { class: "badge ok", text: tx("On") });
   if (c.missing.length) return h("span", { class: "badge warn", text: tx("Off: fields to fill in") });
-  return h("span", { class: "badge", text: tx("Off") });
+  return h("span", { class: "badge", text: tx("Switched off") });
 }
 
 /** Whether a real message arrived: until the first one, the panel says it waits for it. */
@@ -451,7 +451,7 @@ export async function channels(main) {
                       "td",
                       { class: "row" },
                       // What only some channels have comes first, so the rest keeps one column down the list.
-                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
+                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("play", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       // Switch on, the row's main action, keeps its word. With fields to fill in, it opens the window at the
                       // first of them, marked, as the window's own button does.
                       write && c
@@ -799,7 +799,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(fieldOf(n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
   const missingLine = h("p", { class: "small bad", id: `missing-${w.id}`, style: "margin:0", hidden: !typed(c?.missing ?? []).length, text: typed(c?.missing ?? []).length ? missingText(typed(c.missing)) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
-  // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
+  // The state: as saved, then, while off, as typed (see follow); one badge and one line of fields to fill in, never the
+  // ones of before a save. Not a live region: a screen reader reads it with the box, not at each key.
   const badge = h("span", {}, stateBadge(c));
   const filled = (n) => {
     const entry = [...inputs].find(([f]) => f.name === n);
@@ -1005,6 +1006,11 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       if (!off) return;
       const missing = required.filter((n) => !filled(n));
       switchOn.classList.toggle("primary", !missing.length);
+      // The badge says what the line and the button say: «Switched off» once nothing is missing, back to «Off: fields to fill in»
+      // when a required field is emptied; secrets the server cannot read, while one of them is still to enter. The list
+      // outside keeps the saved state.
+      const now = stateBadge({ ...c, secretsUnreadable: unreadable && missing.some((n) => fieldOf(n)?.kind === "secret"), missing });
+      if (badge.textContent !== now.textContent) badge.replaceChildren(now);
       missingLine.hidden = !missing.length;
       // Empty when nothing is missing: the button still points at it (aria-describedby).
       missingLine.textContent = missing.length ? missingText(missing) : "";

@@ -1,20 +1,18 @@
 // A long settings form in categories, as mature consoles show them (Intercom's Messenger settings, Stripe's settings):
 // a list of categories beside one category at a time, an optional live preview, one Save for the whole form.
 import { tx } from "./i18n.js";
-import { edgeFade } from "./edgeFade.js";
 import { trackSave } from "./saving.js";
-import { clearOfFooter, h } from "./ui.js";
+import { clearOfFooter, h, placeMenu } from "./ui.js";
 
 let sectionIds = 0;
-/** Width of the fade at a side of the categories' row with more categories (admin.css .edge-fade, phones). */
-const FADE = 40;
 
 /**
  * The categories of a form: vertical tabs (WAI-ARIA tabs pattern: one tab stop, arrow keys, Home and End) and a panel
  * per category with its title and a one-line description. Every control stays in the form (hidden panels too), so one
  * Save sends them all; a value the browser or the server refuses brings its category on screen (`reveal`). A category
  * with a change not saved yet, or with a refused value, says so beside its name. Help texts under fields show one
- * line; the rest opens with the «?» after it or when the field has the focus.
+ * line; the rest opens with the «?» after it or when the field has the focus. On a phone the tabs are a menu under one
+ * button at the top, which says the category shown and any mark of the others.
  *
  * items: [{ key, label, intro, content, hidden }] (`hidden`: a category not offered, e.g. the code of a widget not
  * created yet); `aside`: shown beside the panels on a wide screen; on a medium one it opens over them with a button
@@ -24,6 +22,11 @@ const FADE = 40;
 export function sections({ items, aside = null, asideLabel = tx("Preview"), start = null, label = tx("Settings categories") }) {
   const id = `sf-${++sectionIds}`;
   const list = h("div", { class: "sf-nav", role: "tablist", "aria-orientation": "vertical", "aria-label": label });
+  // A phone's menu button: the category shown, then the worst mark of any category, said with the names it is about.
+  const pickName = h("span", { class: "sf-pick-name" });
+  const pickMark = h("span", { class: "sf-mark", "aria-hidden": "true" });
+  const pickSaid = h("span", { class: "sr-only" });
+  const pick = h("button", { type: "button", class: "sf-pick", title: label, "aria-expanded": "false" }, pickName, pickMark, pickSaid);
   const main = h("div", { class: "sf-main" });
   const pages = [];
   for (const item of items) {
@@ -52,14 +55,15 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       p.tab.tabIndex = on ? 0 : -1;
       p.panel.hidden = !on;
     }
+    pickName.textContent = page.label;
+    refreshMarks();
     main.scrollTop = 0;
-    inView(page.tab);
     if (!page.shown) {
       page.shown = true;
       page.onShow?.();
     }
     if (!page.panel.hasAttribute("data-full-help")) shortHelp(page.panel);
-    if (focus) page.tab.focus();
+    if (focus) (pick.isConnected && !list.matches(":popover-open") ? pick : page.tab).focus();
   }
 
   // Arrow keys, Home and End move between the categories.
@@ -90,13 +94,25 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
 
   /** Marks beside the names: a change not saved yet (•), a refused value (!). */
   function refreshMarks() {
+    const all = { bad: [], changed: [] };
     for (const p of pages) {
       const bad = !!p.panel.querySelector('[aria-invalid="true"]');
       const changed = p.panel.dataset.changed === "1";
       p.mark.textContent = bad ? "!" : changed ? "•" : "";
       p.mark.className = `sf-mark${bad ? " bad" : changed ? " changed" : ""}`;
       p.said.textContent = bad ? `, ${tx("has a value to correct")}` : changed ? `, ${tx("changed, not saved yet")}` : "";
+      if (bad || changed) all[bad ? "bad" : "changed"].push(p.label);
     }
+    const worst = all.bad.length ? "bad" : all.changed.length ? "changed" : "";
+    pickMark.textContent = { bad: "!", changed: "•" }[worst] ?? "";
+    pickMark.className = `sf-mark ${worst}`.trim();
+    // The category shown is not named twice: «Knowledge, changed, not saved yet».
+    pickSaid.textContent = [
+      [all.bad, tx("has a value to correct")],
+      [all.changed, tx("changed, not saved yet")],
+    ]
+      .map(([names, state]) => (names.length ? (names.join() === pickName.textContent ? `, ${state}` : `. ${names.join(", ")}: ${state}`) : ""))
+      .join("");
   }
   const changed = (e) => {
     const page = pages.find((p) => p.panel.contains(e.target));
@@ -109,23 +125,10 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
   // Marks set or cleared by markField (an attribute change), and the ones cleared by typing.
   new MutationObserver(refreshMarks).observe(main, { attributes: true, attributeFilter: ["aria-invalid"], subtree: true });
 
-  // Phones: the categories are one row that scrolls sideways. The side with more of them fades out, so the row shows that
-  // it goes on, and the chosen one is in the row, clear of the fade, when it is drawn and when its width changes: the
-  // console's one rule for such rows (lib/edgeFade.js, as the Inbox's views). One chosen here meanwhile (a refused value
-  // in a hidden category, say) is brought into the row by inView.
-  edgeFade(list);
-  function inView(tab) {
-    if (list.scrollWidth <= list.clientWidth) return;
-    const row = list.getBoundingClientRect();
-    const box = tab.getBoundingClientRect();
-    if (box.left < row.left + FADE) list.scrollLeft -= row.left + FADE - box.left;
-    else if (box.right > row.right - FADE) list.scrollLeft += box.right - (row.right - FADE);
-  }
-
   const first = pages.find((p) => p.key === start) ?? pages[0];
   if (first) select(first);
 
-  // The categories' column (or row, on a phone) carries the background; the list in it scrolls.
+  // The categories' column (on a phone, the bar with their menu) carries the background; the list in it scrolls.
   let side = h("div", { class: "sf-side" }, list);
   let drawer = null;
   if (aside) {
@@ -153,6 +156,60 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     side = h("div", { class: "sf-side" }, list, peek);
   }
   const el = h("div", { class: `sf${aside ? " with-aside" : ""}` }, side, main, drawer);
+
+  // On a phone the list opens from the button in a panel over the form (a popover: a tap elsewhere or Escape closes it
+  // and the focus goes back to the button), as the Inbox's views. A choice in it closes it. The same limit as admin.css.
+  const phone = matchMedia("(max-width:760px)");
+  const placeList = () => {
+    const at = document.activeElement;
+    if (phone.matches) {
+      list.popover = "auto";
+      pick.popoverTargetElement = list;
+      side.prepend(pick);
+      if (list.contains(at)) pick.focus({ preventScroll: true });
+    } else {
+      list.popover = null;
+      list.removeAttribute("style");
+      pick.remove();
+      if (at === pick) list.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+  };
+  let placed = phone.matches;
+  if (placed) placeList();
+  new ResizeObserver(() => {
+    if (placed === phone.matches) return;
+    placed = phone.matches;
+    placeList();
+  }).observe(el);
+  // Its size is known once it is open: placed then, and drawn from the next frame.
+  list.addEventListener("beforetoggle", (e) => {
+    if (e.newState === "open") list.style.visibility = "hidden";
+  });
+  // In a low window the panel covers its button: the second press of a double click there lands on a category and
+  // chooses none. Only a press that begins in the panel counts.
+  let pressed = false;
+  list.addEventListener("mousedown", (e) => (pressed ||= e.detail < 2), true);
+  list.addEventListener("toggle", (e) => {
+    const open = e.newState === "open";
+    pressed = false;
+    pick.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    placeMenu(list, pick.getBoundingClientRect());
+    list.style.visibility = "";
+    list.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+  });
+  list.addEventListener(
+    "click",
+    (e) => {
+      if (!phone.matches || !e.target.closest(".sf-tab")) return;
+      if (e.detail > 1 && !pressed) return e.stopPropagation();
+      list.hidePopover();
+      // A category starts at its title: here the whole window scrolls, and stood where the one before was left.
+      const body = el.closest(".dlg-body");
+      if (body) body.scrollTop = 0;
+    },
+    true,
+  );
   return {
     el,
     select: (key, focus = false) => {

@@ -16,11 +16,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { ACTION_ICONS, RowAction, type ActionName } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { CalendarX, CirclePause, CirclePlay, KeyRound, Pencil, Trash2, Undo2 } from "lucide-react";
+import { CalendarX, CirclePause, KeyRound } from "lucide-react";
 import { formats } from "../format";
 import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
@@ -118,13 +119,14 @@ const STEP_LABEL: Record<Step, string> = {
   undelete: msg("Cancel the deletion"),
 };
 
+const STEP_ACTION: Record<Step, ActionName> = { suspend: "pause", reactivate: "power", delete: "delete", undelete: "restore" };
+
 function StepButton({ step, onClick, size }: { step: Step; onClick: () => void; size?: "sm" }) {
   const { t } = useI18n();
-  const icon =
-    step === "suspend" ? <CirclePause aria-hidden="true" /> : step === "reactivate" ? <CirclePlay aria-hidden="true" /> : step === "delete" ? <Trash2 aria-hidden="true" /> : <Undo2 aria-hidden="true" />;
+  const Icon = ACTION_ICONS[STEP_ACTION[step]];
   return (
     <Button wrap variant={step === "reactivate" || step === "undelete" ? "default" : step === "delete" ? "destructive" : "outline"} size={size} onClick={onClick}>
-      {icon}
+      <Icon aria-hidden="true" />
       {t(STEP_LABEL[step])}
     </Button>
   );
@@ -321,7 +323,7 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
     >
       <RadioGroup value={category} onValueChange={(v) => setCategory(v as SuspensionCategory)} aria-label={t("Reason")}>
         {SUSPENSION_CATEGORIES.map((v) => (
-          <div key={v} className="flex items-center gap-3">
+          <div key={v} className="touch-option flex items-center gap-3">
             <RadioGroupItem id={`suspend-${v}`} value={v} />
             <FieldLabel variant="option" htmlFor={`suspend-${v}`}>{t(SUSPENSION_REASON[v])}</FieldLabel>
           </div>
@@ -427,21 +429,13 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
   const [open, setOpen] = React.useState(false);
   const ceiling = c.dailyTokenCeiling;
   return (
-    <span className="flex flex-col items-start gap-2">
-      {ceiling ? (
-        <span className="flex flex-col gap-1">
-          <span>{t("{0} tokens a day", formats(lang).num(ceiling))}</span>
-          {used}
-        </span>
-      ) : (
-        <span>{t("None: each site's own daily budget applies")}</span>
-      )}
-      {can("platform:limits.write") ? (
-        <Button wrap variant="outline" size="sm" onClick={() => setOpen(true)}>
-          <Pencil aria-hidden="true" />
-          {t("Change")}
-        </Button>
-      ) : null}
+    <span className="flex w-max max-w-full items-center gap-1">
+      <span className="flex min-w-0 flex-col gap-1">
+        <span>{ceiling ? t("{0} tokens a day", formats(lang).num(ceiling)) : t("None: each site's own daily budget applies")}</span>
+        {ceiling ? used : null}
+      </span>
+      {/* Beside both lines: beside the first alone, a finger's square would cover the second. */}
+      {can("platform:limits.write") ? <RowAction action="edit" name={t("Change")} className="-my-2 shrink-0" onClick={() => setOpen(true)} /> : null}
       {open ? <CeilingDialog customer={c} onClose={() => setOpen(false)} /> : null}
     </span>
   );
@@ -466,11 +460,11 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
       onSubmit={() => save.mutate()}
     >
       <RadioGroup value={limited ? "on" : "off"} onValueChange={(v) => setLimited(v === "on")} aria-label={t("Daily ceiling for the whole organisation")}>
-        <div className="flex items-center gap-3">
+        <div className="touch-option flex items-center gap-3">
           <RadioGroupItem id="ceiling-off" value="off" />
           <FieldLabel variant="option" htmlFor="ceiling-off">{t("None: each site's own daily budget applies")}</FieldLabel>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="touch-option flex items-center gap-3">
           <RadioGroupItem id="ceiling-on" value="on" />
           <FieldLabel variant="option" htmlFor="ceiling-on">{t("A ceiling for the whole organisation")}</FieldLabel>
         </div>
@@ -559,7 +553,7 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
                       {t("Approve")}
                     </Button>
                   ) : null}
-                  <Button wrap size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
+                  <Button wrap size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
                     {t("Cancel the recovery")}
                   </Button>
                 </div>
@@ -620,7 +614,7 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
           {fresh ? t("An address not yet in the organisation: it becomes an owner once a second operator approves.") : t("An owner on record of the organisation.")}
         </FieldDescription>
       </Field>
-      <div className="flex items-start gap-3">
+      <div className="touch-option flex items-start gap-3">
         <Checkbox id="recovery-new" checked={fresh} onCheckedChange={(v) => setFresh(v === true)} className="mt-0.5" />
         <FieldLabel variant="option" htmlFor="recovery-new">
           {t("A new address, asked for in writing by the organisation")}

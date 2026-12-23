@@ -7,14 +7,15 @@
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AuthMethods, PasswordLinkInfo, SignInStep as SignInAnswer, TotpSetup } from "@m-ai-a/protocol";
+import type { AuthMethods, ConsoleSessionInfo, ConsoleSessionStarted, PasswordLinkInfo, SignInStep as SignInAnswer, TotpSetup } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 import { AlertCircle } from "lucide-react";
-import { ApiError, api } from "../session/api";
+import { ApiError, api, endSession, signInCall } from "../session/api";
 import { useSession } from "../session/session";
 import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
@@ -23,7 +24,7 @@ import { passkeySignIn, passkeysAvailable, passkeyWords } from "./passkey";
 import { RecoveryCodesView } from "./RecoveryCodes";
 import { CodesLeftStep, ForgotSentStep, ForgotStep, LinkInvalidStep, SecondFactorStep, SetPasswordStep, SetupStep, SignInStep, type SecondFactorMode, type SignInOrganization } from "./screens";
 import { TotpEnrolment } from "./TotpEnrolment";
-import { hasEnded } from "./errors";
+import { useSubmit } from "./useSubmit";
 
 /** The answer that ends a sign-in, with its session. */
 type Done = Extract<SignInAnswer, { next: "done" }>;
@@ -87,9 +88,52 @@ function forgetLinkToken() {
 export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?: boolean }) {
   const { t, lang } = useI18n();
   const session = useSession();
-  // Every sign-in ends in one of these two, wherever it went through: the server's last answer, or the admin key.
-  const enter = (answer: Done) => session.signedIn(answer.token);
-  const enterWithKey = (key: string) => session.signedIn(key);
+
+  // A sign-in the person leaves ("Change account", back to the sign-in, "Forgot password?", a link) signs nobody in and
+  // shows nothing of theirs any more. Its request stops with its step (useSubmit), so an answer still on its way sets no
+  // cookie over that of whoever signs in next; and the session of an answer already here ends, or it would stay in this
+  // browser under a page that asks who is signing in. Not once this page is gone: the browser's session then is another
+  // tab's.
+  const here = React.useRef(false);
+  React.useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  const end = (started: ConsoleSessionInfo) => {
+    if (here.current) endSession(started.id);
+  };
+  const drop = (answer: SignInAnswer) => {
+    if (answer.next === "done" && answer.session) end(answer.session);
+  };
+  /** Each sign-in left takes the next number. */
+  const left = React.useRef(0);
+  /** The session of an answer already here, until the pages go on with it: whoever leaves then ends it. */
+  const waiting = React.useRef<ConsoleSessionInfo | null>(null);
+  const leaveFor = (next: React.SetStateAction<Step>) => {
+    left.current++;
+    if (waiting.current) end(waiting.current);
+    waiting.current = null;
+    setStep(next);
+  };
+
+  /** Every sign-in ends here, wherever it went through. Left while the server is asked who this is, nobody goes on. */
+  const enter = async (started: ConsoleSessionInfo) => {
+    const mine = left.current;
+    waiting.current = started;
+    await session.signedIn(started, () => mine === left.current);
+  };
+  /**
+   * After a page that waits for the person (the recovery codes, or how many are left): the session it came with may be
+   * over by then (someone signed in or out in another tab), and whoever is signed in now goes on, else the sign-in
+   * starts again.
+   */
+  const enterAfterCodes = (answer: Done) =>
+    enter(answer.session!).catch(async (err: unknown) => {
+      if (!(err instanceof ApiError && (err.status === 401 || err.status === 409))) throw err;
+      waiting.current = null; // it is over already
+      restart();
+      if (!kept) await session.retry();
+    });
 
   const methods = useQuery({ queryKey: ["auth", "methods"], queryFn: () => api<AuthMethods>("/auth/methods") });
   // A set-password link opens its own step; not over the pages (kept), which only sign the same person in again.
@@ -98,19 +142,26 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     return token ? { kind: "set-password", token } : { kind: "sign-in" };
   });
 
+  const { hold } = session;
+  React.useEffect(() => {
+    if (step.kind !== "codes") return;
+    hold(true);
+    return () => hold(false);
+  }, [hold, step.kind]);
+
   // A link opened in a tab that already shows the sign-in (pasted in its address bar) changes only the fragment.
   React.useEffect(() => {
     if (kept) return;
     const onHash = () => {
       const token = location.hash.startsWith("#/set-password") ? takeLinkToken() : null;
-      if (token) setStep({ kind: "set-password", token });
+      if (token) leaveFor({ kind: "set-password", token });
     };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, [kept]);
 
   /** Back to the first step: with the address typed before, unless the person asked for another account. */
-  const restart = (email = "") => setStep({ kind: "sign-in", email });
+  const restart = (email = "") => leaveFor({ kind: "sign-in", email });
 
   // "Forgot password?" gets an entry in the browser's history, so Back (also Android's) returns to the sign-in instead
   // of leaving the console. Not over the pages (kept): the history is theirs, and it stays as it is while the sign-in
@@ -121,9 +172,9 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       history.pushState(history.state, "");
       pushed.current = true;
     }
-    setStep({ kind: "forgot", email });
+    leaveFor({ kind: "forgot", email });
   };
-  const closeForgot = () => setStep((s) => ({ kind: "sign-in", email: s.kind === "forgot" || s.kind === "forgot-sent" ? s.email : "" }));
+  const closeForgot = () => leaveFor((s) => ({ kind: "sign-in", email: s.kind === "forgot" || s.kind === "forgot-sent" ? s.email : "" }));
   const leaveForgot = () => {
     if (pushed.current) history.back();
     else closeForgot();
@@ -140,6 +191,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
 
   /** Where the server's answer leads; `email`: the account's, shown on the code step. */
   const follow = async (answer: SignInAnswer, email: string) => {
+    if (answer.next === "done") waiting.current = answer.session ?? null;
     if (answer.next === "second-factor") {
       // The app's code first; without the app, the passkey where this browser has them.
       const mode = answer.methods.includes("totp") ? "totp" : answer.methods.includes("passkey") && passkeysAvailable() ? "passkey" : "recovery";
@@ -151,7 +203,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     } else if (answer.recoveryCodesLeft !== undefined) {
       setStep({ kind: "codes-left", answer, left: answer.recoveryCodesLeft });
     } else {
-      await enter(answer);
+      await enter(answer.session!);
     }
   };
 
@@ -164,7 +216,8 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       </AuthLayout>
     );
   }
-  if (methods.isError || !methods.data) {
+  // Asked again when the connection is back: without an answer then, the step shown stays.
+  if (!methods.data) {
     return (
       <AuthLayout title={t("Sign in")}>
         <Alert variant="destructive">
@@ -187,7 +240,9 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           notice={kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : null}
           losesTyped={kept && hasUnsavedChanges()}
           onAnswer={follow}
-          onKey={enterWithKey}
+          onLeft={drop}
+          onKey={enter}
+          onKeyLeft={end}
           onForgot={openForgot}
         />
       );
@@ -196,7 +251,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     case "forgot-sent":
       return <ForgotSentStep email={step.email} onResend={() => setStep({ kind: "forgot", email: step.email })} onBack={leaveForgot} />;
     case "second-factor":
-      return <SecondFactor step={step} onAnswer={(answer) => follow(answer, step.email)} onRestart={restart} onMode={(mode) => setStep({ ...step, mode })} />;
+      return <SecondFactor step={step} onAnswer={(answer) => follow(answer, step.email)} onLeft={drop} onRestart={restart} onMode={(mode) => setStep({ ...step, mode })} />;
     case "set-password":
       return (
         <SetPasswordLink
@@ -205,9 +260,10 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           token={step.token}
           forgotPassword={methods.data.password.forgotPassword}
           onAnswer={follow}
+          onLeft={drop}
           onLeave={(next) => {
             forgetLinkToken();
-            setStep(next === "forgot" ? { kind: "forgot", email: "" } : { kind: "sign-in" });
+            leaveFor(next === "forgot" ? { kind: "forgot", email: "" } : { kind: "sign-in" });
           }}
         />
       );
@@ -215,9 +271,10 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       return (
         <Setup
           step={step}
-          due={step.dueAt ? dueText(step.dueAt, lang) : null}
+          due={step.dueAt ? dateWithTime(lang, step.dueAt) : null}
           onTotp={(setup) => setStep({ kind: "totp", pending: step.pending, setup, email: step.email })}
           onAnswer={(answer) => follow(answer, step.email)}
+          onLeft={drop}
           onRestart={restart}
         />
       );
@@ -227,61 +284,15 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           pending={step.pending}
           setup={step.setup}
           onAnswer={(answer) => follow(answer, step.email)}
+          onLeft={drop}
           onRestart={() => restart(step.email)}
         />
       );
     case "codes":
-      return <RecoveryCodesView codes={step.codes} onDone={() => enter(step.answer)} />;
+      return <RecoveryCodesView codes={step.codes} onDone={() => enterAfterCodes(step.answer)} />;
     case "codes-left":
-      return <CodesLeftStep left={step.left} onContinue={() => void enter(step.answer)} />;
+      return <CodesLeftStep left={step.left} onContinue={() => void enterAfterCodes(step.answer)} />;
   }
-}
-
-/** Until when the set-up may wait, to the minute, on one line (as the classic console writes a date). */
-const dueText = (iso: string, lang: string) =>
-  new Date(iso).toLocaleString(lang, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0");
-
-/**
- * Runs one request at a time for a form: busy state, the error message, and no double submit. An answer that comes
- * after the form left the screen (another account, back to the sign-in, another link) is dropped: `fn` gets `live()`
- * and applies its answer only while it is true. `quiet()`: the form shows another way now (a recovery code in place of
- * the app's), so the call under way may still succeed, but its error is not shown there. `ended`: the sign-in is over,
- * the step keeps its message and offers only the way back.
- */
-function useSubmit() {
-  const { t } = useI18n();
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<React.ReactNode>(null);
-  const [ended, setEnded] = React.useState(false);
-  const generation = React.useRef(0);
-  const errors = React.useRef(0);
-  React.useEffect(() => () => void generation.current++, []);
-  /** Runs a sign-in call; false when it failed (its message is shown). */
-  const run = async (fn: (live: () => boolean) => Promise<void>, onError?: (err: unknown) => boolean): Promise<boolean> => {
-    if (busy) return false;
-    const mine = generation.current;
-    const mineErrors = errors.current;
-    const live = () => mine === generation.current;
-    setBusy(true);
-    setError(null);
-    try {
-      await fn(live);
-      return true;
-    } catch (err) {
-      if (live() && mineErrors === errors.current && !onError?.(err)) {
-        setError(refusal(err, t));
-        setEnded(hasEnded(err));
-      }
-      return false;
-    } finally {
-      if (live()) setBusy(false);
-    }
-  };
-  const quiet = () => {
-    errors.current++;
-    setError(null);
-  };
-  return { busy, error, ended, setError, run, quiet };
 }
 
 /** Puts focus back in a field after a refused try, its text selected for retyping, or on the first choice of a list. */
@@ -298,7 +309,9 @@ function FirstStep({
   notice,
   losesTyped,
   onAnswer,
+  onLeft,
   onKey,
+  onKeyLeft,
   onForgot,
 }: {
   methods: AuthMethods;
@@ -307,7 +320,12 @@ function FirstStep({
   /** Over pages holding typed text: single sign-on leaves the page, so it says that text is lost. */
   losesTyped: boolean;
   onAnswer: (a: SignInAnswer, email: string) => Promise<void>;
-  onKey: (key: string) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInAnswer) => void;
+  /** The session of an admin key. */
+  onKey: (started: ConsoleSessionInfo) => Promise<void>;
+  /** The same, once this step is no longer on the page. */
+  onKeyLeft: (started: ConsoleSessionInfo) => void;
   onForgot: (email: string) => void;
 }) {
   const { t } = useI18n();
@@ -328,8 +346,9 @@ function FirstStep({
     setWrongPassword(false);
     void password
       .run(
-        async () => {
-          const answer = await api<SignInAnswer>("/auth/password", { method: "POST", body: { email: v.email, password: v.password, ...(v.tenant ? { tenant: v.tenant } : {}) } });
+        async (live, signal) => {
+          const answer = await signInCall<SignInAnswer>("/auth/password", { email: v.email, password: v.password, ...(v.tenant ? { tenant: v.tenant } : {}) }, signal);
+          if (!live()) return onLeft(answer);
           await onAnswer(answer, v.email.trim());
         },
         (err) => {
@@ -349,9 +368,12 @@ function FirstStep({
   const submitKey = (value: string) => {
     void key
       .run(
-        () => onKey(value),
+        async (live, signal) => {
+          const { session } = await signInCall<ConsoleSessionStarted>("/auth/console-session/key", { key: value }, signal);
+          await (live() ? onKey : onKeyLeft)(session);
+        },
         (err) => {
-          if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) return false;
+          if (!(err instanceof ApiError && err.status === 401)) return false;
           key.setError(t("This key is wrong or has been revoked. Check it, or ask your administrator for a new one."));
           return true;
         },
@@ -399,10 +421,10 @@ function Forgot({ email, onSent, onBack }: { email: string; onSent: (email: stri
       error={error}
       busy={busy}
       onSubmit={(address) =>
-        void run(async () => {
+        void run(async (live) => {
           // The link in the e-mail opens this console (the server sends the classic one's while this one is a preview off).
           await api("/auth/forgot-password", { method: "POST", body: { email: address, console: "new" } });
-          onSent(address.trim());
+          if (live()) onSent(address.trim());
         })
       }
       onBack={onBack}
@@ -413,11 +435,14 @@ function Forgot({ email, onSent, onBack }: { email: string; onSent: (email: stri
 function SecondFactor({
   step,
   onAnswer,
+  onLeft,
   onRestart,
   onMode,
 }: {
   step: Extract<Step, { kind: "second-factor" }>;
   onAnswer: (a: SignInAnswer) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInAnswer) => void;
   onRestart: (email?: string) => void;
   onMode: (mode: SecondFactorMode) => void;
 }) {
@@ -431,9 +456,10 @@ function SecondFactor({
     const { signal } = (prompt.current = new AbortController());
     setWay("passkey");
     void run(
-      async (live) => {
-        const answer = await passkeySignIn(step.pending, signal);
-        if (live()) await onAnswer(answer);
+      async (live, left) => {
+        const answer = await passkeySignIn(step.pending, signal, left);
+        if (!live()) return onLeft(answer);
+        await onAnswer(answer);
       },
       (err) => {
         const own = passkeyWords(err, t);
@@ -445,11 +471,12 @@ function SecondFactor({
   const submit = (code: string) => {
     setWay("code");
     return run(
-      async (live) => {
-        const answer = await api<SignInAnswer>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } });
+      async (live, signal) => {
+        const answer = await signInCall<SignInAnswer>("/auth/second-factor", { pending: step.pending, code }, signal);
         codeUsed(code);
         // "Change account" or "Back to sign-in" meanwhile: this sign-in is over, its answer goes nowhere.
-        if (live()) await onAnswer(answer);
+        if (!live()) return onLeft(answer);
+        await onAnswer(answer);
       },
       (err) => {
         if (!(step.mode === "recovery" && err instanceof ApiError && err.reason === "code_wrong")) return false;
@@ -489,12 +516,15 @@ function Setup({
   due,
   onTotp,
   onAnswer,
+  onLeft,
   onRestart,
 }: {
   step: Extract<Step, { kind: "setup" }>;
   due: string | null;
   onTotp: (setup: TotpSetup) => void;
   onAnswer: (a: SignInAnswer) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInAnswer) => void;
   onRestart: (email?: string) => void;
 }) {
   const { busy, error, ended, run } = useSubmit();
@@ -510,11 +540,17 @@ function Setup({
       ended={ended}
       onTotp={() => {
         setPressed("app");
-        void run(async () => onTotp(await api<TotpSetup>("/auth/setup/totp", { method: "POST", body })));
+        void run(async (live, signal) => {
+          const setup = await signInCall<TotpSetup>("/auth/setup/totp", body, signal);
+          if (live()) onTotp(setup);
+        });
       }}
       onLater={() => {
         setPressed("later");
-        void run(async () => onAnswer(await api<SignInAnswer>("/auth/setup/postpone", { method: "POST", body })));
+        void run(async (live, signal) => {
+          const answer = await signInCall<SignInAnswer>("/auth/setup/postpone", body, signal);
+          return live() ? onAnswer(answer) : onLeft(answer);
+        });
       }}
       onRestart={() => onRestart(step.email)}
     />
@@ -530,11 +566,14 @@ function SetPasswordLink({
   token,
   forgotPassword,
   onAnswer,
+  onLeft,
   onLeave,
 }: {
   token: string;
   forgotPassword: boolean;
   onAnswer: (a: SignInAnswer, email: string) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInAnswer) => void;
   /** Away from the link: to the sign-in, or to "Forgot password?" for a new link. */
   onLeave: (to?: "forgot") => void;
 }) {
@@ -574,10 +613,10 @@ function SetPasswordLink({
   const link = info.data;
   const submit = (password: string) =>
     void run(
-      async (live) => {
-        const answer = await api<SignInAnswer>("/auth/password-link", { method: "POST", body: { token, password } });
+      async (live, signal) => {
+        const answer = await signInCall<SignInAnswer>("/auth/password-link", { token, password }, signal);
         // Left meanwhile (another link, back to the sign-in): this answer is not for the screen now.
-        if (!live()) return;
+        if (!live()) return onLeft(answer);
         forgetLinkToken();
         // The code step names this link's account, not one typed earlier in this tab.
         await onAnswer(answer, link.email);

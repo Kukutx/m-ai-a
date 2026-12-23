@@ -154,7 +154,7 @@ describe("Conversations: the folded filters", () => {
     // edge (no padding of its own).
     expect(clear.closest("div")!.querySelector('[role="status"]')).toBeTruthy();
     expect(clear.getAttribute("data-size")).toBe("inline");
-    // On a touch screen a finger's target (2.75rem), its line's height given back (measured: the filters' e2e).
+    // On a touch screen a finger's target (the token's), its line's height given back (measured: the filters' e2e).
     expect(clear.className).toContain("pointer-coarse:min-h-(--target-touch)");
     expect(clear.className).toContain("pointer-coarse:-my-3");
   });
