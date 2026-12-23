@@ -1,5 +1,7 @@
 // The filters above a list on a phone (1.0.56, static/admin/lib/filters.js): each filter's name stands over its field,
 // every field is as wide as the list below, and no placeholder is cut; with the text as it comes, at 125 % and at 200 %.
+// Since 1.0.58 every page has the Inbox's «Filters» (lib/filters.js filterPanel): the fields are in a panel over the list,
+// and a search shares its line with the button.
 // The audit log's two days stand side by side where both show whole. A wider screen keeps the filters on a row.
 import { randomUUID } from "node:crypto";
 import { expect, fromSources, seed, signIn, test, withTestDatabase } from "./helpers.js";
@@ -48,6 +50,8 @@ const filters = (page) =>
       for (const field of row.querySelectorAll("select,input:not([type=checkbox],[type=radio],[type=file])")) {
         if (!field.checkVisibility() || field.closest("form form, .ib-filters>form")) continue;
         const label = field.closest("label");
+        const button = field.closest(".filter-panel") ? null : row.querySelector(":scope>.filters-btn");
+        const end = button?.checkVisibility() ? button.getBoundingClientRect().left - parseFloat(getComputedStyle(row).columnGap) : edge.right;
         const name = document.createRange();
         name.selectNodeContents(label);
         name.setEndBefore(field);
@@ -62,7 +66,7 @@ const filters = (page) =>
         if (words.some((r) => r.bottom > box.top)) wrong.push("its name is not over it");
         if (words.length && hint) wrong.push("its name and its placeholder both");
         if (hint && ruler.measureText(hint).width > room + 1) wrong.push(`its placeholder is cut: ${Math.ceil(ruler.measureText(hint).width)} px in ${Math.floor(room)}`);
-        if (field.type !== "date" && (Math.abs(box.left - edge.left) > 1 || Math.abs(box.right - edge.right) > 1)) wrong.push(`from ${Math.round(box.left)} to ${Math.round(box.right)}, not ${Math.round(edge.left)} to ${Math.round(edge.right)}`);
+        if (field.type !== "date" && (Math.abs(box.left - edge.left) > 1 || Math.abs(box.right - end) > 1)) wrong.push(`from ${Math.round(box.left)} to ${Math.round(box.right)}, not ${Math.round(edge.left)} to ${Math.round(end)}`);
         if (box.left < edge.left - 1 || box.right > edge.right + 1) wrong.push("past the edge");
         if (!row.closest(".card,dialog,.ib") && list && (Math.abs(edge.left - list.left) > 1 || Math.abs(edge.right - list.right) > 1)) wrong.push("not as wide as the list below");
         if (box.height < 44) wrong.push(`${box.height} px tall`);
@@ -88,11 +92,12 @@ test("each filter's name over its field, every field as wide as the list, nothin
     await pressInRow(row, sources[kind].name, action);
     await expect(page.locator("dialog[open] .filters")).toBeVisible();
   };
+  const open = () => shown(page).getByRole("button", { name: /^Filters/ }).click();
   const PAGES = {
-    audit: { fields: ["What was changed", "From", "To", "Name or ID of what was changed"] },
-    conversations: { fields: ["Search titles and people", "Channel", "Assistant", "Last activity"], open: () => shown(page).getByRole("button", { name: /^Filters/ }).click() },
-    inbox: { fields: ["Channel", "Assistant"], open: () => shown(page).getByRole("button", { name: /^Filters/ }).click() },
-    insights: { fields: ["Channel", "Assistant"] },
+    audit: { fields: ["What was changed", "From", "To", "Name or ID of what was changed"], open },
+    conversations: { fields: ["Search titles and people", "Channel", "Assistant", "Last activity"], open },
+    inbox: { fields: ["Channel", "Assistant"], open },
+    insights: { fields: ["Channel", "Assistant"], open },
     overview: { fields: ["One row per", "Split by"], open: () => shown(page).locator("summary", { hasText: "Usage and performance" }).click() },
     "a test set": { fields: ["Assistant", "Version"], go: async () => {
       await page.evaluate((id) => (location.hash = `#/evals/${id}`), suite.id);
@@ -137,6 +142,8 @@ test("the audit log's two days share a line where both show whole, in equal colu
   await goTo(page, "audit");
   const from = shown(page).getByLabel("From", { exact: true });
   const to = shown(page).getByLabel("To", { exact: true });
+  // On a phone they are in the panel behind «Filters», which stays open as the screen changes.
+  await shown(page).getByRole("button", { name: /^Filters/ }).click();
   await from.fill("2026-12-20");
   await to.fill("2026-12-22");
   /** The two fields, and the width each needs for its date and its calendar mark. */

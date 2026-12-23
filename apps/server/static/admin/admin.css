@@ -290,6 +290,7 @@ input,textarea,select{font:inherit;color:var(--fg);background:var(--field);borde
 /* A placeholder is an example, not a value: the regular weight in the theme's placeholder colour (AA on the field, light
    and dark), while a typed value keeps the label's weight; Chrome's own grey failed AA. */
 input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1;font-weight:400}
+input:placeholder-shown{text-overflow:ellipsis}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
 /* Read-only values look different from fields that can be changed (also a disabled select or secret field). */
 input[readonly],textarea[readonly],input:disabled:not([type=checkbox]):not([type=radio]),select:disabled{background:var(--code)}
@@ -350,6 +351,11 @@ td>strong:has(+.badge){margin-inline-end:2px}
 .msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
 /* A conversation's open request: its state, and the link to it in the Inbox right after it (on the next line when short of room). */
 .cv-request{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-3)}
+/* A finger's area around a link that stands alone, the drawing as it is. */
+@media (hover:none),(max-width:760px){
+  :is(.cv-request a,.lone-link){position:relative}
+  :is(.cv-request a,.lone-link)::after{content:"";position:absolute;inset:-12px -8px}
+}
 .msg .who:has(.btn){margin-bottom:4px}
 .msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 /* A reply's «Corrected on …» in its speaker's line reads as a sentence, not as the speaker's name. */
@@ -473,22 +479,15 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 /* min-width:0: on a phone with larger text the field's own width (20 characters) passed a dialog's edge. */
 .toolbar input[type=search]{flex:1 1 220px;max-width:340px;width:auto;min-width:0}
 .toolbar select{width:auto}
-/* Conversations' toolbar: on a wider screen its filters sit in the row; on a phone they are behind «Filters» and the
-   formats behind «Export» (views/conversations.js), and a row leaves the visitor's inner id to the conversation's detail. */
-.cv-filters{display:contents}
-.cv-filters-btn,.cv-export-menu{display:none}
+/* Conversations' toolbar: on a wider screen its filters sit in the row; on a phone they are behind «Filters» (.filter-panel)
+   and the formats behind the title's «Export» (views/conversations.js), and a row leaves the visitor's inner id to the
+   conversation's detail. */
 /* «Clear filters» keeps its place while there is nothing to clear, so the list does not move when a filter is chosen. */
 .cv-clear.idle{visibility:hidden}
 .cv-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
 .cv-foot>[aria-live]:not(:empty){padding-block:var(--space-2)}
 @media (min-width:601px){.cv-clear{padding-inline:10px}.cv-clear-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:600px){
-  .cv-filters-btn,.cv-export-menu{display:inline-flex}
-  .cv-filters-btn.on{border-color:var(--accent);color:var(--accent)}
-  /* Gmail's and GitHub's phone filters: the row of buttons stays where it is, the panel opens under it with one
-     filter to a line («Filters above a list»). */
-  .cv-filters{display:none;order:1;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:var(--space-3);min-width:0}
-  .cv-filters.open{display:flex}
   .cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
   .cv-clear.idle,.cv-clear-x{display:none}
   .cv-toolbar>.cv-gap,.cv-export{display:none!important}
@@ -894,6 +893,14 @@ a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 .attention>li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;row-gap:0;align-items:baseline}
 .attention>li>.badge{margin-top:0;justify-self:start}
 .attention>li>:not(.badge){grid-column:2}
+/* On a phone the whole line opens it, as «Getting started» above, with a line between them. */
+@media (max-width:760px){
+  .attention{row-gap:0;margin-block:-8px}
+  .attention>li{padding:12px 0}
+  .attention>li+li{border-top:1px solid var(--border)}
+  .attention>li:has(>a){position:relative}
+  .attention>li>a::after{content:"";position:absolute;inset:0}
+}
 :is(details.fold,details.small:where(:not(.fm-more)))>summary{cursor:pointer;list-style:none}
 /* Its words hang after the mark, so a second line starts under the first. */
 :is(details.fold:not(.other-ways),details.small:where(:not(.fm-more)))>summary{padding-inline-start:22px;text-indent:-22px}
@@ -1001,8 +1008,18 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
 @media (max-width:760px){
   table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}
   table.stacked.cv-list>tbody>tr>td{padding:0}
-  table.stacked.cv-list>tbody>tr>td:first-child{grid-column:1/-1;min-width:0;padding-inline-end:52px}
-  table.stacked.cv-list>tbody>tr>td.row{position:absolute;top:10px;inset-inline-end:0}
+  table.stacked.cv-list>tbody>tr>td:first-child{grid-column:1/-1;min-width:0;padding-inline-end:40px}
+  /* «⋯», as tall as a finger, on the middle of the title's first line; in sight on every row, so only its dots are drawn,
+     as on a wide screen (look.css), and they end where the words do. */
+  table.stacked.cv-list>tbody>tr>td.row{position:absolute;top:calc(10px + (1lh - var(--row-action-h))/2);inset-inline-end:-12px;z-index:1}
+  table.stacked.cv-list>tbody>tr>td.row .row-more{border-color:transparent;background:transparent;color:var(--muted)}
+  table.stacked.cv-list>tbody>tr>td.row .row-more:is(:focus-visible,[aria-expanded="true"]){background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--fg)}
+  /* The card has its own room above the first one. */
+  table.stacked.cv-list>tbody>tr:first-child:not([hidden]){padding-top:0}
+  table.stacked.cv-list>tbody>tr:first-child>td.row{top:calc((1lh - var(--row-action-h))/2)}
+  /* The whole row opens it: a title of one line needs no taller button, which left an empty strip under it. */
+  table.stacked.cv-list .cell-btn{position:static;min-height:0}
+  table.stacked.cv-list .cell-btn::after{content:"";position:absolute;inset:0}
   table.stacked.cv-list>tbody>tr>td.row>*{margin:0}
   table.stacked.cv-list>tbody>tr>td:is(:nth-child(2),:nth-child(3),:nth-child(4)){grid-row:2;margin-top:2px;white-space:nowrap;font-size:var(--text-xs);color:var(--muted)}
   table.stacked.cv-list>tbody>tr>td:nth-child(2){min-width:0;overflow:hidden}
@@ -1206,18 +1223,34 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-mark{flex:none;min-width:1ch;font-weight:700;text-align:center}
 .sf-mark.changed{color:var(--accent);font-size:1.25rem;line-height:0}
 .sf-mark.bad{color:var(--danger)}
-/* The button that opens the categories on a phone: the same field and arrow as the Inbox's views (inbox.css). */
-.sf-pick{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 14px 4px 12px;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--panel);font-weight:600;line-height:1.35}
+/* The button that opens the categories on a phone: the same field and arrow as the Inbox's views (inbox.css). The category
+   has the whole line, with the room of its mark kept; what waits in the others is a line under it. */
+.sf-pick{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(0,max-content) 1fr auto;align-items:center;align-content:center;column-gap:8px;width:100%;min-height:44px;padding:4px 14px 4px 12px;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--panel);font-weight:600;line-height:1.35}
 .sf-pick:hover{background:var(--hover)}
 .sf-pick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.sf-pick-name{min-width:0;overflow-wrap:anywhere}
-.sf-pick::after{content:"";flex:none;width:6px;height:6px;margin-inline-start:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+/* Its words change as a field is left: a tap on them is a tap on the button. */
+.sf-pick>*{pointer-events:none}
+.sf-pick-name{overflow-wrap:break-word}
+.sf-pick>.sf-mark{justify-self:start;min-width:.75rem}
+.sf-pick-others{display:flex;align-items:center;gap:4px;grid-area:2/1/auto/3;min-width:0;font-size:.8125rem;font-weight:500;color:var(--muted);white-space:nowrap}
+.sf-pick-others:empty{display:none}
+.sf-pick-others>:not(.sf-pick-other){flex:none}
+.sf-pick-other{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sf-pick-other.bad{color:var(--danger)}
+.sf-pick::after{content:"";grid-area:1/3/span 2/auto;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
 .sf-pick[aria-expanded="true"]::after{transform:translateY(1px) rotate(-135deg)}
 .sf-main{min-width:0;overflow:auto;padding:var(--space-6) var(--space-8) var(--space-8);scroll-padding:var(--space-6)}
 .sf-panel{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5)}
 .sf-panel:focus{outline:none}
 .sf-head h3{margin:0;font-size:1.125rem;line-height:1.3;font-weight:650;letter-spacing:-.005em}
 .sf-head p{margin:4px 0 0;font-size:.84375rem}
+/* On a phone the button above names the category: its heading there is for screen readers. */
+@media (max-width:760px){
+  .sf-head{position:relative}
+  .sf-head h3{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .sf-head p{margin-top:0}
+  .sf-head:not(:has(p))+.sf-body{margin-top:calc(-1*var(--space-5))}
+}
 .sf-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
 .sf-group{border:1px solid var(--border);border-radius:var(--radius);padding:var(--space-4) var(--space-5) var(--space-5);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4);background:var(--panel)}
 .sf-group>h4{margin:0;font-size:.875rem;font-weight:650}
@@ -1621,11 +1654,35 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   .filter-short>.filter-name{display:none}
   .filter-short>input::placeholder{color:var(--placeholder)}
   /* Two days side by side where both show whole; the room before Chrome's calendar mark goes to the date. */
-  .filters>.filter-days{flex:1 1 calc(50% - var(--space-2)/2);gap:var(--space-3) var(--space-2)}
-  .filters>.filter-days>label{flex:1 1 calc(50% - var(--space-2)/2);min-width:10.25em}
+  .filters :where(.filter-days){flex:1 1 calc(50% - var(--space-2)/2);gap:var(--space-3) var(--space-2)}
+  .filters .filter-days>label{flex:1 1 calc(50% - var(--space-2)/2);min-width:10.25em}
   .filter-days ::-webkit-calendar-picker-indicator{margin-inline-start:var(--space-1)}
 }
 @media screen and (max-width:600px){.filters>:is(.filter,.filter-days,label.check:has(>:is(select,input:not([type=checkbox],[type=radio])))){flex-basis:100%}}
+/* «Filters» (lib/filters.js filterPanel): on a wide screen the panel is part of its row; on a phone it opens over the list,
+   which does not move, from a button drawn as the Inbox's, beside the search or at the end of the title's line. */
+.filter-panel{display:contents}
+.filters-btn,.head-acts{display:none}
+@media screen and (max-width:600px){
+  .filters:has(>.filter-panel){position:relative;flex-wrap:nowrap;align-items:end}
+  .filters>.filter:has(~.filters-btn),.filters:has(>.filter-panel)>input[type=search]{flex:1 1 0;min-width:0;max-width:none}
+  .filter-panel.open{position:absolute;top:calc(100% + 18px);inset-inline:0;z-index:5;display:flex;flex-direction:column;align-items:stretch;gap:var(--space-3)}
+  .filter-panel:not(.open){display:none}
+  .filter-panel::before{content:"";position:absolute;inset:-12px -10px;z-index:-1;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
+  .filters .filter-panel>*{flex:none;min-width:0;max-width:none}
+  .filters-btn{display:inline-flex;flex:none;align-items:center;gap:6px;padding-inline:10px;white-space:nowrap}
+  .filters-btn:not(.on){margin-inline-end:-10px}
+  .btn.filters-btn.on{color:var(--active-fg);background:var(--fill-active)}
+  .filters-btn::after{content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+  .filters-btn[aria-expanded="true"]::after{transform:translateY(1px) rotate(-135deg)}
+  /* As tall as a finger, the title's line as it was. */
+  .page-head>.head-acts{display:flex;flex:none;align-items:center;margin-block:-8px;margin-inline:auto 0}
+  .head-acts .row-act{--row-action-h:44px;margin-inline-end:-12px}
+  .head-acts .row-act[aria-busy="true"]{opacity:.4}
+  /* Right under the title: its row begins where the title's line ends. */
+  .source-filters>.filter-panel.open{top:12px}
+  .beside-title{display:none}
+}
 /* Text at twice its size on a phone: a short placeholder is cut too, and its words stand over the field. */
 @media screen and (max-width:16em){
   .filter-short>.filter-name{display:inline}
