@@ -2,7 +2,7 @@
 // button and with the keyboard; kept in the browser and there before the first paint; the page beside it never scrolls
 // sideways, with the installation's frame on and off.
 import { expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectCardGoesStraight, expectCardReached, expectNextPressWorks, expectNoFocusOnEdge, expectNothingMoves, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectRowsStay, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
+import { CLASSIC, expectCardGoesStraight, expectCardReached, expectNextPressWorks, expectNoFocusOnEdge, expectNothingMoves, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectOneStep, expectPlaceWhateverIsDone, expectRowsStay, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
 
 const KEPT = "m-ai-a-admin-side";
 const [USUAL, NARROW, WIDE, RAIL] = [248, 210, 320, 60];
@@ -641,6 +641,24 @@ for (const [how, options] of [["the mouse", {}], ["the keyboard", { keys: true }
     await expectNextPressWorks(page, CLASSIC, ENTRIES, options);
   });
 
+for (const as of [undefined, "longer", "shorter"])
+  test(`with less motion the menu folds and opens in one step, to where it goes with motion: the page ${as ?? "as it is"}`, async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await setFrame(request, false);
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectOneStep(page, CLASSIC, { as });
+  });
+
+test("whatever is done with the menu and the page, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {
+  test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 15));
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await setFrame(request, false);
+  await signIn(page, { lang: "it" });
+  await width(page);
+  await expectPlaceWhateverIsDone(page, CLASSIC);
+});
+
 test("after a pull with the pointer the next key is not the edge's", async ({ page, request }) => {
   await setFrame(request, false);
   await signIn(page);
@@ -839,6 +857,15 @@ test.describe("with a finger", () => {
     await width(page);
     await expectOnePressOfTwo(page, CLASSIC, { touch: true });
     await expectNextPressWorks(page, CLASSIC, ENTRIES, { touch: true });
+  });
+
+  test("whatever is done with taps, however quickly, the menu comes to rest where it has to be", async ({ page, request }) => {
+    test.setTimeout(60_000 + 4_000 * Number(process.env.E2E_ROUNDS ?? 15));
+    await page.setViewportSize({ width: 1280, height: 768 });
+    await setFrame(request, false);
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectPlaceWhateverIsDone(page, CLASSIC, { touch: true });
   });
 
   test("everything in the menu is big enough, and the edge lies over no control, of the menu or of a page", async ({ page, request }) => {

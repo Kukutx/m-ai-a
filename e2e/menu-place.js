@@ -26,15 +26,16 @@ export const APP = {
 export const longPage = (page, { main }) => page.locator(main).last().evaluate((el) => void (el.style.paddingBottom = "2400px"));
 
 /**
- * Makes the page, and those opened after it, longer (text) or shorter (a picture) as the menu beside it takes more room, by
- * some hundred px: at its end the browser moves such a page while the menu is on its way.
+ * Makes the page, and those opened after it, longer (text) or shorter (pictures) as the menu beside it takes more room, by some
+ * hundred px at its head and at its foot: the browser then moves the page, to keep what is read or because it ends earlier.
  */
 export const livelyPage = (page, { main }, as) =>
   page.locator(main).last().evaluate((el, as) => {
     const part = document.createElement("div");
-    if (as === "longer") part.textContent = "A page with much to read has more lines where it is narrower. ".repeat(150);
-    else part.style.aspectRatio = "1 / 2";
-    el.append(part);
+    if (as === "longer") part.textContent = "A page with much to read has more lines where it is narrower. ".repeat(100);
+    else part.style.aspectRatio = "1 / 1.2";
+    el.prepend(part);
+    el.append(part.cloneNode(true));
   }, as);
 
 /** Before the sign-in: a person of an organisation, as the server could send them: their card has a line for each. */
@@ -117,7 +118,8 @@ export async function expectRowsStay(page, where, { label }) {
  * the page at its top. The same on a page that has moved, in its middle and at its end. `label`: of the page beside it.
  */
 export async function expectCardGoesStraight(page, { card, fold, edge }, { speeds = [24], rail, label = "" }) {
-  const press = () => page.evaluate((fold) => document.querySelector(fold).click(), fold);
+  // As a frame begins: between a press and the next frame the places are not yet those that are drawn.
+  const press = () => page.evaluate((fold) => new Promise((ok) => requestAnimationFrame(() => ok(document.querySelector(fold).click()))), fold);
   // `by` px at a time, each drawn before the next.
   const pull = (to, by) => async () => {
     const { x, width } = await page.locator(edge).boundingBox();
@@ -194,22 +196,25 @@ export async function expectCardReached(page, where, { folded, tall, label }) {
 const pressAt = (page, { x, y }, touch) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 
 /**
- * Where a person presses a part of the menu, also on its way: its picture, as soon as nothing covers it. `goes`: the rows go
- * "up" as the menu folds and "down" as it opens, less than their height; there they still are when the press comes.
+ * Where a person presses a part of the menu, also on its way: on its picture, and where the part is now as well as at the end of
+ * its way, so that it is still there when the press comes. Nothing while something covers it.
  */
-const place = async (page, selector, goes) => {
-  const found = await page.waitForFunction(
-    ([s, goes]) => {
-      const part = document.querySelector(s);
-      const [r, i] = [part, part.querySelector("svg, .avatar, [data-slot=avatar]") ?? part].map((el) => el.getBoundingClientRect());
-      const at = { x: i.left + i.width / 2, y: goes === "up" ? r.top + 7 : goes === "down" ? r.bottom - 7 : r.top + r.height / 2 };
-      return part.contains(document.elementFromPoint(at.x, at.y)) && at;
-    },
-    [selector, goes],
-    { timeout: 2000 },
-  );
-  return found.jsonValue();
+const spot = (selector) => {
+  const part = document.querySelector(selector);
+  const picture = part.querySelector("svg, .avatar, [data-slot=avatar]") ?? part;
+  const boxes = () => [picture, part].map((el) => el.getBoundingClientRect());
+  const now = boxes();
+  const ends = (a) => a.effect.getComputedTiming().endTime;
+  const going = document.getAnimations().filter((a) => a.playState === "running" && Number.isFinite(ends(a))).map((a) => [a, a.currentTime]);
+  for (const [a] of going) a.currentTime = ends(a);
+  const end = boxes();
+  for (const [a, t] of going) a.currentTime = t;
+  const [left, right] = [Math.max(now[0].left, end[0].left), Math.min(now[0].right, end[0].right)];
+  const [top, bottom] = [Math.max(now[1].top, end[1].top), Math.min(now[1].bottom, end[1].bottom)];
+  const at = { x: (left + right) / 2, y: (top + bottom) / 2 };
+  return right - left >= 4 && bottom - top >= 4 && part.contains(document.elementFromPoint(at.x, at.y)) && at;
 };
+const place = async (page, selector) => (await page.waitForFunction(spot, selector, { timeout: 2000 })).jsonValue();
 
 /**
  * Two presses in the same place, with the mouse or with a finger, on the button that folds the menu and on the one that opens
@@ -267,7 +272,7 @@ export async function expectNextPressWorks(page, where, entries, { touch = false
       await pressAt(page, await place(page, where.fold), touch);
       if (wait) await page.waitForTimeout(wait);
       if (keys) await page.locator(entry).press("Enter");
-      else await pressAt(page, await place(page, entry, wait < 200 && (does === "folded" ? "up" : "down")), touch);
+      else await pressAt(page, await place(page, entry), touch);
       await expect(page, said).toHaveURL(address, { timeout: 2500 });
       await page.waitForTimeout(450);
     }
@@ -280,6 +285,151 @@ export async function expectNextPressWorks(page, where, entries, { touch = false
     await expect(page.locator(where.menu)).toBeHidden();
     await page.waitForTimeout(450);
   }
+}
+
+/**
+ * With less motion the menu goes to its other place in one step: every frame drawn after a press, at whatever moment between two
+ * frames it comes, has the card where it stays, which is where it is with motion too. The page at its top, middle and end, as it
+ * is and longer or shorter as the menu opens. `times` (E2E_TIMES): how often each, after the first time with motion.
+ */
+export async function expectOneStep(page, where, { as, times = Number(process.env.E2E_TIMES ?? 1) }) {
+  if (as) await livelyPage(page, where, as);
+  for (const [width, height] of [[1526, 790], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    for (const share of [0, 0.5, 1]) {
+      const ends = { false: [], true: [] };
+      for (let i = 0; i <= times; i++)
+        for (const open of [false, true]) {
+          // The first time with motion.
+          await page.emulateMedia({ reducedMotion: i ? "reduce" : "no-preference" });
+          // Always from the page's top: where a tall menu is depends on the way the page has come.
+          for (const to of [0, share]) {
+            await page.evaluate((share) => scrollTo({ top: share * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" }), to);
+            await page.waitForTimeout(to ? 250 : 80);
+          }
+          const tops = await page.evaluate(
+            async ([fold, card, late]) => {
+              const [drawn, frame] = [[], () => new Promise((ok) => requestAnimationFrame(ok))];
+              let [frames, pressed, on] = [0, Infinity, true];
+              requestAnimationFrame(function step() {
+                if (!on) return;
+                const [mine, after] = [++frames, new MessageChannel()];
+                // Read once the frame is drawn; one that had begun before the press shows what was before it.
+                after.port1.onmessage = () => mine > pressed && drawn.push(document.querySelector(card).getBoundingClientRect().top);
+                after.port2.postMessage(0);
+                requestAnimationFrame(step);
+              });
+              await frame();
+              await new Promise((ok) => setTimeout(ok, late));
+              document.querySelector(fold).click();
+              pressed = frames;
+              await new Promise((ok) => setTimeout(ok, 500));
+              on = false;
+              return drawn;
+            },
+            [where.fold, where.card, (i * 5) % 16],
+          );
+          const said = `${width}x${height}, the page ${as ?? "as it is"}, at ${share}, ${open ? "opened" : "folded"}, time ${i}: ${tops.map((t) => Math.round(t * 10) / 10).join(" ")}`;
+          const last = tops.at(-1);
+          if (i) for (const top of tops) expect(Math.abs(top - last), said).toBeLessThanOrEqual(0.6);
+          ends[open].push(last);
+          expect(Math.abs(last - ends[open][0]), `${said}; the times before ${ends[open]}`).toBeLessThanOrEqual(1);
+        }
+    }
+  }
+}
+
+/** Numbers in a row, the same for the same seed. */
+const numbers = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+};
+
+/** Where the menu is, and what is not as it has to be once nothing moves. */
+const restingPlace = (page, where) =>
+  page.evaluate(({ side, card }) => {
+    const menu = document.querySelector(side);
+    const column = menu.parentElement;
+    const [m, c, k] = [menu, column, document.querySelector(card)].map((el) => el.getBoundingClientRect());
+    const values = [...column.style].filter((name) => name.startsWith("--")).map((name) => `${name}: ${column.style.getPropertyValue(name)}`);
+    const wrong = values.filter((v) => !/: (-?[\d.]+(e-?\d+)?px|[\d.]+)$/.test(v));
+    if (column.hasAttribute("data-turns")) wrong.push("still on its way");
+    // Its foot never over the window's bottom, its top never under the window's; and always in its column.
+    const lowest = c.bottom - m.height;
+    const [least, most] = [innerHeight - m.height, Math.max(0, innerHeight - m.height)].map((at) => Math.max(c.top, Math.min(at, lowest)));
+    if (!(m.top >= least - 1 && m.top <= most + 1)) wrong.push(`its top at ${m.top}, not from ${least} to ${most}`);
+    const end = scrollY > 0 && scrollY >= document.documentElement.scrollHeight - innerHeight - 1;
+    if (end && !(k.bottom <= innerHeight + 1)) wrong.push(`the card's foot at ${k.bottom}, the window's at ${innerHeight}`);
+    return { top: m.top, foot: m.bottom, wrong, values };
+  }, where);
+
+/**
+ * Whatever a person does with the menu and the page, however quickly, the menu comes to rest where it has to be: rounds of a few
+ * things done at random (E2E_ROUNDS, E2E_SEED), each with a second of rest. Then a new measure moves nothing; and, every tenth
+ * round, the menu is where it is in the same page loaded anew. `touch`: with a finger.
+ */
+export async function expectPlaceWhateverIsDone(page, where, { touch = false, rounds = Number(process.env.E2E_ROUNDS ?? 15), seed = Number(process.env.E2E_SEED ?? 412) } = {}) {
+  const next = numbers(seed);
+  const one = (of) => of[Math.floor(next() * of.length)];
+  const now = { text: 100, window: [1280, 768], length: 0 };
+  const scroll = (share) => page.evaluate((share) => scrollTo({ top: share * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" }), share);
+  const does = {
+    press: async () => {
+      const at = await page.evaluate(spot, where.fold);
+      if (at) await pressAt(page, at, touch);
+      else await does.click();
+    },
+    click: () => page.evaluate((fold) => document.querySelector(fold).click(), where.fold),
+    key: async () => {
+      await page.evaluate((fold) => document.querySelector(fold).focus({ preventScroll: true }), where.fold);
+      await page.keyboard.press("Enter");
+    },
+    text: (to = one([100, 118, 125, 150])) => page.evaluate((to) => void (document.documentElement.style.fontSize = to === 100 ? "" : `${to}%`), (now.text = to)),
+    motion: () => page.emulateMedia({ reducedMotion: one(["reduce", "no-preference"]) }),
+    window: ([width, height] = one([[1280, 420], [1280, 560], [1280, 720], [1366, 768], [1526, 790], [1280, 1100]])) => page.setViewportSize({ width, height }).then(() => (now.window = [width, height])),
+    length: (to = one([0, 700, 2400])) => page.locator(where.main).last().evaluate((el, to) => void (el.style.paddingBottom = to ? `${to}px` : ""), (now.length = to)),
+    scroll: (to = one([0, 0.3, 0.5, 1])) => scroll(to),
+    wheel: () => page.mouse.wheel(0, one([-900, -200, 200, 900])),
+  };
+  // A finger has no wheel; folding and opening come more often than the rest.
+  const all = [...["press", "press", "click", "key", "key"], ...Object.keys(does).filter((name) => !touch || name !== "wheel")];
+  const said = [];
+  for (let round = 1; round <= rounds; round++) {
+    const done = [];
+    for (let i = 0, n = 2 + Math.floor(next() * 5); i < n; i++) {
+      const [name, pause] = [one(all), one([0, 4, 16, 50, 90, 120, 200, 500])];
+      done.push(`${name}, ${pause} ms`);
+      await does[name]();
+      if (pause) await page.waitForTimeout(pause);
+    }
+    await page.waitForTimeout(1000);
+    said.push(done.join("; "));
+    const about = () => `seed ${seed}, round ${round}, ${JSON.stringify(now)}, after: ${said.slice(-3).join(" | ")}`;
+    const at = await restingPlace(page, where);
+    expect(at.wrong, `${about()}; ${at.values.join(", ")}`).toEqual([]);
+    await page.evaluate(() => dispatchEvent(new Event("resize")));
+    expect((await restingPlace(page, where)).top, `${about()}: measured again`).toBeCloseTo(at.top, 0);
+    if (round % 10) continue;
+    const seen = [];
+    for (const anew of [false, true]) {
+      if (anew) {
+        await page.reload();
+        await page.locator(where.fold).waitFor();
+        for (const name of ["text", "length"]) await does[name](now[name]);
+        await page.waitForTimeout(1000);
+      }
+      for (const share of [0, 0.6]) {
+        await scroll(share);
+        await page.waitForTimeout(400);
+      }
+      seen.push(await restingPlace(page, where));
+    }
+    expect(seen[1].wrong, `${about()}: loaded anew`).toEqual([]);
+    for (const part of ["top", "foot"]) expect(Math.abs(seen[0][part] - seen[1][part]), `${about()}: ${part} ${seen[0][part]}, loaded anew ${seen[1][part]}`).toBeLessThanOrEqual(1);
+  }
+  console.log(`${rounds} rounds of the menu at random${touch ? " with a finger" : ""}: seed ${seed}`);
 }
 
 /** The edge pulled and let go, or given up with Escape, leaves the focus where it was: the next keys neither draw a frame on it nor move it. */
