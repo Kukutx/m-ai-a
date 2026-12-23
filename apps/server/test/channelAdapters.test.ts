@@ -397,12 +397,14 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
     });
 
     it("keeps the test message's number out of the audit log, and takes its own address off Telegram when deleted", async () => {
-      expect(await admin("POST", `/widgets/${widgetId}/channel/test`, { to: "8888", text: "Test from the console" }, 200)).toMatchObject({ ok: true });
-      expect(sends().at(-1)!.body).toMatchObject({ chat_id: "8888" });
+      // Long enough not to come up by chance in the entry's ids.
+      const to = "8888012345678";
+      expect(await admin("POST", `/widgets/${widgetId}/channel/test`, { to, text: "Test from the console" }, 200)).toMatchObject({ ok: true });
+      expect(sends().at(-1)!.body).toMatchObject({ chat_id: to });
       const audit = await admin("GET", "/audit-log?action=channels", undefined, 200);
       const entry = audit.items.find((e: { action: string }) => e.action === "channels.test");
       expect(entry.changes).toEqual({ to: "[redacted]", text: "Test from the console" });
-      expect(JSON.stringify(entry)).not.toContain("8888");
+      expect(JSON.stringify(entry)).not.toContain(to);
       // The bot's address is this channel's again (the test before set the same bot to another channel).
       await admin("POST", `/widgets/${widgetId}/channel/register`, undefined, 200);
       const mine = `https://assistant.example.com/v1/channels/${widgetId}/webhook`;
