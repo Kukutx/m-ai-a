@@ -40,7 +40,7 @@ import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
 import { publicTextsOf, urlLabelIn } from "../i18n/versions.js";
-import { recordAudit } from "../lib/audit.js";
+import { eraseWords, recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
@@ -1731,6 +1731,7 @@ export class ChannelService {
         trace_id: null,
         changes: { by: "the person, by chat command", widgetId: ctx.widget.id, deletedConversations: conversations.length },
       });
+      await eraseWords(tx, ctx.t.tenant_id, conversations.map((r) => r.id as string));
       await emitSubjectErased(tx, ctx.t.tenant_id, {
         subjectId: subject,
         conversationIds: conversations.map((r) => r.id as string),

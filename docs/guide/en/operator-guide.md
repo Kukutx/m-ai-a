@@ -58,6 +58,8 @@ Press **Take over**. You can also simply send a reply: replying takes the conver
 
 If the green badge already shows a colleague's name, leave it to them. If a colleague took it over a moment before you, the console tells you who when you press **Take over** or send a reply, and asks whether to take it over anyway: choose **Cancel** unless you agreed with them (your reply stays in the box). **Take over anyway** takes the conversation and sends your reply.
 
+A request never stays with somebody who may no longer answer: when an administrator disables or removes a colleague, changes their role or takes the site away from them, the requests they were handling go back to **Waiting** within half a minute (from version 1.0.58). The visitor reads that their request was passed to someone else on the team, and those who may answer are alerted; those where nobody has written for three days go back without telling anyone.
+
 ### 4. Reply
 
 Write in the box, pick one of the [quick replies](#quick-replies), or press **Draft with AI** (see [below](#the-ai-draft)). Send with **Send** or **Ctrl+Enter**. The visitor sees your reply at once (for a request that ended without a person, only if they still have the chat open: the box says so). Their answers appear in the conversation within a few seconds. A person writing from Telegram or WhatsApp gets your reply in their app; on WhatsApp only within 24 hours of their last message: above the box the conversation says until when, or that a reply now is not delivered and waits until they write again (**Withdraw reply** cancels it). If you open another request while the box still holds text (typed or drafted), the console asks before dropping it.

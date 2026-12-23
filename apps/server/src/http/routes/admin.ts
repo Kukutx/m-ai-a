@@ -122,6 +122,7 @@ import { documentEvent } from "../../knowledge/eventDates.js";
 import { encrypt } from "../../lib/crypto.js";
 import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
+import { withoutWords } from "../../lib/audit.js";
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
 import { redactPii } from "../../lib/pii.js";
@@ -918,6 +919,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const { fromVisitor, origin, ...input } = body;
       const r = await saveAnswer(s.ingest, src, fromVisitor ? { ...input, question: redactPii(input.question), fromVisitor } : input, actorName(c));
       if (!r) throw notFound("answer");
+      // Written from a conversation, or with a visitor's words as its question: the audit log keeps the lengths.
+      if (fromVisitor || origin || r.answer.questionFromVisitor) c.set("auditChanges", withoutWords(body, ["question", "answer"]));
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);
       if (!origin) return c.json(r.answer);
@@ -1079,7 +1082,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     /** One site (widget). */
     widgetId: z.string().max(64).optional(),
     assistantId: z.string().max(64).optional(),
-    /** Words in the title, the reason of the request or the visitor's id; or a conversation id. */
+    /** Words in the title, the reason of the request or the visitor's id; a conversation id; or a request's number (1.0.58). */
     q: z.string().trim().max(200).optional(),
     /**
      * 1.0.55: `mine` (the caller's groups and the general queue; 1.0.56: also what the caller handles and the requests
@@ -1114,7 +1117,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
         "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group. " +
-        "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody.",
+        "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody. " +
+        "1.0.58: `q` also finds a request by its number (`128`, `#128`, `n. 128`).",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
@@ -1124,7 +1128,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
-        contact: can(actor, "conversations:reply"), teams: await teamsFilter(c, query.team),
+        contact: can(actor, "conversations:reply"), teams: await teamsFilter(c, query.team), me: actor.type === "user" ? actor.id : null,
       });
       const items = rows.slice(0, query.limit);
       // Waiting requests, for a console user (1.0.55): whether the server alerts them about each, by the push alerts' rule.

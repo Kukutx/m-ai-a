@@ -13,6 +13,8 @@ export interface ExportedConversation {
   subjectId: string;
   subjectKind: string;
   title: string | null;
+  /** The request's number in the organization (1.0.58); null: no request. */
+  requestNumber: number | null;
   createdAt: string;
   messages: readonly {
     id: string;
@@ -44,6 +46,7 @@ export const CONVERSATIONS_CSV_HEAD = [
   "rating",
   "rating_comment",
   "offered_person",
+  "request_number",
 ] as const;
 
 /** Who wrote a message: the visitor, a person of the team (a reply from the inbox), or the assistant. */
@@ -71,6 +74,7 @@ export function conversationCsvRows(c: ExportedConversation, separator: CsvSepar
         csvText(m.feedback ? (RATING[m.feedback] ?? m.feedback) : null),
         csvText(m.feedbackComment),
         m.handoffProposed ? "true" : "false",
+        c.requestNumber === null ? "" : String(c.requestNumber),
       ],
       separator,
     ),
