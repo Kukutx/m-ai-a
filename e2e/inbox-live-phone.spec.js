@@ -8,7 +8,7 @@ const SOON = 6000;
 const made = [];
 test.beforeEach(() => test.setTimeout(90_000));
 test.afterEach(async ({ page }) => {
-  await page.goto("about:blank");
+  await page.close();
   await withTestDatabase(async (sql) => {
     if (made.length) await sql`DELETE FROM conversations WHERE id IN ${sql(made)}`;
     made.length = 0;

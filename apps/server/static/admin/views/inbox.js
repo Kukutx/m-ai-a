@@ -580,6 +580,8 @@ export async function inbox(main) {
     const [own, all] = await Promise.all([read(filterQuery()), team === "mine" ? read(filterQuery(true)) : null]);
     return own && { ...own, everywhere: all };
   };
+  /** Whether every number had an answer. */
+  const allCounted = (n) => !!n && (team !== "mine" || !!n.everywhere);
   const withFilters = (base) => [base, filterQuery()].filter(Boolean).join("&");
   // Where «← Inbox» on Quick replies goes back to: this list, with its view, channel and open request.
   try {
@@ -1648,7 +1650,7 @@ export async function inbox(main) {
     // Its own events tell of the request open; read again with the slow check too, in case.
     if (all || (request && ids.has(openId))) checkOpen().catch(() => {});
     // The numbers without an answer: the round is not over (lib/live.js).
-    if (request && !now) throw new Error("the numbers had no answer");
+    if (request && !allCounted(now)) throw new Error("the numbers had no answer");
   };
   /** The counts beside the views, in place: every number on the page at once (the views, the channels, the list's own), so none disagree. */
   const drawCounts = (now) => {
@@ -1684,7 +1686,7 @@ export async function inbox(main) {
   const unnamed = () => items.some((c) => !c.title && c.waitingSince && Date.now() - Date.parse(c.waitingSince) < 10 * 60_000);
   kept = keepCurrent(list, readAgain, {
     from,
-    owed: !counts,
+    owed: !allCounted(counts),
     light: unnamed,
     // A message changes the time and the place of a request in this list; one that is not in it is further down in what
     // people handle, when there is more of it.

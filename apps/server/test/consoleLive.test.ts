@@ -412,7 +412,7 @@ describe("a page that keeps up by itself", () => {
     expect(waits.length).toBeGreaterThanOrEqual(4);
     // Every change of the pause is in the round after it; once answered, a change is read at once again.
     p.fails = false;
-    await pass(75_000);
+    for (let i = 0; i < 73 && !p.drawn.length; i++) await pass(1000);
     expect(p.drawn).toHaveLength(1);
     expect([...p.whys.at(-1)!.ids].sort()).toEqual(["conv_0", "conv_1", "conv_2"]);
     const before = p.rounds.length;

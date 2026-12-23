@@ -10,7 +10,9 @@ test.use({ viewport: { width: 1526, height: 790 } });
 // Most tests wait for what must not happen.
 test.beforeEach(() => test.setTimeout(90_000));
 const made = [];
-test.afterEach(async () => {
+test.afterEach(async ({ page }) => {
+  // Away first: a page still open would read a conversation that is gone by then.
+  await page.close();
   await withTestDatabase(async (sql) => {
     if (made.length) await sql`DELETE FROM conversations WHERE id IN ${sql(made)}`;
     made.length = 0;
