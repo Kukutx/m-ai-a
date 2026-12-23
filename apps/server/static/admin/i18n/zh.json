@@ -992,6 +992,7 @@
 "Your organization does not allow passwords: sign in with single sign-on, or ask an owner.": "你的组织不允许使用密码：请使用单点登录，或询问所有者。",
 "This password cannot be used: choose another one.": "此密码不能使用：请另选一个。",
 "This sign-in has expired. Start again.": "本次登录已过期，请重新开始。",
+"The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.": "服务器暂时没有响应。恢复后登录会自动继续：请留在此页面。",
 "Too many attempts from this network. Wait a few minutes and try again.": "此网络的尝试次数过多。请稍等几分钟再试。",
 "Too short: use at least 15 characters.": "太短：请至少使用 15 个字符。",
 "Too long: use at most 128 characters.": "太长：最多使用 128 个字符。",

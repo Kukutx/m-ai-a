@@ -16,6 +16,7 @@ import { Opening } from "./session/Opening";
 import { pagesOf, SessionProvider, useSession } from "./session/session";
 import { MENU_KEPT } from "./shell/menu";
 import { holdMoves } from "./shell/unsaved";
+import { watchVersion } from "./shell/update";
 import { SignIn, takeLinkToken } from "./signin/SignIn";
 import { SignInAgain } from "./signin/SignInAgain";
 
@@ -29,6 +30,7 @@ const SupportEnded = lazyFile(() => import("./platform/SupportEntry").then((m) =
 // Before the first paint: light or dark as the person chose, and the menu as wide as they left it.
 applyTheme(savedTheme());
 applyMenuWidth(MENU_KEPT);
+watchVersion();
 
 const queryClient = new QueryClient({
   defaultOptions: {
