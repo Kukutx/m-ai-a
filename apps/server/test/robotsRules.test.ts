@@ -13,7 +13,7 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import type { Services } from "../src/http/env.js";
-import { parseRobots, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, robotsAllows, robotsRuleMatches, type Robots } from "../src/knowledge/crawl.js";
+import { parseRobots, ROBOTS_MATCH_MAX_CHARS, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, robotsAllows, robotsRuleMatches, type Robots } from "../src/knowledge/crawl.js";
 import { ingestSource } from "../src/knowledge/ingest.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -145,6 +145,25 @@ describe("robots.txt rules", () => {
     const full = parseRobots(`User-agent: *\n${line.repeat(Math.floor((512 * 1024) / line.length))}`);
     expect(full.disallow.length).toBeGreaterThan(30_000);
     expect(elapsed(() => expect(robotsAllows(full, path)).toBe(true))).toBeLessThan(5000);
+  });
+
+  it("read at most a set number of characters for one address, whatever the file and the address hold", () => {
+    // As many different rules with a star as a file of 512 KiB holds, and an address that has the start of each.
+    const rules = Array.from({ length: 29_000 }, (_, i) => `/*z${i.toString(36).padStart(4, "0")}z`);
+    const many = robots(rules);
+    const long = `/${"za".repeat(100_000)}`;
+    // The limit of time leaves room for a slower machine.
+    expect(elapsed(() => expect(robotsAllows(many, long)).toBe(false))).toBeLessThan(2000);
+    // An address of a common length is matched with every rule.
+    expect(robotsAllows(many, `/${"za".repeat(340)}`)).toBe(true);
+    expect(robotsAllows(many, "/orari?p=z00rsz")).toBe(false);
+    // Rules without a star, or few with one, leave room for a very long address.
+    expect(robotsAllows(robots(Array.from({ length: 29_000 }, (_, i) => `/chiusa/${i}`)), long)).toBe(true);
+    expect(robotsAllows(robots(rules.slice(0, 50)), long)).toBe(true);
+    // At the limit it is still matched; a character more and the address counts as closed.
+    const thousand = robots(rules.slice(0, 1000));
+    expect(robotsAllows(thousand, `/${"a".repeat(ROBOTS_MATCH_MAX_CHARS / 1000 - 1)}`)).toBe(true);
+    expect(robotsAllows(thousand, `/${"a".repeat(ROBOTS_MATCH_MAX_CHARS / 1000)}`)).toBe(false);
   });
 
   it("are read in linear time from lines with long runs of spaces", () => {
