@@ -1008,10 +1008,11 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}
   table.stacked.cv-list>tbody>tr>td{padding:0}
   table.stacked.cv-list>tbody>tr>td:first-child{grid-column:1/-1;min-width:0;padding-inline-end:52px}
-  table.stacked.cv-list>tbody>tr>td.row{position:absolute;top:10px;inset-inline-end:0;z-index:1}
+  /* «⋯», as tall as a finger, on the middle of the title's first line. */
+  table.stacked.cv-list>tbody>tr>td.row{position:absolute;top:calc(10px + (1lh - var(--row-action-h))/2);inset-inline-end:0;z-index:1}
   /* The card has its own room above the first one. */
   table.stacked.cv-list>tbody>tr:first-child:not([hidden]){padding-top:0}
-  table.stacked.cv-list>tbody>tr:first-child>td.row{top:0}
+  table.stacked.cv-list>tbody>tr:first-child>td.row{top:calc((1lh - var(--row-action-h))/2)}
   /* The whole row opens it: a title of one line needs no taller button, which left an empty strip under it. */
   table.stacked.cv-list .cell-btn{position:static;min-height:0}
   table.stacked.cv-list .cell-btn::after{content:"";position:absolute;inset:0}
