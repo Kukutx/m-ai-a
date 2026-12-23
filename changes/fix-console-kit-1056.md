@@ -1,16 +1,17 @@
 ### Changed
 
 - **The new console (preview): a row's actions are icons, at every size of screen.** In Conversations, Insights,
-  Knowledge, a conversation's messages, the verified answers and the documents each row had one or two outlined buttons with their
-  words, which filled the row on a computer and wrapped on a phone. What people do most is now an icon at the end of the
-  row, with its name under the pointer, on the keyboard's focus and for a screen reader; the rest is behind «⋯», each
-  with its icon and its word, a delete last and apart. On a phone or a tablet, where nothing says an icon's name, only an
-  icon that is clear alone (edit, sync, upload, delete, the eye of «Vedi la risposta») stays outside, one a row, and «⋯»
-  has every action in words. «Aggiorna ora» cannot be pressed while an update runs, and says so under the pointer, in the
-  menu and to a screen reader. What was just done is said in the row and is no longer in its menu. One
+  Knowledge, a conversation's messages, the verified answers and the documents each row had one or two outlined buttons
+  with their words, which filled the row on a computer and wrapped on a phone. What people do most is now an icon at the
+  end of the row, with its name under the pointer, on the keyboard's focus and for a screen reader; the rest is behind
+  «⋯», each with its icon and its word, a delete last and apart. On a phone or a tablet, where nothing says an icon's
+  name, only an icon that is clear alone (edit, sync, upload, delete, the eye of «Vedi la risposta») stays outside, one
+  a row, and «⋯» has every action in words. «Aggiorna ora» cannot be pressed while an update runs, and says so under the
+  pointer, in the menu and to a screen reader. What was just done is said in the row and is no longer in its menu. One
   action has one icon everywhere: adding to a test set is a list with a plus, no longer a flask, and reactivating a
-  customer the power sign, no longer the triangle of «Test». The room this leaves stays empty. «Domande più frequenti» says in one line what its button does, a question already answered says so in words
-  with a tick, and a page's main button, a window's buttons and «Approva» keep their words.
+  customer the power sign, no longer the triangle of «Test». The room this leaves stays empty. «Domande più frequenti»
+  says in one line what its button does, a question already answered says so in words with a tick, and a page's main
+  button, a window's buttons and «Approva» keep their words.
 - **The new console (preview): a row's second line has the whole width,** under the name and its actions, so on a phone a
   document's date fits on it, and a solved gap's is there or whole on the next; a date and its time part only where the
   line is narrower than the two together. Insights' three lists of questions read alike: the question across the row, under

@@ -195,7 +195,8 @@ organisation if it works with any accent; the contrast test runs every pair with
   it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
   blur and where the person asks for less transparency, more contrast or a contrast theme.
 - **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse): a button with
-  words, a field, a menu's entry, a tab and a row of choice are that tall; an icon keeps its look and answers over
+  words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
+  much: it is drawn as tall as the classic console's); an icon keeps its look and answers over
   44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room; a tick box, a radio or a switch answers over
   its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
   pixels of each control and sees that no two areas meet.
@@ -251,14 +252,14 @@ type, border, corner or shadow. A look a page needs becomes a variant here, and 
 `RowAction` is one (its name is the tooltip and the accessible name), `RowMenu` the «⋯» with every action of the row,
 each with its icon and its word. A page says which action its button is (`action="edit"`), and its icon comes from the
 one table of both consoles, `action-icons.ts`: one action one icon, one icon one action. A new action is a line there.
-One or two that people use most stay outside, and a delete is last and apart in the menu.
-Where nothing hovers to name an icon (a touch screen of any size, or one as narrow as a phone) only the first action whose
-icon is clear alone (edit, sync, upload, delete, see) stays outside the menu, which names them all. This holds for a row
-with one action too: every row with an icon that is not clear alone gives a `RowMenu`, `touchOnly` when it needs none
-where a pointer hovers. A laptop with a touch screen has a mouse first and keeps the icons, so a finger on it reads no
-names. An action that cannot be used now says why (`off`): it keeps its place and the focus, and the reason is under its
-name in the tooltip and in the menu, and describes the button to a screen reader. What is done leaves the menu: the row
-says it in words, which take the focus when the «⋯» goes too. A page's main action, a dialog's buttons and an action that acts at once on
+One or two that people use most stay outside, and a delete is last and apart in the menu. Where nothing hovers to name
+an icon (a touch screen of any size, or one as narrow as a phone) only the first action whose icon is clear alone (edit,
+sync, upload, delete, see) stays outside the menu, which names them all. This holds for a row with one action too: every
+row with an icon that is not clear alone gives a `RowMenu`, `touchOnly` when it needs none where a pointer hovers. A
+laptop with a touch screen has a mouse first and keeps the icons, so a finger on it reads no names. An action that
+cannot be used now says why (`off`): it keeps its place and the focus, and the reason is under its name in the tooltip
+and in the menu, and describes the button to a screen reader. What is done leaves the menu: the row says it in words,
+which take the focus when the «⋯» goes too. A page's main action, a dialog's buttons and an action that acts at once on
 something important keep their words.
 
 **A button that is only an icon**, outside a row, is an `IconButton` (`icon-button.tsx`): its `name` is its tooltip and
