@@ -59,6 +59,12 @@ describe("support scopes", () => {
     for (const scope of SCOPES) expect(scopeRoutes(scope).filter((r) => !declared.has(r)), scope).toEqual([]);
   });
 
+  it("lists no route that asks to confirm again: in the browser a support session has nothing of its own to confirm with", () => {
+    const marked = new Set(admin.filter((r) => r.confirm).map(key));
+    expect(marked.size).toBeGreaterThan(10);
+    for (const scope of SCOPES) expect(scopeRoutes(scope).filter((r) => marked.has(r)), scope).toEqual([]);
+  });
+
   it("keeps configuration inside every other scope, and conversations out of write", () => {
     const conf = scopeRoutes("configuration");
     for (const scope of SCOPES) expect(conf.filter((r) => !scopeRoutes(scope).includes(r)), scope).toEqual([]);

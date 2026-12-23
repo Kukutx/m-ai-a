@@ -608,6 +608,17 @@ test("a view with no request has no search and no filters over it, and says so n
     await expect(shown.locator(".ib-search"), by).toBeVisible();
     await expect(shown.locator(".ib-filters-btn"), by).toBeVisible();
   }
+  // Emptied again, the search one is using stays under one's fingers, also once they are off it.
+  empty = true;
+  const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all&q=nessuna-con-questo-testo");
+  await shown.locator(".ib-search").fill("");
+  await expect(page).not.toHaveURL(/q=/);
+  await expect(shown.locator(".ib-empty")).toHaveText(/^Nessuno in attesa\./);
+  await expect(shown.locator(".ib-search")).toBeFocused();
+  await shown.locator(".ib-search").blur();
+  await page.waitForResponse(/\/v1\/admin\/conversations\?/, { timeout: 20_000 });
+  await page.waitForTimeout(500);
+  await expect(shown.locator(".ib-search")).toBeVisible();
 });
 
 test("over the list the alerts are offered on one line and the closed hours said in two at most; on a phone each control is wide enough for a finger, and they end where the cards end", async ({ page }) => {

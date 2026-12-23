@@ -551,6 +551,9 @@ for (const [width, height, text, frame] of [
         await expect(bar.locator(".save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
         const say = () => page.evaluate(async () => (await import("/admin/lib/saving.js")).toast("Verified answer saved: in use from the next question.", { action: { label: "See the answer", run: () => {} } }));
         await expect(bar).toHaveCSS("position", "static", { timeout: 8000 });
+        // The box to change high in the window, clear of the message: a page that scrolls to reach it brings another form's
+        // bar under the message, which then moves for that bar.
+        await change(form).evaluate((el) => scrollBy({ top: el.getBoundingClientRect().top - 120, behavior: "instant" }));
         await say();
         seen = await watchToast(page);
         await change(form).click();

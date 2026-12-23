@@ -52,7 +52,7 @@ describe.skipIf(!DB)("passkeys (postgres)", () => {
     const step = await signIn(u.email);
     expect(step.next).toBe("setup");
     const options = (await post("/auth/setup/passkey/options", { pending: step.pending })).body;
-    expect(options.rp).toEqual({ name: "Acme", id: RP });
+    expect(options.rp).toEqual({ name: "M-AI-A", id: RP });
     expect(options.authenticatorSelection).toMatchObject({ residentKey: "preferred", userVerification: "preferred" });
     const key = new SoftAuthenticator(RP, ORIGIN);
     const done = await post("/auth/setup/passkey", { pending: step.pending, response: key.register(options), name: "Work laptop" });
