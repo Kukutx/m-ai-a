@@ -622,6 +622,39 @@ for (const [width, height] of [
     expect(Math.abs(a.width - b.width), `${a.width} and ${b.width}`).toBeLessThan(1);
   });
 
+for (const [width, height] of [
+  [844, 390],
+  [1366, 700],
+])
+  test(`${width} px, text at 125 %: an address among a topic's questions breaks after a sign`, async ({ page }) => {
+    await page.route(/\/v1\/admin\/insights\/topics$/, (route) => {
+      const topic = { name: "Moduli", questions: 17, conversations: 15, unanswered: 3, downvoted: 2, handoffs: 1, problemRate: 0.4, examples: [`Il modulo ${ADDRESS} non si apre`], relatedDocuments: [{ id: "doc_small", title: ADDRESS }], suggestion: { action: "create", title: "Guida ai moduli", outline: [`Dire che ${ADDRESS} si apre dal sito`] } };
+      return route.fulfill({ json: { items: [{ id: "rep_small", assistantId: null, days: 30, from: at(30), to: at(0), status: "completed", trigger: "manual", method: "model", questionCount: 17, topics: [topic], summary: null, error: null, createdAt: at(0), completedAt: at(0) }] } });
+    });
+    await open(page, "/console/insights", { width, height, text: 1.25 });
+    const topics = page.getByRole("table", { name: "Argomenti" });
+    await expect(topics).toContainText("Guida ai moduli");
+    await page.evaluate(() => document.fonts.ready);
+    expect(await midWord(topics)).toEqual([]);
+  });
+
+/** The colour behind the two lines of a source's row. */
+const lit = (row) => row.evaluate(async (first) => {
+  await Promise.all([first, first.nextElementSibling].flatMap((tr) => tr.getAnimations()).map((a) => a.finished));
+  return [first, first.nextElementSibling].map((tr) => getComputedStyle(tr).backgroundColor);
+});
+
+test("844 × 390: a row's two lines are lit together under the mouse", async ({ page }) => {
+  await open(page, "/console/knowledge", { width: 844, height: 390, text: 1 });
+  const row = page.getByRole("row").filter({ hasText: ANSWERS });
+  const [none] = await lit(row);
+  for (const line of [row, row.locator("xpath=following-sibling::tr[1]")]) {
+    await line.getByRole("cell").first().hover();
+    await expect.poll(async () => (await lit(row)).filter((c) => c !== none).length).toBe(2);
+    expect(new Set(await lit(row)).size).toBe(1);
+  }
+});
+
 test("Overview's figures come with the first steps above them, which never push them down", async ({ page }) => {
   // One of the steps' reads answers late; a step is still to do, whatever this database holds.
   await page.route(/\/v1\/admin\/models(\?|$)/, (route) => route.fulfill({ json: [] }));
@@ -675,6 +708,17 @@ test.describe("a finger", () => {
     const more = page.getByRole("dialog").locator("summary").filter({ hasText: "Impostazioni avanzate" });
     await expect(more).toBeVisible();
     expect(await tall(more)).toBeGreaterThanOrEqual(43);
+  });
+
+  test("a row that was tapped is not left with one of its two lines lit", async ({ page }) => {
+    await open(page, "/console/knowledge", { width: 844, height: 390, text: 1 });
+    const row = page.getByRole("row").filter({ hasText: ANSWERS });
+    const before = await lit(row);
+    for (const line of [row, row.locator("xpath=following-sibling::tr[1]")]) {
+      await line.getByRole("cell").first().tap();
+      await page.waitForTimeout(300);
+      expect(await lit(row)).toEqual(before);
+    }
   });
 
   test("a long name's link is no more underlined after a tap than the others", async ({ page }) => {

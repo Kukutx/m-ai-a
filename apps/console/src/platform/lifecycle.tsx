@@ -435,7 +435,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
   const [open, setOpen] = React.useState(false);
   const ceiling = c.dailyTokenCeiling;
   return (
-    <span className="flex w-max max-w-full items-center gap-1">
+    <span className="flex w-max max-w-full items-center gap-3">
       <span className="flex min-w-0 flex-col gap-1">
         <span>{ceiling ? t("{0} tokens a day", formats(lang).num(ceiling)) : t("None: each site's own daily budget applies")}</span>
         {ceiling ? used : null}

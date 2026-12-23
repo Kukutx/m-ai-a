@@ -1143,6 +1143,40 @@ test.describe("the provider console's customers", () => {
       expect(new Set(tops).size, JSON.stringify(tops)).toBe(1);
     });
 
+    test("360 px: the use of a customer's daily ceiling keeps off the pencil beside it", async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/customers/ten_e2e_1/usage");
+      const used = page.getByText("32% usato oggi");
+      await expect(used).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const [words, pencil] = [await used.boundingBox(), await page.locator("main").getByRole("button", { name: "Modifica" }).boundingBox()];
+      expect(pencil.x - words.x - words.width).toBeGreaterThanOrEqual(10);
+    });
+
+    for (const [width, height] of [
+      [390, 844],
+      [844, 390],
+    ])
+      test(`${width} px: why an access was asked for is read whole, as wide as its row`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await asOperator(page);
+        const reason = `${"Il sito non risponde alle domande sui tributi e sulle scadenze. ".repeat(6)}Fine del motivo.`;
+        await page.route("**/v1/platform/support-grants?*", (route) => route.fulfill({ json: { items: [{ ...GRANTS[0], reason }], nextCursor: null } }));
+        await signIn(page, "/console/");
+        await go(page, "/console/platform/access");
+        if (width < 640) await page.getByRole("button", { name: "Comune di esempio" }).click();
+        const words = page.locator("main dd span").filter({ hasText: /Fine del motivo\.$/ }).filter({ visible: true }).first();
+        await expect(words).toBeVisible();
+        const read = await words.evaluate((el) => {
+          const [row, list] = [el.closest("dd").parentElement.getBoundingClientRect(), el.closest("dl").getBoundingClientRect()];
+          return { hidden: el.scrollHeight - el.clientHeight, short: Math.round(list.width - row.width) };
+        });
+        expect(read.hidden, JSON.stringify(read)).toBeLessThanOrEqual(1);
+        expect(read.short, JSON.stringify(read)).toBeLessThanOrEqual(1);
+      });
+
     test("360 px: an address among the provider's details breaks after a sign", async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 780 });
       await asOperator(page);

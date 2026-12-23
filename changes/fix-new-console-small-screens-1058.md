@@ -47,8 +47,10 @@
   their menu on one line, on every screen; the period is as wide as the site's filter beside it.
 - **The new console (preview): a page that could not be read says why, with the server's words folded, in Usage, Widgets
   and Settings too,** as in the others. They said «Check the connection» whatever had happened.
+- **The new console (preview): on a tablet a tapped row of a table no longer keeps one of its two lines lit.**
 - **The new console (preview): in the provider's pages the bars of today's use are all as long, a customer's four figures
   stand on one line,** and in the customers' cards the use stands beside the activity or under it, alike in every card.
+  Why an access was asked for is read whole on a phone and a tablet.
 
 ## Per i clienti
 

@@ -20,6 +20,7 @@ import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
+import { LongText } from "../shell/LongText";
 import { PlatformHeading } from "./PlatformHeading";
 import { GRANT_STATUSES, type GrantStatus } from "./search";
 import { GRANT_SCOPE, GRANT_STATUS, counted, fullTime, grantTone } from "./words";
@@ -143,9 +144,13 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
     {
       head: t("Reason"),
       stack: true,
+      line: true,
       cell: (g) => (
         <div className="flex min-w-0 flex-col">
-          <span className="line-clamp-3 wrap-anywhere">{g.reason}</span>
+          {/* Three lines in a narrow column, the rest on hover; where it has a line of its own, all of it. */}
+          <span className="line-clamp-3 wrap-anywhere in-[dd]:line-clamp-none" title={g.reason}>
+            <LongText>{g.reason}</LongText>
+          </span>
           {g.ticket ? <span className="font-mono text-sm wrap-anywhere text-muted-foreground">{g.ticket}</span> : null}
         </div>
       ),
