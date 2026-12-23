@@ -659,7 +659,7 @@ describe("a server that takes long for every answer", () => {
   it("an answer that comes past the limit does nothing once the visitor asked something else", async () => {
     const p = page();
     await p.chat.ensureConversation();
-    server.fate = (r) => (r.body?.content === "Q1" ? wait(90).then(() => refusal(503, "busy")) : undefined);
+    server.fate = (r) => (r.body?.content === "Q1" ? wait(90) : undefined);
     void p.chat.send("Q1");
     await after(ANSWER_MS + 1000);
     expect(p.last().status).toBe("failed");
@@ -667,6 +667,22 @@ describe("a server that takes long for every answer", () => {
     void p.chat.send("Q2");
     await after(60_000);
     expect(p.chat.messages.map((m) => m.content)).toEqual(["Q1", "", "Q2", "Answer to Q2"]);
+  });
+
+  it("an answer that comes past the limit waits for Try again while the visitor is not in the chat", async () => {
+    const p = page();
+    await p.chat.ensureConversation();
+    server.fate = (r) => (r.path.endsWith("/runs") ? wait(90) : undefined);
+    void p.chat.send("Q1");
+    await after(ANSWER_MS + 1000);
+    p.answers.inChat = false;
+    await after(60_000);
+    expect(p.last()).toMatchObject({ content: "", status: "failed" });
+    p.answers.inChat = true;
+    p.chat.retry(p.last());
+    await after(ANSWER_MS + 30_000);
+    expect(p.last()).toMatchObject({ content: "Answer to Q1", status: "complete" });
+    expect(server.questions).toHaveLength(1);
   });
 
   it("a stored conversation that comes past the limit is shown all the same", async () => {
