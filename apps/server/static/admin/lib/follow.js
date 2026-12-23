@@ -31,11 +31,8 @@ const SILENT_MS = 40_000;
 const QUIET_MS = 25_000;
 /** How long the server goes on from an old position (5 minutes): past it, what changed meanwhile is to be read again. */
 const RESUMED_MS = 4 * 60_000;
-/**
- * The server closes a stream after a minute. One it closes sooner may be over because this person sees something else now
- * (their role, their sites: http/streamAccess.ts): what the page shows is read again.
- */
-const WHOLE_MS = 50_000;
+/** What the person sees with this stream (their role, their sites), as an opaque mark: with another one, what the page shows is read again. */
+const RIGHTS = "x-stream-rights";
 
 /** A position the server sent (an opaque string), only in a shape that is safe to send back as a header. */
 const POSITION = /^[\w-]{1,64}$/;
@@ -68,7 +65,7 @@ function parseFrame(text) {
 
 /**
  * Follows `/v1/admin<path>`: `onOpen({ resumed })` each time the stream opens (what came before it is read then; `resumed`:
- * it goes on from the last position, and what came meanwhile comes now), `onDown()` when it drops, `onEvent(event)`
+ * it goes on from the last position for the same role and sites, and what came meanwhile comes now), `onDown()` when it drops, `onEvent(event)`
  * for each event once (by its own `id`), as the server sends them (in order, but for one written earlier and seen
  * later). After a drop or the server's close it opens again from the last position read (Last-Event-ID), at once after
  * a close and after a growing wait after a failure. When the sign-in ended (401) it asks nothing more until the same
@@ -96,8 +93,8 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
   let wakeUp = null;
   /** Ends this opening: another follows. */
   let hangUp = null;
-  /** The server closed the last one sooner than it does by itself: what comes next does not go on from it. */
-  let cut = false;
+  /** The mark (RIGHTS) of the last one that opened. */
+  let rights = null;
   // Looked at again, or connected again: no wait, and no trust in a stream that has been silent.
   const back = () => {
     if (document.visibilityState === "hidden") return;
@@ -108,22 +105,19 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
   window.addEventListener("online", back, { signal: stopper.signal });
   const readAll = async (res, resumed) => {
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    const began = Date.now();
-    let mine = false;
-    const cancel = () => ((mine = true), reader.cancel().catch(() => {}));
+    const cancel = () => reader.cancel().catch(() => {});
     stopper.signal.addEventListener("abort", cancel, { once: true });
     hangUp = cancel;
     const silence = setInterval(() => Date.now() - heard > SILENT_MS && cancel(), 5000);
     try {
-      await frames(reader, resumed);
-      cut = !mine && Date.now() - began < WHOLE_MS;
+      await frames(reader, res.headers?.get(RIGHTS) ?? null, resumed);
     } finally {
       clearInterval(silence);
       hangUp = null;
       stopper.signal.removeEventListener("abort", cancel);
     }
   };
-  const frames = async (reader, resumed) => {
+  const frames = async (reader, mark, resumed) => {
     let buf = "";
     for (;;) {
       const { value, done } = await reader.read();
@@ -131,7 +125,9 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
       heard = gotAt = Date.now();
       if (!open) {
         open = true;
-        onOpen({ resumed });
+        const same = mark === rights;
+        rights = mark;
+        onOpen({ resumed: resumed && same });
       }
       buf += value;
       for (let end = buf.search(/\r?\n\r?\n/); end >= 0; end = buf.search(/\r?\n\r?\n/)) {
@@ -191,7 +187,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {}, onDo
       let closedByServer = false;
       if (res?.ok && res.body) {
         const since = Date.now();
-        const resumed = last !== null && !cut && since - gotAt < RESUMED_MS;
+        const resumed = last !== null && since - gotAt < RESUMED_MS;
         heard = since;
         try {
           await readAll(res, resumed);

@@ -152,6 +152,14 @@ async function open({ hidden = false } = {}) {
   return { ...tab, page, pause, tell: (type: string) => page.on.get(type)?.forEach((fn) => fn({ type })) };
 }
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const signedInAs = async () => (await import("../static/admin/lib/auth.js" as string)).me as { id: string };
+/** Another tab of this person asks for the number, until the answer is called. */
+const asksElsewhere = (id: string) => {
+  let free = () => {};
+  const { locks } = navigator as unknown as { locks: { request: (name: string, o: object, run: () => unknown) => unknown } };
+  void locks.request(`m-ai-a-admin-waiting:org_1:${id}:asking`, {}, () => new Promise<void>((r) => (free = r)));
+  return () => free();
+};
 let seq = 0;
 const change = (conversationId = "conv_1", more: Record<string, unknown> = { request: true }) => world.streams[0]!.onEvent({ id: `ev_${++seq}`, conversationId, kind: "update", ...more });
 
@@ -166,7 +174,7 @@ describe("the number of requests waiting", () => {
     // Asked already, before this one.
     world.waiting = ["conv_1", "conv_2"];
     change("conv_2");
-    await pass(1500);
+    await pass(1700);
     expect(world.shown[0]).toBe("1");
     await pass(2500);
     expect(world.shown[0]).toBe("2");
@@ -194,14 +202,15 @@ describe("the number of requests waiting", () => {
     await open();
     await pass(5000);
     world.asked = 0;
-    for (let i = 1; i <= 30; i++) {
+    // Closer together than the least it ever waits.
+    for (let i = 1; i <= 100; i++) {
       world.waiting = [...world.waiting, `conv_${i}`];
       change(`conv_${i}`);
-      await pass(200);
-      if (i === 10) expect(Number(world.shown[0])).toBeGreaterThanOrEqual(5);
+      await pass(60);
+      if (i === 33) expect(Number(world.shown[0])).toBeGreaterThanOrEqual(10);
     }
-    await pass(1000);
-    expect(world.shown[0]).toBe("30");
+    await pass(1200);
+    expect(world.shown[0]).toBe("100");
     // A read for a few of them, not one for each.
     expect(world.asked).toBeLessThanOrEqual(15);
   });
@@ -379,6 +388,63 @@ describe("a server that refuses, or takes its time", () => {
     expect(world.asked).toBeGreaterThanOrEqual(3);
   });
 
+  it("what was read for whoever was signed in before is neither shown to the next one nor kept for them", async () => {
+    // Read already, and waiting for its turn (another tab asks) or for the check before it; or read at that very moment.
+    for (const waits of ["turn", "check", "nothing"]) {
+      world.waiting = [];
+      const tab = await open();
+      const n = world.tab;
+      await pass(5000);
+      const me = await signedInAs();
+      let free = () => {};
+      if (waits === "turn") free = asksElsewhere(me.id);
+      else if (waits === "check") {
+        world.takes = 3000;
+        void tab.countSince(Date.now());
+      }
+      await pass(1);
+      const items = new Promise<unknown[]>((r) => setTimeout(r, waits === "nothing" ? 1000 : 0, [{ id: "A1" }, { id: "A2" }, { id: "A3" }]));
+      void tab.countSince(Date.now(), { at: Date.now(), items, signal: new AbortController().signal }, true);
+      const next = () => {
+        me.id = `next_${waits}`;
+        world.identity.abort();
+        world.identity = new AbortController();
+        world.changed.forEach((fn) => fn());
+      };
+      await pass(1);
+      if (waits === "nothing") void items.then(next);
+      await pass(1000);
+      if (waits !== "nothing") next();
+      world.takes = 300;
+      await pass(1);
+      tab.watchWaiting();
+      await pass(100);
+      free();
+      const said: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        await pass(100);
+        said.push(world.shown[n]!, localStorage.getItem(`m-ai-a-admin-waiting:org_1:next_${waits}`) ?? "");
+      }
+      expect(said.filter((x) => x === "3" || x.includes("A1")), waits).toEqual([]);
+      expect(said.at(-1), waits).toContain('"ids":[]');
+    }
+  });
+
+  it("asks nothing in the place of whoever was signed in before, once its turn has come", async () => {
+    const tab = await open();
+    await pass(5000);
+    const free = asksElsewhere((await signedInAs()).id);
+    void tab.countSince(Date.now());
+    await pass(1000);
+    world.asked = 0;
+    world.identity.abort();
+    world.identity = new AbortController();
+    free();
+    // Nor later: whoever is signed in now has checks of their own.
+    await pass(3 * 60_000);
+    expect(world.asked).toBe(0);
+  });
+
   it("a round the page dropped is not taken for a refusal", async () => {
     const tab = await open();
     await pass(5000);
@@ -404,7 +470,7 @@ describe("a tab nobody looks at", () => {
     world.asked = 0;
     world.waiting = ["conv_1"];
     change();
-    await pass(600);
+    await pass(700);
     expect(world.asked).toBe(1);
     expect(world.shown[0]).toBe("1");
   });

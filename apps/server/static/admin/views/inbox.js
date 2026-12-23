@@ -574,10 +574,12 @@ export async function inbox(main) {
     if (team && !everyTeam) p.set("team", team);
     return p.toString();
   };
-  // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`).
+  // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`). By the
+  // page itself (`background`) asked one after the other (readAgain).
   const readCounts = async (background = null) => {
     const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, false, background).catch(() => null);
-    const [own, all] = await Promise.all([read(filterQuery()), team === "mine" ? read(filterQuery(true)) : null]);
+    const mine = read(filterQuery());
+    const [own, all] = await Promise.all([mine, team === "mine" ? (background ? mine.then((n) => n && read(filterQuery(true))) : read(filterQuery(true))) : null]);
     return own && { ...own, everywhere: all };
   };
   /** Whether every number had an answer. */
@@ -1579,15 +1581,17 @@ export async function inbox(main) {
   let above = [];
   /** New ones said to a screen reader already. */
   const announced = new Set();
+  /** Someone is at the rows, or at a question about them: a dialog over the page, their own action on its way. */
+  const atRows = () => handAt(list) || !!document.querySelector("dialog[open]") || own.acts > 0;
   /**
-   * The latest list takes its place. While someone's hand is at the rows none of them moves: what changed in a row shows
+   * The latest list takes its place. While someone is at the rows (atRows) none of them moves: what changed in a row shows
    * in it, one no longer in the list stays there, pale, and new ones come in only after the last; a button says how many
    * others there are. `asked`: the button, or «Load more».
    */
   const arrange = (asked) => {
     clearTimeout(arranging);
     if (!latest || !list.isConnected) return;
-    const free = asked === true || !handAt(list);
+    const free = asked === true || !atRows();
     if (!free && laid === latest) return void (arranging = setTimeout(arrange, HAND_LOOK));
     const fresh = keepOpen(latest.fresh);
     const now = new Map(fresh.map((c) => [c.id, c]));
@@ -1637,15 +1641,18 @@ export async function inbox(main) {
   };
   /** One round of the page's refresh (lib/live.js): the list, the numbers beside the views, the menu's and the title's, drawn at once. */
   const readAgain = async ({ at, all, request, ids, signal, current }) => {
-    // The number of requests waiting and those beside the views change with a request, not with a message in one.
-    const numbers = request ? readCounts({ signal }) : null;
     // «Mine» and «Active» hold what people handle: a request that is not in them changes them only with their number.
     const theirs = all || !request || (view.id !== "mine" && view.id !== "active") || items.some((c) => ids.has(c.id));
-    const rows = theirs ? readList({ signal }) : numbers.then((now) => (now && countOf(view, now) === countOf(view, listed) ? null : readList({ signal })));
+    // One thing asked at a time: every console reads at about the same moment, and holds one place on the server at most.
+    // The number of requests waiting and those beside the views change with a request, not with a message in one.
+    const list = theirs ? readList({ signal }) : null;
+    const numbers = request ? Promise.resolve(list).then(() => readCounts({ signal })) : null;
+    const rows = list ?? numbers.then((now) => (now && countOf(view, now) === countOf(view, listed) ? null : readList({ signal })));
     const lent = everyWaiting ? { at: Date.now(), items: rows.then((r) => (r.next ? null : r.fresh)), signal } : null;
     lent?.items.catch(() => {});
-    const number = request ? countSince(at, lent, true) : null;
     const read = Promise.all([rows, numbers]);
+    // The menu's number: from the list, when every request waiting is in it.
+    const number = !request ? null : lent ? countSince(at, lent, true) : read.then(() => countSince(at, null, true), () => {});
     if (request) showWith(Promise.allSettled([read, number]), 1500);
     const [found, now] = await read;
     // Another tab may be asking for it: the list does not wait for long.

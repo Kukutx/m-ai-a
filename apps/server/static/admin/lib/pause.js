@@ -9,11 +9,21 @@ const PERSON_MS = 5000;
 /** How long an answer is waited for: longer after one that did not come in time, and as the server's last one took. */
 const ANSWER_MS = 15_000;
 const ANSWER_MOST_MS = 60_000;
+/** Every console hears of a change at the same moment: each asks after a moment of its own, this long at most ... */
+const SPREAD_MS = 600;
+/** ... or, where a page's reading takes long, so many times that long, up to a limit: what they ask does not pile up. */
+const SPREAD_TIMES = 2.5;
+const SPREAD_MOST_MS = 2500;
+/** While changes keep coming the times from one reading to the next grow by this much each, up to a limit. */
+const GROWS = 1.6;
+const BETWEEN_MOST_MS = 2500;
 
 let refusals = 0;
 let last = 0;
 let until = 0;
 let patience = ANSWER_MS;
+/** How long the page's last reading took. */
+let took = 0;
 /** The page was refused: the number's answers do not end its pause. */
 let ofPage = false;
 
@@ -39,8 +49,14 @@ export function answered(askedAt, { page = false } = {}) {
   if (askedAt <= last || (ofPage && !page)) return;
   refusals = until = 0;
   ofPage = false;
+  if (page) took = Date.now() - askedAt;
   patience = Math.min(ANSWER_MOST_MS, Math.max(ANSWER_MS, 2 * (Date.now() - askedAt)));
 }
+
+/** How long after a change what it changed is asked for. */
+export const moment = (most = Math.min(SPREAD_MOST_MS, Math.max(SPREAD_MS, SPREAD_TIMES * took))) => 80 + Math.random() * (most - 80);
+/** The time to the reading after the next, when the last one was `ago` and `between` was the time to the next; `least`: in quiet times. */
+export const slower = (between, ago, least) => (ago < 2 * between ? Math.max(least, Math.min(BETWEEN_MOST_MS, between * GROWS) * (0.85 + Math.random() * 0.3)) : least);
 
 /** The person looks at the page again or did something: no need to wait any longer. `online`: the network is back, at once. */
 export function askedFor(online = false) {
@@ -49,7 +65,7 @@ export function askedFor(online = false) {
 
 /** Someone else signs in: nothing is known yet. */
 export function forgetPause() {
-  refusals = last = until = 0;
+  refusals = last = until = took = 0;
   patience = ANSWER_MS;
   ofPage = false;
 }

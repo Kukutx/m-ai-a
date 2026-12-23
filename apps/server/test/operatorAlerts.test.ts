@@ -1564,6 +1564,21 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect((await told(sb!, there.id)).map((x) => x.conversationId)).toEqual([there.id]);
   });
 
+  it("tells of no conversation deleted once its person's sites changed: the stream ends instead", async () => {
+    const [bruno, carla] = [await person("bruno60@shop.example", "agent", [widgetId]), await person("carla60@shop.example", "agent", [widgetId])];
+    const r = await request();
+    const [sb, sc] = await Promise.all([bruno, carla].map((p) => req("GET", "/v1/admin/conversations/events", { token: p.token })));
+    await sql`UPDATE console_users SET widget_scope = ${[otherWidget]} WHERE id = ${bruno.id}`;
+    expect((await req("DELETE", `/v1/admin/conversations/${r.id}`, { token: adminKey })).status).toBe(204);
+    const at = Date.now();
+    const read = async (res: Response) => (await readEvents<{ conversationId: string }>(res, (e) => e.some((x) => x.event), 6000)).filter((x) => x.event).map((x) => x.data!.conversationId);
+    const [b, c] = await Promise.all([read(sb!).then((told) => ({ told, after: Date.now() - at })), read(sc!)]);
+    expect(c).toEqual([r.id]);
+    expect(b.told).toEqual([]);
+    // Ended, not merely quiet.
+    expect(b.after).toBeLessThan(5000);
+  });
+
   it("ends a stream with nothing to tell soon after its person's sites changed, so the page reads its list again", async () => {
     const bruno = await person("bruno59@shop.example", "agent", [otherWidget]);
     const carla = await person("carla59@shop.example", "agent", [otherWidget]);
@@ -1575,6 +1590,13 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const [ended, goes] = await Promise.all([lasts(sb), lasts(sc)]);
     expect(ended).toBeLessThan(17_000);
     expect(goes).toBeGreaterThanOrEqual(17_500);
+    // Opened again: the mark says whether the person sees something else now, however the last stream ended.
+    const mark = (res: Response) => res.headers.get("x-stream-rights");
+    const [again, same] = await Promise.all([open(bruno.token), open(carla.token)]);
+    expect(mark(sb)).toMatch(/^[\w-]{22}$/);
+    expect(mark(again)).not.toBe(mark(sb));
+    expect(mark(same)).toBe(mark(sc));
+    for (const res of [again, same]) await res.body?.cancel();
   }, 30_000);
 
   it("ends an open stream before the next event once its sign-in, key, role or sites changed", async () => {
