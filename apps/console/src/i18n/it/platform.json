@@ -342,6 +342,7 @@
   "You act as {0} for {1}, until {2}. Every page you open and every change is in the customer's audit log.": "Operi come {0} per {1}, fino alle {2}. Ogni pagina aperta e ogni modifica compaiono nel registro attività del cliente.",
   "You look, you change nothing.": "Consulti senza modificare nulla.",
   "Your identifier": "Il tuo identificativo",
+  "ends at {0}": "termina alle {0}",
   "sign-in: never": "accesso: mai",
   "sign-in: {0}": "accesso: {0}",
   "since {0}": "dal {0}",
