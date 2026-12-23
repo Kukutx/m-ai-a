@@ -2438,6 +2438,12 @@ risulta una modifica a mio nome che non ho fatto
 tenere sotto controllo chi modifica l'assistente
 stampare il registro delle modifiche per un controllo
 chi a modificato le impostazioni
+chi ha toccato i testi della chat
+chi ha cambiato i colori
+chi ha spento la chat
+chi ha nascosto quella pagina
+ieri è cambiato qualcosa, da parte di chi
+vedere quale collega ha modificato gli orari
 
 [logo]
 mettere lo stemma del comune nella console

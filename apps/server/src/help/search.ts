@@ -10,7 +10,7 @@ import { HELP_PAGES, helpPage, mayRead, namesOf, partOfPage, type Asker, type He
 import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
 import { partOfTask, TASKS, taskOf } from "./tasks.js";
-import { ABOUT_HELP, ASKS, COMMON, GOES_ON, HELP_PART, POINTS_HERE, WHAT_IS, WHAT_TIME, WHO_DID } from "./words.js";
+import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, POINTS_HERE, WHAT_IS, WHAT_TIME, WHO_DID } from "./words.js";
 
 /** A found part: its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -348,7 +348,7 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
 
   // What needs no guessing: a question offered by the help, who did it, the help itself, what a page is for.
   const asked = WHAT_IS.test(question) && !here ? pageAsked(question, language) : null;
-  const known = index.byId.get(opts.part ?? (WHO_DID.test(question) ? partOfTask("who", language) : ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked ? `${language}/${asked.guide[language][0]!}` : ""))?.section;
+  const known = index.byId.get(opts.part ?? (WHO_DID.test(question) || BY_WHOM.test(question) ? partOfTask("who", language) : ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked ? `${language}/${asked.guide[language][0]!}` : ""))?.section;
   if (known && (readable(known) || !asked)) {
     if (!readable(known)) return found("clear", known);
     add(known, 1);

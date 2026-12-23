@@ -36,6 +36,10 @@ export const WHAT_TIME = /(?:^|[^\p{L}])(?:che\s+or[ae]|che\s+numero\s+ha|qual\s
 export const WHO_DID =
   /(?:^|[^\p{L}])(?:chi\s+(?:(?:è\s+che\s+)?(?:l['’]\s*|l[oaie]\s+)?(?:ha|hanno)|è\s+stato\s+a)\s+(?:cancell|elimin|modific|cambi|tolt|rimoss|aggiunt|creat|disattiv|pubblic|sospes|fatto\s+(?:l[ae]\s+|un['’a]?\s*|quest\p{L}+\s+)?modific)|who\s+(?:has\s+)?(?:chang|delet|remov|add|creat|edit|modifi|publish|paus|disabl)\p{L}*ed(?![\p{L}]))|谁(?:把[^，。？?]{1,12})?(?:删|改|修改|更改|添加|新增|创建|停用|发布)[^，。？?]{0,2}了/iu;
 
+/** The same told as a story: something was changed, and at the end who it was («hanno tolto una fonte, chi è stato?»). */
+export const BY_WHOM =
+  /(?:^|[^\p{L}])(?:(?:cancell|elimin|modific|cambia|tolt|rimoss|aggiunt|creat|disattiv|pubblic|sospe)[^.?!]*\s(?:(?:sapere|capire|vedere|scoprire)\s+(?:da\s+)?chi|chi\s+è\s+stato|chi\s+l['’]?\s?h?a\s+fatto)\s*[.?!]*\s*$|(?:chang|delet|remov|add|creat|edit|modifi|publish|paus|disabl)\p{L}*ed[^.?!]*\s(?:(?:know|see|find\s+out|tell(?:\s+me)?)\s+(?:by\s+)?who(?:m)?(?:\s+(?:it\s+was|did\s+it))?|who\s+(?:did\s+it|was\s+it|it\s+was)|by\s+whom)\s*[.?!]*\s*$)/iu;
+
 /** A question about the help itself («cosa puoi fare?»). */
 export const ABOUT_HELP: readonly RegExp[] = [
   /\bcosa\s+(?:sai|puoi)\s+(?:fare|dirmi|rispondere)\b/iu, /\bchi\s+sei\b/iu, /\bcome\s+(?:ti\s+uso|posso\s+usarti|funzioni)\b/iu, /\bcosa\s+(?:posso|si\s+può)\s+chiederti\b/iu, /\ba\s+cosa\s+servi\b/iu, /\bcome\s+(?:puoi|mi\s+puoi)\s+aiutar/iu,
@@ -46,8 +50,8 @@ export const ABOUT_HELP: readonly RegExp[] = [
 /** Words that point at what is on the screen («questa richiesta», "this one"): the question is about the page open. */
 export const POINTS_HERE = /(?:^|[^\p{L}])(?:quest[aoei]?|qui|qua|this|these|here)(?=[^\p{L}]|$)|这(?:里|儿|边|是|一?页|个?(?:页面|界面|地方|东西))|此[处页]|本页/iu;
 
-/** It asks how, what or why: with no subject, of the page open («come si fa?»); «ciao» asks nothing. */
-export const ASKS = /(?:^|[^\p{L}])(?:come|(?:che\s+)?cos(?:['’]|a)|perché|perche|dove|how|what|why|where|help|aiuto)(?=[^\p{L}]|$)/iu;
+/** It asks how, what or why: with no subject, of the page open («come si fa?»); «ciao, come va?» asks nothing. */
+export const ASKS = /(?:^|[^\p{L}])(?:come(?!\s+(?:va|stai|sta|state)(?!\p{L}))|(?:che\s+)?cos(?:['’]|a)|perché|perche|dove|how(?!\s+(?:are\s+(?:you|things)|is\s+it\s+going)(?!\p{L}))|what|why|where|help|aiuto)(?=[^\p{L}]|$)/iu;
 
 /** A question about what something is or is for, not how to do it. */
 export const WHAT_IS = /(?:^|[^\p{L}])(?:(?:che\s+)?cos(?:'|’|a\s+)è|cosa\s+(?:serv(?:e|ono)|indica(?:no)?)|(?:vuol|vogliono)\s+dire|significa(?:no)?|differenz[ae]|what(?:'s|’s|\s+is|\s+are)|meaning|means?|difference)(?=[^\p{L}]|$)|是什么|什么是|意思|区别/iu;

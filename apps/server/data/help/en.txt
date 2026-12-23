@@ -1129,6 +1129,12 @@ reactivate the chat
 block the assistant until we've fixed the texts
 we have a problem with the answers, turn the chat off immediately
 turn the chat off at Christmas
+switch the chat off
+turn off the chat for the summer
+we are closed for two weeks, no chat please
+switch off the assistant during the closure
+close the chat for a while
+no chat while the office is shut
 
 [channel]
 answer people on WhatsApp
@@ -1350,6 +1356,12 @@ who edited the assistant
 who changed a colleague's role
 check the changes made last week
 something is different from yesterday and I want to know who did it
+who touched the texts of the chat
+who changed the colours
+who switched the chat off
+who hid that page
+something was changed yesterday, by whom
+see which colleague edited the hours
 
 [logo]
 put our coat of arms at the top of the console
