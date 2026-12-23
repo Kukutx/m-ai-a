@@ -13,6 +13,13 @@ Prendi in carico la richiesta, scrivi e invia: la persona legge la risposta nell
 3. Scrivi nel campo sotto la conversazione, oppure scegli una delle **Risposte rapide**.
 4. Premi **Invia**.
 
+### Correggere un messaggio che hai già inviato
+
+Un messaggio inviato non si può modificare né ritirare: la persona lo vede subito.
+
+1. Nella stessa richiesta scrivi un altro messaggio, per esempio «Correggo quello che ho scritto sopra: …».
+2. Premi **Invia**.
+
 ### Passare una richiesta a un altro ufficio
 
 La richiesta passa ai colleghi dell'altro ufficio, con una tua nota.

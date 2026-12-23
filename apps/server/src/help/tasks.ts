@@ -34,6 +34,7 @@ const ROWS: readonly (readonly [key: string, page: string, need: Permission | nu
   ["pass", "inbox", REPLY, "passare-una-richiesta-a-un-altro-ufficio", "pass-a-request-to-another-office", "O#uffici-a-chi-va-la-richiesta-e-come-passarla", "o#groups-where-a-request-goes-and-how-to-pass-it-on"],
   ["finish", "inbox", REPLY, "concludere-una-richiesta", "finish-a-request", "O#5-concludi", "o#5-finish"],
   ["alert", "inbox", REPLY, "ricevere-un-avviso-quando-arriva-una-richiesta", "get-an-alert-when-a-request-arrives", "O#prima-di-cominciare", "o#before-you-start"],
+  ["resend", "inbox", REPLY, "correggere-un-messaggio-che-hai-già-inviato", "correct-a-message-you-already-sent", "O#4-rispondi", "o#4-reply"],
   ["away", "inbox", REPLY, "segnalare-che-ti-allontani", "show-that-you-are-away", "O#prima-di-cominciare", "o#before-you-start"],
   ["quick", "replies", REPLY, "aggiungere-una-risposta-rapida", "add-a-quick-reply", "O#risposte-rapide", "o#quick-replies"],
   ["name", "account", REPLY, "cambiare-il-nome-che-vedono-le-persone", "change-the-name-people-see", "O#2-controlla-il-tuo-nome", "o#2-check-your-name"],

@@ -13,6 +13,13 @@ Take the request over, write and send: the person reads the reply in the chat.
 3. Write in the box under the conversation, or pick one of the **Quick replies**.
 4. Press **Send**.
 
+### Correct a message you already sent
+
+A sent message cannot be changed or taken back: the person sees it at once.
+
+1. In the same request, write another message, for example "A correction to what I wrote above: …".
+2. Press **Send**.
+
 ### Pass a request to another office
 
 The request goes to the colleagues of the other office, with a note from you.

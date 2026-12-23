@@ -5,7 +5,7 @@
   person moves through the console, and opens over the page on a phone. The conversation lives only in the open tab and
   is gone at sign-out; it is stored nowhere.
 - **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
-  of 41 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
+  of 42 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
   own, with a button to the page they are done on and the guide's chapter one click away.
 - **Troubleshooting has a part on notifications that do not arrive**, step by step, on Windows and Mac too.
 

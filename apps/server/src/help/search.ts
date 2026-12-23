@@ -8,8 +8,8 @@ import { foldLanguage, isTopicWord, searchTokens, stem, stripAccents } from "../
 import { catalog, labelsIn } from "./dictionary.js";
 import type { Guide, GuideLanguage, GuideSection } from "./guide.js";
 import { HELP_PAGES, helpPage, mayRead, namesOf, neededFor, partOfPage, type Asker, type HelpPage } from "./pages.js";
-import { taskOf } from "./tasks.js";
-import { ABOUT_HELP, COMMON, GOES_ON, HELP_PART, POINTS_HERE, PROBLEM, RENAMED, SYNONYMS, WHAT_IS, WHAT_TIME, WHEN } from "./words.js";
+import { partOfTask, taskOf } from "./tasks.js";
+import { ABOUT_HELP, ACTS, COMMON, GOES_ON, HELP_PART, POINTS_HERE, PROBLEM, RENAMED, SYNONYMS, WHAT_IS, WHAT_TIME, WHEN, WHO_DID } from "./words.js";
 
 /** A found part: how well it fits (higher is better), its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -231,6 +231,9 @@ function lettersOff(a: string, b: string): number {
   return row[b.length]!;
 }
 
+/** Whether a word begins as `piece` says (words.ts); one of up to three letters is the word itself: «log» is not «logo». */
+const says = (word: string, piece: string): boolean => (piece.length > 3 ? word.startsWith(piece) : word === piece || word === `${piece}s`);
+
 /** What a question is about, in the guide's words: its own words without the common ones, and what they stand for. */
 export function termsOf(question: string, lang: string, guideLang: GuideLanguage, index?: Index): Term[] {
   const text = question.normalize("NFKC").toLowerCase();
@@ -240,7 +243,7 @@ export function termsOf(question: string, lang: string, guideLang: GuideLanguage
   const plain = words.map(stripAccents);
   const terms = new Map<string, Term>();
   const about = words.filter((w) => !HAN.test(w) && w.length > 1 && isTopicWord(w) && !COMMON.has(w));
-  const meant = (SYNONYMS[HAN.test(text) ? "zh" : guideLang] ?? []).map(([said, stands]) => [said.split(" "), stands] as const).filter(([pieces]) => pieces.every((p) => (HAN.test(p) ? text.includes(p) : plain.some((w) => w.startsWith(p)))));
+  const meant = (SYNONYMS[HAN.test(text) ? "zh" : guideLang] ?? []).map(([said, stands]) => [said.split(" "), stands] as const).filter(([pieces]) => pieces.every((p) => (HAN.test(p) ? text.includes(p) : plain.some((w) => says(w, p)))));
   const dated = about.filter((w) => !WHEN.has(w));
   for (const w of dated.length > 1 || meant.length ? dated : about) {
     // «What day is it today?»: of the moment, not of the guide.
@@ -276,7 +279,7 @@ export function termsOf(question: string, lang: string, guideLang: GuideLanguage
       terms.set(asked, { forms: said(stands, 1), weight: 1 });
       continue;
     }
-    const at = pieces.map((p) => plain.findIndex((w) => w.startsWith(p)));
+    const at = pieces.map((p) => plain.findIndex((w) => says(w, p)));
     // The words it stands for count as one more thing asked, and where they are the question's own are held in part.
     const forms = said(stands, 1);
     for (const i of at) {
@@ -309,9 +312,11 @@ function fitOf({ entry, held, headed, terms, unknown, score }: Scored, next: num
   const apart = next < score * (headed > 0 ? APART_FROM_NEXT : APART_BY_TEXT);
   if (headed >= 0.23 && held >= 0.3) {
     if (score < (unknown < 0.5 ? 4 : 5.5)) return "none";
-    return score >= 5 && (headed >= 0.75 || (score >= 5.5 && apart)) ? "clear" : "near";
+    // Of a question it holds less than half of, only what fits very well is sure.
+    return score >= 5 && (held >= 0.5 || score >= 14) && (headed >= 0.75 || (score >= 5.5 && apart)) ? "clear" : "near";
   }
-  const near = held >= 0.75 ? (terms > 1 && score >= 4.5) || (Boolean(taskOf(entry.section.id)) && score >= 8) : held >= 0.5 && terms > 1 && score >= 9;
+  const steps = Boolean(taskOf(entry.section.id));
+  const near = held >= 0.75 ? (terms > 1 && score >= 4.5) || (steps && score >= 8) : (held >= 0.5 && terms > 1 && score >= 9) || (steps && score >= 11);
   return near ? (score >= 10 && apart ? "clear" : "near") : "none";
 }
 const APART_FROM_NEXT = 0.8;
@@ -548,10 +553,12 @@ export function findParts(guide: Guide, question: string, lang: string | null | 
       .slice(0, count)
       .map((e, i) => hit(e, 0, null, i));
 
+  const whoDid = !opts.part && WHO_DID.test(question) ? partOfTask("who", language) : null;
   const asked = task === 1 && !here ? pageAsked(question, language) : null;
-  const known = opts.part ?? (ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked && `${language}/${asked.guide[language][0]!}`);
-  const own = known ? index.entries.find((e) => e.section.id === known && readable(e.section)) : undefined;
-  if (own) {
+  const known = opts.part ?? whoDid ?? (ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked && `${language}/${asked.guide[language][0]!}`);
+  const own = known ? index.entries.find((e) => e.section.id === known) : undefined;
+  if (own && whoDid && !readable(own.section)) return { hits: [], others: own.section, fit: "clear" };
+  if (own && readable(own.section)) {
     const fits = terms.length ? scored(index, terms).find((s) => s.entry === own)!.passages : null;
     return { hits: [hit(own, 1, fits?.some((v) => v > 0) ? fits : null), ...ofPage(2).filter((h) => h.section.id !== known)].slice(0, limit), others: null, fit: "clear" };
   }
@@ -578,6 +585,7 @@ export function findParts(guide: Guide, question: string, lang: string | null | 
   const best = found[0];
   const mine = found.filter((s) => readable(s.entry.section));
   const top = mine[0]?.score ?? 0;
+  const apart = (s: Scored) => APART.has(s.entry.section.id.split(/[/#]/)[1]!);
   // Clearly for another role: what this person may read says it nearly as well only when it is about the same thing.
   const nextTo = (s: Scored, list: Scored[]): number => {
     const itsChapter = `${language}/${taskOf(s.entry.section.id)?.chapter[language]}`;
@@ -588,7 +596,13 @@ export function findParts(guide: Guide, question: string, lang: string | null | 
   const forOthers = Boolean(best) && !readable(best!.entry.section) && rival! < best!.score * NEARLY;
   const surely = best && fitOf(best, 0) !== "none" && ((best.held >= 0.6 && best.score >= 7) || (taskOf(best.entry.section.id) && best.headed >= 0.3 && best.score >= 12));
   const others = forOthers && surely && !WHAT_TIME.test(question) ? best!.entry.section : null;
-  const own1 = WHAT_TIME.test(question) ? "none" : mine[0] ? fitOf(mine[0], nextTo(mine[0], mine)) : "none";
+  const fits = WHAT_TIME.test(question) ? "none" : mine[0] ? fitOf(mine[0], nextTo(mine[0], mine)) : "none";
+  // «Can I change something here?»: of many things.
+  const acts = ACTS[language].map((w) => rootOf(w, language));
+  const vague = all.every((t) => t.forms.some((f) => f.weight === 1 && acts.includes(f.root)));
+  // A guide for other readers is not surely meant while this person's own say something of it.
+  const forThem = mine[0] && apart(mine[0]) && (mine.find((s) => !apart(s))?.score ?? 0) >= top * LEAST_BESIDE;
+  const own1 = fits === "clear" && (vague || forThem) ? "near" : fits;
   // Where something for another role fits better, what this person may read is not surely the answer.
   const fit = others ? "clear" : own1 === "clear" && forOthers ? "near" : own1;
   const hits = mine.filter((s) => s.held >= s.least && s.score >= top * LEAST_BESIDE).slice(0, limit).map((s, i) => hit(s.entry, s.score, s.passages, i, s.headed));
