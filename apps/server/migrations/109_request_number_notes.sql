@@ -30,7 +30,11 @@ CREATE TABLE IF NOT EXISTS request_numbers (
   number          integer NOT NULL,
   -- When it was closed, once a person joins again and nobody asked: conversations forgets it then, and what the visitor
   -- wrote before is no longer waiting for an answer.
-  closed_at       timestamptz
+  closed_at       timestamptz,
+  -- When it last left whoever had it for a queue (moved, or returned by itself), and since when the visitor waited then:
+  -- conversations keeps only the new wait.
+  moved_at        timestamptz,
+  waits_since     timestamptz
 );
 
 -- The requests there are, oldest first, without holding anyone. Run again, an organization already counted keeps its

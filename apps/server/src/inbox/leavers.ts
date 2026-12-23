@@ -17,7 +17,7 @@
 import type { Logger } from "pino";
 import { recordAudit } from "../lib/audit.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, teamColumn, toConversation, type ConversationRow } from "../db/store.js";
+import { assignmentOf, teamColumn, toConversation, WAIT_KEPT, type ConversationRow } from "../db/store.js";
 import { movedAway } from "../runs/handoff.js";
 import { endWait, type ConversationEvents } from "../runs/handoffWaits.js";
 import { queueOperatorAlert } from "./alerts.js";
@@ -67,6 +67,8 @@ export async function returnLeftRequests(deps: { sql: Sql; bus: ConversationEven
         SELECT c.id, c.assignee_name AS was, coalesce(c.assignee_id, c.assignee_key_id) AS was_id,
           GREATEST(c.assigned_at, (SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id)) < now() - make_interval(hours => ${QUIET_HOURS}) AS quiet
         FROM conversations c WHERE c.id = ANY(${found.map((f) => f.id)}) AND ${nobodyLeft(tx)}
+      ), kept AS (
+        UPDATE request_numbers n SET ${tx.unsafe(WAIT_KEPT)} FROM left_ones l JOIN conversations c ON c.id = l.id WHERE NOT l.quiet AND n.conversation_id = c.id
       )
       UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL, assignee_name = NULL, assigned_at = NULL,
         handoff_resolved_at = NULL, handoff_resolved_by = NULL, handoff_released_at = NULL, handoff_wait_ended_at = NULL,

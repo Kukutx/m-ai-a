@@ -1688,35 +1688,44 @@ export const channelProvider = (sql: Tx, table = "c") =>
 export const TEAM_ANSWER = `(m.role = 'assistant' AND m.author_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id))`;
 
 /**
- * What the team sees of a request on conversation `table`: its number (request_number), since when the visitor has waited
- * for an answer while a person handles it (unanswered_since; null: nothing waits), and, when a colleague passed it to that
- * person, who did and whether they opened it or answered since (passed). Never read for visitors.
- *
- * unanswered_since is the earlier of
+ * SQL: since when the visitor of conversation `table` has waited for an answer while a person handles it; null: nothing waits.
+ * The earlier of
  * - the request (`q.asked`), until the team answers it or, once somebody joined, handed it back or the wait ran out, the
- *   assistant does. A move and a return to the queue write handoff_asked_at anew, at the time of their event: the visitor
- *   has waited since the request all the same (`q.first`), unless the team had answered it. One closed asks nothing any more (`q.closed`:
- *   a person joined again later, unasked).
+ *   assistant does. A move and a return to the queue write handoff_asked_at anew: the wait goes on as it was then
+ *   (WAIT_KEPT). One closed asks nothing any more (`q.closed`: a person joined again later, unasked).
  * - the visitor's oldest message after the last answer of anybody (`l`), since the request or the close.
- * The greeting a take-over sends by itself answers nothing.
  */
-export const requestColumns = (table: string) => `
-  (SELECT rn.number FROM request_numbers rn WHERE rn.conversation_id = ${table}.id) AS request_number,
+const waitsSince = (table: string) => `
   CASE WHEN ${table}.mode = 'human' THEN (
     SELECT LEAST(
       CASE WHEN q.asked IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.created_at >= q.asked AND ${TEAM_ANSWER})
         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.created_at > ${table}.handoff_wait_ended_at AND m.role = 'assistant' AND m.author_name IS NULL AND m.status = 'complete')
-      THEN CASE WHEN EXISTS (SELECT 1 FROM team_events e WHERE e.tenant_id = ${table}.tenant_id AND e.conversation_id = ${table}.id AND e.created_at = q.asked AND e.kind IN ('transferred', 'returned'))
-        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ${table}.id AND m.created_at >= q.first AND ${TEAM_ANSWER})
-        THEN coalesce(q.first, q.asked) ELSE q.asked END END,
-      (SELECT min(m.created_at) FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'user' AND m.created_at > GREATEST(q.first, q.closed, l.at)))
-    FROM (SELECT k.closed, CASE WHEN k.asked > k.closed THEN k.asked END AS asked, CASE WHEN k.asked > k.closed AND ${table}.handoff_at > k.closed THEN ${table}.handoff_at END AS first
-      FROM (SELECT coalesce((SELECT rn.closed_at FROM request_numbers rn WHERE rn.conversation_id = ${table}.id), '-infinity') AS closed,
-        CASE WHEN ${table}.handoff_asked_at >= ${table}.handoff_at THEN ${table}.handoff_asked_at WHEN ${table}.handoff_notified_at IS NOT NULL THEN ${table}.handoff_at END AS asked) k) q
+      THEN CASE WHEN q.moved = q.asked THEN q.waited ELSE q.asked END END,
+      (SELECT min(m.created_at) FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'user' AND m.created_at > GREATEST(CASE WHEN q.asked IS NOT NULL THEN ${table}.handoff_at END, q.closed, l.at)))
+    FROM (SELECT k.closed, k.moved, k.waited, CASE WHEN k.asked > k.closed THEN k.asked END AS asked
+      FROM (SELECT coalesce(max(rn.closed_at), '-infinity') AS closed, max(rn.moved_at) AS moved, max(rn.waits_since) AS waited,
+        CASE WHEN ${table}.handoff_asked_at >= ${table}.handoff_at THEN ${table}.handoff_asked_at WHEN ${table}.handoff_notified_at IS NOT NULL THEN ${table}.handoff_at END AS asked
+        FROM request_numbers rn WHERE rn.conversation_id = ${table}.id) k) q
     LEFT JOIN LATERAL (SELECT m.created_at AS at FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'assistant' AND m.status = 'complete'
       AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id) ORDER BY m.created_at DESC LIMIT 1) l ON true
-  ) END AS unanswered_since,
+  ) END`;
+
+/**
+ * SQL, the SET of request_numbers beside conversation `c` as it is before a move or a return takes it from whoever has it
+ * (handoff_asked_at becomes now()): the visitor goes on waiting since when they did, or waits from now.
+ */
+export const WAIT_KEPT = `moved_at = now(), waits_since = coalesce(${waitsSince("c")}, now())`;
+
+/**
+ * What the team sees of a request on conversation `table`: its number (request_number), since when the visitor has waited
+ * for an answer while a person handles it (unanswered_since; null: nothing waits), and, when a colleague passed it to that
+ * person, who did and whether they opened it or answered since (passed). Never read for visitors.
+ * The greeting a take-over sends by itself answers nothing.
+ */
+export const requestColumns = (table: string) => `
+  (SELECT rn.number FROM request_numbers rn WHERE rn.conversation_id = ${table}.id) AS request_number,
+  ${waitsSince(table)} AS unanswered_since,
   CASE WHEN ${table}.mode = 'human' AND ${table}.assignee_id IS NOT NULL THEN (
     SELECT json_build_object('by', e.actor_name, 'opened',
       EXISTS (SELECT 1 FROM operator_reads o WHERE o.user_id = ${table}.assignee_id AND o.conversation_id = ${table}.id AND o.read_at >= date_trunc('milliseconds', ${table}.assigned_at))

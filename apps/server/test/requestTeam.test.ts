@@ -747,7 +747,7 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         const back = (table: string, key: string, ...columns: string[]) =>
           sql.unsafe(`UPDATE ${table} SET ${columns.map((c) => `${c} = ${c} - interval '${hours} hours'`).join(", ")} WHERE ${key} = $1`, [conv]);
         await back("messages", "conversation_id", "created_at");
-        await back("request_numbers", "conversation_id", "closed_at");
+        await back("request_numbers", "conversation_id", "closed_at", "moved_at", "waits_since");
         await back("team_events", "conversation_id", "created_at");
         await back("handoff_waits", "conversation_id", "requested_at", "expires_at");
         await back("conversations", "id", "handoff_at", "handoff_asked_at", "handoff_notified_at", "handoff_transferred_at", "handoff_released_at", "handoff_resolved_at",
@@ -792,6 +792,13 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         ["back in its queue by itself: still from that message", [...writtenAgain, "Anna may no longer answer", 1, "Bruno takes it"], 4],
         ["moved before anybody answered: still from the request", ["asks", 2, "Anna takes it", 1, "moved to a group", 1, "Bruno takes it"], 4],
         ["moved again while it waits: still from the request", ["asks", 2, "Anna takes it", 1, "moved to a group", 1, "moved to the general queue", 1, "Bruno takes it"], 5],
+        ["back in its queue by itself before anybody answered: still from the request", ["asks", 2, "Anna takes it", 1, "Anna may no longer answer", 1, "Bruno takes it"], 4],
+        ["back in its queue by itself after days without a word: still from the request", ["asks", 1, "Bruno takes it", 1, "moved to a group", 1, "Anna takes it", 80, "Anna may no longer answer", 1, "Bruno takes it"], 84],
+        ["moved twice before anybody answered: still from the request", ["asks", 1, "Anna takes it", "moved to a group", 1, "Bruno takes it", "moved to the general queue", 1, "Anna takes it"], 3],
+        ["answered, then moved twice: from the first move", [...answered, 1, "moved to a group", 2, "Bruno takes it", 1, "moved to the general queue", 1, "Anna takes it"], 4],
+        ["asked again after a hand-back, then moved: from the new request", [...answered, "handed back", 5, "asks", 1, "Bruno takes it", 1, "moved to a group", 1, "Anna takes it"], 3],
+        ["handed back and answered by the assistant, joined and moved: from the move", ["asks", 1, "Anna takes it", "handed back", "the assistant answers", 5, "Bruno takes it", 1, "moved to a group", 1, "Anna takes it"], 1],
+        ["moved, closed and asked for again: from the new request", ["asks", 1, "Anna takes it", "moved to a group", 1, "Bruno takes it", "closed", 5, "asks", 1, "Anna takes it"], 1],
         ["asked again after a hand-back, moved while it waits: from the new request", [...answered, "handed back", 5, "asks", 1, "moved to a group", 1, "Bruno takes it"], 2],
         ["answered, then moved: from the move", ["asks", 2, "Anna takes it", "the team answers", 1, "moved to a group", 1, "Bruno takes it"], 1],
         ["handed back and answered by the assistant: nobody waits", [...answered, "handed back", 1, "the assistant answers", 5, "Bruno takes it"], null],
@@ -807,6 +814,10 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         ["nobody came in time: from the request", ["asks", 1, "nobody comes in time", 1, "Bruno takes it"], 2],
         ["joined unasked: nobody waits", ["the assistant answers", 2, "Anna takes it"], null],
         ["joined unasked, the visitor writes: from that message", ["the assistant answers", 2, "Anna takes it", "the visitor writes", 1], 1],
+        ["joined unasked, then moved: from the move", ["Anna takes it", 3, "moved to a group", 4, "Bruno takes it", 1], 5],
+        ["joined unasked, moved twice: from the first move", ["Anna takes it", 3, "moved to a group", 2, "Bruno takes it", 1, "moved to the general queue", 1, "Anna takes it"], 4],
+        ["joined unasked, back in its queue by itself: from the return", ["Anna takes it", 3, "Anna may no longer answer", 2, "Bruno takes it"], 2],
+        ["joined unasked, the visitor writes, then moved: from that message", ["Anna takes it", 2, "the visitor writes", 2, "moved to a group", 1, "Bruno takes it", 1], 4],
       ])("%s", async (_, what, hours) => {
         const v = await conversation();
         for (const w of what) await (typeof w === "number" ? later(v.conv, w) : steps[w]!(v));

@@ -16,7 +16,7 @@ import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, Collea
 import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { adminGetConversation, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, mentionedColumn, requestColumns, teamColumn, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow, type RequestColumns } from "../../db/store.js";
+import { adminGetConversation, assignmentOf, channelProvider, getAssistant, handoffEnded, insertMessage, mentionedColumn, requestColumns, teamColumn, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, WAIT_KEPT, waitExpiry, type ConversationRow, type RequestColumns } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import type { StoredConversationEvent } from "../../runs/events.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
@@ -484,6 +484,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         const [from] = conv.team_id ? await tx<{ id: string; name: string }[]>`SELECT id, name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
         // Handled by a person: it leaves them and waits again, from now, in the new group's queue (its place by the request's time).
         // Either way it is no longer as a page read before the move shows it: a close from there is refused (assignmentOf).
+        if (taken) await tx`UPDATE request_numbers n SET ${tx.unsafe(WAIT_KEPT)} FROM conversations c WHERE c.id = ${conv.id} AND n.conversation_id = c.id`;
         const [row] = taken
           ? await tx<ConversationRow[]>`
               UPDATE conversations SET team_id = ${team?.id ?? null}, mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL,
