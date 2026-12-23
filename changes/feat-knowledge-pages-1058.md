@@ -21,6 +21,10 @@
   last was, over the last 30 days, 90 days or 12 months, with the dates really counted. *Show* lists the most cited first,
   or those never cited: what to keep right, and what to correct or leave out. API: `days`, `tz` and the new values of
   `show` on `GET /v1/admin/sources/{id}/pages`.
+- **Knowledge: a site is checked before it is added.** *Check the site*, under the address in *Add knowledge*, says within
+  a minute how many pages can be read, how many stay out (closed by the site's `robots.txt`, shown only with JavaScript,
+  marked `noindex`), whether they are more than *Max pages*, and lists the site's folders ready to be left out. API:
+  `POST /v1/admin/sources/check-address`. See [Knowledge sources](docs/knowledge.md#before-adding-a-site).
 - **Knowledge: a source no assistant uses says so.** Such a source is up to date and changes no answer: its row now reads
   *No assistant uses it*, with *Choose the assistant* beside it (or, for an editor, whom to ask), and *Add knowledge* asks
   which assistant should use it, chosen already when there is one only. API: `inUse` on a source.
@@ -33,6 +37,10 @@
 - **Knowledge: the list of a source's documents** is searched by title or address over all of them (before, only over the
   ones shown), and filtered by what the answers use. Delete is behind «⋯» and says that a page still on its site comes
   back.
+- **Knowledge: a source that could not be read says why in words**, and what to do: the console showed only the server's
+  own message. New reasons where a sync only said that no page could be read: the site's `robots.txt` closes its pages
+  (`robots_closed`), they show their content only with JavaScript (`needs_javascript`), they ask not to be indexed
+  (`noindex`).
 - **Knowledge: a website whose list suddenly shrinks keeps its pages until someone confirms**, as for the other sources:
   when a sync finds less than half of them, or a start page that leads to no other, the source reads *list to accept*.
   `shorterList.listedBy` can be `website`, and `acceptShorterList` works for these sources.
@@ -41,6 +49,8 @@
 
 ### Fixes
 
+- **Knowledge: `robots.txt` is read as the standard says** (RFC 9309): a group counts only when it names this crawler
+  whole, not the start of its name, and a site whose file is over 512 KiB is read, following it up to there (before, it could not be read at all).
 - **Knowledge: a source whose address or reading settings are changed is read again by itself**, once, also when it is
   changed while a read is running (then right after it). Before, the answers stayed on the old pages until the next
   scheduled sync, or for good without a schedule. The old documents answer until the new read ends well. API: `reread` in
@@ -59,11 +69,16 @@
 - **Base di conoscenza: si vede quali documenti sono citati.** In **Documenti**, la colonna **Citato** dice in quante
   risposte compare ogni documento e quando l'ultima volta, negli ultimi 30 giorni, 90 giorni o 12 mesi. **Mostra** elenca
   i più citati, oppure quelli mai citati: così si capisce che cosa tenere aggiornato e che cosa togliere.
+- **Base di conoscenza: un sito si controlla prima di aggiungerlo.** In **Aggiungi una fonte**, **Controlla il sito**
+  dice entro un minuto quante pagine si possono leggere, quante restano fuori e perché, e mostra le cartelle del sito:
+  basta spuntare quelle che non servono alle risposte.
 - **Base di conoscenza: una fonte che nessun assistente usa lo dice.** La sua riga mostra **Nessun assistente la usa** e il
   modo di rimediare; **Aggiungi una fonte** chiede subito quale assistente deve usarla.
 
 ### Modifiche
 
+- **Base di conoscenza:** quando una fonte non si riesce a leggere, la sua riga dice perché e che cosa fare, ad esempio
+  che il sito chiude le pagine ai programmi automatici o le mostra solo con JavaScript.
 - **Base di conoscenza:** nell'elenco **Documenti** si cerca per titolo o indirizzo tra tutti i documenti della fonte.
   **Elimina** è nel menu **⋯**.
 - **Base di conoscenza:** un sito web che all'improvviso mostra molte meno pagine, ad esempio perché è in manutenzione,
