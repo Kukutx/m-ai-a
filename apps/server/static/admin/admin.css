@@ -359,7 +359,12 @@ table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anyw
   :is(.cv-request a,.lone-link)::after{content:"";position:absolute;inset:-12px -8px}
 }
 .msg .who:has(.btn){margin-bottom:4px}
-.msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+/* Its buttons read as words beside the name, as in the Inbox (inbox.css .ib-msg-who): a finger still gets its 44 px. */
+.msg .who .btn{padding:0 6px;font-size:.75rem;border:0;background:transparent;color:var(--muted)}
+.msg .who .btn:hover{background:var(--hover);color:var(--fg)}
+/* A code without spaces (a visitor's, a tool's) goes on to the next line at the window's edge. */
+.dlg-body :is(p .mono,div.mono){overflow-wrap:anywhere}
+.msg .who{flex-wrap:wrap;gap:4px 8px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 /* A reply's «Corrected on …» in its speaker's line reads as a sentence, not as the speaker's name. */
 .msg .who .written-mark{text-transform:none;font-size:.8125rem}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}

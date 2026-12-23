@@ -561,7 +561,7 @@ export async function runTraces(conversationId, questions = false) {
 }
 
 export function traceButton(t) {
-  return t ? h("button", { class: "btn small", style: "margin-left:8px", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
+  return t ? h("button", { class: "btn small", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
 }
 
 const ms = (n) => (n === null || n === undefined ? "—" : fmtDuration(n));

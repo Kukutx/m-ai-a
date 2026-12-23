@@ -1,0 +1,91 @@
+// What a person reads and presses in the classic console's windows on a phone, with the text at 125 % (1.0.59): a long
+// name shows from its start when its window opens, a visitor's code goes on to the next line at the edge, and the actions
+// beside a message are words, as in the Inbox, with a finger's 44 px.
+import { goTo } from "./dialog-actions.js";
+import { expect, seed, signIn, test } from "./helpers.js";
+
+const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const larger = async (page) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+
+/** A conversation with an answered question of a visitor whose code is as long as a site's may be. */
+async function conversation(page, question) {
+  await page.evaluate(
+    async ([widgetId, content]) => {
+      const post = (path, body, token) =>
+        fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+      const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-visitor-3f0c2a9d41b84e6fa7d5${Date.now()}` });
+      const conv = await post("/v1/conversations", {}, token);
+      const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content }, token);
+      for (let i = 0; i < 100; i++) {
+        const { status } = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
+        if (status !== "queued" && status !== "running") return;
+        await new Promise((ok) => setTimeout(ok, 100));
+      }
+      throw new Error(`run ${run.id} did not end`);
+    },
+    [seed().widgetId, question],
+  );
+}
+
+for (const width of [360, 390]) {
+  test(`a conversation at ${width} px: the visitor's code whole, and the actions beside the answer words of 44 px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await larger(page);
+    await signIn(page);
+    const question = `Until when is the office open? ${Date.now()}`;
+    await conversation(page, question);
+    await goTo(page, "conversations");
+    await page.getByRole("button", { name: question }).first().click();
+    const dialog = page.getByRole("dialog");
+    const code = dialog.locator("p .mono");
+    await expect(code).toHaveText(/e2e-visitor-3f0c2a9d41b84e6fa7d5\d+$/);
+    // Whole within the window, and the window has nothing to the side.
+    const seen = await code.evaluate((el) => {
+      const body = el.closest(".dlg-body");
+      const room = body.getBoundingClientRect().right - parseFloat(getComputedStyle(body).paddingRight);
+      return { past: Math.max(...[...el.getClientRects()].map((r) => r.right)) - room, aside: body.scrollWidth - body.clientWidth };
+    });
+    expect(seen.past).toBeLessThanOrEqual(0.5);
+    expect(seen.aside).toBeLessThanOrEqual(0);
+    const details = dialog.getByRole("button", { name: "Details" }).first();
+    expect((await details.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await details.evaluate((el) => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).backgroundColor])).toEqual(["0px", "rgba(0, 0, 0, 0)"]);
+  });
+}
+
+test("a widget and an assistant with a long name open on its start, and what is typed goes on at its end", async ({ page, request }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await larger(page);
+  const name = `Citizens' desk of the seaside town, opening hours and appointments ${Date.now() % 100000}`;
+  const make = async (path, data) => {
+    const r = await request.post(`/v1/admin/${path}`, { headers: auth(), data });
+    expect(r.ok(), await r.text()).toBe(true);
+    const body = await r.json();
+    return body.widget ?? body;
+  };
+  const a = await make("assistants", { name });
+  const w = await make("widgets", { assistantId: a.id, name, allowedOrigins: [] });
+  try {
+    await signIn(page);
+    for (const [view, id] of [
+      ["widgets", w.id],
+      ["assistants", a.id],
+    ]) {
+      await page.goto(`/admin/#/${view}?open=${id}`);
+      const field = page.locator("dialog[open]").getByRole("textbox", { name: "Name", exact: true });
+      await expect(field).toBeFocused();
+      // Longer than its field, so its start is something to see; and it stays there once drawn.
+      expect(await field.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(true);
+      expect(await field.evaluate((el) => new Promise((seen) => requestAnimationFrame(() => requestAnimationFrame(() => seen(el.scrollLeft)))))).toBe(0);
+      await page.keyboard.type(" b");
+      await expect(field).toHaveValue(`${name} b`);
+      expect(await field.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+      await field.fill(name);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
+  } finally {
+    await request.delete(`/v1/admin/widgets/${w.id}`, { headers: auth() });
+    await request.delete(`/v1/admin/assistants/${a.id}`, { headers: auth() });
+  }
+});
