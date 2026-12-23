@@ -9,13 +9,14 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, getAssistant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { requestHandoff } from "../src/runs/handoff.js";
 import { asksForPerson, onlyAsksForPerson } from "../src/runs/personRequest.js";
 import { noteFailover, noteHelperUsage } from "../src/runs/timings.js";
 import { HANDOFF_TOOL } from "../src/runs/tools.js";
@@ -337,6 +338,54 @@ describe.skipIf(!DB)("handing a request for a person over at once (postgres)", (
     expect(handoff.transcript.map((m: { role: string; content: string }) => [m.role, m.content])).toEqual([["user", "Posso parlare con qualcuno?"]]);
     const done = bodies.find((b) => b.type === "message.completed" && b.data.runId === r.run)!.data;
     expect(done).toMatchObject({ answer: { content: "" }, tools: [], sourceCount: 0, deploymentId: null, guardrail: null, usage: { inputTokens: 40, outputTokens: 8 } });
+  });
+
+  it("hands over without the team's summary once the day's model tokens are used up (1.0.59)", async () => {
+    const [{ tenant_id: tenantId }] = (await sql`SELECT tenant_id FROM widgets WHERE id = ${sites.main!.widgetId}`) as unknown as [{ tenant_id: string }];
+    const assistant = (await getAssistant(sql, tenantId, sites.main!.assistantId))!;
+    const log = createLogger("silent");
+    let n = 0;
+    /** The person button of a visitor of a new site (its own budget, or none), where 150 tokens were used today. */
+    const press = async (budget: number | null, installation = 0) => {
+      const widget = (await admin("POST", "/widgets", { assistantId: assistant.id, name: `Sito ${++n}`, allowedOrigins: [ORIGIN], dailyTokenBudget: budget }, 201)).widget.id as string;
+      await sql`INSERT INTO usage_ledger (tenant_id, widget_id, day, input_tokens, output_tokens, runs) VALUES (${tenantId}, ${widget}, (now() AT TIME ZONE 'UTC')::date, 100, 50, 1)`;
+      const id = newId("cnv");
+      await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind) VALUES (${id}, ${tenantId}, ${assistant.id}, ${widget}, 'anon:x', 'anonymous')`;
+      await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status) VALUES (${newId("msg")}, ${tenantId}, ${id}, 'user', 'Il modulo non si apre', 'complete')`;
+      const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }, { dailyTokenBudget: installation });
+      models.register(helper, ["fast"]);
+      const { out, helperCalls } = await counting(() =>
+        requestHandoff({ sql, models, log }, { tenantId, conversationId: id, assistant, reason: null, trigger: "visitor", subject: { id: "anon:x", kind: "anonymous", name: null }, locales: ["it"] }),
+      );
+      const [sent] = (await sql<{ body: string }[]>`SELECT payload->>'body' AS body FROM jobs WHERE type = 'deliver_webhook'`).map((x) => JSON.parse(x.body)).filter((b) => b.type === "handoff.requested" && b.data.conversation.id === id);
+      const [c] = await sql<{ waiting: boolean }[]>`SELECT handoff_at IS NOT NULL AND handoff_resolved_at IS NULL AS waiting FROM conversations WHERE id = ${id}`;
+      // Whatever was used: the request is taken, and the team gets it with the conversation.
+      expect(out).toMatchObject({ message: HANDOFF.message, url: HANDOFF.url });
+      expect(c!.waiting).toBe(true);
+      expect(sent.data.transcript.map((m: { content: string }) => m.content)).toEqual(["Il modulo non si apre"]);
+      return { summary: sent.data.summary as string | null, helperCalls };
+    };
+    const written = { summary: "- Il visitatore chiede un operatore", helperCalls: ["summary"] };
+    const none = { summary: null, helperCalls: [] };
+    expect(await press(151)).toEqual(written);
+    expect(await press(150)).toEqual(none);
+    // The organization's budget, then the server's, for a site with none of its own.
+    expect(await press(null)).toEqual(written);
+    expect(await press(null, 150)).toEqual(none);
+    expect(await press(151, 150)).toEqual(written);
+    await sql`UPDATE tenants SET daily_token_budget = 150 WHERE id = ${tenantId}`;
+    expect(await press(null)).toEqual(none);
+    await sql`UPDATE tenants SET daily_token_budget = NULL WHERE id = ${tenantId}`;
+    // The ceiling of the whole organization, set by whoever runs the platform.
+    await sql`UPDATE tenants SET daily_token_ceiling = 1 WHERE id = ${tenantId}`;
+    expect(await press(null)).toEqual(none);
+    await sql`UPDATE tenants SET daily_token_ceiling = NULL WHERE id = ${tenantId}`;
+    expect(await press(null)).toEqual(written);
+  });
+
+  it("gives the models the server's daily budget", () => {
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", DEFAULT_DAILY_TOKEN_BUDGET: "1234" });
+    expect(createServices(cfg, { sql, log: createLogger("silent") }).models.forTenant("t").dailyTokenBudget).toBe(1234);
   });
 
   it("keeps the model's path for a message that also asks something, so its answer is not lost", async () => {
