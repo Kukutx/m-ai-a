@@ -116,6 +116,7 @@ class Server {
       this.owners.set(conv.id, r.token);
       return json(conv);
     }
+    if (kind === "conversations" && !id) return json({ items: [...this.owners].filter(([, who]) => who === r.token).map(([conv]) => this.conv(conv)), nextCursor: null });
     if (kind === "conversations" && !what) return json({ ...this.conv(id), activeRunId: this.active(id)?.run ?? null });
     if (what === "runs") {
       const key = String(r.body!.idempotencyKey);
@@ -407,6 +408,28 @@ describe("a request without an answer", () => {
     // Used once: the next one is another conversation.
     expect((await ends(c.createConversation()))?.err).toMatchObject({ code: "timeout" });
   });
+
+  for (const fate of ["mute", "lost"] as const)
+    it(`a conversation kept under an id of its own, ${fate === "mute" ? "made but not answered: asked for again it is that one" : "never made: asked for again it is made"}, the only one of its id`, async () => {
+      vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+        url.includes("/config") ? Promise.resolve(json({ widgetId: "wgt_1", theme: {}, features: { storage: "session", keep: true, keepDays: 7 } })) : server.fetch(url, init),
+      );
+      const c = newClient();
+      await c.config();
+      server.fate = (r) => (r.method === "POST" && r.path.endsWith("/conversations") ? fate : undefined);
+      expect((await ends(c.createConversation()))?.err).toMatchObject({ code: "timeout" });
+      // Nothing answers yet: said in the time of one request, and asked for again later.
+      server.fate = () => "lost";
+      expect(await ends(c.createConversation())).toMatchObject({ ms: ANSWER_MS, err: { code: "timeout" } });
+      server.fate = () => undefined;
+      const { id } = await c.createConversation();
+      expect((await c.listConversations()).items.map((x) => x.id)).toEqual([id]);
+      // The next one has an id of its own.
+      c.set("conversation", id);
+      const next = await c.createConversation();
+      expect(next.id).not.toBe(id);
+      expect((await c.listConversations()).items.map((x) => x.id)).toEqual([next.id]);
+    });
 
   it("an answer that comes past the limit is only for who asked: not for the next visitor of the page", async () => {
     const c = newClient();

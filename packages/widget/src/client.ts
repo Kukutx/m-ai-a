@@ -1407,8 +1407,12 @@ export class Client {
   /** `ack`: the version of the privacy notice the visitor acknowledged, recorded on the new conversation (and needed where the widget asks for it first). */
   async createConversation(ack?: string | null): Promise<Conversation> {
     // Asked for again after no answer: under the id it was asked for with, which its late answer is for.
+    let made: Conversation | undefined;
     if (!this.newId || this.newId !== this.get("anon")) this.ownPerConversation();
+    // Made all the same, it is the only one of its id: that one, as an id with two can keep neither.
+    else if (this.isolated) made = (await this.listConversations()).items[0];
     this.newId = null;
+    if (made) return made;
     const body = ack ? { privacyAckVersion: ack } : {};
     try {
       return await this.request<Conversation>("POST", "/v1/conversations", body);

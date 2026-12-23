@@ -21,6 +21,8 @@
   refused.
 - **A question another tab asks while this one reads the conversation shows, above its answer.** The answer could show under
   the message before.
+- **A conversation whose creation got no answer can be kept on the device.** «Try again» made a second one under the same
+  visitor id, and keeping either was refused (`other_conversations`): the first one is looked for before.
 - **«Still waiting for the answer…» also comes after a step that was under way at 15 seconds**, and a question asked while the
   conversation loads is told once to a screen reader, not twice.
 - **«A person joined» shows once after a reload** when one tab heard it and another one read it.
