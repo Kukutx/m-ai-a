@@ -124,18 +124,21 @@ function checkedPatch(w: SourceWriter, before: SourceRow, body: KnowledgeSourceP
   if (readsWithHeaders(before.type)) assertHeadersWrite(w.actor);
   if (before.type === "suggestions") assertFeedInterval(rest.syncIntervalHours);
   const patch: Parameters<typeof updateSource>[3] = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
-  // The same headers sent again change nothing; for another origin they are always stored anew (updateSource drops the kept ones).
-  const keepsHeaders = (headers: Record<string, string>) => (rest.url === undefined || originOf(rest.url) === originOf(before.url ?? "")) && sameHeaders(w, before, headers);
+  /** The headers to store: none when they are not sent, or are the ones there (for another origin they are always stored anew: updateSource drops the kept ones). */
+  const newHeaders = (headers: Record<string, string> | undefined) => {
+    const sameOrigin = rest.url === undefined || originOf(rest.url) === originOf(before.url ?? "");
+    return headers === undefined || (sameOrigin && sameHeaders(w, before, headers)) ? undefined : headers;
+  };
+  // Without new headers, the stored ones (and their names) stay.
   if (feed && before.type === "suggestions") {
-    // Without headers in the new settings, the stored ones (and their names) stay.
-    patch.config = storedFeed(feed, feed.headers !== undefined ? Object.keys(feed.headers) : (feedSettingsOf(before)?.headerNames ?? []));
-    if (feed.headers !== undefined && !keepsHeaders(feed.headers)) patch.secretHeadersEnc = sealHeaders(w.secretsKey, feed.headers);
+    const headers = newHeaders(feed.headers);
+    patch.config = storedFeed(feed, headers ? Object.keys(headers) : (feedSettingsOf(before)?.headerNames ?? []));
+    if (headers) patch.secretHeadersEnc = sealHeaders(w.secretsKey, headers);
   }
   if (config && before.type === "api") {
-    // Without headers in the new settings, the stored ones (and their names) stay.
-    const current = config.headers === undefined ? before : null;
-    patch.config = storedSettings(config, config.headers !== undefined ? Object.keys(config.headers) : (current?.config?.headerNames ?? []));
-    if (config.headers !== undefined && !keepsHeaders(config.headers)) patch.secretHeadersEnc = sealHeaders(w.secretsKey, config.headers);
+    const headers = newHeaders(config.headers);
+    patch.config = storedSettings(config, headers ? Object.keys(headers) : (before.config?.headerNames ?? []));
+    if (headers) patch.secretHeadersEnc = sealHeaders(w.secretsKey, headers);
   }
   return patch;
 }

@@ -154,10 +154,10 @@ describe.skipIf(!DB)("a website that suddenly shrinks (postgres)", () => {
     site.pages = { "/": { redirect: "/maintenance" }, "/maintenance": { links: ["https://elsewhere.example/status"] } };
     expect(await sync(id)).toMatchObject({ status: "succeeded", shorterList: { items: 1, toRemove: 6 } });
     expect(await docs(id)).toEqual(["/", "/maintenance", "/p1", "/p2", "/p3", "/p4", "/p5"]);
-    // The start page as the only one the rules of the site still allow.
+    // The start page as the only one the rules of the site still allow: that is the reason said, and the others stay.
     site.pages = linked(5);
     site.robots = "User-agent: *\nDisallow: /p";
-    expect(await sync(id)).toMatchObject({ status: "succeeded", shorterList: { items: 1, listedBy: "website" } });
+    expect(await sync(id)).toMatchObject({ status: "succeeded", shorterList: null, syncNotes: [{ code: "robots_closed", params: { count: 5 } }], documentCount: 7 });
     site.robots = null;
     expect(await sync(id)).toMatchObject({ shorterList: null, documentCount: 6 });
     expect(await docs(id)).toEqual(["/", "/p1", "/p2", "/p3", "/p4", "/p5"]);

@@ -152,7 +152,7 @@ export async function checkAddress(type: "website" | "url" | "sitemap", url: str
       else if (!found.has(address)) result.more = true;
       return true;
     };
-    const late = AbortSignal.timeout(Math.max(1, ms.sitemaps - (performance.now() - since)));
+    const late = AbortSignal.timeout(Math.max(1, Math.round(ms.sitemaps - (performance.now() - since))));
     for (const sitemap of robots.sitemaps.slice(0, 5)) {
       try {
         const r = await collectSitemapUrls(sitemap, SOURCE_MAX_PAGES, { ...opts, signal: AbortSignal.any([all, late]) }, { skipGone: true, accept: (u) => reads(normalizeUrl(u)) });
