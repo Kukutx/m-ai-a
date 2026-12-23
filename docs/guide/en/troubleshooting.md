@@ -21,13 +21,14 @@ What visitors see: an answer such as "I couldn't find anything about that in the
 | The source exists but is not ticked in the assistant | **Assistants → Edit → Knowledge sources** |
 | The source is reserved (not readable by **Everyone**) and the visitor is not signed in | Check the source's **Access** column; public information must be readable by **Everyone** |
 | The page was not read (behind a login, built only by JavaScript, outside the start folder, over **Max pages**) | Open **Documents** of the source and look for it; see [A source is not updating](#a-source-is-not-updating-or-misses-pages) |
+| The page, or its folder, is among those not used | **Documents** of the source, **Show: Not used**: **Use again** puts it back in the answers |
 | Visitors use other words than your pages | Add those wordings as extra question lines in a verified answer |
 
 ### Wrong or outdated answers
 
 | Likely cause | What to do |
 | --- | --- |
-| The page itself is outdated, or an older page says something different | Fix the page on the site, then **Sync** the source; or write a verified answer, which takes precedence |
+| The page itself is outdated, or an older page says something different | When the old page is of no more use, take it out of the answers: **Knowledge → Documents → Do not use**. Otherwise fix the page on the site, then **Sync** the source; or write a verified answer, which takes precedence |
 | The source has not been read again since the change | **Knowledge → Sync**; set **Keep in sync** to **Daily** |
 | **Answer only from knowledge sources** is unticked, so the model also uses general knowledge | Tick it in the assistant |
 | The model misread right passages | **Details** on the answer: if **Knowledge used** shows the right passages, write a verified answer with **Correct this answer**, or make the instructions clearer |
