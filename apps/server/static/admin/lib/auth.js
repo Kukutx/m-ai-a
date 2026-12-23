@@ -25,6 +25,12 @@ const namesPage = (address) => {
   return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm);
 };
 
+/** How long a sign-in may take to move to the new console: this one opens then. */
+const MOVE_MS = 15_000;
+/** How long the new console's page may take to load before the page here takes clicks again. */
+const LOAD_MS = 5_000;
+const notMoved = () => new Promise((r) => setTimeout(r, MOVE_MS, false));
+
 /** `address`: what the person had opened when they signed in (the sign-in clears it before it ends); `who`: /me, once asked. */
 export async function signedIn(address = location.hash, who = null) {
   // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
@@ -41,12 +47,19 @@ export async function signedIn(address = location.hash, who = null) {
     for (const el of shown) el.inert = yes;
   };
   still(true);
-  if (getKey() && (toProvider || (prefersNew() && (await newConsoleOffered()))) && (await handOver(getKey())).ok) {
-    // The browser may show this page again as it was left (Back).
-    window.addEventListener("pagehide", () => still(false), { once: true });
-    sessionStorage.removeItem(KEY);
-    location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
-    return;
+  const key = getKey();
+  if (key && (toProvider || (prefersNew() && (await newConsoleOffered())))) {
+    const moves = handOver(key).then(({ ok }) => {
+      // Also once this console has opened instead: the tab goes on in the browser's cookie, since its own credential is over.
+      if (ok && getKey() === key) sessionStorage.removeItem(KEY);
+      return ok;
+    });
+    if (await Promise.race([moves, notMoved()])) {
+      location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
+      // Still here: the load was stopped, or the browser shows this page again as it was left (Back).
+      setTimeout(still, LOAD_MS, false);
+      return;
+    }
   }
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));

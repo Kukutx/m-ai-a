@@ -294,6 +294,53 @@ test("while a sign-in moves to the new console, the page it came from takes no c
   await page.waitForURL(/\/console\//);
 });
 
+test("a sign-in that moves to the new console: no answer opens this one, and a page that does not load leaves this one usable", async ({ page, request, baseURL }) => {
+  await fromSources(page);
+  const email = await editorWithPassword(request, baseURL);
+  await english(page);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
+  await page.clock.install();
+  const signIn = async () => {
+    await page.goto("/admin/");
+    await page.locator(".login input[type=email]").first().fill(email);
+    await page.locator('.login input[autocomplete="current-password"]').fill(PW);
+    await page.locator(".login form.signin-form button[type=submit]").click();
+  };
+  const still = page.locator("#app > [inert]");
+  const handover = "**/auth/console-session/handover";
+
+  let hold;
+  const held = new Promise((r) => (hold = r));
+  await page.route(handover, (route) => (hold ? (hold(route), (hold = null)) : route.fallback()));
+  await signIn();
+  const move = await held;
+  await expect(still).toHaveClass(/login/);
+  await page.clock.fastForward(16_000);
+  await expect(title(page)).toBeVisible();
+  await expect(still).toHaveCount(0);
+  // Answered after all: this console goes on, on the session that moved.
+  const kept = () => page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"));
+  expect(await kept()).toMatch(/^ga_cs_/);
+  await move.continue();
+  await expect.poll(kept).toBeNull();
+  const first = await title(page).innerText();
+  await page.evaluate(() => void (location.hash = "#/knowledge"));
+  await expect(title(page)).not.toHaveText(first);
+  await expect(page.locator("dialog[open], section.page .notice.error")).toHaveCount(0);
+  await page.context().clearCookies();
+
+  // The browser stays where it is, as when the load is stopped.
+  const loads = page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname.startsWith("/console/"));
+  await page.route("**/console/**", (route) => (route.request().isNavigationRequest() ? route.fulfill({ status: 204 }) : route.fallback()));
+  await signIn();
+  await loads;
+  await expect(still).toHaveClass(/login/);
+  await page.clock.fastForward(6_000);
+  await expect(still).toHaveCount(0);
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(page.getByRole("heading", { name: "Forgot password?" })).toBeVisible();
+});
+
 test("a tab on the cookie checks when looked at again: someone else's session reloads it for them, an ended one asks to sign in again", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   const mine = await freshKey(request);

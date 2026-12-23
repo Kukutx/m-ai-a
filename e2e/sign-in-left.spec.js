@@ -1,6 +1,7 @@
 // A sign-in the person leaves while one of its answers is on its way (Back to sign-in, Change account, another step, the
 // dialog closed): the answer goes nowhere. Nothing of it is shown or kept in the tab, and a session it opened ends on the
-// server. Every request of the sign-in page and of "Sign in again" is met here once.
+// server. Every request of the sign-in page and of "Sign in again" is met here once. And whoever stays gets in: with a
+// second way pressed while the first is answered, and with a server too busy to say whose the new session is.
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -54,13 +55,50 @@ const type = async (page, who) => {
   await emailField(page).fill(who.email);
   await page.locator('.login input[autocomplete="current-password"]').fill(PW);
 };
+/**
+ * Keeps in the page what it asked for (`__sent`: paths, and "window" for the browser's passkey window) and which answers
+ * it has read (`__read`: a turn later, when the page has done what it does with them): a test waits for that, not for some
+ * time, before it says that nothing happened.
+ */
+const watched = (page) =>
+  page.addInitScript(() => {
+    const real = window.fetch;
+    window.__sent = [];
+    window.__read = [];
+    window.fetch = async (...args) => {
+      const path = new URL(args[0]?.url ?? args[0], location.href).pathname;
+      window.__sent.push(path);
+      const res = await real(...args);
+      const read = () => void setTimeout(() => window.__read.push(path));
+      if (res.status === 202 || res.status === 204) read();
+      else {
+        const json = res.json.bind(res);
+        res.json = () => json().finally(read);
+      }
+      return res;
+    };
+    const { credentials } = navigator;
+    for (const ask of ["create", "get"]) {
+      const real = credentials[ask].bind(credentials);
+      credentials[ask] = (options) => (window.__sent.push("window"), real(options));
+    }
+  });
+/** What the page asked for since it was loaded, of these. */
+const sent = (page, which) => page.evaluate((source) => window.__sent.filter((path) => new RegExp(source).test(path)), which.source);
 const open = async (page) => {
+  await watched(page);
   await page.addInitScript(() => localStorage.getItem("m-ai-a-admin-lang") || localStorage.setItem("m-ai-a-admin-lang", "en"));
   await page.goto("/admin/");
 };
 const signIn = async (page, who) => {
   await type(page, who);
   await send(page);
+};
+/** The sign-in page again, with nobody signed in: from a page that asks for nothing, so no request of the console's comes back refused. */
+const afresh = async (page) => {
+  await page.goto("/healthz");
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto("/admin/");
 };
 const press = (page, name) => page.getByRole("button", { name, exact: typeof name === "string" }).click();
 const kept = (page) => page.evaluate((k) => sessionStorage.getItem(k), KEY);
@@ -90,11 +128,12 @@ async function answerOnItsWay(page, path) {
   );
   return {
     answered,
-    /** And the page has had the time to do something with it. */
+    /** And the page has done with it what it does. */
     arrive: async () => {
+      const before = await page.evaluate((p) => window.__read.filter((x) => x === p).length, path);
       arrive();
       await done;
-      await page.waitForTimeout(400);
+      await page.waitForFunction(([p, n]) => window.__read.filter((x) => x === p).length > n, [path, before]);
     },
   };
 }
@@ -194,12 +233,16 @@ test("Back to sign-in while the app's key, its first code or «Later» is answer
   await expect(named(page)).toHaveText(who.name);
 });
 
-test("Back to sign-in while a passkey is made or used: its window does not open, and nobody is signed in", async ({ page, request, baseURL }) => {
+/** A device that has passkeys and confirms by itself. */
+async function passkeyDevice(page) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
-  const asked = [];
-  page.on("request", (r) => /^\/auth\/(setup\/)?passkey/.test(new URL(r.url()).pathname) && asked.push(new URL(r.url()).pathname));
+}
+const PASSKEY = /^window$|\/passkey/;
+
+test("Back to sign-in while a passkey is made or used: its window does not open, and nobody is signed in", async ({ page, request, baseURL }) => {
+  await passkeyDevice(page);
   const who = await person(request, baseURL, { role: "owner" });
   await open(page);
   const leftWhile = async (path, start) => {
@@ -209,20 +252,18 @@ test("Back to sign-in while a passkey is made or used: its window does not open,
     const { json } = await answer.answered;
     await press(page, "Back to sign-in");
     await answer.arrive();
+    const asked = await sent(page, PASSKEY);
     if (json.token) await isOver(request, json.token);
     await nobody(page);
+    return asked;
   };
   const make = async () => (await press(page, "Passkey"), await press(page, "Create passkey"));
-  await leftWhile("/auth/setup/passkey/options", make);
-  // Nothing was asked of the browser, so nothing more was sent.
-  expect(asked.splice(0)).toEqual(["/auth/setup/passkey/options"]);
+  // Nothing is asked of the browser.
+  expect(await leftWhile("/auth/setup/passkey/options", make)).toEqual(["/auth/setup/passkey/options"]);
   await leftWhile("/auth/setup/passkey", make);
-  asked.splice(0);
   // The server had set it up.
-  await leftWhile("/auth/passkey/options", () => press(page, "Use a passkey"));
-  expect(asked.splice(0)).toEqual(["/auth/passkey/options"]);
+  expect(await leftWhile("/auth/passkey/options", () => press(page, "Use a passkey"))).toEqual(["/auth/passkey/options"]);
   await leftWhile("/auth/passkey", () => press(page, "Use a passkey"));
-  asked.splice(0);
 
   // Left while the browser's own window is open: what comes out of it is not sent.
   await signIn(page, who);
@@ -236,8 +277,8 @@ test("Back to sign-in while a passkey is made or used: its window does not open,
   await press(page, "Back to sign-in");
   await page.evaluate(() => window.__touched());
   await page.waitForFunction(() => window.__closed);
-  await page.waitForTimeout(400);
-  expect(asked.splice(0)).toEqual(["/auth/passkey/options"]);
+  // It would be sent in the same turn.
+  expect(await sent(page, PASSKEY)).toEqual(["/auth/passkey/options", "window"]);
   await nobody(page);
 
   await signIn(page, who);
@@ -371,8 +412,205 @@ test("«Sign in again» closed, or Back in it, while a code is checked: the tab 
   await dlg.locator('input[autocomplete="current-password"]').fill(PW);
   await dlg.locator("form.signin-form button[type=submit]").click();
   await dlg.locator('input[name="code"]').fill(await freshCode(who));
+  // With a busy server it waits in the dialog.
+  const server = await busyServer(page);
   await dlg.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(dlg.getByText(WAITS)).toBeVisible();
+  expect(await kept(page)).toBeNull();
+  server.answers();
   await expect(dlg).toHaveCount(0);
   await expect(named(page)).toHaveText(who.name);
   expect(await kept(page)).toMatch(/^ga_cs_/);
+});
+
+test("a second way pressed while a code, a passkey or «Later» is answered is not sent: the right answer signs in", async ({ page, request, baseURL }) => {
+  await passkeyDevice(page);
+  // The code, then the passkey.
+  const both = await person(request, baseURL, { role: "owner", app: true });
+  await open(page);
+  await withTestDatabase((sql) => sql`INSERT INTO console_passkeys (id, user_id, credential_id, public_key, rp_id, name) VALUES (${"pk_" + both.id}, ${both.id}, ${Buffer.from(both.id).toString("base64url")}, ${Buffer.from("00", "hex")}, 'localhost', 'Laptop')`);
+  await signIn(page, both);
+  await page.locator('input[name="code"]').fill(await freshCode(both));
+  const checked = await answerOnItsWay(page, "/auth/second-factor");
+  await press(page, "Verify and sign in");
+  await checked.answered;
+  await press(page, "Use a passkey");
+  expect(await sent(page, PASSKEY)).toEqual([]);
+  await checked.arrive();
+  await expect(named(page)).toHaveText(both.name);
+
+  // The code while the passkey's window is open: what comes out of the window changes nothing.
+  await afresh(page);
+  await signIn(page, both);
+  await page.evaluate(() => {
+    const bytes = new ArrayBuffer(8);
+    const credential = { id: "AA", rawId: bytes, type: "public-key", response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes, userHandle: null }, getClientExtensionResults: () => ({}) };
+    navigator.credentials.get = () => new Promise((r) => (window.__touched = () => r(credential))).finally(() => (window.__closed = true));
+  });
+  await press(page, "Use a passkey");
+  await page.waitForFunction(() => window.__touched);
+  await page.locator('input[name="code"]').fill(await freshCode(both));
+  const meanwhile = await answerOnItsWay(page, "/auth/second-factor");
+  await press(page, "Verify and sign in");
+  await meanwhile.answered;
+  await page.evaluate(() => window.__touched());
+  await page.waitForFunction(() => window.__closed);
+  await press(page, "Use a passkey");
+  expect(await sent(page, PASSKEY)).toEqual(["/auth/passkey/options"]);
+  await meanwhile.arrive();
+  await expect(named(page)).toHaveText(both.name);
+
+  // A wrong code leaves the passkey free again.
+  await afresh(page);
+  await signIn(page, both);
+  await page.locator('input[name="code"]').fill("000000");
+  allowConsoleError(page, /status of 401 .*\/auth\/second-factor/);
+  await press(page, "Verify and sign in");
+  await expect(page.locator(".login .notice")).toBeVisible();
+  await press(page, "Use a passkey");
+  await expect.poll(() => sent(page, PASSKEY)).toContain("/auth/passkey/options");
+
+  // The passkey, then a recovery code: the code is not used up.
+  const key = await person(request, baseURL, { role: "owner" });
+  await afresh(page);
+  await signIn(page, key);
+  await press(page, "Passkey");
+  await press(page, "Create passkey");
+  const recovery = await page.locator(".recovery-codes li").first().innerText();
+  await page.getByLabel("I have saved them").check();
+  await press(page, "Continue");
+  await expect(named(page)).toHaveText(key.name);
+  await afresh(page);
+  await signIn(page, key);
+  const touched = await answerOnItsWay(page, "/auth/passkey");
+  await press(page, "Use a passkey");
+  await touched.answered;
+  await press(page, "Use a recovery code");
+  await page.locator('input[name="recovery"]').fill(recovery);
+  await press(page, "Verify and sign in");
+  expect(await sent(page, /second-factor/)).toEqual([]);
+  await touched.arrive();
+  await expect(named(page)).toHaveText(key.name);
+
+  // «Later», then the app or a passkey.
+  const promoted = await person(request, baseURL);
+  expect((await request.patch(`/v1/admin/users/${promoted.id}`, { ...as(seed().adminKey), data: { role: "admin" } })).status()).toBe(200);
+  await afresh(page);
+  await signIn(page, promoted);
+  const later = await answerOnItsWay(page, "/auth/setup/postpone");
+  await press(page, /^Later/);
+  await later.answered;
+  await press(page, "Authenticator app");
+  await press(page, "Passkey");
+  expect(await sent(page, /\/auth\/setup\//)).toEqual(["/auth/setup/postpone"]);
+  await later.arrive();
+  await expect(named(page)).toHaveText(promoted.name);
+});
+
+/** The server does not say who is signed in: with these answers one after the other, the last one until `answers()`. */
+async function busyServer(page, how = [503]) {
+  let busy = true;
+  let asked = 0;
+  allowConsoleError(page, /status of (429|500|503) .*\/v1\/admin\/me|net::ERR_FAILED/);
+  await page.route(
+    (url) => url.pathname === "/v1/admin/me",
+    (route) => {
+      const status = how[Math.min(asked, how.length - 1)];
+      if (!busy || status === null) return route.fallback();
+      asked++;
+      return status === 0 ? route.abort() : route.fulfill({ status, json: { error: { code: status === 503 ? "busy" : "internal_error", message: "not now" } } });
+    },
+  );
+  return { answers: () => (busy = false), asked: () => asked };
+}
+const WAITS = /^The server is not answering yet\. Your sign-in goes on by itself/;
+
+test("a right sign-in while the server is busy: it goes on by itself or once the page is loaded again, and ends with Back", async ({ page, request, baseURL }) => {
+  const who = await person(request, baseURL);
+  await open(page);
+  /** Signs in with a server that is busy until it is told to answer; the session it opened. */
+  const waits = async () => {
+    const server = await busyServer(page);
+    const opened = page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/password");
+    await signIn(page, who);
+    const { token } = await (await opened).json();
+    await expect(page.getByText(WAITS)).toBeVisible();
+    // The tab takes it only once it knows whose it is.
+    expect(await kept(page)).toBeNull();
+    return { ...server, token };
+  };
+  const signedIn = async (token) => {
+    await expect(named(page)).toHaveText(who.name);
+    expect(await kept(page)).toBe(token);
+  };
+
+  // A moment of it, of each kind: the page does not even say so.
+  for (const how of [[429, 0, null], [500, null]]) {
+    const moment = await busyServer(page, how);
+    await signIn(page, who);
+    await expect(named(page)).toHaveText(who.name);
+    expect(moment.asked()).toBe(how.length - 1);
+    await afresh(page);
+  }
+
+  const first = await waits();
+  first.answers();
+  await signedIn(first.token);
+  await afresh(page);
+
+  const left = await waits();
+  // A page the browser keeps as it is and shows again still waits.
+  const goes = (type) => page.evaluate((t) => void window.dispatchEvent(new PageTransitionEvent(t, { persisted: true })), type);
+  await goes("pagehide");
+  expect(await kept(page)).toBe(left.token);
+  await goes("pageshow");
+  expect(await kept(page)).toBeNull();
+  await press(page, "Back to sign-in");
+  await expect(emailField(page)).toHaveValue(who.email);
+  left.answers();
+  await isOver(request, left.token);
+  await nobody(page);
+
+  const again = await waits();
+  again.answers();
+  await page.reload();
+  await signedIn(again.token);
+});
+
+test("a right sign-in with a server that never answers whose it is ends after two minutes; one that is refused, at once", async ({ page, request, baseURL }) => {
+  const who = await person(request, baseURL);
+  await page.clock.install();
+  await open(page);
+  const server = await busyServer(page);
+  const signsIn = async () => {
+    const opened = page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/password");
+    await signIn(page, who);
+    return (await (await opened).json()).token;
+  };
+  const token = await signsIn();
+  await expect(page.getByText(WAITS)).toBeVisible();
+  // Until then it keeps asking.
+  for (const when of ["after 50 seconds", "after 100"]) {
+    const asked = server.asked();
+    await page.clock.fastForward(50_000);
+    await expect.poll(server.asked, when).toBeGreaterThan(asked);
+  }
+  await expect(page.getByText(WAITS)).toBeVisible();
+  await page.clock.fastForward(25_000);
+  await expect(page.locator(".login .notice.error")).toBeVisible();
+  await expect(page.getByText(WAITS)).toHaveCount(0);
+  await isOver(request, token);
+  server.answers();
+  // Only the way back is left.
+  await press(page, "Back to sign-in");
+  await nobody(page);
+
+  allowConsoleError(page, /status of 403 .*\/v1\/admin\/me/);
+  let refused = 0;
+  await page.route((url) => url.pathname === "/v1/admin/me", (route) => (refused++ ? route.fallback() : route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "no" } } })));
+  const second = await signsIn();
+  await expect(page.locator(".login .notice.error")).toBeVisible();
+  await isOver(request, second);
+  expect(refused).toBe(1);
+  await nobody(page);
 });

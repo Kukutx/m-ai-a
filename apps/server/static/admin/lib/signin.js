@@ -25,10 +25,21 @@ async function authPost(path, body) {
 
 /** Whose this credential is, asked with it before the tab takes it. */
 async function whoseIs(credential) {
-  const res = await fetchRead("/v1/admin/me", { headers: authHeaders(credential) }).catch(unreachable);
+  const res = await fetch("/v1/admin/me", { headers: authHeaders(credential) }).catch(unreachable);
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new ApiError(res.status, data);
-  return data;
+  if (!res.ok) throw new ApiError(res.status, data);
+  return data ?? unreachable();
+}
+/** A failure that says nothing against the credential: the server is busy, starts again or is out of reach. */
+const passing = (err) => err instanceof ApiError && (err.status === 0 || err.status === 429 || err.status >= 500);
+/** The waits before whose it is is asked again; the last one goes on for a right sign-in, which waits this long. */
+const WAITS_MS = [600, 1500, 3000];
+const PATIENCE_MS = 120_000;
+
+/** The tab goes on with this session. */
+function takeSession(token) {
+  sessionStorage.setItem(KEY, token);
+  sessionStorage.setItem(WAY_KEY, "password");
 }
 
 /** Ends on the server a session this tab does not go on with (an admin key is none). */
@@ -41,15 +52,21 @@ function endSession(credential) {
 const LEFT = new Error("left");
 /** The sign-in sent last in this tab, as a number. */
 let sent = 0;
+/** The cards with a request on its way that may use their sign-in up (a code, a passkey, «Later»). */
+const settling = new WeakSet();
 /**
- * Everything a card of the sign-in sends goes through here (`card`: anything on it; the page's or the dialog's): an
+ * Everything a card of the sign-in sends goes through here (`from`: anything on it; the page's or the dialog's): an
  * answer that comes once the card is gone (Back to sign-in, another step, the dialog closed), or once another sign-in was
  * sent from it, goes nowhere. Nothing of it is shown or kept, and a session it opened ends on the server.
- * `send` gets `post(path, body)`, a request of the sign-in, and `whose(credential)`, asked before the tab takes one;
- * `failed(err)` hears of a failure only while the card is there.
+ * `send` gets `post(path, body)`, a request of the sign-in; `settle(path, body)`, one that may use the sign-in up: until
+ * it is answered the card sends nothing else, since a right answer would be dropped for one that cannot come any more; and
+ * `whose(credential, waiting)`, asked before the tab takes one. `failed(err)` hears of a failure only while the card is there.
  */
-export async function fromCard(card, send, failed) {
+export async function fromCard(from, send, failed) {
+  if (settling.has(from)) return;
   const mine = ++sent;
+  let card = from;
+  let holds = false;
   const here = () => mine === sent && card.isConnected;
   const goOn = () => {
     if (!here()) throw LEFT;
@@ -62,20 +79,50 @@ export async function fromCard(card, send, failed) {
     goOn();
     return step;
   };
-  const whose = async (credential) => {
+  const settle = async (path, body) => {
+    // Not for one that was taken over: the card is then held by the one that took over.
+    goOn();
+    settling.add(from);
+    holds = true;
+    return post(path, body);
+  };
+  // A busy server is asked again. A right sign-in (`waiting`: shows that it waits, on a card of its own) is not lost by it:
+  // it goes on as soon as the server answers, also in a page loaded again by then; leaving the card ends it as ever.
+  const whose = async (credential, waiting = null) => {
+    const until = Date.now() + (waiting ? PATIENCE_MS : 0);
+    const reload = ({ type }) => {
+      if (!here()) return;
+      if (type === "pagehide") takeSession(credential);
+      // Shown again as it was left: still waiting.
+      else sessionStorage.removeItem(KEY);
+    };
+    const events = waiting ? ["pagehide", "pageshow"] : [];
+    for (const type of events) window.addEventListener(type, reload);
     try {
-      const who = await whoseIs(credential);
-      goOn();
-      return who;
+      for (let i = 0; ; i++) {
+        goOn();
+        const who = await whoseIs(credential).catch((err) => {
+          goOn();
+          if (!passing(err) || (i >= WAITS_MS.length && Date.now() >= until)) throw err;
+        });
+        goOn();
+        if (who) return who;
+        if (waiting && i === 2) ({ card, failed } = waiting());
+        await new Promise((r) => setTimeout(r, WAITS_MS[i] ?? WAITS_MS.at(-1)));
+      }
     } catch (err) {
       endSession(credential);
       throw err;
+    } finally {
+      for (const type of events) window.removeEventListener(type, reload);
     }
   };
   try {
-    await send({ post, whose });
+    await send({ post, settle, whose });
   } catch (err) {
     if (here()) failed(err);
+  } finally {
+    if (holds) settling.delete(from);
   }
 }
 /** For a form that says by itself why it failed. */
@@ -451,13 +498,29 @@ const PAGE = {
   },
 };
 
+/**
+ * A right sign-in while the server does not say whose it is: the page asks again by itself (fromCard), and says so on a
+ * step of its own, because what was typed on the one before is used up.
+ */
+function waitingView(flow) {
+  const back = backTo(flow);
+  const body = h("div", {}, h("div", { class: "loading", role: "status" }, h("span", { class: "spinner", style: "flex:none" }), tx("The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.")));
+  flow.show({ title: tx("Sign in"), back }, body);
+  return {
+    card: back,
+    failed: (err) => {
+      body.replaceChildren(failure(err));
+      endStep(back.parentNode, back);
+    },
+  };
+}
+
 /** Goes on after a correct password: a session, or the next step (a second factor, or its setup). `whose`: fromCard's. */
 async function continueSignIn(step, flow, { whose }) {
   if (step.next === "done") {
     // Not before the recovery codes, shown this once: the tab takes the session with them.
-    const who = step.recoveryCodes?.length ? null : await whose(step.token);
-    sessionStorage.setItem(KEY, step.token);
-    sessionStorage.setItem(WAY_KEY, "password");
+    const who = step.recoveryCodes?.length ? null : await whose(step.token, () => waitingView(flow));
+    takeSession(step.token);
     typedEmail = "";
     const opened = location.hash;
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
@@ -586,7 +649,7 @@ function secondFactorView(step, flow) {
                   const { startAuthentication } = await loadWebAuthn();
                   const optionsJSON = await card.post("/auth/passkey/options", { pending: step.pending });
                   const response = await startAuthentication({ optionsJSON });
-                  await continueSignIn(await card.post("/auth/passkey", { pending: step.pending, response }), flow, card);
+                  await continueSignIn(await card.settle("/auth/passkey", { pending: step.pending, response }), flow, card);
                 },
                 (err) => {
                   // The server refuses a passkey as it refuses a code; the person typed none.
@@ -624,7 +687,7 @@ function secondFactorView(step, flow) {
           // An authenticator code has 6 digits: say so here rather than send a shorter one.
           const value = useRecovery ? recovery.value.trim() : sixDigits(code, msg);
           if (!value) return;
-          await fromCard(back, async (card) => continueSignIn(await card.post("/auth/second-factor", { pending: step.pending, code: value }), flow, card), failed);
+          await fromCard(back, async (card) => continueSignIn(await card.settle("/auth/second-factor", { pending: step.pending, code: value }), flow, card), failed);
         }),
     },
     // A refused code is said above the field, where the eye starts again.
@@ -673,7 +736,7 @@ function setupView(step, flow) {
         type: "button",
         text: tx("Later (due by {0})", fmtDate(step.dueAt)),
         onclick: (e) =>
-          busy(e.currentTarget, () => fromCard(back, async (card) => continueSignIn(await card.post("/auth/setup/postpone", { pending: step.pending }), flow, card), failed)),
+          busy(e.currentTarget, () => fromCard(back, async (card) => continueSignIn(await card.settle("/auth/setup/postpone", { pending: step.pending }), flow, card), failed)),
       })
     : null;
   flow.show(
@@ -693,7 +756,7 @@ function setupView(step, flow) {
     h("p", { class: "small muted", text: tx("An app on your phone that shows a new 6-digit code every 30 seconds.") }),
     passkeysAvailable()
       ? [
-          h("button", { class: "btn block", type: "button", text: tx("Passkey"), onclick: () => passkeySetupView(step, flow) }),
+          h("button", { class: "btn block", type: "button", text: tx("Passkey"), onclick: () => fromCard(back, () => passkeySetupView(step, flow), failed) }),
           h("p", { class: "small muted", text: tx("This device or a security key confirms it is you, with a fingerprint, face or PIN.") }),
         ]
       : null,
@@ -766,7 +829,7 @@ function passkeySetupView(step, flow) {
           const { startRegistration } = await loadWebAuthn();
           const optionsJSON = await card.post("/auth/setup/passkey/options", { pending: step.pending });
           const response = await startRegistration({ optionsJSON });
-          await continueSignIn(await card.post("/auth/setup/passkey", { pending: step.pending, response, name }), flow, card);
+          await continueSignIn(await card.settle("/auth/setup/passkey", { pending: step.pending, response, name }), flow, card);
         },
         itself,
       ),
@@ -827,7 +890,7 @@ function totpSetupView(step, setup, flow) {
   const back = backTo(flow);
   const { panel, focus } = totpSetupPanel(
     setup,
-    (code) => fromCard(back, async (card) => continueSignIn(await card.post("/auth/setup/totp/confirm", { pending: step.pending, code }), flow, card), itself),
+    (code) => fromCard(back, async (card) => continueSignIn(await card.settle("/auth/setup/totp/confirm", { pending: step.pending, code }), flow, card), itself),
     { ended: (err, msg) => setupFailed(err, msg, back) },
   );
   flow.show({ title: tx("Authenticator app"), back }, panel);
