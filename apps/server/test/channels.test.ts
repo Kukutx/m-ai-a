@@ -1514,9 +1514,9 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
   };
 
   it("an answer whose end the database refused once is ended with its run at the next try, and the answers after it arrive", async () => {
-    await play([msg("+390016", "Hello?")]);
-    await waitFor(() => sentTo("+390016").length === 1);
-    const id = await lostAnswer("+390016", null);
+    await play([msg("+390097", "Hello?")]);
+    await waitFor(() => sentTo("+390097").length === 1);
+    const id = await lostAnswer("+390097", null);
     await sql.unsafe(`
       CREATE SEQUENCE refusals;
       CREATE FUNCTION refuse_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('refusals') = 1 THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$;
@@ -1528,18 +1528,18 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await sql.unsafe("DROP TRIGGER refusal ON messages; DROP FUNCTION refuse_once; DROP SEQUENCE refusals;");
     }
     expect((await sql`SELECT status FROM messages WHERE id = ${id}`)[0]!.status).toBe("failed");
-    await play([msg("+390016", "And on Sunday?")]);
-    await waitFor(() => sentTo("+390016").length === 3, 10_000, "the next answer");
-    expect(sentTo("+390016").slice(1)).toEqual([EN.failed.executor_lost, "Answer to: And on Sunday?"]);
+    await play([msg("+390097", "And on Sunday?")]);
+    await waitFor(() => sentTo("+390097").length === 3, 10_000, "the next answer");
+    expect(sentTo("+390097").slice(1)).toEqual([EN.failed.executor_lost, "Answer to: And on Sunday?"]);
   });
 
   it("an answer left as being written although its run ended (before 1.0.57) counts as failed: the answers after it arrive", async () => {
-    await play([msg("+390017", "Hello?")]);
-    await waitFor(() => sentTo("+390017").length === 1);
-    await lostAnswer("+390017", "now() - interval '2 minutes'");
-    await play([msg("+390017", "And on Sunday?")]);
-    await waitFor(() => sentTo("+390017").length === 3, 10_000, "the next answer");
-    expect(sentTo("+390017").slice(1)).toEqual([T.failed, "Answer to: And on Sunday?"]);
+    await play([msg("+390098", "Hello?")]);
+    await waitFor(() => sentTo("+390098").length === 1);
+    await lostAnswer("+390098", "now() - interval '2 minutes'");
+    await play([msg("+390098", "And on Sunday?")]);
+    await waitFor(() => sentTo("+390098").length === 3, 10_000, "the next answer");
+    expect(sentTo("+390098").slice(1)).toEqual([T.failed, "Answer to: And on Sunday?"]);
   });
 
   /** A channel whose assistant books with an action that does not ask; its first answer waits for `gate` after the booking. */

@@ -1124,7 +1124,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       const [conv] = await sql<ConversationRow[]>`SELECT * FROM conversations WHERE id = ${v.conv}`;
       const widget = (await getWidget(sql, conv!.tenant_id, widgetId))!;
       const subject = { id: conv!.subject_id, kind: "anonymous" as const, name: null, email: null };
-      const r = await startAnswer(s, { widget, conv: conv!, content, subject, access: ["public"], locale: "en", limits: { subject: `${widgetId}:text`, address: "text" }, textOnly: true,
+      const r = await startAnswer(s, { widget, conv: conv!, content, subject, access: ["public"], locale: "en", limits: { subject: v.conv, address: "text" }, textOnly: true,
         inTx: async (tx, { run }) => {
           for (const [i, at] of pieces.entries()) {
             await tx`
