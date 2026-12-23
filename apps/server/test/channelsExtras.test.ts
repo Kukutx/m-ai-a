@@ -2167,6 +2167,30 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       expect(await owed(asked.t)).toBe(1);
       return { ...asked, go };
     };
+    /** A Yes and a photo; `meanwhile` starts while the question is being put, inside its transaction, which goes on 300 ms later. */
+    const asItIsPut = async <R>(w: W, address: string, t: { id: string }, yes: string, meanwhile: () => Promise<R>): Promise<R> => {
+      await s.channels!.idle();
+      const channels = s.channels as unknown as Inside;
+      const real = channels.forgetAgain;
+      let started: Promise<R> | null = null;
+      const spy = vi.spyOn(channels, "forgetAgain").mockImplementation(async (...args) => {
+        const done = await real.apply(channels, args);
+        if (!started && args[0].t.id === t.id) {
+          started = meanwhile();
+          await sleep(300);
+        }
+        return done;
+      });
+      try {
+        await play(w, [press(address, yes, ago(2)), msg(address, null, { kind: "image", ...ago(1) })]);
+        await waitFor(() => started !== null, 10_000, "the question being put");
+        return await started!;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    /** Deleted by an operator: the answer's status. */
+    const removed = async (path: string) => (await app.request(`/v1/admin/${path}`, { method: "DELETE", headers: { authorization: `Bearer ${adminKey}` } })).status;
     afterEach(() => {
       model.first = null;
     });
@@ -2590,29 +2614,11 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
     it("beside an operator who deletes the conversation or erases the person as it is put: neither ends the other", async () => {
       const w = await channelWidget("Operator meanwhile desk", { dataCommands: true });
-      const channels = s.channels as unknown as Inside;
       for (const [address, erased] of [["+391375", false], ["+391376", true]] as const) {
         const { t, yes } = await askToErase(w, address);
+        const status = await asItIsPut(w, address, t, yes, () => removed(erased ? `subjects/channel:${t.id}` : `conversations/${t.conversation_id}`));
+        expect(status, address).toBe(erased ? 200 : 204);
         await s.channels!.idle();
-        const real = channels.forgetAgain;
-        let status: Promise<number> | null = null;
-        const spy = vi.spyOn(channels, "forgetAgain").mockImplementation(async (...args) => {
-          const done = await real.apply(channels, args);
-          if (!status && args[0].t.id === t.id) {
-            const path = erased ? `subjects/channel:${t.id}` : `conversations/${t.conversation_id}`;
-            status = Promise.resolve(app.request(`/v1/admin/${path}`, { method: "DELETE", headers: { authorization: `Bearer ${adminKey}` } })).then((r) => r.status);
-            await sleep(300);
-          }
-          return done;
-        });
-        try {
-          await play(w, [press(address, yes, ago(2)), msg(address, null, { kind: "image", ...ago(1) })]);
-          await waitFor(() => status !== null, 10_000, "the question being put");
-          expect(await status, address).toBe(erased ? 200 : 204);
-          await s.channels!.idle();
-        } finally {
-          spy.mockRestore();
-        }
         const told = sentTo(w, address);
         await s.channels!.sweep();
         await sleep(1200);
@@ -2626,39 +2632,32 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       }
     }, 60_000);
 
+    it("beside an operator who deletes the channel's assistant or the channel as it is put: everything goes, at the first request", async () => {
+      for (const [address, what] of [["+391379", "assistants"], ["+391440", "widgets"]] as const) {
+        const a = await admin("POST", "/assistants", { name: `Deleted meanwhile, ${what}`, followUps: false, queryRewrite: false }, 201);
+        const w = await channelWidget(`Deleted with its chats desk, ${what}`, { dataCommands: true }, {}, { assistant: a.id });
+        const { t, yes } = await askToErase(w, address);
+        expect(await asItIsPut(w, address, t, yes, () => removed(`${what}/${what === "assistants" ? a.id : w.id}`)), what).toBe(204);
+        await s.channels!.idle();
+        expect([await conversationsOf(t.id), (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id}`).length, (await sql`SELECT 1 FROM widgets WHERE id = ${w.id}`).length], what).toEqual([0, 0, 0]);
+      }
+    }, 60_000);
+
     it("not after a No that another server takes as it is put: it stands before the answer to the No", async () => {
       const w = await channelWidget("No meanwhile desk", { dataCommands: true });
-      const channels = s.channels as unknown as Inside;
       const other = anotherProcess();
       const { t, yes, no } = await askToErase(w, "+391377");
-      await s.channels!.idle();
-      const real = channels.forgetAgain;
-      let meanwhile: Promise<void> | null = null;
-      const spy = vi.spyOn(channels, "forgetAgain").mockImplementation(async (...args) => {
-        const done = await real.apply(channels, args);
-        if (!meanwhile && args[0].t.id === t.id) {
-          meanwhile = (async () => {
-            await leaseOut(t.id);
-            await play(w, [press("+391377", no)]);
-            while (!(await other.pass(t.id))) await sleep(50);
-          })();
-          await sleep(300);
-        }
-        return done;
+      await asItIsPut(w, "+391377", t, yes, async () => {
+        await leaseOut(t.id);
+        await play(w, [press("+391377", no)]);
+        while (!(await other.pass(t.id))) await sleep(50);
       });
-      try {
-        await play(w, [press("+391377", yes, ago(2)), msg("+391377", null, { kind: "image", ...ago(1) })]);
-        await waitFor(() => meanwhile !== null, 10_000, "the question being put");
-        await meanwhile;
-        const all = [T.more.eraseKept, T.unread.image, T.more.eraseConfirm, T.more.eraseKept];
-        expect(await lines(w, "+391377", 4)).toEqual(all);
-        await s.channels!.sweep();
-        await sleep(1200);
-        await s.channels!.idle();
-        expect(sentTo(w, "+391377").slice(2)).toEqual(all);
-      } finally {
-        spy.mockRestore();
-      }
+      const all = [T.more.eraseKept, T.unread.image, T.more.eraseConfirm, T.more.eraseKept];
+      expect(await lines(w, "+391377", 4)).toEqual(all);
+      await s.channels!.sweep();
+      await sleep(1200);
+      await s.channels!.idle();
+      expect(sentTo(w, "+391377").slice(2)).toEqual(all);
       expect(await owed(t)).toBe(0);
       await stillThere(t);
     }, 60_000);
