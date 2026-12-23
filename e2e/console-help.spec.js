@@ -1,6 +1,6 @@
-// The console's help (1.0.55): the Help panel answers from the user guide of the version installed (here without a model
-// connection of the organisation's own, so it shows the guide's parts), beside a page that stays usable, on a desktop
-// and on a phone with large text; and the notice of what changed in the version installed, once per person.
+// The console's help (1.0.55, a conversation since 1.0.59): the Help panel answers from the user guide of the version
+// installed (here without a model connection of the organisation's own, so with the guide's own steps), beside a page that
+// stays usable, on a desktop and on a phone with large text; and the notice of what changed in the version installed, once per person.
 import { expect, expectAccessible, openPage, signInAs, test } from "./helpers.js";
 
 const ask = async (page, question) => {
@@ -19,34 +19,66 @@ test("Help answers from the guide beside the page, which stays usable", async ({
   const panel = page.locator("aside.help-panel");
   await expect(panel).toBeVisible();
   await expect(panel.locator("#help-q")).toBeFocused();
+  // Questions to start from, for the page open and what this person does there.
+  await expect(panel.locator(".help-starter")).toHaveCount(3);
   await ask(page, "Come aggiungo un sito web alla base di conoscenza?");
-  // No model of the organisation's own: no written answer, the guide's parts instead.
-  await expect(panel.locator(".help-why")).toContainText("Nessun modello di IA della tua organizzazione");
-  const first = panel.locator(".help-part").first();
-  await expect(first.locator("summary strong")).toHaveText("Aggiungere un sito web");
-  await expect(first.locator("summary small")).toHaveText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
-  await first.locator("summary").click();
-  await expect(first.locator(".body")).toContainText("Aggiungi una fonte");
+  // No model of the organisation's own: the guide's steps, whole, with the page they are done on and the rest closed.
+  const answer = panel.locator(".help-turn").last();
+  await expect(answer.locator(".help-first h4")).toHaveText("Aggiungere un sito alle fonti");
+  await expect(answer.locator(".help-first ol > li")).toHaveCount(4);
+  await expect(answer.locator(".help-first strong").filter({ hasText: "Aggiungi una fonte" })).toBeVisible();
+  const more = answer.locator(".help-from");
+  await expect(more.locator("> summary")).toHaveText("Leggi nella guida");
+  await expect(more.locator(".help-part").first()).toBeHidden();
+  await more.locator("> summary").click();
+  await expect(more.locator(".help-place small").first()).toHaveText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
   await expectAccessible(page, { include: "aside.help-panel" });
-  // The page behind stays usable, and the next question is asked from the page open.
+  // The page beside it stays usable, the button opens the page meant, and the conversation goes on from there.
+  await answer.getByRole("link", { name: "Apri Base di conoscenza" }).click();
+  await expect(page.locator("#page-title")).toHaveText("Base di conoscenza");
   await openPage(page, "widgets");
   await expect(panel).toBeVisible();
   const asked = page.waitForRequest((r) => r.url().endsWith("/v1/admin/help/ask"));
   await ask(page, "Come sospendo la chat?");
-  expect((await asked).postDataJSON()).toMatchObject({ question: "Come sospendo la chat?", lang: "it", page: "Widget" });
-  await expect(panel.locator(".help-part summary strong").first()).toHaveText("Sospendere la chat");
+  expect((await asked).postDataJSON()).toMatchObject({ question: "Come sospendo la chat?", lang: "it", page: "Widget", pageId: "widgets", history: [{ question: "Come aggiungo un sito web alla base di conoscenza?" }] });
+  await expect(panel.locator(".help-turn")).toHaveCount(2);
+  await expect(answer.locator(".help-first h4")).toHaveText("Spegnere la chat per un periodo");
+  // Already on that page: no button to it.
+  await expect(answer.locator(".help-pages a")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Nuova domanda" }).click();
+  await expect(panel.locator(".help-turn")).toHaveCount(0);
   // Escape closes it and gives the focus back to the button.
   await panel.locator("#help-q").press("Escape");
   await expect(panel).toBeHidden();
   await expect(open).toBeFocused();
 });
 
-test("Help says when the guide has nothing on a question", async ({ page }) => {
-  await signInAs(page, "agent", { lang: "en" });
+test("Help says when the guide has no answer, and where to start again", async ({ page }) => {
+  await signInAs(page, "admin", { lang: "it" });
   await page.locator(".side .help-open").click();
-  await ask(page, "zzzz qqqq");
-  await expect(page.locator(".help-panel .help-why")).toHaveText("The guide has nothing on this. Try other words, or the name of the page.");
-  await expect(page.locator(".help-panel .help-part")).toHaveCount(0);
+  // A subject of the organisation's own, which the guide only names in an example.
+  await ask(page, "quando scade la tari?");
+  const answer = page.locator(".help-panel .help-turn").last();
+  await expect(answer.locator(".help-why")).toHaveText("Questo Aiuto spiega come si usa la console e nella sua guida non c'è una risposta a questa domanda. Puoi ripartire da qui:");
+  await expect(answer.locator("details")).toHaveCount(0);
+  await expect(answer.locator(".help-starter")).toHaveCount(3);
+  await answer.locator(".help-starter").first().click();
+  await expect(page.locator(".help-panel .help-turn")).toHaveCount(2);
+  await expect(page.locator(".help-panel .help-waiting")).toHaveCount(0);
+  await expect(answer.locator(".help-first")).toBeVisible();
+});
+
+test("Help says who does what this person's role cannot, with no button to a page that refuses them", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  await openPage(page, "widgets");
+  await page.locator(".side .help-open").click();
+  const answer = page.locator(".help-panel .help-turn").last();
+  for (const [question, what] of [["come aggiungo un collega", "Aggiungere un collega"], ["Come cambio il colore della chat?", "Cambiare i colori della chat"]]) {
+    await ask(page, question);
+    await expect(answer.locator("h4")).toHaveText(what);
+    await expect(answer.locator(".help-why")).toHaveText("Il tuo ruolo non può farlo. Chiedi a chi è: Proprietario, Amministratore.");
+    await expect(answer.locator("a, button, details")).toHaveCount(0);
+  }
 });
 
 test.describe("on a phone with large text", () => {
@@ -63,13 +95,14 @@ test.describe("on a phone with large text", () => {
     const box = await panel.boundingBox();
     expect(box).toMatchObject({ x: 0, y: 0, width: 390 });
     await ask(page, "Come invito una persona?");
-    await expect(panel.locator(".help-part").first()).toBeVisible();
+    await expect(panel.locator(".help-first ol")).toBeVisible();
+    await panel.locator(".help-from > summary").tap();
     await panel.locator(".help-part summary").first().tap();
     const out = panel.locator(".help-out");
     expect(await out.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     const ask1 = panel.locator(".help-ask .btn");
     expect((await ask1.boundingBox()).height).toBeGreaterThanOrEqual(44);
-    await panel.locator(".help-top .btn").tap();
+    await panel.locator(".help-close").tap();
     await expect(panel).toBeHidden();
   });
 });

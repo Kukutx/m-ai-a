@@ -172,19 +172,31 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   await expect(question).toBeFocused();
   await question.fill("Come aggiungo un sito web alla base di conoscenza?");
   await question.press("Enter");
-  // No model of the organisation's own: no written answer, the guide's parts instead.
-  await expect(panel.getByRole("status")).toContainText("Nessun modello di IA della tua organizzazione");
-  const first = panel.locator("details").first();
-  await expect(first.locator("summary")).toContainText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
-  await first.locator("summary").click();
-  await expect(first).toContainText("Aggiungi una fonte");
-  // Laid out by the renderer, not the guide's Markdown as it is written.
-  await expect(first.locator("ol, ul").first()).toBeVisible();
+  // No model of the organisation's own: the guide's steps, whole, laid out by the renderer, with the rest closed.
+  await expect(panel.getByRole("status")).toHaveText("Risposta pronta");
+  const answer = panel.locator("[data-turn]").last();
+  await expect(answer.getByRole("heading", { level: 4 })).toHaveText("Aggiungere un sito alle fonti");
+  await expect(answer.locator("ol > li")).toHaveCount(4);
+  const more = answer.locator("details").first();
+  await expect(more.locator("> summary")).toHaveText("Leggi nella guida");
+  await more.locator("> summary").click();
+  await expect(more.locator("details > summary").first()).toContainText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
   await expectAccessible(page, { include: "#help-panel" });
-  // The page behind stays usable; the panel keeps its question.
+  // The page beside it stays usable; the panel keeps the conversation and goes on with it.
+  await answer.getByRole("link", { name: "Apri Base di conoscenza" }).click();
+  await expect(panel).toBeVisible();
   await page.locator(APP.side).getByRole("link", { name: "Widget" }).click();
   await expect(page).toHaveURL(/\/console\/widgets/);
-  await expect(panel.locator("details").first()).toBeVisible();
+  await question.fill("quando scade la tari?");
+  const asked = page.waitForRequest((r) => r.url().endsWith("/v1/admin/help/ask"));
+  await question.press("Enter");
+  expect((await asked).postDataJSON()).toMatchObject({ pageId: "widgets", history: [{ question: "Come aggiungo un sito web alla base di conoscenza?" }] });
+  // Not the guide's subject: said so, with the questions to start again from.
+  await expect(panel.locator("[data-turn]")).toHaveCount(2);
+  await expect(answer).toContainText("nella sua guida non c'è una risposta a questa domanda");
+  await expect(answer.getByRole("button")).toHaveCount(3);
+  await panel.getByRole("button", { name: "Nuova domanda" }).click();
+  await expect(panel.locator("[data-turn]")).toHaveCount(0);
   // Escape closes it and gives the focus back to the entry.
   await question.press("Escape");
   await expect(panel).toBeHidden();
@@ -217,11 +229,12 @@ test("Help covers the page up to 640 px, and is beside it in a wider window", as
   await page.locator("header").getByRole("button", { name: "Help" }).click();
   const panel = page.getByRole("complementary", { name: "Help" });
   await expect(panel.getByLabel("Your question")).toBeFocused();
-  const root = page.locator("#root");
+  // Under the panel nothing is in reach; the panel itself is.
+  const reached = () => page.evaluate(() => [!document.querySelector("main").closest("[inert]"), !document.querySelector("#help-panel").closest("[inert]")]);
   expect((await panel.boundingBox()).width).toBe(639);
-  await expect(root).toHaveAttribute("inert", "");
+  await expect.poll(reached).toEqual([false, true]);
   await page.setViewportSize({ width: 640, height: 800 });
-  await expect(root).not.toHaveAttribute("inert");
+  await expect.poll(reached).toEqual([true, true]);
   expect((await panel.boundingBox()).width).toBeLessThan(640);
 });
 
