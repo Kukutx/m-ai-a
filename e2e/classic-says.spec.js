@@ -150,12 +150,17 @@ test("Upload files: with the window closed, that files were not read or the uplo
     await route.fulfill(answer);
   });
   const toast = page.locator(".toast-text:visible");
-  const closed = async (n) => {
+  const open = () => shown(page).locator("tr", { hasText: w.source.name }).getByRole("button", { name: "Upload files", exact: true }).click();
+  /** Sends `n` files from the open window and closes it while they are read; `ends` lets the server answer. */
+  const leave = async (n) => {
     await w.input.setInputFiles(files(n));
     await w.upload.click();
     await expect(w.dialog).toContainText("Reading");
     await page.keyboard.press("Escape");
     await expect(w.dialog).toHaveCount(0);
+    await expect(toast).toHaveText(`The upload to “${w.source.name}” goes on: a message will say how it went.`);
+  };
+  const ends = async () => {
     await expect.poll(() => !!release).toBe(true);
     release();
     release = null;
@@ -166,36 +171,39 @@ test("Upload files: with the window closed, that files were not read or the uplo
       document.dispatchEvent(new Event("visibilitychange"));
     }, !yes);
   try {
-    await closed(3);
-    const said = `Upload to “${w.source.name}”: 2 of 3 files read.`;
-    await expect(toast).toHaveText(said);
+    const some = `Upload to “${w.source.name}”: 2 of 3 files read.`;
+    await leave(3);
+    await ends();
+    await expect(toast).toHaveText(some);
     await page.clock.fastForward(60_000);
-    await expect(toast).toHaveText(said);
-    // Another message takes its place only for its own time, and it goes to another page with the person.
-    await page.evaluate(async () => (await import("/admin/lib/saving.js")).toast("Something else."));
-    await expect(toast).toHaveText("Something else.");
+    await expect(toast).toHaveText(some);
+    // Another message, of the next upload, takes its place only for its own time; it goes to another page with the person.
+    await open();
+    await leave(2);
     await page.clock.fastForward(6_000);
-    await expect(toast).toHaveText(said);
+    await expect(toast).toHaveText(some);
     await openPage(page, "webhooks");
-    await expect(toast).toHaveText(said);
+    await expect(toast).toHaveText(some);
     await page.locator(".toast-close").click();
     await expect(toast).toHaveCount(0);
 
-    await openPage(page, "knowledge");
-    await shown(page).locator("tr", { hasText: w.source.name }).getByRole("button", { name: "Upload files", exact: true }).click();
-    answer = { json: results(2) };
+    // All read, while the person looks at something else: said until the page has been in front.
+    const all = `Upload to “${w.source.name}”: 2 of 2 files read.`;
     await inFront(false);
-    await closed(2);
-    await expect(toast).toHaveText(`Upload to “${w.source.name}”: 2 of 2 files read.`);
+    answer = { json: results(2) };
+    await ends();
+    await expect(toast).toHaveText(all);
     await page.clock.fastForward(60_000);
-    await expect(toast).toHaveText(`Upload to “${w.source.name}”: 2 of 2 files read.`);
+    await expect(toast).toHaveText(all);
     await inFront(true);
     await page.clock.fastForward(6_000);
     await expect(toast).toHaveCount(0);
 
+    await openPage(page, "knowledge");
+    await open();
+    await leave(1);
     answer = { status: 503, json: { error: { code: "busy", message: "busy" } } };
-    await shown(page).locator("tr", { hasText: w.source.name }).getByRole("button", { name: "Upload files", exact: true }).click();
-    await closed(1);
+    await ends();
     await expect(toast).toContainText(`Upload to “${w.source.name}” failed: `);
     await page.clock.fastForward(60_000);
     await expect(toast).toContainText(`Upload to “${w.source.name}” failed: `);

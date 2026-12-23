@@ -19,8 +19,9 @@ async function fits(page, words, where = ".login-sub") {
       const out = [...document.querySelectorAll(".login-card *")].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > card.right + 1).map((el) => `${el.tagName}.${el.className}`);
       // A field keeps room for what is typed in it, beside its icon and «Show».
       for (const el of document.querySelectorAll(".login-card input:not([type=radio],[type=checkbox])")) {
+        if (!el.getClientRects().length) continue;
         const s = getComputedStyle(el);
-        const room = el.clientWidth - Number.parseFloat(s.paddingLeft) - Number.parseFloat(s.paddingRight);
+        const room = el.getBoundingClientRect().width - Number.parseFloat(s.paddingLeft) - Number.parseFloat(s.paddingRight);
         if (room < 5 * Number.parseFloat(s.fontSize)) out.push(`${el.name}: ${Math.round(room)} px to type in`);
       }
       return { wider: document.documentElement.scrollWidth - document.documentElement.clientWidth, out };
