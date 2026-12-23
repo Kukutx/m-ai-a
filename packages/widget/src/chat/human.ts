@@ -31,9 +31,28 @@ export const TAB_ASK_MS = 8000;
 /** How long a message to the person that got no answer is looked for on the server before it is given back to the visitor. */
 export const ARRIVED_MS = 10_000;
 
-/** `stored` is what the server keeps of `sent`: the same text, or with its personal data masked. */
-export const sameText = (stored: string, sent: string) =>
-  stored === sent || new RegExp(`^${stored.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\[(?:email|tax id|iban|vat|card|phone)\\\]/g, "[^]+")}$`).test(sent);
+/**
+ * `stored` is what the server keeps of `sent`: the same text, or with its personal data masked, a character or more under
+ * each mask. What stands between the masks is looked for in its order, each part at the first place it can have, so a long
+ * list of addresses takes no time (one pattern for the whole tried every way to split the text, for minutes).
+ */
+export const sameText = (stored: string, sent: string) => {
+  const [first = "", ...parts] = stored.split(/\[(?:email|tax id|iban|vat|card|phone)\]/);
+  const last = parts.pop();
+  let at = first.length;
+  return (
+    stored === sent ||
+    (last !== undefined &&
+      sent.startsWith(first) &&
+      parts.every((part) => {
+        const found = sent.indexOf(part, at + 1);
+        at = found + part.length;
+        return found >= 0;
+      }) &&
+      sent.endsWith(last) &&
+      at < sent.length - last.length)
+  );
+};
 
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
 const ANSWERS_KEPT = 20;

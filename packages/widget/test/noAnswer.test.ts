@@ -5,7 +5,7 @@
 import type { Conversation, ConversationEvent, Message, RunEvent } from "@m-ai-a/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, SLOW_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
-import { ARRIVED_MS } from "../src/chat/human.js";
+import { ARRIVED_MS, sameText } from "../src/chat/human.js";
 import { AGAIN_MS, ANSWER_MS, ApiError, Client, RUN_MS, SHOWN_SILENCE_MS } from "../src/client.js";
 import { STRINGS } from "../src/i18n/index.js";
 
@@ -1917,5 +1917,38 @@ describe("reading back in the chat while the server is slow or silent", () => {
     await after(1000);
     expect(texts(p).slice(4)).toEqual(["My mail is [email]", "Answer to My mail is a@example.com"]);
     expect(server.questions).toHaveLength(1);
+  });
+});
+
+describe("the same text, also with its personal data masked by the server", () => {
+  it.each([
+    ["Hello", "Hello", true],
+    ["Hello", "Hello.", false],
+    ["[email]", "a@example.com", true],
+    ["[email]", "", false],
+    ["Write to [email] (soon)", "Write to a@example.com (soon)", true],
+    ["Write to [email] (soon)", "Write to a@example.com (later)", false],
+    ["Write to [email] (soon)", "Write to  (soon)", false],
+    ["Write to [email].", "Call a@example.com.", false],
+    ["[phone], [phone] or [email]", "061, 062 or a@example.com", true],
+    ["[phone], [phone] or [email]", "061 or a@example.com", false],
+    ["[phone][email]", "0a", true],
+    ["[phone][email]", "0", false],
+    ["[card] a [card] a", "1 a 2 a 3 a", true],
+    ["[iban]\n[vat]\n[tax id]", "IT60\n012\nRSSMRA", true],
+    ["(.*)[email]", "xx a@example.com", false],
+    ["[name] writes", "Anna writes", false],
+  ])("%j is %j: %s", (stored, sent, same) => {
+    expect(sameText(stored, sent)).toBe(same);
+  });
+
+  it("takes no time on a long list of addresses that is not the same", () => {
+    const sent = Array.from({ length: 400 }, (_, i) => `person${i}@example.com`).join("\n");
+    const stored = sent.replace(/\S+/g, "[email]");
+    const from = performance.now();
+    expect(sameText(stored, sent)).toBe(true);
+    expect(sameText(`${stored}\n[email]`, sent)).toBe(false);
+    expect(sameText(`${stored}!`, sent)).toBe(false);
+    expect(performance.now() - from).toBeLessThan(1000);
   });
 });
