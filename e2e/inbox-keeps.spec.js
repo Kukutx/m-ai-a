@@ -171,18 +171,98 @@ for (const end of ["refused", "taken over"]) {
   });
 }
 
+test("a colleague takes the request just before «Invia comunque» is asked: the page changes under it, the text is sent once and the box is empty", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  const a = await add("Richiesta prima", 30);
+  await open(page, a);
+  await withDraft(page, a);
+  await page.evaluate(() => document.activeElement.blur());
+  await mark(page);
+  await slow(page, /\/v1\/admin\/(widgets|assistants|operator-hours)/, 2000);
+  await taken(page, a);
+  await expect(page.locator("section.page.pending")).toHaveCount(1, { timeout: 15_000 });
+  await send(page).click();
+  await expect(dialog(page)).toBeVisible();
+  await expect.poll(() => same(page), { timeout: 15_000 }).toBe(false);
+  await expect(box(page)).toHaveValue(DRAFT);
+  await dialog(page).getByRole("button", { name: "Invia comunque" }).click();
+  // Emptied as it goes, not once the answer is in.
+  await expect(dialog(page).filter({ hasText: "Collega" })).toBeVisible();
+  await expect(box(page)).toHaveValue("");
+  await dialog(page).getByRole("button", { name: /carico/ }).click();
+  await expect.poll(() => sent(a), { timeout: 15_000 }).toContain(DRAFT);
+  await page.waitForTimeout(3000);
+  await expect(box(page)).toHaveValue("");
+  expect((await sent(a)).filter((t) => t === DRAFT)).toHaveLength(1);
+});
+
+/** E-mail works here; `sending` runs as the reply goes. */
+const withMail = (page, cid, sending = async () => {}) =>
+  page.route(`**/v1/admin/conversations/${cid}/reply/email`, async (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { available: true, to: "persona@example.com", from: "Example City", replyTo: null } });
+    await sending();
+    await r.fulfill({ status: 201, json: { viaAddress: "persona@example.com" } });
+  });
+const CONTACT = { handoff_contact: { email: "persona@example.com", phone: null, message: null } };
+const byMail = (page) => at(page, ".ib-composer").getByRole("button", { name: "Invia per e-mail" });
+
+test("on a slow server a reply holds nothing once it is sent, by e-mail or in the chat", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  allowConsoleError(page, /ERR_FAILED/);
+  // Without the stream of events the request is read again every 2.5 s: here the next read is asked before the last ended.
+  await page.route("**/v1/admin/conversations/*/events*", (r) => r.abort());
+  const [a, b] = [await add("Richiesta con recapito", 30, CONTACT), await add("Richiesta seconda", 29)];
+  await withMail(page, a);
+  await open(page, a);
+  await box(page).fill("Il certificato è pronto.");
+  await slow(page, `**/v1/admin/conversations/${a}/messages*`, 3200);
+  await page.waitForTimeout(3000);
+  await byMail(page).click();
+  await dialog(page).getByRole("button", { name: "Invia per e-mail" }).click();
+  await expect(dialog(page)).toHaveCount(0, { timeout: 4000 });
+  await expect(box(page)).toHaveValue("");
+  await open(page, b);
+  await head(page, "Prendi in carico").click();
+  await expect(at(page, ".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
+  await slow(page, `**/v1/admin/conversations/${b}/messages*`, 3200);
+  await page.waitForTimeout(3000);
+  await box(page).fill("Buongiorno, la seguo io.");
+  await send(page).click();
+  await expect.poll(() => sent(b), { timeout: 10_000 }).toContain("Buongiorno, la seguo io.");
+  await expect(send(page)).not.toHaveAttribute("aria-busy", "true", { timeout: 3000 });
+  await expect(send(page)).toBeEnabled();
+  await expect(at(page, ".ib-msg").filter({ hasText: "la seguo io" })).toBeVisible({ timeout: 15_000 });
+});
+
+test("one's own reply by e-mail is brought in sight and not counted as new, also when it shows before the mail server answers", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  const a = await add("Richiesta con recapito", 30, { ...CONTACT, messages: 40 });
+  await withMail(page, a, async () => {
+    await withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: a, role: "assistant", author_name: "Agent", content: "Il certificato è pronto.", status: "complete", created_at: new Date() })}`);
+    await expect(at(page, ".ib-msg").filter({ hasText: "Il certificato è pronto." })).toHaveCount(1, { timeout: 15_000 });
+  });
+  await open(page, a);
+  await box(page).fill("Il certificato è pronto.");
+  await at(page, ".ib-msg").filter({ hasText: "Messaggio 12 allo" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(400);
+  await byMail(page).click();
+  await dialog(page).getByRole("button", { name: "Invia per e-mail" }).click();
+  await expect(dialog(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(at(page, ".ib-msg").filter({ hasText: "Il certificato è pronto." })).toBeInViewport();
+  await expect(at(page, ".ib-newmsg")).toBeHidden();
+});
+
 for (const when of ["with the dialog open", "just before it opens"]) {
   test(`a colleague takes the request ${when} and the reply goes by e-mail: the box is empty`, async ({ page }) => {
     await signInAs(page, "agent", { lang: "it" });
     const text = "Gentile signora, il certificato è pronto.";
-    const a = await add("Richiesta con recapito", 30, { handoff_contact: { email: "persona@example.com", phone: null, message: null } });
-    await page.route(`**/v1/admin/conversations/${a}/reply/email`, (r) => r.fulfill(r.request().method() === "GET" ? { json: { available: true, to: "persona@example.com", from: "Example City", replyTo: null } } : { status: 201, json: { viaAddress: "persona@example.com" } }));
+    const a = await add("Richiesta con recapito", 30, CONTACT);
+    await withMail(page, a);
     await open(page, a);
     await box(page).fill(text);
     await mark(page);
-    const mail = at(page, ".ib-composer").getByRole("button", { name: "Invia per e-mail" });
     if (when === "with the dialog open") {
-      await mail.click();
+      await byMail(page).click();
       await expect(dialog(page)).toBeVisible();
       await heard(page, a, () => taken(page, a));
       expect(await same(page), "the page under the dialog").toBe(true);
@@ -192,7 +272,7 @@ for (const when of ["with the dialog open", "just before it opens"]) {
       await slow(page, /\/v1\/admin\/(widgets|assistants|operator-hours)/, 2000);
       await taken(page, a);
       await expect(page.locator("section.page.pending")).toHaveCount(1, { timeout: 15_000 });
-      await mail.click();
+      await byMail(page).click();
       await expect(dialog(page)).toBeVisible();
       await expect.poll(() => same(page), { timeout: 15_000 }).toBe(false);
       await expect(box(page)).toHaveValue(text);
@@ -259,6 +339,59 @@ test("a request opened slowly and left for another takes nothing from the other'
   await expect(box(page)).toHaveValue("Bozza per la seconda");
   await expect(box(page), "back to what one was writing").toBeFocused();
 });
+
+test("a colleague's change to the request being left says nothing and starts nothing again while the other is read", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  const [a, b] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29)];
+  await open(page, a);
+  await slow(page, `**/v1/admin/conversations/${b}/messages*`, 6000);
+  await at(page, `.ib-item[data-id="${b}"] .ib-open`).click();
+  await expect(page.locator("section.page.pending")).toHaveCount(1);
+  await page.evaluate(() => void (window.__was = document.querySelector("section.page.pending")));
+  await heard(page, a, () => taken(page, a));
+  await expect(at(page, ".ib-head h2")).toHaveText("Richiesta prima");
+  await expect(notice(page)).toHaveCount(0);
+  await expect(at(page, ".ib-head h2")).toHaveText("Richiesta seconda", { timeout: 15_000 });
+  expect(await same(page)).toBe(true);
+});
+
+for (const to of ["another request", "another page"]) {
+  test(`a reply begun while ${to} is still being read: whoever then stays keeps the request on screen, its address and the text`, async ({ page }) => {
+    await signInAs(page, "agent", { lang: "it" });
+    const [a, b, c] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29), await add("Richiesta terza", 28)];
+    await open(page, a);
+    const here = page.url();
+    const list = new URL(here).hash;
+    await slow(page, to === "another page" ? /\/v1\/admin\/conversations\?/ : `**/v1/admin/conversations/${b}/messages*`, 2500);
+    // In one go: a page of another name shows its title after a moment, and nothing is written by then.
+    await page.evaluate(
+      async ([first, then, text]) => {
+        const moved = (hash) => new Promise((go) => (addEventListener("hashchange", () => setTimeout(go), { once: true }), (location.hash = hash)));
+        await moved(first);
+        const box = document.querySelector("section.page:not(.pending) .ib-input");
+        box.value = text;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        await moved(then);
+      },
+      to === "another page" ? ["#/conversations", "#/account", "Bozza per la prima"] : [list.replace(a, b), list.replace(a, c), "Bozza per la prima"],
+    );
+    await expect(dialog(page)).toBeVisible();
+    await page.waitForTimeout(3000);
+    await expect(at(page, ".ib-head h2"), "the page under the question").toHaveText("Richiesta prima");
+    await dialog(page).getByRole("button", { name: "Continua a modificare" }).click();
+    await page.waitForTimeout(3000);
+    expect(page.url()).toBe(here);
+    await expect(at(page, ".ib-head h2")).toHaveText("Richiesta prima");
+    await expect(box(page)).toHaveValue("Bozza per la prima");
+    await expect(page.locator("section.page")).toHaveCount(1);
+    await expect(page.locator('.nav [aria-current="page"]')).toHaveAttribute("data-view", "inbox");
+    await expect(page).toHaveTitle(/Richieste all'operatore/);
+    // Still asked about, and left for good when one says so.
+    await at(page, `.ib-item[data-id="${c}"] .ib-open`).click();
+    await dialog(page).getByRole("button", { name: "Esci senza salvare" }).click();
+    await expect(at(page, ".ib-head h2")).toHaveText("Richiesta terza", { timeout: 15_000 });
+  });
+}
 
 test("a draft's part still to fill in is asked about also after «Mostra la versione aggiornata»", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
@@ -330,7 +463,12 @@ test("the notice of a change can be put away, and a later change is told again",
   await box(page).fill("Sto scrivendo");
   await taken(page, a);
   await expect(notice(page)).toBeVisible({ timeout: 15_000 });
-  await notice(page).getByRole("button", { name: "Chiudi" }).click();
+  const close = notice(page).getByRole("button", { name: "Chiudi" });
+  await notice(page).getByRole("button", { name: "Mostra la versione aggiornata" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await expect(close, "seen with the keyboard").toHaveCSS("outline-style", "solid");
+  await close.click();
   await expect(notice(page)).toHaveCount(0);
   await box(page).focus();
   // The next reads say nothing new.
@@ -399,3 +537,48 @@ for (const when of ["asked for under the question", "already being read when the
     await expect(page.locator(HERE)).toHaveAttribute("data-route", /^#\/conversations/);
   });
 }
+
+for (const how of ["with «Salva» in the question", "with the browser's Back while it is on its way"]) {
+  test(`a dialog's changes saved ${how}: the console goes on to the other page`, async ({ page }) => {
+    const admin = api(page.request);
+    const who = await admin("POST", "/users", { email: `siti-${Date.now()}-${randomBytes(3).toString("hex")}@example.com`, name: "Persona Esempio", role: "agent" });
+    await admin("PATCH", `/users/${who.id}`, { widgetScope: [made.widget.id] });
+    await signInAs(page, "owner", { lang: "it" });
+    await page.goto("/admin/#/account");
+    await expect(page.locator(`${HERE}[data-route="#/account"]:not([aria-busy])`)).toBeVisible();
+    await page.evaluate(() => void (location.hash = "#/team"));
+    const row = at(page, `tr[data-user="${who.id}"]`);
+    await row.locator(".tm-scope").click();
+    await dialog(page).getByRole("radio", { name: "Tutti i siti" }).check();
+    await slow(page, `**/v1/admin/users/${who.id}`, 900, "PATCH");
+    if (how.startsWith("with «Salva»")) {
+      await page.goBack();
+      await page.locator("dialog.leave-dialog").getByRole("button", { name: "Salva", exact: true }).click();
+    } else {
+      await dialog(page).getByRole("button", { name: "Salva", exact: true }).click();
+      await page.goBack();
+    }
+    await expect(page.locator(HERE)).toHaveAttribute("data-route", "#/account", { timeout: 15_000 });
+    await expect(dialog(page)).toHaveCount(0);
+    expect((await admin("GET", "/users")).find((u) => u.id === who.id).widgetScope).toBeNull();
+    await admin("DELETE", `/users/${who.id}`);
+  });
+}
+
+test("the browser's Back while the page is read again after a first reply: the console goes on to the other page", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  const a = await add("Richiesta prima", 30);
+  await page.goto("/admin/#/account");
+  await expect(page.locator(`${HERE}[data-route="#/account"]:not([aria-busy])`)).toBeVisible();
+  await page.evaluate((hash) => void (location.hash = hash), `#/inbox?tab=waiting&site=${made.widget.id}&groups=all&c=${a}`);
+  await expect(at(page, ".ib-head h2")).toHaveText("Richiesta prima");
+  await box(page).fill("Buongiorno, la seguo io.");
+  await slow(page, /\/v1\/admin\/(widgets|assistants|operator-hours)/, 2000);
+  await send(page).click();
+  await expect(page.locator("section.page.pending")).toHaveCount(1, { timeout: 15_000 });
+  await page.goBack();
+  // Read whole or not, the page of the request comes no more.
+  await expect(page.locator(HERE)).toHaveAttribute("data-route", "#/account", { timeout: 15_000 });
+  await expect(dialog(page)).toHaveCount(0);
+  expect(await sent(a)).toContain("Buongiorno, la seguo io.");
+});

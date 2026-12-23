@@ -80,12 +80,14 @@ async function route() {
     keepDrafts(same, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
+    before = null;
     if (changed) window.scrollTo(0, 0);
   };
   const loading = h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"));
   const slow = changed
     ? setTimeout(() => {
-        if (seq !== routeSeq) return;
+        // Nor under the question about leaving, asked while it was read.
+        if (seq !== routeSeq || leaving) return;
         content.before(loading);
         show();
       }, 200)
@@ -119,10 +121,15 @@ async function route() {
   clearTimeout(slow);
   loading.remove();
   page.removeAttribute("aria-busy");
-  // The question about leaving opened while this was read: the page under it stays as it is until the answer.
-  while (leaving) await leaving.catch(() => {});
-  if (seq === routeSeq) show();
-  else if (!shown) page.remove();
+  const finish = async () => {
+    while (leaving) await leaving.catch(() => {});
+    if (seq === routeSeq) show();
+    else if (!shown) page.remove();
+  };
+  // The question about leaving opened while this was read: the page under it stays as it is until the answer. Who asked for
+  // this page does not wait for that: it may be a save, and the question waits for the saves.
+  if (leaving) return { drawn: finish() };
+  await finish();
 }
 
 // A refresh of the same page (a poll, a reload after an action) must not drop what someone typed or where they were.
@@ -426,16 +433,19 @@ document.addEventListener("click", (e) => {
 /**
  * What pages call to be drawn again (lib/nav.js). While the question about leaving is open the address is already that of
  * the page one may go to: nothing is drawn until the answer. Who stays has the page on screen drawn again; who leaves gets
- * the other one.
+ * the other one. Who asks gets an answer at once (it may be a save, and the question waits for the saves), with `drawn`,
+ * which resolves once that is done.
  */
 let wanted = null;
-const drawAgain = () => {
+const drawAgain = async () => {
   if (!leaving) return route();
-  const answered = leaving.catch(() => false);
-  return (wanted ??= answered.then((left) => {
-    wanted = null;
-    return left ? undefined : drawAgain();
-  }));
+  wanted ??= leaving
+    .catch(() => false)
+    .then(async (left) => {
+      wanted = null;
+      if (!left) await (await drawAgain())?.drawn;
+    });
+  return { drawn: wanted };
 };
 registerShell({ route: drawAgain, render });
 startTips();
@@ -444,11 +454,21 @@ watchVersion();
 foldRows();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
-/** Asks about leaving for the address just opened: true to go there. Staying puts `back`, the page's own, in its place first. */
+/** The page on screen while another one is read: its address and its view. */
+let before = null;
+/**
+ * Asks about leaving for the address just opened: true to go there. Staying puts the address of the page on screen in its
+ * place first: `back`, or `before` when the page of `back` was still being read, which is then given up.
+ */
 const askLeave = (back) => {
   leaving = mayLeave()
     .then((ok) => {
-      if (!ok) history.pushState(null, "", back);
+      if (ok) return ok;
+      history.pushState(null, "", before?.address ?? back);
+      if (before) {
+        shownView = before.view;
+        void route();
+      }
       return ok;
     })
     .finally(() => (leaving = null));
@@ -479,6 +499,7 @@ window.addEventListener("hashchange", async (e) => {
   if (!(await askLeave(e.oldURL))) return;
   // Dialogs kept open for the question belong to the page being left.
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  before ??= { address: e.oldURL, view: shownView };
   route();
 });
 if (location.hash.startsWith("#/login")) finishSso().then((error) => error !== undefined && render(error || undefined), (err) => render(errorText(err)));
