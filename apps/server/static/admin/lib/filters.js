@@ -29,7 +29,13 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   const inRow = panel.matches(".filter-panel");
   const isOpen = () => (inRow ? panel.classList.contains("open") : !panel.hidden);
   panel.id ||= `filters-${++panels}`;
-  const button = h("button", { class: `btn ghost ${cls || "filters-btn"}`, type: "button", "aria-controls": panel.id, onclick: () => show(!isOpen()) });
+  const button = h("button", { class: `btn ghost ${cls || "filters-btn"}`, type: "button", "aria-controls": panel.id });
+  button.onclick = (e) => {
+    chosen = null;
+    show(!isOpen());
+    // Opened with the keyboard, its first field is next: on some pages the panel does not come right after the button.
+    if (inRow && isOpen() && !e.detail) fields()[0]?.focus({ preventScroll: true });
+  };
   const setCount = (n) => {
     button.textContent = n ? tx("Filters ({0})", fmtNumber(n)) : tx("Filters");
     button.classList.toggle("on", n > 0);
@@ -55,6 +61,12 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
     const inside = panel.contains(document.activeElement);
     chosen = null;
     show(false);
+    // Over the list (a phone), the tap that closes the panel opens nothing under the finger. The console's own menu, a page's
+    // title line and the keyboard are left alone.
+    if (e.type === "click" && e.detail && matchMedia("(max-width:600px)").matches && panel.closest(".page")?.contains(e.target) && !e.target.closest(".page-head")) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     if (inside && e.type === "keydown") button.focus({ preventScroll: true });
   };
   setCount(count);

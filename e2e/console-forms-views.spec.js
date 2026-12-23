@@ -728,7 +728,7 @@ test("the editor's categories on a phone: one button with the category's name, a
   await expect(button).toHaveAccessibleName(/^Generale ?, modificata[^:]*$/);
   await openCategoryIn(dialog, "Aspetto");
   // Beside the name of the category it is about, not as the mark of the one on screen.
-  await expect(button.locator(".sf-pick-others")).toHaveText("•Generale");
+  await expect(button.locator(".sf-pick-others")).toHaveText("Non salvato: Generale");
   await expect(button).toHaveAccessibleName(/^Aspetto.*Generale: modificata/);
   // A refused save opens the category of the value to correct and marks it.
   await dialog.getByRole("button", { name: "Salva", exact: true }).click();
@@ -736,7 +736,7 @@ test("the editor's categories on a phone: one button with the category's name, a
   await expect(dialog.locator('input[name="name"]')).toBeFocused();
   await expect(button.locator(".sf-mark")).toHaveText("!");
   await openCategoryIn(dialog, "Aspetto");
-  await expect(button.locator(".sf-pick-others")).toHaveText("!Generale");
+  await expect(button.locator(".sf-pick-others")).toHaveText("Da correggere: Generale");
   await expect(button).toHaveAccessibleName(/^Aspetto.*Generale: /);
   // On a wide window the same categories are the column again, and nothing of the menu is left.
   await page.setViewportSize({ width: 1366, height: 768 });

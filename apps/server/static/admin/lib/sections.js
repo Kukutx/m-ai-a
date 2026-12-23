@@ -22,8 +22,8 @@ let sectionIds = 0;
 export function sections({ items, aside = null, asideLabel = tx("Preview"), start = null, label = tx("Settings categories") }) {
   const id = `sf-${++sectionIds}`;
   const list = h("div", { class: "sf-nav", role: "tablist", "aria-orientation": "vertical", "aria-label": label });
-  // A phone's menu button: the category shown with its own mark, then the others with one, by name: a dot alone there read
-  // as the mark of the category on screen (1.0.58).
+  // A phone's menu button: the category shown with its own mark, then what is not saved, or to correct, in another one, in
+  // words: a dot alone there read as the mark of the category on screen, a name alone as a second choice (1.0.58).
   const pickName = h("span", { class: "sf-pick-name" });
   const pickMark = h("span", { class: "sf-mark", "aria-hidden": "true" });
   const pickOthers = h("span", { class: "sf-pick-others", "aria-hidden": "true" });
@@ -109,12 +109,12 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     const own = ["bad", "changed"].find((k) => all[k].includes(pickName.textContent)) ?? "";
     pickMark.textContent = sign[own] ?? "";
     pickMark.className = `sf-mark ${own}`.trim();
-    // The worst mark of the others, with the first name it is about and how many more.
+    // The worst of the others: the first name it is about and how many more.
     const others = { bad: all.bad.filter((x) => x !== pickName.textContent), changed: all.changed.filter((x) => x !== pickName.textContent) };
     const worst = others.bad.length ? "bad" : "changed";
     const [first, ...more] = others[worst];
     pickOthers.replaceChildren(
-      ...(first ? [h("span", { class: `sf-mark ${worst}`, text: sign[worst] }), h("span", { class: "sf-pick-other", text: first }), more.length ? h("span", { text: `+${more.length}` }) : ""] : []),
+      ...(first ? [h("span", { class: `sf-pick-other ${worst}`, text: worst === "bad" ? tx("To correct: {0}", first) : tx("Not saved: {0}", first) }), more.length ? h("span", { text: `+${more.length}` }) : ""] : []),
     );
     // The category shown is not named twice: «Knowledge, changed, not saved yet».
     pickSaid.textContent = [

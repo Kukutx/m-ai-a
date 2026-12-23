@@ -86,6 +86,53 @@ for (const [size, px] of SIZES) {
     }
   });
 
+  test(`«Filters»: the tap that closes its panel opens nothing under the finger; from the keyboard it leads into the panel, at ${size}`, async ({ page }) => {
+    await twoOfEach(page);
+    const waiting = [];
+    for (let i = 0; i < 8; i++) waiting.push(await oneRequest(`Orari ${i}`));
+    let opened = 0;
+    page.on("request", (r) => /\/v1\/admin\/conversations\/conv_/.test(r.url()) && opened++);
+    const button = () => shown(page).getByRole("button", { name: "Filtri", exact: true });
+    try {
+      await phone(page, px);
+      await open(page, "conversations");
+      await button().click();
+      await expect(button()).toHaveAttribute("aria-expanded", "true");
+      // A row in sight under the panel.
+      const [x, y] = await shown(page).evaluate((p) => {
+        const under = p.querySelector(".filter-panel").getBoundingClientRect().bottom + 14;
+        const r = [...p.querySelectorAll(".cv-list tbody tr")].map((row) => row.getBoundingClientRect()).find((r) => r.top > under && r.top + 30 < innerHeight);
+        return [r.left + r.width / 3, r.top + 20];
+      });
+      await page.touchscreen.tap(x, y);
+      await expect(button()).toHaveAttribute("aria-expanded", "false");
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      expect(opened).toBe(0);
+      await page.touchscreen.tap(x, y);
+      await expect(page.locator("dialog[open]")).toHaveCount(1);
+      expect(opened).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+      for (const view of ["conversations", "insights", "audit"]) {
+        await open(page, view);
+        await button().focus();
+        await page.keyboard.press("Enter");
+        await expect(shown(page).locator(".filter-panel select").first(), view).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(button(), view).toBeFocused();
+        await expect(button(), view).toHaveAttribute("aria-expanded", "false");
+      }
+      // The activity log's search says what it finds, as the others do.
+      const search = shown(page).getByRole("searchbox");
+      await expect(search).toHaveAttribute("placeholder", "Cerca per nome o ID");
+      expect((await search.boundingBox()).height).toBeLessThan(60);
+      await expect(shown(page).locator(".filter-short > .filter-name")).toBeHidden();
+    } finally {
+      for (const one of waiting) await one.remove();
+    }
+  });
+
   test(`the first control starts at the same distance from the title, and an export takes no row, at ${size}`, async ({ page }) => {
     const waiting = await oneRequest("Orari");
     try {
@@ -129,7 +176,7 @@ for (const [size, px] of SIZES) {
     await pick.click();
     await dialog.locator(".sf-nav").getByRole("tab", { name: /^Aspetto/ }).click();
     await expect(pick.locator(":scope > .sf-mark")).toHaveText("");
-    await expect(pick.locator(".sf-pick-others")).toHaveText("•Generale");
+    await expect(pick.locator(".sf-pick-others")).toHaveText("Non salvato: Generale");
     await expect(pick).toHaveAccessibleName(/^Aspetto.*Generale: modificata/);
     expect((await pick.boundingBox()).height).toBe(height);
     expect(await drawn("Aspetto")).toBe(1);

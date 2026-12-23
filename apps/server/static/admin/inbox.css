@@ -597,7 +597,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-composer>.ib-tools{grid-column:2;flex-wrap:nowrap}
   .ib-composer .ib-hint,.ib-composer .ib-tool-text{display:none}
 }
-/* A phone on its side or with its keyboard open: in use, the box has the row to itself and its tools the one under it. */
+/* A phone with its keyboard open: in use, the box has the row to itself and its tools the one under it. */
 @media (max-width:480px) and (max-height:500px){
   .ib-composer>.ib-tools{border-top-color:transparent}
   .ib-composer:has(>.ib-input:is(:focus,:not(:placeholder-shown)))>.ib-input{grid-column:1/-1}

@@ -51,7 +51,7 @@ export async function auditLog(main) {
   );
   const from = h("input", { type: "date", "aria-label": tx("From") });
   const to = h("input", { type: "date", "aria-label": tx("To") });
-  const filter = h("input", { type: "search", placeholder: tx("Filter by the name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
+  const filter = h("input", { type: "search", placeholder: tx("Search by name or ID"), style: "flex:1;min-width:220px;width:auto" });
   const card = h("div", { class: "card" }, h("table", { class: "stacked au-list" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
   let cursor = null;
   let seq = 0;
@@ -200,7 +200,7 @@ export async function auditLog(main) {
       "div",
       { class: "row filters", style: "margin-bottom:12px" },
       filtersBox,
-      filterField(tx("Name or ID of what was changed"), filter),
+      filterField(tx("Name or ID of what was changed"), filter, { short: true }),
       filtersControl.button,
     ),
     status,
