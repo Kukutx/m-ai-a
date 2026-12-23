@@ -4,7 +4,8 @@
   by two on every screen. On a phone with large text they are one under the other, each with its icon beside its words.
 - **The new console (preview): a word longer than its line goes on under it, everywhere.** An address or a file's name with
   no space in it no longer runs past its card; on a phone it made the whole page scroll sideways. It breaks after a «/»,
-  a dot, a «_» or a «-» («del_» and not «del_1»), and what is copied is the name as it is.
+  a dot, a «_» or a «-» («del_» and not «del_1»), an e-mail address before its «@», and what is copied is the name as it
+  is.
 - **The new console (preview): Insights' rings stand by the number at every width,** as Overview's. In a tile with room
   they were in its corner, by the name.
 - **The new console (preview): the export of the figures has «Hour», «Day» and «Month» on one row.** On a phone held
@@ -69,7 +70,8 @@
 ### Correzioni
 
 - **Nuova console (anteprima): indirizzi e nomi di file lunghi non escono più dal loro riquadro.** Vanno a capo; prima, su
-  un telefono, tutta la pagina scorreva di lato. Si spezzano dopo una barra, un punto o un trattino, non a metà parola.
+  un telefono, tutta la pagina scorreva di lato. Si spezzano dopo una barra, un punto o un trattino, non a metà parola; un
+  indirizzo e-mail prima della «@».
 - **Nuova console (anteprima): in Panoramica la piccola linea accanto a un numero resta nel suo riquadro,** anche con
   numeri di cinque cifre o più.
 - **Nuova console (anteprima): in Panoramica le righe di «Da controllare» cominciano tutte allo stesso punto,** qualunque
