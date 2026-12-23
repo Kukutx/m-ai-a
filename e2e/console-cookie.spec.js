@@ -6,7 +6,7 @@
 // person whose sites changed, with something typed, is asked by the browser first); a late refusal
 // of a request sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session
 // ended asks again at the next refused request, and what was typed stays.
-import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, fromSources, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
 /** The waiting count the console reads in the background. */
@@ -85,6 +85,12 @@ async function cookieOf(context, baseURL, email) {
 
 /** Who the classic console's menu names. */
 const named = (page) => page.locator("details.account summary .name");
+/**
+ * The waiting count, which the console reads on its own, answers as before whatever happens to the session: read in the
+ * moment between a session ended elsewhere and the next sign-in there, it would find the ended one first and ask to
+ * sign in again over the page (as it does for a session that just ended), not what these tests look at.
+ */
+const steadyCount = (page) => page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
 /** The tab is looked at again. */
 const lookAgain = (page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
@@ -98,6 +104,7 @@ async function passwordSignIn(page, email) {
 }
 
 test("an admin key moves into the cookie; the classic console runs on it, and a new key asks for the key again", async ({ page, context }) => {
+  await fromSources(page);
   // What the page still waits for when the key is handed over is cancelled before: it would come back refused.
   // The order is the page's own (fetch as the page calls it), held over the move to the new console.
   const order = [];
@@ -128,6 +135,16 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
   await expect(title(page)).toHaveText(/Assistants/);
   await expect(page.locator(".login")).toHaveCount(0);
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+  // The way back to the new console is in the menu, beside Help, and no longer an offer in the account's menu.
+  const back = page.locator(".side").getByRole("button", { name: "New console" });
+  await expect(back).toHaveAttribute("title", "Back to the new console");
+  await page.locator("details.account summary").click();
+  await expect(page.getByRole("button", { name: "Try the new console" })).toBeHidden();
+  await page.locator("details.account summary").click();
+  await back.click();
+  await page.waitForURL(/\/console\//);
+  await page.goBack();
+  await expect(title(page)).toHaveText(/Assistants/);
   // A write that gives no way in.
   const made = await pageApi(page, "POST", "/assistants", { name: "Cookie assistant" });
   expect(made.name).toBe("Cookie assistant");
@@ -163,6 +180,7 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
 });
 
 test("a password sign-in moves into the cookie; a copy of its tab goes on there; the choice forwards the next sign-in", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   const email = await editorWithPassword(request, baseURL);
   await passwordSignIn(page, email);
   const token = await page.evaluate((k) => sessionStorage.getItem(k), KEY);
@@ -238,6 +256,7 @@ test("a tab on the cookie checks when looked at again: someone else's session re
 });
 
 test("the same person signed in again after their role or sites were lowered: an open tab is drawn afresh for them", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -246,6 +265,7 @@ test("the same person signed in again after their role or sites were lowered: an
   const site = (await (await admin(request, "POST", "/widgets", { assistantId, name: "One site" })).json()).widget.id;
   const menu = (view) => page.locator(`.nav [data-view="${view}"]`);
   const seen = () => page.evaluate(() => import("/admin/lib/auth.js").then(({ me }) => ({ role: me?.role, widgetScope: me?.widgetScope ?? null })));
+  await steadyCount(page);
   await cookieOf(context, baseURL, email);
   await page.goto("/admin/#/overview");
   await expect(title(page)).toHaveText(/Overview/);
@@ -280,6 +300,7 @@ test("the same person signed in again after their role or sites were lowered: an
  * sites become `next` and they sign in again; the tab is looked at again. Returns the browser's prompts and the field.
  */
 async function sitesChangedWhileTyping({ page, context, request, baseURL }, scope, next, leave) {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -293,6 +314,7 @@ async function sitesChangedWhileTyping({ page, context, request, baseURL }, scop
     prompts.push(d.type());
     return leave ? d.accept() : d.dismiss();
   });
+  await steadyCount(page);
   await cookieOf(context, baseURL, email);
   await page.goto("/admin/#/knowledge");
   await expect(title(page)).toHaveText(/Knowledge/);
@@ -343,6 +365,7 @@ async function typedSource(page, name) {
 const sourcesNamed = async (name) => (await withTestDatabase((sql) => sql`SELECT count(*)::int AS n FROM knowledge_sources WHERE name = ${name}`, preview.database))[0].n;
 
 test("a tab's own sign-in ends while someone else of the organization is in the cookie: what was typed there is not kept for them", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   const p1 = await editorWithPassword(request, baseURL);
   const p2 = await editorWithPassword(request, baseURL);
@@ -362,7 +385,7 @@ test("a tab's own sign-in ends while someone else of the organization is in the 
   // p2 signs in in this browser (the cookie); p1's own sign-in ends; p1 clicks Add. The waiting count read in the
   // background answers as before, so the change of person comes from Add, not from a read that found p1's sign-in
   // ended first (which the console meets the same way).
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await steadyCount(page);
   await cookieOf(context, baseURL, p2);
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = (SELECT id FROM console_users WHERE email = ${p1})`, preview.database);
   await form.getByRole("button", { name: "Add", exact: true }).click();
@@ -376,6 +399,7 @@ test("a tab's own sign-in ends while someone else of the organization is in the 
 });
 
 test("the same person's save sent on their new session while the page asks who they are now still answers after Stay", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -387,6 +411,7 @@ test("the same person's save sent on their new session while the page asks who t
     prompts.push(d.type());
     return d.dismiss();
   });
+  await steadyCount(page);
   await cookieOf(context, baseURL, email);
   await page.goto("/admin/#/knowledge");
   await expect(title(page)).toHaveText(/Knowledge/);
@@ -456,6 +481,7 @@ test("a tab whose key ended and that finds someone else of the organization in t
 });
 
 test("a request sent between the ended key and the session found in the cookie, refused late, ends nothing", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const mine = await freshKey(request);
   await keySignIn(page, mine.key);
@@ -506,6 +532,7 @@ test("a request sent between the ended key and the session found in the cookie, 
 });
 
 test("on the cookie, Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const mine = await freshKey(request);
   await keySignIn(page, mine.key);
@@ -523,7 +550,7 @@ test("on the cookie, Sign in again closed with Esc comes back at the next Create
   // Until the first «Sign in again», the waiting count read in the background (the console reads it again once the
   // inbox's stream opens, and at each change) answers as before: the first one comes from Create, not from a read that
   // found the ended session first, which the console meets the same way.
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await steadyCount(page);
   await withTestDatabase((sql) => sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE carrier = 'cookie' AND key_id = ${mine.apiKey.id}`, preview.database);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   for (let i = 0; i < 2; i++) {

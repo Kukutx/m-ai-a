@@ -14,7 +14,7 @@ import { consoleAccent } from "./accent.ts";
 import { contrast, luminance, mix, toHex } from "./color.ts";
 import { HEADING_FONT, TEXT_FONT } from "./fonts.ts";
 import { applyStep, hexToOklch, oklchToHex, stepBetween, type OklchStep } from "./oklch.ts";
-import { MONO_FONT, SYSTEM_FONT } from "./roles.ts";
+import { DEFAULT_ACCENT, MONO_FONT, SYSTEM_FONT } from "./roles.ts";
 
 export type ThemeName = "m-ai-a" | "institutional";
 export type Scheme = "light" | "dark";
@@ -144,8 +144,8 @@ export interface ConsoleTheme {
   shadow: Readonly<Record<ShadowStep, string>>;
 }
 
-/** The designer's primary, from which her gradients are steps. */
-const MAIA_ACCENT = "#0b7f86";
+/** The designer's primary, from which her gradients are steps: the product's accent. */
+const MAIA_ACCENT = DEFAULT_ACCENT;
 const maiaGradient: Gradient = {
   angle: 120,
   via: 55,
@@ -460,6 +460,8 @@ function apart(color: string, surfaces: readonly string[], text: string, min: nu
  * browser rounds and dithers the blend, falls under 4.5 (contrast.ts measures the whole gradient).
  */
 const ON_GRADIENT = 4.6;
+/** The share of the primary colour in the side menu's ground, and in the entry of the page open now. */
+const MENU_TINT = { ground: 0.03, chosen: 0.12 };
 
 /** The colours a three-stop gradient passes through (sRGB, as CSS blends them), `steps` + 1 of them. */
 export function gradientSamples(from: string, via: string, to: string, viaAt: number, steps = 100): string[] {
@@ -511,10 +513,10 @@ export function themeColors(name: ThemeName, scheme: Scheme, accent?: string | n
     ? [mix(base, fixed.sidebar, theme.activeTint[scheme][0]), mix(decorBase[2]!, fixed.sidebar, theme.activeTint[scheme][g ? 1 : 0])]
     : [fixed["sidebar-accent"], fixed["sidebar-accent"]];
   const side = consoleAccent(base, [fixed.sidebar, tintFrom, tintTo, fixed["sidebar-accent"]], theme.onAccent[scheme], null);
-  // The chosen entry's text on its tint, a gradient too: held to the same margin at both ends (ON_GRADIENT), and on
-  // what the classic console paints there (look.css: the primary colour at 12% over the menu's own 3% tint).
-  const classicChosen = mix(primary, mix(primary, fixed.sidebar, 0.03), 0.12);
-  const sidePrimary = beyond(side.primary, [tintFrom, tintTo, classicChosen], ON_GRADIENT);
+  // The chosen entry's text, in the menu (menu-chosen over menu-ground) and on a chosen item elsewhere (tint-fill, a gradient:
+  // held to the same margin at both ends, ON_GRADIENT).
+  const chosen = mix(primary, mix(primary, fixed.sidebar, MENU_TINT.ground), MENU_TINT.chosen);
+  const sidePrimary = beyond(side.primary, [tintFrom, tintTo, chosen], ON_GRADIENT);
   return {
     ...fixed,
     accent: tint,
@@ -578,6 +580,11 @@ export function themeShape(name: ThemeName): Record<string, string> {
       "linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to))",
     "decor-fill": "linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to))",
     "tint-fill": "linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to))",
+    // The side menu, the same in both consoles: its ground, an entry under the pointer, the entry of the page open now.
+    // Flat, with a little of the primary colour.
+    "menu-ground": `color-mix(in srgb, var(--primary) ${MENU_TINT.ground * 100}%, var(--sidebar))`,
+    "menu-hover": "color-mix(in srgb, var(--foreground) 6%, transparent)",
+    "menu-chosen": `color-mix(in srgb, var(--primary) ${MENU_TINT.chosen * 100}%, transparent)`,
     // The sign-in page's soft glow of the primary colour where the installation gives no background picture (the
     // designer's page for an organisation, as the classic console's).
     "glow-fill":
@@ -600,7 +607,9 @@ export function themeShape(name: ThemeName): Record<string, string> {
  * these are declared beside the colours, in each scheme's block (generate.ts): a .dark inside a light page, a
  * gallery panel or an element given an organisation's colour then gets its own fills, not the page's.
  */
-export const FILL_VARS = ["button-fill", "button-fill-hover", "decor-fill", "tint-fill", "glow-fill", "button-shadow"] as const;
+export const FILL_VARS = [
+  "button-fill", "button-fill-hover", "decor-fill", "tint-fill", "menu-ground", "menu-hover", "menu-chosen", "glow-fill", "button-shadow",
+] as const;
 
 /** A theme's fills (FILL_VARS), as CSS custom properties without their "--". */
 export function themeFills(name: ThemeName): Record<string, string> {

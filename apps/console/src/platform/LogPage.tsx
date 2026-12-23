@@ -53,7 +53,7 @@ export function LogPage() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Label htmlFor={kindId}>{t("Kind of action")}</Label>
-          <NativeSelect id={kindId} value={search.action ?? ""} onChange={(e) => go({ action: (e.target.value || undefined) as LogKind | undefined })}>
+          <NativeSelect id={kindId} className="w-full sm:w-fit" value={search.action ?? ""} onChange={(e) => go({ action: (e.target.value || undefined) as LogKind | undefined })}>
             <NativeSelectOption value="">{t("Every action")}</NativeSelectOption>
             {LOG_KINDS.map((k) => (
               <NativeSelectOption key={k} value={k}>
@@ -114,6 +114,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
   const columns: Column<PlatformLogEntry>[] = [
     {
       head: t("What"),
+      glance: (e) => fullTime(lang, e.at),
       cell: (e) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-medium">{LOG_ACTION[e.action] ? t(LOG_ACTION[e.action]!) : <span className="font-mono text-sm">{e.action}</span>}</span>
@@ -149,6 +150,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
       : []),
     {
       head: t("Outcome"),
+      glance: true,
       cell: (e) => (e.status < 400 ? <Badge variant="success">{t("Done")}</Badge> : <Badge variant="attention">{t("Refused ({0})", e.status)}</Badge>),
     },
   ];

@@ -4,6 +4,7 @@
  * inputs on that code; its system prompts were written again with the sentence 1.0.47 adds to the citation rule
  * (cited sources are shown under the answer), the one change made on purpose.
  */
+import { DEFAULT_ACCENT_COLOR } from "@m-ai-a/protocol";
 import { LANGUAGE_FILES } from "../../src/i18n/languages/index.js";
 import type { SourcePassage } from "../../src/models/types.js";
 import type { buildSystemPrompt, buildUserTurn } from "../../src/runs/prompt.js";
@@ -14,9 +15,15 @@ const NOTICE_BEFORE = {
   en: "The assistant answers with passages from its sources, without writing a summary.",
 } as const;
 
-/** A public config as text with the quotes-only notice worded as before 1.0.54: the one change made on purpose since. */
+/** A public config as text with the quotes-only notice worded as before 1.0.54, a change made on purpose since. */
 export const withNoticeBefore = (text: string): string =>
   Object.entries(NOTICE_BEFORE).reduce((s, [l, old]) => s.replaceAll(JSON.stringify(LANGUAGE_FILES[l as keyof typeof NOTICE_BEFORE].messages.quotesModeNotice).slice(1, -1), old), text);
+
+/** A public config as text with the colour a widget got before 1.0.56 when none was chosen, a change made on purpose since. */
+export const withAccentBefore = (text: string): string => text.replace(`"accentColor":"${DEFAULT_ACCENT_COLOR}"`, '"accentColor":"#2563eb"');
+
+/** A public config as text without where a new widget shows the AI notice (not at all since 1.0.56), a change made on purpose since. */
+export const withPlaceBefore = (text: string): string => text.replace(',"aiNotice":"off"', "");
 
 /** An assistant and a widget, as created through the admin API. */
 export const PUBLIC_CASES: Record<string, { assistant: Record<string, unknown>; widget: Record<string, unknown> }> = {

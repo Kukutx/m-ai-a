@@ -102,6 +102,11 @@ export interface Messages {
    */
   teamCard: { pick: string; suggested: string; unavailable: string; any: string };
   /**
+   * A request that goes to a group by itself (1.0.56): `by`, which one (`{team}`, its name), said before Yes on the card and
+   * before the text of the request, also of one not passed on; the button and card to change it, and to leave it so.
+   */
+  teamAuto: { by: string; change: string; keep: string };
+  /**
    * The office's contacts on the card of a run while nobody of the team can answer (1.0.54, the `handoff.proposed` run
    * event's `contacts`), so the card is all in the visitor's language: the contact page (when the assistant gives its link
    * no text of its own), a phone call, an e-mail, and what screen readers hear after a link that opens a new tab. The
@@ -120,6 +125,12 @@ export interface Messages {
   handoffRecorded: string;
   /** A request recorded within the hours while nobody of the team is online (1.0.54): as the widget's strip says, no time. */
   handoffRecordedSoon: string;
+  /**
+   * The same confirmations for a request to the group the visitor chose (1.0.56): `sent` as `handoff`, `back` as
+   * `handoffRecorded` (by the group's own hours when it has them), `soon` as `handoffRecordedSoon`. `{team}` is the
+   * group's name as written, after a colon: no article or case ending fits every name. No «office» or «team» beside it.
+   */
+  handoffTo: { sent: string; back: string; soon: string };
   /** A day and a time inside nextAvailable and handoffRecorded. */
   when: WhenMessages;
   /** Answer languages (1.0.47): the question is in a language the widget does not answer in. `{languages}`: the list of languageInList, joined as the language joins a list. */
@@ -163,6 +174,10 @@ export interface ChannelMessages {
     /** Whole messages that ask for a copy of the person's conversations, and for their erasure (compared as stopWords). */
     exportWords: string[];
     eraseWords: string[];
+    /** The language's no, to that question: a message that is one of these, or begins with it, erases nothing (1.0.56). */
+    noWords: string[];
+    /** Its wordings that name the deletion: they say no wherever they stand in the message (1.0.56). */
+    dontErase: string[];
     /** Before the copy: `{count}` messages of this chat from the last `{days}` days. */
     exportHeader: string;
     exportNone: string;
@@ -211,6 +226,15 @@ export interface ChannelMessages {
    */
   moved: string;
   movedQueue: string;
+  /**
+   * Moved while nobody can answer there now (1.0.56), for the widget too (`message` of the move's event): `movedBack`
+   * outside the hours, `{when}` someone is back (as handoffRecorded); `movedSoon` within them; `movedQueueBack` and
+   * `movedQueueSoon` for the general queue.
+   */
+  movedBack: string;
+  movedSoon: string;
+  movedQueueBack: string;
+  movedQueueSoon: string;
   cancelled: string;
   /** The person chose to go on with the assistant (the card's «no»). */
   offerNo: string;

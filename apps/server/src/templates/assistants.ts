@@ -14,7 +14,7 @@ type WidgetPreset = WidgetInput["theme"]["preset"];
  * features and look fields as the API names them.
  */
 interface WidgetSetup {
-  features?: Partial<Pick<WidgetInput["features"], "storage">>;
+  features?: Partial<Pick<WidgetInput["features"], "storage" | "keep" | "keepAsk">>;
   theme?: Partial<Pick<WidgetInput["theme"], "resumeConversation">>;
 }
 
@@ -80,6 +80,8 @@ export interface TemplateDef {
   /** The word for groups of people who answer requests (1.0.55), set by Quick setup while there are no groups. */
   teams?: { label: TeamLabel };
   disclaimer: Record<Locale, string>;
+  /** The disclaimer in one short line (1.0.56), where it says more than the widget's own short line. */
+  disclaimerShort?: Partial<Record<Locale, string>>;
   text: Record<Locale, LocalText>;
 }
 
@@ -367,14 +369,15 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the information assistant of a public organisation. Help people find services, opening hours, requirements, fees, deadlines and how to apply. " +
       "Use plain language and give the exact documents, steps and dates from the knowledge. " +
       "You cannot see personal applications or records: point to the right office or online service.",
-    // A public body's widget (1.0.55), for public computers (counters, libraries): the conversation stays in the open tab
-    // only, as the console recommends there (no keeping on the device); a reopened chat starts a new one, the last one a
-    // tap away in that tab.
+    // A public body's widget: the conversation stays in the open tab only, as its pages are also read on shared computers
+    // (counters, libraries), and at the close the chat asks whether to keep it on the device (1.0.56), for the default
+    // days, with the advice to say yes only on one's own. A reopened chat starts a new one, the last one a tap away in
+    // that tab.
     widget: {
       helpCenter: true,
       attachments: false,
       preset: "institutional",
-      features: { storage: "session" },
+      features: { storage: "session", keep: true, keepAsk: true },
       theme: { resumeConversation: "new" },
     },
     teams: { label: "offices" },
@@ -393,6 +396,7 @@ export const TEMPLATES: TemplateDef[] = [
       // AI Act art. 50: say that the assistant uses AI.
       it: "Risposte generate dall'intelligenza artificiale: verificarle sul sito ufficiale. Non inserire dati personali.",
     },
+    disclaimerShort: { it: "L'IA può sbagliare. Non inserire dati personali." },
     text: {
       en: {
         name: "Public services",

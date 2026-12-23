@@ -15,7 +15,7 @@
  * SEED_SUGGESTIONS, SEED_DISCLAIMER. The demo widget allows PUBLIC_BASE_URL's own site, and local
  * development servers only when PUBLIC_BASE_URL is this computer.
  */
-import { AssistantInput, DEFAULT_ANSWER_LANGUAGES, DEFAULT_HANDOFF_MESSAGE } from "@m-ai-a/protocol";
+import { AssistantInput, DEFAULT_ACCENT_COLOR, DEFAULT_ANSWER_LANGUAGES, DEFAULT_HANDOFF_MESSAGE } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../auth/adminKey.js";
 import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
@@ -119,7 +119,7 @@ try {
         assistantId: assistant.id,
         name: names.widget,
         allowedOrigins,
-        theme: { preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] },
+        theme: { preset: "default", accentColor: DEFAULT_ACCENT_COLOR, mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] },
         defaultLocale: opts.language,
         features: { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false },
         dailyTokenBudget: null,

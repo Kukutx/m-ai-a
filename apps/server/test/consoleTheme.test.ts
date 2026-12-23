@@ -34,7 +34,7 @@ const scripts = readdirSync(ADMIN, { recursive: true, encoding: "utf8" })
   .filter((f) => f.endsWith(".js") && !f.replace(/\\/g, "/").endsWith("lib/tokens.js"))
   .map((f) => [f.replace(/\\/g, "/"), uncommented(readFileSync(join(ADMIN, f), "utf8"))] as const);
 
-/** Colours an organisation might pick: pale, saturated, dark, black and white, the default blue. */
+/** Colours an organisation might pick: pale, saturated, dark, black and white, a strong blue, the product's teal. */
 const ACCENTS = ["#ffe600", "#a3e635", "#00ffff", "#ff69b4", "#e30613", "#8a1538", "#2563eb", "#0b7f86", "#111111", "#000000", "#ffffff"];
 const SCHEMES = ["light", "dark"] as const;
 

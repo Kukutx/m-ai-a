@@ -64,7 +64,7 @@ After changing a theme, run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --
   light and dark.
 - **Adding one:** a new entry in `THEMES` with every colour light and dark (the test fails on a missing one), and its
   name in `ThemeName`. No component changes. The contrast test measures it at once, with organisation colours too.
-- **Turning things off:** `gradient: null` gives flat buttons, a flat chosen menu entry and no coloured shadow, and
+- **Turning things off:** `gradient: null` gives flat buttons and no coloured shadow, and
   every screen still looks finished; `tint: null` keeps the theme's neutral hover surface; `fonts` set to the
   platform's stack (`SYSTEM_FONT`) downloads no font file (a file loads only when a stack names its family).
 - **Mascot and logos** are installation settings, never required: with no logo the product's name stands alone and
@@ -95,14 +95,14 @@ reason. Her later accessible values (sign-in pages, 2026-12-15) replace her firs
 | button `#0A6A71` → `#0B7F86` at 55 % → `#0E7F62`, 120° | `gradient.button`, `gradient.angle`, `gradient.via` | hers; white on every point of it at 4.78:1 or more (measured along the blend, not only at the stops). In dark her first stop is 2.6:1 on the card, so there it is lifted to `#1C747B` (3:1, same hue) |
 | her first gradient `#0B6F7A` → `#0E8F86` → `#22B27F` | `gradient.decor` | white on its end is 2.71:1, so it is decoration only (chart areas, shapes without text): never under text, a test makes sure |
 | text `#2B3F42`, titles `#12302F`, secondary `#5D7275` | `foreground`, `heading`, `muted-foreground` | hers |
-| pale labels `#8EA3A5` (menu sections, table headings) | `muted-foreground` | 2.65:1 on white: they use her secondary text colour, with her upper case and letter spacing (`tracking-label`) |
+| pale labels `#8EA3A5` (table headings) | `muted-foreground` | 2.65:1 on white: they use her secondary text colour, with her upper case and letter spacing (`tracking-label`) |
 | placeholder `#5F7376`, field `#F7FAFA` | `placeholder`, `field` | hers |
 | field border `#7F9395` (first `#DDE8E8`) | `input` | `#809092`: hers is 3.23:1 on white but 2.96 on her page background, and a control's border needs 3:1 |
 | error `#B3261E` on `#FDECEA`; warning `#7A4A00` on `#FFF4E0`; success `#13795B` on `#E1F5EC` | `destructive`, `destructive-soft`, `warning`, `warning-soft`, `success`, `success-soft` | hers |
 | counter `#C8352A` (first `#EF5A4C`, 3.37:1) | `count` | hers |
 | chart line `#F0A43A` | `chart-2` | `#D48210`: hers is 2.08:1 on white as a line; the lighter tone can fill areas |
 | page `#F3F6F6`, cards white, borders `#DDE8E8` | `background`, `card`, `border` | hers |
-| chosen menu entry: tint of her gradient | `activeTint` → `--tint-fill` | a tint of the accent and of the gradient's end, opaque; its text in `sidebar-primary` (`#06747A`) is held to 4.6:1 at both ends and measured along the blend |
+| chosen menu entry: tint of her gradient | `--menu-chosen` on `--menu-ground`, `--menu-hover` | flat in the menu of both consoles, calmer beside a long list: 12 % of the primary colour on a ground with 3 % of it; `activeTint` → `--tint-fill` stays for chosen items elsewhere (classic console); the text of both, `sidebar-primary` (`#06747A`), is held to 4.6:1 |
 | chosen segment: white raised item | `toggle.tsx` (outline) | with a primary border: the white item alone is about 1.2:1 against the groove, a choice needs 3:1 (WCAG 1.4.11) |
 | avatar circles in the gradient, with initials | `avatar.tsx` (`variant="brand"`) | the button fill, which carries text, not the decoration |
 | Poppins (text), Outfit (titles, figures) | `fonts`, `packages/tokens/fonts/` | hers, served from the console |
@@ -119,7 +119,7 @@ chroma but not her turn of hue, so a red stays red (taking the teal's turn towar
 ### The decoration and the fills
 
 The theme's gradients are drawn through four variables: `--button-fill` and `--button-fill-hover` (main buttons,
-the brand avatar, a switch that is on), `--tint-fill` (the chosen menu entry) and `--decor-fill` (decoration only).
+the brand avatar, a switch that is on), `--tint-fill` (a chosen item) and `--decor-fill` (decoration only).
 They are declared with each scheme's colours, not on `:root`: a variable that reads others is worked out where it is
 declared, so an organisation's colour or a dark panel inside a light page gets its own. The decoration goes only on
 an element with `aria-hidden="true"` and nothing inside (the catalogue test checks it).
@@ -180,7 +180,14 @@ organisation if it works with any accent; the contrast test runs every pair with
   (`consoleShape.focus`, 2 px today; `packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at
   50 %, is about 2.3:1 on white. Text fields, text areas and selects show focus as shadcn draws it: their border turns
   the `ring` colour (the part that reaches 3:1) and the halo (`focus.halo`, the ring colour at 50 %) grows around it.
+  A Windows contrast theme drops shadows and repaints borders, so there every control, fields included, gets the line,
+  in the theme's own `Highlight` (`e2e/console-next-contrast.spec.js`).
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
+- **A Windows contrast theme** drops fills and the brand's colours too. What a fill says is said there with the theme's
+  own colours and a shape: what is on, pressed, chosen or open is filled with `Highlight`, a switch shows its knob, a
+  button that is not plain text has a border, as have a tooltip and the box of a chart's day, a bar is a frame filled
+  as far as its share goes, and a chart's second line is dashed, with its mark in the legend
+  (`packages/ui/src/styles.css`, same test). A new control whose state is only a fill or a colour needs the same.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
@@ -260,8 +267,11 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Alert`: `destructive` is her error message, the error colour on `destructive-soft`, without a frame.
 - `CardTitle`, dialog, sheet and empty titles: the heading font and colour; `figure` in bold.
 - `Table`: headings as small upper-case labels; rows parted by the quiet `divider`.
-- `Sidebar`: section titles as small upper-case labels; the chosen entry on `--tint-fill` with its text and icon in
-  `sidebar-primary`; icons in `icon`; the counter as `count`; the person's block at the foot under a line.
+- `Sidebar`: the classic console's menu, so both consoles have one: its rows, gaps, text sizes (`--sidebar-text`), closer
+  rows in a short window (`short-menu:`) and account card (`variant="card"`); its ground, the entry under the pointer and the chosen one
+  (`--menu-ground`, `--menu-hover`, `--menu-chosen`), its text and icon in `sidebar-primary`; icons in `icon`, drawn once for
+  both (`packages/tokens/src/icons.ts`); the counter as `count`. A change to one menu goes into the other
+  (`apps/server/static/admin/look.css`); `e2e/console-next-menu.spec.js` compares them.
 - `Input`: the field surface, the theme's control border, the `placeholder` colour.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
@@ -286,6 +296,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
   dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
   keep it after the form and link its submit button with `form="…"`.
+- On a phone every window with a form or a list takes the whole screen (`DialogContent size="reader"`); only a
+  confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
@@ -295,6 +307,9 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.
+- `sidebar.tsx`: the menu is one piece, the header, the pages and the footer one after the other. Nothing in it is held
+  over the rest (shadcn scrolls the pages between the other two); only a menu taller than the window scrolls by itself,
+  whole, with a shade at its bottom while there is more. A long name goes on to a second line.
 - `sidebar.tsx`, `use-mobile.ts`: the menu stays beside the page from the tokens' `sidebar.breakpoint` (64rem: 1024 px,
   1280 px at 125 % text), a drawer below it. The stylesheet reads it as the `side-menu:` variant (shadcn's `md:`) and
   the script with the same media query in rem, so the two never disagree; the page beside the menu has `min-w-0`.

@@ -156,10 +156,14 @@ a certificate from your organization's own authority: run the check with
 - **Maintenance** (retention, compaction of streamed text, scheduled crawls,
   the embedding backfill, rate-limit, session and audit clean-up) runs on a
   timer in every instance, but each task runs on one instance at a time: the
-  instance that takes the task's advisory lock (`pg_try_advisory_xact_lock`)
+  instance that takes the task's advisory lock (`pg_try_advisory_lock`)
   runs it and the others skip that round. The lock is held on a connection of
-  its own, opened for the task and closed after it, so the task never waits
-  for its own pool. Weekly digests work the same way.
+  its own, opened for the task and closed after it, and the task's statements
+  run there, one after another: they never wait for the pool, and
+  `DATABASE_STATEMENT_TIMEOUT_MS` does not apply to them, so a clean-up after a
+  long pause ends however many rows it has. Weekly digests work the same way.
+  The embedding backfill and the move of stored secrets to a new salt use the
+  pool instead: small statements only.
 - **Jobs** (crawling, webhook delivery, evaluations) run on every instance with
   `RUN_WORKER=true` and are claimed with `FOR UPDATE SKIP LOCKED`. Each kind
   has its own lane, so a long crawl never delays webhooks. Within a lane the
@@ -170,13 +174,36 @@ a certificate from your organization's own authority: run the check with
   with `RUN_WORKER=false` on the web tier and `worker.separate=true` in Helm.
 - **Database**: size the pool with `DATABASE_POOL_MAX` per instance. Each
   instance also keeps one connection for live events (`LISTEN`), one for
-  announcing them while answers stream (closed after 30 idle seconds), and
-  opens one more while a maintenance task runs, so plan for
-  `DATABASE_POOL_MAX + 3` per instance; the sum over all instances must stay below the server's
+  announcing them while answers stream (closed after 30 idle seconds), one
+  for `/readyz` (closed after a minute without checks), and opens one more
+  while a maintenance task runs (a round with nothing to do takes
+  milliseconds; the hourly ones start together, each with its own), so plan for
+  `DATABASE_POOL_MAX + 4` per instance and a few more for those moments; the sum over all instances must stay below the server's
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
-  receiving events) and the session lock taken while the vector index is
-  built. Each open chat stream holds no
+  receiving events) and the session locks taken while the vector index is
+  built and while a maintenance task runs. The server sends its statement
+  limit (`DATABASE_STATEMENT_TIMEOUT_MS`) as `statement_timeout` when a
+  connection opens; PgBouncer refuses a parameter it does not know (the server
+  then stops at start and says so), so list it in `ignore_startup_parameters`,
+  which leaves statements without the limit, or set the limit to `0`.
+  A statement of a request or a job that runs past the limit is stopped and
+  the request gets 503 `busy`; when all of the pool's connections are busy
+  (held by work, or behind slow queries), a request waits at most
+  `DATABASE_POOL_WAIT_MS` for the pool to answer again before it starts, then
+  gets the same answer with nothing of it done. Work already started (a
+  request past that point, a job, an alert, an e-mail) waits for its
+  connection, so a full pool delays it and never loses or repeats it.
+  A job whose statement is stopped keeps what it had already saved, and is
+  tried again as after any other failure, if its kind has attempts left: after
+  30 seconds, then after twice as long each time. After the last attempt it is
+  marked as failed, with the database's message. In a sync, a page whose
+  statement is stopped counts as a page that failed: the others go on, and the
+  next sync reads it again.
+  Migrations, vector index builds, maintenance tasks, the conversations export
+  and what takes longer the more there is (deleting a knowledge source, an
+  assistant, a channel or an organization, erasing a person) run without the
+  statement limit. Each open chat stream holds no
   connection; it waits on a shared notification channel. Each event of an
   answer is stored and announced with its content in the notification (up to
   7.5 KB). Postgres commits transactions that notify one at a time across the
@@ -470,6 +497,13 @@ from `SECRET_KEY`: under another key they stop working too. People who have
 neither a readable authenticator app nor a working code need **Reset
 verification**; a person who also used passkeys signs in with one.
 
+Operators' notifications need nothing entered: the server uses another key
+pair, says so once in the log, and each computer registers again when its
+person next opens the console there. Until then it gets none, unless the old
+key is in `SECRET_KEY_PREVIOUS`, which reaches every computer again. If the
+server went back to 1.0.55 after that and was then upgraded again, a computer
+registered in between gets none until its person opens the console there.
+
 The server says which ones: at start the log has one warning per secret
 (`a saved secret cannot be read`, with its kind in `secret`, its `id` and
 `name`; a webhook's description, else its host), the overview shows a
@@ -495,7 +529,10 @@ indexes). The usual procedure:
 In production the server keeps the files of the widget and the consoles in
 memory once read, until it restarts: files replaced by hand while it runs are
 served only after a restart. An upgrade that starts a new process needs nothing
-more.
+more. Since 1.0.56 the console at `/admin/` is served from the files the build
+makes (`dist/admin/`): a file changed by hand in `static/admin/` has no effect
+until the server is built again, or runs with `CONSOLE_BUNDLE=false`
+([configuration](configuration.md)). Look for such changes before upgrading.
 
 All pending migrations run in one transaction, and every table lock they take
 is held until the last one commits. A migration that alters a busy table (or
@@ -512,6 +549,9 @@ them back with the 1.0.45 image while no 1.0.45 server runs: `upgrade.sh` of
 1.0.45 or later does it; otherwise follow the steps for
 [a single server](../deploy/single-server/README.md#going-back-to-a-version-before-1045) (also Docker
 Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/README.md#going-back-to-a-version-before-1045).
+Going back from 1.0.56 to 1.0.55, a notification to the operators that was
+waiting for its next attempt reaches the computers already told a second time:
+1.0.55 does not read whom it told.
 
 ### The database image
 
@@ -635,7 +675,8 @@ schedule. No downtime, no lost sessions:
 1. Deploy with the new key as `SECRET_KEY` and the old one in
    `SECRET_KEY_PREVIOUS`. New secrets use the new key; existing ones still
    decrypt; session tokens signed with the old key stay valid.
-2. Re-encrypt everything stored:
+2. Once every instance runs with the new key, re-encrypt everything stored,
+   the computers registered for operators' notifications included:
    ```bash
    node dist/cli/rotateSecrets.js --dry-run   # what would change
    node dist/cli/rotateSecrets.js
@@ -768,6 +809,11 @@ token works).
 
 ## Console access
 
+Both consoles need Chrome or Edge 117, Firefox 128 or Safari 17 (iOS 17), or
+later: they use `:has()`, container queries, subgrid, `color-mix()`,
+`@property` and the Popover API. An older browser gets a notice on the
+sign-in page. The chat widget runs from Chrome 90, Firefox 90 and Safari 15.
+
 People sign in to the console with single sign-on or with a password of the
 console's own ([access.md](access.md)). For the e-mails that passwords need
 (set-password links, forgot password, notices) and the e-mail to the office
@@ -839,7 +885,7 @@ services and education).
 | `allowed_websites` | blocking | no site listed (`none`), or `*` (`any_site`) | Widgets → Allowed websites |
 | `model` | blocking, can be confirmed | no language model answers the assistant's alias, so it answers with quotes only (`quotes_only`); confirm it when quotes only is intended | AI models |
 | `privacy_notice` | blocking | the widget links no privacy notice (`missing`) | Widgets → Privacy notice |
-| `ai_disclosure` | blocking, can be confirmed | the assistant's own notice does not name AI (`custom_text`): it is searched for the terms of the widget's languages (such as "artificial intelligence", "intelligenza artificiale", "chatbot", "人工智能"; `AI_TERMS` in `apps/server/src/readiness/aiNotice.ts`) and the short forms AI, IA, KI written in capitals as a word of their own. A notice that says it in other words is confirmed by a person. Empty uses the widget's built-in notice, which says it. The notice judged is the one the widget shows: for a widget in another language than the assistant's `mainLanguage`, the assistant's version in the widget's language. Each other language the widget offers with a notice of its own is judged too: one without the words opens the item (`version_text`, or with `custom_text`; `params.versions`: `language`, `text`). A confirmation covers those notices only when there are some | Assistants → Disclaimer, Texts for visitors |
+| `ai_disclosure` | blocking, can be confirmed | the assistant's own notice does not name AI (`custom_text`): it is searched for the terms of the widget's languages (such as "artificial intelligence", "intelligenza artificiale", "chatbot", "人工智能"; `AI_TERMS` in `apps/server/src/readiness/aiNotice.ts`) and the short forms AI, IA, KI written in capitals as a word of their own. A notice that says it in other words is confirmed by a person. Empty uses the widget's built-in notice, which says it. The notice judged is the one the widget shows: for a widget in another language than the assistant's `mainLanguage`, the assistant's version in the widget's language. Each other language the widget offers with a notice of its own is judged too: one without the words opens the item (`version_text`, or with `custom_text`; `params.versions`: `language`, `text`). A confirmation covers those notices only when there are some. Only a notice that shows is judged: when the widget does not show it (`theme.aiNotice` `off`, 1.0.56) the item is done (`tag`), since the "AI" tag beside the assistant's name tells visitors | Assistants → Disclaimer, Texts for visitors |
 | `sources` | blocking; advice when every source synced | an assistant that answers only from knowledge has none (`none`), a source failed (`failed`) or never synced (`not_synced`); as advice (1.0.46), a source whose last sync read it only in part (`partial`) or refused a much shorter list that waits to be accepted (`list_refused`), with `params.partial` and `params.refused` (their names) | Knowledge |
 | `retention` | blocking | conversations are kept forever (`forever`) | Settings (owners) or `DEFAULT_RETENTION_DAYS` |
 | `safeguards` | blocking, can be confirmed | a safeguard the assistant's template turns on is off (`off`: moderation, prompt-injection checks, masking of personal data); confirm a deliberate difference, with a note on why | Assistants |
@@ -849,7 +895,7 @@ services and education).
 | `output_marking` | advice | a model that may write the assistant's answers (failovers included) marks nothing (`none`), or nobody stated how (`not_stated`); `params.models` lists them, `connected: false` for the server's own. Only while a language model answers and answers may be longer than 200 tokens (the threshold of the AI Act's Code of Practice; they may be up to 4096) | AI models → How answers are marked; the server's own: `outputMarking` in `models.json` or `*_OUTPUT_MARKING` |
 | `official_sources` | advice | the assistant searches official websites (`officialSources` on, with websites listed), but no model of its aliases has a web search (`no_search_model`: today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), or it keeps its data private (`private`), so the tool is not offered and the answers never check those websites; `params.alias`. Only while a language model answers (1.0.54) | Assistants: a model with a web search, or `officialSources.enabled: false` |
 | `quality_tests` | advice | no quality test with questions (`no_suite`), never run (`never_run`), running (`running`), last run not finished (`run_failed`), fewer than `READINESS_EVAL_PASS_PERCENT` of the questions passed (`below`), the assistant had another model alias at the last run (`alias_changed`), the last run did not record which model answered (`model_not_recorded`: runs before 1.0.43), or the model that answers first now is not the one that answered most questions of the last run (`model_changed`: another connection or order, the first one turned off or removed, or calling another provider, address or model; failovers after it do not count) | Quality tests |
-| `assistant_languages` | advice | the assistant's visitor texts in other languages ([texts in other languages](api.md#texts-in-other-languages)): it has versions the chat shows but no language for its main texts (`not_set`), a version in that language, which is not used (`version_in_main`), its main texts are in another language than this widget's and it has no version in the widget's (`no_version_for_widget`: they show under the widget's interface), a version the chat shows lacks texts the main ones have (`missing`, one line per language with `texts`; a version with only texts the server picks by the language visitors write in, such as the handoff message, is not offered as a language of the chat, so it lacks none), or a version the chat shows is in a language the widget has no interface for (`no_interface`: kept, not shown). `params.lines` lists each finding, the first gives `reason`. Only for an assistant with versions, or with main texts in another language than the widget's | Assistants → Texts for visitors |
+| `assistant_languages` | advice | the assistant's visitor texts in other languages ([texts in other languages](api.md#texts-in-other-languages)): it has versions the chat shows but no language for its main texts (`not_set`), a version in that language, which is not used (`version_in_main`), its main texts are in another language than this widget's and it has no version in the widget's (`no_version_for_widget`: they show under the widget's interface), a version the chat shows lacks texts the main ones have (`missing`, one line per language with `texts`; a version with only texts the server picks by the language visitors write in, such as the handoff message, is not offered as a language of the chat, so it lacks none; the disclaimer is asked for only on a channel and on a widget that shows the AI notice, `theme.aiNotice` not `off`), or a version the chat shows is in a language the widget has no interface for (`no_interface`: kept, not shown). `params.lines` lists each finding, the first gives `reason`. Only for an assistant with versions, or with main texts in another language than the widget's | Assistants → Texts for visitors |
 | `widget_languages` | advice | the widget's language is "auto" while it or its assistant has versions the chat shows (`auto`: the language of the main texts is unknown), and as above for the widget's own versions (`version_in_main`, `missing`, `no_interface`) | Widgets → Default UI language, Texts for visitors |
 | `suggestions_answered` | advice | a typed suggested question of a language the widget offers has no answer in the sources (`no_answer`: the [check](knowledge.md#suggested-questions-and-the-sources) finds no passage to quote; it still shows while a model answers and is hidden while answers are only quotes; `params.lines`, one per language with `texts`), or some have not been checked yet (`not_checked`, `params.count`: the check runs in the background after each change). Only for a widget whose languages have typed suggested questions, of an assistant with knowledge sources | Assistants → Suggested questions, or Knowledge |
 | `suggestions_feed` | advice | the assistant's [feed of suggested questions](knowledge.md#a-feed-of-suggested-questions) has failed for more than a day, or for one read less often for longer than its interval (by an hour: the next read has failed too; 25 hours for a daily feed or one synced by hand), counted from its first failed read since the last good one (`failing`; `params.lastReadAt`, and `keepDays`: its last items show for 7 days after that read; a read in progress is not a failure). A shorter outage is not shown: it loses nothing. Whatever its status, also for a feed synced only by hand: its items stop showing within a day (`expiring`) or have stopped (`expired`); `params.until`. Only for an assistant with a feed | Knowledge → the feed |
@@ -949,8 +995,9 @@ names tenants and connections: keep its output out of logs that others can read.
 
 ## Monitoring
 
-`/healthz` (process alive) and `/readyz` (database reachable, and not
-shutting down) for probes; `/metrics` in Prometheus format. Without
+`/healthz` (process alive) and `/readyz` (the database answers within
+`READYZ_TIMEOUT_MS`, asked on a connection of its own so a busy pool does not
+hold the check back, and not shutting down) for probes; `/metrics` in Prometheus format. Without
 `METRICS_TOKEN`, `/metrics` is public (in production a warning is logged at
 start): set the token, or block the path at the proxy. Until 1.0.48 at the earliest every metric
 is also served under its name before 1.0.45 (`ea_runs_total` for `ga_runs_total`...), so dashboards and
@@ -964,6 +1011,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Model deployment paused after failures | `increase(ga_model_circuit_open_total[15m]) > 0` |
 | Daily token budget used up (answers in extractive mode) | `increase(ga_budget_extractive_runs_total[1h]) > 0` |
 | Questions waiting or refused for capacity (the widget gets 429 `busy`) | `ga_queued_runs > 0`, `rate(ga_rejected_total[5m])` by `reason` |
+| Requests refused because the database did not answer in time (503 `busy`): every connection busy for `DATABASE_POOL_WAIT_MS` before it started (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |

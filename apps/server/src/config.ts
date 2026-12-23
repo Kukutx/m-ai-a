@@ -65,6 +65,36 @@ const EnvSchema = z.object({
     .refine((v) => /^postgres(ql)?:\/\//i.test(v.trim()), "must start with postgres:// or postgresql://, e.g. postgres://user:password@db.example.org:5432/m_ai_a")
     .default("postgres://postgres:postgres@localhost:5432/m_ai_a"),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
+  /**
+   * How long one statement of the server's pool may run in the database (ms), then PostgreSQL stops it; 0 = no limit.
+   * Migrations, vector index builds, maintenance tasks, the conversations export and what takes longer the more there
+   * is (deleting a source, an assistant, a channel or an organization, erasing a person's data) run without it. 60 s: a
+   * reverse proxy commonly gives up on a request after that long.
+   */
+  DATABASE_STATEMENT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(86_400_000)
+    .refine((v) => v === 0 || v >= 1_000, "0 for no limit, or at least 1000 (one second)")
+    .default(60_000),
+  /**
+   * How long a request waits, before it starts, for the pool to answer when all of its connections are busy (ms); then it
+   * is refused as busy (503 `busy`) with nothing of it done; 0 = no limit. Work already started never fails for it: a
+   * request past that point, a job, an alert or an e-mail waits for its connection.
+   */
+  DATABASE_POOL_WAIT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(600_000)
+    .refine((v) => v === 0 || v >= 100, "0 for no limit, or at least 100")
+    .default(10_000),
+  /**
+   * The longest /readyz waits for the database (ms), on a connection of its own: a database that does not answer
+   * `SELECT 1` within it is not ready (503). Below the probes' own limits (3 s in the image's HEALTHCHECK and the chart).
+   */
+  READYZ_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(2_000),
   /** Root secret. Session tokens and stored widget secrets are derived from it. */
   SECRET_KEY: z.string().min(32, "SECRET_KEY must be at least 32 characters"),
   /**
@@ -461,6 +491,11 @@ const EnvSchema = z.object({
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
+  /**
+   * The built server gives the console at /admin/ as one script and one stylesheet (consoleBundle.ts). Off: as its
+   * source files, one request each, to look into a problem or, in the browser tests, to reach the page's modules.
+   */
+  CONSOLE_BUNDLE: bool.default(true),
   /**
    * Serve the new console (React, preview) at /console/ as well. Needs SERVE_CONSOLE. `true`: for everyone, with its
    * session in the browser's cookie. `platform`: for the provider's operators and the support sessions they open

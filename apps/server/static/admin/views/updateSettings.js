@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings: updates of the installation
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, notice, viewerZone } from "../lib/ui.js";
-import { check, field, narrow, row } from "../lib/form.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, viewerZone } from "../lib/ui.js";
+import { check, field, narrow, row, saveBar } from "../lib/form.js";
 import { timeSelect, zoneSelect } from "./hours.js";
 
 /** A host script that asks every quarter of an hour counts as set up while it asked within the last hour. */
@@ -73,7 +73,8 @@ export function updatesCard(view) {
             const next = await api("PATCH", "/settings/updates", { enabled: enabled.checked, from: from.value, to: to.value, timeZone: zone.value });
             done();
             show(next.night);
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            bar.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -92,9 +93,9 @@ export function updatesCard(view) {
     narrow(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
     hostWarning,
     last,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const bar = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  if (bar) form.append(bar.el);
   const done = guardUnsaved(form);
   return h(
     "section",

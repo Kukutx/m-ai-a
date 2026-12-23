@@ -3,7 +3,8 @@
 // checks the bundles it writes (dependencies included) and test/compat.test.ts the sources; src/compat.ts has small
 // functions in their place. Each with the first version of the three that has it.
 //
-// The check reads the code's syntax tree (ESLint's parser), so strings and comments do not count, and it finds:
+// The check reads the code's syntax tree (ESLint's parser), so strings (but for a lookbehind) and comments do not count,
+// and it finds:
 // - syntax newer than ES2020 (ES_VERSION), the newest all three read: the bundles are parsed as ES2020, so what esbuild
 //   leaves as written (a class static block, a regular expression with modifiers or a group name used twice) fails;
 // - a method by its name on any object, read with a dot or a string key, where it is called or lent (`a.at(-1)`,
@@ -15,7 +16,10 @@
 // - a global by its name, called or not (`const c = structuredClone`, `new window.TextDecoderStream()`);
 // - a built-in kept in a constant first (`const P = Array.prototype; P.findLast.call(xs, f)`);
 // - regular expressions with lookbehind, the `v` flag or other syntax newer than ES2020, as literals or `RegExp(…)`
-//   with written-out strings.
+//   with written-out strings; in a pattern put together (`new RegExp(A.source + B)`), modifiers in any of its written-out
+//   parts;
+// - `(?<=` or `(?<!` in any string or template, whatever is done with it: it may reach a regular expression by a way the
+//   check does not follow (a field, a join, a helper's argument, `s.match("…")`).
 // A use the code checks for first is not one: `typeof X`, `"m" in O`, `O.m ? … : …`, `O.m || (O.m = …)` and the
 // branch they guard (`typeof X === "function" ? X(v) : …`, `if (!O.m) return …; O.m(…)`), and a polyfill assigning it.
 // Out of its reach: a name put together at run time (`a[name]`), a method taken off a value first (`const f = a.at`,
@@ -27,6 +31,8 @@
 // unsupportedApis adds eslint-plugin-compat on the same browsers (BROWSERS): MDN's and caniuse's data for the Web APIs
 // (TextDecoderStream, BroadcastChannel, navigator.locks…) and the ES ones the lists here do not name. It finds globals
 // and members read off them, not a method on any value; the lists above do that.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Linter } from "eslint";
 import compatPlugin from "eslint-plugin-compat";
 
@@ -70,6 +76,8 @@ const OWNERS = new Set(["Object", "Array", "String", "Map", "Promise", "AbortSig
 /** Names of the global object. */
 const GLOBAL_OBJECTS = ["globalThis", "window", "self"];
 const LOOKBEHIND = ["regular expression lookbehind", "Chrome 62, Firefox 78, Safari 16.4"];
+/** `(?i:…)`, `(?-s:…)`: a group with flags of its own. */
+const MODIFIERS = /\(\?(?:[ims]+(?:-[ims]*)?|-[ims]+):/;
 const V_FLAG = ["regular expression v flag", "Chrome 112, Firefox 116, Safari 17"];
 const NEWER = `newer than ES${ES_VERSION}, which Safari 15 and Firefox 90 parse`;
 const KINDS = ["method", "static", "global"];
@@ -258,12 +266,32 @@ const RULE = {
       if (isCheck(node) || guarded(node, atomFor(node, kind, key))) return;
       report(node, what, kind, key);
     };
+    /** A lookbehind in a text: a regular expression literal's, or any string's (found once, where the text is written). */
+    const lookbehind = (node, ...texts) => texts.some((t) => /\(\?<[=!]/.test(t ?? "")) && report(node, LOOKBEHIND, "syntax", "lookbehind");
     const regex = (node, pattern, flags, literal) => {
-      if (/\(\?<[=!]/.test(pattern)) report(node, LOOKBEHIND, "syntax", "lookbehind");
       if (flags.includes("v")) return report(node, V_FLAG, "syntax", "v");
       if (literal && readable) return;
       const why = newerRegex(literal ? pattern : literalPattern(pattern), flags);
       if (why) report(node, [`regular expression ${NEWER} (${why})`, "-"], "syntax", "regex");
+    };
+    /**
+     * The texts written out in a pattern put together: `A.source + B`, a template, String.raw, `c ? a : b`, a constant
+     * that holds one. What is known only at run time is left out (a literal's `.source` is checked as that literal).
+     */
+    const written = (n, depth = 0) => {
+      if (!n || depth > 8) return [];
+      const text = staticString(n);
+      if (text !== null) return [text];
+      const inside = (...nodes) => nodes.flatMap((x) => written(x, depth + 1));
+      if (n.type === "BinaryExpression" && n.operator === "+") return inside(n.left, n.right);
+      if (n.type === "LogicalExpression") return inside(n.left, n.right);
+      if (n.type === "ConditionalExpression") return inside(n.consequent, n.alternate);
+      if (n.type === "TemplateLiteral") return [...n.quasis.map((q) => q.value.cooked ?? ""), ...inside(...n.expressions)];
+      if (n.type === "TaggedTemplateExpression" && n.tag.type === "MemberExpression" && keyOf(n.tag) === "raw")
+        return [...n.quasi.quasis.map((q) => q.value.raw), ...inside(...n.quasi.expressions)];
+      if (n.type !== "Identifier") return [];
+      const writes = variableOf(n)?.references.filter((r) => r.isWrite()) ?? [];
+      return writes.length === 1 ? inside(writes[0].writeExpr) : [];
     };
     /** `const { hasOwn } = Object`, `const { timeout } = AbortSignal`, `const { Intl: { Segmenter } } = window`. */
     const pattern = (id, owner) => {
@@ -297,12 +325,18 @@ const RULE = {
       VariableDeclarator: (node) => node.id.type === "ObjectPattern" && pattern(node.id, node.init ? pathOf(node.init) : null),
       AssignmentExpression: (node) => node.left.type === "ObjectPattern" && pattern(node.left, pathOf(node.right)),
       Literal(node) {
+        lookbehind(node, node.regex ? node.regex.pattern : typeof node.value === "string" ? node.value : "");
         if (node.regex) regex(node, node.regex.pattern, node.regex.flags, true);
       },
+      // As read by a template and as String.raw reads it.
+      TemplateElement: (node) => void lookbehind(node, node.value.cooked, node.value.raw),
       "NewExpression, CallExpression"(node) {
         if (!isRegExp(node.callee)) return;
         const [p, f] = node.arguments;
-        regex(node, staticString(p) ?? "", staticString(f) ?? "", false);
+        const whole = staticString(p);
+        regex(node, whole ?? "", staticString(f) ?? "", false);
+        if (whole !== null) return;
+        if (written(p).some((t) => MODIFIERS.test(t))) report(node, [`regular expression ${NEWER} (modifiers)`, "-"], "syntax", "regex");
       },
       "Program:exit"(node) {
         for (const ref of context.sourceCode.getScope(node).through) {
@@ -393,4 +427,28 @@ export function unsupportedApis(code, checked = CHECKED) {
       },
     ])
     .map((m) => ({ name: m.fatal ? `unreadable code (${m.message})` : m.message, line: m.line, column: m.column }));
+}
+
+/** Every script under `dir` (dist/) as shipped, read back from the disk: [its name, its code], each code once. */
+export function shippedScripts(dir) {
+  const names = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /\.[cm]?js$/.test(f));
+  // assistant.js is assistant.<hash>.js under a fixed name.
+  const byCode = new Map(names.sort().map((f) => [readFileSync(join(dir, f), "utf8"), f.replaceAll("\\", "/")]));
+  if (!byCode.size) throw new Error(`compat.mjs: no script to check in ${dir}`);
+  return [...byCode].map(([code, name]) => [name, code]);
+}
+
+/**
+ * What the scripts under `dir` use that one of TARGETS or BROWSERS lacks, one line per file and kind. Read from the
+ * folder and not from a list of the build's outputs: a file the build learns to write is checked from its first day.
+ */
+export function shippedProblems(dir) {
+  return shippedScripts(dir).flatMap(([name, code]) => {
+    const newer = [...new Set(newerApis(code).map((f) => `${f.name} (${f.since})`))];
+    const lacking = [...new Set(unsupportedApis(code).map((f) => f.name))];
+    return [
+      ...(newer.length ? [`${name} uses ${newer.join(", ")}: older than that throws (src/compat.ts)`] : []),
+      ...(lacking.length ? [`${name}: ${lacking.join("; ")} (eslint-plugin-compat; check for it first and list it in compat.mjs's CHECKED)`] : []),
+    ];
+  });
 }

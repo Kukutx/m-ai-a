@@ -15,15 +15,16 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { forgetPushKeys, type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
+import { type AlertConversation, type AlertDeps, deliverOperatorAlert } from "../src/inbox/alerts.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { deliverOperatorEscalation, dueAt, escalationRecipients, openFor, queueEscalation } from "../src/inbox/escalation.js";
 import { sendReminders } from "../src/inbox/reminders.js";
-import { JobWorker } from "../src/knowledge/jobs.js";
+import { JobWorker, type JobRow } from "../src/knowledge/jobs.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.example.org";
@@ -214,7 +215,6 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     app = createApp(s);
     deps = { sql, log, cfg, key: s.secretsKey };
     worker = new JobWorker(sql, log, { operator_escalation: (job) => deliverOperatorEscalation(deps, job).then(() => {}) });
-    forgetPushKeys();
     tenantId = await createTenant(sql, "Ente di prova");
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
@@ -268,7 +268,7 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     // Anagrafe's alert went to Aldo and Olga: the escalation goes to Otto, the administrator it did not reach.
     expect(await runDue()).toEqual(["/otto"]);
     const payload = browsers.otto!.open(received[0]!.body);
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sito main", conversationId: conv, view: "waiting" });
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sito main", conversationId: conv, view: "waiting", event: `reminder:${conv}:${teams.anagrafe}:${job!.payload.since}`, who: `${tenantId}:${people.otto.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Sent once: one done counts as queued.
@@ -287,6 +287,40 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     await admin("PUT", "/handoff-mail", { addresses: [], reminderMinutes: 15 });
     const general = await waiting(null);
     expect(await escalations(general.conv)).toEqual([]);
+  });
+
+  /** The request alerts queued so far, sent: what they say they are about, as the list the console's tab reads names it too. */
+  const alertsOf = async (conv: string) => {
+    received.length = 0;
+    const alerts = new JobWorker(sql, deps.log, { operator_alert: (job) => deliverOperatorAlert(deps, job).then(() => {}) });
+    while (await alerts.tick(["operator_alert"]));
+    const l = (await admin("GET", "/conversations?handoff=waiting&sort=waiting_oldest&limit=200")).items.find((c: { id: string }) => c.id === conv);
+    const names = new Set(received.map((r) => browsers[r.path.slice(1)]!.open(r.body).event));
+    expect([...names]).toEqual([`request:${conv}:${l.team.id}:${l.assignment}:${l.handoffNotifiedAt}`]);
+    return { name: [...names][0], assignment: l.assignment as string };
+  };
+
+  it("a request moved to another group and back is a new alert to the first one, also in the list the console's tab reads", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    const first = await alertsOf(conv);
+    await admin("POST", `/conversations/${conv}/transfer`, { teamId: teams.tributi });
+    const moved = await alertsOf(conv);
+    await admin("POST", `/conversations/${conv}/transfer`, { teamId: teams.anagrafe });
+    const back = await alertsOf(conv);
+    expect(back.assignment).toBe(first.assignment);
+    expect(new Set([first.name, moved.name, back.name]).size).toBe(3);
+  });
+
+  it("a request the visitor asks again after ten minutes is a new alert, also in the list the console's tab reads", async () => {
+    const { token, conv } = await waiting(teams.anagrafe);
+    await sql`UPDATE conversations SET handoff_at = handoff_at - interval '11 minutes', handoff_notified_at = handoff_notified_at - interval '11 minutes' WHERE id = ${conv}`;
+    // Its alert goes as it is now: the ask is made older, not the alert.
+    await sql`UPDATE jobs SET payload = payload - 'entry' WHERE type = 'operator_alert'`;
+    const first = await alertsOf(conv);
+    await json(req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { reason: VISITOR_TEXT } }), 200);
+    const again = await alertsOf(conv);
+    expect(again.assignment).toBe(first.assignment);
+    expect(again.name).not.toBe(first.name);
   });
 
   it("sends nothing once the request is taken, moved or closed, and escalates a move in its new group", async () => {
@@ -324,7 +358,7 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     expect(due!.due_in).toBeLessThanOrEqual(opens + 15 * 60);
     await admin("POST", `/conversations/${late.conv}/release`, { resolve: true });
     await sql`UPDATE teams SET hours = NULL`;
-    await sql`UPDATE jobs SET status = 'queued' WHERE id = ${back[2]!.id}`;
+    await putJobBack(sql, back[2]!.id, "queued");
     expect(await runDue()).toEqual(["/olga"]);
 
     // Moved away and back before any is due: only the latest arrival's escalation sends, once.
@@ -475,6 +509,86 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
       await sql`DELETE FROM operator_reminders WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM operator_reads WHERE tenant_id = ${tenantId}`;
     }
+  });
+
+  it("a reminder sent late goes within an hour of the group's opening; later it is given up, with one line in the log that says why", async () => {
+    const warned: Record<string, unknown>[] = [];
+    const log = { warn: (o: Record<string, unknown>, text: string) => void warned.push({ ...o, text }) } as unknown as AlertDeps["log"];
+    const { conv } = await waiting(teams.anagrafe);
+    const [job] = await sql<JobRow[]>`SELECT * FROM jobs WHERE type = 'operator_escalation' AND payload->>'conversationId' = ${conv}`;
+    const late = (ms: number) => ({ ...job!, payload: { ...job!.payload, due: new Date(Date.now() - ms).toISOString() } });
+    const minute = 60_000;
+    received.length = 0;
+    expect(await deliverOperatorEscalation({ ...deps, log }, late(61 * minute))).toBe(0);
+    expect(await deliverOperatorEscalation({ ...deps, log }, late(24 * 60 * minute))).toBe(0);
+    expect(received).toEqual([]);
+    expect(warned).toEqual(Array(2).fill({ job: job!.id, type: "operator_escalation", computers: 1, reason: "due more than 60 minutes of the group's hours ago", text: "an operator alert was given up" }));
+    expect(await deliverOperatorEscalation({ ...deps, log }, late(59 * minute))).toBe(1);
+    expect(received.map((r) => r.path)).toEqual(["/otto"]);
+
+    // Its time counts in the opening hours: due 5 minutes before yesterday's closing, the group open again for half an hour.
+    const now = new Date();
+    const yesterday = late(24 * 60 * minute - 55 * minute);
+    await sql`UPDATE teams SET hours = ${sql.json(noonHours(-30, 60, now))} WHERE id = ${teams.anagrafe}`;
+    expect(await deliverOperatorEscalation({ ...deps, log }, yesterday)).toBe(1);
+    warned.length = 0;
+    await sql`UPDATE teams SET hours = ${sql.json(noonHours(-70, 60, now))} WHERE id = ${teams.anagrafe}`;
+    expect(await deliverOperatorEscalation({ ...deps, log }, yesterday)).toBe(0);
+    // Closed by the time it goes: said too.
+    await sql`UPDATE teams SET hours = ${sql.json(noonHours(-80, -20, now))} WHERE id = ${teams.anagrafe}`;
+    expect(await deliverOperatorEscalation({ ...deps, log }, late(25 * minute))).toBe(0);
+    expect(warned.map((w) => w.reason)).toEqual(["due more than 60 minutes of the group's hours ago", "its group closed before it went"]);
+    // The request itself came yesterday, shortly before the closing: it waits, and is not called new.
+    await sql`UPDATE teams SET hours = ${sql.json(noonHours(-30, 60, now))} WHERE id = ${teams.anagrafe}`;
+    await sql`UPDATE conversations SET handoff_at = ${yesterday.payload.due as string}::timestamptz, handoff_asked_at = NULL WHERE id = ${conv}`;
+    await sql`DELETE FROM jobs`;
+    await queueEscalation(sql, { id: conv, tenant_id: tenantId }, deps.log);
+    expect(await runDue()).toEqual(["/otto"]);
+    expect(browsers.otto!.open(received[0]!.body)).toMatchObject({ kind: "request", title: "Richiesta ancora in attesa", conversationId: conv });
+    // Taken meanwhile: nothing to give up, nothing said.
+    warned.length = 0;
+    await sql`UPDATE conversations SET mode = 'human', assignee_id = ${people.aldo.id} WHERE id = ${conv}`;
+    expect(await deliverOperatorEscalation({ ...deps, log }, late(24 * 60 * minute))).toBe(0);
+    expect(warned).toEqual([]);
+  });
+
+  it("a reminder its push service refused for now is sent once more, in a job of its own", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    await sql`DELETE FROM jobs WHERE type <> 'operator_escalation'`;
+    let answer = 503;
+    let calls = 0;
+    const send = async () => (calls++, answer);
+    const w = new JobWorker(sql, deps.log as never, { operator_escalation: (job) => deliverOperatorEscalation({ ...deps, send, services: new Map() }, job).then(() => {}) });
+    await sql`UPDATE jobs SET run_after = now()`;
+    expect(await w.tick()).toBe(true);
+    expect((await escalations(conv)).map((j) => [j.status, Math.round(j.due_in / 5) * 5])).toEqual([["succeeded", expect.any(Number)], ["queued", 30]]);
+    // The visitor asks again meanwhile: no other is queued for the same arrival.
+    await queueEscalation(sql, { id: conv, tenant_id: tenantId }, deps.log);
+    expect(await escalations(conv)).toHaveLength(2);
+    answer = 201;
+    await sql`UPDATE jobs SET run_after = now() WHERE status = 'queued'`;
+    while (await w.tick());
+    expect(calls).toBe(2);
+    expect((await escalations(conv)).map((j) => j.status)).toEqual(["succeeded", "succeeded"]);
+  });
+
+  it("where the key pair cannot be read, fails for a request that still waits and closes quietly for one already taken", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    const [job] = await sql<{ tenant_id: string; payload: Record<string, unknown> }[]>`
+      DELETE FROM jobs WHERE type = 'operator_escalation' AND payload->>'conversationId' = ${conv} RETURNING tenant_id, payload`;
+    const said: string[] = [];
+    const log = { ...deps.log, warn: (_: unknown, text: string) => void said.push(text) } as unknown as AlertDeps["log"];
+    const blind = { ...deps, log, key: randomBytes(32) };
+    received.length = 0;
+    await expect(deliverOperatorEscalation(blind, job!)).rejects.toThrow(/SECRET_KEY/);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/SECRET_KEY.*SECRET_KEY_PREVIOUS/);
+    // Alerts switched off on this server: not a failure.
+    expect(await deliverOperatorEscalation({ ...blind, cfg: { ...deps.cfg, WEB_PUSH: false } }, job!)).toBe(0);
+    await sql`UPDATE conversations SET mode = 'human', assignee_id = ${people.aldo.id} WHERE id = ${conv}`;
+    expect(await deliverOperatorEscalation(blind, job!)).toBe(0);
+    expect(said).toHaveLength(1);
+    expect(received).toEqual([]);
   });
 
   it("reads the request again before each batch of computers: one taken while slow push services answer sends no more", async () => {

@@ -45,7 +45,8 @@ import {
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
-import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
+import { liftStatementLimit } from "../../db/pool.js";
+import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, ofSubject, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { platformApiOn } from "../../platform/organization.js";
@@ -59,6 +60,7 @@ import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
 import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
+import { nobodyAlerted, toldOfAlerts } from "../../inbox/alertsState.js";
 import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
@@ -390,7 +392,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       dailyTokenBudget: t?.daily_token_budget ?? null,
       weeklyDigest: t?.weekly_digest ?? false,
       // What applies when a value is null; 0 in the configuration means none.
-      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg) },
+      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg), quotesMinRelevance: s.cfg.QUOTES_MIN_RELEVANCE },
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
@@ -594,7 +596,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   // ------------------------------------------------------- privacy and export
   route(app, { method: "delete", path: "/v1/admin/conversations/{id}", tag: A, summary: "Delete a conversation permanently", auth: "admin", response: { status: 204 } },
     async (c) => {
-      const rows = await sql`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING id`;
+      const rows = await sql.begin(async (tx) => {
+        await liftStatementLimit(tx);
+        return tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} RETURNING id`;
+      });
       if (!rows.length) throw notFound("conversation");
       return c.body(null, 204);
     });
@@ -616,16 +621,22 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         // chat command (channels/erasure.ts): what the provider delivers again does not bring them back.
         const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
         if (person) await lockAddress(tx, person.widget_id, person.address);
+        await liftStatementLimit(tx);
+        // Locked first, in one order (store.ts personAsked): one going on under a new id at this moment (moveIdentity) is
+        // waited for, and the next statement finds it by its id.
+        await tx`SELECT 1 FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} ORDER BY id FOR UPDATE`;
         const erased = [
-          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING id, subject_id`,
           await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
           // Its incoming and outgoing rows go with it (cascade).
           thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
         ] as const;
-        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect.
-        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId}`;
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect. With every id the
+        // conversations erased had (moveIdentity).
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR conversation_id = ANY(${erased[0].map((r) => r.id as string)}))`;
         // Its links to the other ids of its tab (1.0.55), either way.
-        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR root_subject_id = ${subjectId})`;
+        const ids = [subjectId, ...erased[0].map((r) => r.subject_id as string)];
+        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ANY(${ids}) OR root_subject_id = ANY(${ids}))`;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
         const [conversations, memories, threads] = erased;
         await emitSubjectErased(tx, tid(c), {
@@ -664,43 +675,47 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         async start(controller) {
           try {
             if (csv) controller.enqueue(encoder.encode(`${CSV_BOM}${conversationsCsvHead(query.separator)}${CSV_EOL}`));
-            const cursor = sql<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
-              SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
-              FROM conversations WHERE tenant_id = ${tenantId}
-                ${query.subjectId ? sql`AND subject_id = ${query.subjectId}` : sql`AND updated_at >= ${since}`}
-                ${scope ? sql`AND widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``}
-              ORDER BY updated_at DESC`.cursor(50);
-            for await (const batch of cursor) {
-              const ids = batch.map((b) => b.id);
-              const msgs = await sql<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: unknown; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
-                SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(sql)}, created_at
-                FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ANY(${ids}) ORDER BY created_at, id`;
-              const byConv = new Map<string, unknown[]>();
-              for (const m of msgs) {
-                const list = byConv.get(m.conversation_id) ?? [];
-                // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
-                // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
-                list.push({
-                  id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: m.tool_calls, status: m.status,
-                  author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
-                });
-                byConv.set(m.conversation_id, list);
-              }
-              for (const b of batch) {
-                // The acknowledgement of the widget's privacy notice: when, and which version of the notice (null: none).
-                const line = {
-                  id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
-                  // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
-                  handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
-                  createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
-                };
-                if (!csv) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
-                else {
-                  const rows = conversationCsvRows(line as ExportedConversation, query.separator);
-                  if (rows.length) controller.enqueue(encoder.encode(`${rows.join(CSV_EOL)}${CSV_EOL}`));
+            // One transaction without the pool's statement limit: the cursor is one statement for the whole export.
+            await sql.begin(async (tx) => {
+              await liftStatementLimit(tx);
+              const cursor = tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
+                SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
+                FROM conversations WHERE tenant_id = ${tenantId}
+                  ${query.subjectId ? tx`AND ${ofSubject(tx, tenantId, query.subjectId)}` : tx`AND updated_at >= ${since}`}
+                  ${scope ? tx`AND widget_id IN ${scope.length ? tx(scope) : tx`(NULL)`}` : tx``}
+                ORDER BY updated_at DESC`.cursor(50);
+              for await (const batch of cursor) {
+                const ids = batch.map((b) => b.id);
+                const msgs = await tx<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: unknown; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
+                  SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(tx)}, created_at
+                  FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ANY(${ids}) ORDER BY created_at, id`;
+                const byConv = new Map<string, unknown[]>();
+                for (const m of msgs) {
+                  const list = byConv.get(m.conversation_id) ?? [];
+                  // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
+                  // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
+                  list.push({
+                    id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: m.tool_calls, status: m.status,
+                    author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
+                  });
+                  byConv.set(m.conversation_id, list);
+                }
+                for (const b of batch) {
+                  // The acknowledgement of the widget's privacy notice: when, and which version of the notice (null: none).
+                  const line = {
+                    id: b.id, widgetId: b.widget_id, assistantId: b.assistant_id, subjectId: b.subject_id, subjectKind: b.subject_kind, title: b.title,
+                    // What the visitor left with the leave-a-contact form (1.0.49), as the Inbox shows it; null: none.
+                    handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
+                    createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
+                  };
+                  if (!csv) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+                  else {
+                    const rows = conversationCsvRows(line as ExportedConversation, query.separator);
+                    if (rows.length) controller.enqueue(encoder.encode(`${rows.join(CSV_EOL)}${CSV_EOL}`));
+                  }
                 }
               }
-            }
+            });
             controller.close();
           } catch (err) {
             s.log.error({ err }, "export failed");
@@ -777,11 +792,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "Conversations, resolved by the assistant, handoffs, unanswered questions and ratings for the last `days` calendar days " +
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
         "a daily series and what needs a person. " +
-        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay.",
+        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay. " +
+        "`attention.nobodyAlerted` (1.0.56), for those who manage people: a request for a person made now, within the operator hours, would be, with the console closed, " +
+        "heard by nobody: no computer of those who answer gets alerts, no enabled webhook takes `handoff.requested`, and no e-mail goes to the office or as a reminder (or the mail server does not work).",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
     },
-    async (c, { query }) =>
-      c.json(await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null)));
+    async (c, { query }) => {
+      const o = await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null);
+      const nobody = toldOfAlerts(c.get("actor")) ? await nobodyAlerted({ sql, cfg: s.cfg, key: s.secretsKey, log: s.log, mailer: s.mailer }, tid(c)) : null;
+      return c.json(nobody === null ? o : { ...o, attention: { ...o.attention, nobodyAlerted: nobody } });
+    });
 
   route(app, {
       method: "get", path: "/v1/admin/capacity", tag: A, summary: "Health and forecast",

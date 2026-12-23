@@ -24,7 +24,9 @@ import { listMemories, memorySession, touchMemories } from "../memory/memories.j
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { requestHandoff, teamNow } from "./handoff.js";
-import { listTeams, logTeamEvent, proposeTeam, teamsNow, type TeamRow } from "../inbox/teams.js";
+import { logTeamEvent, offeredTeams, teamSettings, teamsNow, type TeamRow } from "../inbox/teams.js";
+import { cardAmong, cardFor } from "../inbox/autoTeam.js";
+import { fitTeam } from "../inbox/teamFit.js";
 import { availabilityText } from "./hours.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import { LAW_TOOL, carriedLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, readEarlierLaw, type EarlierTurn } from "./lawArticles.js";
@@ -456,7 +458,7 @@ export class RunExecutor {
     onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
     /** `read_source_page` (with the search): a page of the assistant's own sources, whole. */
     onOpenPage: (input: Record<string, unknown>) => Promise<string>,
-    onHandoff: (reason: string, team?: string) => Promise<string>,
+    onHandoff: (reason: string, team?: string | null) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
     /** The steps' titles, in the answer's language. */
@@ -490,11 +492,11 @@ export class RunExecutor {
     }
     if (a.handoff.enabled) {
       tools.set(HANDOFF_TOOL, {
-        def: handoffToolFor(confirm, confirm ? groups : [], sector),
+        def: handoffToolFor(confirm, groups, sector),
         title: t.handoffStep,
         kind: "builtin",
         confirm: false,
-        run: async (input) => ({ content: await onHandoff(String(input.reason ?? ""), typeof input.team === "string" ? input.team : undefined), isError: false }),
+        run: async (input) => ({ content: await onHandoff(String(input.reason ?? ""), typeof input.team === "string" ? input.team : null), isError: false }),
       });
     }
     if (a.action_ids.length) {
@@ -690,38 +692,50 @@ export class RunExecutor {
       // Only people who may answer on the conversation's site count (eligible.ts), as for the alerts.
       const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date(), null, job.widgetId) : null;
       // Groups (1.0.55), only asking first: the card offers them, each with whether someone of it can answer now; nobody
-      // is away while one of them can.
-      const groups = confirm ? await listTeams(sql, job.tenantId) : [];
+      // is away while one of them can. When a request finds its group by itself (1.0.56), also without asking first.
+      const auto = a.handoff.enabled && (await teamSettings(sql, job.tenantId)).choice === "auto";
+      const groups = confirm || (auto && !askFirst) ? await offeredTeams(sql, a, auto) : [];
       const groupsNow = groups.length ? await teamsNow(sql, job.tenantId, groups, new Date(), job.widgetId) : null;
       const someGroupOpen = !!groupsNow && [...groupsNow.values()].some((g) => g.open);
       const away = someGroupOpen ? null : team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;
+      /** The group the model names with its handoff tool, one of those offered; null when it names none, absent when no model was asked. */
+      const namedBy = (modelTeam?: string | null) =>
+        modelTeam === undefined ? undefined : (groups.find((g) => g.name.trim().toLowerCase() === modelTeam?.trim().toLowerCase())?.id ?? null);
+      /** What the visitor wrote before this question, newest first. */
+      const wroteBefore = visitor.history.filter((m) => m.role === "user").map((m) => m.content).reverse();
+      /** The group the visitor's words clearly show, unless the model names another one or none; without, the likelier ones first. */
+      const fitFor = (modelTeam?: string | null) => (groups.length ? fitTeam(groups, { now: [visitor.question], before: wroteBefore }, namedBy(modelTeam)) : undefined);
       /** The offer of a person this answer makes, with the request's reason (one per answer). */
       const offer: { proposal: { reason: string | null } | null } = { proposal: null };
-      const propose = async (reason: string | null, modelTeam?: string): Promise<void> => {
+      const propose = async (reason: string | null, modelTeam?: string | null): Promise<void> => {
         if (offer.proposal || !assistantMsg) return;
         offer.proposal = { reason };
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
-        await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
+        // With the group the card says the request goes to by itself (1.0.56), when one clearly fits.
+        const fit = fitFor(modelTeam);
+        await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason, teamId: auto ? (fit?.team ?? null) : null });
         // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
         // answer (1.0.54), that line and what the card offers instead, with the office's contacts' names in that language
         // (the contact link's own text there, else "Contact page" in it: never the main text in another language).
         const card = messages(spoken.language, address, sector).handoffCard;
         const [w] = team && away ? await sql<{ default_locale: string | null }[]>`SELECT default_locale FROM widgets WHERE id = ${job.widgetId}` : [];
-        // The group the visitor's words point to (1.0.55): the model's choice when it names one, else a clear match of
-        // their words with the groups' names and sentences; none when unsure. Logged, so right proposals can be counted.
-        const named = modelTeam ? groups.find((g) => g.name.trim().toLowerCase() === modelTeam.trim().toLowerCase()) : undefined;
-        const proposedId = groups.length ? (named?.id ?? proposeTeam(groups, [visitor.question, reason ?? "", ...visitor.history.filter((t) => t.role === "user").slice(-3).map((t) => t.content)])) : null;
-        const proposed = proposedId ? groups.find((g) => g.id === proposedId) : undefined;
-        if (proposed) {
+        const shown = groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true }));
+        // The group the visitor's words clearly point to (1.0.55), marked on the card or, by itself (1.0.56), named in it;
+        // none when unsure. Logged, so right proposals can be counted.
+        const proposed = fit?.team ? shown.find((g) => g.id === fit.team) : undefined;
+        if (fit && proposed) {
           await logTeamEvent(sql, {
             tenantId: job.tenantId,
             conversationId: job.conversationId,
             kind: "proposed",
             team: { id: proposed.id, name: proposed.name },
             messageId: assistantMsg.id,
-            actor: { id: null, name: named ? "assistant" : "words" },
+            actor: { id: null, name: fit.by ?? "topic" },
+            note: fit.topic,
           });
         }
+        const sentTo = auto ? proposed : undefined;
+        const words = { language: spoken.language, address, sector };
         await send("handoff.proposed", {
           messageId: assistantMsg.id,
           question: card.question,
@@ -729,7 +743,7 @@ export class RunExecutor {
           yes: card.yes,
           no: card.no,
           lang: spoken.language,
-          ...(team && away
+          ...(team && away && !sentTo
             ? {
                 availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date(), addressOf(job.assistant)),
                 away: card.away,
@@ -739,20 +753,14 @@ export class RunExecutor {
                 contacts: contactNamesIn(a, w?.default_locale, spoken.language),
               }
             : {}),
-          ...(groups.length
-            ? {
-                teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })),
-                ...(proposed ? { proposedTeamId: proposed.id } : {}),
-                teamTexts: messages(spoken.language, address).teamCard,
-              }
-            : {}),
+          ...(sentTo ? cardFor(words, sentTo, shown) : groups.length ? cardAmong(words, shown, fit) : {}),
         });
       };
       /** Whether this answer may make a new request for a person (the person button's limits), decided once. */
       let allowed: Promise<boolean> | undefined;
       const newRequestAllowed = () =>
         (allowed ??= job.limits && this.opts.handoffAllowed ? this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }) : Promise.resolve(true));
-      const onHandoff = async (reason: string, modelTeam?: string): Promise<string> => {
+      const onHandoff = async (reason: string, modelTeam?: string | null): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
         // Asking first, nothing reaches the team before «Sì»: an open request on the locked conversation (the visitor
         // waits now, also when they pressed the person button while this answer was written) is only reminded. Without
@@ -763,7 +771,7 @@ export class RunExecutor {
         const deps = { sql, models, log: this.log, bus: this.bus };
         const r =
           (await requestHandoff(deps, { ...asked, onlyOpen: true })) ??
-          (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, asked) : null);
+          (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, { ...asked, fit: fitFor(modelTeam) }) : null);
         if (!r) {
           await propose(reason || null, modelTeam);
           return proposalResult(answerIn, !!away, sector);

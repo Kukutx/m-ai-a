@@ -12,7 +12,8 @@ export const PRODUCT_NAME = "M-AI-A";
 export const LOGO_MAX_BYTES = 200 * 1024;
 export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const CACHE_KEY = "m-ai-a-admin-brand";
-const DEFAULT_ICON = "./icon.svg";
+/** The product's own mark: the tab's icon, and the picture beside the name where nobody set one. */
+export const PRODUCT_MARK = "./icon.svg";
 const EMPTY = { name: null, subtitle: null, logo: null, accentColor: null, supportContact: null, page: null, language: null, frame: null };
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /** A logo address on this server, such as the sign-in page's `logoUrl`. */
@@ -148,13 +149,13 @@ export function tabIcon(sources, done = () => {}) {
   const set = (href) => {
     link.href = href;
     // An address has no type in it: the browser reads it from the image.
-    const type = href === DEFAULT_ICON ? "image/svg+xml" : href.startsWith("data:") ? href.slice(5, href.indexOf(";")) : null;
+    const type = href === PRODUCT_MARK ? "image/svg+xml" : href.startsWith("data:") ? href.slice(5, href.indexOf(";")) : null;
     if (type) link.type = type;
     else link.removeAttribute("type");
     done(href);
   };
   const [first, ...rest] = sources.filter(Boolean);
-  if (!first) return set(DEFAULT_ICON);
+  if (!first) return set(PRODUCT_MARK);
   const img = new Image();
   img.onload = () => turn === icons && set(first);
   img.onerror = () => turn === icons && tabIcon(rest, done);

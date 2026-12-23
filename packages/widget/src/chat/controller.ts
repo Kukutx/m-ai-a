@@ -42,6 +42,8 @@ export interface ChatView {
   syncHandoff(): void;
   /** Assistant or person answering: placeholder, handoff button, attachments. */
   modeChanged(): void;
+  /** A person is asked for here in conversation `id`: its other tabs hear it (1.0.56). */
+  asks(id: string | null): void;
   /**
    * The conversation held behind the question whether to continue (putAside) is held no longer: `continued` (loaded
    * again), else left (a new chat, a question that started a new one, another visitor). A loaded conversation's mode
@@ -400,6 +402,8 @@ export class ChatController {
     if (id !== this.conversationId) {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
+      // What another tab said was of the one left: the server says how this one stands.
+      this.human.elsewhere = null;
     }
     this.conversationId = id;
     this.d.client.set("conversation", id);
@@ -1105,7 +1109,8 @@ export class ChatController {
         break;
       case "tool.completed": {
         const chip = vm.tools.find((x) => x.callId === e.data.callId);
-        if (chip && chip.state !== "declined") chip.state = e.data.isError ? "error" : "done";
+        // `outcome` "unknown" (1.0.56): the server could not tell whether the action went through, so it did not fail either.
+        if (chip && chip.state !== "declined") chip.state = (e.data as { outcome?: "unknown" }).outcome ?? (e.data.isError ? "error" : "done");
         // Answered (also before a reload): nothing left to approve.
         if (vm.confirm?.callId === e.data.callId) vm.confirm = null;
         vm.phase = "thinking";

@@ -9,7 +9,6 @@ import * as React from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { Me, PlatformMe } from "@m-ai-a/protocol";
-import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { Button } from "@m-ai-a/ui/components/button";
 import {
   DropdownMenu,
@@ -25,13 +24,9 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
@@ -41,13 +36,15 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { ChevronsUpDown, LogOut, ShieldAlert, UserRound } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { ExternalLink, LogOut, ShieldAlert, UserRound } from "lucide-react";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { NotFoundPage } from "../pages/ClassicPage";
 import { useThemeChoice } from "../prefs";
 import { ApiError, api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
+import { AccountCard, AccountDetails } from "../shell/AccountCard";
 import { AppShell } from "../shell/AppShell";
+import { MenuPages } from "../shell/menu";
 import { PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
 import { BrandMark } from "../signin/AuthLayout";
@@ -132,18 +129,18 @@ function SecondFactorFirst() {
           <EmptyDescription>{t("The provider console opens only for operators with an authenticator app: entering a customer's console and changing its management ask for its code. Set it up in My account, then come back.")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
+          {/* My account is still in the classic console (pages/ClassicPage.tsx): open it there directly. */}
           <Button asChild>
-            <Link to="/$pageId" params={{ pageId: "account" }}>
+            <a href="/admin/#/account" target="_blank" rel="noopener">
               {t("My account")}
-            </Link>
+              <ExternalLink aria-hidden="true" />
+            </a>
           </Button>
         </EmptyContent>
       </Empty>
     </AppShell>
   );
 }
-
-const showActive = (el: HTMLAnchorElement | null) => el?.scrollIntoView({ block: "nearest" });
 
 /**
  * The platform area's frame: its own menu (PLATFORM_GROUPS) beside the page, a bar with the menu on phones, the
@@ -188,7 +185,7 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const line = compact ? "truncate" : "wrap-anywhere";
   return (
     <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start"}`}>
-      <BrandMark sources={brandLogos({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
+      <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
       <div className="grid min-w-0 leading-tight">
         <span className={`${line} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
           {name}
@@ -203,47 +200,18 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
 
 function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe }) {
   const { t } = useI18n();
-  const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const current = platformPageOf(pathname)?.page.id ?? null;
   return (
     <Sidebar aria-label={t("Main menu")}>
       <SidebarHeader>
-        <div className="px-2 pb-2">
-          <PlatformBrand me={me} />
-        </div>
+        <PlatformBrand me={me} />
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label={t("Pages")}>
-          {PLATFORM_GROUPS.map((group) => {
-            const pages = group.pages.filter((p) => platform.permissions.includes(p.perm));
-            if (!pages.length) return null;
-            return (
-              <SidebarGroup key={group.label ?? "home"}>
-                {group.label ? <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel> : null}
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {pages.map((p) => (
-                      <SidebarMenuItem key={p.id}>
-                        <SidebarMenuButton asChild isActive={current === p.id}>
-                          <Link
-                            to={p.to}
-                            aria-current={current === p.id ? "page" : undefined}
-                            ref={current === p.id ? showActive : undefined}
-                            onClick={() => setOpenMobile(false)}
-                          >
-                            <p.icon aria-hidden="true" />
-                            <span>{t(p.title)}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            );
-          })}
-        </nav>
+        <MenuPages
+          groups={PLATFORM_GROUPS.map((group) => ({ ...group, pages: group.pages.filter((p) => platform.permissions.includes(p.perm)) }))}
+          current={platformPageOf(pathname)?.page.id ?? null}
+          link={(p, link) => <Link to={p.to} {...link} />}
+        />
       </SidebarContent>
       <SidebarFooter>
         <OperatorMenu platform={platform} />
@@ -259,37 +227,24 @@ function OperatorMenu({ platform }: { platform: PlatformMe }) {
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
   const label = platform.name ?? platform.email ?? "";
+  const role = platform.role ? t(PLATFORM_ROLE[platform.role]) : null;
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg">
-              <Avatar aria-hidden="true" className="size-8.5">
-                <AvatarFallback variant="brand">{label.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />}</AvatarFallback>
-              </Avatar>
-              <div className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="truncate text-sm font-semibold text-heading" title={label}>
-                  {label}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{platform.role ? t(PLATFORM_ROLE[platform.role]) : ""}</span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
-            </SidebarMenuButton>
+            <AccountCard name={label} role={role} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
-              <div className="grid leading-tight">
-                <span className="truncate">{label}</span>
-                {platform.email && platform.email !== label ? <span className="truncate text-xs font-normal text-muted-foreground">{platform.email}</span> : null}
-              </div>
+              <AccountDetails name={label} email={platform.email} />
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
+              <a href="/admin/#/account" target="_blank" rel="noopener" onClick={() => setOpenMobile(false)}>
                 <UserRound aria-hidden="true" />
                 {t("My account")}
-              </Link>
+              </a>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <PrefsItems />

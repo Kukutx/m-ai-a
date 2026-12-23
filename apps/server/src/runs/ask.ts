@@ -5,7 +5,7 @@
  */
 import { ErrorCode, type ClientToolDef, type PageContext } from "@m-ai-a/protocol";
 import { claimAttachments } from "../attachments/attachments.js";
-import { getAssistant, insertMessage, toMessage, touchConversation, type AssistantRow, type ConversationRow, type MessageRow, type RunRow, type WidgetRow } from "../db/store.js";
+import { assistantOfWidget, getAssistant, insertMessage, toMessage, touchConversation, type AssistantRow, type ConversationRow, type MessageRow, type RunRow, type WidgetRow } from "../db/store.js";
 import type { Services } from "../http/env.js";
 import { ApiError, conflictBecause, notFound, unauthorized, widgetPaused } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
@@ -239,7 +239,7 @@ export async function postVisitorMessage(
 ): Promise<MessageRow> {
   const { sql } = s;
   const { conv } = p;
-  const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
+  const assistant = await assistantOfWidget(sql, conv.tenant_id, conv.widget_id);
   const msg = await sql.begin(async (tx) => {
     const m = await insertMessage(tx, {
       tenantId: conv.tenant_id,
@@ -256,7 +256,7 @@ export async function postVisitorMessage(
   const message = toMessage(msg);
   await s.bus.appendConversation(conv.id, "message.created", { message });
   // The person handling the request, on their computers (1.0.55).
-  await queueOperatorAlert(sql, conv, "message", s.log, { messageAt: msg.created_at.toISOString() });
+  await queueOperatorAlert(sql, conv, "message", s.log, { messageAt: msg.created_at.toISOString(), messageId: msg.id });
   void emitWebhook(sql, conv.tenant_id, "message.received", {
     conversationId: conv.id,
     message,

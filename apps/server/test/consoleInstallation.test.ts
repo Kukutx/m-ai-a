@@ -184,10 +184,12 @@ describe("console: the installation's language and the organization's name", () 
     expect(c.textContent).not.toContain("Set by the operator of this server.");
   });
 
-  it("is read-only where the operator of the server sets them", () => {
-    const c = card({ ...VIEW, firstRun: false, editable: false });
-    expect("disabled" in select(c).attrs).toBe(true);
-    expect("readonly" in input(c, "organization").attrs).toBe(true);
+  it("shows the two values as text where the operator of the server sets them (1.0.56)", () => {
+    const c = card({ ...VIEW, firstRun: false, editable: false, language: "it" });
+    expect(c.all("select")).toEqual([]);
+    expect(c.all("input")).toEqual([]);
+    expect(c.all("dt").map((d) => d.textContent)).toEqual(["Installation language", "Organization name"]);
+    expect(c.all("dd").map((d) => d.textContent)).toEqual(["Italiano", "My organization"]);
     expect(c.textContent).toContain("Set by the operator of this server.");
     expect(button(c)).toBeUndefined();
   });

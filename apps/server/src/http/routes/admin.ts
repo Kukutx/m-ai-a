@@ -259,7 +259,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         base = rowAtVersion({ id: "ast_preview", tenant_id: tid(c), version: 0, created_at: now, updated_at: now } as AssistantRow, defaults, 0);
       }
       const draft = stripUndefined(body.draft);
-      await validateAssistantRefs(sql, s.models, tid(c), draft);
+      await validateAssistantRefs(sql, s.models, tid(c), draft, body.assistantId);
       const saved = assistantConfig(base);
       const style = draft.style ? updatedStyle(draft.style, saved.style) : saved.style;
       const assistant = rowAtVersion(base, { ...saved, ...draft, style }, base.version);
@@ -291,11 +291,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "patch", path: "/v1/admin/assistants/{id}", tag: A, summary: "Update an assistant",
       description:
-        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server or playbook it lists also raises it, ` +
+        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server, playbook or (1.0.56) group it lists also raises it, ` +
         "and `revision` is checked before the items the lists name. A suggestions feed that does not exist is checked first and refused on its own: " +
         "a 400 with one entry in `details` (`path`: `suggestionSources.feedSourceId`; `reason`: `unknown_feed`; `missing`). Then every source, action, " +
-        "MCP server or playbook listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
-        "`mcpServerIds` or `playbookIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server` or `unknown_playbook`; `missing`: the ids). " +
+        "MCP server, playbook or group listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
+        "`mcpServerIds`, `playbookIds` or, 1.0.56, `handoff.teamIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server`, `unknown_playbook` or `unknown_team`; `missing`: the ids). " +
+        "A group already in the saved list that no longer exists is left out instead. " +
         "A list left out is kept as saved and a list sent empty is cleared: send only the lists that changed.",
       auth: "admin", body: AssistantPatch, response: { status: 200, schema: Assistant },
     },
@@ -305,7 +306,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         const now = await getAssistant(sql, tid(c), param(c, "id"));
         if (now) refuseOlderRevision("assistant", body.revision, now.version);
       }
-      await validateAssistantRefs(sql, s.models, tid(c), body);
+      await validateAssistantRefs(sql, s.models, tid(c), body, param(c, "id"));
       const { changeNote, ...patch } = body;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), stripUndefined(patch), { by: actorName(c), note: changeNote });
       if (!a) throw notFound("assistant");
@@ -426,7 +427,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, {
       method: "post", path: "/v1/admin/assistants/{id}/versions/{version}/restore", tag: A, summary: "Restore a saved configuration",
-      description: `Saves it as a new version (history is never rewritten). Knowledge sources, actions and MCP servers deleted since are left out. ${REVISION_CHECK}`,
+      description: `Saves it as a new version (history is never rewritten). Knowledge sources, actions, MCP servers, playbooks and groups deleted since are left out. ${REVISION_CHECK}`,
       auth: "admin", body: RestoreVersionInput, response: { status: 200, schema: Assistant },
     },
     async (c, { body }) => {
@@ -438,10 +439,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (!models.hasAlias(cfg.modelAlias)) {
         throw badRequest(`version ${n} uses the model alias "${cfg.modelAlias}", which is no longer configured`, { aliases: models.describe().map((m) => m.alias) });
       }
-      const existing = async (table: "knowledge_sources" | "actions" | "mcp_servers" | "playbooks", ids: string[]) =>
+      const existing = async (table: "knowledge_sources" | "actions" | "mcp_servers" | "playbooks" | "teams", ids: string[]) =>
         ids.length ? new Set((await sql<{ id: string }[]>`SELECT id FROM ${sql(table)} WHERE tenant_id = ${tid(c)} AND id = ANY(${ids})`).map((r) => r.id)) : new Set<string>();
-      const [srcs, acts, mcps, pbks] = await Promise.all([
+      const [srcs, acts, mcps, pbks, teams] = await Promise.all([
         existing("knowledge_sources", cfg.sourceIds), existing("actions", cfg.actionIds), existing("mcp_servers", cfg.mcpServerIds), existing("playbooks", cfg.playbookIds),
+        existing("teams", cfg.handoff.teamIds ?? []),
       ]);
       const feedId = cfg.suggestionSources.feedSourceId;
       const feedKept = !!feedId && (await existing("knowledge_sources", [feedId])).has(feedId);
@@ -452,8 +454,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         actionIds: cfg.actionIds.filter((x) => acts.has(x)),
         mcpServerIds: cfg.mcpServerIds.filter((x) => mcps.has(x)),
         playbookIds: cfg.playbookIds.filter((x) => pbks.has(x)),
+        // Limited to some groups (1.0.56): those still there, none as an empty list (never every group).
+        handoff: { ...cfg.handoff, teamIds: cfg.handoff.teamIds?.filter((x) => teams.has(x)) ?? null },
       };
-      const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length;
+      const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length + (x.handoff.teamIds?.length ?? 0);
       const dropped = count(cfg) - count(next) + (feedId && !feedKept ? 1 : 0);
       const note = body.note ?? `Restored version ${n}${dropped ? ` (left out ${dropped} deleted reference${dropped > 1 ? "s" : ""})` : ""}`;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), { ...next, revision: body.revision }, { by: actorName(c), note });
@@ -1077,12 +1081,15 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     assistantId: z.string().max(64).optional(),
     /** Words in the title, the reason of the request or the visitor's id; or a conversation id. */
     q: z.string().trim().max(200).optional(),
-    /** 1.0.55: `mine` (the caller's groups and the general queue), `none` (the general queue) or a group's id. */
+    /**
+     * 1.0.55: `mine` (the caller's groups and the general queue; 1.0.56: also what the caller handles and the requests
+     * of a group where nobody may answer), `none` (the general queue) or a group's id.
+     */
     team: z.string().max(64).optional(),
   };
-  /** The `team` filter as the store reads it: the caller's groups (and the general queue), the general queue, or one group. */
+  /** The `team` filter as the store reads it: the caller's groups and what they must not miss, the general queue, or one group. */
   const teamsFilter = async (c: Context<AppEnv>, team: string | undefined) =>
-    !team ? undefined : team === "mine" ? { ids: await teamsOf(sql, tid(c), c.get("actor").id), none: true } : team === "none" ? { ids: [], none: true } : { ids: [team], none: false };
+    !team ? undefined : team === "mine" ? { ids: await teamsOf(sql, tid(c), c.get("actor").id), none: true, caller: c.get("actor").id } : team === "none" ? { ids: [], none: true } : { ids: [team], none: false };
   const ConversationQuery = AdminPage.extend({
     handoff: HandoffState.optional(),
     /** `me`, or a console user id. */
@@ -1106,7 +1113,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages. " +
         "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
-        "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group.",
+        "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group. " +
+        "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
@@ -1139,7 +1147,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "get", path: "/v1/admin/conversations/counts", tag: A, summary: "How many requests each inbox view holds",
       description:
         "1.0.51. Waiting (the unanswered ones included), unanswered (waiting longer than `staleHours`, the organization's `inboxStaleHours`), " +
-        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId` and `q`. " +
+        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId`, `q` and, 1.0.55, `team`. " +
         "A person limited to some sites counts only theirs.",
       auth: "admin", query: z.object(SiteFilter), response: { status: 200, schema: InboxCounts },
     },

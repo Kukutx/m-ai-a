@@ -20,8 +20,14 @@ for (const mode of [undefined, "new", "ask", "continue"]) {
       const dialog = page.getByRole("dialog", { name: `Edit widget: Resume ${mode ?? "unset"}` });
       const select = dialog.getByRole("combobox", { name: "When the chat is opened again", exact: true });
       await expect(select).toHaveValue(mode ?? "");
-      // The default's name says what it does.
+      // The default's name says what it does; a widget's own «new» says it too, and the hint tells which of them follows
+      // the default if it changes later (#260, point 6).
       await expect(select.locator('option[value=""]')).toHaveText("New conversation");
+      await expect(select.locator('option[value="new"]')).toHaveCount(mode === "new" ? 1 : 0);
+      if (mode === "new") await expect(select.locator('option[value="new"]')).toHaveText("New conversation, always");
+      await expect(select).toHaveAccessibleDescription(
+        { undefined: /^The default: if it changes, this widget follows it\./, new: /^Chosen for this widget: it stays if the default changes\./ }[mode] ?? /^For shared computers: ask, or start a new one\./,
+      );
       // A save needs a change (lib/saving.js): the name, which leaves this setting as it is.
       await openCategory(page, "General");
       const name = dialog.getByRole("textbox", { name: /^Name\b/ });

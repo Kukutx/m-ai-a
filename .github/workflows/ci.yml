@@ -51,15 +51,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
+      # Every script the widget ships, read as the oldest supported browsers do (Safari 15): one newer piece of syntax,
+      # a regular expression with lookbehind say, and the whole chat stays away there.
+      - run: pnpm --filter @m-ai-a/widget check:bundles
       - run: pnpm -r typecheck
       - run: pnpm lint
       - run: pnpm -r test
 
-  e2e:
+  # The browser tests in three parts at once, each a third of the files on its own machine and databases: one after
+  # another they took 40 minutes. A file stays whole and in order (playwright.config.js: one worker, not fully parallel).
+  e2e-part:
+    name: e2e part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (45), with room to spare.
-    # 1.0.55: the suite grew; 26 minutes cut green runs short (run 50857259434).
-    timeout-minutes: 55
+    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (30), with room to spare.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -123,18 +132,29 @@ jobs:
             ~/.cache/ms-playwright
             ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.key }}
-      # 1.0.55: the suite grew; 26 minutes cut green runs short (run 50857259434). 45 leave room within the 55-minute
-      # job, whose setup takes about a minute.
-      - run: pnpm e2e
-        timeout-minutes: 45
+      - run: pnpm e2e --shard=${{ matrix.part }}/3
+        timeout-minutes: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  # The check main requires: green only when every part is. It runs also when a part failed or was cancelled, because
+  # GitHub counts a skipped check as passed.
+  e2e:
+    needs: e2e-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.e2e-part.result }}
 
   docker:
     runs-on: ubuntu-latest
@@ -148,8 +168,13 @@ jobs:
         with:
           context: .
           push: false
+          # Into Docker on this machine, for the check below.
+          load: true
+          tags: m-ai-a:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: The image starts and serves the new console when its preview is on
+        run: scripts/check-image.sh m-ai-a:ci
       - name: CI tests the database image the compose files pin
         run: |
           # Dependabot updates the compose files only: an update that leaves CI on the old image fails here.
@@ -158,7 +183,7 @@ jobs:
           [ -n "$want" ] || { echo "docker-compose.yml names no default database image"; exit 1; }
           [ "$(pinned deploy/single-server/docker-compose.yml)" = "$want" ] || { echo "the two compose files pin different database images"; exit 1; }
           grep -qxF "            db: $want" .github/workflows/ci.yml || { echo "test (22) does not run on $want: update ci.yml"; exit 1; }
-          grep -qxF "        image: $want" .github/workflows/ci.yml || { echo "e2e does not run on $want: update ci.yml"; exit 1; }
+          grep -qxF "        image: $want" .github/workflows/ci.yml || { echo "the browser tests do not run on $want: update ci.yml"; exit 1; }
 
   helm:
     runs-on: ubuntu-latest

@@ -1,12 +1,24 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, api, present, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
+
+/**
+ * A field() whose hint is the format its control's pattern asks for (explainPattern says the same when it is broken):
+ * while the browser refuses the value for its form, the hint gives way to the error under the field, so the sentence
+ * is not shown twice; typing brings it back. Any other refusal keeps it.
+ */
+export function formatHint(label) {
+  const { control, hint } = label.fmParts;
+  control.addEventListener("invalid", () => (hint.hidden = control.validity.patternMismatch));
+  control.addEventListener("input", () => (hint.hidden = false));
+  return label;
+}
 
 export async function actions(main) {
   const list = await api("GET", "/actions");
@@ -29,7 +41,7 @@ export async function actions(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked act-list" },
             headRow(tx("Action"), tx("Request"), tx("Rules"), ""),
             h(
               "tbody",
@@ -37,27 +49,30 @@ export async function actions(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
                   h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
-                  h(
-                    "td",
-                    { "data-label": tx("Rules") },
-                    x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
-                    x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
-                    x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
-                    x.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
+                  // On a phone, no «Rules» title over an empty cell; the chips a gap apart, not touching.
+                  ((rules) => h("td", { "data-label": rules.length ? tx("Rules") : "" }, rules))(
+                    present(
+                      ((chips) => (chips.length ? h("span", { style: "display:inline-flex;flex-wrap:wrap;gap:4px" }, chips) : null))(
+                        present(
+                          x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
+                          x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
+                          x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
+                        ),
+                      ),
+                      x.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
+                    ),
                   ),
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", type: "button", onclick: edit(x), text: write ? tx("Edit") : tx("View") }),
-                    write ? h("button", { class: "btn", type: "button", onclick: () => actionTest(x), text: tx("Test") }) : null,
+                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
+                    write ? rowAction("play", tx("Test"), { onclick: () => actionTest(x) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Delete action \"{0}\"?"), x.title), tx("Delete")))) return;
                             await deleteItem(`/actions/${x.id}`);
@@ -104,13 +119,23 @@ function actionForm(x) {
     headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
     timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
-    confirm: h("input", { type: "checkbox", checked: x?.confirm ?? false }),
+    // A new action that writes asks first: the box follows the method until touched.
+    confirm: h("input", { type: "checkbox", checked: x?.confirm ?? (x?.method ?? "POST") !== "GET" }),
     requireUser: h("input", { type: "checkbox", checked: x?.requireUser ?? false }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
   };
   f.method.value = x?.method ?? "POST";
-  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_request_status.");
+  // A saved action keeps its own setting, except where a read becomes a write: "do not ask" was said of a read.
+  let touched = false;
+  f.confirm.addEventListener("change", () => (touched = true));
+  f.method.addEventListener("change", () => {
+    if (!touched) f.confirm.checked = x && (x.method !== "GET" || f.method.value === "GET") ? x.confirm : f.method.value !== "GET";
+  });
+  // The format under the name, its example the placeholder. A name that breaks it: the error under the field says the
+  // format in the hint's place, not twice (formatHint).
+  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64).");
   explainPattern(f.name, nameRule);
+  const nameField = formatHint(field(tx("Tool name"), f.name, nameRule));
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;
   const form = h(
@@ -144,8 +169,7 @@ function actionForm(x) {
           }
         }),
     },
-    // The name's shape is in its placeholder, and its rule shows when it is broken.
-    row(field(tx("Tool name"), f.name), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
+    row(nameField, field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
     field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),
@@ -160,8 +184,8 @@ function actionForm(x) {
       check(f.requireUser, tx("Signed-in users only"), tx("Their identity goes with each call as GA-User-* headers.")),
       check(f.enabled, tx("Action enabled")),
     ),
-    msg,
-    write ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : null,
+    // What Save answers above its buttons, in sight however far the form is scrolled (formActions).
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") }), { msg }) : msg,
   );
   if (write) guardUnsaved(form);
   else readOnly(form);

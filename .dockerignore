@@ -2,16 +2,11 @@
 **/dist
 .git
 .github
-.env
-.env.*
+**/.env
+**/.env.*
 *.log
 coverage
 docs
 # The user guides are in the image: the console's help answers from them (GUIDE_DIR, see the Dockerfile).
 !docs/guide
 examples
-# The new console is a preview (CONSOLE_PREVIEW, off by default) and not in the image yet; its packages are not
-# installed in the image either (see the Dockerfile's install step), so `pnpm -r build` there must not see them.
-# The design tokens are in it: the classic console serves their fonts.
-apps/console
-packages/ui
