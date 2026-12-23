@@ -601,7 +601,7 @@ export function settingRows(adapter, c, write) {
   // takes again from a save's answer.
   const clearing = [];
   const resaved = [];
-  // Fields needed only with another setting's value: [field, control, its label's text, label].
+  // Fields needed only with another setting's value: [field, control, its label's name, label].
   const depends = [];
   const row = (f) => {
     const [label, help] = fieldText(f, adapter.id);
@@ -672,9 +672,9 @@ export function settingRows(adapter, c, write) {
     if (f.kind === "secret" && f.required && !f.onlyWith) input.required = !c?.secrets?.[f.name];
     const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
-    // Needed by another setting's value: named as required or optional as that setting stands (see needs).
-    // (Its label's own text node, 3: no global Node where tests build the rows without a browser.)
-    if (f.neededWith && shown.firstChild?.nodeType === 3) depends.push([f, input, shown.firstChild, label]);
+    // Needed by another setting's value: named as required or optional as that setting stands (see needs), in the
+    // name of the label (form.js field()).
+    if (f.neededWith && shown.fmParts?.name) depends.push([f, input, shown.fmParts.name, label]);
     return [shown, moved];
   };
   // A field used only with one choice of another (a header for one way of checking calls) shows only with it.
@@ -707,9 +707,9 @@ export function settingRows(adapter, c, write) {
   const clearedNow = () => clearing.flatMap((f) => f());
   /** Names each field needed only with another setting's value as required or optional, by `needed` (its names now). */
   const needs = (needed) => {
-    for (const [f, input, text, label] of depends) {
+    for (const [f, input, name, label] of depends) {
       const now = needed.includes(f.name);
-      text.data = now ? label : optionalText(f, label);
+      name.textContent = now ? label : optionalText(f, label);
       if (now) input.setAttribute("aria-required", "true");
       else input.removeAttribute("aria-required");
     }

@@ -613,7 +613,10 @@ test("Channels: «Switch on» is quiet while fields are missing and the main act
   }
 });
 
-/** A channel of `provider` saved with `connection` (settings, secrets), off; removed by `done`. */
+/**
+ * A channel of `provider` saved with `connection` (settings, secrets), off; removed by `done`, in a `finally` whose `try`
+ * holds every check, the first too: a channel left over changes what other tests count (an assistant's texts).
+ */
 async function channelWith(request, provider, connection) {
   const name = `Righe channel ${stamp()}${Math.random().toString(36).slice(2, 6)}`;
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
@@ -652,8 +655,8 @@ test("Channels: a row's «Switch on» with fields to fill in opens the window at
 
 test("Channels: «Switch on» in the window follows the choice of how calls are checked: with the header check no app secret is needed", async ({ page, request }) => {
   const ch = await channelWith(request, "whatsapp", {});
-  expect(ch.missing).toContain("appSecret");
   try {
+    expect(ch.missing).toContain("appSecret");
     await page.setViewportSize({ width: 1600, height: 900 });
     await signIn(page);
     await openPage(page, "channels");
@@ -683,8 +686,8 @@ test("Channels: «Switch on» in the window follows the choice of how calls are 
 
 test("Channels: «Switch on» in the window goes quiet when a required field saved before is emptied", async ({ page, request }) => {
   const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
-  expect(ch.missing).toEqual([]);
   try {
+    expect(ch.missing).toEqual([]);
     await page.setViewportSize({ width: 1600, height: 900 });
     await signIn(page);
     await openPage(page, "channels");
@@ -708,8 +711,8 @@ test("Channels: «Switch on» in the window goes quiet when a required field sav
 test("Channels: what a setting requires is counted as the window is typed: the signature's app secret, a template's language, the header's name", async ({ page, request }) => {
   // Saved complete with the header check: nothing missing.
   const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
-  expect(ch.missing).toEqual([]);
   try {
+    expect(ch.missing).toEqual([]);
     await page.setViewportSize({ width: 1600, height: 900 });
     await signIn(page);
     await openPage(page, "channels");
@@ -723,7 +726,7 @@ test("Channels: what a setting requires is counted as the window is typed: the s
     await expect(dlg.locator(`#missing-${ch.widget.id}`)).toBeHidden();
     // Its label says whether the app secret is needed, as the line counts it.
     const appSecret = dlg.locator('input[name="secrets.appSecret"]');
-    const named = () => appSecret.evaluate((el) => el.closest("label").firstChild.data);
+    const named = () => appSecret.evaluate((el) => document.getElementById(el.getAttribute("aria-labelledby")).textContent);
     await expect.poll(named).toBe("App secret (optional)");
     await expect(appSecret).not.toHaveAttribute("aria-required");
     // Meta's signature chosen: the app secret is needed now.
@@ -815,8 +818,8 @@ test("Channels: a moved provider address names the saved secrets it clears, judg
   // Instagram's two hosts, both allowed in production: another origin. Saved with its token and without its app secret,
   // «Switch on» saves, then stops at the app secret with the window open.
   const ch = await channelWith(request, "instagram", { settings: { accountId: "17841400000000000" }, secrets: { accessToken: "righe-test-token" } });
-  expect(ch.missing).toEqual(["appSecret"]);
   try {
+    expect(ch.missing).toEqual(["appSecret"]);
     await page.setViewportSize({ width: 1600, height: 900 });
     await signIn(page);
     await openPage(page, "channels");
@@ -861,8 +864,8 @@ test("Channels: a moved provider address names the saved secrets it clears, judg
 test("Channels: a provider address saved empty is asked for, and its default typed in moves nothing: no warning, the token kept", async ({ page, request }) => {
   // Required, so saved empty it is missing; for what saving clears the server reads it as its default.
   const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header", apiBaseUrl: null }, secrets: { accessToken: "righe-test-token" } });
-  expect(ch.missing).toEqual(["apiBaseUrl"]);
   try {
+    expect(ch.missing).toEqual(["apiBaseUrl"]);
     await page.setViewportSize({ width: 1600, height: 900 });
     await signIn(page);
     await openPage(page, "channels");

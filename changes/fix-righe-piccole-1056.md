@@ -1,4 +1,11 @@
-### Fixed
+### Changed
+
+- **Channel adapters: a field required only with some settings says so as data**, `neededWith: { field, value }` (any
+  value when `value` is absent) beside `onlyWith`, in the fields the API lists for each provider: the server counts it
+  as missing, and the console as the form is typed. It replaces an adapter's `requiredFor` (WhatsApp's app secret,
+  header name and template language).
+
+### Fixes
 
 - **Actions: «Ask the visitor before each call» stands right under Method and URL.** It follows the method until it is
   touched; under the headers it changed out of sight, so a new action seen ticked could be saved without asking once GET
@@ -29,13 +36,6 @@
   model's name in the readiness check's lines about searching official websites, stand between «» in Italian and “” in
   Chinese; in Quick setup, «Create» with no choice says so on a line above the cards instead of moving every card one
   place (the same in every list of choices).
-
-### Changed
-
-- **Channel adapters: a field required only with some settings says so as data**, `neededWith: { field, value }` (any
-  value when `value` is absent) beside `onlyWith`, in the fields the API lists for each provider: the server counts it
-  as missing, and the console as the form is typed. It replaces an adapter's `requiredFor` (WhatsApp's app secret,
-  header name and template language).
 
 ## Per i clienti
 
