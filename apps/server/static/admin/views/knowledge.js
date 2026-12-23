@@ -10,6 +10,8 @@ import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
 import { sourcePagesDialog } from "./sourcePages.js";
 import { assistantPicker, assistantsToAsk, givenToast, giveSource, unusedSource } from "./sourceUse.js";
+import { siteCheck } from "./siteCheck.js";
+import { problemLines } from "./syncProblem.js";
 import { outboundProblem } from "./webhooks.js";
 
 export async function knowledge(main) {
@@ -101,7 +103,7 @@ export async function knowledge(main) {
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
                   h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
-                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s), unusedSource(s)),
+                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, problemLines(s.syncError, s.type), s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s), unusedSource(s)),
                   h(
                     "td",
                     { "data-label": tx("Documents") },
@@ -177,6 +179,17 @@ export function partialRead(code, type, params = {}, goneRemoved = false) {
             tx("{0} pages could not be read, so the pages linked only from them were not reached: nothing was removed.", count),
           ),
       todo: tx("Sync again later; if it keeps happening, ask whoever runs the site why some pages do not open."),
+    };
+  }
+  if (code === "robots_closed") {
+    return {
+      said: plural(
+        params.count,
+        tx("The site asks automatic programs not to read the page its start page leads to (its robots.txt file): only the start page was read. The pages read before stay."),
+        tx("The site asks automatic programs not to read the {0} pages its start page leads to (its robots.txt file): only the start page was read. The pages read before stay.", fmtNumber(params.count)),
+      ),
+      todo: tx("Ask whoever runs the site to allow this assistant in that file."),
+      url: params.url,
     };
   }
   if (code === "start_unread") {
@@ -910,6 +923,7 @@ function sourceForm(done, assistants) {
   );
   const urlHint = tx("The site's start page, or a sitemap.");
   const urlField = field(tx("URL"), f.url, urlHint, tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
+  const site = siteCheck(f);
   const pagesField = field(tx("Max pages"), f.maxPages);
   const syncField = field(tx("Keep in sync"), f.sync);
   // How many pages or items and how often: filled in, and folded. For every type in the same place, the first row of
@@ -954,11 +968,12 @@ function sourceForm(done, assistants) {
     f.name.placeholder = tx("e.g. {0}", SOURCE_NAME_EXAMPLES()[f.type.value] ?? SOURCE_NAME_EXAMPLES().website);
     f.url.placeholder = tx("e.g. {0}", SOURCE_URL_EXAMPLES[f.type.value] ?? SOURCE_URL_EXAMPLES.website);
     // The start page and how a site is crawled: only for crawled sites.
-    const site = !isApi && !isFeed;
-    setHint(urlField, site ? urlHint : null);
+    const crawled = !isApi && !isFeed;
+    setHint(urlField, crawled ? urlHint : null);
     const help = urlField.querySelector(".hint-more");
-    help.hidden = !site;
-    if (!site) {
+    help.hidden = !crawled;
+    site.showType();
+    if (!crawled) {
       help.setAttribute("aria-expanded", "false");
       urlField.fmParts.help.hidden = true;
     }
@@ -1002,6 +1017,7 @@ function sourceForm(done, assistants) {
               // No page limit for documents added by hand or by the API (the field is hidden and off): the server's own.
               ...(pushed ? {} : { maxPages: Number(f.maxPages.value) }),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
+              ...(site.folders().length ? { leftOutFolders: site.folders() } : {}),
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
               ...(f.type.value === "suggestions" ? { feed: feedBox.value() } : {}),
             });
@@ -1023,6 +1039,7 @@ function sourceForm(done, assistants) {
     typeField,
     field(tx("Name"), f.name),
     urlField,
+    site.el,
     descriptionField,
     accessField,
     use?.el ?? null,

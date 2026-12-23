@@ -1314,6 +1314,15 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sp-folders .btn{flex:none}
 .sp-another{flex-wrap:nowrap}
 .sp-another input{flex:1;min-width:0}
+/* A site looked at before it is added (views/siteCheck.js). */
+.sc-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-3)}
+.sc-ask .btn{flex:none}
+.sc-out:not(:empty){margin-top:var(--space-3)}
+.sc-out>:last-child{margin-bottom:0}
+.sc-out ul{margin:var(--space-1) 0 0;padding-inline-start:20px}
+.sc-out .notice .btn{margin-top:var(--space-2)}
+.sc-folders>p{margin:0}
+.sc-list{display:grid;gap:var(--space-1);max-height:15rem;overflow-y:auto}
 /* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
