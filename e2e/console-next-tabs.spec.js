@@ -187,6 +187,30 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     await expect(signInField(page)).toBeVisible();
   });
 
+  test("a page with 401 in the place of whose the session is, once the recovery codes are saved: they stay, and Continue goes on once the server answers", async ({ page, context, request, baseURL }) => {
+    const who = await person(request, baseURL, { name: "Ada Neri", role: "owner" });
+    await page.goto("/console/");
+    await signIn(page, who);
+    await page.getByRole("button", { name: "Authenticator app" }).click();
+    await page.getByLabel("Enter the 6-digit code it shows").fill(code(((await page.locator("code").first().textContent()) ?? "").replace(/\s/g, "")));
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    const codes = page.getByRole("list", { name: "Recovery codes" });
+    await page.getByText("I have saved them").click();
+    allowConsoleError(page, /status of 401 |^pageerror: /);
+    await page.route("**/v1/admin/me", (route) => route.fulfill({ status: 401, contentType: "text/html", body: "<h1>Not here</h1>" }));
+    const goOn = page.getByRole("button", { name: "Continue" });
+    const refused = page.waitForResponse("**/v1/admin/me");
+    await goOn.click();
+    await refused;
+    await page.waitForTimeout(1000);
+    await expect(codes).toBeVisible();
+    await expect(signInField(page)).toHaveCount(0);
+    expect(await isSignedIn(context)).toBe(true);
+    await page.unroute("**/v1/admin/me");
+    await goOn.click();
+    await expect(theirs(page, who)).toBeVisible();
+  });
+
   for (const where of ["this tab", "another tab"])
     test(`Change account while a code is checked, and someone else signs in in ${where}: they stay signed in`, async ({ page, context, request, baseURL }) => {
       const first = await person(request, baseURL, { name: "Ada Neri", role: "owner", app: true });

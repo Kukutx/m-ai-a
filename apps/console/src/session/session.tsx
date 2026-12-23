@@ -226,7 +226,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     setState(over);
     void forget();
     // Why, once the server says.
-    void replacedSince(from).then((yes) => void (yes && now.current === over && setState({ ...over, replaced: true })));
+    void replacedSince(from).then((yes) => void (yes && now.current === over && setState({ status: "signed-out", ended: true, support: true, replaced: true })));
   }, [forget, setState]);
 
   /** Goes on with a session, once the server says who it is. False: something else happened meanwhile, or it is no longer `wanted`. */

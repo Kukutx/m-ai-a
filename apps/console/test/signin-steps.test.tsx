@@ -596,19 +596,6 @@ describe("an answer that comes late", () => {
     expect(endedSessions()).toEqual([SESSION.id]);
   });
 
-  it("over the recovery codes, a page with 401 in the place of who the session's is says so where the person is: the session is not over", async () => {
-    let inFront = true;
-    await toCodeStep({ "/auth/second-factor": () => json(CODES), "/v1/admin/me": () => (inFront ? new Response("<h1>Not here</h1>", { status: 401 }) : json({ tenantId: "ten_1", type: "user", id: "usr_1", role: "owner" })) });
-    fireEvent.click(await screen.findByRole("checkbox", { name: "I have saved them" }));
-    await press("Continue");
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.queryByLabelText("Password")).toBeNull();
-    expect([sessionId(), endedSessions()]).toEqual([null, []]);
-    inFront = false;
-    await press("Continue");
-    await waitFor(() => expect(sessionId()).toBe(SESSION.id));
-  });
-
   it("over the page that says how many recovery codes are left, a session that is over leads back to the sign-in", async () => {
     await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION, recoveryCodesLeft: 3 }), "/v1/admin/me": () => refused(401, "session_ended") });
     await press("Continue");
