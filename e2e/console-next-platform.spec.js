@@ -1092,6 +1092,80 @@ test.describe("the provider console's customers", () => {
     expect(at.off).toBeLessThan(1.5);
   });
 
+  test.describe("text at 125 %", () => {
+    test.use({ textScale: 1.25 });
+
+    for (const [width, height] of [
+      [950, 700],
+      [1366, 768],
+      [1526, 780],
+    ])
+      test(`${width} px: a customer's use stands beside its activity or under it, alike in every card and aligned with it`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await asOperator(page);
+        await signIn(page, "/console/");
+        await go(page, "/console/platform");
+        await expect(page.getByText("Ultimo accesso alla console 29 giorni fa")).toBeVisible();
+        const feet = await page.locator("main [data-slot=card-footer]").evaluateAll((all) =>
+          all.map((foot) => {
+            const use = [...foot.querySelectorAll("span")].find((s) => /^[\d.]+ conversazioni$/.test(s.textContent)).parentElement;
+            const [words, activity] = [[...use.children].map((s) => s.getBoundingClientRect()), use.previousElementSibling.getBoundingClientRect()];
+            const under = words[0].top >= activity.bottom - 1;
+            return { under, apart: Math.round(under ? Math.max(...words.map((r) => Math.abs(r.left - activity.left))) : Math.abs(words[0].right - words[1].right)) };
+          }),
+        );
+        expect(feet).toHaveLength(CUSTOMERS.length);
+        expect(new Set(feet.map((x) => x.under)).size, JSON.stringify(feet)).toBe(1);
+        expect(Math.max(...feet.map((x) => x.apart)), JSON.stringify(feet)).toBeLessThanOrEqual(1);
+      });
+
+    for (const width of [950, 1526])
+      test(`${width} px: the bars of today's use are as long as one another`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 780 });
+        await asOperator(page);
+        await signIn(page, "/console/");
+        await go(page, "/console/platform?view=list");
+        await expect(page.getByText("108%").filter({ visible: true }).first()).toBeVisible();
+        const bars = await page.locator("main [aria-hidden=true]:has(> [style*='--bar'])").filter({ visible: true }).evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().width)));
+        expect(bars.length).toBeGreaterThan(3);
+        expect(new Set(bars).size, JSON.stringify(bars)).toBe(1);
+      });
+
+    test("1526 px: a customer's figures stand on one line, however long the name of one", async ({ page }) => {
+      await page.setViewportSize({ width: 1526, height: 780 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/customers/ten_e2e_1/overview");
+      const values = page.locator("main [data-slot=card-title][data-variant^=figure]");
+      await expect(values).toHaveCount(4);
+      await page.evaluate(() => document.fonts.ready);
+      const tops = await values.evaluateAll((all) => all.map((v) => Math.round(v.getBoundingClientRect().top)));
+      expect(new Set(tops).size, JSON.stringify(tops)).toBe(1);
+    });
+
+    test("360 px: an address among the provider's details breaks after a sign", async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/settings");
+      const address = page.getByRole("definition").filter({ hasText: "www.example.org/sicurezza" });
+      await expect(address).toBeVisible();
+      const lines = await address.evaluate((dd) => {
+        const texts = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        while (texts.nextNode()) {
+          const at = texts.currentNode.data.indexOf("sicurezza");
+          if (at < 0) continue;
+          range.setStart(texts.currentNode, at);
+          range.setEnd(texts.currentNode, at + "sicurezza".length);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        }
+        return 0;
+      });
+      expect(lines).toBe(1);
+    });
+  });
+
   test("the operators' roles come with the list above them, which never pushes them down", async ({ page }) => {
     await asOperator(page);
     await signIn(page, "/console/");

@@ -21,10 +21,11 @@ import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
+import { useTiles } from "../shell/TileGrid";
 import { LongText } from "../shell/LongText";
 import { GrantsList } from "./GrantsPage";
 import { Half, Halves } from "./Halves";
-import { type Customer, ShareBar, StatusBadge, signals } from "./health";
+import { BudgetShare, type Customer, ShareBar, StatusBadge, signals } from "./health";
 import { CeilingValue, LifecycleNotice, LifecycleSection, Recoveries } from "./lifecycle";
 import { LogList } from "./LogPage";
 import { ManagementBadge, ManagementCard } from "./management";
@@ -141,6 +142,17 @@ function Figure({ title, value, detail }: { title: string; value: string; detail
   );
 }
 
+/** The figures in rows: the names of a row as tall as its longest, so its values stand on one line (TileGrid). */
+function FigureRows({ children }: { children: React.ReactNode }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  useTiles(ref);
+  return (
+    <div ref={ref} className="grid h-full grid-cols-1 gap-4 @lg/figures:grid-cols-2 @4xl/figures:grid-cols-4 wide-page:@4xl/figures:grid-cols-2">
+      {children}
+    </div>
+  );
+}
+
 function OverviewTab({ customer: c }: { customer: Customer }) {
   const i18n = useI18n();
   const { t, lang } = i18n;
@@ -179,12 +191,12 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
       </Halves>
       <Halves>
         <section aria-label={t("Figures")} className="@container/figures">
-          <div className="grid h-full grid-cols-1 gap-4 @lg/figures:grid-cols-2 @4xl/figures:grid-cols-4 wide-page:@4xl/figures:grid-cols-2">
+          <FigureRows>
             <Figure title={t("Conversations, last 30 days")} value={f.num(c.usage.conversations)} />
             <Figure title={t("Tokens, last 30 days")} value={compact(lang, tokens30)} detail={t("{0} in, {1} out", compact(lang, c.usage.inputTokens), compact(lang, c.usage.outputTokens))} />
             <Figure title={t("Tokens today")} value={compact(lang, h.tokensToday)} detail={h.budgetUsedToday !== null ? t("Fullest site: {0} of its budget", f.share(h.budgetUsedToday, 1)) : t("No daily budget")} />
             <Figure title={t("Waiting for a person")} value={f.num(h.handoffsWaiting)} detail={t("Visitors who asked for a person, now")} />
-          </div>
+          </FigureRows>
         </section>
         <FactList
           label={t("Activity")}
@@ -280,10 +292,7 @@ function SitesTab({ customer: c }: { customer: Customer }) {
         <div className="flex min-w-32 flex-col gap-1">
           <span>{s.dailyBudget ? t("{0} of {1} tokens", compact(lang, s.tokensToday), compact(lang, s.dailyBudget)) : t("{0} tokens", compact(lang, s.tokensToday))}</span>
           {s.dailyBudget ? (
-            <span className="flex items-center gap-2 text-sm text-muted-foreground">
-              <ShareBar share={s.tokensToday / s.dailyBudget} />
-              <span className="shrink-0">{f.share(s.tokensToday, s.dailyBudget)}</span>
-            </span>
+            <BudgetShare share={s.tokensToday / s.dailyBudget} figure={f.share(s.tokensToday, s.dailyBudget)} />
           ) : (
             <span className="text-sm text-muted-foreground">{t("No daily budget")}</span>
           )}
