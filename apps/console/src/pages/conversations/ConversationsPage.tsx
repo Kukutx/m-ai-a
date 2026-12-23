@@ -46,29 +46,11 @@ export interface ConversationPage {
 
 type Loaded = InfiniteData<ConversationPage, string | null>;
 
-/**
- * A list without a deleted conversation. The server reads the next page on from its cursor, the last conversation of
- * the page before, which must still exist: a page that ended on the deleted one goes on from the last conversation
- * still above it. With none left above it, the cursor stays, and the list is read again (forgetConversation).
- */
-export function withoutConversation(data: Loaded, id: string): Loaded {
-  let above: string | null = null;
-  const pages = data.pages.map((p) => {
-    const items = p.items.filter((c) => c.id !== id);
-    above = items.at(-1)?.id ?? above;
-    return p.nextCursor === id && above !== null ? { ...p, items, nextCursor: above } : { ...p, items };
-  });
-  const pageParams = data.pageParams.map((at, i) => (i > 0 && at === id ? pages[i - 1]!.nextCursor : at));
-  return { pages, pageParams };
-}
-
-/**
- * A deleted conversation leaves every list kept (each filter's) at once, without reading every page again; a list
- * that could only go on from it is read again.
- */
+/** A deleted conversation leaves every list kept (each filter's) at once, without reading them again: Load more goes on from where each page ended. */
 export function forgetConversation(client: QueryClient, key: (...parts: readonly unknown[]) => readonly unknown[], id: string): void {
-  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) => (data?.pages ? withoutConversation(data, id) : data));
-  void client.invalidateQueries({ queryKey: key("conversations"), predicate: (q) => Boolean((q.state.data as Loaded | undefined)?.pages?.some((p) => p.nextCursor === id)) });
+  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) =>
+    data?.pages ? { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((c) => c.id !== id) })) } : data,
+  );
 }
 
 /** The filters the server applies, by the API's names for them. */
