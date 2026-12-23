@@ -495,14 +495,25 @@ test.describe("Knowledge, computer", () => {
     expect((await admin(request, "GET", "/sources")).some((x) => x.id === s.id)).toBe(false);
   });
 
-  test("a source's two actions stand side by side at every width of the table", async ({ page }) => {
-    await openKnowledge(page);
-    for (const width of [1366, 1526, 1920]) {
-      await page.setViewportSize({ width, height: 900 });
-      const rows = await page.locator("main tbody [data-slot=row-actions]").evaluateAll((all) => all.map((el) => [...el.querySelectorAll("button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))));
-      const two = rows.filter((tops) => tops.length > 1);
-      expect(two.length, `${width} px`).toBeGreaterThan(1);
-      for (const tops of two) expect(new Set(tops).size, `${width} px: ${JSON.stringify(rows)}`).toBe(1);
+  test("a source's two actions stand side by side at every width of the table", async ({ page, request }) => {
+    // Its own sources, one with a name that takes all the room the table gives it.
+    const names = ["E2E two actions", "E2E two actions: regulations, resolutions and forms of the municipal offices open to the public"];
+    const made = [];
+    try {
+      for (const name of names) made.push(await admin(request, "POST", "/sources", { name, type: "answers", url: null, access: ["public"], maxPages: 1 }));
+      await openKnowledge(page);
+      for (const width of [1366, 1526, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const name of names) {
+          const row = page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
+          const actions = row.locator("[data-slot=row-actions]").getByRole("button");
+          await expect(actions, `${width} px, «${name}»`).toHaveCount(2);
+          const tops = await actions.evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
+          expect(new Set(tops).size, `${width} px, «${name}»: tops ${tops.join(", ")}`).toBe(1);
+        }
+      }
+    } finally {
+      for (const s of made) await admin(request, "DELETE", `/sources/${s.id}`);
     }
   });
 
