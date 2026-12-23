@@ -122,7 +122,7 @@ const EnvSchema = z.object({
   ANTHROPIC_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
   /**
    * *_PRIVATE: whether a provider may get the data of `private` assistants. true = yes, also for a
-   * service outside this network (a contracted provider your data-protection officer accepted);
+   * service outside this network (a contracted provider that may receive them);
    * false = no, it counts as outside even on a local address. Unset: by its address (models/location.ts).
    */
   ANTHROPIC_PRIVATE: bool.optional(),
@@ -418,9 +418,9 @@ const EnvSchema = z.object({
   /** Share of cases (percent) the last quality-test run must pass for the readiness check to count it as passed. */
   READINESS_EVAL_PASS_PERCENT: z.coerce.number().int().min(0).max(100).default(80),
   /**
-   * Whether the readiness check's privacy review (a person confirms the data-protection officer's review) blocks going
-   * live: `block`, or `advice` (the default, 1.0.55), where it stays a recommendation. The data-protection officer or a
-   * manager decides it for the installation.
+   * The readiness check's privacy review (a note of who reviewed how visitors' data is processed). `advice` (the
+   * default): listed apart, for when the contract is signed, never counted as open and asked once (1.0.57). `block`: it
+   * blocks going live and opens again when a setting it covers changes.
    */
   READINESS_PRIVACY_REVIEW: z.enum(["block", "advice"]).default("advice"),
   /** Serve the bundled widget scripts from /widget (disable when using a CDN). */

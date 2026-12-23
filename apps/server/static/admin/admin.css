@@ -1060,6 +1060,9 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .tool-text{white-space:pre-wrap;background:var(--code);border-radius:var(--radius-small);padding:6px 8px}
 .rd-body li .tool-text{margin:3px 0 4px}
 .ws-fold{color:var(--muted);font-style:italic;white-space:nowrap}
+.rd-later-group{display:grid;gap:4px;margin-top:8px}
+.rd-later-group>p{margin:0}
+.rd-later-group>.rd-list{margin-top:4px}
 .rd-widget+.rd-widget{margin-top:18px}
 .rd-widget h3{margin:0 0 8px;font-size:.9375rem}
 .rd-box{margin-top:8px}

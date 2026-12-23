@@ -101,7 +101,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "(`openai-compatible`: OpenAI, Ollama, vLLM, LM Studio, gateways). It serves the listed model aliases for this tenant " +
         "before the server's own models, which stay as failover. The key is stored encrypted and never returned. " +
         "Addresses on a private network need OUTBOUND_ALLOW_PRIVATE_NETWORKS=true on the server (without it every connection counts as outside). A model outside your network, and Claude always, can serve " +
-        "the `private` alias only with `trustedPrivate: true` (a provider your data-protection officer accepted); otherwise 400 with " +
+        "the `private` alias only with `trustedPrivate: true` (a provider that may receive private data); otherwise 400 with " +
         "`reason: \"private_external\"`. `region` (`eu`, `non_eu`, `unknown`) corrects where it processes the data when the default for its address is wrong; null keeps the default. " +
         "`eu` is refused (400, `reason: \"region_outside_eu\"` at `region`) where AWS Bedrock's address and model are outside the EU by default: an AWS Region outside the EU, " +
         "or an inference profile that may route outside it (`global.`, `us.`…, or `eu.` from London or Zurich). " +
