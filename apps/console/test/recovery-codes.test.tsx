@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Recovery codes are shown only once, at the sign-in that sets the authenticator app up: nothing that happens beside it
+// Recovery codes are shown only once, when the authenticator app is set up (at the sign-in, or by an operator who has to
+// set it up first): nothing that happens beside it
 // (someone signing in or out in another tab, a connection that comes and goes) takes them away before they are saved.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { ThemeProvider } from "../src/prefs";
 import { runOn } from "../src/session/api";
+import { SecondFactorSetup } from "../src/platform/SecondFactorSetup";
 import { SessionProvider, useSession } from "../src/session/session";
 import { SignIn } from "../src/signin/SignIn";
 import { browser, json, ME } from "./browser";
@@ -22,21 +24,19 @@ async function said(what: "in" | "out") {
   bus.close();
 }
 
-/** The console as main.tsx puts it together: the sign-in until someone is signed in, then their pages. */
+/** The console as main.tsx puts it together: the sign-in until someone is signed in, then their pages; an operator's: the app's set-up. */
 function Console() {
   const { state } = useSession();
   if (state.status === "loading") return null;
-  return state.status === "signed-in" ? <h1>{state.me.name}</h1> : <SignIn ended={state.ended} />;
+  if (state.status === "signed-out") return <SignIn ended={state.ended} />;
+  return (
+    <>
+      {state.expired ? <p>Sign in again</p> : null}
+      {state.me.type === "operator" ? <SecondFactorSetup me={state.me} onDone={async () => undefined} /> : <h1>{state.me.name}</h1>}
+    </>
+  );
 }
-
-/** Anna signs in and has just set the app up: her codes are on the page, and the session is in the browser's cookie. */
-async function atTheCodes() {
-  const b = browser((path) => {
-    if (path === "/auth/methods") return json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false });
-    if (path === "/auth/password") return json({ next: "done", session: b.signIn("A"), recoveryCodes: CODES });
-    return null;
-  });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const open = (client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) =>
   render(
     <I18nProvider initial="en" catalogs={CATALOGS}>
       <ThemeProvider>
@@ -48,6 +48,16 @@ async function atTheCodes() {
       </ThemeProvider>
     </I18nProvider>,
   );
+
+/** Anna signs in and has just set the app up: her codes are on the page, and the session is in the browser's cookie. */
+async function atTheCodes() {
+  const b = browser((path) => {
+    if (path === "/auth/methods") return json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false });
+    if (path === "/auth/password") return json({ next: "done", session: b.signIn("A"), recoveryCodes: CODES });
+    return null;
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  open(client);
   fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: ME.A.email } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -66,6 +76,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
   runOn(null);
   sessionStorage.clear();
+});
+
+describe("the recovery codes of an operator who sets the app up first", () => {
+  it("stay under a sign-in while someone else signs in in another tab", async () => {
+    const b = browser((path) => {
+      if (path === "/v1/admin/me/security") return json({ password: true, localPasswords: true, sso: false, totp: null, secondFactors: [], passkeys: [], recoveryCodesLeft: 0, sessions: [] });
+      if (path === "/v1/admin/me/totp") return json({ secret: "ABCD EFGH", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml,%3Csvg/%3E" });
+      if (path === "/v1/admin/me/totp/confirm") return json({ recoveryCodes: CODES });
+      return null;
+    });
+    b.signIn("O");
+    open();
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(await screen.findByLabelText("Enter the 6-digit code it shows"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await screen.findByRole("heading", { level: 1, name: "Recovery codes" });
+    b.signIn("B");
+    await said("in");
+    expect(screen.getByText("Sign in again")).toBeTruthy();
+    expect(shown()).toEqual(CODES);
+  });
 });
 
 describe("the recovery codes of a sign-in", () => {

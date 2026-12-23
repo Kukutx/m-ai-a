@@ -20,12 +20,17 @@
 - **Classic console: a refused code says why.** Where a code of the authenticator app confirms an action, and in **My
   account**, a right code that had just been used was called wrong. The console now says that it was already used and to
   wait for the next one; after too many checks in a short time it says to wait a few minutes.
-- **Recovery codes are not lost by the way.** They are shown once: until **I have saved them** is ticked, both consoles
-  ask before a reload or a sign-in in another tab takes them off the page, and **My account** in the classic console
-  before its window is closed.
+- **Closing the recovery codes asks first.** They are shown once: in the classic console, closing their window in **My
+  account** now asks first, until **I have saved them** is ticked. In both consoles a sign-in in another tab does not take
+  them off the page.
 - **New console: after too many wrong codes the sign-in says how many minutes to wait.** It said a few minutes; the
   classic console gives the number.
 - **A tab of the classic console goes on after the same person signed in again elsewhere.** On the browser's session (`CONSOLE_PREVIEW=true`), a tab whose session ended kept asking to sign in when one of its own requests had found that out before the person came back to it. It now looks again when it is looked at: the same person goes on with what they typed, and for anyone else the page is loaded again, once. Whoever stays on the page to keep what they typed reads in the form that nothing was saved and why, and saves it after signing in again; its button stayed busy before. A tab whose own sign-in ends does the same: it goes on with the browser's session only when that is the same person's, and the browser asks before typed text is lost. In the new console what is typed stays under a sign-in when someone else signs in in another tab.
 - **The new console stays signed in.** With `CONSOLE_PREVIEW=platform` or `true`, reloading the page, opening a new tab or following a link in a new one signed the person out. The new console now keeps the session in a cookie its page cannot read (`docs/access.md`, "The console session in the browser").
 
 ## Per i clienti
+
+### Correzioni
+
+- **Codici di recupero.** In **Il mio account**, chiudere la finestra con i codici prima di aver selezionato **Li ho salvati** ora
+  chiede conferma: i codici si vedono una volta sola.

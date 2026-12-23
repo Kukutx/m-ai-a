@@ -582,6 +582,49 @@ test("someone else signs in while a form is open: whoever stays is told that not
   expect(asked.prompts).toEqual(["beforeunload"]);
 });
 
+const CODES = Array.from({ length: 10 }, (_, i) => `${String(i).repeat(4)}-abcd-wxyz`);
+/** My account of a person on the cookie who has just set the authenticator app up: the window with their recovery codes. */
+async function atRecoveryCodes(page) {
+  // The answer to the app's right code, without an app: what the page does with the codes is looked at here.
+  await page.route("**/v1/admin/me/totp/confirm", (route) => route.fulfill({ json: { recoveryCodes: CODES } }));
+  await page.goto("/admin/#/account");
+  await page.locator("section.page:not(.pending)").getByRole("button", { name: /^(Set up|Configura)$/ }).click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.locator('input[autocomplete="current-password"]').fill(PW);
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.locator('input[name="code"]').fill("123456");
+  await dialog.locator('button[type="submit"]').click();
+  const list = dialog.locator("ol.codes li");
+  await expect(list).toHaveText(CODES);
+  return { dialog: dialog.filter({ has: page.locator("ol.codes") }), list };
+}
+
+for (const { lang, width, question, stay, leave, close } of [
+  { lang: "en", width: 1366, close: "Close", question: "Close without saving the recovery codes?", stay: "Cancel", leave: "Close anyway" },
+  { lang: "it", width: 390, close: "Chiudi", question: "Chiudere senza salvare i codici di recupero?", stay: "Annulla", leave: "Chiudi comunque" },
+])
+  test(`closing the recovery codes before they are saved asks first (${width} wide, ${lang})`, async ({ page, context, request, baseURL }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript((l) => localStorage.setItem("m-ai-a-admin-lang", l), lang);
+    await cookieOf(context, baseURL, await editorWithPassword(request, baseURL));
+    const { dialog, list } = await atRecoveryCodes(page);
+    const sure = page.getByRole("dialog", { name: question });
+    await dialog.getByRole("button", { name: close, exact: true }).click();
+    await expect(sure).toBeVisible();
+    // The question is whole on the screen, and nothing in it is wider than its window.
+    const box = await sure.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { in: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, wide: [el, ...el.querySelectorAll("*")].some((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== "inline") };
+    });
+    expect(box).toEqual({ in: true, wide: false });
+    await sure.getByRole("button", { name: stay }).click();
+    await expect(sure).toHaveCount(0);
+    await expect(list).toHaveText(CODES);
+    await page.keyboard.press("Escape");
+    await sure.getByRole("button", { name: leave }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  });
+
 for (const change of ["someone else signs in", "the same person signs in again after their sites were narrowed"]) {
   test(`recovery codes are on the page and ${change}: the browser asks first, and they stay until they are saved`, async ({ page, context, request, baseURL }) => {
     allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
@@ -589,27 +632,7 @@ for (const change of ["someone else signs in", "the same person signs in again a
     const email = await editorWithPassword(request, baseURL);
     const asked = browserAsks(page);
     await cookieOf(context, baseURL, email);
-    // The answer to the app's right code, without an app: what the page does with the codes is looked at here.
-    const codes = ["aaaa-bbbb-cccc", "dddd-eeee-ffff"];
-    await page.route("**/v1/admin/me/totp/confirm", (route) => route.fulfill({ json: { recoveryCodes: codes } }));
-    await page.goto("/admin/#/account");
-    await expect(title(page)).toHaveText("My account");
-    await page.locator("section.page:not(.pending)").getByRole("button", { name: "Set up", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Set up an authenticator app" });
-    await dialog.locator('input[autocomplete="current-password"]').fill(PW);
-    await dialog.getByRole("button", { name: "Continue" }).click();
-    await dialog.locator('input[name="code"]').fill("123456");
-    await dialog.getByRole("button", { name: "Confirm" }).click();
-    const list = dialog.locator("ol.codes li");
-    await expect(list).toHaveText(codes);
-
-    // Closing them asks first.
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    const sure = page.locator("dialog[open]").filter({ hasText: "Close without saving the recovery codes? They are not shown again." });
-    await sure.getByRole("button", { name: "Cancel" }).click();
-    await expect(sure).toHaveCount(0);
-    await expect(list).toHaveText(codes);
-
+    const { dialog, list } = await atRecoveryCodes(page);
     await steadyCount(page);
     if (change.startsWith("someone")) await cookieOf(context, baseURL, await editorWithPassword(request, baseURL));
     else {
@@ -625,7 +648,7 @@ for (const change of ["someone else signs in", "the same person signs in again a
       await signInAgain(page).getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(signInAgain(page)).toHaveCount(0);
     }
-    await expect(list).toHaveText(codes);
+    await expect(list).toHaveText(CODES);
 
     await dialog.getByLabel("I have saved them").check();
     await dialog.getByRole("button", { name: "Continue" }).click();
