@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { adminKeyForm, allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
+import { allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -37,6 +37,13 @@ async function visitor(request, baseURL, question, { person = false } = {}) {
     .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { ...headers, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
     .not.toMatch(/^(queued|running)$/);
   if (person) await post(`/v1/conversations/${conversation.id}/handoff`, { reason: "a question for the office" }, token);
+}
+
+/** Nobody waits for a person: a try of these tests that failed later on leaves its visitor waiting for the next one. */
+async function nobodyWaiting(request) {
+  const headers = { authorization: `Bearer ${key()}` };
+  const { items } = await (await request.get("/v1/admin/conversations?handoff=waiting&limit=100", { headers })).json();
+  for (const { id } of items) expect((await request.post(`/v1/admin/conversations/${id}/release`, { headers, data: {} })).ok()).toBe(true);
 }
 
 async function signIn(page, path = "/console/overview") {
@@ -111,6 +118,7 @@ test.describe("the Overview in the new console", () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
+    await nobodyWaiting(request);
     await visitor(request, baseURL, "How do I add the assistant to my website?");
     await visitor(request, baseURL, "What does the assistant do with my data?");
     await visitor(request, baseURL, "Can a person help me with my invoice?", { person: true });
@@ -304,16 +312,11 @@ test.describe("the Overview in the new console", () => {
     await expect(quick).toHaveAttribute("target", "_blank");
     const [tab] = await Promise.all([page.context().waitForEvent("page"), quick.click()]);
 
-    // The classic console asks for its own sign-in, then opens Quick setup itself, once: the address forgets it.
+    // The classic console goes on with the browser's session, without a sign-in of its own, and opens Quick setup
+    // itself, once: the address forgets it.
     const dialog = tab.getByRole("dialog", { name: "Quick setup" });
-    const login = tab.locator(".login");
-    await expect(login.or(dialog)).toBeVisible();
-    if (await login.isVisible()) {
-      const form = await adminKeyForm(tab);
-      await form.locator("input").fill(key());
-      await form.locator('button[type="submit"]').click();
-    }
     await expect(dialog).toBeVisible();
+    await expect(tab.locator(".login")).toHaveCount(0);
     await expect(tab).toHaveURL(/\/admin\/#\/overview$/);
     await tab.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
