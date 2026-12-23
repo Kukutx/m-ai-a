@@ -60,17 +60,21 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
       return document.removeEventListener("keydown", outside);
     }
     if (!isOpen() || panel.closest(".pending")) return;
-    if (e.target.closest?.("dialog")) return;
+    // A press in another window than the panel's is not one beside the panel.
+    const own = panel.closest("dialog");
+    if ((e.target.closest?.("dialog") ?? null) !== own) return;
     if (e.type === "click" ? panel.contains(e.target) || button.contains(e.target) || (e.detail && pressedIn) : e.key !== "Escape" || e.defaultPrevented) return;
     const inside = panel.contains(document.activeElement);
     chosen = null;
     show(false);
     // Over the list (a phone), the tap that closes the panel opens nothing under the finger. The console's own menu, a page's
     // title line and the keyboard are left alone.
-    if (e.type === "click" && e.detail && matchMedia("(max-width:600px)").matches && panel.closest(".page")?.contains(e.target) && !e.target.closest(".page-head")) {
+    if (e.type === "click" && e.detail && matchMedia("(max-width:600px)").matches && (own ?? panel.closest(".page"))?.contains(e.target) && !e.target.closest(".page-head,dialog>.top")) {
       e.preventDefault();
       e.stopPropagation();
     }
+    // This Escape closes the panel, the next one its window.
+    if (own && e.type === "keydown") e.preventDefault();
     if (inside && e.type === "keydown") button.focus({ preventScroll: true });
   };
   setCount(count);

@@ -140,6 +140,46 @@ test("the documents say how often answers cite them, and which ones are never ci
   });
 });
 
+test("on a phone the choices over the documents are behind «Filters», which closes by itself without closing the window", async ({ page, request }) => {
+  await withSite(request, async (source) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const row = page.locator("section.page:not(.pending) tr", { hasText: source.name });
+    await row.locator("button.row-head").click();
+    await row.getByRole("button", { name: "Documents", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: `${source.name} · documents` });
+    const button = dialog.getByRole("button", { name: /^Filters/ });
+    const show = dialog.getByLabel("Show", { exact: true });
+    await expect(button).toHaveText("Filters");
+    await expect(show).toBeHidden();
+    const first = dialog.locator("tbody tr").first();
+    const at = () => first.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await at();
+    await button.click();
+    await show.selectOption({ label: "Not used" });
+    await expect(button).toHaveText("Filters (1)");
+    await expect(dialog.getByText("No document matches.")).toBeVisible();
+    await show.selectOption({ label: "All" });
+    await expect(button).toHaveText("Filters");
+    await expect(first).toBeVisible();
+    expect(await at(), "the list under the panel does not move").toBe(before);
+    await expectAccessible(page, { include: "dialog[open]" });
+    // Escape closes the panel; the next one closes the window.
+    await show.press("Escape");
+    await expect(show).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(dialog).toBeVisible();
+    // A tap on the list closes it too, and opens nothing under the finger.
+    await button.click();
+    await dialog.locator("tbody tr").last().locator("button.row-head").click();
+    await expect(show).toBeHidden();
+    await expect(dialog.locator("tbody tr.open")).toHaveCount(0);
+    await button.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
+});
+
 test("a folder of the site is left out and used again", async ({ page, request }) => {
   await withSite(request, async (source, now) => {
     await signIn(page);

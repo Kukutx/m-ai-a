@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { address, api, ApiError, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, icon, markField, modal, present, rowMenu, safely, srOnly, viewerZone } from "../lib/ui.js";
-import { filterField } from "../lib/filters.js";
+import { filterField, filterPanel } from "../lib/filters.js";
 import { field, row } from "../lib/form.js";
 import { loadMarkdown, pageNodes } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
@@ -30,11 +30,11 @@ const folderProblem = (reason) =>
     too_many: tx("This source already leaves out as many folders as it can: use one of them again first."),
   })[reason] ?? null;
 
-/** A path of the site as a person reads it. */
+/** A path of the site as a person reads it; its first page by the site's name. */
 const pathOf = (url) => {
   try {
     const u = new URL(url);
-    return decodeURIComponent(u.pathname) + u.search;
+    return u.pathname === "/" && !u.search ? u.host : decodeURIComponent(u.pathname) + u.search;
   } catch {
     return url;
   }
@@ -74,7 +74,10 @@ export async function sourcePagesDialog(s) {
   const show = h("select", {}, h("option", { value: "all", text: tx("All") }), h("option", { value: "used", text: tx("In use") }), h("option", { value: "left_out", text: tx("Not used") }), h("option", { value: "cited", text: tx("Cited, the most cited first") }), h("option", { value: "never_cited", text: tx("Never cited") }));
   const period = h("select", {}, PERIODS().map(([value, text]) => h("option", { value, text, selected: value === PERIOD })));
   const foldersBtn = h("button", { class: "btn", type: "button", hidden: true, onclick: safely(() => openFolders()) });
-  const filters = h("div", { class: "row filters sp-filters" }, filterField(tx("Search titles and addresses"), search, { short: true }), filterField(tx("Show"), show), filterField(tx("Answers"), period), foldersBtn);
+  // On a phone the two choices are behind «Filters», beside the search, as on the console's pages.
+  const choices = h("div", { class: "filter-panel" }, filterField(tx("Show"), show), filterField(tx("Answers"), period));
+  const panel = filterPanel(choices);
+  const top = h("div", { class: "row sp-top" }, h("div", { class: "row filters sp-filters" }, filterField(tx("Search titles and addresses"), search, { short: true }), choices, panel.button), foldersBtn);
   const count = h("p", { class: "small muted sp-count", "aria-live": "polite" });
   const uses = h("p", { class: "small muted sp-count" });
   const rows = h("tbody");
@@ -97,7 +100,7 @@ export async function sourcePagesDialog(s) {
         cited.answers && show.value === "never_cited" ? tx("Never cited does not mean useless: perhaps nobody has asked about it yet.") : null,
       );
     // A source with nothing in it has nothing to look for.
-    filters.hidden = !pages && !folders;
+    top.hidden = !pages && !folders;
     table.hidden = !items.length;
     empty.hidden = items.length > 0;
     empty.textContent = pages && filtered() ? tx("No document matches.") : tx("No documents.");
@@ -136,7 +139,7 @@ export async function sourcePagesDialog(s) {
       const use = useButton(p, { small: true, leave: tx("Do not use"), use: tx("Use again") }, draw);
       const del = p.id && canChange ? { glyph: "trash", label: tx("Delete"), danger: true, run: (trigger) => safely(() => remove(p, tr))({ currentTarget: trigger }) } : null;
       tr.replaceChildren(
-        h("td", { dir: "auto" }, h("strong", { class: "sp-title", text: p.title }), p.url ? h("div", { class: "small muted sp-addr" }, address(pathOf(p.url))) : null, stateOf(p)),
+        h("td", { dir: "auto" }, h("strong", { class: "sp-title", text: p.title }), p.url ? h("div", { class: "small muted sp-addr" }, p.id ? h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, address(pathOf(p.url))) : address(pathOf(p.url))) : null, stateOf(p)),
         h("td", { class: "small", "data-label": tx("Cited"), "data-short": timesCited(p) }, ...citedOf(p)),
         h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
         h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
@@ -228,7 +231,10 @@ export async function sourcePagesDialog(s) {
     clearTimeout(typing);
     typing = setTimeout(safely(() => load(true)), SEARCH_WAIT_MS);
   };
-  show.onchange = period.onchange = safely(() => load(true));
+  show.onchange = period.onchange = safely(() => {
+    panel.setCount([show.value !== "all", period.value !== PERIOD].filter(Boolean).length);
+    return load(true);
+  });
 
   /** Shows one of the other views in the dialog, from its top; `back` returns to the list, where the person was. */
   let from = null;
@@ -462,5 +468,6 @@ export async function sourcePagesDialog(s) {
     list.replaceChildren(errorNotice(err));
     return;
   }
-  list.replaceChildren(...present(filters, count, uses, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
+  list.replaceChildren(...present(top, count, uses, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
+  panel.listen();
 }

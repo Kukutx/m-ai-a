@@ -1328,8 +1328,12 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 /* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog. */
-.sp-filters{margin-bottom:var(--space-2);align-items:center}
+.sp-top{margin-bottom:var(--space-2)}
+.sp-filters{min-width:0}
 .sp-filters input[type=search]{min-width:min(320px,100%)}
+/* «Filters» is as wide as the list; its panel, over it, needs room in a window with a short list. */
+@media (max-width:760px){.sp-filters{flex:1 1 100%}.sp-addr a{display:block;padding:3px 0}}
+@media (max-width:600px){.sp:has(.filter-panel.open){min-height:18rem}}
 .sp-count{margin:0 0 var(--space-2)}
 .sp-title{overflow-wrap:anywhere;font-weight:600}
 .sp-addr{overflow-wrap:anywhere}

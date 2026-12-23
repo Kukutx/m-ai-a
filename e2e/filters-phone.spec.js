@@ -110,7 +110,7 @@ test("each filter's name over its field, every field as wide as the list, nothin
       await page.evaluate((id) => (location.hash = `#/evals/${id}`), suite.id);
       await expect(shown(page)).toHaveAttribute("data-route", /^#\/evals\/./);
     } },
-    documents: { fields: ["Search titles and addresses", "Show"], go: fromRow("manual", "Documents") },
+    documents: { fields: ["Search titles and addresses", "Show", "Answers"], go: fromRow("manual", "Documents"), open: () => page.locator("dialog[open]").getByRole("button", { name: /^Filters/ }).click() },
     answers: { fields: ["Filter"], go: fromRow("answers", "Answers") },
   };
   try {
