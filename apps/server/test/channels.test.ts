@@ -1656,6 +1656,161 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     });
   });
 
+  describe("a photo or a voice message waits a moment for the words that may follow it, where the assistant answers (1.0.58)", () => {
+    const voice = (address: string) => msg(address, null, { kind: "audio" });
+    const photo = (address: string, caption: string | null = null) => msg(address, caption, { kind: "image" });
+    /** `work` with waits that no test sees the end of: what goes meanwhile did not wait. Then the usual ones again, as after a restart. */
+    const waiting = async (work: () => Promise<void>) => {
+      await s.channels!.stop();
+      s.channels!.start({ timing: { ...TIMING, quietMs: 60_000, batchMaxMs: 120_000 } });
+      try {
+        await work();
+      } finally {
+        await s.channels!.stop();
+        s.channels!.start({ timing: TIMING });
+      }
+    };
+    const got = async (address: string, n: number, widget = widgetId) => {
+      await waitFor(() => sentTo(address, widget).length >= n, 10_000, `${n} texts to ${address}`);
+      await s.channels!.idle();
+      return sentTo(address, widget);
+    };
+    /** Once a pass has looked at all that arrived: what still waits, and what was sent. */
+    const looked = async (address: string, widget = widgetId) => {
+      const { id } = (await threadOf(address, widget))!;
+      await s.channels!.idle();
+      s.channels!.wake(id);
+      await s.channels!.idle();
+      return { left: (await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${id} AND state = 'waiting'`).length, sent: sentTo(address, widget) };
+    };
+    /** What waits arrived so many seconds earlier: the `first` of it, or all. */
+    const older = async (address: string, seconds: number, first = false) => {
+      const { id } = (await threadOf(address))!;
+      await sql`UPDATE channel_inbound SET created_at = created_at - make_interval(secs => ${seconds}) WHERE id IN (
+        SELECT id FROM channel_inbound WHERE thread_id = ${id} AND state = 'waiting' ORDER BY created_at LIMIT ${first ? 1 : 100})`;
+    };
+
+    it("its question comes right after it: it is not asked for, and is answered", async () => {
+      model.handler = null;
+      await waiting(async () => {
+        await play([photo("+390890")]);
+        expect(await looked("+390890")).toEqual({ left: 1, sent: [] });
+        await play([msg("+390890", "Is this the form?")]);
+        expect(await got("+390890", 1)).toEqual([T.more.captionOnly]);
+        // An album sent photo by photo, its words with the second one.
+        await play([photo("+390891")]);
+        expect(await looked("+390891")).toEqual({ left: 1, sent: [] });
+        await play([photo("+390891", "And this one?")]);
+        expect(await got("+390891", 1)).toEqual([T.more.captionOnly]);
+      });
+      expect(await got("+390890", 2)).toEqual([T.more.captionOnly, expect.stringContaining("Answer to: Is this the form?")]);
+      expect(await got("+390891", 2)).toEqual([T.more.captionOnly, expect.stringContaining("Answer to: And this one?")]);
+    }, 60_000);
+
+    it("alone it gets its line after the quiet time, and a burst that does not end after the longest wait; also when the server restarts meanwhile", async () => {
+      await waiting(async () => {
+        await play([photo("+390892")]);
+        await play([photo("+390892"), voice("+390892")]);
+        await older("+390892", 59);
+        expect(await looked("+390892")).toEqual({ left: 3, sent: [] });
+        // Another one: a new quiet time for all of them.
+        await play([photo("+390892")]);
+        await older("+390892", 2, true);
+        expect(await looked("+390892")).toEqual({ left: 4, sent: [] });
+        await older("+390892", 60);
+        s.channels!.wake((await threadOf("+390892"))!.id);
+        expect(await got("+390892", 2)).toEqual([T.unread.image, T.unread.audio]);
+        expect((await looked("+390892")).left).toBe(0);
+
+        await play([photo("+390893")]);
+        await play([photo("+390893")]);
+        await older("+390893", 115, true);
+        expect(await looked("+390893")).toEqual({ left: 2, sent: [] });
+        await older("+390893", 5, true);
+        s.channels!.wake((await threadOf("+390893"))!.id);
+        expect(await got("+390893", 1)).toEqual([T.unread.image]);
+        expect((await looked("+390893")).left).toBe(0);
+
+        await play([photo("+390879")]);
+        expect(await looked("+390879")).toEqual({ left: 1, sent: [] });
+        await older("+390879", 60);
+        s.channels!.wake((await threadOf("+390879"))!.id);
+        expect(await got("+390879", 1)).toEqual([T.unread.image]);
+
+        await play([photo("+390894")]);
+        expect(await looked("+390894")).toEqual({ left: 1, sent: [] });
+      });
+      expect(await got("+390894", 1)).toEqual([T.unread.image]);
+    }, 60_000);
+
+    it("while the answer to their words is written: said at once, for that answer", async () => {
+      let go!: () => void;
+      const gate = new Promise<void>((ok) => (go = ok));
+      model.handler = async function* (r) {
+        if (r.question === "Slow one") await gate;
+        yield { type: "text", text: `Answer to: ${r.question}` };
+      };
+      try {
+        const before = model.requests.length;
+        await play([msg("+390895", "Slow one")]);
+        await waitFor(() => model.requests.length > before, 10_000, "the answer to start");
+        await waiting(async () => {
+          await play([photo("+390895"), voice("+390895")]);
+          expect(await got("+390895", 1)).toEqual([T.more.captionOnly]);
+          expect((await looked("+390895")).left).toBe(0);
+          go();
+          await got("+390895", 2);
+          // Answered: nothing of theirs is still to be answered.
+          await play([photo("+390895")]);
+          expect(await looked("+390895")).toEqual({ left: 1, sent: [T.more.captionOnly, expect.stringContaining("Answer to: Slow one")] });
+        });
+        expect(await got("+390895", 3)).toEqual([T.more.captionOnly, expect.stringContaining("Answer to: Slow one"), T.unread.image]);
+      } finally {
+        go();
+        model.handler = null;
+      }
+    }, 60_000);
+
+    it("whatever else they send ends the wait, its line first; with a person of the team, or the channel off, there is none", async () => {
+      model.handler = null;
+      const w = await channelWidget("No wait desk");
+      const at = { widget: w.id, secret: w.secret };
+      await play([msg("+390896", "Hello?")], at);
+      await got("+390896", 1, w.id);
+      const conv = (await threadOf("+390896", w.id))!.conversation_id;
+      await waiting(async () => {
+        await play([photo("+390897")]);
+        expect(await looked("+390897")).toEqual({ left: 1, sent: [] });
+        await play([msg("+390897", "STOP")]);
+        // Nothing more goes to them, not even that line.
+        expect(await got("+390897", 1)).toEqual([T.stopped]);
+        expect(await looked("+390897")).toEqual({ left: 0, sent: [T.stopped] });
+        await play([photo("+390898")]);
+        expect(await looked("+390898")).toEqual({ left: 1, sent: [] });
+        await play([msg("+390898", "7")]);
+        expect(await got("+390898", 1)).toEqual([T.unread.image]);
+        await play([msg("+390887", "7")]);
+        expect(await looked("+390887")).toEqual({ left: 1, sent: [] });
+        await play([photo("+390887")]);
+        expect(await got("+390887", 1)).toEqual([T.unread.image]);
+
+        // Taken over while it waits, then with the person.
+        const first = sentTo("+390896", w.id);
+        await play([photo("+390896")], at);
+        expect(await looked("+390896", w.id)).toEqual({ left: 1, sent: first });
+        await admin("POST", `/conversations/${conv}/reply`, { content: "Which form?", displayName: "Marco" }, 201);
+        const all = [...first, T.unread.image, T.joined.replace("{name}", "Marco"), "Marco: Which form?"];
+        expect(await got("+390896", all.length, w.id)).toEqual(all);
+        await play([voice("+390896")], at);
+        expect(await got("+390896", all.length + 1, w.id)).toEqual([...all, T.unread.audio]);
+
+        await admin("POST", `/widgets/${w.id}/pause`, { mode: "notice" }, 200);
+        await play([photo("+390899")], at);
+        expect(await got("+390899", 1, w.id)).toEqual([T.unread.image]);
+      });
+    }, 60_000);
+  });
+
   it("splits a long answer between paragraphs and lists its sources under it", async () => {
     const src = await admin("POST", "/sources", { name: "Comune", type: "manual" }, 201);
     await admin("PUT", `/sources/${src.id}/documents`, { title: "Registry office hours", url: "https://example.com/registry", content: "The registry office is open from 9 to 12, Monday to Friday." }, 200);

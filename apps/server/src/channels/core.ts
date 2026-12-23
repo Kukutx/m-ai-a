@@ -858,6 +858,21 @@ export class ChannelService {
       }
       return false;
     };
+    /** Whether the answer to words of theirs asked before is being written. */
+    const writing = async (): Promise<boolean> => {
+      const [r] = await sql`
+        SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
+          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
+      return Boolean(r);
+    };
+    /** Nothing written and nothing pressed: a photo, a voice message, a file without words. */
+    const wordless = (r: InboundRow) => !["text", "choice", "start", "reopen"].includes(r.kind) && !r.text?.trim();
+    /** How much longer these messages wait for more of the same burst: a moment of quiet, or until the first has waited long enough. */
+    const quietLeft = (burst: InboundRow[]): number => {
+      const at = burst.map((x) => x.created_at.getTime());
+      const left = Math.min(this.timing.quietMs - (now - Math.max(...at)), this.timing.batchMaxMs - (now - Math.min(...at)));
+      return left > 0 ? left + 20 : 0;
+    };
     for (const [i, r] of rows.entries()) {
       if (ctx.answered?.has(r.id)) continue;
       if (late(r)) {
@@ -959,13 +974,22 @@ export class ChannelService {
       // with it (a caption, once per conversation) or next to it, the line says that those are answered: one for all the
       // kinds of a burst, and only where the assistant answers, neither while a person has the chat nor while the channel is
       // off (once per conversation too). Never no line at all for a photo next to words: a Yes to an erasure typed after it
-      // would then be no doubt (act).
+      // would then be no doubt (act). Where the assistant answers, one that nothing followed waits for their words as long
+      // as words wait for more; whatever else they send or press ends the wait, so the line keeps its place before it.
       const group = UNREAD_GROUP[r.kind as UnreadKind] ?? "other";
       const caption = r.text?.trim() ?? "";
       const off = ctx.widget.paused_at && conv.mode !== "human";
       if (caption || off ? !ctx.t.told_kinds.includes(group) : await this.unreadDue(ctx, group)) {
+        const answers = conv.mode !== "human" && !off;
+        const words = answers && (caption || (await wordsNextTo(i)) || (await writing()));
+        if (answers && !words && !texts.length && rows.slice(i + 1).every((x) => wordless(x) || late(x))) {
+          const left = quietLeft(rows.filter((x) => wordless(x) && !late(x)));
+          if (left) {
+            this.wake(ctx.t.id, left);
+            continue;
+          }
+        }
         const t = (await this.texts(ctx)).channel;
-        const words = conv.mode !== "human" && !off && (caption || (await wordsNextTo(i)));
         if (!words) await this.queue(ctx, { source: `in:${r.id}:${group}`, kind: "unread", parts: [{ text: t.unread[group], convert: this.plain(ctx) }] });
         else if (await this.unreadDue(ctx, "words")) await this.queue(ctx, { source: `in:${r.id}:${group}:words`, kind: "unread", parts: [{ text: t.more.captionOnly, convert: this.plain(ctx) }] });
         await this.saveThread(ctx, { told_kinds: [...new Set([...ctx.t.told_kinds, group])] });
@@ -996,19 +1020,13 @@ export class ChannelService {
       return;
     }
     // People write in pieces: ask after a moment of quiet, or once the first piece has waited long enough.
-    const newest = Math.max(...texts.map((x) => x.row.created_at.getTime()));
-    const oldest = Math.min(...texts.map((x) => x.row.created_at.getTime()));
-    const quietLeft = this.timing.quietMs - (now - newest);
-    const maxLeft = this.timing.batchMaxMs - (now - oldest);
-    if (quietLeft > 0 && maxLeft > 0) {
-      this.wake(ctx.t.id, Math.min(quietLeft, maxLeft) + 20);
+    const left = quietLeft(texts.map((x) => x.row));
+    if (left) {
+      this.wake(ctx.t.id, left);
       return;
     }
     // While an answer is being written, what arrives waits and is asked as one question afterwards.
-    const [writing] = await sql`
-      SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
-        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
-    if (writing) return;
+    if (await writing()) return;
     const subject = channelSubject(ctx.t.id);
     try {
       const result = await startAnswer(this.s, {

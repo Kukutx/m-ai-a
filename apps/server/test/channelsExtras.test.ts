@@ -2297,10 +2297,11 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
         await s.channels!.idle();
         const spy = vi.spyOn(s.channels as unknown as Inside, step).mockRejectedValue(new Error("the process ended"));
         await play(w, [press(address, yes, ago(2)), msg(address, null, { kind: "image", ...ago(1) })]);
+        // The photo's line waits a moment for words: the pass that sends it is the one that would put the question.
+        await waitFor(async () => !(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id} AND state = 'waiting'`).length, 10_000, "the photo read");
         await waitFor(() => spy.mock.calls.length >= 1, 10_000, "the pass to end");
         await s.channels!.idle();
         spy.mockRestore();
-        expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id} AND state = 'waiting'`, step).toHaveLength(0);
         expect(await owed(t), step).toBe(1);
         // Found by the sweep, which every process runs.
         await s.channels!.sweep();
@@ -2446,7 +2447,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     it("from the server that has the chat: one that held it too long neither brings the question back nor withdraws a newer one", async () => {
       const w = await channelWidget("Two servers desk", { dataCommands: true });
       const channels = s.channels as unknown as Inside;
-      const other = anotherProcess();
+      const other = anotherProcess() as ReturnType<typeof anotherProcess> & { timing: object };
+      other.timing = { ...other.timing, ...TIMING };
       const pass = async (id: string) => expect(await other.pass(id)).toBe(true);
       /** An option of the question the other server put. */
       const option = (address: string, label: string) => optionsOf(w, address).find((c) => c.label === label)!.id;
@@ -2487,6 +2489,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
             if (now) held = true;
             const long = async () => {
               await leaseOut(t.id);
+              // Long enough for the photo's line, which waits a moment for words.
+              await sleep(TIMING.quietMs + 50);
               await meanwhile({ address, id: t.id, no });
             };
             if (now && step === "forgetAgain") await long();
@@ -2499,7 +2503,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
             await waitFor(() => held, 10_000, "the pass held up");
             await s.channels!.idle();
             if (what === "has done nothing yet") {
-              expect(sentTo(w, address).slice(2), step).toEqual([]);
+              // Held up as the question is put, a pass before it has sent the line; the photo's waited for words.
+              expect(sentTo(w, address).slice(2), step).toEqual(k ? [kept] : []);
               await leaseOut(t.id);
               s.channels!.wake(t.id);
             }
@@ -2681,6 +2686,33 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       } finally {
         looked.mockRestore();
       }
+    }, 60_000);
+
+    it("to a Yes typed after a photo whose line still waits for their words (1.0.58)", async () => {
+      const w = await channelWidget("Photo waits desk", { dataCommands: true });
+      const { t } = await askToErase(w, "+391395");
+      const pressed = await askToErase(w, "+391396");
+      await s.channels!.stop();
+      s.channels!.start({ timing: { ...TIMING, quietMs: 60_000, batchMaxMs: 120_000 } });
+      try {
+        // Pressed, it can only be the answer to the question, and the photo came before it.
+        for (const [address, { id }, also, said, left] of [
+          ["+391395", t, msg("+391395", T.more.eraseYes), [T.unread.image, ...ASKED_AGAIN], [1, 0]],
+          ["+391396", pressed.t, press("+391396", pressed.yes), [T.more.erased], [0, 1]],
+        ] as const) {
+          await play(w, [msg(address, null, { kind: "image" })]);
+          await s.channels!.idle();
+          expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${id} AND state = 'waiting'`).toHaveLength(1);
+          expect(sentTo(w, address)).toHaveLength(2);
+          await play(w, [also]);
+          expect(await lines(w, address, said.length), address).toEqual(said);
+          expect([await conversationsOf(id), await erasuresOf(id)]).toEqual(left);
+        }
+      } finally {
+        await s.channels!.stop();
+        s.channels!.start({ timing: TIMING });
+      }
+      await lastYesErases(w, "+391395", t);
     }, 60_000);
 
     it("beside an operator who deletes the conversation or erases the person as it is put: neither ends the other", async () => {
@@ -2878,9 +2910,9 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       const w = await channelWidget("No after a voice message desk", { dataCommands: true });
       const { t, go } = await answering(w, "+391431", "Slow before a voice message");
       await play(w, [msg("+391431", null, { kind: "audio" })]);
-      expect(await lines(w, "+391431", 2)).toEqual([T.more.eraseKept, T.unread.audio]);
+      expect(await lines(w, "+391431", 2)).toEqual([T.more.eraseKept, T.more.captionOnly]);
       await play(w, [msg("+391431", "No thanks")]);
-      const all = [T.more.eraseKept, T.unread.audio, T.more.eraseKept];
+      const all = [T.more.eraseKept, T.more.captionOnly, T.more.eraseKept];
       expect(await lines(w, "+391431", 3)).toEqual(all);
       expect(await owed(t)).toBe(0);
       go();
