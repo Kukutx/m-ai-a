@@ -236,14 +236,18 @@ describe("trend", () => {
     );
     const chart = screen.getByRole("group", { name: "Two lines" });
     await act(async () => chart.focus());
-    const mark = (row: Element) => [...row.querySelector("span")!.classList].filter((c) => c.startsWith("bg-") || c === "rounded-full").join(" ");
+    // The area's mark is a block, the line's a line: told apart without their colours.
+    const mark = (row: Element) => {
+      const drawn = row.querySelector('[data-slot="series-mark"]')!.firstElementChild;
+      return drawn && [...drawn.classList].filter((c) => /^(bg|h)-/.test(c)).join(" ");
+    };
     const rows = [...chart.querySelectorAll('[data-slot="trend-tip"] > div')].slice(1);
     expect(rows.map((row) => [row.textContent, mark(row)])).toEqual([
-      ["Conversations: 8", "rounded-full bg-chart-1"],
-      ["Handed over: 2", "rounded-full bg-chart-2"],
-      ["Resolved: 4", ""],
+      ["Conversations: 8", "h-2.5 bg-chart-1"],
+      ["Handed over: 2", "h-(--second) bg-chart-2"],
+      ["Resolved: 4", null],
     ]);
-    expect([...document.querySelectorAll('[data-slot="trend-legend"] li')].map(mark)).toEqual(["rounded-full bg-chart-1", "rounded-full bg-chart-2"]);
+    expect([...document.querySelectorAll('[data-slot="trend-legend"] li')].map(mark)).toEqual(["h-2.5 bg-chart-1", "h-(--second) bg-chart-2"]);
   });
 
   it("is one tab stop whose arrow keys, Home and End read the days", async () => {

@@ -193,6 +193,27 @@ function widestLabel(days: readonly string[], ruler: SVGTextElement | null, size
   return widest || guessLabel(days, size)
 }
 
+/** How thick a second series is drawn, in the chart and in its mark. */
+const SECOND = 2.4
+
+/**
+ * Says which series a name or a figure is by the shape it has in the chart, not by its colour alone: a filled block for
+ * the area, a line as thick as the chart's for the second one. As tall as a line of its text, so it stands with the
+ * first of a name that breaks, and printed too, where a browser leaves fills out. Without a `tone`, its room only.
+ */
+function SeriesMark({ tone }: { tone?: TrendSeries["tone"] }) {
+  return (
+    <span aria-hidden="true" data-slot="series-mark" className="flex h-lh w-3.5 shrink-0 items-center">
+      {tone ? (
+        <span
+          className={cn("w-full [print-color-adjust:exact]", tone === "main" ? "h-2.5 rounded-xs bg-chart-1" : "h-(--second) rounded-full bg-chart-2")}
+          style={{ "--second": `${SECOND}px` } as React.CSSProperties}
+        />
+      ) : null}
+    </span>
+  )
+}
+
 /** Where a box `boxW` wide starts: centred over `at`, kept inside a chart `W` wide (at its start when wider). */
 function boxStart(at: number, boxW: number, W: number): number {
   return Math.max(0, Math.min(at - boxW / 2, W - boxW))
@@ -375,7 +396,7 @@ function TrendChart({
                 <path d={line} fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
               </g>
             ) : (
-              <path key={s.label} d={line} fill="none" className="stroke-chart-2" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+              <path key={s.label} d={line} fill="none" className="stroke-chart-2" strokeWidth={SECOND} strokeLinecap="round" strokeLinejoin="round" />
             )
           })}
           {active !== null ? (
@@ -403,10 +424,10 @@ function TrendChart({
             style={{ "--at": `${place?.x ?? 0}px`, "--top": `${place?.y ?? 0}px` } as React.CSSProperties}
           >
             <div className="font-semibold">{box.title}</div>
-            {/* A mark says which line of the chart a figure is: one that is not drawn has its room only. */}
+            {/* A figure the chart does not draw has the room of a mark only. */}
             {box.lines.map((l, i) => (
               <div key={i} className="flex items-start gap-1.5">
-                <span className={cn("mt-[calc((1lh_-_--spacing(2))/2)] size-2 shrink-0", series[i] && ["rounded-full", series[i].tone === "main" ? "bg-chart-1" : "bg-chart-2"])} />
+                <SeriesMark tone={series[i]?.tone} />
                 {l}
               </div>
             ))}
@@ -420,16 +441,13 @@ function TrendChart({
   )
 }
 
-/**
- * The legend of a trend: a short mark in each series' colour, on the first line of its name. In a card's header it has the
- * whole width, under the title and what stands beside it.
- */
+/** The legend of a trend: each series' mark and name. In a card's header it has the whole width, under the title and what stands beside it. */
 function TrendLegend({ series, className }: { series: readonly Pick<TrendSeries, "label" | "tone">[]; className?: string }) {
   return (
     <ul data-slot="trend-legend" className={cn("col-span-full flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground", className)}>
       {series.map((s) => (
         <li key={s.label} className="flex items-start gap-2">
-          <span aria-hidden="true" className={cn("mt-[calc((1lh_-_--spacing(1))/2)] h-1 w-4 shrink-0 rounded-full", s.tone === "main" ? "bg-chart-1" : "bg-chart-2")} />
+          <SeriesMark tone={s.tone} />
           {s.label}
         </li>
       ))}

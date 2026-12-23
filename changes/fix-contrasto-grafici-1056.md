@@ -16,6 +16,8 @@
 - **New console (preview): the box with a chart's day looks like tooltips and menus.** It is light in the light console and
   dark in the dark one, where it was the other way round, and the chart shows through it a little. «Resolved by the
   assistant» has no dot in it any more: the dot said it was a line of the chart, and there is none.
+- **New console (preview): the chart's legend and a day's box tell the two series apart without colours.** The mark is a
+  filled block for the area and a line for the line, as in the chart, on paper too.
 - **New console (preview): on a phone the chart's legend uses the card's whole width.** It was held beside the period and
   broke names in two with room to spare. A name that still breaks has its mark on its first line.
 - **New console (preview): on a touch screen «Show» in a password field answers over 44 × 44 px,** as every other button.
@@ -40,6 +42,8 @@
 - **Nuova console (anteprima): il riquadro con i valori di un giorno del grafico è come i suggerimenti e i menu:** chiaro
   nella console chiara, scuro in quella scura. Prima era il contrario. Il punto colorato c'è solo accanto ai valori che il
   grafico disegna: «Risolte dall'assistente» non ha una linea e non lo ha più.
+- **Nuova console (anteprima): nella legenda del grafico e nel riquadro di un giorno i due valori si distinguono anche senza
+  colori.** Il segno ha la forma che si vede nel grafico: pieno per l'area, una lineetta per la linea. Si vede anche in stampa.
 - **Nuova console (anteprima): sul telefono la legenda del grafico usa tutta la larghezza del riquadro.** I nomi non vanno
   più a capo quando c'è posto.
 - **Nuova console (anteprima): su telefono e tablet «Mostra» nel campo della password è più facile da toccare.** L'aspetto

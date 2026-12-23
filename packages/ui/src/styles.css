@@ -293,7 +293,8 @@
   /* The dot before a status label's words is a fill, and so is the line between a menu's groups. */
   [data-slot="badge"] > span[aria-hidden="true"]:empty,
   [data-slot="dropdown-menu-separator"],
-  [data-slot="separator"] {
+  [data-slot="separator"],
+  [data-sidebar="separator"] {
     background-color: CanvasText;
   }
   /* A chart's drawings, whose colours the browser leaves alone too, are in the theme's text colour. */
@@ -321,6 +322,15 @@
   }
   path.stroke-chart-2 {
     stroke-dasharray: 6 7;
+  }
+  /* The dots of a period of one day: the second is hollow. */
+  .fill-chart-1 {
+    fill: CanvasText;
+  }
+  .fill-chart-2 {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-width: 2;
   }
   .bg-chart-1 {
     background-color: CanvasText;

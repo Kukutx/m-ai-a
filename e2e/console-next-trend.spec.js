@@ -1,5 +1,6 @@
-// The trend of Overview's card, on the screen: its legend has the card's whole width under the title, a mark stands with the
-// first line of the name it belongs to, and the box of a day marks only the figures the chart draws, all aligned.
+// The trend of Overview's card, on the screen: its legend has the card's whole width under the title; a mark has the shape
+// of its series in the chart and stands with the first line of the name it belongs to; and the box of a day marks only the
+// figures the chart draws, all aligned.
 import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -49,15 +50,26 @@ for (const [width, height, text] of [
         const above = Math.max(title.bottom, period.bottom);
         if (!near(legend.top, above + parseFloat(rowGap))) out.push(`the legend starts ${legend.top - above} under what is over it`);
         for (const row of card.querySelectorAll("[data-slot=trend-legend] li, [data-slot=trend-tip] > div:not(:first-child)")) {
-          const [mark, lines] = [box(row.querySelector("span")), words(row)];
+          const room = row.querySelector("[data-slot=series-mark]");
+          const [mark, lines] = [box(room.firstElementChild ?? room), words(row)];
           if (long && new Set(lines.map((r) => Math.round(r.top))).size < 2) out.push(`«${row.textContent.slice(0, 20)}» does not break`);
           if (!near(mark.top + mark.height / 2, lines[0].top + lines[0].height / 2)) out.push(`the mark of «${row.textContent.slice(0, 20)}» is ${mark.top + mark.height / 2 - lines[0].top - lines[0].height / 2} from the middle of its first line`);
         }
         const day = [...card.querySelectorAll("[data-slot=trend-tip] > div:not(:first-child)")];
         const starts = day.map((row) => Math.round(words(row)[0].left));
         if (new Set(starts).size !== 1) out.push(`the day's figures start at ${starts.join(", ")}`);
-        const marked = day.map((row) => getComputedStyle(row.querySelector("span")).backgroundColor !== "rgba(0, 0, 0, 0)").join(" ");
-        if (marked !== "true true false") out.push(`marks before the day's figures: ${marked}`);
+        // Told apart without their colours: a block for the area, a line as thick as the chart's for the line. In a print too.
+        const thick = Number(card.querySelector("[data-slot=trend-chart] path.stroke-chart-2").getAttribute("stroke-width"));
+        const shape = (row) => {
+          const drawn = row.querySelector("[data-slot=series-mark]").firstElementChild;
+          if (!drawn) return "none";
+          const { width, height } = box(drawn);
+          const { backgroundColor, printColorAdjust } = getComputedStyle(drawn);
+          if (backgroundColor === "rgba(0, 0, 0, 0)" || printColorAdjust !== "exact") return "not printed";
+          return Math.abs(height - thick) < 0.05 && width > 12 ? "line" : height > 9 && width > 12 ? "block" : `${width} by ${height}`;
+        };
+        for (const [name, rows, shapes] of [["the day's figures", day, "block line none"], ["the legend's names", [...card.querySelectorAll("[data-slot=trend-legend] li")], "block line"]])
+          if (rows.map(shape).join(" ") !== shapes) out.push(`marks before ${name}: ${rows.map(shape).join(" ")}`);
         return out;
       }, names === "long");
       expect(wrong, names).toEqual([]);

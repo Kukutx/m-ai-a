@@ -193,9 +193,11 @@ organisation if it works with any accent; the contrast test runs every pair with
   alone: they are the console's own light or dark, which may be the opposite of the contrast theme's, so a drawing that
   says something takes the theme's (`CanvasText`, `Canvas`), and every icon the colour of the words beside it, whatever colour
   a component or a page gives it. A state is in a word or a shape as well as in a colour.
-- **A trend's marks** (`TrendLegend`, `TrendChart`) say which line of the chart a name or a figure is, so a figure the
-  chart does not draw has none, only the room of one: all start on one line. A mark stands with the first line of its
-  name, and the legend has the card's whole width under the title (`e2e/console-next-trend.spec.js`).
+- **A trend's marks** (`SeriesMark` in `chart.tsx`, the same in the legend and in a day's box) say which series of the chart
+  a name or a figure is, by its shape as well as its colour, printed too: a filled block for the area, a line as thick as
+  the chart's for the line. A figure the chart does not draw has none, only the room of one: all start on one line. A
+  mark stands with the first line of its name, and the legend has the card's whole width under the title
+  (`e2e/console-next-trend.spec.js`).
 - **What floats over the page** (a tooltip, a menu, the box of a chart's day) is light: the panel's colour with the page
   showing through a little, blurred and evened out, a thin edge and the theme's large shadow, the same in the classic
   console (`float-surface` in `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind

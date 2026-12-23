@@ -276,8 +276,11 @@ async function* panels(page) {
   }
 }
 
-/** A page with the console's own light, then dark, chosen, each under a light and under a dark contrast theme. */
-async function* choices(page, path) {
+/**
+ * A page with the console's own light, then dark, chosen, each under a light and under a dark contrast theme. `here` is
+ * something only that page shows: without a session the console shows its sign-in at any address.
+ */
+async function* choices(page, path, here) {
   await page.mouse.move(0, 0);
   for (const own of ["light", "dark"]) {
     await page.emulateMedia({ forcedColors: "none" });
@@ -285,7 +288,7 @@ async function* choices(page, path) {
     await page.goto("/healthz");
     await page.evaluate((own) => localStorage.setItem("m-ai-a-console-theme", own), own);
     await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(here).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.classList.contains("dark")), "the console's own choice").toBe(own === "dark");
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ forcedColors: "active", colorScheme });
@@ -445,7 +448,7 @@ test("a contrast theme: a password's «Show» reads as pressed", async ({ page, 
   const show = page.getByRole("button", { name: "Show password" });
   const unread = [];
   await signIn(page, "/console/gallery");
-  for await (const where of choices(page, "/console/gallery/sign-in?screen=signin")) {
+  for await (const where of choices(page, "/console/gallery/sign-in?screen=signin&poweredByName=Gallery", page.locator(".signin-powered", { hasText: "Gallery" }))) {
     const off = await png(show);
     await show.click();
     await expect(show).toHaveAttribute("aria-pressed", "true");
@@ -488,12 +491,27 @@ test("a contrast theme: a trend's lines, and the marks that name them, are told 
   await signIn(page, "/console/gallery");
   const wrong = [];
   for await (const { panel, where } of panels(page)) {
-    const mark = panel.locator('[data-slot="trend-legend"] li > span');
+    const mark = panel.locator('[data-slot="trend-legend"] [data-slot="series-mark"] > span');
     const line = panel.locator('[data-slot="trend-chart"] svg path[fill="none"]');
     for (const [name, one, whole] of [["the first mark", mark.nth(0), true], ["the first line", line.nth(0), true], ["the second mark", mark.nth(1), false], ["the second line", line.nth(1), false]]) {
       const { share, gaps } = await drawn(page, blank, one);
       if (whole ? share < 0.9 || gaps : share < 0.3 || share > 0.9 || !gaps) wrong.push(`${name}, ${where}: ${share.toFixed(2)} drawn, ${gaps} gaps`);
     }
+    // No page has a period of one day, whose two values are dots, or the side menu's line between two parts.
+    const [ink, paper, ...said] = await panel.evaluate((panel) => {
+      const svg = panel.querySelector('[data-slot="trend-chart"] svg');
+      const sheet = panel.appendChild(document.createElement("i"));
+      sheet.style.cssText = "color: CanvasText; background-color: Canvas";
+      const line = panel.appendChild(document.createElement("hr"));
+      line.dataset.sidebar = "separator";
+      const dots = [1, 2].map((n) => svg.appendChild(document.createElementNS(svg.namespaceURI, "circle")));
+      dots.forEach((dot, i) => dot.setAttribute("class", `fill-chart-${i + 1}`));
+      const [on, first, second, between] = [sheet, ...dots, line].map((el) => getComputedStyle(el));
+      const colours = [on.color, on.backgroundColor, first.fill, second.fill, second.stroke, between.backgroundColor];
+      for (const el of [sheet, line, ...dots]) el.remove();
+      return colours;
+    });
+    if (said.join() !== [ink, paper, ink, ink].join()) wrong.push(`${where}: a one-day chart's dots and the side menu's line: ${said.join(", ")}`);
   }
   expect(wrong).toEqual([]);
 });
@@ -528,7 +546,8 @@ test("a contrast theme: Overview's charts and link buttons, and a running widget
     const either = ({ deployments: [first], ...model }) => ({ ...model, deployments: [{ ...first, available: true }, { ...first, id: "second", available: false }] });
     await route.fulfill({ response, json: (await response.json()).map(either) });
   });
-  const main = page.locator("main");
+  // The sign-in page's has no id.
+  const main = page.locator("main#main");
   await signIn(page, "/console/overview");
   // Whether a model is set up is in a word, not in its badge's colour alone, which goes in a contrast theme.
   await page.getByText("Model types", { exact: true }).click();
@@ -536,7 +555,7 @@ test("a contrast theme: Overview's charts and link buttons, and a running widget
   await expect(models.first()).toBeVisible();
   const said = await models.evaluateAll((all) => all.map((el) => [...el.childNodes].filter((n) => !n.classList?.contains("sr-only")).map((n) => n.textContent).join("").includes("not configured")));
   expect(said).toEqual(said.map((_, i) => i % 2 === 1));
-  for await (const where of choices(page, "/console/overview?days=7")) {
+  for await (const where of choices(page, "/console/overview?days=7", main.getByRole("heading", { level: 1 }))) {
     for (const what of await unreadDrawings(page, blank, main, [0.8, 0.03, 0])) wrong.push(`Overview, ${where}: ${what}`);
     const link = page.getByRole("link", { name: "Go to the requests" });
     const shown = await sidesShown(page, blank, link, (el) => (el.style.opacity = "0"));
@@ -549,7 +568,7 @@ test("a contrast theme: Overview's charts and link buttons, and a running widget
     const response = await route.fetch();
     await route.fulfill({ response, json: (await response.json()).map((widget) => ({ ...widget, paused: null })) });
   });
-  for await (const where of choices(page, "/console/widgets")) {
+  for await (const where of choices(page, "/console/widgets", main.getByRole("heading", { level: 1 }))) {
     const dot = main.locator('[data-slot="badge"]').filter({ hasText: "Running", visible: true }).first().locator("> span");
     await expect(dot).toBeVisible();
     for (const what of await unreadDots(page, blank, dot)) wrong.push(`Widgets, ${where}: ${what}`);
@@ -596,8 +615,7 @@ test("a contrast theme: an icon reads as the words beside it, and the line betwe
         .map((icon) => `${icon.closest("[data-slot]")?.dataset.slot}: ${icon.getAttribute("class")}`),
     );
   // The sign-in page has a style sheet of its own, and in it the language menu's icons.
-  for await (const where of choices(page, "/console/")) {
-    await expect(page.locator('[data-variant="field"] svg').first()).toBeVisible();
+  for await (const where of choices(page, "/console/", page.locator('.signin-page [data-variant="field"] svg').first())) {
     for (const icon of await strange(page.locator("body"))) wrong.push(`the sign-in page, ${where}: ${icon} keeps a colour of its own`);
   }
   await signIn(page, "/console/gallery");
@@ -637,6 +655,7 @@ test("a contrast theme: a menu, a tooltip and the box of a chart's day have an e
     for (const [name, opener, key, slot] of [
       ["the tooltip", panel.getByRole("button", { name: "Tooltip", exact: true }), null, "tooltip-content"],
       ["the menu", panel.getByRole("button", { name: "DropdownMenu", exact: true }), "Enter", "dropdown-menu-content"],
+      ["the menu in a menu", panel.getByRole("button", { name: "DropdownMenu", exact: true }), "Enter", "dropdown-menu-sub-content"],
       ["the day's box", panel.locator('[data-slot="trend-chart"] [role="group"]'), null, "trend-tip"],
     ]) {
       const box = panel.locator(`[data-slot="${slot}"]`);
@@ -649,6 +668,12 @@ test("a contrast theme: a menu, a tooltip and the box of a chart's day have an e
       });
       await opener.focus();
       if (key) await page.keyboard.press(key);
+      if (slot === "dropdown-menu-sub-content") {
+        await expect(panel.getByRole("menuitem").first()).toBeFocused();
+        await page.keyboard.press("End");
+        await expect(panel.locator('[data-slot="dropdown-menu-sub-trigger"]')).toBeFocused();
+        await page.keyboard.press("ArrowRight");
+      }
       await expect(box).toBeVisible();
       // Without the surface its classes give it: what is left is said by its name in the kit alone.
       const [ground, paper] = await box.evaluate((el) => {
