@@ -4,7 +4,7 @@ Per il personale del fornitore che gestisce il servizio per più organizzazioni:
 alle loro richieste di assistenza e aggiorna i dati del fornitore. Non servono competenze tecniche: basta un account
 da operatore con un ruolo della piattaforma e la verifica in due passaggi.
 
-Indice: [Come si apre](#come-si-apre) · [Clienti](#clienti) · [La pagina di un cliente](#la-pagina-di-un-cliente) ·
+Indice: [Come si apre](#come-si-apre) · [Clienti](#clienti) · [Nuovo cliente](#nuovo-cliente) · [La pagina di un cliente](#la-pagina-di-un-cliente) ·
 [Gestito da noi o solo stato](#gestito-da-noi-o-solo-stato) · [Accesso di assistenza](#accesso-di-assistenza) · [Operatori del fornitore](#operatori-del-fornitore) ·
 [Registro della piattaforma](#registro-della-piattaforma) · [Impostazioni del fornitore](#impostazioni-del-fornitore) ·
 [Che cosa non vedi](#che-cosa-non-vedi)
@@ -40,8 +40,33 @@ riga dell'elenco, riporta:
 - **Ultimi 30 giorni**: conversazioni e token.
 - **Oggi**: i token usati oggi e una barra con la quota del limite giornaliero del suo sito più carico.
 - **Da controllare**: ciò su cui qualcuno dovrebbe intervenire, ciascuno con il link alla scheda che lo mostra:
-  proprietari senza verifica in due passaggi, nessun proprietario, siti non pronti, siti oltre il limite giornaliero,
+  invito al primo proprietario scaduto o non partito, proprietari senza verifica in due passaggi, nessun proprietario, siti non pronti, siti oltre il limite giornaliero,
   fonti in errore, visitatori in attesa di un operatore. Se non c'è nulla: **Tutto in ordine**.
+
+## Nuovo cliente
+
+**Nuovo cliente**, in alto a destra in **Clienti**, compare agli amministratori del fornitore e al ruolo Operazioni.
+Servono pochi dati; logo, siti, limiti ed etichette si impostano dopo.
+
+1. Scrivi il **Nome dell'organizzazione**. Se avete già un cliente con lo stesso nome la finestra lo dice: se è
+   un'altra organizzazione, prosegui.
+2. Scegli il **Tipo di organizzazione**: per un ente pubblico la console del cliente parla di uffici e servizi, per le
+   altre usa parole neutre.
+3. Indica nome ed e-mail del **primo proprietario**, la persona che avvia la console e poi invita i colleghi, e la
+   lingua dell'invito. Se usa già la console per un'altra organizzazione, quell'accesso resta com'è: qui ne riceve uno
+   separato, con una sua password.
+4. Lascia **Solo stato** oppure, se concordato con il cliente, scegli **Gestito da noi**: l'invito lo dice al
+   proprietario e gli spiega dove fermare gli ingressi.
+5. Scrivi il codice della tua app di autenticazione e scegli **Crea e invita**.
+
+Si apre la pagina del cliente. In alto un riquadro dice a chi è andato l'invito, fino a quando vale (72 ore) e che non è
+ancora stato accettato. Finché nessuno lo accetta puoi scegliere **Invia di nuovo** o **Correggi l'indirizzo**: in
+entrambi i casi il link inviato prima smette subito di funzionare. Un invito scaduto, o un'e-mail non partita, compare
+anche in **Da controllare**. Se il server non invia e-mail, o se l'e-mail non parte, la finestra ti mostra il link una
+sola volta: consegnalo in un modo che legga solo quella persona.
+
+Quando il proprietario imposta la password il riquadro sparisce, e con lui il suo indirizzo: da quel momento le persone
+e i loro indirizzi sono del cliente. Che cosa vede la persona invitata: [Per iniziare](per-iniziare.md#la-prima-volta).
 
 ## La pagina di un cliente
 

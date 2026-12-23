@@ -569,7 +569,7 @@ When the page says this server does not send e-mail, the addresses are saved but
 
 ### Offices and groups
 
-**Groups** (or **Offices**, under **Activity**) splits requests for a person between the teams of your organization. Until you add one, everything works as before: one queue for everyone. The page's name is chosen at its bottom (**Call them**: **Offices** for a public body, **Groups** for any other team); Quick setup with the public services template chooses **Offices**.
+**Groups** (or **Offices**, under **Activity**) splits requests for a person between the teams of your organization. Until you add one, every request goes to everyone who may answer. A public body reads **Offices**, any other organization **Groups**: the type of organization (**Settings**) decides it, without anybody choosing. From the first group on the word stays; you change it beside the list, in **Name in the console**.
 
 For each group (**New group**):
 

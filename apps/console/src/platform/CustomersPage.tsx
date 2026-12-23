@@ -26,7 +26,9 @@ import { LoadError } from "../shell/ErrorNotice";
 import { FilterBar, type SelectFilter } from "../sites";
 import { type Customer, ShareBar, StatusBadge, signals, stopped } from "./health";
 import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
+import { NewCustomerButton } from "./NewCustomer";
 import { PlatformHeading } from "./PlatformHeading";
+import { usePlatformCan } from "./platformSession";
 import type { CustomerManagement, CustomersSearch, CustomerStatus } from "./search";
 import { ago, compact, counted, fullTime } from "./words";
 
@@ -60,6 +62,7 @@ export function CustomersPage() {
     getNextPageParam: (last) => last.nextCursor,
     placeholderData: keepPreviousData,
   });
+  const mayCreate = usePlatformCan()("platform:tenants.write");
   const go = (change: CustomersSearch) => void navigate({ to: "/platform", search: clean({ ...search, ...change }), replace: true });
   const rows = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const filtered = Boolean(search.q || search.status || search.management);
@@ -93,9 +96,16 @@ export function CustomersPage() {
         title={t("Customers")}
         description={t("Every organisation you serve: its state, its activity and what needs a look.")}
         more={t("Figures only: no conversations, visitors or people's addresses.")}
-        // It changes how the page shows them, not which: beside the title, apart from the filters.
-        actions={<ViewSwitch view={view} onView={(v) => go({ view: v })} />}
-        phoneActions={false}
+        // The view changes how the page shows them, not which: beside the title, apart from the filters (on a phone, there).
+        actions={
+          <>
+            <div className="hidden sm:block">
+              <ViewSwitch view={view} onView={(v) => go({ view: v })} />
+            </div>
+            <NewCustomerButton />
+          </>
+        }
+        phoneActions={mayCreate}
       />
       <div className="flex flex-col gap-4">
         <FilterBar
@@ -137,7 +147,7 @@ export function CustomersPage() {
               </EmptyMedia>
               <EmptyTitle>{filtered ? t("No customer matches") : t("No customers yet")}</EmptyTitle>
               <EmptyDescription>
-                {filtered ? t("Try another name, or show every state.") : t("A customer appears here once it is created through the platform API.")}
+                {filtered ? t("Try another name, or show every state.") : mayCreate ? t("Create the first one with «New customer»: its owner gets an invitation.") : t("A customer appears here once someone who may create one does.")}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -395,12 +405,14 @@ function AllInOrder() {
 
 /**
  * What needs a look, one per line, each leading to the tab that shows it: a long one wraps where there is no room. A
- * customer suspended or about to be deleted says so first, and is never «all in order».
+ * customer suspended or about to be deleted, or whose first owner has not come in yet, says so first, and is never «all
+ * in order».
  */
 function SignalLines({ h, customer }: { h: TenantHealth; customer: Customer }) {
   const i18n = useI18n();
   const list = signals(i18n, h);
-  const state = stopped(i18n, customer);
+  // Said without a warning: nothing to do yet, but nothing in order either.
+  const state = stopped(i18n, customer) ?? (h.ownerInvitation === "pending" ? i18n.t("Waiting for the first owner") : null);
   if (!list.length && !state) return <AllInOrder />;
   return (
     <ul className="flex flex-col gap-1.5 text-sm">

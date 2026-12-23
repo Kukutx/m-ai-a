@@ -651,13 +651,13 @@ export function LinkInvalidStep({ forgotPassword, onNew, onBack }: { forgotPassw
   return (
     <AuthLayout
       title={t("This link no longer works")}
-      description={t("It has expired, was already used or was replaced by a newer one.")}
+      // Before the button: it sends nothing to somebody invited who has no password yet.
+      description={`${t("It has expired, was already used or was replaced by a newer one.")} ${t("If it was an invitation, ask whoever invited you to send a new one.")}`}
       back={{ onClick: onBack }}
     >
       <Button wrap type="button" variant="flat" size="xl" className="w-full" onClick={onNew}>
         {forgotPassword ? t("Ask for a new link") : t("Go to the sign-in page")}
       </Button>
-      <p className="mt-4.5 text-center text-sm text-muted-foreground">{t("If it was an invitation, ask whoever invited you to send a new one.")}</p>
     </AuthLayout>
   );
 }

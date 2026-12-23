@@ -27,6 +27,7 @@ import { type Customer, ShareBar, StatusBadge, signals, stopped } from "./health
 import { CeilingValue, LifecycleNotice, LifecycleSection, Recoveries } from "./lifecycle";
 import { LogList } from "./LogPage";
 import { ManagementBadge, ManagementCard } from "./management";
+import { OwnerInvitationNotice } from "./NewCustomer";
 import { PlatformHeading } from "./PlatformHeading";
 import { usePlatformCan } from "./platformSession";
 import { CUSTOMER_TABS, type CustomerTab, isCustomerTab } from "./search";
@@ -100,6 +101,7 @@ export function CustomerPage() {
         }
       />
       <LifecycleNotice customer={c} />
+      <OwnerInvitationNotice customer={c} />
       <Tabs value={current} onValueChange={(v) => void navigate({ to: "/platform/customers/$tenantId/$tab", params: { tenantId, tab: v }, replace: true })}>
         <TabsList aria-label={t("Parts of the customer's page")}>
           {tabs.map((x) => (
@@ -146,7 +148,8 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
   const f = formats(lang);
   const h = c.health;
   if (!h) return <NoHealth />;
-  const list = signals(i18n, h);
+  // The open invitation of its first owner has a notice of its own, above.
+  const list = signals(i18n, { ...h, ownerInvitation: null });
   const tokens30 = c.usage.inputTokens + c.usage.outputTokens;
   return (
     <div className="flex flex-col gap-8">
@@ -168,7 +171,7 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
               </ul>
             </AlertDescription>
           </Alert>
-        ) : stopped(i18n, c) ? null : (
+        ) : stopped(i18n, c) || h.ownerInvitation ? null : (
           <p className="flex items-center gap-2 text-muted-foreground">
             <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
             {t("All in order: no site blocked, no source failing, every owner with two-step verification.")}

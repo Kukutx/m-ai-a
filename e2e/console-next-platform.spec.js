@@ -718,14 +718,18 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].inc
       await step(page, `filters-${size.replace(/\W+/g, "-")}`);
     });
 
-    test("the view is chosen at the end of the title's row, and the last activity takes two lines", async ({ page }) => {
+    test("the view and «New customer» stand at the end of the title's row, and the last activity takes two lines", async ({ page }) => {
       await asOperator(page);
       await signIn(page, "/console/");
       const title = await page.getByRole("heading", { level: 1, name: "Clienti" }).locator("xpath=../..").boundingBox();
       const views = page.locator('[data-slot="toggle-group"][aria-label="Vista"]').filter({ visible: true });
       await expect(views).toHaveCount(1);
       const box = await views.boundingBox();
-      expect(Math.round(title.x + title.width - box.x - box.width), "from the switch to the end of the title's row").toBe(0);
+      const create = await page.getByRole("button", { name: "Nuovo cliente" }).boundingBox();
+      expect(Math.round(title.x + title.width - create.x - create.width), "from «New customer» to the end of the title's row").toBe(0);
+      const gap = create.x - box.x - box.width;
+      expect(gap, "from the switch to «New customer»").toBeGreaterThan(0);
+      expect(gap, "from the switch to «New customer»").toBeLessThanOrEqual(24);
       expect(box.y + box.height, "the switch, above the end of the title's row").toBeLessThanOrEqual(title.y + title.height + 1);
       const search = await page.getByRole("searchbox").boundingBox();
       expect(search.y, "the search, below the title's row").toBeGreaterThan(title.y + title.height);

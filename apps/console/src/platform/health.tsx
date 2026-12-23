@@ -31,6 +31,8 @@ export interface Signal {
 /** What an operator should look at, most pressing first; none when all is in order. */
 export function signals({ t, plural }: Pick<I18n, "t" | "plural">, h: TenantHealth): Signal[] {
   const out: Signal[] = [];
+  if (h.ownerInvitation === "expired") out.push({ tone: "attention", tab: "overview", text: t("First owner's invitation expired") });
+  if (h.ownerInvitation === "not_sent") out.push({ tone: "attention", tab: "overview", text: t("First owner's invitation not sent") });
   if (h.people.ownersWithoutSecondFactor > 0)
     out.push({ tone: "attention", tab: "people", text: plural(h.people.ownersWithoutSecondFactor, "{0} owner without two-step verification", "{0} owners without two-step verification") });
   if (h.people.owners === 0) out.push({ tone: "attention", tab: "people", text: t("No owner") });

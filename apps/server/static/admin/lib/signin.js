@@ -1111,10 +1111,10 @@ function linkInvalidView(leave) {
     {
       title: tx("This link no longer works"),
       back: backLink(() => leave(render)),
-      lead: tx("It has expired, was already used or was replaced by a newer one."),
+      // Before the button: it sends nothing to somebody invited who has no password yet.
+      lead: `${tx("It has expired, was already used or was replaced by a newer one.")} ${tx("If it was an invitation, ask whoever invited you to send a new one.")}`,
     },
     next,
-    h("p", { class: "login-links", text: tx("If it was an invitation, ask whoever invited you to send a new one.") }),
   );
   // "Ask for a new link" where the server sends them; the sign-in page otherwise.
   const offer = (forgot) => {

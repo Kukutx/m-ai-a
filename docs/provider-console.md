@@ -3,7 +3,8 @@
 The provider's operators (the staff of whoever runs a multi-tenant installation, each with a platform role) work in
 a section of the new console at `/console/platform/`. It shows every organisation the installation serves, its
 state, its activity and what needs a look, with figures only: an operator never sees a conversation, a visitor, a
-person's address or the content of a knowledge source there. Entering one organisation's own console is support
+person's address or the content of a knowledge source there (the one address they enter themselves, a new customer's
+first owner's, shows until it is accepted: [A new customer](#a-new-customer)). Entering one organisation's own console is support
 access: into a customer that entrusted its management to the provider («Managed by us», see
 [How we look after each customer](#how-we-look-after-each-customer)) an operator enters at once; into any other, only
 when one of its owners approves a request, and only on an installation where `SUPPORT_ACCESS` is on.
@@ -42,9 +43,38 @@ checks every call against the role as well.
 | Platform log | What every operator, platform key and the shared token did, newest first, by kind or customer | `platform:log.read` | owner, operations |
 | Provider settings | The vendor details every customer sees (changed with `platform:vendor.write`), the sign-in floor under every customer, and the platform keys (with `platform:keys.manage`) | `platform:vendor.read` | all |
 
-The console reads in this release, except the vendor details, the management of each customer (and entering a
+The console reads in this release, except the vendor details, [a new customer](#a-new-customer), the management of each customer (and entering a
 managed one) and a customer's [lifecycle](#a-customers-lifecycle). Inviting operators and platform keys go through the
 platform API ([api.md](api.md#platform-api)).
+
+## A new customer
+
+**New customer** on *Customers* (`platform:tenants.write`: owner, operations) asks for the organisation's name and kind
+(`sector`: public body or not, which decides the built-in words, «Offices» for its groups included), its first owner's
+name and e-mail, the invitation's language, how we look after it and, optionally, the provider's own identifier. It calls
+`POST /v1/platform/tenants` with `owner` (1.0.59):
+
+- **No admin key.** The first owner gets a set-password link, 72 hours, by e-mail in the language chosen; the answer and
+  the page never hold a link that was e-mailed. When the server sends no e-mail, or the e-mail fails, the link is shown
+  once, to hand over.
+- **All or nothing.** The customer, its owner, the link and the entries in both logs are one transaction; the e-mail goes
+  after it. Confirmed once with the operator's code, whatever is chosen; «Managed by us» only by a named operator, never by
+  a key or the shared token, and the invitation tells the owner what it means.
+- **One customer per request.** The window sends a `requestKey`: a second click, or a try again after an answer that never
+  arrived, answers the customer already made (`repeated`) without asking for the code again and without a link. The same key
+  with other values is refused (`409 request_key_used`).
+- **Allowed, and said.** A name another customer has. An address a person already uses at another customer: they get a
+  separate access, with its own password, and nothing in the answer says that the address is known. Refused: an
+  identifier in use (`external_id_taken`) and an operator's address (`address_is_operator`).
+
+Until the owner sets a password or signs in, the customer's page says whom the invitation went to, until when it works,
+that it expired or that its e-mail was not sent (`ownerInvitation`; the name and the address only for
+`platform:tenants.write`), and offers **Send again** and **Correct the address**
+(`POST /v1/platform/tenants/{id}/owner-invitation`, with a code): the older link stops at once. It ends for good as soon as
+anybody has a way into that organisation, a person or an admin key: from then on its owners invite people, or its access
+is [recovered](#a-customers-lifecycle). What is kept: `tenant_owner_invitations`, one row per customer made this way
+(language, expiry, whether the e-mail left, the request's key and hash; no address and no link), deleted with the owner or
+the customer.
 
 ## A customer's lifecycle
 
@@ -122,6 +152,7 @@ organisation already stores, computed when asked (`computedAt`), never kept.
 | `lastConversationAt` | The latest change of any of its conversations. |
 | `lastSignInAt` | The latest console sign-in of any of its people. |
 | `people` | `active`: people who can sign in (not disabled). `owners`: of them, owners. `ownersWithoutSecondFactor`: owners who sign in with a password and have neither an authenticator app nor a passkey. An owner who signs in through single sign-on gets the second factor from the organisation's identity provider and is not counted. |
+| `ownerInvitation` | Its first owner's invitation while nobody took it up (1.0.59): `pending`, `not_sent` (the e-mail failed) or `expired`; `null` when none is open. |
 | `sites` | `total`, `paused`, and from each site's readiness check (as the customer's own Overview shows it) `notReady` and `blockingSteps`. A readiness that cannot be computed is logged and reads `null` (unknown), never ready. |
 | `tokensToday` | Tokens of the current UTC day from the usage ledger, deleted conversations included, as the daily budgets count them. |
 | `budgetUsedToday` | The fullest site's share of its daily budget (1 is the whole budget), `null` when no site has one. A site's budget is its own, else the organisation's, else `DEFAULT_DAILY_TOKEN_BUDGET`; 0 is no limit. |
@@ -130,13 +161,13 @@ organisation already stores, computed when asked (`computedAt`), never kept.
 | `handoffsWaiting` | Visitors who asked for a person and are still waiting (not answered by one yet, the conversation not deleted). |
 | `siteList[]` | Each site: `name`, `kind` (website or messaging channel), `paused`, `ready` and `open` (blocking steps and advice of its readiness check), `tokensToday` and `dailyBudget`. |
 
-The console turns these into what an operator should look at (owners without two-step verification, no owner,
+The console turns these into what an operator should look at (an invitation expired or not sent, owners without two-step verification, no owner,
 sites not ready or over budget, failing sources, visitors waiting), each linking to the customer's tab that shows
 it. A cost estimate comes once the installation's model connections have prices.
 
 ### Cost
 
-Three queries over the page's organisations, each figure read through an index on `tenant_id` (the latest
+Four queries over the page's organisations (the figures measured below are of the first three), each figure read through an index on `tenant_id` (the latest
 conversation, the waiting ones through the inbox's partial index, the sources, the ledger's key), then each
 organisation's readiness check, two organisations at a time, as the console's reports share the database pool with
 visitors' answers. The list without `health=true` computes none of it.

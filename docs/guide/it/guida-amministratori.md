@@ -569,7 +569,7 @@ Se la pagina dice che il server non invia e-mail, gli indirizzi vengono salvati 
 
 ### Uffici e gruppi
 
-**Uffici** (o **Gruppi**, in **Attività**) divide le richieste all'operatore tra gli uffici della tua organizzazione. Finché non ne crei uno, tutto funziona come prima: una sola coda per tutti. Il nome della pagina si sceglie in fondo (**Chiamali**: **Uffici** per un ente pubblico, **Gruppi** per ogni altro team); l'impostazione rapida con il modello per i servizi pubblici sceglie **Uffici**.
+**Uffici** (o **Gruppi**, in **Attività**) divide le richieste all'operatore tra gli uffici della tua organizzazione. Finché non ne crei uno, tutte le richieste arrivano a chiunque possa rispondere. Un ente pubblico legge **Uffici**, ogni altra organizzazione **Gruppi**: lo decide il tipo di organizzazione (**Impostazioni**), senza doverlo scegliere. Dal primo ufficio la parola resta quella; la cambi accanto all'elenco, in **Nome nella console**.
 
 Per ogni ufficio (**Nuovo ufficio**):
 

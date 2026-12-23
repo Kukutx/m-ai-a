@@ -2,7 +2,7 @@
 
 Questa guida è per chi prende in gestione l'assistente dopo l'installazione: amministratori, redattori dei contenuti e operatori. Non servono competenze tecniche. Quando un'attività richiede l'intervento di un tecnico, la guida lo indica con «rivolgiti all'assistenza tecnica», cioè alla persona o al fornitore che ha installato e gestisce il server.
 
-Indice: [Che cos'è](#che-cosè) · [Le parti del sistema](#le-parti-del-sistema-in-parole-semplici) · [Come nasce una risposta](#come-nasce-una-risposta) · [Ruoli](#ruoli) · [Accesso alla console](#accesso-alla-console) · [Primi passi](#primi-passi-dopo-linstallazione) · [Parole da conoscere](#parole-da-conoscere)
+Indice: [Che cos'è](#che-cosè) · [Le parti del sistema](#le-parti-del-sistema-in-parole-semplici) · [Come nasce una risposta](#come-nasce-una-risposta) · [Ruoli](#ruoli) · [La prima volta](#la-prima-volta) · [Accesso alla console](#accesso-alla-console) · [Primi passi](#primi-passi-dopo-linstallazione) · [Parole da conoscere](#parole-da-conoscere)
 
 ## Che cos'è
 
@@ -51,6 +51,17 @@ Ogni persona che usa la console ha un ruolo e vede solo le pagine che quel ruolo
 Le pagine **Utenti e accesso**, **Registro delle attività** e **Impostazioni** sono riservate a **Proprietario** e **Amministratore**.
 
 Ognuno accede con un account personale: con e-mail e password (proprietari e amministratori usano anche la verifica in due passaggi, con un'app di autenticazione o una passkey), oppure con il **single sign-on** del sistema di autenticazione della tua organizzazione, quando è configurato (vedi la [guida per gli amministratori](guida-amministratori.md#utenti-e-accesso)). Le **chiavi di amministrazione** sono codici lunghi che iniziano con `ga_admin_` (`ea_admin_` per le chiavi create prima della versione 1.0.45) e hanno tutti i permessi: usale solo per il primo accesso dopo l'installazione, per gli script e per le emergenze, e non condividerle.
+
+## La prima volta
+
+**Hai ricevuto un invito dal fornitore.** Il link vale una sola volta, per 72 ore; se è scaduto, chiedine uno nuovo a chi ti ha fornito il servizio.
+
+1. Apri il link e scegli la password: da 15 a 128 caratteri, anche una frase.
+2. Collega un'app di autenticazione, come Google Authenticator o Microsoft Authenticator: inquadra il codice QR con il telefono e scrivi le sei cifre che compaiono.
+3. Conserva i **codici di recupero** in un posto sicuro: servono se perdi il telefono.
+4. Si apre la console della tua organizzazione, sulla **Panoramica**: il riquadro **Primi passi** dice da dove cominciare. Da **Utenti e accesso** inviti i colleghi.
+
+**Il server è vostro.** Chi lo ha installato ha una chiave di amministrazione: la usa solo per il primo accesso, poi invita se stesso come **Proprietario** in **Utenti e accesso**, apre il link e segue gli stessi passi. Da lì in poi si entra con il proprio account; la chiave resta per gli script e le emergenze.
 
 ## Accesso alla console
 

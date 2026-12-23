@@ -2,7 +2,7 @@
 
 This guide is for the people who take over the assistant once it is installed: administrators, content editors and operators. You do not need technical knowledge. Where a task needs someone technical, the guide says so ("ask technical support": the person or supplier who installed and runs the server).
 
-Contents: [What it is](#what-it-is) · [The pieces](#the-pieces-in-plain-words) · [How a question is answered](#how-a-question-is-answered) · [Roles](#roles) · [Signing in](#signing-in-to-the-console) · [First steps](#first-steps-after-installation) · [Words you will meet](#words-you-will-meet)
+Contents: [What it is](#what-it-is) · [The pieces](#the-pieces-in-plain-words) · [How a question is answered](#how-a-question-is-answered) · [Roles](#roles) · [The first time](#the-first-time) · [Signing in](#signing-in-to-the-console) · [First steps](#first-steps-after-installation) · [Words you will meet](#words-you-will-meet)
 
 ## What it is
 
@@ -51,6 +51,17 @@ Everyone who uses the console has one role. You see only the pages your role all
 **Team and sign-in**, **Audit log** and **Settings** are for **Owner** and **Admin** only.
 
 Everyone signs in with a personal account: with e-mail and password (owners and admins also use two-step verification, with an authenticator app or a passkey), or with **single sign-on** through your organization's identity provider once it is set up (see the [admin guide](admin-guide.md#team-and-sign-in)). **Admin keys** are long codes that start with `ga_admin_` (`ea_admin_` for keys made before version 1.0.45) and have every right: keep them for the first sign-in after installation, for automation and for emergencies, and do not share them.
+
+## The first time
+
+**You got an invitation from the provider.** Its link works once, for 72 hours; if it has expired, ask whoever provides the service for a new one.
+
+1. Open the link and choose a password: 15 to 128 characters, a sentence works well.
+2. Connect an authenticator app, such as Google Authenticator or Microsoft Authenticator: scan the QR code with your phone and type the six digits it shows.
+3. Keep the **recovery codes** somewhere safe: you need them if you lose your phone.
+4. Your organization's console opens on the **Overview**: its **Getting started** box says where to begin. From **Team and sign-in** you invite your colleagues.
+
+**The server is yours.** Whoever installed it has an admin key: use it only for the first sign-in, then invite yourself as **Owner** under **Team and sign-in**, open the link and follow the same steps. From then on you sign in with your own account; the key stays for scripts and emergencies.
 
 ## Signing in to the console
 

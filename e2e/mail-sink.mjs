@@ -1,8 +1,12 @@
 // A minimal SMTP server for the browser tests, on 127.0.0.1 only: it accepts every message and appends it to a
 // JSON-lines file (`to`, `subject`, `text`), so tests read the links and notices the console e-mails without a
-// real mail service. Plain SMTP without extensions: enough for nodemailer, which the server sends with.
+// real mail service. Plain SMTP without extensions: enough for nodemailer, which the server sends with. An address at
+// UNDELIVERABLE is refused, so tests see what a message that does not leave does.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+
+/** A domain the sink takes no message for. */
+export const UNDELIVERABLE = "no-mail.example.com";
 
 /** The decoded subject and text of a single-part message as nodemailer writes it. */
 function parse(raw) {
@@ -60,7 +64,12 @@ export function startMailSink(file, port = 0) {
           if (verb === "EHLO" || verb === "HELO") reply("250 e2e");
           else if (verb === "MAIL" || verb === "RSET" || verb === "NOOP") reply("250 ok");
           else if (verb === "RCPT") {
-            to.push((/<([^>]*)>/.exec(line)?.[1] ?? "").toLowerCase());
+            const address = (/<([^>]*)>/.exec(line)?.[1] ?? "").toLowerCase();
+            if (address.endsWith(`@${UNDELIVERABLE}`)) {
+              reply("550 no such mailbox");
+              continue;
+            }
+            to.push(address);
             reply("250 ok");
           } else if (verb === "DATA") {
             inData = true;

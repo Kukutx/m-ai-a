@@ -43,6 +43,7 @@ export const GRANT_SCOPE: Record<SupportScope, string> = {
 /** Log actions with a name of their own; any other is shown as the server writes it. */
 export const LOG_ACTION: Record<string, string> = {
   "tenant.create": msg("Customer created"),
+  "tenant.owner-invite": msg("First owner invited again"),
   "tenant.update": msg("Customer changed"),
   "tenant.management": msg("Management changed"),
   "tenant.suspend": msg("Customer suspended"),

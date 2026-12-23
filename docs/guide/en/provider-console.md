@@ -4,7 +4,7 @@ For the staff of the provider that runs the service for several organisations: w
 answers their support requests and keeps the provider's details up to date. No technical knowledge is needed: an
 operator account with a platform role and two-step verification.
 
-Contents: [Opening it](#opening-it) · [Customers](#customers) · [A customer's page](#a-customers-page) ·
+Contents: [Opening it](#opening-it) · [Customers](#customers) · [New customer](#new-customer) · [A customer's page](#a-customers-page) ·
 [Managed by us or status only](#managed-by-us-or-status-only) · [Support access](#support-access) · [Operators](#operators) · [Platform log](#platform-log) ·
 [Provider settings](#provider-settings) · [What you do not see](#what-you-do-not-see)
 
@@ -37,9 +37,34 @@ suspended ones, and only those we manage or those we see the state of. Each card
   call.
 - **Last 30 days**: conversations and tokens.
 - **Today**: tokens used today and a bar with the share of the daily budget of its fullest site.
-- **Needs a look**: what someone should act on, each a link to the tab that shows it: owners without two-step
-  verification, no owner, sites not ready, sites over their daily budget, sources failing, visitors waiting for a
+- **Needs a look**: what someone should act on, each a link to the tab that shows it: the first owner's
+  invitation expired or not sent, owners without two-step verification, no owner, sites not ready, sites over their daily budget, sources failing, visitors waiting for a
   person. **All in order** when there is nothing.
+
+## New customer
+
+**New customer**, at the top right of **Customers**, is there for provider administrators and the Operations role. It
+asks for little; logo, sites, limits and labels are set later.
+
+1. Enter the **Organisation's name**. If you already have a customer with that name the window says so: if it is a
+   different organisation, go on.
+2. Choose the **Kind of organisation**: for a public body the customer's console speaks of offices and services, for any
+   other it uses neutral words.
+3. Give the name and e-mail of the **first owner**, the person who starts the console and then invites their colleagues,
+   and the language of the invitation. If they already use the console for another organisation, that access stays as it
+   is: here they get a separate one, with a password of its own.
+4. Leave **Status only** or, if agreed with the customer, choose **Managed by us**: the invitation tells the owner, and
+   where to stop the entries.
+5. Type the code from your authenticator app and choose **Create and invite**.
+
+The customer's page opens. A notice at the top says whom the invitation went to, until when it works (72 hours) and that
+it has not been accepted yet. Until somebody accepts it you can **Send again** or **Correct the address**: either way the
+link sent before stops working at once. An expired invitation, or an e-mail that was not sent, is also under **Needs a
+look**. If the server sends no e-mail, or the e-mail does not leave, the window shows you the link once: hand it over in
+a way only that person reads.
+
+Once the owner sets a password the notice goes, and their address with it: from then on people and their addresses are
+the customer's. What the invited person sees: [Getting started](getting-started.md#the-first-time).
 
 ## A customer's page
 
