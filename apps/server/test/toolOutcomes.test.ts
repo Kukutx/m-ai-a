@@ -1102,7 +1102,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       await completed(other);
     });
 
-    /** The time in the database. */
+    /** The time in the database, in words: a parameter that is a time loses its microseconds. */
     const clock = async () => (await sql<{ at: string }[]>`SELECT clock_timestamp()::text AS at`)[0]!.at;
     /** The channel sends what the conversation holds so far. */
     const deliver = async (v: { conv: string }) => {
@@ -1129,7 +1129,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
           for (const [i, at] of pieces.entries()) {
             await tx`
               INSERT INTO channel_inbound (id, tenant_id, widget_id, thread_id, provider_message_id, kind, sent_at, state, run_id, created_at)
-              VALUES (${`${run.id}_${i}`}, ${conv!.tenant_id}, ${widgetId}, ${`thr_${v.conv}`}, ${`${run.id}_${i}`}, 'text', ${at}::timestamptz, 'asked', ${run.id}, ${at}::timestamptz)`;
+              VALUES (${`${run.id}_${i}`}, ${conv!.tenant_id}, ${widgetId}, ${`thr_${v.conv}`}, ${`${run.id}_${i}`}, 'text', ${at}::text::timestamptz, 'asked', ${run.id}, ${at}::text::timestamptz)`;
           }
         },
       });
