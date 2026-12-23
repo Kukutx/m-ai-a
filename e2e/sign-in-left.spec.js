@@ -577,6 +577,22 @@ test("a right sign-in while the server is busy: it goes on by itself or once the
   await signedIn(again.token);
 });
 
+test("a password chosen from an invitation while the server is busy: the page loaded again goes on, and says nothing of the used link", async ({ page, request, baseURL }) => {
+  const who = await person(request, baseURL, { password: false });
+  await open(page);
+  await expect(emailField(page)).toBeVisible();
+  const server = await busyServer(page);
+  await page.evaluate((h) => void (location.hash = h), await linkFor(request, who.id));
+  await page.locator('input[name="password"]').fill(PW);
+  await page.locator('input[name="again"]').fill(PW);
+  await press(page, "Activate the account");
+  await expect(page.getByText(WAITS)).toBeVisible();
+  server.answers();
+  await page.reload();
+  await expect(named(page)).toHaveText(who.name);
+  await expect(page.getByText("This link no longer works")).toHaveCount(0);
+});
+
 test("a right sign-in with a server that never answers whose it is ends after two minutes; one that is refused, at once", async ({ page, request, baseURL }) => {
   const who = await person(request, baseURL);
   await page.clock.install();

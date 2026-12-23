@@ -25,7 +25,7 @@ const namesPage = (address) => {
   return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm);
 };
 
-/** How long a sign-in may take to move to the new console: this one opens then. */
+/** How long a sign-in may take to move to the new console, the question whether it can included: this one opens then. */
 const MOVE_MS = 15_000;
 /** How long the new console's page may take to load before the page here takes clicks again. */
 const LOAD_MS = 5_000;
@@ -48,18 +48,23 @@ export async function signedIn(address = location.hash, who = null) {
   };
   still(true);
   const key = getKey();
-  if (key && (toProvider || (prefersNew() && (await newConsoleOffered())))) {
-    const moves = handOver(key).then(({ ok }) => {
+  if (key && (toProvider || prefersNew())) {
+    let late = false;
+    const move = async () => {
+      // Answered only once this console has opened instead: the sign-in stays here.
+      if (!toProvider && (!(await newConsoleOffered()) || late)) return false;
+      const { ok } = await handOver(key);
       // Also once this console has opened instead: the tab goes on in the browser's cookie, since its own credential is over.
       if (ok && getKey() === key) sessionStorage.removeItem(KEY);
       return ok;
-    });
-    if (await Promise.race([moves, notMoved()])) {
+    };
+    if (await Promise.race([move(), notMoved()])) {
       location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
       // Still here: the load was stopped, or the browser shows this page again as it was left (Back).
       setTimeout(still, LOAD_MS, false);
       return;
     }
+    late = true;
   }
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));

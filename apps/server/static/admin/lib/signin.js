@@ -504,7 +504,8 @@ const PAGE = {
  */
 function waitingView(flow) {
   const back = backTo(flow);
-  const body = h("div", {}, h("div", { class: "loading", role: "status" }, h("span", { class: "spinner", style: "flex:none" }), tx("The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.")));
+  // Busy: «Sign in again» that waits is a sign-in under way (signingInAgain, auth.js).
+  const body = h("div", {}, h("div", { class: "loading", role: "status" }, h("span", { class: "spinner", style: "flex:none", "aria-busy": "true" }), tx("The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.")));
   flow.show({ title: tx("Sign in"), back }, body);
   return {
     card: back,
@@ -1182,6 +1183,8 @@ export async function setPasswordView() {
           const send = async (card) => {
             const step = await card.post("/auth/password-link", { token, password: password.value });
             sessionStorage.removeItem(LINK_KEY);
+            // The link is used up: a page loaded again from here on (a sign-in that waits) does not ask about it.
+            history.replaceState(null, "", "/admin/#/");
             password.value = again.value = "";
             // The second factor names this link's account, not one typed earlier in this tab.
             typedEmail = info.email;
