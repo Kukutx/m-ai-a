@@ -115,6 +115,9 @@ const writes = (page, v, content) =>
     { ...v, content },
   );
 
+/** An alert's text of a request on `site`: its number, then the name (1.0.58). */
+const numbered = (site, before = "") => expect.stringMatching(new RegExp(`^${before}#\\d+ · ${site}$`));
+
 async function siteName(page) {
   const res = await page.request.get(`/v1/admin/widgets/${seed().widgetId}`, { headers: { authorization: `Bearer ${seed().adminKey}` } });
   expect(res.status()).toBe(200);
@@ -159,7 +162,7 @@ test("off until turned on with a click; then a new request, in a tab in the back
   const v = await visitor(page);
   const from = Date.now();
   expect(await asksForPerson(page, v)).toBe(200);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
   console.log(`notification after ${Date.now() - from} ms`);
   expect(JSON.stringify(await notifications(page))).not.toContain(SECRET);
 });
@@ -181,7 +184,7 @@ test("with push registered but not arriving, the tab in the background still sho
   await page.evaluate(() => window.__background(true));
   const v = await visitor(page);
   expect(await asksForPerson(page, v)).toBe(200);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
   await page.waitForTimeout(2000);
   expect(await notifications(page)).toHaveLength(1);
 });
@@ -207,7 +210,7 @@ test("a push and the tab's own notification of the same request make one", async
   await page.evaluate(() => window.__background(true));
   const v = await visitor(page);
   expect(await asksForPerson(page, v)).toBe(200);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
   // The same alert by push, as the server sends it.
   await cdp.send("ServiceWorker.deliverPushMessage", {
     origin: new URL(baseURL).origin,
@@ -429,7 +432,7 @@ test("a message in a request the person handles shows «New message in a request
 
   await page.evaluate(() => window.__background(true));
   expect(await writes(page, v, SECRET)).toBe(201);
-  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New message in a request", body: site, tag: `m-ai-a-${v.id}` }]);
+  await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New message in a request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
   expect(JSON.stringify(await notifications(page))).not.toContain(SECRET);
 
   // In front, the Inbox itself says it: no notification.
@@ -445,10 +448,10 @@ test("a message in a request the person handles shows «New message in a request
   await page.goto("/admin/#/overview");
   await expect(title(page)).toHaveText("Overview");
   expect(await writes(page, v, SECRET)).toBe(201);
-  await expect.poll(said, { timeout: 10_000 }).toEqual([`New message in a request: ${site}`]);
+  await expect.poll(said, { timeout: 10_000 }).toEqual([numbered(site, "New message in a request: ")]);
   expect(await writes(page, v, "E un'altra cosa")).toBe(201);
   await page.waitForTimeout(2500);
-  expect(await said()).toEqual([`New message in a request: ${site}`]);
+  expect(await said()).toEqual([numbered(site, "New message in a request: ")]);
   expect(await notifications(page)).toEqual([]);
   await page.locator(".toast-action").click();
   await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=mine&c=${v.id}$`));
@@ -677,7 +680,7 @@ test("with the console in front on another page, new requests are said in one sh
     document.getElementById("writing").focus();
   });
   const one = await asks();
-  await expect.poll(said, { timeout: 15_000 }).toEqual([`New request: ${site}`]);
+  await expect.poll(said, { timeout: 15_000 }).toEqual([numbered(site, "New request: ")]);
   expect(await page.evaluate(() => document.activeElement.id)).toBe("writing");
   expect(await notifications(page)).toEqual([]);
   // Two more at once: one message for the three, which opens the list.
@@ -691,7 +694,7 @@ test("with the console in front on another page, new requests are said in one sh
   await expect(title(page)).toHaveText("My account");
   const last = await asks();
   expect(last.id).not.toBe(one.id);
-  await expect(page.locator(".toast-text")).toHaveText(`New request: ${site}`, { timeout: 15_000 });
+  await expect(page.locator(".toast-text")).toHaveText(new RegExp(`^New request: #\\d+ · ${site}$`), { timeout: 15_000 });
   await page.locator(".toast-action").click();
   await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${last.id}$`));
 });
@@ -714,7 +717,7 @@ test("an alert about a request already in the list, with the person's own tab in
   const alert = await named(request, v.id, anna);
   await push(alert);
   await page.waitForTimeout(4000);
-  expect([await said(), await chimes()]).toEqual([[`New request: ${site}`], 1]);
+  expect([await said(), await chimes()]).toEqual([[numbered(site, "New request: ")], 1]);
   // The same, tried again by the server six minutes later.
   await page.evaluate(() => {
     const now = Date.now;
@@ -722,12 +725,12 @@ test("an alert about a request already in the list, with the person's own tab in
   });
   await push(alert);
   await page.waitForTimeout(3000);
-  expect([await said(), await chimes()]).toEqual([[`New request: ${site}`], 1]);
+  expect([await said(), await chimes()]).toEqual([[numbered(site, "New request: ")], 1]);
 
   // The reminder to the administrators, or the request asked again: the tab's list does not change for it.
   const reminder = { ...alert, event: `reminder:${v.id}:team_1:x`, title: "Request still waiting" };
   await push(reminder);
-  await expect.poll(said, { timeout: 8000 }).toEqual([`New request: ${site}`, "Request still waiting: Test site"]);
+  await expect.poll(said, { timeout: 8000 }).toEqual([numbered(site, "New request: "), "Request still waiting: Test site"]);
   expect(await chimes()).toBe(2);
   await push(reminder);
   await page.waitForTimeout(3000);

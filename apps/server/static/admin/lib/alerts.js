@@ -158,7 +158,7 @@ export function refreshPush() {
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && refreshPush());
 
 /** Where an alert opens: its request, in the view it is in. */
-export const requestHash = (conversationId, view) => (conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox");
+export const requestHash = (conversationId, view) => (conversationId ? `#/inbox?tab=${["mine", "active"].includes(view) ? view : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox");
 
 const alertTag = (conversationId) => (conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test");
 /** Whether a notification's `data` is of the alert `event` of this person's. */

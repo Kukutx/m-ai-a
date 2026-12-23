@@ -1519,7 +1519,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(changes.every((c) => c.conversationId === r.id && c.widgetId === widgetId)).toBe(true);
     // The message by its id, as the alert by push names it; the other changes name none.
     const [thanks] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${r.id} AND content = 'Grazie'`;
-    expect(changes.at(-1)).toMatchObject({ kind: "message", messageId: thanks!.id });
+    expect(changes.at(-1)).toMatchObject({ kind: "message", messageId: thanks!.id, requestNumber: expect.any(Number) });
     expect(changes.slice(0, -1).filter((c) => "messageId" in c)).toEqual([]);
     // Asked for and taken over: the requests changed (1.0.58); written in: only a message came.
     expect(changes.map((c) => c.request)).toEqual([true, true, false]);

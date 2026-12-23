@@ -2990,7 +2990,7 @@ export type AdminConversation = z.infer<typeof AdminConversation>;
 /** A colleague who may answer a request (1.0.58), for passing it to them or naming them in a note. */
 export const Colleague = z.object({
   id: Id,
-  /** Their name in the console, else their e-mail address. */
+  /** Their name in the console (with the e-mail address where two have the same), else their e-mail address. */
   name: z.string(),
   /** `available`: their console is open and they are not away; `away`: they said so; `offline`: no console open. */
   state: z.enum(["available", "away", "offline"]),

@@ -6,11 +6,11 @@ import { eligible } from "./eligible.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
-/** Those available first, then away, then with no console open; by name. The same presence as the widget's and the groups' (teams.ts). */
+/** Those available first, then away, then with no console open; by name, with the e-mail address where two have the same. The same presence as the widget's and the groups' (teams.ts). */
 export async function colleaguesFor(sql: Tx, conv: { tenant_id: string; widget_id: string }): Promise<Colleague[]> {
   return sql<Colleague[]>`
-    SELECT id, name, state, handling FROM (
-      SELECT u.id, coalesce(nullif(trim(u.name), ''), u.email) AS name,
+    SELECT id, CASE WHEN count(*) OVER (PARTITION BY lower(name)) > 1 THEN name || ' (' || email || ')' ELSE name END AS name, state, handling FROM (
+      SELECT u.id, u.email, coalesce(nullif(trim(u.name), ''), u.email) AS name,
         CASE WHEN NOT EXISTS (
             SELECT 1 FROM console_sessions s JOIN tenants t ON t.id = u.tenant_id
             WHERE s.user_id = u.id AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval AND (s.method = 'sso' OR t.local_passwords)

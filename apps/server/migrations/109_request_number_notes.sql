@@ -28,10 +28,11 @@ CREATE TABLE IF NOT EXISTS request_numbers (
   number          integer NOT NULL
 );
 
--- The requests there are, oldest first, without holding anyone.
+-- The requests there are, oldest first, without holding anyone. Run again, an organization already counted keeps its
+-- numbers, and what it lacks comes after them in the second pass.
 INSERT INTO request_numbers (conversation_id, tenant_id, number)
-  SELECT id, tenant_id, row_number() OVER (PARTITION BY tenant_id ORDER BY handoff_at, id) FROM conversations WHERE handoff_at IS NOT NULL
-  ON CONFLICT (conversation_id) DO NOTHING;
+  SELECT c.id, c.tenant_id, row_number() OVER (PARTITION BY c.tenant_id ORDER BY c.handoff_at, c.id)
+  FROM conversations c WHERE c.handoff_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM request_numbers n WHERE n.tenant_id = c.tenant_id);
 CREATE UNIQUE INDEX IF NOT EXISTS request_numbers_number ON request_numbers (tenant_id, number);
 
 -- In the database, not in the code that writes: every way a request starts is counted once (the card, the channels, a

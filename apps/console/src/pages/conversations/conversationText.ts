@@ -3,7 +3,7 @@
  * for a person ended and how long the visitor waited, an answer's state, whether an answer only handed over or offered
  * a person, what "Correct this answer" starts from, and a visitor's file name as it is shown and saved.
  */
-import type { AdminConversation, Attachment, Message, RunTrace } from "@m-ai-a/protocol";
+import type { AdminConversation, Attachment, ConversationNote, Message, RunTrace } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
@@ -57,6 +57,9 @@ export function requestState(
   return { text: t("Handoff requested"), tone: "warning" };
 }
 
+/** A request's number as colleagues say it to each other (1.0.58): «#128». It is a name: no thousands separator. */
+export const numberText = (t: I18n["t"], c: Pick<AdminConversation, "requestNumber">): string | null => (c.requestNumber ? t("#{0}", String(c.requestNumber)) : null);
+
 /** The Inbox's view an open request is in (waiting for a person, or taken over); null for none, or one that ended. */
 export function inboxTab(c: Pick<AdminConversation, "waitingSince" | "mode" | "handoffEnded">): "waiting" | "active" | null {
   if (c.mode === "human") return c.handoffEnded ? null : "active";
@@ -92,6 +95,17 @@ export function waitState(w: Words, c: AdminConversation, now = Date.now()): str
   }
   const by = c.mode === "human" ? (c.assignee?.name ? w.t("handled by {0}", c.assignee.name) : w.t("handled by someone on the team")) : null;
   return [by, endedText(w, c), waitedText(w, c)].filter(Boolean).join(" · ");
+}
+
+/** The messages in their order with the colleagues' notes among them (1.0.58), each before the first message written after it. */
+export function withNotes(messages: readonly Message[], notes: readonly ConversationNote[]): (Message | ConversationNote)[] {
+  const rest = [...notes];
+  const out: (Message | ConversationNote)[] = [];
+  for (const m of messages) {
+    while (rest[0] && rest[0].createdAt < m.createdAt) out.push(rest.shift()!);
+    out.push(m);
+  }
+  return [...out, ...rest];
 }
 
 /** An answer without text whose run handed the conversation to a person: the visitor saw only the handoff message. */

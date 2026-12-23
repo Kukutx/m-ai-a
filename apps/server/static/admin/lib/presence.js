@@ -4,9 +4,10 @@
 // offered no person. They still see and answer requests. Only for people who answer requests: nothing for others.
 // Away is also said by the role in the account card, on every page; both are read again when the page is seen again,
 // so a change made in another tab or on another device shows.
-import { tx } from "./i18n.js";
+import { plural, tx } from "./i18n.js";
+import { toast } from "./saving.js";
 import { onIdentityChange } from "./session.js";
-import { announce, api, h, icon } from "./ui.js";
+import { announce, api, fmtNumber, h, icon } from "./ui.js";
 
 /** What shows the state: `draw(state)`, and `failed()` when it could not be read. */
 const views = new Set();
@@ -41,6 +42,17 @@ function seen() {
 }
 document.addEventListener("visibilitychange", seen);
 window.addEventListener("focus", seen);
+
+/**
+ * Away now. The requests one has stay one's own (1.0.58), so what their visitors write waits for this person alone: with
+ * some in charge, how many and a way to them, to pass them on or close them. Nothing is passed by itself.
+ */
+async function saidAway() {
+  const mine = (await api("GET", "/conversations/counts").catch(() => null))?.mine ?? 0;
+  if (!mine || !last?.away) return announce(last?.away ? tx("You are away.") : tx("You are available."));
+  const text = plural(mine, tx("You are away with {0} request in charge: it stays yours until you pass it on or close it.", fmtNumber(mine)), tx("You are away with {0} requests in charge: they stay yours until you pass them on or close them.", fmtNumber(mine)));
+  toast(text, { tone: "info", action: { label: tx("Show my requests"), run: () => (location.hash = "#/inbox?tab=mine") } });
+}
 
 /** The switch and, while away, what it means; empty until the state is read, and for those who do not answer. */
 export function presenceBox() {
@@ -94,7 +106,7 @@ export function presenceBox() {
     input.removeAttribute("aria-busy");
     // What is stored, everywhere: after a save that failed, as before it.
     if (last) drawAll(last);
-    if (!failure) return announce(away ? tx("You are away.") : tx("You are available."));
+    if (!failure) return away ? void saidAway() : announce(tx("You are available."));
     error.textContent = tx("Not saved. Try again.");
     error.hidden = false;
   });

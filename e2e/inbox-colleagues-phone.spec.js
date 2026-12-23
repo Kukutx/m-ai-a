@@ -1,0 +1,107 @@
+// A team that answers people (1.0.58) on a phone 390 px wide with the text at 125 %, in Italian: the request's number and
+// its marks on the row, passing it to a colleague and a note for them, each whole on the screen and large enough to tap.
+import { randomBytes } from "node:crypto";
+import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+
+const id = (prefix) => `${prefix}_E2EIP${randomBytes(8).toString("hex").toUpperCase()}`;
+/** Nothing wider than the screen: no sideways scrolling. */
+const fitsWidth = (page) => page.evaluate(() => document.scrollingElement.scrollWidth <= window.innerWidth);
+/** Whether an element is whole within the screen. */
+const inView = (locator) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5;
+  });
+const shownAt = (page) => page.locator("section.page:not(.pending):not([aria-busy])");
+const made = { conversations: [], people: [] };
+
+test.afterEach(async ({ page }) => {
+  await page.close();
+  await withTestDatabase(async (sql) => {
+    if (made.conversations.length) await sql`DELETE FROM conversations WHERE id IN ${sql(made.conversations)}`;
+    if (made.people.length) await sql`DELETE FROM console_users WHERE id IN ${sql(made.people)}`;
+  });
+  made.conversations.length = made.people.length = 0;
+});
+
+test("the number, the marks, passing to a colleague and a note fit a phone with larger text", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  const me = await signInAs(page, "agent", { lang: "it" });
+  const minutes = (n) => new Date(Date.now() - n * 60_000);
+  const cid = id("conv");
+  // More colleagues than the screen is high, one with a long name.
+  const names = ["Massimiliano Alessandro Quintavalle-Montefeltro", ...Array.from({ length: 24 }, (_, i) => `Collega ${String(i + 1).padStart(2, "0")}`)];
+  await withTestDatabase(async (sql) => {
+    const [w] = await sql`SELECT tenant_id, assistant_id FROM widgets WHERE id = ${seed().widgetId}`;
+    for (const name of names) {
+      const user = id("usr");
+      made.people.push(user);
+      await sql`INSERT INTO console_users ${sql({ id: user, tenant_id: w.tenant_id, name, email: `${user.toLowerCase()}@example.org`, role: "agent" })}`;
+    }
+    made.conversations.push(cid);
+    await sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: seed().widgetId, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title: "Rinnovo della carta d'identità", created_at: minutes(12), updated_at: minutes(12), handoff_at: minutes(12), handoff_notified_at: minutes(12), handoff_reason: "Vorrei parlare con una persona dello sportello" })}`;
+    await sql`UPDATE conversations SET mode = 'human', assignee_id = ${me}, assignee_name = 'Elena', assigned_at = ${minutes(11)} WHERE id = ${cid}`;
+    await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: w.tenant_id, conversation_id: cid, role: "user", content: "Quali documenti servono?", status: "complete", created_at: minutes(9) })}`;
+  });
+
+  await page.goto("/admin/#/inbox?tab=mine");
+  const row = shownAt(page).locator(`.ib-item[data-id="${cid}"]`);
+  await expect(row).toBeVisible();
+  // The number and both marks whole: none cut by the row.
+  expect(await row.locator(".ib-no").textContent()).toMatch(/^n\. \d+$/);
+  await expect(row).toContainText("Da leggere");
+  await expect(row).toContainText("Attende risposta da");
+  for (const part of [".ib-no", ".ib-unread", ".ib-waited"]) {
+    expect(await row.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth + 1 || getComputedStyle(el).display === "inline"), part).toBe(true);
+    expect(await inView(row.locator(part)), part).toBe(true);
+  }
+  expect(await fitsWidth(page)).toBe(true);
+  await expectAccessible(page, { include: ".ib-page" });
+
+  await row.locator(".ib-open").click();
+  await expect(shownAt(page).locator(".ib-conv")).toBeVisible();
+  expect(await fitsWidth(page)).toBe(true);
+
+  // A note: its dialog shows the text, some colleagues and its button without scrolling the page.
+  const noteButton = shownAt(page).getByRole("button", { name: "Nota interna" });
+  await expect(noteButton).toBeVisible();
+  const at = await noteButton.boundingBox();
+  expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(43.5);
+  await noteButton.click();
+  const note = page.getByRole("dialog", { name: "Nota interna" });
+  const add = note.getByRole("button", { name: "Aggiungi nota" });
+  await expect(add).toBeVisible();
+  expect(await inView(add)).toBe(true);
+  expect(await fitsWidth(page)).toBe(true);
+  await note.getByLabel("Nota", { exact: true }).fill("Ha già il modulo firmato.");
+  const someone = note.getByRole("checkbox", { name: /^Massimiliano/ });
+  await someone.scrollIntoViewIfNeeded();
+  await someone.check();
+  await expectAccessible(page, { include: "dialog" });
+  await add.click();
+  await expect(note).toHaveCount(0);
+  const card = shownAt(page).locator(".ib-internal");
+  await expect(card).toContainText("Per Massimiliano Alessandro Quintavalle-Montefeltro");
+  expect(await fitsWidth(page)).toBe(true);
+
+  // Passing it on: the last colleague can be reached, and the button stays in view.
+  await shownAt(page).getByRole("button", { name: "Trasferisci a…" }).click();
+  const move = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
+  const submit = move.getByRole("button", { name: "Trasferisci" });
+  const last = move.getByRole("radio", { name: /^Collega 24/ });
+  await last.scrollIntoViewIfNeeded();
+  await last.check();
+  await expect(move).toContainText("Passa subito a Collega 24");
+  expect(await inView(submit)).toBe(true);
+  expect(await fitsWidth(page)).toBe(true);
+  await expectAccessible(page, { include: "dialog" });
+  await submit.click();
+  await expect(move).toHaveCount(0);
+  await expect(shownAt(page).locator(".ib-line3, .ib-conv").first()).toBeVisible();
+  await withTestDatabase(async (sql) => {
+    const [c] = await sql`SELECT assignee_id FROM conversations WHERE id = ${cid}`;
+    expect(c.assignee_id).toBe(made.people.at(-1));
+  });
+});

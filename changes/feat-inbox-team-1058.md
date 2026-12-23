@@ -6,6 +6,7 @@
 
 ### New
 
+- **The Inbox for a team.** The number is on each row, at the top of the conversation and in the search; «Transfer to…» offers the colleagues too, with who is there and how many requests each has, also where there are no groups (not to somebody who is alone); «Internal note», under the reply box, writes to colleagues in a dialog of its own, so that a note is never sent to the visitor by mistake, and shows it among the messages, dashed and in words. A row says «To read», «A note for you», «Not opened yet» or «Waiting for an answer for 12 min». An alert opens the view its request is in now. Turning «Available» off with requests in charge says how many stay one's own, with a button to them; none moves by itself. Conversations, in both consoles, shows the number and the notes too.
 - **Every request has a number.** From 1 in each organization, given the first time a person is asked for or joins, the same for the conversation's life and never given twice (a deleted request leaves a gap). It is in the API (`requestNumber`), the alerts, the `handoff.requested`, `handoff.expired` and `handoff.cancelled` webhooks and both exports (`request_number`, the last CSV column), and the search finds it (`128`, `#128`, `n. 128`). Visitors are not told it. The database gives it, in the transaction that starts the request, so a server of the previous version still running during the update numbers its requests too.
 - **A request passes to a colleague, also where there are no groups.** `POST …/transfer` takes `userId` in place of `teamId`: the request is theirs at once, so it is never nobody's, in the group it is in, with the note in its history, and the visitor reads who answers now. They are alerted; whoever had it is too when somebody else passed it, took it over or closed it; and when it is not opened within the reminder time, whoever passed it and those who may answer it. `GET …/colleagues` lists who may answer, who is there and how many requests each one has.
 - **Notes among colleagues.** `GET`, `POST` and `DELETE …/notes`: at any time, whoever has the request, up to 2,000 characters, naming up to 20 colleagues, who are alerted without the text. They are in a table of their own: the visitor's page, the model, the webhooks and the exports never read them, and support access is closed to them. Masked when the assistant masks personal data, deleted with the conversation. An export for a data access request (`subjectId`) says in the `Internal-Notes` header how many there are about that visitor.
@@ -23,6 +24,14 @@
 ### Prima di aggiornare
 
 - **Il registro delle attività annota che una risposta è stata inviata e quanto era lunga, non più il testo.** Lo stesso vale per la nota di un trasferimento e per le correzioni scritte da una conversazione. Il testo si legge nella conversazione. Le voci già registrate ne conservano l'inizio finché non scadono (400 giorni, salvo diversa impostazione) o finché non si cancellano i dati della persona.
+
+### Novità
+
+- **Ogni richiesta ha un numero**, ad esempio **n. 128**: è nell'elenco, in cima alla conversazione e negli avvisi, e si può scrivere nella ricerca. Ai colleghi basta il numero per capire di quale richiesta si parla; il visitatore non lo vede.
+- **Una richiesta si può passare a un collega, anche senza uffici.** **Trasferisci a…** elenca chi può rispondere, chi è disponibile e quante richieste segue già. La richiesta è subito sua, con la tua nota, e il visitatore legge chi gli risponde ora. Se non la apre, l'elenco lo dice e, dopo il tempo del promemoria, un avviso arriva a chi l'ha passata e a chi può rispondere.
+- **Note interne.** I colleghi possono scriversi accanto a una conversazione, in qualsiasi momento, e avvisare chi deve leggere. Il visitatore e l'assistente non le vedono mai.
+- **L'elenco dice che cosa aspetta.** **Da leggere** e **Una nota per te** per ciò che non hai ancora visto; **Attende risposta da 12 min** quando una persona seguita da qualcuno ha scritto e nessuno le ha ancora risposto.
+- **Chi aveva una richiesta riceve un avviso** se un collega la prende, la passa o la chiude al suo posto.
 
 ### Correzioni
 

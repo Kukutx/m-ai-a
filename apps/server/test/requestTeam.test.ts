@@ -184,6 +184,7 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       expect((await admin("GET", `/conversations/${a.conv}`, undefined, 200, mine.key)).requestNumber).toBe(1);
       // Deleted, also the last one: its number is not given again.
       await admin("DELETE", `/conversations/${quiet.conv}`, undefined, 204, mine.key);
+      expect(await numberOf(quiet.conv)).toBeNull();
       expect(await numberOf((await request(mine.widgetId)).conv)).toBe(4);
       // Another organization counts on its own.
       const other = await organization("Altro ente");
@@ -209,16 +210,21 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         await held;
         throw new Error("undone");
       });
+      const undoes = expect(first).rejects.toThrow("undone");
       await started;
       let done = false;
       const second = start(next.conv).then(() => (done = true));
-      // Another organization's goes through while the first still holds its own count.
-      await start(elsewhere.conv);
-      expect(await numberOf(elsewhere.conv)).not.toBeNull();
-      await new Promise((ok) => setTimeout(ok, 200));
-      expect(done, "the same organization's waits for the first").toBe(false);
-      release();
-      await expect(first).rejects.toThrow("undone");
+      try {
+        // Another organization's goes through while the first still holds its own count.
+        const through = await Promise.race([start(elsewhere.conv).then(() => true), new Promise<boolean>((ok) => setTimeout(() => ok(false), 15_000))]);
+        expect(through, "another organization's does not wait").toBe(true);
+        expect(await numberOf(elsewhere.conv)).not.toBeNull();
+        await new Promise((ok) => setTimeout(ok, 200));
+        expect(done, "the same organization's waits for the first").toBe(false);
+      } finally {
+        release();
+      }
+      await undoes;
       await second;
       expect(await numberOf(undone.conv)).toBeNull();
       expect(await numberOf(next.conv)).toBe(13);
@@ -248,6 +254,13 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       // The previous version writes only the time of the request.
       await asked(next!.conv, 0);
       expect(await numberOf(next!.conv)).toBe(5);
+      // Run again, it keeps the numbers there are, adds what lacks one, and the count goes on from there.
+      const [unseen, later] = await Promise.all([conversation(mine.widgetId), conversation(mine.widgetId)]);
+      await sql.unsafe("DROP TRIGGER conversations_request_number ON conversations");
+      await asked(unseen.conv, 40);
+      await sql.begin((tx) => tx.unsafe(file).simple());
+      await asked(later.conv, 0);
+      expect(await Promise.all([old!, young!, late!, next!, unseen, later].map((v) => numberOf(v.conv)))).toEqual([2, 3, 4, 5, 6, 7]);
     });
 
     it("finds the request by its number, in the caller's organization only", async () => {
@@ -296,6 +309,9 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       expect((await admin("GET", `/conversations/${v.conv}/teams`)).at(-1)).toMatchObject({ kind: "passed", actor: { id: anna.id, name: "Anna" }, to: { id: bruno.id, name: "Bruno" }, note: `Chiede del bollo ${SECRET}` });
       const visitor = await json(req("GET", `/v1/conversations/${v.conv}`, v.token), 200);
       expect(visitor).toMatchObject({ mode: "human", agentName: "Bruno" });
+      // Told at once: a page that is open reads it from its stream, without asking.
+      const [told] = await sql`SELECT data FROM conversation_events WHERE conversation_id = ${v.conv} AND type = 'conversation.updated' ORDER BY id DESC LIMIT 1`;
+      expect(told!.data.conversation).toMatchObject({ mode: "human", agentName: "Bruno" });
       expect(JSON.stringify([visitor, await json(req("GET", `/v1/conversations/${v.conv}/messages`, v.token), 200), await sql`SELECT data FROM conversation_events WHERE conversation_id = ${v.conv}`])).not.toContain(SECRET);
       // The page Anna read before no longer closes it.
       await json(req("POST", `/v1/admin/conversations/${v.conv}/release`, anna.token, { resolve: true, ifAssignment: before.assignment }), 409);
@@ -447,6 +463,11 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         { id: bruno.id, name: "Bruno", state: "away", handling: 2 },
         { id: anna.id, name: "Anna", state: "offline", handling: 0 },
       ]);
+      // Two of the same name are told apart.
+      const second = await person("Carla");
+      const carlas = ((await admin("GET", `/conversations/${v.conv}/colleagues`)) as { id: string; name: string }[]).filter((p) => p.name.startsWith("Carla"));
+      expect(carlas.map((p) => p.id).sort()).toEqual([carla.id, second.id].sort());
+      for (const p of carlas) expect(p.name).toMatch(/^Carla \(carla-\w+@example\.org\)$/);
     });
 
     it("the console offers it only where somebody else answers", async () => {

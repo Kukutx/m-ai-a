@@ -3,7 +3,7 @@
 // each request with the site and assistant it came from; the conversation with a quiet composer and quick replies.
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
-import { LANG, plural, tx } from "../lib/i18n.js";
+import { LANG, numberText, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, pageWidth, placeMenu, present, safely, showError } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
@@ -16,7 +16,8 @@ import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
 import { teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
-import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen } from "./channels.js";
+import { noteCard, noteDialog, notesOf, readsNotes, rowMarks } from "./inboxNotes.js";
+import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen, windowUntil } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { onIdentityChange } from "../lib/session.js";
@@ -593,8 +594,8 @@ export async function inbox(main) {
     readCounts(),
     sources(),
     allowed("config:read") ? api("GET", "/operator-hours").catch(() => null) : null,
-    // Groups made since the console opened (1.0.55): their filter and «Transfer to…» without a reload.
-    me && !me.teams?.count ? api("GET", "/me").then((m) => m?.teams && (me.teams = m.teams), () => null) : null,
+    // Groups made, or a first colleague added, since the console opened: their filter and «Transfer to…» without a reload.
+    me && !me.teams?.count ? api("GET", "/me").then((m) => m?.teams && Object.assign(me, { teams: m.teams, colleagues: m.colleagues }), () => null) : null,
   ]);
   // Groups made meanwhile, the caller in one of them: drawn again, on theirs.
   if (teamShown(params) !== team) {
@@ -962,7 +963,8 @@ export async function inbox(main) {
     // Two rows with the same title: who asked before the reason, where it is known.
     const asker = reason && !person && c.subjectKind !== "anonymous" && twins.has(titleText(c)) ? subjectText(c) : null;
     const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
-    const key = JSON.stringify([endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
+    const marks = rowMarks(c);
+    const key = JSON.stringify([c.requestNumber ?? null, marks.map((m) => m.textContent), endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -977,6 +979,8 @@ export async function inbox(main) {
         "span",
         // An anonymous person's full id in the tip, to tell two of them apart.
         { class: "ib-line2", dir: "auto", title: reason || c.channel || c.subjectKind !== "anonymous" ? second : `${second} · ${c.subjectId}` },
+        // Its number, as colleagues say it (1.0.58): first, so that it is never cut.
+        c.requestNumber ? h("span", { class: "ib-no", text: numberText(c.requestNumber) }) : null,
         // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make
         // the row taller than the others, and the rows under it would move. Not in Mine, where it is always you.
         c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
@@ -999,6 +1003,7 @@ export async function inbox(main) {
         // The person left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
         c.handoffContact ? h("span", { class: "badge warn", text: c.channel && !c.handoffContact.email && !c.handoffContact.phone ? tx("Request left") : tx("Contact left") }) : null,
         c.handoffOutsideHours ? h("span", { class: "badge", text: tx("Left outside hours") }) : null,
+        ...marks,
       );
       open.replaceChildren(h("span", { class: "ib-text" }, line1, line2), ...(third.length ? [h("span", { class: "ib-line3" }, third)] : []));
     }
@@ -1882,6 +1887,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    */
   const unseen = new Set();
   let shownMsgs = [];
+  // What colleagues wrote beside it (1.0.58), as last read: the thread goes on without it when it cannot be read.
+  let notes = [];
+  /** The notes that count as read: none while a message is still further down, which one written after it would mark as read. */
+  const notesSeen = () => (unseen.size ? [] : notes);
   // The name alone would take a colleague of the same name for oneself: only what comes with one's own action.
   const ours = (m) => (wrote > 0 || ctx.own.acts > 0 || ctx.own.changed || acted) && !!m.author && m.author.name === visitorName();
   let acted = false;
@@ -1891,7 +1900,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const n = unseen.size;
     newButton.hidden = !n;
     if (n) newButton.textContent = plural(n, tx("{0} new message ↓", fmtNumber(n)), tx("{0} new messages ↓", fmtNumber(n)));
-    seen.mark(readPosition(state, shownMsgs.filter((m) => !unseen.has(m.id))));
+    seen.mark(readPosition(state, shownMsgs.filter((m) => !unseen.has(m.id)), notesSeen()));
   };
   const seeUnseen = () => {
     if (!unseen.size) return;
@@ -2079,8 +2088,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // What this person has seen of it, for the e-mail reminder (lib/reminders.js): sent while the page is in front of them.
   const seen = readMarker(id, () => pane.isConnected && live());
   const draw = async () => {
-    const [msgs] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), loadMarkdown()]);
-    const key = `${msgs.items.length}:${msgs.items.at(-1)?.id ?? ""}`;
+    const [msgs, beside] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), readsNotes() ? notesOf(id) : null, loadMarkdown()]);
+    notes = beside ?? notes;
+    const key = `${msgs.items.length}:${msgs.items.at(-1)?.id ?? ""}:${notes.map((n) => n.id).join()}`;
     const changed = key !== drawnKey;
     const first = drawnKey === null;
     let giveBack = null;
@@ -2092,11 +2102,23 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       let day = null;
       const out = [];
       const had = new Set([...thread.querySelectorAll(".ib-msg")].map((el) => el.dataset.id));
-      msgs.items.forEach((m, i) => {
-        if (dayOf(m.createdAt) !== day) {
-          day = dayOf(m.createdAt);
-          out.push(h("div", { class: "ib-day", text: dateOf(m.createdAt) }));
+      const dayLine = (at) => {
+        if (dayOf(at) === day) return;
+        day = dayOf(at);
+        out.push(h("div", { class: "ib-day", text: dateOf(at) }));
+      };
+      // Each note at its time, among the messages; one written before the oldest message shown comes first.
+      const left = [...notes];
+      const notesUntil = (at) => {
+        while (left.length && (at === null || Date.parse(left[0].createdAt) <= Date.parse(at))) {
+          const note = left.shift();
+          dayLine(note.createdAt);
+          out.push(noteCard(id, note, () => refresh()));
         }
+      };
+      msgs.items.forEach((m, i) => {
+        notesUntil(m.createdAt);
+        dayLine(m.createdAt);
         const kind = m.role === "user" ? "visitor" : m.author ? "person" : "ai";
         const slot = provider && m.role !== "user" ? h("div", { class: "ib-slot" }) : null;
         if (slot) slots.set(m.id, slot);
@@ -2119,8 +2141,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         );
       });
       // Asked for someone from the team before writing anything (the button in the chat): said, not an empty pane.
-      if (!out.length) out.push(h("p", { class: "ib-empty", text: tx("The person has not written anything yet.") }));
+      if (!msgs.items.length) out.push(h("p", { class: "ib-empty", text: tx("The person has not written anything yet.") }));
       const follow = first || wrote || (live() && nearNewest());
+      notesUntil(null);
       thread.replaceChildren(...out);
       shownMsgs = msgs.items;
       eventsKey = null;
@@ -2136,7 +2159,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       }
       chanUntil = Date.now() + 15_000;
     }
-    seen.mark(readPosition(state, msgs.items.filter((m) => !unseen.has(m.id))));
+    seen.mark(readPosition(state, msgs.items.filter((m) => !unseen.has(m.id)), notesSeen()));
     if (provider) {
       if (changed || !chan || chan.kept || chan.waiting || Date.now() < chanUntil) await loadChannel();
       // The window closes with time alone.
@@ -2202,8 +2225,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       letGo(drawn ? PRESS_AGAIN_MS : 0);
     }
   };
-  // Replies of one's own, each from its sending until it is drawn: the newest in sight, wherever the conversation was read.
+  // Replies and notes of one's own, each from its sending until it is drawn: the newest in sight, wherever the conversation was read.
   let wrote = 0;
+  const noteAdded = () => (wrote++, drawSent());
   /** Sent: until the read that begins now draws it, but no longer than a moment: a slow server holds no button. */
   const drawSent = () => Promise.race([Promise.resolve(refresh()).catch(() => {}).finally(() => wrote--), new Promise((go) => setTimeout(go, 1000))]);
   /** Sent, on a request drawn again with what it changed: the page that takes this one's place opens at the reply too. */
@@ -2261,7 +2285,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     { class: "ib-head-lines" },
     // The person is never cut (inbox.css): where from gives way first. Whole, each wraps word by word, and the «·»
     // after the person ends their part, so a line never starts with it.
-    h("div", { class: "ib-head-meta", dir: "auto", title: [asker, address ?? (provider ? null : state?.subjectId), from].filter(Boolean).join(" · ") }, person, fromPart ? " " : null, fromPart),
+    h("div", { class: "ib-head-meta", dir: "auto", title: [state?.requestNumber ? numberText(state.requestNumber) : null, asker, address ?? (provider ? null : state?.subjectId), from].filter(Boolean).join(" · ") }, state?.requestNumber ? [h("span", { class: "ib-head-no", text: numberText(state.requestNumber) }), " "] : null, person, fromPart ? " " : null, fromPart),
     whyLine,
   );
   const whyAll = h("button", {
@@ -2292,8 +2316,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // the title, the buttons and the name. Each line only when there is something to say.
   const siteLabel = ctx.src.siteName.get(state?.widgetId);
   const asstLabel = ctx.src.assistantName.get(state?.assistantId);
-  // With groups (1.0.55): what happened to its group, read once for the header and the details.
+  // With groups (1.0.55), or passed to a colleague (1.0.58): what happened to it, read once for the header and the details.
   const teamEvents = showsTeam(state) ? teamEventsOf(id) : null;
+  // The line that says which group it is in: only where there are any.
+  const grouped = !!(me?.teams?.count || state?.team);
   const detail = (label, ...value) => (value.some(Boolean) ? [h("dt", { text: label }), h("dd", { dir: "auto" }, ...value)] : []);
   const details = h(
     "aside",
@@ -2302,11 +2328,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     h(
       "dl",
       {},
+      ...detail(tx("Request"), state?.requestNumber ? numberText(state.requestNumber) : null),
       ...detail(tx("Who asks"), asker, address ? h("div", { class: "muted", dir: "ltr", text: address }) : null),
       ...detail(tx("Channel"), siteLabel ? siteDot(state.widgetId) : null, siteLabel),
       ...detail(tx("Assistant"), asstLabel),
       ...detail(tx("Status"), waitState(state)),
-      ...(showsTeam(state) ? detail(teamWords().one, state?.team?.name ?? teamWords().none) : []),
+      ...(grouped ? detail(teamWords().one, state?.team?.name ?? teamWords().none) : []),
       ...detail(tx("Reason"), state?.handoffReason ? maskedText(state.handoffReason) : null),
     ),
     state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
@@ -2374,7 +2401,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     );
   // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
   // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
-  // To another group (1.0.55), with a note: a request waiting, or one a person handles (as the caller sees it now).
+  // To another group (1.0.55) or to a colleague (1.0.58), with a note: a request waiting, or one a person handles (as the
+  // caller sees it now). Not where there is nobody to pass it to.
   const openRequest = human || (!!state?.waitingSince && !state?.handoffResolvedAt);
   /** The transfer itself, asked from its dialog's `button`: one's own action too. */
   const moving = async (send, button) => {
@@ -2396,10 +2424,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       onclick: (e) =>
         busy(e.currentTarget, async () => {
           if (own.acts || own.changed) return;
-          await transferDialog(state, () => (checkWaitingNow(), redraw("waiting")), moving);
+          await transferDialog(state, (person) => (checkWaitingNow(), redraw(person ? "active" : "waiting")), moving, provider ? windowUntil(provider, chan?.window) : null);
         }),
     });
-  const moves = canReply && openRequest && me?.teams?.count ? [transferButton()] : [];
+  const moves = canReply && openRequest && (me?.teams?.count || me?.colleagues) ? [transferButton()] : [];
   const taking = !canReply ? null : human ? handBackButton() : takeButton();
   const closing = canReply && (human || !state?.handoffResolvedAt) ? resolveButton() : null;
   // One order before and after taking over: Take over or Hand back, Transfer, Resolve. On a phone the next step stands
@@ -2435,7 +2463,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     rest,
     // Who asks, where from, the wait and the reason, the contact left: here, or in «Details» beside the conversation
     // when the pane is wide enough for both (inbox.css).
-    h("div", { class: "ib-head-info" }, wholeTitle, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null, teamEvents ? teamHistory(teamEvents, state?.team ?? null) : null),
+    h("div", { class: "ib-head-info" }, wholeTitle, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null, teamEvents ? teamHistory(teamEvents, grouped ? (state?.team ?? null) : undefined) : null),
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );
@@ -2616,6 +2644,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               }
             },
           }),
+          // For the colleagues, in a dialog of its own: never from this box, whose text goes to the person.
+          h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Internal note"), title: tx("Only colleagues read it, never the person who wrote."), onclick: (e) => busy(e.currentTarget, () => noteDialog(id, noteAdded)) }, icon("document"), h("span", { class: "ib-tool-text", text: tx("Internal note") })),
           sendHint,
           h("button", { class: "btn primary", type: "submit", text: tx("Send") }),
         ),

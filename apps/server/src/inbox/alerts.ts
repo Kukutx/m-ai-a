@@ -334,7 +334,7 @@ export interface AlertPayload {
   /** The request it opens; empty for a test. */
   conversationId: string;
   /** The Inbox view it opens in. */
-  view: "waiting" | "mine";
+  view: "waiting" | "mine" | "active";
   /**
    * What it is about, as the console's open tabs name it too (static/admin/lib/waiting.js): still on screen, it is
    * replaced without a second sound. Absent for a test, and for an alert queued before 1.0.56.
@@ -354,11 +354,12 @@ export const stillWaiting = (language: AlertLanguage): string => WORDS[language]
 export const requestEvent = (c: { id: string; team_id?: string | null; handoff_notified_at?: Date | null }, assignment: string): string =>
   `request:${c.id}:${c.team_id ?? ""}:${assignment}:${isoOrNull(c.handoff_notified_at ?? null) ?? ""}`;
 
-export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = "", event?: string, number?: number | null): AlertPayload {
+export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, site: string, conversationId = "", event?: string, number?: number | null, held = false): AlertPayload {
   const w = WORDS[language];
   if (kind === "test") return { v: 1, kind, title: w.test, body: w.testBody, conversationId: "", view: "waiting" };
   const body = number ? `${NUMBER[language](number)} · ${site}` : site;
-  return { v: 1, kind, title: w[kind], body, conversationId, view: kind === "message" || kind === "passed" ? "mine" : "waiting", ...(event ? { event } : {}) };
+  const view = kind === "message" || kind === "passed" ? "mine" : held ? "active" : "waiting";
+  return { v: 1, kind, title: w[kind], body, conversationId, view, ...(event ? { event } : {}) };
 }
 
 /** What the push service answered: its status, with how long it asks to be left alone (Retry-After) when it does. */
@@ -865,7 +866,7 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Prom
       : p.kind === "message" ? p.messageId && `message:${p.messageId}`
       : p.kind === "mention" ? `mention:${p.noteId}`
       : `${p.kind}:${conv.id}:${assignmentOf(conv as never)}`;
-    return await pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id, event, conv.request_number), still, job);
+    return await pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id, event, conv.request_number, conv.mode === "human"), still, job);
   } catch (err) {
     // Some were not told: the visitor's next message alerts them.
     for (const d of devices) lastMessageAlert.delete(`${d.id}:${conv.id}`);
