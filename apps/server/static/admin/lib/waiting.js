@@ -337,6 +337,7 @@ async function runCheck(mine, since, lent, byPage) {
   clearTimeout(timer);
   timer = null;
   if (!watching()) return show(null);
+  const signedIn = identitySignal();
   const s = alertSettings();
   // A hidden tab waits for its next visit, unless something changed or someone asked to be told meanwhile.
   if (since === null && hidden() && !s.sound && !alertsOn()) return;
@@ -374,8 +375,8 @@ async function runCheck(mine, since, lent, byPage) {
         if (fresh.length) announceNew(fresh);
       });
     } catch (err) {
-      // A round the page dropped (lib/live.js) is no refusal.
-      if (signedInHere() && !lent?.signal.aborted) refused(lent?.at ?? began, { late: !!err?.late });
+      // A round the page dropped (lib/live.js) is no refusal, nor one of whoever was signed in before.
+      if (!signedIn.aborted && signedInHere() && !lent?.signal.aborted) refused(lent?.at ?? began, { late: !!err?.late });
       owed = true;
     }
   } else owed = Date.now() < pausedUntil();

@@ -177,7 +177,10 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
       const box = r.closest(".ib-list").getBoundingClientRect();
       return b.top >= box.top - 1 && b.bottom <= box.bottom + 1;
     })).toBe(true);
-    // At the top of the list, one that waited longest lands first, in sight: it lights up and no pill shows.
+    // At the top of the list, one that waited longest lands first, in sight: it lights up and no pill shows. With nobody
+    // at the rows: under the pointer, or with the focus in one, they stay where they are (inbox-live.spec.js).
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => document.activeElement.blur());
     await shown.locator(".ib-list").evaluate((l) => (l.scrollTop = 0));
     const next = await request(w, 90 * MIN, "Arrivata in vista");
     ids.push(next);

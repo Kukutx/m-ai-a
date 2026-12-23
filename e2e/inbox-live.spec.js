@@ -770,9 +770,9 @@ test("signed out, a tab asks nothing more", async ({ page, request }) => {
 test("Overview's figures and «Needs attention» follow, in place: nothing else is drawn again, and the focus stays", async ({ page, request }) => {
   // Its figures are read at most every 10 s.
   const FIGURES = 10_000 + SOON;
-  await signInAs(page, "analyst");
   // The first conversation of the period brings the chart, which has a place of its own.
   await waitingAlready(1, { minutes: 90 });
+  await signInAs(page, "analyst");
   await page.goto("/admin/#/overview");
   const waiting = shownIn(page).locator(".attention li").filter({ hasText: /waiting for a person/ });
   await expect(shownIn(page).locator(".figures").first().locator(".kpi")).toHaveCount(5);

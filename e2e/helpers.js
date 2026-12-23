@@ -395,8 +395,17 @@ export async function openPaused(page, widgetId) {
     .toBe(true);
 }
 
+/** On a phone the settings' categories are a menu under one button: opens it, unless it is open or they are all in sight. */
+export async function showCategories(dialog) {
+  await expect(dialog.locator(".sf-nav")).toHaveCount(1);
+  if (await dialog.locator(".sf-nav").isVisible()) return;
+  await dialog.locator(".sf-pick").click();
+  await expect(dialog.locator(".sf-nav")).toBeVisible();
+}
+
 /** Shows a category of the open settings editor (widget, assistant): its tab in «Settings categories». */
 export async function openCategory(page, name) {
+  await showCategories(page.locator("dialog[open]"));
   await page
     .locator("dialog[open]")
     .getByRole("tablist", { name: "Settings categories" })

@@ -52,7 +52,7 @@ function inCapitals(text: string): boolean {
   return cased * 2 > letters && !/\p{Ll}/u.test(text);
 }
 /** The words right before and after a position, with only spaces between (none across punctuation or lines). */
-const WORD_BEFORE = /([\p{Script=Latin}\p{N}]+)[^\S\n]+$/u;
+const WORD_BEFORE = /(?<![\p{Script=Latin}\p{N}])([\p{Script=Latin}\p{N}]+)[^\S\n]+$/u;
 const WORD_AFTER = /^[^\S\n]+([\p{Script=Latin}\p{N}]+)/u;
 
 /** True when the text says it comes from AI or an AI assistant, by AI_TERMS or AI_SHORT_FORMS. */

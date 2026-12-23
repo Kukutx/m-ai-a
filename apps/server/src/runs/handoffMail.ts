@@ -26,6 +26,7 @@ import { DEFAULT_HANDOFF_REMINDER_MINUTES, type HandoffMail, type HandoffMailInp
 import type { Sql } from "../db/pool.js";
 import { operatorOnline, operatorHoursOf, VISITOR_WAITING } from "../db/store.js";
 import { presenceByTeam } from "../inbox/teams.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend, type Mailer } from "../lib/mail.js";
 import { noticeMail, testMail, type NoticeItem, type NoticeKind } from "./handoffMailTexts.js";
 
@@ -87,8 +88,9 @@ export async function sendTestMail(deps: HandoffMailDeps, tenantId: string): Pro
   const [r] = await deps.sql<{ addresses: string[]; name: string }[]>`
     SELECT s.addresses, t.name FROM handoff_mail_settings s JOIN tenants t ON t.id = s.tenant_id WHERE s.tenant_id = ${tenantId}`;
   const addresses = r?.addresses ?? [];
+  const organisation = r ? await organizationForPeople(deps.sql, { id: tenantId, name: r.name }) : "";
   let sent = 0;
-  for (const to of addresses) if (await trySend(deps.mailer, deps.log, "handoff-test", { to, ...testMail(r!.name) })) sent++;
+  for (const to of addresses) if (await trySend(deps.mailer, deps.log, "handoff-test", { to, ...testMail(organisation) })) sent++;
   return { sent, failed: addresses.length - sent, addresses: addresses.length };
 }
 
@@ -228,6 +230,7 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
     return { addresses: m.addresses, organisation: m.name, timeZone: hours?.timeZone ?? null, items };
   });
   if (!claimed) return 0;
+  const organisation = await organizationForPeople(deps.sql, { id: tenantId, name: claimed.organisation });
 
   // One e-mail per set of addresses: the office's, and each group's own (1.0.55), each listing only its requests.
   const sets = new Map<string, Claimed["items"]>();
@@ -235,7 +238,7 @@ async function mailTenant(deps: HandoffMailDeps, tenantId: string): Promise<numb
   let sent = 0;
   let addresses = 0;
   for (const [key, items] of sets) {
-    const message = noticeMail({ organisation: claimed.organisation, items, timeZone: claimed.timeZone });
+    const message = noticeMail({ organisation, items, timeZone: claimed.timeZone });
     const to = key.split("\n");
     addresses += to.length;
     let here = 0;

@@ -29,6 +29,8 @@ const world = {
   /** Signs in again, for those that wait for it (follow.js signedInAgain). */
   signIn: () => {},
   identity: new AbortController(),
+  /** What each tab does when someone else signs in. */
+  changed: [] as (() => void)[],
   streams: [] as Stream[],
   /** The number each tab shows (its title), by tab. */
   shown: [] as string[],
@@ -42,7 +44,7 @@ vi.mock("../static/admin/lib/auth.js", () => ({ me: { id: "user_1", tenantId: "o
 vi.mock("../static/admin/lib/alerts.js", () => ({ alertsOn: () => false, answers: () => true, onScreen: async () => false, openAlert() {}, requestHash: () => "", showAlert: async () => {}, whose: () => "mine" }));
 vi.mock("../static/admin/lib/saving.js", () => ({ toast() {} }));
 vi.mock("../static/admin/lib/i18n.js", () => ({ tx: (t: string) => t, plural: (_n: number, one: string) => one }));
-vi.mock("../static/admin/lib/session.js", () => ({ identitySignal: () => world.identity.signal, onIdentityChange() {} }));
+vi.mock("../static/admin/lib/session.js", () => ({ identitySignal: () => world.identity.signal, onIdentityChange: (fn: () => void) => void world.changed.push(fn) }));
 vi.mock("../static/admin/lib/ui.js", () => ({
   announce() {},
   h: () => null,
@@ -75,7 +77,7 @@ vi.mock("../static/admin/lib/follow.js", () => ({
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, 9) });
-  Object.assign(world, { waiting: [], takes: 50, asked: 0, refuses: false, signals: [], signedIn: true, signIn: () => {}, identity: new AbortController(), streams: [], shown: [], tab: 0 });
+  Object.assign(world, { waiting: [], takes: 50, asked: 0, refuses: false, signals: [], signedIn: true, signIn: () => {}, identity: new AbortController(), changed: [], streams: [], shown: [], tab: 0 });
   pages = [];
   const g = globalThis as Record<string, unknown>;
   const kept = new Map<string, string>();
@@ -347,6 +349,34 @@ describe("a server that refuses, or takes its time", () => {
     await pass(22_000);
     expect(world.asked).toBe(3);
     expect(world.shown[0]).toBe("1");
+  });
+
+  it("a check of whoever was signed in before does not hold back the number of the next one", async () => {
+    const tab = await open();
+    await pass(5000);
+    world.takes = 3000;
+    change();
+    await pass(1000);
+    expect(world.signals.at(-1)!.aborted).toBe(false);
+    // Someone else signs in, as session.js says it.
+    // @ts-expect-error plain browser module without types
+    ((await import("../static/admin/lib/auth.js")) as { me: { id: string } }).me.id = "user_2";
+    world.identity.abort();
+    world.identity = new AbortController();
+    world.changed.forEach((fn) => fn());
+    world.waiting = ["conv_1", "conv_2"];
+    world.takes = 50;
+    world.asked = 0;
+    tab.watchWaiting();
+    await pass(100);
+    expect(world.signals.at(-2)!.aborted).toBe(true);
+    expect(tab.pause.pausedUntil()).toBe(0);
+    expect(world.asked).toBe(1);
+    expect(world.shown[0]).toBe("2");
+    // The routine checks go on.
+    world.asked = 0;
+    await pass(4 * 60_000);
+    expect(world.asked).toBeGreaterThanOrEqual(3);
   });
 
   it("a round the page dropped is not taken for a refusal", async () => {

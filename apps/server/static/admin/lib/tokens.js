@@ -768,11 +768,12 @@ export const BRAND_VARS                    = ACCENT_COLORS.map((name) => `--${na
 // packages/tokens/src/icons.ts
 /**
  * The icons of the consoles' side menu and of the phone's bar, drawn once for both: one path each, on a grid of 24, drawn as
- * a line in the text's colour (ICON_LINE wide, round ends and corners). By the id of the page; `help` and `menu` besides.
+ * a line in the text's colour (ICON_LINE wide, round ends and corners). By the id of the page; besides `help`, `menu`, and
+ * `fold` and `unfold` for the menu folded to these icons and open again (the panel, and where its edge goes).
  * The classic console reads its copy (apps/server/static/admin/lib/tokens.js, apps/server/scripts/classicTheme.ts), the new
  * one packages/ui/src/lib/menu-icon.ts.
  *
- * All but `widgets` are Lucide's drawings (https://lucide.dev), under the ISC License:
+ * All but `widgets`, `fold` and `unfold` are Lucide's drawings (https://lucide.dev), under the ISC License:
  *
  * Copyright (c) 2026 Lucide Icons and Contributors. Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear
@@ -806,6 +807,8 @@ export const MENU_ICONS = {
   settings: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   help: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5M12 17h.01",
   menu: "M4 5h16M4 12h16M4 19h16",
+  fold: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4zM9 4v16M16.5 9.5L14 12l2.5 2.5",
+  unfold: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4zM9 4v16M14 9.5l2.5 2.5-2.5 2.5",
 }         ;
 
 /** How wide the icons' line is, on their grid. */

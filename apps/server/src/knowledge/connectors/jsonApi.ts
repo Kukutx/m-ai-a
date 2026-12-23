@@ -10,6 +10,7 @@ import { openSecret, type SecretOwner } from "../../lib/storedSecrets.js";
 import { eventRangeOf } from "../eventDates.js";
 import { DocumentReadError, extractDocument } from "../extract.js";
 import { HTML_LIMITS_TEXT, normalizeDate } from "../html.js";
+import { tidyLines } from "../readText.js";
 import { conditionalHeaders, safeFetch } from "../safeFetch.js";
 import { outboundProblem } from "../../lib/outbound.js";
 import type { DocumentPayload } from "../ingest.js";
@@ -123,12 +124,26 @@ function asText(v: unknown): string {
   return "";
 }
 
-/** Named and numeric HTML entities (&agrave;, &#232;, &rsquo;…) as characters. */
+const ENTITY = /&(?:#x[0-9a-f]{1,6}|#\d{1,7}|[a-z][a-z0-9]{1,31});/gi;
+/** Between two entities given to the parser together: no entity gives these three characters. */
+const BETWEEN = "\u0001-\u0001";
+
+/** Named and numeric HTML entities (&agrave;, &#232;, &rsquo;…) as characters. A text's entities are parsed together. */
 export function decodeEntities(s: string): string {
-  return s.replace(/&(?:#x[0-9a-f]{1,6}|#\d{1,7}|[a-z][a-z0-9]{1,31});/gi, (m) => parse(m).text);
+  const found = s.match(ENTITY);
+  if (!found) return s;
+  const chars = parse(found.join(BETWEEN)).text.split(BETWEEN);
+  let i = 0;
+  return s.replace(ENTITY, () => chars[i++]!);
 }
 
-const HTML_TAG = /<\/?(?:p|br|div|span|a|ul|ol|li|h[1-6]|strong|em|b|i|u|table|thead|tbody|tr|td|th|img|blockquote|pre|code|hr|section|article)\b[^>]*>/i;
+const HTML_TAG_START = /<\/?(?:p|br|div|span|a|ul|ol|li|h[1-6]|strong|em|b|i|u|table|thead|tbody|tr|td|th|img|blockquote|pre|code|hr|section|article)\b/i;
+
+/** Whether the text holds an HTML tag: its start, and an end somewhere after it. */
+export function hasHtmlTag(text: string): boolean {
+  const at = text.search(HTML_TAG_START);
+  return at !== -1 && text.indexOf(">", at) !== -1;
+}
 
 /** HTML found in a plain text field (APIs often return some): its text, as the crawler reads pages. */
 async function htmlToText(html: string, name: string): Promise<string> {
@@ -142,7 +157,7 @@ async function htmlToText(html: string, name: string): Promise<string> {
 async function fieldText(v: unknown, format: ApiReadConfig["bodyFormat"], name: string): Promise<string> {
   const raw = asText(v);
   if (format === "html") return raw;
-  if (format === "text" && HTML_TAG.test(raw)) return htmlToText(raw, name);
+  if (format === "text" && hasHtmlTag(raw)) return htmlToText(raw, name);
   return decodeEntities(raw).replace(/ /g, " ");
 }
 
@@ -169,7 +184,7 @@ async function fillTemplate(template: string, item: unknown, value: (v: unknown,
  * `?id=<ul><li>41</li></ul>&amp;x=1`), then resolved against the API. Only http and https; anything else is empty.
  */
 function linkText(v: unknown, apiUrl: string): string {
-  const raw = decodeEntities(asText(v).replace(/<[^<>]*>/g, "")).replace(/\s+/g, "");
+  const raw = decodeEntities(asText(v).replace(/<[^<>]*>/g, " ")).replace(/\s+/g, "");
   return raw ? (httpUrl(raw, apiUrl) ?? "") : "";
 }
 
@@ -303,7 +318,7 @@ export async function renderItem(item: unknown, cfg: ApiReadConfig, apiUrl: stri
   } else {
     content = title ? `# ${title}\n\n${body}` : body;
   }
-  content = content.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  content = tidyLines(content);
   if (!title) title = content.replace(/^#+\s*/, "").split("\n")[0]!.slice(0, 120).trim();
   if (!content || !title) return { externalId, ownId, doc: null, noBody: false };
 

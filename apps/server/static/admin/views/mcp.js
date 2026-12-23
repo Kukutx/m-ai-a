@@ -55,7 +55,7 @@ export async function mcpServers(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked mcp-list" },
             headRow(tx("Server"), tx("Tools"), tx("Status"), ""),
             h(
               "tbody",
@@ -64,7 +64,7 @@ export async function mcpServers(main) {
                 h(
                   "tr",
                   { "data-id": x.id },
-                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted mono" }, address(x.url))),
+                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", {}, address(x.name))), h("div", { class: "small muted mono" }, address(x.url))),
                   h(
                     "td",
                     { class: "small", "data-label": tx("Tools") },
@@ -75,7 +75,7 @@ export async function mcpServers(main) {
                           return h(
                             "div",
                             { class: off ? "muted" : "" },
-                            h("code", { text: t.name }),
+                            h("code", {}, address(t.name)),
                             waiting ? h("span", { class: "badge warn", text: TOOL_STATE()[t.approval][1] }) : null,
                             // Only for a tool in use: whether a call asks the visitor, as the server works it out.
                             t.confirm === true ? h("span", { class: "badge", text: tx("asks first") }) : null,

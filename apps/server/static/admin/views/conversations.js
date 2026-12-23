@@ -142,7 +142,8 @@ export async function conversations(main) {
       h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c.widgetId, fromText(src, c)) : null),
       // The count alone under its column's name; in a phone's one line under the title, with its word.
       h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
-      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
+      // The date may leave its time to the next line, only in a narrow card (look.css).
+      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt).replace("\u00a0", " ") }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
       h(
         "td",
         { class: "row" },
@@ -339,10 +340,12 @@ export async function conversations(main) {
   const canExport = allowed("conversations:export");
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
+  // Decided once, with the answer in hand: no conversation at all, so a phone shows no search, filters or export (look.css).
+  const none = !loaded.length && !f.query && !period.value;
   main.append(
     h(
       "div",
-      { class: "row toolbar filters cv-toolbar", style: "margin-bottom:12px" },
+      { class: `row toolbar filters cv-toolbar${none ? " none" : ""}`, style: "margin-bottom:12px" },
       filterField(tx("Search titles and people"), search, { short: true }),
       filtersButton,
       filtersBox,
