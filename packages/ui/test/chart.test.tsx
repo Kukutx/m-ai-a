@@ -215,7 +215,8 @@ describe("trend", () => {
     );
     const svg = screen.getByRole("group", { name: "One day" }).querySelector("svg")!;
     const dots = svg.querySelectorAll("circle");
-    expect(dots).toHaveLength(2);
+    // By these names a contrast theme draws the first full and the second hollow (styles.css).
+    expect([...dots].map((dot) => dot.getAttribute("class"))).toEqual(["fill-chart-1", "fill-chart-2"]);
     expect(dots[0]!.getAttribute("cx")).toBe(dots[1]!.getAttribute("cx"));
     expect(Number(dots[0]!.getAttribute("cy"))).toBeLessThan(Number(dots[1]!.getAttribute("cy")));
     const day = [...svg.querySelectorAll("text")].find((t) => t.textContent === "16 Dec")!;

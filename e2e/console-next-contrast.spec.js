@@ -507,11 +507,11 @@ test("a contrast theme: a trend's lines, and the marks that name them, are told 
       const dots = [1, 2].map((n) => svg.appendChild(document.createElementNS(svg.namespaceURI, "circle")));
       dots.forEach((dot, i) => dot.setAttribute("class", `fill-chart-${i + 1}`));
       const [on, first, second, between] = [sheet, ...dots, line].map((el) => getComputedStyle(el));
-      const colours = [on.color, on.backgroundColor, first.fill, second.fill, second.stroke, between.backgroundColor];
+      const colours = [on.color, on.backgroundColor, first.fill, second.fill, second.stroke, second.strokeWidth, between.backgroundColor];
       for (const el of [sheet, line, ...dots]) el.remove();
       return colours;
     });
-    if (said.join() !== [ink, paper, ink, ink].join()) wrong.push(`${where}: a one-day chart's dots and the side menu's line: ${said.join(", ")}`);
+    if (said.join() !== [ink, paper, ink, "2px", ink].join()) wrong.push(`${where}: a one-day chart's dots and the side menu's line: ${said.join(", ")}`);
   }
   expect(wrong).toEqual([]);
 });
