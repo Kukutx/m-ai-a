@@ -2742,17 +2742,19 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
     it("to a Yes typed in one go with a photo, before or after it, also with words that are answered (1.0.58)", async () => {
       const w = await channelWidget("Photo and typed yes desk", { dataCommands: true });
-      const photo = (address: string, s: number) => msg(address, null, { kind: "image", ...ago(s) });
-      const yes = (address: string, s: number) => msg(address, T.more.eraseYes, ago(s));
+      // Sent a few milliseconds apart, all after the question was put: older ones would be a doubt anyway.
+      const photo = (address: string, ms: number) => msg(address, null, { kind: "image", ...ago(ms / 1000) });
+      const yes = (address: string, ms: number) => msg(address, T.more.eraseYes, ago(ms / 1000));
       for (const [address, sending, then] of [
-        ["+391411", (a: string) => [photo(a, 2), yes(a, 1)], [T.unread.image, ...ASKED_AGAIN]],
-        ["+391412", (a: string) => [yes(a, 2), photo(a, 1)], [T.more.eraseKept, T.unread.image, T.more.eraseConfirm]],
+        ["+391411", (a: string) => [photo(a, 40), yes(a, 20)], [T.unread.image, ...ASKED_AGAIN]],
+        ["+391412", (a: string) => [yes(a, 40), photo(a, 20)], [T.more.eraseKept, T.unread.image, T.more.eraseConfirm]],
         // The line about the photo is stored although their words get an answer: without it this Yes would erase.
-        ["+391413", (a: string) => [photo(a, 3), msg(a, "What does the permit cost?", ago(2)), yes(a, 1)], [T.more.captionOnly, T.more.eraseKept, "Answer to: What does the permit cost?", T.more.eraseConfirm]],
+        ["+391413", (a: string) => [photo(a, 60), msg(a, "What does the permit cost?", ago(0.04)), yes(a, 20)], [T.more.captionOnly, T.more.eraseKept, "Answer to: What does the permit cost?", T.more.eraseConfirm]],
         // A command is no such words.
-        ["+391414", (a: string) => [photo(a, 2), msg(a, "delete my data", ago(1))], [T.unread.image, T.more.eraseConfirm]],
+        ["+391414", (a: string) => [photo(a, 40), msg(a, "delete my data", ago(0.02))], [T.unread.image, T.more.eraseConfirm]],
       ] as const) {
         const { t } = await askToErase(w, address);
+        await sleep(100);
         await play(w, sending(address));
         expect(await lines(w, address, then.length), address).toEqual(then);
         await stillThere(t);
