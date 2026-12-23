@@ -99,14 +99,42 @@ test("the code step names the account, and a recovery code starts without the ap
   await expect(page.getByLabel("Verification code")).toBeFocused();
   await expect(page.getByText(p.email)).toBeVisible();
   await page.getByLabel("Verification code").fill("000000");
-  await page.getByRole("button", { name: "Verify" }).click();
-  await expect(page.getByRole("alert")).toContainText("Check that the time on your phone is correct");
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("Check that your phone's time is correct");
   await page.getByRole("button", { name: "Use a recovery code" }).click();
   await expect(page.getByLabel("Recovery code")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByLabel("Recovery code")).not.toHaveAttribute("aria-invalid", "true");
   await page.getByRole("button", { name: "Change account" }).click();
   await expect(page.locator("#signin-email")).toBeVisible();
+});
+
+test("a person whose second factor is a passkey signs in with it", async ({ page, request, baseURL }) => {
+  const p = await person(request, baseURL);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
+  await english(page);
+  // The passkey is made in the classic console, where the second factor is set up with one.
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
+  await page.goto("/admin/");
+  await page.locator('.login-card input[name="email"]').fill(p.email);
+  await page.locator('.login-card input[name="password"]').fill(PW);
+  await page.locator('.login-card form.signin-form button[type="submit"]').click();
+  await page.getByRole("button", { name: "Passkey", exact: true }).click();
+  await page.getByRole("button", { name: "Create passkey" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Recovery codes" })).toBeVisible();
+
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto("/console/");
+  await passwordSignIn(page, p.email);
+  await expect(page.getByRole("heading", { level: 1, name: "Two-step verification" })).toBeVisible();
+  const passkey = page.getByRole("button", { name: "Use a passkey" });
+  await expect(passkey).toBeFocused();
+  await expect(page.getByRole("button", { name: "Use a recovery code" })).toBeVisible();
+  await passkey.click();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await expect(page.locator(".signin-page")).toHaveCount(0);
 });
 
 test("focus goes to the heading of the authenticator app's setup", async ({ page, request, baseURL }) => {
@@ -116,9 +144,9 @@ test("focus goes to the heading of the authenticator app's setup", async ({ page
   await passwordSignIn(page, p.email);
   await expect(page.getByRole("heading", { level: 1, name: "Set up two-step verification" })).toBeFocused();
   // By keyboard, as a screen-reader user would.
-  await page.getByRole("button", { name: "Set up the authenticator app" }).focus();
+  await page.getByRole("button", { name: "Authenticator app" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name: "Set up the authenticator app" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "Authenticator app" })).toBeFocused();
 });
 
 test("on a wide screen the sign-in is one centred group, with a still mascot and no label pill", async ({ browser, request }) => {

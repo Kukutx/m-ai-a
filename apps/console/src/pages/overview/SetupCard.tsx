@@ -127,7 +127,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
   return (
     <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3">
       {steps.map((s) => (
-        <li key={s.title} className="flex flex-col items-start gap-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+        <li key={s.title} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
           <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
             {s.done ? t("done") : t("to do")}
           </Badge>

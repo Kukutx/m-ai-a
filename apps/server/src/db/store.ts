@@ -1062,26 +1062,32 @@ export async function detachTeam(sql: Tx, tenantId: string, teamId: string, meta
   for (const r of rows.sort((x, y) => (x.id < y.id ? -1 : 1))) await recordVersion(sql, r, meta);
 }
 
-/** Times a deletion with all its conversations is tried while the database stops it for others (deleteWithAll). */
+/** Times a deletion is tried while the database stops it for others (retryDeletion). */
 const DELETE_TRIES = 4;
 
 /**
- * A deletion that takes conversations with it, however many, in one transaction. What goes on in one of them at that
- * moment (a visitor ending or keeping it, a chat's message or text being stored) can deadlock with the cascade: Postgres
- * stops one side, and this is tried again, unless it is part of a wider transaction, which is over then.
+ * Runs `once`, a deletion in a transaction of its own. What is written at that moment in a conversation it takes with it
+ * (an answer or a chat's text being stored, a visitor ending or keeping it) can deadlock with the cascade: Postgres stops
+ * one side, and this is tried again, unless it is part of a wider transaction, which is over then.
  */
-async function deleteWithAll(sql: Tx, remove: (tx: Tx) => Promise<boolean>): Promise<boolean> {
+export async function retryDeletion<T>(sql: Tx, once: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
-      return await inTransaction(sql, async (tx) => {
-        await liftStatementLimit(tx);
-        return remove(tx);
-      });
+      return await once();
     } catch (err) {
       if ((err as { code?: string }).code !== "40P01" || "savepoint" in sql || tries === DELETE_TRIES) throw err;
     }
   }
 }
+
+/** A deletion that takes conversations with it, however many, in one transaction. */
+const deleteWithAll = (sql: Tx, remove: (tx: Tx) => Promise<boolean>): Promise<boolean> =>
+  retryDeletion(sql, () =>
+    inTransaction(sql, async (tx) => {
+      await liftStatementLimit(tx);
+      return remove(tx);
+    }),
+  );
 
 export async function deleteAssistant(sql: Tx, tenantId: string, id: string): Promise<boolean> {
   // Its widgets go with it (foreign key): their readiness confirmations too, in the same transaction.
@@ -1506,15 +1512,17 @@ export async function listOwnedConversations(
 
 /** Visitors' deletions are permanent (messages, runs and events cascade). */
 export async function deleteOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<boolean> {
-  return inTransaction(sql, async (tx) => {
-    await liftStatementLimit(tx);
-    const rows = await tx`
-      DELETE FROM conversations
-      WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-        AND subject_id = ${owner.subjectId}
-      RETURNING id`;
-    return rows.length > 0;
-  });
+  return retryDeletion(sql, () =>
+    inTransaction(sql, async (tx) => {
+      await liftStatementLimit(tx);
+      const rows = await tx`
+        DELETE FROM conversations
+        WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+          AND subject_id = ${owner.subjectId}
+        RETURNING id`;
+      return rows.length > 0;
+    }),
+  );
 }
 
 export async function listMessages(
@@ -1579,6 +1587,7 @@ export async function recordProposal(sql: Tx, m: { tenantId: string; conversatio
     ON CONFLICT (message_id) DO NOTHING`;
 }
 
+/** Null when the answer is not being written any more: another server ended it (the reaper), or its conversation was deleted. */
 export async function finishMessage(
   sql: Tx,
   tenantId: string,
@@ -1595,25 +1604,25 @@ export async function finishMessage(
   proposal: { reason: string | null; only: boolean } | null = null,
   /** The language the answer is written in (Message.lang, in message_languages), null when it has none of its own. */
   lang: string | null = null,
-): Promise<MessageRow> {
+): Promise<MessageRow | null> {
   const rows = await sql<MessageRow[]>`
     WITH offer AS (
       INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only)
       SELECT id, conversation_id, tenant_id, ${proposal?.reason ?? null}, ${proposal?.only ?? false} FROM messages
-      WHERE ${proposal !== null} AND tenant_id = ${tenantId} AND id = ${id}
+      WHERE ${proposal !== null} AND tenant_id = ${tenantId} AND id = ${id} AND status = 'streaming'
       ON CONFLICT (message_id) DO UPDATE SET reason = EXCLUDED.reason, offer_only = EXCLUDED.offer_only
       RETURNING message_id),
     language AS (
       INSERT INTO message_languages (message_id, conversation_id, tenant_id, lang)
       SELECT id, conversation_id, tenant_id, ${lang} FROM messages
-      WHERE ${lang !== null} AND tenant_id = ${tenantId} AND id = ${id}
+      WHERE ${lang !== null} AND tenant_id = ${tenantId} AND id = ${id} AND status = 'streaming'
       ON CONFLICT (message_id) DO UPDATE SET lang = EXCLUDED.lang
       RETURNING lang)
     UPDATE messages SET content = ${content}, citations = ${sql.json(citations as never)}, status = ${status}, answer_mode = ${mode}
-    WHERE tenant_id = ${tenantId} AND id = ${id}
+    WHERE tenant_id = ${tenantId} AND id = ${id} AND status = 'streaming'
     RETURNING *, EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = messages.id) AS handoff_proposed,
       coalesce((SELECT lang FROM language), (SELECT l.lang FROM message_languages l WHERE l.message_id = messages.id)) AS lang`;
-  return rows[0]!;
+  return rows[0] ?? null;
 }
 
 export async function setFeedback(
@@ -1636,6 +1645,22 @@ export async function touchConversation(sql: Tx, tenantId: string, id: string, t
 // ---------------------------------------------------------------------------
 // Admin views
 // ---------------------------------------------------------------------------
+
+/**
+ * The answers of a channel's conversation that had gone out, every part of them, when the person wrote what `runId`
+ * answers: the first of its messages, when it is several sent one after the other. Written when their provider says so,
+ * if that is before it came here: after a restart it is delivered later.
+ */
+export async function answersSent(sql: Tx, q: { runId: string; widgetId: string; conversationId: string; userMessage: Pick<MessageRow, "id"> }): Promise<Set<string>> {
+  const rows = await sql<{ id: string }[]>`
+    SELECT split_part(substr(source, 5), '#', 1) AS id FROM channel_outbound
+    WHERE conversation_id = ${q.conversationId} AND source LIKE 'msg:%'
+    GROUP BY 1
+    HAVING bool_and(state = 'sent') AND max(sent_at) < coalesce(
+      (SELECT min(least(created_at, sent_at)) FROM channel_inbound WHERE widget_id = ${q.widgetId} AND run_id = ${q.runId}),
+      (SELECT created_at FROM messages WHERE id = ${q.userMessage.id}))`;
+  return new Set(rows.map((r) => r.id));
+}
 
 /** The subject of a channel thread's conversations (1.0.52): never the person's address. */
 export const channelSubject = (threadId: string) => `channel:${threadId}`;

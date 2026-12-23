@@ -104,6 +104,11 @@ describe("catalogue", () => {
 const ALLOWED: readonly { file: RegExp; word: RegExp; reason: string }[] = [
   { file: /TotpEnrolment\.tsx$/, word: /\bbg-white\b/, reason: "A QR code is read by a camera on white, whatever the theme." },
   {
+    file: /AuthLayout\.tsx$/,
+    word: /\bdark:bg-white dark:ring-4 dark:ring-white\b/,
+    reason: "Partners' logos are drawn for a light page: in dark they stand on a white plate, as in the classic console.",
+  },
+  {
     file: /Gallery\.tsx$/,
     word: /\["decor-fill", "bg-primary bg-\(image:--decor-fill\)"\],/,
     reason: "The gallery's swatch of the decoration, drawn in an aria-hidden strip with no text (Tokens, Fills).",

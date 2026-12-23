@@ -58,6 +58,8 @@ export const menuRows = (page, where) =>
  * line do those under it come nearer.
  */
 export async function expectRowsStay(page, where, { label }) {
+  // A menu taller than the window may have gone up with the page (a press on its button brings it in sight); folded, it fits.
+  await page.evaluate(() => scrollTo(0, 0));
   const usual = await menuRows(page, where);
   expect(usual.broken, label).toEqual([]);
   const box = await page.locator(where.column).boundingBox();

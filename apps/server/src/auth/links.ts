@@ -1,14 +1,15 @@
 /**
  * Set-password links: 32 random bytes, only their SHA-256 stored; single use (one conditional update);
  * an invitation lasts 72 hours, a reset 30 minutes; a new link for a person ends their older ones.
- * The token travels in the address's fragment (`/admin/#/set-password?token=…`), so it never reaches
- * server logs or a Referer. A link asked for from the new console (CONSOLE_PREVIEW) opens there instead
- * (`/console/#/set-password?token=…`); every other link, and every link while the preview is off, opens the
- * classic console, which every installation serves.
+ * The token travels in the address's fragment (`/admin/#/set-password?token=…`, or the new console's
+ * `/console/#/set-password?token=…`), so it never reaches server logs or a Referer. Which of the two a person's link
+ * opens is decided in one place, linkConsole; a link works in both, wherever it was made to open.
  */
+import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { sha256 } from "../lib/crypto.js";
 import { randomToken } from "../lib/ids.js";
+import { isPlatformOrganization } from "../platform/organization.js";
 import { LINK_SECONDS } from "./limits.js";
 import { accountColumns, type AccountRow } from "./signIn.js";
 
@@ -19,8 +20,31 @@ export type LinkPurpose = keyof typeof LINK_SECONDS;
 /** The console a link opens in: the classic one (/admin/) or the new one (/console/, a preview). */
 export type LinkConsole = "classic" | "new";
 
-export const linkUrl = (publicBaseUrl: string, token: string, console: LinkConsole = "classic") =>
+/**
+ * The console a person's link opens in. An operator of the provider works in the new one (their customers are only
+ * there): theirs opens it wherever it is served to them (CONSOLE_PREVIEW `true` or `platform`). Everyone else's opens the
+ * classic one. A link asked for on a sign-in page (`askedFrom`) opens the console it was asked from, if that one is
+ * served to them. The classic console is on every installation, so it is the answer to everything else.
+ */
+export function linkConsole(cfg: Pick<Config, "CONSOLE_PREVIEW" | "CONSOLE_PREVIEW_PLATFORM">, operator: boolean, askedFrom?: LinkConsole): LinkConsole {
+  const newServed = cfg.CONSOLE_PREVIEW || (cfg.CONSOLE_PREVIEW_PLATFORM && operator);
+  return newServed ? (askedFrom ?? (operator ? "new" : "classic")) : "classic";
+}
+
+/** The address of a link in the console named. */
+export const linkUrl = (publicBaseUrl: string, token: string, console: LinkConsole) =>
   `${publicBaseUrl.replace(/\/+$/, "")}/${console === "new" ? "console" : "admin"}/#/set-password?token=${encodeURIComponent(token)}`;
+
+/** The address to give the person a link was made for: `tenantId`, their organization, says whether they are an operator. */
+export async function linkFor(
+  sql: Tx,
+  cfg: Pick<Config, "PUBLIC_BASE_URL" | "CONSOLE_PREVIEW" | "CONSOLE_PREVIEW_PLATFORM">,
+  person: { tenantId: string },
+  token: string,
+  askedFrom?: LinkConsole,
+): Promise<string> {
+  return linkUrl(cfg.PUBLIC_BASE_URL, token, linkConsole(cfg, await isPlatformOrganization(sql, person.tenantId), askedFrom));
+}
 
 /** A new link for `userId`; it replaces the person's older one (one row per person, in one statement). */
 export async function issueLink(tx: Tx, userId: string, purpose: LinkPurpose, createdBy: string): Promise<{ token: string; expiresAt: Date }> {
