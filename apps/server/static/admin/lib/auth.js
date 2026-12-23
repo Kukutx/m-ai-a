@@ -69,10 +69,12 @@ export async function signedIn(address = location.hash, who = null) {
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
   // They asked for this page and not for the customers ("My account" of the provider's console opens it so): it opens.
-  if (me.providerConsole && namesPage(address) && location.hash !== address) location.hash = address;
+  // The address is written in place, here and below, not as a move: that would open the page a second time, and Back
+  // would lead to it again.
+  if (me.providerConsole && namesPage(address) && location.hash !== address) history.replaceState(history.state, "", address);
   // An address without a page's name keeps what follows (the days: #/?days=30), as route() does (admin.js).
   const rest = pageIn(location.hash) ? "" : location.hash.replace(/^#?\/?/, "");
-  if (!namesPage(location.hash)) location.hash = `#/${first ? first[0] : "overview"}${rest}`;
+  if (!namesPage(location.hash)) history.replaceState(history.state, "", `#/${first ? first[0] : "overview"}${rest}`);
   render();
 }
 
@@ -539,7 +541,10 @@ const sameIdentity = (a, b) =>
   a.tenantId === b.tenantId && a.type === b.type && (a.id === b.id || a.type === "api_key") && a.role === b.role && sameSites(a.widgetScope, b.widgetScope);
 const samePerson = (a, b) => a.tenantId === b.tenantId && a.type === b.type && a.id === b.id;
 
-/** Signed in again (in the dialog, which `close` closes, or found on the browser's console session): the page goes on where it was. */
+/**
+ * Signed in again (in the dialog, which `close` closes, or found on the browser's console session): the page goes on
+ * where it was. Resolves to whether it moves to another page, which closes the dialogs opened before the move.
+ */
 async function resumed(before, close = () => {}, quiet = false, who = null) {
   const next = who ?? (await api("GET", "/me"));
   const to = goTo;
@@ -575,9 +580,11 @@ async function resumed(before, close = () => {}, quiet = false, who = null) {
   const open = document.querySelector("dialog[open]");
   // Where they were going, asking first about what is typed here (admin.js); else, with nothing typed waiting, the page
   // again with fresh data.
-  if (to && to !== location.hash) location.hash = to;
+  const moves = !!to && to !== location.hash;
+  if (moves) location.hash = to;
   else if (!open && !hasUnsaved()) route();
   if (!quiet) announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
+  return moves;
 }
 
 /** "Sign in again" while it is open. */

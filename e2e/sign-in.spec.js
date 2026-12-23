@@ -259,6 +259,40 @@ test("after a recovery code, says how many are left; Sign in again asks the same
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
+test("Sign in again with a recovery code goes on to the page asked for, and says there how many are left", async ({ page, request, baseURL }) => {
+  await fromSources(page);
+  allowConsoleError(page, /status of 401/);
+  const p = await withTotp(request, baseURL);
+  await passwordSignIn(page, p.email);
+  await page.locator('input[autocomplete="one-time-code"]').fill(p.fresh());
+  await page.locator(".login form button[type=submit]:visible").click();
+  await expect(title(page)).toBeVisible();
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
+  const dlg = page.getByRole("dialog", { name: "Sign in again" });
+  // Asked and closed; the page they then go to is kept for after the sign-in.
+  await page.locator(".nav [data-view]").nth(1).click();
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  const to = await page.locator(".nav [data-view]").nth(2).getAttribute("data-view");
+  await page.evaluate((view) => (location.hash = `#/${view}`), to);
+  await expect(dlg).toBeVisible();
+  await page.unroute(WAITING);
+  await dlg.locator('input[autocomplete="current-password"]').fill(PW);
+  await dlg.locator("form.signin-form button[type=submit]").click();
+  await dlg.getByRole("button", { name: "Use a recovery code" }).click();
+  await dlg.locator('input[name="recovery"]').fill(p.codes[0]);
+  await dlg.locator("button[type=submit]:visible").click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`#/${to}$`));
+  const used = page.getByRole("dialog", { name: "Recovery code used" });
+  await expect(used.getByText("Recovery codes left: 9.")).toBeVisible();
+  // The move, over by now, did not take it away.
+  await page.waitForTimeout(500);
+  await expect(used).toBeVisible();
+});
+
 test("the code step: 6 digits, a code used twice, the last try, too many codes, back with the e-mail", async ({ page, request, baseURL }) => {
   allowConsoleError(page, /status of (401|410) .*\/auth\/second-factor/);
   const p = await withTotp(request, baseURL);

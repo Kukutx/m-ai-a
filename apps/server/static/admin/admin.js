@@ -24,6 +24,8 @@ import { leaveToast } from "./lib/saving.js";
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
 let shownView = null;
+/** The view of the page on screen: until a page asked for has its content, or its loading line, the one before. */
+let drawnView = null;
 
 function groupOf(name) {
   return GROUPS().find(([, ids]) => ids.includes(name))?.[0] ?? null;
@@ -59,6 +61,9 @@ async function route() {
   pageTitle(view.title);
   const changed = shownView !== name;
   shownView = name;
+  // Asked for again before it was drawn (a sign-in writes the page's address after opening it): still a new page, which
+  // says that it is loading.
+  const opening = changed || drawnView !== name;
   const group = groupOf(name);
   const content = h("div", { class: "content" });
   const page = h(
@@ -72,6 +77,7 @@ async function route() {
   const show = () => {
     if (shown || seq !== routeSeq) return;
     shown = true;
+    drawnView = name;
     // The pages before (not the line about a newer console above them, lib/update.js).
     const old = [...main.children].filter((child) => child !== page && child.matches(".page"));
     page.classList.remove("pending");
@@ -83,10 +89,10 @@ async function route() {
     keepFocus(same, page);
     for (const child of old) child.remove();
     before = null;
-    if (changed) window.scrollTo(0, 0);
+    if (opening) window.scrollTo(0, 0);
   };
   const loading = h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"));
-  const slow = changed
+  const slow = opening
     ? setTimeout(() => {
         // Nor under the question about leaving, asked while it was read.
         if (seq !== routeSeq || leaving) return;
@@ -249,7 +255,7 @@ function render(error) {
     });
     return;
   }
-  shownView = null;
+  shownView = drawnView = null;
   const item = (id) => h("button", { class: "nav-item", type: "button", "data-view": id, onclick: () => {
     // Picking the page already open fires no hashchange, so close the drawer here.
     if (location.hash === `#/${id}`) closeNav(document.querySelector("main"));

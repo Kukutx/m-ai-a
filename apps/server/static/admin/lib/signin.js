@@ -526,11 +526,10 @@ async function continueSignIn(step, flow, { whose }) {
     const opened = location.hash;
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
     const finish = async () => {
-      const address = location.hash;
-      await flow.done(opened, who);
+      const moves = await flow.done(opened, who);
       if (step.recoveryCodesLeft === undefined) return;
-      // Opening the console may have moved to its first page: a dialog opened before that move would close with it.
-      if (location.hash !== address) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
+      // «Sign in again» may go on to another page: a dialog opened before that move would close with it.
+      if (moves) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
       recoveryCodeUsed(step.recoveryCodesLeft);
     };
     // Right after setting up a second factor: the recovery codes first, shown this once.
