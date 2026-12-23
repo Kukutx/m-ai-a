@@ -68,6 +68,8 @@ async function operatorOf(page, request, members) {
 const shownAt = (page) => page.locator("section.page:not(.pending):not([aria-busy])");
 async function inbox(page, hash = "#/inbox") {
   await page.goto(`/admin/${hash}`);
+  // The page left stays on screen until the new one has its content.
+  await expect(shownAt(page)).toHaveAttribute("data-route", hash);
   await expect(shownAt(page).locator(".ib-list")).toBeVisible();
   return shownAt(page);
 }
