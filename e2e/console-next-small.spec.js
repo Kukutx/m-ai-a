@@ -602,7 +602,9 @@ test("360 × 780, text at 125 %: Insights' figures hold their words", async ({ p
   const figures = page.getByRole("region", { name: "I dati del periodo" });
   await expect(figures.getByText("Soddisfazione")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  expect(await past(figures)).toEqual([]);
+  const tiles = await figures.locator("[data-slot=card-header]").all();
+  expect(tiles).toHaveLength(6);
+  for (const tile of tiles) expect(await beyond(tile)).toEqual([]);
 });
 
 for (const [width, height] of [
@@ -728,8 +730,11 @@ test.describe("a finger", () => {
     await page.getByRole("listitem").filter({ hasText: "Sito del Comune" }).filter({ visible: true }).first().getByRole("button", { name: /^Altre azioni/ }).tap();
     await page.getByRole("menuitem", { name: "Documenti" }).tap();
     const name = page.getByRole("dialog").getByRole("listitem").getByRole("link").last();
-    await name.hover();
-    expect(await name.evaluate((a) => a.matches(":hover"))).toBe(true);
+    // The finger's pointer stays where it tapped: here on the link itself, once the list has settled under it.
+    await expect(async () => {
+      await name.hover();
+      expect(await name.evaluate((a) => a.matches(":hover"))).toBe(true);
+    }).toPass();
     expect((await linkAt(name)).underlined).toBe("none");
   });
 });

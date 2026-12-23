@@ -1179,7 +1179,7 @@ test.describe("the provider console's customers", () => {
       [390, 844],
       [844, 390],
     ])
-      test(`${width} px: why an access was asked for is read whole, as wide as its row`, async ({ page }) => {
+      test(`${width} px: why an access was asked for is read whole, no room left empty beside it`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         await asOperator(page);
         const reason = `${"Il sito non risponde alle domande sui tributi e sulle scadenze. ".repeat(6)}Fine del motivo.`;
@@ -1190,11 +1190,12 @@ test.describe("the provider console's customers", () => {
         const words = page.locator("main dd span").filter({ hasText: /Fine del motivo\.$/ }).filter({ visible: true }).first();
         await expect(words).toBeVisible();
         const read = await words.evaluate((el) => {
-          const [row, list] = [el.closest("dd").parentElement.getBoundingClientRect(), el.closest("dl").getBoundingClientRect()];
-          return { hidden: el.scrollHeight - el.clientHeight, short: Math.round(list.width - row.width) };
+          const [fact, list] = [el.closest("dd").parentElement.getBoundingClientRect(), el.closest("dl")];
+          const line = [...list.children].map((f) => f.getBoundingClientRect()).filter((r) => Math.abs(r.top - fact.top) < 1);
+          return { hidden: el.scrollHeight - el.clientHeight, empty: Math.round(list.getBoundingClientRect().right - Math.max(...line.map((r) => r.right))) };
         });
         expect(read.hidden, JSON.stringify(read)).toBeLessThanOrEqual(1);
-        expect(read.short, JSON.stringify(read)).toBeLessThanOrEqual(1);
+        expect(read.empty, JSON.stringify(read)).toBeLessThanOrEqual(1);
       });
 
     test("390 px: an operator without two-step verification says so in a label of one line, its name before it", async ({ page }) => {

@@ -2,11 +2,14 @@ import * as React from "react";
 
 /** After a "/ . _ -" inside a word: not before its last few letters, between two figures (3.500, 18-11) or before «.org/». */
 const AFTER_A_SIGN = /(?<=[/._-])(?=[^\s/._-]\S{4})(?!(?<=\d.)\d)(?!(?<=\.)\w{1,4}\W)/u;
+/** A word up to this length (the product's name, initials, a date) is shorter than any line: it stays whole. */
+const SHORT = 12;
 /** An e-mail address's domain up to this length has room on a line of its own: it stays whole. */
 const DOMAIN = 24;
 
 /** A word in the pieces between which a line may end; put together they are the word, letter for letter. */
 export function linePieces(word: string): string[] {
+  if (word.length <= SHORT) return [word];
   const at = word.lastIndexOf("@");
   if (at <= 0) return word.split(AFTER_A_SIGN);
   const domain = word.slice(at);

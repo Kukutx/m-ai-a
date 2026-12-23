@@ -17,6 +17,7 @@ it.each([
   ["a version", ["v1.0.58"]],
   ["initials", ["S.p.A."]],
   ["a short word", ["e-mail"]],
+  ["a short name with signs", ["(M-AI-A)"]],
   ["a word", ["responsabilizzazione"]],
 ])("%s", (_, pieces) => {
   expect(linePieces(pieces.join(""))).toEqual(pieces);
