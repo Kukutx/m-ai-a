@@ -31,7 +31,7 @@ import {
   SidebarWords,
   useSidebar,
 } from "@m-ai-a/ui/components/sidebar";
-import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
@@ -45,17 +45,17 @@ import { useAway } from "./presence";
 import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
 import { MENU_KEPT, MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
+import { ROLE_NAMES } from "./roles";
 import { SupportLine } from "./SupportLine";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
 import { ACCOUNT_PAGE, GROUPS, currentPageId } from "./nav";
 
-const ROLE: Record<Me["role"], string> = {
-  owner: msg("Owner"),
-  admin: msg("Admin"),
-  editor: msg("Editor"),
-  analyst: msg("Analyst"),
-  agent: msg("Agent"),
-  viewer: msg("Viewer"),
+/** In a window this narrow the menu folds to its icons while Help is open, so the page keeps its room (as in the classic console). */
+const TIGHT = "(width < 103rem)";
+const watchTight = (changed: () => void) => {
+  const query = window.matchMedia(TIGHT);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -73,14 +73,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const rawFrame = me?.brand.frame;
   const frame = React.useMemo(() => cleanFrame(rawFrame), [rawFrame]);
   useFrameRoot(frame);
-  // The help panel, in reach once it was opened: closed and opened again it still has its question.
+  // The help panel, in reach once it was opened: closed and opened again it still has its conversation.
   const [help, setHelp] = React.useState<boolean | null>(null);
   const toggleHelp = React.useCallback(() => setHelp((open) => !open), []);
+  const tight = React.useSyncExternalStore(watchTight, () => window.matchMedia(TIGHT).matches);
   if (!me) return null;
 
   const shell = (
     // In the frame the box around it (cf-box) sets the height: the menu and the page fill it, not the whole window.
-    <SidebarProvider kept={MENU_KEPT} className={frame ? "min-h-0 grow" : undefined}>
+    <SidebarProvider kept={MENU_KEPT} fold={help === true && tight} className={frame ? "min-h-0 grow" : undefined}>
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2"
@@ -88,6 +89,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {t("Skip to content")}
       </a>
       <AppSidebar me={me} help={help === true} onHelp={toggleHelp} />
+      {/* Another person, or another organisation, starts from an empty one. */}
+      {help !== null ? <HelpPanel key={`${me.tenantId}:${me.id}`} open={help} onClose={() => setHelp(false)} /> : null}
       <SidebarInset>
         {me.type === "support" ? <SupportBanner /> : null}
         <PhoneBar me={me} frame={frame} help={help === true} onHelp={toggleHelp} />
@@ -97,7 +100,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">{children}</div>
         </main>
       </SidebarInset>
-      {help !== null ? <HelpPanel open={help} onClose={() => setHelp(false)} /> : null}
     </SidebarProvider>
   );
   if (!frame) return shell;
@@ -225,7 +227,7 @@ function AccountMenu({ me }: { me: Me }) {
   // A key shows its name, and that it is one beside its role, as in the classic console.
   const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
   // Inside support access, the provider's operator acting for the customer (as the banner says), not a role of its own.
-  const role = me.type === "support" ? t("Provider support") : key ? `${t("Key")}${DOT}${t(ROLE[me.role])}` : t(ROLE[me.role]);
+  const role = me.type === "support" ? t("Provider support") : key ? `${t("Key")}${DOT}${t(ROLE_NAMES[me.role])}` : t(ROLE_NAMES[me.role]);
   // Not the name the installation's first setup gave the organisation («Default»), as in the classic console.
   const place = me.tenantNameFromSetup ? null : me.tenantName;
   return (

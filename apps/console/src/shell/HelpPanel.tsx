@@ -1,34 +1,44 @@
 /**
- * The console's help, as the classic console's (lib/help.js): a panel beside the page that answers questions about using
- * the console from the user guide of the version installed. A written answer when the organisation has a model of its own,
- * else the guide's parts that fit. It stays open from page to page with its question; on a phone it covers the page.
+ * The console's help, as the classic console's (lib/help.js): a panel between the menu and the page that answers questions
+ * about using the console from the user guide of the version installed: a written answer when the organisation has a model
+ * of its own, else the lines of the guide that fit. The conversation is only here: kept while the panel is closed and from
+ * page to page, gone at sign-out. In a narrower window the panel is over the page's end; on a phone it covers the page.
  */
 import * as React from "react";
-import { createPortal } from "react-dom";
-import type { HelpAnswer, HelpGuidePart, HelpNoAnswer, HelpSearchResult } from "@m-ai-a/protocol";
+import { useRouterState } from "@tanstack/react-router";
+import type { HelpAnswer, HelpGuidePart, HelpNoAnswer, HelpPageLink, HelpSearchResult, HelpStarters, HelpTurn } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { IconButton } from "@m-ai-a/ui/components/icon-button";
-import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { menuIcon } from "@m-ai-a/ui/lib/menu-icon";
 import { X } from "lucide-react";
+import { PageLink } from "../links";
 import { api } from "../session/api";
+import { useSession } from "../session/session";
 import { ErrorNotice } from "./ErrorNotice";
+import { currentPageId, findPage } from "./nav";
+import { ROLE_NAMES } from "./roles";
+import { SupportLine } from "./SupportLine";
 
 export const HelpIcon = menuIcon("help");
 
-/** Why there is no written answer, in words. */
-const WHY: Record<HelpNoAnswer, string> = {
-  no_match: msg("The guide has nothing on this. Try other words, or the name of the page."),
-  no_model: msg("No AI model of your organization answers here, so there is no written answer: these are the parts of the guide that fit."),
-  timeout: msg("The AI model did not answer in time: these are the parts of the guide that fit."),
-  not_in_guide: msg("Not found in the guide. These are the parts closest to your question."),
-  limit: msg("Your organization's written answers for today are used up: these are the parts of the guide that fit."),
-  failed: msg("The AI model did not answer: these are the parts of the guide that fit."),
-  empty: msg("The AI model did not answer: these are the parts of the guide that fit."),
+/** Why there is no written answer, in words (`other_role` names the roles). */
+const WHY: Record<Exclude<HelpNoAnswer, "other_role">, string> = {
+  no_match: msg("The guide does not say anything about this. Try other words."),
+  no_model: msg("Here is what the guide says."),
+  timeout: msg("The written answer did not arrive in time. Here is what the guide says."),
+  not_in_guide: msg("The guide does not answer this. These parts are the closest."),
+  limit: msg("Today's written answers are used up. Here is what the guide says."),
+  failed: msg("The written answer did not arrive. Here is what the guide says."),
+  empty: msg("The written answer did not arrive. Here is what the guide says."),
 };
+
+/** The guide's parts show under the question when the written answer takes longer than this: ms. */
+const SLOW = 4000;
+/** The turns sent along with a question. */
+const TURNS = 3;
 
 /** The widget's Markdown renderer, which builds elements and never reads the text as HTML; loaded once, by its address. */
 type Renderer = { renderMarkdown: (text: string, opts: { citation: (n: number) => Node }) => Node };
@@ -42,7 +52,7 @@ function Guide({ text }: { text: string }) {
   React.useEffect(() => {
     let here = true;
     void loadRenderer().then((md) => {
-      if (here && md) box.current?.replaceChildren(md.renderMarkdown(text, { citation: (n) => Object.assign(document.createElement("sup"), { textContent: `[${n}]` }) }));
+      if (here && md) box.current?.replaceChildren(md.renderMarkdown(text, { citation: (n) => document.createTextNode(`[${n}]`) }));
     });
     return () => void (here = false);
   }, [text]);
@@ -50,73 +60,145 @@ function Guide({ text }: { text: string }) {
     <div
       ref={box}
       dir="auto"
-      className="grid gap-2 overflow-x-auto text-sm wrap-anywhere [&_a]:underline [&_ol]:list-decimal [&_ol]:ps-5 [&_sup]:text-muted-foreground [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2 [&_ul]:list-disc [&_ul]:ps-5"
+      className="grid gap-2 overflow-x-auto text-sm wrap-anywhere [&_a]:underline [&_li+li]:mt-1.5 [&_ol]:list-decimal [&_ol]:ps-5 [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2 [&_ul]:list-disc [&_ul]:ps-5"
     >
       {text}
     </div>
   );
 }
 
-/** Parts of the guide, closed: where each is as its name, its text inside; numbered as the answer cites them. */
-function Parts({ title, parts, numbered = false }: { title: string; parts: readonly HelpGuidePart[]; numbered?: boolean }) {
-  if (!parts.length) return null;
+const nameOf = (part: HelpGuidePart) => part.path.at(-1) ?? part.guide;
+const DISCLOSE = "cursor-pointer rounded-lg outline-none focus-visible:ring-(length:--focus-width) focus-visible:ring-ring";
+
+/** The lines of a part that fit the question, with the rest one click away. */
+function PartText({ part }: { part: HelpGuidePart }) {
+  const { t } = useI18n();
+  const [whole, setWhole] = React.useState(false);
+  const cut = part.excerpt && part.excerpt !== part.content;
   return (
-    <section className="grid gap-1.5">
-      <h3 className="text-sm font-semibold text-muted-foreground">{title}</h3>
-      {parts.map((p, i) => (
-        <details key={p.id} className="rounded-lg border bg-card">
-          <summary className="flex min-h-(--target-touch) cursor-pointer items-start gap-2 rounded-lg px-3 py-2 outline-none hover:bg-accent focus-visible:ring-(length:--focus-width) focus-visible:ring-ring">
-            {numbered ? <span className="text-sm text-muted-foreground">{`[${i + 1}]`}</span> : null}
+    <div className="grid justify-items-start gap-2">
+      <Guide key={String(whole)} text={cut && !whole ? part.excerpt : part.content} />
+      {cut && !whole ? (
+        <Button type="button" variant="link" size="inline" wrap onClick={() => setWhole(true)}>
+          {t("Show the whole part")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Parts of the guide, closed: each with its name and where it is. */
+function Parts({ parts }: { parts: readonly HelpGuidePart[] }) {
+  return (
+    <div className="grid gap-1.5">
+      {parts.map((p) => (
+        <details key={p.id} className="rounded-lg border bg-card text-foreground">
+          <summary className={`flex min-h-(--target-touch) items-center px-3 py-2 hover:bg-accent ${DISCLOSE}`}>
             <span className="grid min-w-0 wrap-anywhere">
-              <span className="text-sm font-semibold">{p.path.at(-1) ?? p.guide}</span>
+              <span className="text-sm font-semibold">{nameOf(p)}</span>
               <span className="text-xs text-muted-foreground">{[p.guide, ...p.path].join(" › ")}</span>
             </span>
           </summary>
           <div className="border-t px-3 py-2">
-            <Guide text={p.content} />
+            <PartText part={p} />
           </div>
         </details>
       ))}
-    </section>
+    </div>
   );
 }
 
-interface Asked {
+/** One line that opens on the parts. */
+function More({ label, parts }: { label: string; parts: readonly HelpGuidePart[] }) {
+  if (!parts.length) return null;
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className={`py-1 ${DISCLOSE}`}>{label}</summary>
+      <div className="pt-1.5">
+        <Parts parts={parts} />
+      </div>
+    </details>
+  );
+}
+
+/** The pages an answer is about: a button to each this person can open, and who can do what they cannot. */
+function PageLinks({ pages, here }: { pages: readonly HelpPageLink[]; here: string }) {
+  const { t } = useI18n();
+  const known = pages.flatMap((p) => {
+    const page = findPage(p.page)?.page;
+    return page ? [{ ...p, title: page.title }] : [];
+  });
+  const open = known.filter((p) => p.open && p.page !== here);
+  const others = known.find((p) => p.open && p.roles.length);
+  if (!open.length && !others) return null;
+  return (
+    <div className="grid gap-2">
+      {open.length ? (
+        <div className="flex flex-wrap gap-2">
+          {open.map((p) => (
+            <Button key={p.page} asChild variant="outline" wrap>
+              <PageLink pageId={p.page}>{t("Open {0}", t(p.title))}</PageLink>
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {others ? <p className="text-xs text-muted-foreground">{t("Changes there are made by: {0}.", others.roles.map((r) => t(ROLE_NAMES[r])).join(", "))}</p> : null}
+    </div>
+  );
+}
+
+interface Turn {
+  id: number;
   question: string;
-  /** The guide's parts, which come before the written answer. */
+  /** The page open when it was asked. */
+  page: string;
+  /** The guide's parts, while the written answer takes long. */
   early: readonly HelpGuidePart[];
   answer?: HelpAnswer;
   error?: unknown;
 }
 
-function Answer({ asked }: { asked: Asked }) {
+function Answer({ turn: { answer, early, error, page } }: { turn: Turn }) {
   const { t } = useI18n();
-  const { question, early, answer, error } = asked;
+  const { state } = useSession();
+  if (error) return <ErrorNotice error={error} />;
+  if (!answer)
+    return (
+      <>
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner aria-hidden="true" role="presentation" />
+          {early.length ? t("Still writing the answer. Meanwhile, in the guide:") : t("Looking in the guide…")}
+        </p>
+        <Parts parts={early.slice(0, 3)} />
+      </>
+    );
+  const links = <PageLinks pages={answer.pages} here={page} />;
+  if (answer.answer)
+    return (
+      <>
+        <Guide text={answer.answer} />
+        {links}
+        <More label={t("From the guide: {0}", answer.sources.map(nameOf).join(", "))} parts={answer.sources} />
+      </>
+    );
+  const reason = answer.reason ?? "failed";
+  const support = state.status === "signed-in" ? state.me.brand.supportContact : null;
+  const [first, ...rest] = answer.more;
   return (
     <>
-      <p className="grid gap-0.5 wrap-anywhere" dir="auto">
-        <span className="text-xs text-muted-foreground">{t("Your question")}</span>
-        <span className="text-sm font-semibold">{question}</span>
+      <p className="text-sm text-muted-foreground">
+        {reason === "other_role" ? t("Your role does not open this. Ask someone who is: {0}.", (answer.pages[0]?.roles ?? []).map((r) => t(ROLE_NAMES[r])).join(", ")) : t(WHY[reason])}
       </p>
-      <div role="status" className="empty:hidden">
-        {error || (answer && answer.answer === null && answer.reason) ? null : answer ? (
-          <span className="sr-only">{t("Answer ready")}</span>
-        ) : (
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner aria-hidden="true" role="presentation" />
-            {early.length ? t("Writing the answer…") : t("Looking in the guide…")}
-          </span>
-        )}
-        {answer && answer.answer === null ? <span className="text-sm text-muted-foreground">{t(WHY[answer.reason ?? "failed"])}</span> : null}
-      </div>
-      {error ? <ErrorNotice error={error} /> : null}
-      {answer?.answer ? (
-        <div className="rounded-lg border bg-card p-3">
-          <Guide text={answer.answer} />
+      {reason === "not_in_guide" ? <Parts parts={answer.more.slice(0, 3)} /> : null}
+      {first && reason !== "not_in_guide" && reason !== "other_role" ? (
+        <div className="grid gap-2">
+          <h4 className="text-sm font-semibold">{nameOf(first)}</h4>
+          <PartText part={first} />
         </div>
       ) : null}
-      {answer?.answer ? <Parts title={t("Sources in the guide")} parts={answer.sources} numbered /> : null}
-      <Parts title={answer?.answer ? t("Also in the guide") : t("In the guide")} parts={answer ? answer.more : early} />
+      {links}
+      {reason === "not_in_guide" || reason === "other_role" ? null : <More label={t("Also in the guide")} parts={rest} />}
+      {reason === "no_match" || reason === "not_in_guide" ? <SupportLine contact={support} /> : null}
     </>
   );
 }
@@ -127,56 +209,124 @@ export const HELP_BUTTON = "help-button";
 /** Below this the panel covers the page (Tailwind's sm). */
 const COVERS = "(width < 40rem)";
 
+/** Everything beside the panel, up to the app's own element: what it covers on a phone. */
+function besides(panel: HTMLElement): Element[] {
+  const out: Element[] = [];
+  for (let el: HTMLElement | null = panel; el && el.id !== "root" && el !== document.body; el = el.parentElement) out.push(...[...(el.parentElement?.children ?? [])].filter((x) => x !== el));
+  return out;
+}
+
+function endTalk(talk: React.RefObject<AbortController | null>) {
+  talk.current?.abort();
+  talk.current = null;
+}
+
 export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, lang } = useI18n();
   const id = React.useId();
   const [text, setText] = React.useState("");
-  const [asked, setAsked] = React.useState<Asked | null>(null);
+  const [turns, setTurns] = React.useState<readonly Turn[]>([]);
+  const [said, setSaid] = React.useState("");
+  const panel = React.useRef<HTMLElement>(null);
+  const title = React.useRef<HTMLHeadingElement>(null);
   const field = React.useRef<HTMLTextAreaElement>(null);
-  const call = React.useRef<AbortController | null>(null);
-  React.useEffect(() => () => call.current?.abort(), []);
+  const out = React.useRef<HTMLDivElement>(null);
+  // The conversation open: ended by «New question» and at sign-out, which drop the answers still on their way.
+  const talk = React.useRef<AbortController | null>(null);
+  const here = currentPageId(useRouterState({ select: (s) => s.location.pathname }));
+  React.useEffect(() => () => endTalk(talk), []);
 
-  // The keyboard starts at the question, and goes back to what opened the panel, or to the phone bar's button when that was
-  // in the drawer. Where the panel covers the page, nothing under it is in reach meanwhile.
+  // The keyboard starts at the question (a finger's would cover the questions to start from: there it opens when the field is
+  // touched), and goes back to what opened the panel, or to the phone bar's button when that was in the drawer. Where the
+  // panel covers the page, nothing under it is in reach meanwhile.
   React.useEffect(() => {
     if (!open) return;
     const opener = document.activeElement;
-    const app = document.getElementById("root");
     const narrow = window.matchMedia(COVERS);
-    const cover = () => app?.toggleAttribute("inert", narrow.matches);
+    let covered: Element[] = [];
+    const cover = () => {
+      for (const el of covered) el.removeAttribute("inert");
+      covered = narrow.matches && panel.current ? besides(panel.current) : [];
+      for (const el of covered) el.setAttribute("inert", "");
+    };
     cover();
     narrow.addEventListener("change", cover);
-    field.current?.focus();
+    (window.matchMedia("(pointer: coarse)").matches ? title : field).current?.focus({ preventScroll: true });
     return () => {
       narrow.removeEventListener("change", cover);
-      app?.removeAttribute("inert");
+      for (const el of covered) el.removeAttribute("inert");
       const back = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : document.getElementById(HELP_BUTTON);
       back?.focus();
     };
   }, [open]);
 
-  async function ask() {
-    const question = text.trim();
-    if (!question) return field.current?.focus();
-    call.current?.abort();
-    const { signal } = (call.current = new AbortController());
-    setAsked({ question, early: [] });
-    // Both in the body, never in the address: proxies keep addresses in their logs.
-    const page = document.querySelector("main h1")?.textContent?.trim().slice(0, 120) || null;
-    void api<HelpSearchResult>("/v1/admin/help/search", { method: "POST", body: { q: question, lang, page }, signal }).then(
-      ({ parts }) => signal.aborted || setAsked((now) => now && { ...now, early: parts }),
-      () => {},
+  // The questions to start from on the page open (help/starters.ts on the server).
+  const [starters, setStarters] = React.useState<readonly string[]>([]);
+  const fresh = turns.length === 0;
+  React.useEffect(() => {
+    if (!open || !fresh) return;
+    const stop = new AbortController();
+    api<HelpStarters>(`/v1/admin/help/starters?${new URLSearchParams({ lang, page: here })}`, { signal: stop.signal }).then(
+      ({ questions }) => setStarters(questions),
+      () => stop.signal.aborted || setStarters([]),
     );
+    return () => stop.abort();
+  }, [open, fresh, lang, here]);
+
+  // A question goes to the top of the conversation, so its answer grows under it and nothing moves while it is read.
+  const last = turns.at(-1)?.id;
+  React.useLayoutEffect(() => {
+    const box = out.current;
+    const turn = box?.querySelector("[data-turn]:last-child");
+    if (box && turn) box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+  }, [last]);
+
+  async function ask(question: string) {
+    const { signal } = (talk.current ??= new AbortController());
+    const turnId = (last ?? 0) + 1;
+    const change = (more: Partial<Turn>) => signal.aborted || setTurns((all) => all.map((x) => (x.id === turnId ? { ...x, ...more } : x)));
+    const history: HelpTurn[] = turns
+      .filter((x) => x.answer)
+      .slice(-TURNS)
+      .map((x) => ({ question: x.question, answer: (x.answer!.answer ?? x.answer!.more[0]?.excerpt ?? "").slice(0, 4000) }));
+    setTurns((all) => [...all, { id: turnId, question, page: here, early: [] }]);
+    setSaid(t("Looking in the guide…"));
+    // All in the body, never in the address: proxies keep addresses in their logs.
+    const where = { lang, page: document.querySelector("main h1")?.textContent?.trim().slice(0, 120) || null, pageId: here || null };
+    const slow = setTimeout(() => {
+      api<HelpSearchResult>("/v1/admin/help/search", { method: "POST", body: { q: question, before: history.at(-1)?.question ?? null, ...where }, signal }).then(
+        ({ parts }) => change({ early: parts }),
+        () => {},
+      );
+    }, SLOW);
+    signal.addEventListener("abort", () => clearTimeout(slow));
     try {
-      const answer = await api<HelpAnswer>("/v1/admin/help/ask", { method: "POST", body: { question, lang, page }, signal });
-      if (!signal.aborted) setAsked((now) => now && { ...now, answer });
+      const answer = await api<HelpAnswer>("/v1/admin/help/ask", { method: "POST", body: { question, history, ...where }, signal });
+      change({ answer });
+      if (!signal.aborted) setSaid(answer.answer ? t("Answer ready") : answer.reason && answer.reason !== "other_role" ? t(WHY[answer.reason]) : t("Answer ready"));
     } catch (error) {
-      if (!signal.aborted) setAsked((now) => now && { ...now, error });
+      change({ error });
+    } finally {
+      clearTimeout(slow);
     }
   }
 
-  return createPortal(
+  const submit = () => {
+    const question = text.trim();
+    if (!question) return field.current?.focus();
+    setText("");
+    void ask(question);
+  };
+  const again = () => {
+    endTalk(talk);
+    setTurns([]);
+    setSaid("");
+    field.current?.focus();
+  };
+
+  return (
     <aside
+      ref={panel}
       id="help-panel"
       hidden={!open}
       aria-labelledby={`${id}-title`}
@@ -185,53 +335,79 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
         e.stopPropagation();
         onClose();
       }}
-      className="fixed inset-y-3 end-3 z-40 flex w-110 max-w-[calc(100vw-(--spacing(6)))] flex-col overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-xl max-sm:inset-0 max-sm:w-full max-sm:max-w-full max-sm:rounded-none max-sm:border-0 [&[hidden]]:hidden"
+      // Over the page's end under the phone's bar, all of a phone's screen, and with the side menu a column of its own.
+      className="fixed end-0 top-14 bottom-0 z-20 flex w-100 max-w-full flex-col overflow-hidden border-s bg-popover text-popover-foreground shadow-xl max-sm:inset-0 max-sm:z-40 max-sm:w-full max-sm:border-0 side-menu:sticky side-menu:end-auto side-menu:top-0 side-menu:bottom-auto side-menu:z-0 side-menu:h-[calc(100svh-var(--cf-top,0svh))] side-menu:w-[clamp(--spacing(85),26vw,--spacing(100))] side-menu:shrink-0 side-menu:self-start side-menu:border-s-0 side-menu:border-e side-menu:shadow-none [&[hidden]]:hidden"
     >
-      <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-        <h2 id={`${id}-title`} className="flex items-center gap-2 font-heading text-lg font-semibold text-heading">
+      <div className="flex min-h-13 items-center gap-1 border-b ps-4 pe-2">
+        <h2 ref={title} tabIndex={-1} id={`${id}-title`} className="me-auto flex items-center gap-2 font-heading text-lg font-semibold text-heading outline-none">
           <HelpIcon className="size-4.5 text-primary" aria-hidden="true" />
           {t("Help")}
         </h2>
+        {fresh ? null : (
+          <Button type="button" variant="ghost" size="sm" onClick={again}>
+            {t("New question")}
+          </Button>
+        )}
         <IconButton name={t("Close")} className="pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" onClick={onClose}>
           <X aria-hidden="true" />
         </IconButton>
       </div>
+      <div ref={out} className="min-h-0 grow overflow-y-auto overscroll-contain p-4">
+        {fresh ? (
+          <div className="grid gap-3">
+            <p className="text-sm text-muted-foreground">{t("How to use the console, from the guide of this version. Write it in your own words, or start here:")}</p>
+            <div className="grid gap-2">
+              {starters.map((q) => (
+                <Button key={q} type="button" variant="outline" wrap className="min-h-(--target-touch) justify-start text-start" onClick={() => void ask(q)}>
+                  {q}
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <div role="log" aria-live="off" aria-label={t("Questions and answers")} className="grid min-h-full gap-5 empty:hidden">
+          {turns.map((turn) => (
+            // The last one takes the height there is, so its question can stand at the top while the answer comes.
+            <section key={turn.id} data-turn="" className="grid content-start gap-3 not-first:border-t not-first:pt-4 last:min-h-full">
+              <h3 className="text-sm font-semibold wrap-anywhere" dir="auto">
+                {turn.question}
+              </h3>
+              <Answer turn={turn} />
+            </section>
+          ))}
+        </div>
+        <p role="status" className="sr-only">
+          {said}
+        </p>
+      </div>
       <form
-        className="grid gap-2 border-b px-4 py-3"
+        className="flex items-end gap-2 border-t px-4 py-3 [&_textarea]:resize-none"
         onSubmit={(e) => {
           e.preventDefault();
-          void ask();
+          submit();
         }}
       >
-        <Label htmlFor={`${id}-q`}>{t("Your question")}</Label>
-        {/* The button beside the question, on a phone below it, as in the classic console. */}
-        <div className="flex items-end gap-2 max-sm:flex-col max-sm:items-start">
-          <Textarea
-            ref={field}
-            id={`${id}-q`}
-            rows={2}
-            maxLength={1000}
-            dir="auto"
-            value={text}
-            placeholder={t("For example: how do I add a website to the knowledge?")}
-            onChange={(e) => setText(e.target.value)}
-            // Enter asks, Shift+Enter starts a new line (as in a chat).
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              void ask();
-            }}
-            className="max-h-40"
-          />
-          <Button type="submit" className="pointer-coarse:min-h-(--target-touch)">
-            {t("Ask")}
-          </Button>
-        </div>
+        <Textarea
+          ref={field}
+          rows={1}
+          maxLength={1000}
+          dir="auto"
+          value={text}
+          aria-label={t("Your question")}
+          placeholder={t("Ask how to do something")}
+          onChange={(e) => setText(e.target.value)}
+          // Enter asks, Shift+Enter starts a new line (as in a chat).
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            submit();
+          }}
+          className="max-h-38 min-h-(--target-touch)"
+        />
+        <Button type="submit" className="min-h-(--target-touch)">
+          {t("Ask")}
+        </Button>
       </form>
-      <div className="grid min-h-0 grow content-start gap-4 overflow-y-auto px-4 pt-3 pb-5">
-        {asked ? <Answer asked={asked} /> : <p className="text-sm text-muted-foreground">{t("Ask how to do something in the console. The answer comes from the user guide of this version.")}</p>}
-      </div>
-    </aside>,
-    document.body,
+    </aside>
   );
 }

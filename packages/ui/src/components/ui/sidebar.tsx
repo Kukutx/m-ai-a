@@ -67,6 +67,7 @@ function useSidebar() {
 
 function SidebarProvider({
   kept,
+  fold = false,
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
@@ -81,6 +82,8 @@ function SidebarProvider({
    * applyMenuWidth with it before the first paint). Without one nothing is read or written.
    */
   kept?: string
+  /** m-ai-a: folds the menu to its icons for something beside it, until that goes or the person opens the menu; never kept. */
+  fold?: boolean
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -121,7 +124,10 @@ function SidebarProvider({
   // We use openProp and setOpenProp for control from outside the component.
   const menuId = React.useId()
   const [_open, _setOpen] = React.useState(() => (kept ? !menuFolded(kept) : defaultOpen))
-  const open = openProp ?? _open
+  // m-ai-a: opened by the person while it is folded for something beside it, it stays open.
+  const [mine, setMine] = React.useState(false)
+  if (!fold && mine) setMine(false)
+  const open = openProp ?? (_open && (!fold || mine))
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value
@@ -129,6 +135,7 @@ function SidebarProvider({
         setOpenProp(openState)
       } else {
         _setOpen(openState)
+        setMine(openState)
       }
 
       // m-ai-a: no cookie for the sidebar's state (the console's only cookie is its session). See DESIGN.md.

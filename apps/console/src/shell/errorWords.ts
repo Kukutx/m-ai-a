@@ -8,6 +8,7 @@ import { formats } from "../format";
 import { PLATFORM_ROLE } from "../platform/words";
 import { ApiError } from "../session/api";
 import { CODE_WORDS, codeRefusal } from "./codes";
+import { ROLE_NAMES } from "./roles";
 
 type Words = Pick<I18n, "t" | "lang">;
 
@@ -24,12 +25,7 @@ export const changedMeanwhile = (err: unknown): boolean => err instanceof ApiErr
 
 const ROLES: Record<string, string> = {
   ...PLATFORM_ROLE,
-  owner: msg("Owner"),
-  admin: msg("Admin"),
-  editor: msg("Editor"),
-  analyst: msg("Analyst"),
-  agent: msg("Agent"),
-  viewer: msg("Viewer"),
+  ...ROLE_NAMES,
 };
 
 /** Plain texts for the API's error codes (stable). */
