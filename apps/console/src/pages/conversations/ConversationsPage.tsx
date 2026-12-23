@@ -93,6 +93,12 @@ export function ConversationsPage() {
     void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
 
   const loaded = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  // Every conversation loaded was deleted while there are more: the next ones are read at once.
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage } = list;
+  const goesOn = !loaded.length && hasNextPage;
+  React.useEffect(() => {
+    if (goesOn && !isFetchingNextPage && !isFetchNextPageError && !isPlaceholderData) void fetchNextPage();
+  }, [goesOn, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage]);
   const since = activitySince(days);
   const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
@@ -231,7 +237,7 @@ export function ConversationsPage() {
           </div>
         </FilterBar>
 
-        {list.isPending ? (
+        {list.isPending || (goesOn && !isFetchNextPageError) ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-14 w-full" />
@@ -243,7 +249,7 @@ export function ConversationsPage() {
           <>
             {shown.length ? (
               <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} fill />
-            ) : (
+            ) : goesOn ? null : (
               <Empty variant="outline">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">

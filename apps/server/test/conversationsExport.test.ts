@@ -1,6 +1,7 @@
 /**
- * The conversations export (1.0.59) is made as the client reads it: a slow client holds one piece of it in memory, one
- * that leaves ends it, and no database connection waits for either. Its file is named after the organization's day.
+ * The conversations export (1.0.59) is made as the client reads it: for a slow client the server holds the ids and one
+ * batch of conversations, not the whole file; one that leaves ends it, and no database connection waits for either. Its
+ * file is named after the organization's day.
  * Set TEST_DATABASE_URL (the schema is dropped and recreated) for the route. Skipped otherwise.
  */
 import http from "node:http";

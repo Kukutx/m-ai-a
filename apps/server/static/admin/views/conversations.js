@@ -107,6 +107,12 @@ export async function conversations(main) {
       ? ""
       : `${tx("Conversations shown: {0} of {1}", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
   };
+  /** A deleted row left: when it was the last of those loaded and there are more, these are read at once. */
+  const afterDelete = async () => {
+    if (!cursor || loaded.some((x) => table.contains(x.row))) return filter();
+    more.hidden = true;
+    await load().finally(() => (more.hidden = !cursor));
+  };
   const row = (c) =>
     h(
       "tr",
@@ -142,7 +148,7 @@ export async function conversations(main) {
       h(
         "td",
         { class: "row" },
-        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the search).
+        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the first, else the search).
         canDelete
           ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
               {
@@ -157,8 +163,8 @@ export async function conversations(main) {
                       await deleteItem(`/conversations/${c.id}`);
                       const next = [tr.nextElementSibling, tr.previousElementSibling].find((x) => x && !x.hidden && x.querySelector(".cell-btn"));
                       tr.remove();
-                      filter();
-                      (next?.querySelector(".cell-btn") ?? search).focus();
+                      await afterDelete();
+                      (next?.querySelector(".cell-btn") ?? table.querySelector("tr:not([hidden]) .cell-btn") ?? search).focus();
                     } catch (err) {
                       showError(errorText(err));
                     }

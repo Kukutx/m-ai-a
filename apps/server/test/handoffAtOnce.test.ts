@@ -346,7 +346,7 @@ describe.skipIf(!DB)("handing a request for a person over at once (postgres)", (
     const log = createLogger("silent");
     let n = 0;
     /** The person button of a visitor of a new site (its own budget, or none), where 150 tokens were used today. */
-    const press = async (budget: number | null, installation = 0) => {
+    const press = async (budget: number | null, installation = 0, db = sql) => {
       const widget = (await admin("POST", "/widgets", { assistantId: assistant.id, name: `Sito ${++n}`, allowedOrigins: [ORIGIN], dailyTokenBudget: budget }, 201)).widget.id as string;
       await sql`INSERT INTO usage_ledger (tenant_id, widget_id, day, input_tokens, output_tokens, runs) VALUES (${tenantId}, ${widget}, (now() AT TIME ZONE 'UTC')::date, 100, 50, 1)`;
       const id = newId("cnv");
@@ -355,7 +355,7 @@ describe.skipIf(!DB)("handing a request for a person over at once (postgres)", (
       const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }, { dailyTokenBudget: installation });
       models.register(helper, ["fast"]);
       const { out, helperCalls } = await counting(() =>
-        requestHandoff({ sql, models, log }, { tenantId, conversationId: id, assistant, reason: null, trigger: "visitor", subject: { id: "anon:x", kind: "anonymous", name: null }, locales: ["it"] }),
+        requestHandoff({ sql: db, models, log }, { tenantId, conversationId: id, assistant, reason: null, trigger: "visitor", subject: { id: "anon:x", kind: "anonymous", name: null }, locales: ["it"] }),
       );
       const [sent] = (await sql<{ body: string }[]>`SELECT payload->>'body' AS body FROM jobs WHERE type = 'deliver_webhook'`).map((x) => JSON.parse(x.body)).filter((b) => b.type === "handoff.requested" && b.data.conversation.id === id);
       const [c] = await sql<{ waiting: boolean }[]>`SELECT handoff_at IS NOT NULL AND handoff_resolved_at IS NULL AS waiting FROM conversations WHERE id = ${id}`;
@@ -381,6 +381,19 @@ describe.skipIf(!DB)("handing a request for a person over at once (postgres)", (
     expect(await press(null)).toEqual(none);
     await sql`UPDATE tenants SET daily_token_ceiling = NULL WHERE id = ${tenantId}`;
     expect(await press(null)).toEqual(written);
+    // Not known, as its reading failed: none is spent, and the request goes on.
+    let failed = 0;
+    const down = new Proxy(sql, {
+      apply(target, self, args: unknown[]) {
+        if (Array.isArray(args[0]) && args[0].join("?").includes("daily_token_budget")) {
+          failed++;
+          return Promise.reject(new Error("the database did not answer"));
+        }
+        return Reflect.apply(target as (...a: unknown[]) => unknown, self, args);
+      },
+    }) as Sql;
+    expect(await press(null, 0, down)).toEqual(none);
+    expect(failed).toBe(1);
   });
 
   it("gives the models the server's daily budget", () => {
