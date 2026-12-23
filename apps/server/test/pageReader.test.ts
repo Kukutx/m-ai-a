@@ -82,8 +82,8 @@ describe("page reader", () => {
   });
 
   it("closes only up to the matching element, as a browser does, so <main> keeps what follows", () => {
-    // node-html-parser 9.0.7, once `</div>` had closed the open <span> and its <div>, went on closing up to the
-    // outermost <div>, <section> and <main> with it: «dopo» fell out of <main> (patches/node-html-parser@9.0.7.patch).
+    // node-html-parser, once `</div>` has closed the open <span> and its <div>, goes on closing up to the outermost
+    // <div>, <section> and <main> with it: «dopo» fell out of <main> (patches/node-html-parser@9.0.22.patch).
     const { text } = extractPage(`<div class="a"><main><h1>Pagina</h1><section><div class="b"><span>x</div><p>dopo</p></section></main></div><p>fuori</p>`, `${site}/p`);
     expect(text).toContain("dopo");
     expect(text).not.toContain("fuori");
@@ -127,7 +127,7 @@ describe("page reader", () => {
   });
 
   it("lays out the elements left open as the parser always did, in the same order", () => {
-    // That page is read from the parser's default layout; patches/node-html-parser@9.0.7.patch builds it in one pass.
+    // That page is read from the parser's default layout; patches/node-html-parser@9.0.22.patch builds it in one pass.
     const flat = { blockTextElements: { script: false, style: false, noscript: false, pre: true } };
     for (const [html, laidOut] of [
       ["<font>a<font>b<font>c<font>d", "<font>a</font>b<font>c</font>d"],
@@ -841,8 +841,9 @@ describe("very large pages", () => {
     expect(cutHtml("x</b>".repeat(5), { chars: 99, elements: 9, texts: 3 })).toEqual({ html: "x</b>x</b>x</b>", cut: true });
     expect(cutHtml("x<!---->".repeat(5), { chars: 99, elements: 9, texts: 3 })).toEqual({ html: "x<!---->x<!---->x<!---->", cut: true });
     expect(cutHtml("<![CDATA[x]]>".repeat(5), { chars: 99, elements: 9, texts: 3 })).toEqual({ html: "<![CDATA[x]]>".repeat(3), cut: true });
-    // "<!--->" is no comment to the parser: one text with what is around it.
-    expect(cutHtml("x<!--->y", { chars: 99, elements: 9, texts: 1 })).toEqual({ html: "x<!--->y", cut: false });
+    // "<!-->", "<!--->" and "<!--x--!>" are whole comments, and one never closed holds the rest of the page.
+    for (const comment of ["<!-->", "<!--->", "<!--x--!>"]) expect(cutHtml(`x${comment}y`, { chars: 99, elements: 9, texts: 1 })).toEqual({ html: `x${comment}`, cut: true });
+    expect(cutHtml("x<!--y</b>z<p>w", { chars: 99, elements: 0, texts: 1 }).cut).toBe(false);
   });
 
   it("counts neither scripts, styles nor comments, never cuts inside one, and counts what looks like one but is not", () => {
@@ -855,29 +856,32 @@ describe("very large pages", () => {
     const commented = cutHtml(`${kept}<p>${"y".repeat(40)}</p>`, { chars: 45, elements: 9, texts: 9 });
     expect(commented).toEqual({ html: `${kept}<p>yy`, cut: true });
     expect(extractPage(commented.html, `${site}/p`).text).toBe("x\n\nxxxx\n\nyy");
-    // A script ends at its end tag as written: "</script >" ends none, and an unclosed script holds the rest.
-    expect(cutHtml(`<script>x</script ><p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(false);
+    // A script ends at its end tag, up to the next ">": "</scripts>" ends none, and an unclosed script holds the rest.
+    for (const end of ["</script >", "</script\n>", "</script/>", '</SCRIPT x="y">']) expect(cutHtml(`<script>x${end}<p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(true);
+    expect(cutHtml(`<script>x</scripts><p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(false);
+    // So does a <plaintext>, which nothing ends.
+    expect(cutHtml(`<plaintext>x</plaintext><p>a<p>b<p>c<p>d<p>e<p>f`, limits).cut).toBe(false);
     // Tags in a comment, in an attribute's value or in capitals are counted as the parser reads them.
     for (const page of [`<!-- <script> --><p>a<p>b<p>c<p>d<p>e<p>f`, `<a title="<script>">x</a><p>a<p>b<p>c<p>d<p>e`, `<SCRIPT>x</script><p>a<p>b<p>c<p>d<p>e<p>f`]) {
       expect(cutHtml(page, limits).cut).toBe(true);
     }
     expect(cutHtml(`<P>x<SCRIPT>${"<p>x".repeat(20)}</SCRIPT><p>a<p>b`, limits).cut).toBe(false);
-    // Without capitals after "<" the end tag is the one written so; noscript holds no tags either.
+    // Its end tag counts in any case; noscript holds no tags either.
     expect(cutHtml("<sCRIPT>x</sCRIPT><p>a<p>b<p>c<p>d", { chars: 999, elements: 3, texts: 99 })).toEqual({ html: "<sCRIPT>x</sCRIPT><p>a<p>b", cut: true });
     expect(cutHtml(`<noscript>${"<p>x".repeat(20)}</noscript><p>a`, limits).cut).toBe(false);
-    // A beginning with no capital tags is read as written, where only "</script>" ends a script: it is measured so.
     const mixed = "<script>x</sCRIPT><style>y</script><p>1<p>2<p>3<p>4</style><p>5<B>";
-    expect(cutHtml(mixed, { chars: 999, elements: 3, texts: 99 })).toEqual({ html: "<script>x</sCRIPT><style>y</script><p>1<p>2", cut: true });
-    // With capital tags the parser lowercases A to Z only: "İ", longer lowercased, moves no end tag.
+    expect(cutHtml(mixed, { chars: 999, elements: 3, texts: 99 })).toEqual({ html: "<script>x</sCRIPT><style>y</script><p>1<p>2<p>3<p>4</style><p>5", cut: true });
+    // The parser compares A to Z only: "İ", longer lowercased, moves no end tag.
     expect(cutHtml("<P>İİİ<script>x</script><p>a<p>b<p>c<p>d<p>e", limits)).toEqual({ html: "<P>İİİ<script>x</script><p>a<p>b<p>c", cut: true });
     // The text of a <pre> is one text, its tags none.
     expect(cutHtml(`<pre>${"<b>x</b>".repeat(5)}</pre><p>a`, limits)).toEqual({ html: `<pre>${"<b>x</b>".repeat(5)}</pre><p>a`, cut: false });
     expect(cutHtml(`<pre>${"x".repeat(200)}</pre>`, limits)).toEqual({ html: `<pre>${"x".repeat(95)}`, cut: true });
     expect(cutHtml(`<PRE>${"x".repeat(200)}</PRE>`, limits)).toEqual({ html: `<PRE>${"x".repeat(95)}`, cut: true });
-    // A <pre> of spaces alone makes no text, closed or not; any other is one.
+    // A <pre> of spaces alone is a text too, closed or not; an empty one is none.
     const three = { chars: 99, elements: 9, texts: 2 };
-    expect(cutHtml("<pre> </pre>x</b>x</b>", three).cut).toBe(false);
-    expect(cutHtml("x</b>x</b><pre>  ", three).cut).toBe(false);
+    expect(cutHtml("<pre> </pre>x</b>x</b>", three)).toEqual({ html: "<pre> </pre>x</b>", cut: true });
+    expect(cutHtml("x</b>x</b><pre>  ", three)).toEqual({ html: "x</b>x</b><pre>", cut: true });
+    expect(cutHtml("<pre></pre>x</b>x</b>", three).cut).toBe(false);
     expect(cutHtml("x</b>x</b><pre>y</pre>", three)).toEqual({ html: "x</b>x</b><pre>", cut: true });
   });
 
@@ -906,7 +910,7 @@ describe("very large pages", () => {
     expect(doc.truncated).toBeUndefined();
     expect(doc).toMatchObject({ canonical: `${site}/prezzi`, noindex: true, published: "2026-03-01" });
     expect(doc.text).toContain("Ultima riga");
-    // Comments never closed are text, measured in time.
+    // Comments never closed are measured in time.
     const t = cpu();
     expect(cutHtml(`<p>x${"<!--x".repeat(400_000)}`).cut).toBe(false);
     expect(cpuMs(t)).toBeLessThan(500);
