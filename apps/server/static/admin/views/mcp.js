@@ -9,6 +9,7 @@ import { advanced, check, field, row } from "../lib/form.js";
 import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
 import { formatHint } from "./actions.js";
+import { optionalEmpty } from "../lib/optional.js";
 
 /**
  * Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. Also Overview's
@@ -47,7 +48,7 @@ export async function mcpServers(main) {
   }, forms);
   main.append(
     h("h2", { text: tx("Connected MCP servers") }),
-    h("p", { class: "muted", text: tx("External tools your assistants can use: tickets, CRM, bookings.") }),
+    h("p", { class: "muted", text: tx("Programs that already offer an MCP connection, for example to book an appointment.") }),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => mcpForm(null), text: tx("Connect MCP server") })) : "",
     h(
       "div",
@@ -138,7 +139,11 @@ export async function mcpServers(main) {
               ),
             ),
           )
-        : h("p", { class: "muted", text: tx("No MCP servers connected.") }),
+        : optionalEmpty(
+            tx("Optional: no MCP server is connected."),
+            tx("Needed only when the supplier of a program offers an MCP connection; without one the assistant answers from the knowledge base."),
+            tx("The supplier of the program gives its address and credentials."),
+          ),
     ),
     // The other way round, rarely needed: this server's knowledge in other AI tools. Below, folded.
     h(
