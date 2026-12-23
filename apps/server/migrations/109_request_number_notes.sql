@@ -13,6 +13,8 @@
 --   conversations 1.2 s at most when all are requests and 0.6 s when a quarter are, of a migration of 1 to 8 s
 --   (PostgreSQL 18.7, a busy machine). Each lock is waited for at most 5 s, then nothing changes and the server stops,
 --   to be started again.
+-- On a large table, create the index by hand first with CREATE INDEX CONCURRENTLY under this name
+--   (conversations_in_charge): IF NOT EXISTS then leaves it as it is.
 SET LOCAL lock_timeout = '5s';
 
 -- The number people say to each other («la 128»): one count per organization, from 1, given the first time a

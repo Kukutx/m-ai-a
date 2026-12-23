@@ -172,7 +172,10 @@ const RECORDS_OF_CALLS = new Set(["audit_log"]);
 const BODY: Record<string, unknown> = {
   "POST /v1/conversations/{id}/handoff/contact": { email: "visitor@example.com" },
   "POST /v1/admin/widgets/{id}/channel/simulate": { from: "+390000000001", text: "Hello" },
+  "POST /v1/admin/conversations/{id}/transfer": { teamId: null },
 };
+/** Fields of which a body holds exactly one: each is tried alone, or the call would be refused for the other. */
+const ONE_OF: Record<string, string[]> = { "POST /v1/admin/conversations/{id}/transfer": ["teamId", "userId"] };
 const QUERY: Record<string, Record<string, string>> = {
   "GET /v1/admin/usage/export": { from: "2026-01-01", to: "2026-01-31" },
 };
@@ -634,7 +637,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     // Every route of the admin API, the widget's API, the channels and the platform is declared with route(), so it is walked here.
     expect(outsideRoutes(c.app).filter((k) => /\s\/v1\//.test(k))).toEqual([]);
     for (const key of [...Object.keys(NO_CONTROL), ...Object.keys(PUBLIC)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
-    for (const key of [...Object.keys(BODY), ...Object.keys(QUERY)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
+    for (const key of [...Object.keys(BODY), ...Object.keys(ONE_OF), ...Object.keys(QUERY)]) expect(routes.some((r) => r.key === key), `${key} no longer exists`).toBe(true);
     // Each of A's ways in is walked.
     expect(creds.map((x) => x.name).slice(0, 3)).toEqual(["A's console session", "A's admin key", "A's visitor"]);
   });
@@ -741,7 +744,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
           const path = fillPath(r.path, values);
           let body = bodyOf(r);
           let query = queryOf(r);
-          if (where === "body") body = withIds(body ?? {}, f, ids);
+          if (where === "body") body = withIds(ONE_OF[r.key]?.includes(f.name) ? {} : (body ?? {}), f, ids);
           else query = { ...(query ?? {}), [f.name]: f.many ? ids : ids[0] };
           // A widget's public routes are called from A's site, which B's widget does not allow.
           for (const as of r.auth === "none" ? (["none"] as const) : credsFor(r)) {

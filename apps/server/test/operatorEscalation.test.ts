@@ -268,7 +268,8 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     // Anagrafe's alert went to Aldo and Olga: the escalation goes to Otto, the administrator it did not reach.
     expect(await runDue()).toEqual(["/otto"]);
     const payload = browsers.otto!.open(received[0]!.body);
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sito main", conversationId: conv, view: "waiting", event: `reminder:${conv}:${teams.anagrafe}:${job!.payload.since}`, who: `${tenantId}:${people.otto.id}` });
+    const [r] = await sql<{ number: number }[]>`SELECT number FROM request_numbers WHERE conversation_id = ${conv}`;
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: `n. ${r!.number} · Sito main`, conversationId: conv, view: "waiting", event: `reminder:${conv}:${teams.anagrafe}:${job!.payload.since}`, who: `${tenantId}:${people.otto.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Sent once: one done counts as queued.
