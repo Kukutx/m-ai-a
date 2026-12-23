@@ -10,6 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { baseLanguage, marksOutput, PRIVACY_ACK_TEXTS, type AnswerLanguages, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
+import { writes } from "../actions/actions.js";
 import { FEED_KEEP_DAYS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { saysAi } from "./aiNotice.js";
 
@@ -226,6 +227,8 @@ export interface ReadinessContext {
   };
   /** Where visitors' data goes besides the conversation itself (the data-protection review covers it). */
   dataFlows: ReadinessDataFlows;
+  /** The assistant's actions that are on, with whether each asks the visitor first (1.0.57). */
+  actions?: { id: string; title: string; method: string; url: string; confirm: boolean }[];
   /** The template the assistant was created from, if it still exists. */
   template: { id: string; moderation?: boolean; promptInjection?: boolean; redactPii?: boolean } | null;
   /** Audience and sector tags that apply (the template's). */
@@ -319,6 +322,13 @@ export interface CheckDef {
   applies?: (ctx: ReadinessContext) => boolean;
   evaluate?: (ctx: ReadinessContext) => CheckResult;
 }
+
+/** The assistant's actions that may write (any method but GET), and those of them that run without asking the visitor. */
+const writeActions = (ctx: ReadinessContext) => (ctx.actions ?? []).filter((x) => writes(x.method));
+const unaskedActions = (ctx: ReadinessContext) => writeActions(ctx).filter((x) => !x.confirm);
+/** Its actions that ask the visitor first: a channel cannot show the question, so there they are never performed. */
+const askingActions = (ctx: ReadinessContext) => (ctx.actions ?? []).filter((x) => x.confirm);
+const named = (actions: { id: string; title: string; method: string }[]) => ({ actions: actions.map(({ id, title, method }) => ({ id, title, method })) });
 
 const ok = (reason: string | null = null, params: Record<string, unknown> = {}): CheckResult => ({ state: "ok", reason, params });
 const todo = (reason: string, params: Record<string, unknown> = {}, extra: Partial<CheckResult> = {}): CheckResult => ({ state: "todo", reason, params, ...extra });
@@ -636,6 +646,37 @@ export const CHECKS: CheckDef[] = [
       if (ctx.operators > 0) return ok("operators", { count: ctx.operators });
       if (ctx.handoffWebhooks > 0) return ok("webhook", { count: ctx.handoffWebhooks });
       return todo("nobody");
+    },
+  },
+  // 1.0.57: an action that may write asks the visitor before each call by default (decision rule 9). One turned off
+  // is listed, as advice; a POST that only reads may stay so, and an admin accepts the list as it is (what it calls
+  // included). Not on a channel, which has the item after this one.
+  {
+    id: "actions_confirm",
+    severity: "advice",
+    page: "actions",
+    confirmable: true,
+    covers: (ctx) => unaskedActions(ctx).map((x) => `${x.id}:${x.method}:${x.url}`),
+    fixId: (ctx) => unaskedActions(ctx)[0]?.id ?? null,
+    applies: (ctx) => ctx.widget.kind !== "channel" && writeActions(ctx).length > 0,
+    evaluate: (ctx) => {
+      const open = unaskedActions(ctx);
+      return open.length ? todo("not_asking", named(open)) : ok();
+    },
+  },
+  // 1.0.57: a channel shows texts only, so an action that asks first is never performed there, and since a new action
+  // that writes asks unless told otherwise, somebody must hear of it. Advice: the step may be meant for the website.
+  {
+    id: "actions_channel",
+    severity: "advice",
+    page: "actions",
+    confirmable: true,
+    covers: (ctx) => askingActions(ctx).map((x) => x.id),
+    fixId: (ctx) => askingActions(ctx)[0]?.id ?? null,
+    applies: (ctx) => ctx.widget.kind === "channel" && (ctx.actions?.length ?? 0) > 0,
+    evaluate: (ctx) => {
+      const open = askingActions(ctx);
+      return open.length ? todo("cannot_ask", named(open)) : ok();
     },
   },
   // 1.0.45: a paused widget answers nobody. A warning while it lasts, gone on resume; nobody confirms it.

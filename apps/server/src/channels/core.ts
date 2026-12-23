@@ -1929,12 +1929,14 @@ export class ChannelService {
         run_id: string | null;
         tool_calls: { name: string; declined?: boolean }[] | null;
         proposed: boolean;
+        run_ended: boolean | null;
         created_at: Date;
         question_run: { id: string; status: string; assistant_message_id: string | null } | null;
       }[]
     >`
       SELECT m.id, m.role, m.content, m.status, m.citations, m.author_name, m.run_id, m.tool_calls, m.created_at,
         EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = m.id) AS proposed,
+        (SELECT r.finished_at < now() - interval '1 minute' FROM runs r WHERE r.id = m.run_id) AS run_ended,
         (SELECT json_build_object('id', r.id, 'status', r.status, 'assistant_message_id', r.assistant_message_id)
          FROM runs r WHERE r.user_message_id = m.id LIMIT 1) AS question_run
       FROM messages m
@@ -1981,7 +1983,9 @@ export class ChannelService {
         cursor = { at: m.created_at, id: m.id };
         continue;
       }
-      if (m.status === "streaming") break;
+      // Its run ended a while ago without it (servers before 1.0.57 could leave it so, and end the run a moment before
+      // the answer): it failed, and holds back nothing after it.
+      if (m.status === "streaming" && !m.run_ended) break;
       if (m.status !== "complete") {
         if (!(m.status === "cancelled" && conv.mode === "human")) {
           const text = (m.run_id ? await this.endText(ctx, m.run_id) : null) ?? (await this.texts(ctx)).channel.failed;

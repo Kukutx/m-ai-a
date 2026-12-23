@@ -1,17 +1,20 @@
 import type { ClientToolDef, HandoffResult, OrganizationSector, RunEvent } from "@m-ai-a/protocol";
-import { callAction, type ActionRow } from "../actions/actions.js";
+import { callAction, writes, type ActionRow } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { cut } from "../mcp/approval.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
 import { answerInPhrase, type AnswerIn } from "./answerIn.js";
 import { digestOf } from "./inputs.js";
+import { unknownOutcome } from "./outcome.js";
 import { SOURCE_PAGE_TOOL } from "./pageTools.js";
 
 /** Result content handed back to the model. */
 export interface ToolOutput {
   content: string;
   isError: boolean;
+  /** Sent, but no clear answer came back: it may have been done (runs/outcome.ts). */
+  unknown?: true;
 }
 
 export interface RunTool {
@@ -21,6 +24,11 @@ export interface RunTool {
   kind: "builtin" | "action" | "client" | "mcp";
   /** Ask the visitor before running. */
   confirm: boolean;
+  /**
+   * It only reads, so a call that failed may be made again: an action with GET, or an MCP tool its server marks read-only
+   * that a person let run without asking. Its failure is never an unknown outcome.
+   */
+  reads?: boolean;
   /** Where it comes from and at which revision, for an action or an MCP server: saved again, it is another version. */
   source?: string;
   /**
@@ -314,6 +322,7 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], cu
     title: a.title,
     kind: "action",
     confirm: a.confirm,
+    reads: !writes(a.method),
     source: `action/${a.id}@${revision}`,
     ...(sql
       ? {
@@ -327,6 +336,7 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], cu
       : {}),
     run: async (input) => {
       const r = await callAction(a, input, o);
+      if (r.unknown) return { content: unknownOutcome(r.output), isError: true, unknown: true };
       return { content: r.output || (r.isError ? "error" : "(no content)"), isError: r.isError };
     },
   };

@@ -129,6 +129,60 @@ describe("readiness checks", () => {
     expect(state(ready({ officialSearch: "no_search_model", languageModel: false }), "official_sources")).toBe("absent");
   });
 
+  it("actions that may write and run without asking: advice, open until each asks or the list is confirmed", () => {
+    expect(state(ready(), "actions_confirm")).toBe("absent");
+    const asking = { id: "act_1", title: "Book", method: "POST", url: "https://shop.example/book", confirm: true };
+    expect(state(ready({ actions: [asking] }), "actions_confirm")).toBe("ok:");
+    const lookup = { id: "act_2", title: "Lookup", method: "POST", url: "https://shop.example/lookup", confirm: false };
+    // A GET only reads: it is not on the list, and alone it brings no item.
+    const reads = { id: "act_0", title: "Hours", method: "GET", url: "https://shop.example/hours", confirm: false };
+    expect(state(ready({ actions: [reads] }), "actions_confirm")).toBe("absent");
+    const ctx = ready({ actions: [asking, lookup, reads] });
+    const open = item(ctx, "actions_confirm")!;
+    expect([open.state, open.reason, open.severity, open.confirmable, open.params, open.fix]).toEqual([
+      "todo",
+      "not_asking",
+      "advice",
+      true,
+      { actions: [{ id: "act_2", title: "Lookup", method: "POST" }] },
+      { page: "actions", id: "act_2" },
+    ]);
+    // A POST that only reads: the list is confirmed as it is, and opens again when another action joins it.
+    const confirmation = { by: "an administrator", at: "2026-12-17T10:00:00.000Z", note: "reads only", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_confirm")!, ctx, "not_asking") };
+    expect(item(ctx, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("confirmed");
+    const more = ready({ actions: [...ctx.actions!, { id: "act_3", title: "Cancel", method: "DELETE", url: "https://shop.example/cancel", confirm: false }] });
+    expect(item(more, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
+    // The same action pointed at another address: confirmed for what it called before, so open again.
+    const moved = ready({ actions: [asking, { ...lookup, url: "https://shop.example/orders/delete" }] });
+    expect(item(moved, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
+  });
+
+  it("on a channel: the actions that ask first are never performed there, so they are named", () => {
+    const channel = (actions: ReadinessContext["actions"]) => ready({ ...(actions ? { actions } : {}), widget: { ...ready().widget, kind: "channel" } });
+    const book = { id: "act_1", title: "Book", method: "POST", url: "https://shop.example/book", confirm: true };
+    const hours = { id: "act_2", title: "Hours", method: "GET", url: "https://shop.example/hours", confirm: false };
+    const own = { id: "act_3", title: "My requests", method: "GET", url: "https://shop.example/mine", confirm: true };
+    expect(state(channel(undefined), "actions_channel")).toBe("absent");
+    expect(state(channel([hours, { ...book, confirm: false }]), "actions_channel")).toBe("ok:");
+    const ctx = channel([hours, book, own]);
+    const open = item(ctx, "actions_channel")!;
+    expect([open.state, open.reason, open.severity, open.confirmable, open.params, open.fix]).toEqual([
+      "todo",
+      "cannot_ask",
+      "advice",
+      true,
+      { actions: [{ id: "act_1", title: "Book", method: "POST" }, { id: "act_3", title: "My requests", method: "GET" }] },
+      { page: "actions", id: "act_1" },
+    ]);
+    // Meant for the website: confirmed as it is, and open again when another action joins the list.
+    const confirmation = { by: "an administrator", at: "2026-12-17T10:00:00.000Z", note: "for the website", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_channel")!, ctx, "cannot_ask") };
+    expect(item(ctx, "actions_channel", new Map([["actions_channel", confirmation]]))!.state).toBe("confirmed");
+    expect(item(channel([hours, book, own, { ...book, id: "act_4" }]), "actions_channel", new Map([["actions_channel", confirmation]]))!.state).toBe("todo");
+    // Each item in its own place: the website's on a widget, the channel's on a channel.
+    expect(state(channel([{ ...book, confirm: false }]), "actions_confirm")).toBe("absent");
+    expect(state(ready({ actions: [book] }), "actions_channel")).toBe("absent");
+  });
+
   it("privacy notice and retention", () => {
     expect(state(ready({ widget: { ...ready().widget, id: "w", allowedOrigins: [ORIGIN], privacyUrl: null } }), "privacy_notice")).toBe("todo:missing");
     expect(state(ready({ retentionDays: null }), "retention")).toBe("todo:forever");
@@ -697,6 +751,25 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     expect((await safeguards())!.params).toMatchObject({ template: "education" });
     await admin("PATCH", `/assistants/${a.id}`, { templateId: null });
     expect(await safeguards()).toBeUndefined();
+  });
+
+  it("names the assistant's own actions, as saved: on a widget those that do not ask, on a channel those that do", async () => {
+    const action = async (name: string, more: Record<string, unknown>) =>
+      (await admin("POST", "/actions", { name, title: name, description: `${name}.`, url: "https://www.comune.example/api", ...more }, 201)).id as string;
+    // A new action that writes, with nothing said about asking.
+    const book = await action("book", {});
+    const search = await action("search", { method: "POST", confirm: false });
+    const off = await action("off", { method: "POST", confirm: false, enabled: false });
+    await action("of_another_assistant", { method: "POST", confirm: false });
+    const a = await admin("POST", "/assistants", { name: "Azioni", actionIds: [book, search, off] }, 201);
+    const site = (await admin("POST", "/widgets", { assistantId: a.id, name: "Azioni" }, 201)).widget;
+    const chat = (await admin("POST", "/widgets", { assistantId: a.id, name: "Azioni in chat", kind: "channel" }, 201)).widget;
+    const on = async (id: string) => {
+      const r = await admin("GET", `/widgets/${id}/readiness`);
+      return ["actions_confirm", "actions_channel"].map((check) => itemOf(r, check)?.params ?? null);
+    };
+    expect(await on(site.id)).toEqual([{ actions: [{ id: search, title: "search", method: "POST" }] }, null]);
+    expect(await on(chat.id)).toEqual([null, { actions: [{ id: book, title: "book", method: "POST" }] }]);
   });
 
   it("lists the new routes in the OpenAPI document", async () => {
