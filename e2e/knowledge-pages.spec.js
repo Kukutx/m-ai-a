@@ -86,6 +86,7 @@ test("a document is left out, found among those not used, and used again", async
     await dialog.getByRole("button", { name: "Do not use this document" }).click();
     await expect(dialog.getByText("The answers do not use it. Its text stays up to date.")).toBeVisible();
     await dialog.getByRole("button", { name: "All documents" }).click();
+    await expect(fees.getByRole("button", { name: /^Read/ })).toBeFocused();
     await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "Not used" });
     await expect(dialog.getByRole("row")).toHaveCount(2);
     await expect(fees).toBeVisible();

@@ -129,8 +129,9 @@ export async function sourcePagesDialog(s) {
   const docRow = (p) => {
     const tr = h("tr", { "data-id": p.id ?? p.externalId });
     const draw = () => {
-      // The button pressed is drawn again with its other word: the focus stays on it.
+      // The button pressed is drawn again (with its other word): the focus stays on it.
       const held = tr.contains(document.activeElement);
+      const reading = held && document.activeElement.matches("[data-read]");
       const use = useButton(p, { small: true, leave: tx("Do not use"), use: tx("Use again") }, draw);
       const del = p.id && canChange ? { glyph: "trash", label: tx("Delete"), danger: true, run: (trigger) => safely(() => remove(p, tr))({ currentTarget: trigger }) } : null;
       tr.replaceChildren(
@@ -139,7 +140,7 @@ export async function sourcePagesDialog(s) {
         h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
         h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
       );
-      if (held) use?.focus();
+      if (held) (reading ? tr.querySelector("[data-read]") : use)?.focus();
     };
     draw();
     return tr;
@@ -231,6 +232,8 @@ export async function sourcePagesDialog(s) {
   /** Shows one of the other views in the dialog, from its top; `back` returns to the list, where the person was. */
   let from = null;
   let scrolled = 0;
+  /** The document whose text is open: its row may have been drawn again meanwhile. */
+  let opened = null;
   const body = () => dlg.querySelector(".dlg-body");
   const open = (content, focus) => {
     if (other.hidden) {
@@ -250,13 +253,14 @@ export async function sourcePagesDialog(s) {
     other.replaceChildren();
     list.hidden = false;
     body().scrollTop = scrolled;
-    (from?.isConnected ? from : search).focus({ preventScroll: true });
+    (from?.isConnected ? from : (rows.querySelector(`[data-id="${CSS.escape(opened ?? "")}"] [data-read]`) ?? search)).focus({ preventScroll: true });
   };
 
   // ---------------------------------------------------------------- one document's text
 
   const openText = async (p, redraw) => {
     const [d] = await Promise.all([api("GET", `/sources/${s.id}/documents/${p.id}`), loadMarkdown()]);
+    opened = p.id;
     Object.assign(p, { leftOut: d.leftOut, folder: d.folder, movedFrom: d.movedFrom, title: d.title, updatedAt: d.updatedAt });
     const heading = h("h3", { class: "sp-heading", dir: "auto", text: d.title });
     const state = h("div", { class: "sp-now", "aria-live": "polite" });
