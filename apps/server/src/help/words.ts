@@ -11,37 +11,37 @@ export const SYNONYMS: Readonly<Record<string, readonly Synonym[]>> = {
   it: [
     ["avvis", "notifiche attiva"], ["squill", "suono avvisi"],
     ["chiud", "concludi risolta"], ["termin", "concludi risolta"], ["chius richiest", "risolte"], ["finit richiest", "risolte"],
-    ["pass colleg", "trasferisci ufficio"], ["pass richiest", "trasferisci ufficio"], ["gir colleg", "trasferisci ufficio"], ["inoltr colleg", "trasferisci ufficio"],
-    ["allontan", "disponibile assente"], ["paus person", "disponibile assente"], ["nome cittadin", "nome visibile persone"], ["nome vede", "nome visibile persone"], ["firm", "nome visibile"],
-    ["pront risposte", "rapide"], ["predefinit risposte", "rapide"], ["modell risposte", "rapide"],
+    ["pass colleg", "trasferisci ufficio"], ["pass richiest", "trasferisci ufficio"], ["gir colleg", "trasferisci ufficio"], ["gir richiest", "trasferisci ufficio"], ["mand uffici", "trasferisci ufficio"], ["pass uffici", "trasferisci ufficio"], ["competenz", "trasferisci ufficio"], ["inoltr colleg", "trasferisci ufficio"],
+    ["allontan", "disponibile assente"], ["uscir", "disponibile assente"], ["esco", "disponibile assente"], ["rispond cittadin", "rispondi richiesta"], ["rispond person", "rispondi richiesta"], ["rispond client", "rispondi richiesta"], ["paus person", "disponibile assente"], ["nome cittadin", "nome visibile persone"], ["nome vede", "nome visibile persone"], ["mio nome", "nome visibile persone"], ["firm", "nome visibile"],
+    ["pront risposte", "rapide"], ["predefinit risposte", "rapide"], ["modell risposte", "rapide"], ["fras pront", "risposte rapide"], ["fras scritt", "risposte rapide"], ["messagg arrivat", "richieste apri"], ["messagg nuov", "richieste apri"],
     ["intelligenza artificiale scriv", "bozza"], ["ia scriv", "bozza"], ["suggeri risposta", "bozza"],
     ["cittadin", "visitatore persona"], ["client", "visitatore persona"],
     ["aggiung colleg", "invitare persona utenti"], ["nuov colleg", "invitare persona utenti"], ["aggiung utent", "invitare persona"], ["aggiung operator", "invitare persona ruolo"], ["cre utent", "invitare persona"],
-    ["entra", "accedere accesso"], ["login", "accedere accesso"], ["loggar", "accedere accesso"], ["togli access", "disattiva rimuovi persone"], ["tolgo access", "disattiva rimuovi persone"], ["andat colleg", "disattiva rimuovi persone"],
-    ["dimenticat password", "password dimenticata reset"], ["permess", "ruoli"], ["utent", "persona persone"], ["grand", "larghezza altezza dimensione"], ["piccol", "larghezza altezza dimensione"], ["log", "conversazioni registro"], ["dialog", "conversazione"],
-    ["statistic", "analisi valori"], ["report", "analisi esporta"], ["numeri", "analisi valori"], ["grafic", "analisi"],
+    ["entra", "accedere accesso"], ["login", "accedere accesso"], ["loggar", "accedere accesso"], ["togli access", "disattiva rimuovi persone"], ["tolgo access", "disattiva rimuovi persone"], ["andat colleg", "disattiva rimuovi persone"], ["pension", "disattiva rimuovi persone"], ["non lavora", "disattiva rimuovi persone"], ["dimess", "disattiva rimuovi persone"],
+    ["dimenticat password", "password dimenticata reset"], ["permess", "ruoli"], ["diventa", "ruolo persona"], ["differenz assistent", "insieme principali"], ["differenz widget", "insieme principali"], ["utent", "persona persone"], ["grand", "larghezza altezza dimensione"], ["piccol", "larghezza altezza dimensione"], ["log", "conversazioni registro"], ["dialog", "conversazione"],
+    ["statistic", "analisi valori"], ["report", "analisi esporta"], ["numeri", "analisi valori"], ["quant domande", "analisi domande frequenti"], ["quant person", "analisi conversazioni"], ["grafic", "analisi"],
     ["spend", "costo stimato consumi"], ["spes", "costo stimato consumi"], ["prezz", "costo"],
     ["sbagliat", "sbagliate correggere"], ["corregg", "correggi verificata"], ["excel", "csv esportare"], ["scaric conversazion", "esportare"],
     ["pdf", "file caricare"], ["word", "file caricare"], ["document caric", "file"],
     ["vecchi", "aggiorna superate"], ["non aggiornat", "aggiorna superate"], ["cambiat sito", "aggiorna fonte"],
-    ["ferie", "giorni particolari festività orario"], ["festiv", "giorni particolari"], ["vacanz", "giorni particolari festività orario"],
-    ["spegn chat", "sospendere sospendi"], ["spengo chat", "sospendere sospendi"], ["disattiv chat", "sospendere sospendi"], ["ferm chat", "sospendere sospendi"], ["spegn assistent", "sospendere sospendi"],
-    ["non vede chat", "compare"], ["non appare", "compare"], ["appar chat sito", "codice incorpora inserire"], ["mostr chat sito", "codice incorpora inserire"], ["arrabbiat", "tono buone pratiche"], ["scortes", "tono buone pratiche"], ["mand messagg", "rispondi"], ["invi messagg", "rispondi"], ["sparit", "compare"], ["mett chat sito", "codice incorpora inserire"], ["mett widget sito", "codice incorpora inserire"], ["install", "codice incorpora inserire"],
-    ["scritta", "messaggio testo"], ["tinta", "colore principale"],
+    ["ferie", "giorni particolari festività orario"], ["siamo chius", "giorni particolari festività orario"], ["chiusur", "giorni particolari festività orario"], ["nessun rispond", "aspetta ufficio e-mail"], ["nuov uffici", "creare ufficio"], ["aggiung uffici", "creare ufficio"], ["festiv", "giorni particolari"], ["vacanz", "giorni particolari festività orario"],
+    ["spegn chat", "sospendere sospendi"], ["paus chat", "sospendere sospendi"], ["spengo chat", "sospendere sospendi"], ["disattiv chat", "sospendere sospendi"], ["ferm chat", "sospendere sospendi"], ["spegn assistent", "sospendere sospendi"],
+    ["non vede chat", "compare"], ["non appare", "compare"], ["appar chat sito", "codice incorpora inserire"], ["mostr chat sito", "codice incorpora inserire"], ["arrabbiat", "tono buone pratiche"], ["scortes", "tono buone pratiche"], ["dare lei", "tono cortesia"], ["dare tu", "tono cortesia"], ["mand messagg", "rispondi"], ["invi messagg", "rispondi"], ["sparit", "compare"], ["mett chat sito", "codice incorpora inserire"], ["mett widget sito", "codice incorpora inserire"], ["install", "codice incorpora inserire"],
+    ["scritta", "messaggio testo"], ["messagg inizial", "messaggio benvenuto"], ["prim messagg", "messaggio benvenuto"], ["salut", "messaggio benvenuto"], ["tinta", "colore principale"], ["blu", "colore principale"], ["ross", "colore principale"], ["verd", "colore principale"],
     ["chatgpt", "modello chiave openai"], ["openai", "modello chiave"], ["claude", "modello chiave anthropic"], ["gemini", "modello chiave"], ["bot", "assistente"], ["robot", "assistente"], ["chatbot", "assistente chat"],
     ["prov assistent", "test domande serie"], ["verific assistent", "test domande serie"],
     ["dove cominci", "primi passi installazione"], ["dove iniz", "primi passi installazione"], ["ingles", "lingua"], ["italian", "lingua"], ["cines", "lingua"], ["traduzion", "lingue testi"],
-    ["chi modificat", "registro attività"], ["chi cambiat", "registro attività"], ["version prima", "annullare cronologia ripristina"], ["torna indietro", "annullare cronologia ripristina"], ["ripristin", "annullare cronologia"],
+    ["chi modificat", "registro attività"], ["chi cambiat", "registro attività"], ["version prima", "annullare cronologia ripristina"], ["torna indietro", "annullare cronologia ripristina"], ["tornar prima", "annullare cronologia ripristina"], ["ho sbagliato", "annullare cronologia ripristina"], ["ripristin", "annullare cronologia"],
     ["repart", "ufficio gruppi"], ["settor", "ufficio gruppi"], ["scuro", "tema"],
   ],
   en: [
     ["alert", "notifications"], ["coworker", "invite person"], ["colleague add", "invite person"], ["add user", "invite person"], ["add someone", "invite person"], ["teammate", "invite person"],
     ["stat", "insights figures"], ["report", "insights export"], ["analytics", "insights"], ["number", "insights figures"],
     ["close request", "finish resolved"], ["close conversation", "finish resolved"], ["bot", "assistant"], ["chatbot", "assistant chat"], ["turn off chat", "pause"], ["disable chat", "pause"], ["stop chat", "pause"],
-    ["color", "colour accent"], ["colour", "color accent"], ["bigger", "width height size"], ["smaller", "width height size"], ["pending", "waiting"], ["user", "person"], ["login", "sign in"], ["log in", "sign in"], ["forgot password", "password reset"],
+    ["color", "colour accent"], ["colour", "color accent"], ["blue", "color accent"], ["red", "color accent"], ["green", "color accent"], ["bigger", "width height size"], ["smaller", "width height size"], ["pending", "waiting"], ["user", "person"], ["login", "sign in"], ["log in", "sign in"], ["forgot password", "password reset"],
     ["excel", "csv export"], ["download conversation", "export"], ["pdf", "file upload"], ["spend", "estimated cost usage"], ["price", "estimated cost usage"], ["holiday", "special days hours"], ["where start", "first steps installation"], ["where begin", "first steps installation"],
     ["install chat", "code embed add"], ["put site", "code embed add"], ["chatgpt", "model key openai"], ["openai", "model key"], ["canned", "quick replies"], ["angry", "tone good practice"], ["mad", "tone good practice"], ["rude", "tone good practice"], ["send", "reply"], ["outdated", "update"], ["current", "update outdated"], ["department", "offices groups"],
-    ["who changed", "audit log"], ["previous version", "undo history restore"], ["go back", "undo history restore"],
+    ["who changed", "audit log"], ["previous version", "undo history restore"], ["go back", "undo history restore"], ["first message", "welcome message"], ["greeting", "welcome message"], ["pass request", "transfer office"], ["retired", "disable remove person"], ["left company", "disable remove person"],
   ],
   // Read in the English guide: what the console's own Chinese labels (its catalog, see dictionary.ts) do not say already.
   zh: [
@@ -60,10 +60,13 @@ export const SYNONYMS: Readonly<Record<string, readonly Synonym[]>> = {
 export const COMMON: ReadonlySet<string> = new Set(
   (
     "pagina qui qua funziona funzionano funzionare serve servono servire significa vuol vedo vedere vede trovo trovare usare uso usa metto mettere bene " +
-    "riesco riesce riuscire capisco capire spiega spiegami spiegare aiuto aiutami aiutare schermata prima ora adesso qualcuno nessuno cose cosa parte modo troppo troppa sempre " +
-    "page here work works working mean means see show use using screen thing things way explain someone something put too always"
+    "riesco riesce riuscire capisco capire spiega spiegami spiegare aiuto aiutami aiutare schermata prima ora adesso qualcuno nessuno cose cosa parte modo troppo troppa sempre far aiuta differenza " +
+    "page here work works working mean means see show use using screen thing things way explain someone something put too always difference"
   ).split(" "),
 );
+
+/** When it was or will be: beside two other words of a question it adds nothing («chi ha modificato l'assistente ieri?»). */
+export const WHEN: ReadonlySet<string> = new Set("ieri oggi domani stamattina stasera yesterday today tomorrow tonight".split(" "));
 
 /** A question about the help itself («cosa puoi fare?»). */
 export const ABOUT_HELP: readonly RegExp[] = [
@@ -77,6 +80,9 @@ export const POINTS_HERE = /(?:^|[^\p{L}])(?:quest[aoei]?|qui|qua|this|these|her
 
 /** A question about something that does not work. */
 export const PROBLEM = /(?:^|[^\p{L}])(?:non|errore|errori|perché|not|error|why|won't|can't|doesn't|don't|dont|cannot|isn't|wrong|sbagliat[oaei])(?=[^\p{L}]|$)|不|没|错|为什么/iu;
+
+/** A question about what something is, not how to do it. */
+export const WHAT_IS = /(?:^|[^\p{L}])(?:(?:che\s+)?cos(?:'|’|a\s+)è|(?:vuol|vogliono)\s+dire|significa(?:no)?|differenz[ae]|what(?:'s|’s|\s+is|\s+are)|meaning|means?|difference)(?=[^\p{L}]|$)|是什么|什么是|意思|区别/iu;
 
 /** How a question that goes on from the one before begins («e per il telefono?», "and on the phone?"). */
 export const GOES_ON = /^\s*(?:(?:e|ed|ma|poi|oppure|invece|and|but|or|then|what\s+about|how\s+about)(?=[\s,])|那|还有|如果)/iu;

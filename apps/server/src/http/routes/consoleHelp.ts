@@ -50,8 +50,8 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body: query }) => {
       await s.limiter.hit(`console-help-search:${who(c).key}`, SEARCHES_PER_MINUTE, 60);
-      const { hits } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
-      return c.json({ parts: hits.map(guidePart) } satisfies HelpSearchResult);
+      const { hits, fit } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
+      return c.json({ parts: fit === "none" ? [] : hits.map(guidePart) } satisfies HelpSearchResult);
     });
 
   route(app, {
@@ -61,9 +61,11 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
         "server's own models) to answer from those parts only, in `lang` (`sources`: the parts used). `history`: the turns " +
         "before it, for a question that goes on from them. `pages`: the console's pages it is about, with whether the caller's " +
         "role opens them and which roles do. Without a connection that answers, `answer` is null with `reason` (`no_model`, " +
-        "`timeout`, `failed`, `empty`) and `more` holds the parts found; `no_match` when nothing in the guide fits; " +
-        "`not_in_guide` when the parts do not answer or the answer rests on none of them (it is not given); `other_role` when " +
-        "it is about a page the caller's role does not open; `limit` past the organisation's written answers for the day " +
+        "`timeout`, `failed`, `empty`, `limit`) and `found` says what the guide has: `answer` (the first part of `more`, its " +
+        "`lead` first), `near` (parts that may be about it) or `nothing` (`starters`: questions to begin again from). " +
+        "`no_match` when nothing in the guide fits; `not_in_guide` when the parts do not answer or the answer rests on none " +
+        "of them (it is not given); `other_role` when it is something the caller's role does not do (`other`: what, and the " +
+        "roles that do); `limit` past the organisation's written answers for the day " +
         "(HELP_ANSWERS_PER_DAY_TENANT). Neither question nor history is stored (the audit log keeps who asked and when); the call's tokens count in Usage like other " +
         "calls outside conversations.",
       auth: "admin", body: HelpQuestion, response: { status: 200, schema: HelpAnswer },

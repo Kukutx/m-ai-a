@@ -118,7 +118,7 @@ describe.skipIf(!DB)("console help (postgres)", () => {
   it("answers from the guide only with the organisation's own connection, never the server's", async () => {
     const before = await call(tokens.viewer!, "POST", "/help/ask", { question: "Come aggiungo un sito web?", lang: "it", page: "Base di conoscenza" });
     expect(before.status).toBe(200);
-    expect(before.body).toMatchObject({ answer: null, reason: "no_model", sources: [] });
+    expect(before.body).toMatchObject({ answer: null, reason: "no_model", found: "answer", sources: [], starters: [], other: null });
     expect(before.body.more[0].id).toBe("it/guida#aggiungere-un-sito-web");
     expect(server.calls).toHaveLength(0);
 
@@ -126,12 +126,12 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     s.models.setTenantDeployments(tenantId, [{ model: own, aliases: ["standard"] }]);
     const r = await call(tokens.agent!, "POST", "/help/ask", { question: "Come aggiungo un sito web?", lang: "it" });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ answer: "Premi **Aggiungi fonte**.", reason: null, more: [], pages: [] });
+    expect(r.body).toMatchObject({ answer: "Premi **Aggiungi fonte**.", reason: null, found: "answer", more: [], pages: [] });
     expect(r.body.sources.map((p: { id: string }) => p.id)).toEqual(["it/guida#aggiungere-un-sito-web"]);
     expect(own.calls).toHaveLength(1);
     expect(server.calls).toHaveLength(0);
     // Nothing in the guide fits: no call at all.
-    expect((await call(adminKey, "POST", "/help/ask", { question: "zzzz qqqq", lang: "it" })).body).toEqual({ answer: null, reason: "no_match", sources: [], more: [], pages: [] });
+    expect((await call(adminKey, "POST", "/help/ask", { question: "zzzz qqqq", lang: "it" })).body).toEqual({ answer: null, reason: "no_match", found: "nothing", sources: [], more: [], pages: [], other: null, starters: ["Che cosa posso chiederti?"] });
     expect(own.calls).toHaveLength(1);
     s.models.setTenantDeployments(tenantId, []);
   });

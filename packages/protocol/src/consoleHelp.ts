@@ -17,6 +17,8 @@ export const HelpGuidePart = z.object({
   content: z.string(),
   /** The lines of it that fit the question (1.0.59); all of it when it is short. */
   excerpt: z.string(),
+  /** What to show of it first (1.0.59): all of a «How to» entry, else its sentences that say most; empty when none does alone. */
+  lead: z.string(),
 });
 export type HelpGuidePart = z.infer<typeof HelpGuidePart>;
 
@@ -69,7 +71,7 @@ export const HelpQuestion = z.object({
 });
 export type HelpQuestion = z.infer<typeof HelpQuestion>;
 
-/** Why there is no written answer: the parts found are shown instead. */
+/** Why there is no written answer: what the guide says is shown instead (`found`). */
 export const HelpNoAnswer = z.enum([
   /** The organisation has no model connection of its own that answers (Models). */
   "no_model",
@@ -81,25 +83,40 @@ export const HelpNoAnswer = z.enum([
   "failed",
   /** The model answered with nothing. */
   "empty",
-  /** The parts do not answer it, or the model's answer rests on none of them: only the parts that come closest. */
+  /** The parts do not answer it, or the model's answer rests on none of them. */
   "not_in_guide",
   /** The organisation's written answers for today are used up (HELP_ANSWERS_PER_DAY_TENANT). */
   "limit",
-  /** It is about a page this person's role does not open (1.0.59): `pages` says which, and the roles that do. */
+  /** It is something this person's role does not do (1.0.59): `other` says what, and the roles that do. */
   "other_role",
 ]);
 export type HelpNoAnswer = z.infer<typeof HelpNoAnswer>;
+
+/** What the console shows of an answer (1.0.59). A part that only comes near is never given as the answer. */
+export const HelpFound = z.enum([
+  /** The written answer, or the first of `more`. */
+  "answer",
+  /** Not sure: the parts of `more` may be about it. */
+  "near",
+  /** The guide has no answer: `starters` are the questions to begin again from. */
+  "nothing",
+]);
+export type HelpFound = z.infer<typeof HelpFound>;
 
 export const HelpAnswer = z.object({
   /** Markdown, without links; null when there is none (`reason`). */
   answer: z.string().nullable(),
   reason: HelpNoAnswer.nullable(),
+  found: HelpFound,
   /** The parts the answer is taken from. */
   sources: z.array(HelpGuidePart),
   /** Other parts that fit the question (all of them when there is no answer), best first. */
   more: z.array(HelpGuidePart),
   /** The pages of the console it is about (1.0.59), at most two: from a closed list, never from what the model writes. */
   pages: z.array(HelpPageLink),
+  /** What another role does (`other_role`): its name in the guide and the roles; null otherwise. */
+  other: z.object({ name: z.string(), roles: z.array(Role) }).nullable(),
+  starters: z.array(z.string()),
 });
 export type HelpAnswer = z.infer<typeof HelpAnswer>;
 

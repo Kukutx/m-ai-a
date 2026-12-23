@@ -7,6 +7,8 @@
 import { ROLE_PERMISSIONS, Role, type HelpPageLink, type Permission } from "@m-ai-a/protocol";
 import { catalog } from "./dictionary.js";
 import type { GuideLanguage, GuideSection } from "./guide.js";
+import { FILES, refs } from "./refs.js";
+import { taskOf } from "./tasks.js";
 
 export interface HelpPage {
   id: string;
@@ -23,12 +25,6 @@ export interface HelpPage {
 }
 
 type Row = [id: string, title: string, open: Permission | null, change: Permission | null, it: string, en: string];
-
-/** A guide's short name in the rows below, and its file. */
-const FILES: Record<string, string> = {
-  A: "guida-amministratori", O: "guida-operatori", T: "problemi-e-soluzioni", I: "per-iniziare", S: "integrazione-sito",
-  a: "admin-guide", o: "operator-guide", t: "troubleshooting", i: "getting-started", s: "website-integration",
-};
 
 const ROWS: readonly Row[] = [
   ["overview", "Overview", "analytics:read", null, "A#panoramica I#primi-passi-dopo-linstallazione", "a#overview i#first-steps-after-installation"],
@@ -54,9 +50,6 @@ const ROWS: readonly Row[] = [
   ["account", "My account", null, null, "A#il-mio-account A#password O#2-controlla-il-tuo-nome", "a#my-account a#passwords o#2-check-your-name"],
 ];
 
-/** Parts written short (`A#widget`), as `<file>#<anchor>`. */
-export const refs = (list: string): string[] => list.split(" ").filter(Boolean).map((ref) => FILES[ref[0]!]! + ref.slice(1));
-
 export const HELP_PAGES: readonly HelpPage[] = ROWS.map(([id, title, open, change, it, en]) => ({ id, title, open, change, guide: { it: refs(it), en: refs(en) } }));
 
 export const helpPage = (id: string | null | undefined): HelpPage | null => HELP_PAGES.find((p) => p.id === id) ?? null;
@@ -69,6 +62,8 @@ const placesOf = (s: Pick<GuideSection, "id" | "under">): string[] => {
 
 /** How a part belongs to a page: 2 it says what the page is for, 1 it is about the page, 0 it is not. */
 export function partOfPage(page: HelpPage, language: GuideLanguage, s: Pick<GuideSection, "id" | "under">): 0 | 1 | 2 {
+  const task = taskOf(s.id);
+  if (task) return task.page === page.id ? 1 : 0;
   const [first, ...rest] = page.guide[language];
   const places = placesOf(s);
   if (places[0] === first) return 2;
@@ -85,6 +80,8 @@ const KEPT: Readonly<Record<string, Permission | "provider">> = {
  * share the part («Other pages»), and for the first guide, which is for everyone.
  */
 export function pageOfPart(language: GuideLanguage, s: Pick<GuideSection, "id" | "under">): HelpPage | null {
+  const task = taskOf(s.id);
+  if (task) return helpPage(task.page);
   for (const place of placesOf(s)) {
     if (place.startsWith(FILES[language === "it" ? "I" : "i"]!)) return null;
     const pages = HELP_PAGES.filter((p) => p.guide[language].includes(place));
@@ -100,12 +97,15 @@ export interface Asker {
   provider?: boolean;
 }
 
-/** Whether a person may read a part: not one about a page they cannot open, nor a guide for others. */
+/** What a person must be allowed to be given a part: to open the page it is about, or to do the task it explains. Null: nothing. */
+export function neededFor(language: GuideLanguage, s: Pick<GuideSection, "id" | "under">): Permission | "provider" | null {
+  return KEPT[placesOf(s).at(-1)!] ?? taskOf(s.id)?.need ?? pageOfPart(language, s)?.open ?? null;
+}
+
+/** Whether a person may be given a part: not one about a page they cannot open or a task they cannot do, nor a guide for others. */
 export function mayRead(language: GuideLanguage, s: Pick<GuideSection, "id" | "under">, who: Asker): boolean {
-  const kept = KEPT[placesOf(s).at(-1)!];
-  if (kept) return kept === "provider" ? Boolean(who.provider) : who.can(kept);
-  const page = pageOfPart(language, s);
-  return !page?.open || who.can(page.open);
+  const need = neededFor(language, s);
+  return !need || (need === "provider" ? Boolean(who.provider) : who.can(need));
 }
 
 /** The roles that hold a permission, from the most to the least privileged. */

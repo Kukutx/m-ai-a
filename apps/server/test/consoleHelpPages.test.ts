@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { loadGuide, resolveGuideDir } from "../src/help/guide.js";
 import { HELP_PAGES, helpPage, linkTo, mayRead, pagesNamed, pageTitles, type Asker } from "../src/help/pages.js";
+import { HOW_TO, partOfTask, TASKS } from "../src/help/tasks.js";
 
 const guide = loadGuide(resolveGuideDir(undefined));
 const who = (role: Role, provider = false): Asker => ({ can: (p) => ROLE_PERMISSIONS[role].includes(p), provider });
@@ -58,5 +59,38 @@ describe("the console's pages as the help knows them", () => {
     const provider = guide.sections.it.find((s) => s.id.startsWith("it/console-del-fornitore"))!;
     expect(mayRead("it", provider, who("owner"))).toBe(false);
     expect(mayRead("it", provider, who("owner", true))).toBe(true);
+  });
+});
+
+describe("«How to», as the help knows it", () => {
+  const catalog = JSON.parse(readFileSync(new URL("../static/admin/i18n/it.json", import.meta.url), "utf8")) as Record<string, string>;
+  // The console's words: its catalog's keys in English and their Italian.
+  const words = (list: string[]) => new Set(list.map((w) => w.replace(/:$/, "")));
+  const WORDS = { it: words(Object.values(catalog)), en: words(Object.keys(catalog)) };
+
+  it("has a row for each entry of the guide, on a page of the console, with the chapter that says more", () => {
+    for (const lang of ["it", "en"] as const) {
+      const entries = guide.sections[lang].filter((s) => s.id.startsWith(`${lang}/${HOW_TO[lang]}#`) && s.path.length > 1).map((s) => s.id);
+      expect(TASKS.map((t) => partOfTask(t.key, lang)).sort()).toEqual(entries.sort());
+      const ids = new Set(guide.sections[lang].map((s) => s.id));
+      for (const t of TASKS) {
+        expect(ids, t.key).toContain(`${lang}/${t.chapter[lang]}`);
+        expect(helpPage(t.page), t.key).not.toBeNull();
+      }
+    }
+  });
+
+  it("is a sentence, then two to four short steps, with the console's own words in bold", () => {
+    for (const lang of ["it", "en"] as const) {
+      for (const t of TASKS) {
+        const { content } = guide.sections[lang].find((s) => s.id === partOfTask(t.key, lang))!;
+        const [first, steps] = content.split("\n\n");
+        expect(first!.length, t.key).toBeLessThanOrEqual(160);
+        expect(steps!.split("\n").filter((l) => /^\d\. /.test(l)).length, `${lang} ${t.key}`).toBeGreaterThanOrEqual(2);
+        expect(steps!.split("\n").length, `${lang} ${t.key}`).toBeLessThanOrEqual(4);
+        expect(content.length, t.key).toBeLessThanOrEqual(700);
+        for (const [, name] of content.matchAll(/\*\*([^*]+)\*\*/g)) for (const word of name!.split(" → ")) if (word !== "CSV") expect(WORDS[lang].has(word), `${lang} ${t.key}: ${word}`).toBe(true);
+      }
+    }
   });
 });

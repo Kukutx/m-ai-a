@@ -41,7 +41,7 @@ describe("the questions offered before anything is asked", () => {
     expect(startersFor("inbox", "it", who("agent"))).toEqual(["Come rispondo a una richiesta?", "Come ricevo un avviso quando arriva una richiesta?", "Come passo una richiesta a un altro ufficio?"]);
     expect(startersFor("inbox", "it", who("editor"))[0]).toBe("Perché non posso rispondere?");
     expect(startersFor("widgets", "fr", who("admin"))[0]).toBe("How do I change the chat's colors?");
-    expect(starterPart("come cambio i colori della chat", "widgets", "it")).toBe("it/guida-amministratori#aspetto-e-schermata-iniziale");
+    expect(starterPart("come cambio i colori della chat", "widgets", "it")).toBe("it/come-si-fa#cambiare-i-colori-della-chat");
     expect(starterPart("Come cambio i colori della chat? E il logo?", "widgets", "it")).toBeNull();
     // A page the console does not have: what the help can do, nothing about «this page».
     expect(startersFor("nowhere", "en", who("admin"))).toEqual(["What can I ask you?"]);

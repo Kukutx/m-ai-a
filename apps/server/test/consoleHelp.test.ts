@@ -13,6 +13,7 @@ import { anchorOf, compareVersions, guideDirCandidates, guideLanguage, loadGuide
 import { loadConfig } from "../src/config.js";
 import { createApp } from "../src/http/app.js";
 import { createLogger } from "../src/lib/log.js";
+import { findParts, leadOf } from "../src/help/search.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
@@ -103,18 +104,23 @@ describe("the shipped guide", () => {
 
   it("finds the part that says how to do something, in the console's language", () => {
     const it1 = searchGuide(shipped, "come aggiungo un sito web alla base di conoscenza?", "it");
-    expect(it1[0]!.section.path.at(-1)).toBe("Aggiungere un sito web");
+    expect(it1[0]!.section.path.at(-1)).toBe("Aggiungere un sito alle fonti");
     const en = searchGuide(shipped, "how do I add a website to the knowledge", "en");
-    expect(en[0]!.section.path.at(-1)).toBe("Add a website");
+    expect(en[0]!.section.path.at(-1)).toBe("Add a website to the sources");
     // Chinese consoles read the English guide.
     expect(guideLanguage("zh")).toBe("en");
     expect(searchGuide(shipped, "invite a person", "zh")[0]!.section.id).toMatch(/^en\//);
   });
 
-  it("puts the page open first when the words fit it, and gives what the page is for when they fit nothing", () => {
+  it("goes by the words of the question; the page open settles what they leave open", () => {
     const first = (q: string, page: string | null) => searchGuide(shipped, q, "it", { page })[0]?.section.id;
-    expect(first("Come cambio il colore?", "widgets")).toBe("it/guida-amministratori#aspetto-e-schermata-iniziale");
-    expect(first("Come cambio il colore?", "settings")).toBe("it/guida-amministratori#aspetto-della-console");
+    // The same colleague is meant on any page.
+    for (const page of ["widgets", "inbox", "settings", "overview", null]) expect(first("come aggiungo un collega", page), String(page)).toBe("it/come-si-fa#aggiungere-un-collega");
+    // A colour is the chat's or the console's: the page says which, and in Settings both are offered.
+    expect(first("Come cambio il colore?", "widgets")).toBe("it/come-si-fa#cambiare-i-colori-della-chat");
+    expect(first("Come cambio il colore?", "settings")).toBe("it/come-si-fa#cambiare-il-logo-e-i-colori-della-console");
+    expect(findParts(shipped, "Come cambio il colore?", "it", "it", { page: "widgets" }).fit).toBe("clear");
+    expect(findParts(shipped, "Come cambio il colore?", "it", "it", { page: "settings" }).fit).toBe("near");
     expect(first("a cosa serve questa pagina?", "knowledge")).toBe("it/guida-amministratori#base-di-conoscenza");
     expect(searchGuide(shipped, "xyzzy qwrtz", "it")).toEqual([]);
     expect(first("xyzzy qwrtz", "knowledge")).toBe("it/guida-amministratori#base-di-conoscenza");
@@ -122,21 +128,47 @@ describe("the shipped guide", () => {
 
   it("goes on from the question before, when this one has no subject of its own", () => {
     const next = (before: string | null) => searchGuide(shipped, "e per un file?", "it", { page: "knowledge", before })[0]!.section.id;
-    expect(next("Come aggiungo un sito web?")).toBe("it/guida-amministratori#caricare-file");
+    expect(next("Come aggiungo un sito web?")).toBe("it/come-si-fa#caricare-un-pdf-o-un-altro-file");
     const more = searchGuide(shipped, "e poi?", "it", { page: "overview", before: "Come invito un collega?" });
-    expect(more[0]!.section.id).toBe("it/guida-amministratori#invitare-una-persona");
+    expect(more[0]!.section.id).toBe("it/come-si-fa#aggiungere-un-collega");
+  });
+
+  it("reads a mistyped word as the guide's nearest one, never a word the guide does not have", () => {
+    const first = (q: string, lang = "it") => searchGuide(shipped, q, lang)[0]?.section.id;
+    expect(first("agiungere un colega")).toBe("it/come-si-fa#aggiungere-un-collega");
+    expect(first("cambiare la pasword")).toBe("it/come-si-fa#cambiare-la-tua-password");
+    expect(first("add a coleague", "en")).toBe("en/how-to#add-a-colleague");
+    for (const q of ["rifiuti ingombranti", "la mia bolletta dell'acqua", "parcheggio residenti"]) expect(findParts(shipped, q, "it", "it", { page: "overview" }).fit, q).toBe("none");
+  });
+
+  it("does not take a word the guide only writes in an example for what the guide is about", () => {
+    for (const q of ["quando scade la tari?", "certificato di nascita", "carta d'identità"]) expect(findParts(shipped, q, "it", "it", { page: "overview" }).fit, q).toBe("none");
+  });
+
+  it("shows of a part a few lines first: all of a «How to», else how it opens or the sentences asked about", () => {
+    const lead = (q: string, page: string) => searchGuide(shipped, q, "it", { page })[0]!;
+    const steps = lead("Come cambio i colori della chat?", "widgets");
+    expect(steps.lead).toBe(steps.section.content);
+    expect(steps.lead.match(/^\d\. /gm)!.length).toBeGreaterThanOrEqual(2);
+    const page = lead("a cosa serve questa pagina?", "widgets");
+    expect(page.section.id).toBe("it/guida-amministratori#widget");
+    expect(page.lead).toMatch(/^Il widget è la chat/);
+    expect(lead("non vedo il pulsante per rispondere", "inbox").lead).toContain("Il tuo ruolo");
+    for (const s of [...shipped.sections.it, ...shipped.sections.en]) expect((leadOf(s, null).match(/\*\*/g)?.length ?? 0) % 2, s.id).toBe(0);
   });
 
   it("gives the lines of a long part that fit, not all of it", () => {
-    const hit = searchGuide(shipped, "Come cambio il colore del widget?", "it", { page: "widgets" })[0]!;
+    const hit = searchGuide(shipped, "Come cambio lo sfondo della schermata iniziale?", "it", { page: "widgets" })[0]!;
     expect(hit.section.content.length).toBeGreaterThan(10_000);
     expect(hit.excerpt.length).toBeLessThanOrEqual(2_600);
-    expect(hit.excerpt.toLowerCase()).toContain("colore");
+    expect(hit.excerpt.toLowerCase()).toContain("sfondo");
+    expect(hit.lead.length).toBeLessThanOrEqual(600);
   });
 
   it("leaves out what the person's role does not open", () => {
     const ids = (role: Role) => searchGuide(shipped, "Come aggiungo un collega?", "it", { page: "inbox", who: who(role) }).map((h) => h.section.id);
-    expect(ids("admin")[0]).toBe("it/guida-amministratori#invitare-una-persona");
+    expect(ids("admin").slice(0, 2)).toEqual(["it/come-si-fa#aggiungere-un-collega", "it/guida-amministratori#invitare-una-persona"]);
+    expect(ids("agent")).not.toContain("it/come-si-fa#aggiungere-un-collega");
     expect(ids("agent")).not.toContain("it/guida-amministratori#invitare-una-persona");
   });
 });
@@ -199,11 +231,28 @@ describe("the help assistant's answer", () => {
     expect(await answerHelp(tinyGuide(), r.forTenant("ten_a").ownConnections(), { question: "zzzz qqqq", lang: "it", page: null, who: who() }, { timeoutMs: 5000 })).toEqual({
       answer: null,
       reason: "no_match",
+      found: "nothing",
       sources: [],
       more: [],
       pages: [],
+      other: null,
+      starters: ["Che cosa posso chiederti?"],
     });
     expect(own.calls).toHaveLength(0);
+  });
+
+  it("without a model, gives a part as the answer only when it clearly fits: else a few, or that there is none and where to start", async () => {
+    const view = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }).forTenant("ten_a").ownConnections();
+    const say = (question: string, pageId: string, role: Role = "admin") => answerHelp(shipped, view, { question, lang: "it", page: null, pageId, who: who(role) }, { timeoutMs: 5000 });
+    const steps = await say("Come cambio il colore?", "widgets");
+    expect(steps).toMatchObject({ reason: "no_model", found: "answer", pages: [{ page: "widgets", open: true, roles: [] }], other: null, starters: [] });
+    expect(steps.more[0]!.path.at(-1)).toBe("Cambiare i colori della chat");
+    const near = await say("Come cambio il colore?", "settings");
+    expect(near).toMatchObject({ reason: "no_model", found: "near", pages: [], starters: [] });
+    expect(near.more.length).toBeLessThanOrEqual(3);
+    const nothing = await say("quando scade la tari?", "overview");
+    expect(nothing).toMatchObject({ reason: "no_match", found: "nothing", more: [], pages: [] });
+    expect(nothing.starters).toHaveLength(3);
   });
 
   it("answers in the console's language, English for one the guide is not written in", () => {
@@ -212,15 +261,21 @@ describe("the help assistant's answer", () => {
     expect(hits[0]!.section.id).toBe("en/guide#knowledge");
   });
 
-  it("gives no written answer that rests on none of the guide's parts, only the parts closest to the question", async () => {
+  it("gives no written answer that rests on none of the guide's parts: what clearly fits is offered, not given as the answer", async () => {
     const guide = tinyGuide();
     const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     const chat = new Writer("mdl_own", "Ecco un lungo saggio su un altro argomento, senza la guida.");
     r.setTenantDeployments("ten_a", [{ model: chat, aliases: ["standard"] }]);
     const out = await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 });
     expect(chat.calls).toHaveLength(1);
-    expect(out).toMatchObject({ answer: null, reason: "not_in_guide", sources: [] });
+    expect(out).toMatchObject({ answer: null, reason: "not_in_guide", found: "near", sources: [] });
     expect(out.more[0]!.path.at(-1)).toBe("Aggiungere un sito web");
+    // Nor when the model says that the parts do not answer, about something the guide only mentions.
+    const no = new Writer("mdl_own", "NONE");
+    r.setTenantDeployments("ten_a", [{ model: no, aliases: ["standard"] }]);
+    const none = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "come faccio la residenza?", lang: "it", page: null, pageId: "teams", who: who() }, { timeoutMs: 5000 });
+    expect(none).toMatchObject({ answer: null, reason: "not_in_guide", found: "nothing", more: [], pages: [] });
+    expect(none.starters).toHaveLength(3);
     // A number it was not given is no citation either.
     const made = new Writer("mdl_own", "Premi **Aggiungi fonte**.\nPARTS: 7");
     r.setTenantDeployments("ten_a", [{ model: made, aliases: ["standard"] }]);
@@ -257,17 +312,20 @@ describe("the help assistant's answer", () => {
     expect(out.answer).toBe("Apri **Widget → Modifica**, poi qui o **/admin/evil**.");
     expect(out.pages).toEqual([{ page: "widgets", open: true, roles: [] }]);
     // Who may look but not change is told who can.
-    const viewer = await answerHelp(shipped, view, { ...q, who: who("viewer") }, { timeoutMs: 5000 });
+    const viewer = await answerHelp(shipped, view, { ...q, question: "Che cos'è un widget?", who: who("viewer") }, { timeoutMs: 5000 });
     expect(viewer.pages).toEqual([{ page: "widgets", open: true, roles: ["owner", "admin"] }]);
     expect(own.calls.at(-1)!.system).toContain("This role opens but cannot change:");
   });
 
-  it("says who can do it, without asking a model, when the question is about a page the role does not open", async () => {
+  it("says what it is and who can do it, without asking a model or a link, when the person's role cannot", async () => {
     const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     const own = new Writer("mdl_own", "x");
     r.setTenantDeployments("ten_a", [{ model: own, aliases: ["standard"] }]);
     const out = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "Come invito una persona?", lang: "it", page: null, pageId: "inbox", who: who("agent") }, { timeoutMs: 5000 });
-    expect(out).toMatchObject({ answer: null, reason: "other_role", pages: [{ page: "team", open: false, roles: ["owner", "admin"] }] });
+    expect(out).toMatchObject({ answer: null, reason: "other_role", more: [], pages: [], starters: [], other: { name: "Aggiungere un collega", roles: ["owner", "admin"] } });
+    // A page the role opens, without changing it.
+    const colour = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { question: "Come cambio il colore della chat?", lang: "it", page: null, pageId: "widgets", who: who("agent") }, { timeoutMs: 5000 });
+    expect(colour).toMatchObject({ reason: "other_role", pages: [], other: { name: "Cambiare i colori della chat", roles: ["owner", "admin"] } });
     expect(own.calls).toHaveLength(0);
   });
 

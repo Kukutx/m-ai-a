@@ -18,7 +18,11 @@ let requests: { method: string; url: string; body: unknown }[] = [];
 let auto: Record<string, unknown> = {};
 let phone = false;
 
-const PART = { id: "en/guide#add-a-website", guide: "Admin guide", path: ["Knowledge", "Add a website"], content: "Press **Add source**.\n\nThe rest of the part.", excerpt: "Press **Add source**." };
+const PART = { id: "en/guide#add-a-website", guide: "Admin guide", path: ["Knowledge", "Add a website"], content: "Press **Add source**.\n\nThe rest of the part.", excerpt: "Press **Add source**.", lead: "Press **Add source**." };
+/** A «How to» entry: all of it is shown first. */
+const STEPS = { id: "en/how-to#add-a-colleague", guide: "How to", path: ["People and access", "Add a colleague"], content: "They get an invitation.\n\n1. Press **Invite**.\n2. Pick the role.", excerpt: "They get an invitation.\n\n1. Press **Invite**.\n2. Pick the role.", lead: "They get an invitation.\n\n1. Press **Invite**.\n2. Pick the role." };
+/** An answer as the server gives it, without a model's text unless said. */
+const reply = (more: Record<string, unknown>) => ({ answer: null, reason: null, found: "answer", sources: [], more: [], pages: [], other: null, starters: [], ...more });
 /** The console's pages, as admin.js gives them. */
 const VIEWS = { widgets: { title: "Widgets" }, knowledge: { title: "Knowledge" }, team: { title: "Team" } };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -113,7 +117,7 @@ async function askAndAnswer(question: string, answer: unknown) {
 
 describe("the Help panel and whoever signs in next", () => {
   it("is removed with the question and the answer once whoever is signed in changes", async () => {
-    await askAndAnswer("How do I delete Mario Rossi's conversation?", { answer: "Open **Conversations**.", reason: null, sources: [PART], more: [], pages: [] });
+    await askAndAnswer("How do I delete Mario Rossi's conversation?", reply({ answer: "Open **Conversations**.", sources: [PART] }));
     expect($(".help-panel")!.hidden).toBe(false);
     expect($(".help-panel")!.textContent).toContain("Mario Rossi");
     expect($(".help-panel .help-answer")!.textContent).toContain("Conversations");
@@ -171,7 +175,7 @@ describe("the Help panel's search", () => {
     expect((search.body as { q: string }).q.isWellFormed()).toBe(true);
     // Opened to be read meanwhile, it is not taken away when the answer comes.
     ($(".help-early details") as HTMLDetailsElement).open = true;
-    sent.find((r) => r.url.endsWith("/help/ask"))!.answer(200, { answer: "Press it.", reason: null, sources: [PART], more: [], pages: [] });
+    sent.find((r) => r.url.endsWith("/help/ask"))!.answer(200, reply({ answer: "Press it.", sources: [PART] }));
     await until(() => !$(".help-waiting"), "the answer drawn");
     expect($(".help-answer")!.textContent).toContain("Press it.");
     expect($(".help-answer details[open]")).not.toBeNull();
@@ -179,7 +183,7 @@ describe("the Help panel's search", () => {
 });
 
 describe("the conversation in the Help panel", () => {
-  const written = (answer: string, pages: unknown[] = []) => ({ answer, reason: null, sources: [PART], more: [], pages });
+  const written = (answer: string, pages: unknown[] = []) => reply({ answer, sources: [PART], pages });
 
   it("starts from questions for the page open, one click each, and follows the page", async () => {
     help.mountHelp(VIEWS);
@@ -237,10 +241,10 @@ describe("the conversation in the Help panel", () => {
     await askAndAnswer("How do I change the colors?", written("Change them in **Widgets**.", [{ page: "widgets", open: true, roles: ["owner", "admin"] }]));
     expect($(".help-pages a")).toBeNull();
     expect($(".help-pages p")!.textContent).toBe("Changes there are made by: Owner, Admin.");
-    await askAndAnswer("How do I invite a colleague?", { answer: null, reason: "other_role", sources: [], more: [], pages: [{ page: "team", open: false, roles: ["owner", "admin"] }] });
+    await askAndAnswer("How do I invite a colleague?", reply({ reason: "other_role", found: "nothing", other: { name: "Add a colleague", roles: ["owner", "admin"] } }));
     const last = document.querySelector(".help-turn:last-child .help-answer")!;
-    expect(last.textContent).toBe("Your role does not open this. Ask someone who is: Owner, Admin.");
-    expect(last.querySelector("a")).toBeNull();
+    expect([...last.children].map((el) => el.textContent)).toEqual(["Add a colleague", "Your role cannot do this. Ask someone who is: Owner, Admin."]);
+    expect(last.querySelector("a, button")).toBeNull();
   });
 });
 
@@ -298,16 +302,43 @@ describe("the Help panel for the keyboard and screen readers", () => {
     expect($("[inert]")).toBeNull();
   });
 
-  it("says why there is no written answer: not in the guide, or the organization's answers for today used up", async () => {
-    await askAndAnswer("Write an essay about the console", { answer: null, reason: "not_in_guide", sources: [], more: [PART], pages: [] });
-    expect($(".help-panel .help-why")!.textContent).toBe("The guide does not answer this. These parts are the closest.");
-    expect($(".help-panel .help-text")!.closest("details")!.open).toBe(false);
-    expect($(".help-panel .help-part .help-place span")!.textContent).toBe("Add a website");
-    await askAndAnswer("How do I add a website?", { answer: null, reason: "limit", sources: [], more: [PART], pages: [] });
-    const last = document.querySelector(".help-turn:last-child .help-answer")!;
-    expect(last.querySelector(".help-why")!.textContent).toBe("Today's written answers are used up. Here is what the guide says.");
-    // The guide's own lines stand in for the answer, open.
-    expect(last.querySelector(".help-first")!.textContent).toContain("Add source");
+  const last = () => document.querySelector(".help-turn:last-child .help-answer") as HTMLElement;
+
+  it("without a model, gives the steps of a «How to», or a part's first lines with the rest one click away", async () => {
+    await askAndAnswer("How do I add a colleague?", reply({ reason: "no_model", more: [STEPS, PART], pages: [{ page: "team", open: true, roles: [] }] }));
+    expect([...last().children].map((el) => el.className)).toEqual(["help-first", "help-pages", "help-from"]);
+    expect(last().querySelector("h4")!.textContent).toBe("Add a colleague");
+    // No Markdown renderer here: the steps as a list are in e2e/console-help.spec.js.
+    expect(last().querySelector(".help-first .help-text")!.textContent).toMatch(/^They get an invitation\.\s+1\. Press \*\*Invite\*\*\.\s+2\. Pick the role\.$/);
+    // The entry is there whole: under it only what the guide says elsewhere, closed.
+    const more = last().querySelector(".help-from") as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    expect(more.querySelector("summary")!.textContent).toBe("Read in the guide");
+    expect([...more.querySelectorAll(".help-place span")].map((el) => el.textContent)).toEqual(["Add a website"]);
+
+    await askAndAnswer("How do I add a website?", reply({ reason: "limit", more: [PART] }));
+    expect(last().querySelector(".help-why")!.textContent).toBe("Today's written answers are used up.");
+    expect(last().querySelector(".help-first")!.textContent).toBe("Add a websitePress **Add source**.");
+    expect([...last().querySelectorAll(".help-from .help-place span")].map((el) => el.textContent)).toEqual(["Add a website"]);
+    // A part with no line that says it alone is open below its name.
+    await askAndAnswer("Why does the chat not show?", reply({ reason: "no_model", more: [{ ...PART, lead: "" }] }));
+    expect((last().querySelector(".help-from") as HTMLDetailsElement).open).toBe(true);
+  });
+
+  it("not sure, offers a few parts, closed; with nothing in the guide says so and gives the questions to start from", async () => {
+    await askAndAnswer("How do I change the color?", reply({ reason: "no_model", found: "near", more: [STEPS, PART] }));
+    expect(last().querySelector(".help-why")!.textContent).toBe("The guide has no clear answer to this. You may be looking for one of these:");
+    expect([...last().querySelectorAll("details")].map((d) => (d as HTMLDetailsElement).open)).toEqual([false, false]);
+    expect(last().querySelector(".help-first")).toBeNull();
+
+    await askAndAnswer("When is the waste tax due?", reply({ reason: "no_match", found: "nothing", starters: ["How do I add a website?", "What is this page for?"] }));
+    expect(last().querySelector(".help-why")!.textContent).toContain("its guide has no answer to this question");
+    expect(last().querySelector("details")).toBeNull();
+    const starters = [...last().querySelectorAll<HTMLButtonElement>(".help-starter")];
+    expect(starters.map((b) => b.textContent)).toEqual(["How do I add a website?", "What is this page for?"]);
+    sent = [];
+    starters[0]!.click();
+    expect((await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent")).body).toMatchObject({ question: "How do I add a website?" });
   });
 });
 

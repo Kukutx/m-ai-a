@@ -1,16 +1,16 @@
 /**
  * The console's help assistant: a question about using the console, answered from the shipped guide by the
  * organisation's own model connection (never the server's own models): a sentence that answers, then the steps needed,
- * with the parts of the guide it rests on and the pages it is about. Without a connection that answers, the caller
- * shows the parts the search found.
+ * with the parts of the guide it rests on and the pages it is about. Without a connection that answers, what the search
+ * found: the part that answers, the parts that may, or that the guide has no answer.
  */
-import type { HelpGuidePart, HelpPageLink, HelpTurn, Role } from "@m-ai-a/protocol";
+import type { HelpAnswer, HelpFound, HelpGuidePart, HelpNoAnswer, HelpPageLink, HelpTurn, Role } from "@m-ai-a/protocol";
 import type { ModelRegistry } from "../models/registry.js";
 import { catalog } from "./dictionary.js";
 import { guideLanguage, type Guide } from "./guide.js";
-import { HELP_PAGES, helpPage, linkTo, pageOfPart, pagesNamed, pageTitles, type Asker, type HelpPage } from "./pages.js";
-import { findParts, type GuideHit } from "./search.js";
-import { starterPart } from "./starters.js";
+import { HELP_PAGES, helpPage, linkTo, neededFor, pageOfPart, pagesNamed, pageTitles, rolesWith, type Asker, type HelpPage } from "./pages.js";
+import { findParts, type Fit, type GuideHit } from "./search.js";
+import { starterPart, startersFor } from "./starters.js";
 import { restsOn, tidyAnswer } from "./tidy.js";
 
 /** The alias the help call asks for: on the organisation's own connections every alias reaches them (ownConnections). */
@@ -53,14 +53,12 @@ export interface HelpAsk {
   who: Asker & { role: Role };
 }
 
-type NoAnswer = "no_model" | "no_match" | "timeout" | "failed" | "empty" | "not_in_guide" | "limit" | "other_role";
-
-export type HelpOutcome =
-  | { answer: string; reason: null; sources: HelpGuidePart[]; more: HelpGuidePart[]; pages: HelpPageLink[] }
-  | { answer: null; reason: NoAnswer; sources: []; more: HelpGuidePart[]; pages: HelpPageLink[] };
-
 /** A found part as the console gets it. */
-export const guidePart = ({ section, excerpt }: GuideHit): HelpGuidePart => ({ id: section.id, guide: section.guide, path: section.path, content: section.content, excerpt });
+export const guidePart = ({ section, excerpt, lead }: GuideHit): HelpGuidePart => ({ id: section.id, guide: section.guide, path: section.path, content: section.content, excerpt, lead });
+
+const FOUND: Record<Fit, HelpFound> = { clear: "answer", near: "near", none: "nothing" };
+/** The most parts shown when it is not sure which one is meant. */
+const MAX_NEAR = 3;
 
 const label = (english: string, lang: string): string => catalog(lang)[english] ?? english;
 
@@ -166,21 +164,29 @@ function pagesOf(answer: string | null, hits: readonly GuideHit[], lang: string,
  * Searches the guide and, when a part fits and the organisation's own connection answers, asks it. `models`: the
  * organisation's view with only its own connections (ModelRegistry.ownConnections). `mayAnswer`, asked just before the
  * call: false when the organisation's written answers are used up (`limit`). An answer that rests on none of the parts
- * is not the guide's: it is not given (`not_in_guide`), only the parts found. About a page the person's role does not
- * open, no model is asked: who does it is all there is to say (`other_role`).
+ * is not the guide's: it is not given (`not_in_guide`). About something the person's role does not do, no model is asked:
+ * who does it is all there is to say (`other_role`). Without an answer, a part is given as one only when it clearly fits.
  */
 export async function answerHelp(
   guide: Guide,
   models: ModelRegistry,
   q: HelpAsk,
   opts: { timeoutMs: number; signal?: AbortSignal; mayAnswer?: () => Promise<boolean> },
-): Promise<HelpOutcome> {
-  const { hits, others, aside } = findHelp(guide, { question: q.question, lang: q.lang, page: q.page, pageId: q.pageId, before: q.history?.at(-1)?.question, who: q.who });
-  const none = (reason: NoAnswer, pages = pagesOf(null, hits, q.lang, q.who)): HelpOutcome => ({ answer: null, reason, sources: [], more: hits.map(guidePart), pages });
-  if (others) return none("other_role", [linkTo(others, q.who)]);
-  if (!hits.length) return none("no_match", []);
-  if (!models.hasLanguageModel(HELP_ALIAS)) return none(aside ? "not_in_guide" : "no_model");
-  const page = helpPage(q.pageId);
+): Promise<HelpAnswer> {
+  const { hits, others, fit } = findHelp(guide, { question: q.question, lang: q.lang, page: q.page, pageId: q.pageId, before: q.history?.at(-1)?.question, who: q.who });
+  const page = openPage(q.lang, q.page, q.pageId);
+  const none = (reason: HelpNoAnswer, found = FOUND[fit]): HelpAnswer => ({
+    answer: null, reason, found, sources: [], other: null,
+    more: found === "nothing" ? [] : hits.slice(0, found === "near" ? MAX_NEAR : MAX_PARTS).map(guidePart),
+    pages: found === "answer" ? pagesOf(null, hits, q.lang, q.who) : [],
+    starters: found === "nothing" ? startersFor(page?.id, q.lang, q.who) : [],
+  });
+  if (others) {
+    const need = neededFor(guideLanguage(q.lang), others);
+    return { ...none("other_role", "nothing"), starters: [], other: { name: others.path.at(-1) ?? others.guide, roles: need && need !== "provider" ? rolesWith(need) : [] } };
+  }
+  if (!hits.length) return none("no_match", "nothing");
+  if (!models.hasLanguageModel(HELP_ALIAS)) return none(fit === "none" ? "no_match" : "no_model");
   const system = helpSystem(q.lang, q.page ?? (page ? label(page.title, q.lang) : null), q.who);
   const history = helpHistory(q.history);
   const { maxOutputTokens, partChars } = helpBudget(models.contextTokens(HELP_ALIAS), system, q.question + history);
@@ -199,13 +205,17 @@ export async function answerHelp(
   const { text, parts } = tidyAnswer(r.text, given.map((h) => h.excerpt), system);
   // The model named its parts; one that forgot has them read from what it wrote (tidy.ts).
   const used = text ? (parts ?? restsOn(text, given.map((h) => ownLabels(h.excerpt, q.lang)))).map((n) => given[n - 1]!) : [];
-  if (!text || !used.length) return none("not_in_guide");
-  return { answer: text, reason: null, sources: used.map(guidePart), more: hits.filter((h) => !used.includes(h)).map(guidePart), pages: pagesOf(text, used, q.lang, q.who) };
+  // The model read the parts and found no answer in them: the one that clearly fits may still be about it.
+  if (!text || !used.length) return none("not_in_guide", fit === "clear" ? "near" : "nothing");
+  return { answer: text, reason: null, found: "answer", other: null, starters: [], sources: used.map(guidePart), more: hits.filter((h) => !used.includes(h)).map(guidePart), pages: pagesOf(text, used, q.lang, q.who) };
 }
 
-/** The parts for a question asked on a page: its id, or its title from a console that sends no id. */
+/** The page a question was asked on: by its id, or by its title from a console that sends no id. */
+const openPage = (lang: string, title?: string | null, id?: string | null): HelpPage | null => helpPage(id) ?? pageTitles(lang).get((title ?? "").trim().toLowerCase()) ?? null;
+
+/** The parts for a question asked on a page. */
 export function findHelp(guide: Guide, q: { question: string; lang: string; page?: string | null; pageId?: string | null; before?: string | null; who: Asker }) {
   const language = guideLanguage(q.lang);
-  const page = helpPage(q.pageId)?.id ?? pageTitles(q.lang).get((q.page ?? "").trim().toLowerCase())?.id ?? null;
+  const page = openPage(q.lang, q.page, q.pageId)?.id ?? null;
   return findParts(guide, q.question, q.lang, language, { page, limit: MAX_PARTS, before: q.before ?? null, who: q.who, part: starterPart(q.question, page, language) });
 }
