@@ -623,7 +623,8 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       expect((await listed(v.conv, carla.token))!.mentioned).toBeUndefined();
       // Somebody who may no longer answer when the alert goes is not told.
       await admin("POST", `/conversations/${v.conv}/notes`, { content: "E voi?", mentionIds: [bruno.id, carla.id] }, 201, anna.token);
-      await admin("PATCH", `/users/${carla.id}`, { role: "viewer" });
+      // Their browser still signed in, as in the moment before the change signs it out.
+      await sql`UPDATE console_users SET widget_scope = ${[sites.second!]} WHERE id = ${carla.id}`;
       expect((await told()).map((a) => [a.who, a.kind])).toEqual([["Bruno", "mention"]]);
     });
 
