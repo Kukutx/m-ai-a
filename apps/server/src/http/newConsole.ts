@@ -29,7 +29,7 @@ export function resolveNewConsoleDir(configured: string | undefined): string {
 }
 
 /** `theme`: the installation's console theme, written into the page (consolePage.ts). */
-export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "log">, dir: string, theme: () => Promise<string>): void {
+export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "log" | "version">, dir: string, theme: () => Promise<string>): void {
   if (!newConsoleOn(s.cfg)) return;
   if (!existsSync(join(dir, "index.html"))) s.log.warn({ dir }, "new console not built; run `pnpm build` (/console/ answers 404)");
   const serve = serveDir({
@@ -37,7 +37,7 @@ export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "l
     cacheControl: (rel) => (rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache"),
     headers: { "content-security-policy": NEW_CONSOLE_CSP, "referrer-policy": "no-referrer" },
   });
-  const page = themedPage(join(dir, "index.html"), theme, { "content-security-policy": NEW_CONSOLE_CSP, "referrer-policy": "no-referrer" });
+  const page = themedPage(join(dir, "index.html"), s.version, theme, { "content-security-policy": NEW_CONSOLE_CSP, "referrer-policy": "no-referrer" });
   app.get("/console", (c) => c.redirect("/console/"));
   app.get("/console/*", async (c) => {
     const rel = c.req.path.slice("/console/".length);
