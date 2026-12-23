@@ -9,6 +9,7 @@ import { publicSuffixWildcard } from "../auth/origin.js";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { documentCount } from "../db/store.js";
+import { examplesOf } from "../examples/marks.js";
 import { connectionLocation } from "../models/connections.js";
 import { dataLocation, isLocalModelUrl } from "../models/location.js";
 import { invalidVectorIndexes } from "../knowledge/ingest.js";
@@ -364,6 +365,8 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
   const { sql } = d;
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const { from, to, prevFrom, prevTo } = await periodBounds(sql, days, tz);
+  // The installation's examples are neither the organization's content nor assistants to look after; what they use counts.
+  const examples = [...(await examplesOf(sql, tenantId)).ids];
   const utcToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const site = inSites(sql, sites, sql`widget_id`);
   const inPeriods = sql`tenant_id = ${tenantId} AND created_at >= ${prevFrom} AND created_at < ${to} AND (created_at >= ${from} OR created_at < ${prevTo})${site}`;
@@ -419,17 +422,17 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
       WHERE tenant_id = ${tenantId} AND day >= (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date - ${BUDGET_HISTORY_DAYS}::int${site}`,
     () => sql<{ bytes: number; sources: number; documents: number; chunks: number }[]>`
       SELECT (SELECT coalesce(sum(size), 0)::float8 FROM attachments WHERE tenant_id = ${tenantId}${inSiteConversations(sql, tenantId, sites, sql`conversation_id`)}) AS bytes,
-        (SELECT count(*)::int FROM knowledge_sources WHERE tenant_id = ${tenantId}) AS sources,
+        (SELECT count(*)::int FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id <> ALL(${examples}::text[])) AS sources,
         (SELECT count(*)::int FROM documents WHERE tenant_id = ${tenantId}
-           AND source_id IN (SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId})) AS documents,
-        (SELECT count(*)::int FROM chunks WHERE tenant_id = ${tenantId}) AS chunks`,
+           AND source_id IN (SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id <> ALL(${examples}::text[]))) AS documents,
+        (SELECT count(*)::int FROM chunks WHERE tenant_id = ${tenantId} AND source_id <> ALL(${examples}::text[])) AS chunks`,
     () => sql<{ id: string; name: string; error: string | null; documents: number }[]>`
       SELECT s.id, s.name, s.last_error AS error, (${documentCount(sql)})::int AS documents
       FROM knowledge_sources s WHERE s.tenant_id = ${tenantId} AND s.status = 'failed' ORDER BY s.name`,
     () => sql<ConnectionInfo[]>`
       SELECT id, name, provider, base_url, model, input_price_per_mtok, output_price_per_mtok
       FROM model_connections WHERE tenant_id = ${tenantId}`,
-    () => sql<{ name: string; model_alias: string }[]>`SELECT name, model_alias FROM assistants WHERE tenant_id = ${tenantId} ORDER BY name`,
+    () => sql<{ name: string; model_alias: string }[]>`SELECT name, model_alias FROM assistants WHERE tenant_id = ${tenantId} AND id <> ALL(${examples}::text[]) ORDER BY name`,
     () => (d.key ? unreadableSecrets(sql, d.key, tenantId) : Promise.resolve([])),
     // Sources whose last sync noted a partial read or refused a list (see syncNotes and refusedList: only under the
     // settings it read with). A refused empty list fails the sync: its alert is the failed one.

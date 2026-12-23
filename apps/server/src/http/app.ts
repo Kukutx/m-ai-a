@@ -57,6 +57,7 @@ import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
 import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { resolveConsoleBundle, serveConsoleBundle } from "./consoleBundle.js";
 import { allowInlineScripts, themedPage } from "./consolePage.js";
+import { setupRoutes } from "./routes/setup.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { isPageVisit, NOT_FOUND_CSP, notFoundPage, toRoot } from "../lib/notFoundPage.js";
 import { pageLanguage } from "../lib/securityPage.js";
@@ -84,6 +85,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   operatorHoursRoutes(app, s);
   presenceRoutes(app, s);
   installationRoutes(app, s);
+  setupRoutes(app, s, widgets);
   handoffMailRoutes(app, s);
   teamRoutes(app, s);
   savedReplyRoutes(app, s);

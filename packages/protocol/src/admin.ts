@@ -27,6 +27,12 @@ const EditRevision = {
   revision: Revision.optional(),
 };
 
+/**
+ * True on what the installation made by itself to try the product (the first setup, the example sites) while nobody
+ * changed it; left out of the first steps, of what is left to do and of the counts. Absent otherwise.
+ */
+const ExampleMark = { example: z.literal(true).optional() };
+
 /** Absolute http(s) URL. Other schemes (javascript:, data:, file:) are rejected everywhere. */
 export const HttpUrl = z
   .string()
@@ -886,6 +892,7 @@ export const MUNICIPAL_LAW_ARTICLES: readonly LawArticleRef[] = [
 
 export const Assistant = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   instructions: z.string(),
   modelAlias: z.string(),
@@ -1605,6 +1612,7 @@ export type WidgetTextVersion = z.infer<typeof WidgetTextVersion>;
 
 export const Widget = z.object({
   id: Id,
+  ...ExampleMark,
   assistantId: Id,
   name: z.string(),
   /**
@@ -2137,6 +2145,7 @@ export type SourceSyncError = z.infer<typeof SourceSyncError>;
 
 export const KnowledgeSource = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   type: SourceType,
   /** What the source holds, in the admin's words; null when not set. */
@@ -4093,6 +4102,52 @@ export const InstallationInput = z.strictObject({
 });
 export type InstallationInput = z.infer<typeof InstallationInput>;
 
+/** The first steps of an organization, in the order they are shown. */
+export const SETUP_STEPS = ["account", "model", "knowledge", "assistant", "website", "privacy", "team", "questions"] as const;
+export type SetupStepId = (typeof SETUP_STEPS)[number];
+
+const ExampleItem = z.object({ kind: z.enum(["source", "assistant", "widget", "suite"]), id: Id, name: z.string() });
+
+/** The installation's examples as they would be removed now, for who may remove them. */
+export const SetupExamples = z.object({
+  /** What is below, as one mark: DELETE /v1/admin/examples refuses it when anything of it changed since. */
+  revision: z.string(),
+  /** What goes. */
+  remove: z.array(ExampleItem),
+  /** The conversations held on the widgets that go: they go with them. */
+  conversations: z.number().int(),
+  /** Examples that stay, being in use: `person`, a widget a person is limited to; `confirmed`, one with a confirmed readiness item; `used`, by something that stays. */
+  stay: z.array(ExampleItem.extend({ reason: z.enum(["person", "confirmed", "used"]) })),
+  /** False once the organization chose to keep them (POST /v1/admin/examples/keep). */
+  offered: z.boolean(),
+});
+export type SetupExamples = z.infer<typeof SetupExamples>;
+
+/** How far an organization's setup is, read from what is there; the installation's examples never count. */
+export const SetupState = z.object({
+  steps: z.array(
+    z.object({
+      id: z.enum(SETUP_STEPS),
+      done: z.boolean(),
+      /** The widget the step is about, when it is one: the first site without a privacy notice. */
+      widgetId: Id.optional(),
+    }),
+  ),
+  /** Whether Quick setup is still worth offering: no assistant of the organization's own is on a site yet. */
+  quickSetup: z.boolean(),
+  /** null: none that could go, or this caller may not remove them (owners only). */
+  examples: SetupExamples.nullable(),
+});
+export type SetupState = z.infer<typeof SetupState>;
+
+export const RemoveExamplesQuery = z.object({
+  /** `examples.revision` as it was read (GET /v1/admin/setup): what the person was shown. */
+  revision: z.string().min(1).max(64),
+});
+export type RemoveExamplesQuery = z.infer<typeof RemoveExamplesQuery>;
+export const RemovedExamples = z.object({ removed: z.array(ExampleItem) });
+export type RemovedExamples = z.infer<typeof RemovedExamples>;
+
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
 /**
  * A knowledge gap (1.0.55): `gapKey` names its question (send it as a verified answer's `origin.gapKey`); `assistantIds`,
@@ -5167,6 +5222,7 @@ export type EvalRunDetail = z.infer<typeof EvalRunDetail>;
 
 export const EvalSuite = z.object({
   id: Id,
+  ...ExampleMark,
   name: z.string(),
   description: z.string(),
   assistantId: Id,
@@ -5464,6 +5520,7 @@ export type ReadinessItem = z.infer<typeof ReadinessItem>;
 
 export const WidgetReadiness = z.object({
   widgetId: Id,
+  ...ExampleMark,
   widgetName: z.string(),
   /** `website` or `channel`, which has a page of its own in the console (1.0.53; absent before: read it as `website`). */
   widgetKind: WidgetKind.optional(),

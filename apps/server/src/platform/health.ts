@@ -11,6 +11,7 @@ import type { Logger } from "pino";
 import type { SiteHealth, TenantHealth, WidgetKind } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { userExtras } from "../auth/console.js";
+import { exampleIdsOf } from "../examples/marks.js";
 import { REPORT_QUERY_WIDTH, fewAtATime } from "../insights/fewAtATime.js";
 import { isoOrNull } from "../lib/time.js";
 import { widgetReadiness, type ReadinessDeps } from "../readiness/readiness.js";
@@ -76,7 +77,9 @@ export async function tenantHealth(d: HealthDeps, ids: readonly string[], opts: 
   const list = [...new Set(ids)];
   if (!list.length) return out;
   const { sql } = d.readiness;
-  const [people, sites, activity] = await fewAtATime(REPORT_QUERY_WIDTH, [() => peopleOf(sql, list), () => sitesOf(sql, list), () => activityOf(sql, list)] as const);
+  // The installation's examples are no site of the organization's.
+  const examples = await exampleIdsOf(sql, list);
+  const [people, sites, activity] = await fewAtATime(REPORT_QUERY_WIDTH, [() => peopleOf(sql, list), async () => (await sitesOf(sql, list)).filter((w) => !examples.has(w.id)), () => activityOf(sql, list)] as const);
   const readiness = await readinessOf(d, [...new Set(sites.map((s) => s.tenant_id))]);
   const computedAt = new Date().toISOString();
   for (const a of activity) {

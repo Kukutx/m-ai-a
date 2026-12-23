@@ -228,7 +228,7 @@ export async function updateSuite(sql: Sql, tenantId: string, id: string, patch:
   return row ?? null;
 }
 
-export async function deleteSuite(sql: Sql, tenantId: string, id: string): Promise<boolean> {
+export async function deleteSuite(sql: Tx, tenantId: string, id: string): Promise<boolean> {
   return (await sql`DELETE FROM eval_suites WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`).length > 0;
 }
 

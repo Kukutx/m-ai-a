@@ -98,9 +98,14 @@ export async function examplesOf(sql: Tx, tenantId: string): Promise<Examples> {
   };
 }
 
-/** `row` with `example: true` when it is one: the lists of the admin API. */
-export const withMark = <T extends { id: string }>(examples: Pick<Examples, "ids">, row: T): T & { example?: true } =>
-  examples.ids.has(row.id) ? { ...row, example: true } : row;
+/** The ids of the examples among these organizations' items: only one of them, the installation's first, can have any. */
+export async function exampleIdsOf(sql: Tx, tenantIds: readonly string[]): Promise<ReadonlySet<string>> {
+  const tenantId = (await read(sql))?.tenantId;
+  return tenantId && tenantIds.includes(tenantId) ? (await examplesOf(sql, tenantId)).ids : NO_EXAMPLES.ids;
+}
+
+/** `row` with `example: true` when `id` is one: what the admin API answers. */
+export const withMark = <T extends object>(ids: ReadonlySet<string>, id: string, row: T): T & { example?: true } => (ids.has(id) ? { ...row, example: true } : row);
 
 /**
  * Records these items, as they are now, as made by the installation in this organization, beside those already recorded

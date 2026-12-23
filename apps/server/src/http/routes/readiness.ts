@@ -2,6 +2,7 @@ import type { Context, Hono } from "hono";
 import { ReadinessConfirmation, ReadinessConfirmInput, ReadinessList, ReadinessQuery, ReadinessWithdrawInput, WidgetReadiness, WidgetReadinessQuery } from "@m-ai-a/protocol";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { getWidget } from "../../db/store.js";
+import { examplesOf, withMark } from "../../examples/marks.js";
 import { confirmItem, confirmProblem, readinessItem, widgetReadiness, withdrawItem, type ReadinessDeps } from "../../readiness/readiness.js";
 import { actorName, param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -35,8 +36,11 @@ export function readinessRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/readiness", tag: A, summary: "Readiness of every widget (or of one assistant's widgets)",
       description: `${describeChecks} For a person limited to some sites (1.0.51), only those sites.`, auth: "admin", query: ReadinessQuery, response: { status: 200, schema: ReadinessList },
     },
-    async (c, { query }) =>
-      c.json({ items: await widgetReadiness(deps(query.tz), tid(c), { ...(query.assistantId ? { assistantId: query.assistantId } : {}), sites: c.get("actor").widgetScope ?? null }) }));
+    async (c, { query }) => {
+      const { ids } = await examplesOf(sql, tid(c));
+      const items = await widgetReadiness(deps(query.tz), tid(c), { ...(query.assistantId ? { assistantId: query.assistantId } : {}), sites: c.get("actor").widgetScope ?? null });
+      return c.json({ items: items.map((r) => withMark(ids, r.widgetId, r)) });
+    });
 
   route(app, {
       method: "get", path: "/v1/admin/widgets/{id}/readiness", tag: A, summary: "Readiness of a widget",
