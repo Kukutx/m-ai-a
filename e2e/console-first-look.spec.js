@@ -141,6 +141,7 @@ test("Settings, a widget and a messaging channel: a limit in tokens says how man
   const name = `Canale limite ${Date.now().toString(36)}`;
   const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "it" } })).json();
   try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "telegram", settings: {} } })).status()).toBe(200);
     await signIn(page, { lang: "it" });
     await openPage(page, "settings");
     const limit = main(page).getByLabel("Limite giornaliero di token per widget");
