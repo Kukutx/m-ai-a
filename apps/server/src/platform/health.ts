@@ -77,9 +77,7 @@ export async function tenantHealth(d: HealthDeps, ids: readonly string[], opts: 
   const list = [...new Set(ids)];
   if (!list.length) return out;
   const { sql } = d.readiness;
-  // The installation's examples are no site of the organization's.
-  const examples = await exampleIdsOf(sql, list);
-  const [people, sites, activity] = await fewAtATime(REPORT_QUERY_WIDTH, [() => peopleOf(sql, list), async () => (await sitesOf(sql, list)).filter((w) => !examples.has(w.id)), () => activityOf(sql, list)] as const);
+  const [people, sites, activity] = await fewAtATime(REPORT_QUERY_WIDTH, [() => peopleOf(sql, list), () => sitesOf(sql, list), () => activityOf(sql, list)] as const);
   const readiness = await readinessOf(d, [...new Set(sites.map((s) => s.tenant_id))]);
   const computedAt = new Date().toISOString();
   for (const a of activity) {
@@ -142,8 +140,12 @@ function peopleOf(sql: Sql, ids: string[]) {
     GROUP BY p.tenant_id`;
 }
 
-/** Each site with today's tokens (UTC day, as the budget counts them) and the budgets it falls back on. */
-function sitesOf(sql: Sql, ids: string[]) {
+/**
+ * Each site with today's tokens (UTC day, as the budget counts them) and the budgets it falls back on. The installation's
+ * examples are no site of the organisation's.
+ */
+async function sitesOf(sql: Sql, ids: string[]) {
+  const examples = [...(await exampleIdsOf(sql, ids))];
   return sql<SiteRow[]>`
     SELECT w.tenant_id, w.id, w.name, w.kind, w.paused_at IS NOT NULL AS paused,
       coalesce(u.input_tokens + u.output_tokens, 0) AS used,
@@ -151,7 +153,7 @@ function sitesOf(sql: Sql, ids: string[]) {
     FROM widgets w
     JOIN tenants t ON t.id = w.tenant_id
     LEFT JOIN usage_ledger u ON u.tenant_id = w.tenant_id AND u.widget_id = w.id AND u.day = (now() AT TIME ZONE 'UTC')::date
-    WHERE w.tenant_id = ANY(${ids})
+    WHERE w.tenant_id = ANY(${ids}) AND w.id <> ALL(${examples}::text[])
     ORDER BY w.tenant_id, w.created_at, w.id`;
 }
 

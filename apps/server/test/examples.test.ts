@@ -13,6 +13,7 @@ import { createSql } from "../src/db/pool.js";
 import { createConversation } from "../src/db/store.js";
 import { markEarlierExamples } from "../src/examples/earlier.js";
 import { examplesOf, markExamples } from "../src/examples/marks.js";
+import { healthDeps, tenantHealth } from "../src/platform/health.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -90,6 +91,8 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(ov.attention.nobodyAlerted ?? false).toBe(false);
     const { body: cap } = await a.admin("GET", "/capacity?days=7");
     expect(cap.storage).toMatchObject({ sources: 0, documents: 0, chunks: 0 });
+    // Nor is it a site of the organization's for the provider.
+    expect((await tenantHealth(healthDeps(a.s), [a.tenant], { sites: true })).get(a.tenant)!.sites).toMatchObject({ total: 0, notReady: 0 });
     // Only owners are shown what they may remove; whoever reads the configuration sees the steps.
     const viewer = await a.user("admin", "admin@example.org", a.tenant);
     expect((await setup(viewer.token)).examples).toBeNull();
