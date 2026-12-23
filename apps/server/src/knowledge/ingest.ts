@@ -3,7 +3,7 @@ import { emitWebhook } from "../webhooks/webhooks.js";
 import type { Logger } from "pino";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, readSettings, setSourceStatus, type SourceRow } from "../db/store.js";
-import { isLastAttempt, STOPPED_ERROR, type JobRow } from "./jobs.js";
+import { isLastAttempt, NotYet, STOPPED_ERROR, type JobRow } from "./jobs.js";
 import { apiScopeKey, isListSource, isLlmsTxt, listBaseline, listedBy, type ApiSyncState, type ListBaseline, type RefusedList } from "./apiSyncState.js";
 import type { SourceSyncError, SourceSyncNote } from "@m-ai-a/protocol";
 import { recordAudit } from "../lib/audit.js";
@@ -614,6 +614,8 @@ const tooLarge = HTML_LIMITS_TEXT;
 /** How long a sync's claim on its source lasts unless renewed; a crashed worker's claim lapses after it. */
 const SYNC_LEASE_SECONDS = 300;
 const SYNC_LEASE_RENEW_MS = 60_000;
+/** When a queued sync that found the lease held is tried again. */
+const LEASE_HELD_RETRY_SECONDS = 5;
 
 /** Thrown when a sync could not renew its lease and another one may have taken the source over. */
 class SyncLeaseLost extends Error {}
@@ -676,7 +678,7 @@ export interface SyncAttempt {
 export const ingestJob = (deps: IngestDeps) => (job: Pick<JobRow, "tenant_id" | "payload"> & Partial<Pick<JobRow, "id" | "attempts">>) =>
   ingestSource(deps, job.tenant_id, String(job.payload.sourceId), acceptanceOf(job.payload), {
     jobId: job.id ?? null,
-    last: job.attempts === undefined || isLastAttempt({ type: "ingest_source", attempts: job.attempts }),
+    last: job.attempts === undefined || isLastAttempt({ type: "ingest_source", attempts: job.attempts, payload: job.payload }),
   });
 
 /**
@@ -751,7 +753,9 @@ export const ingestGaveUp = (deps: IngestDeps) => async (job: Pick<JobRow, "id" 
  * row and renews it while it runs, so no database connection is held for the whole run (a pool of one
  * connection keeps working). A sync that finds a live lease leaves the running one to finish, and one that
  * loses its lease stops; one that carries an accepted shorter list not used yet fails instead, so that its
- * job runs again after the other.
+ * job runs again after the other. While the source is queued, the one that holds the lease has ended its read and only
+ * has to let go (or has not begun it): the job goes back for a moment, as nothing else would take the source out of the
+ * queue. That ends with the lease at the latest.
  */
 export async function ingestSource(
   deps: IngestDeps,
@@ -769,10 +773,11 @@ export async function ingestSource(
       WHERE source_sync_leases.expires_at < now()
     RETURNING holder`;
   if (!claim) {
+    const [source] = await deps.sql<{ status: string }[]>`SELECT status FROM knowledge_sources WHERE id = ${sourceId}`;
+    if (source?.status === "queued" && attempt.jobId) throw new NotYet("another sync of this source is about to end", LEASE_HELD_RETRY_SECONDS);
     deps.log.info({ sourceId }, "ingest: a sync of this source is already running (or the source is gone)");
     if (!run) return;
-    const [exists] = await deps.sql`SELECT 1 FROM knowledge_sources WHERE id = ${sourceId}`;
-    if (!exists) return acceptanceFailed(deps, tenantId, sourceId, run, "the source was deleted", true);
+    if (!source) return acceptanceFailed(deps, tenantId, sourceId, run, "the source was deleted", true);
     const busy = new Error("a sync of this source is already running: the accepted shorter list waits for the next attempt");
     await acceptanceFailed(deps, tenantId, sourceId, run, busy.message);
     throw busy;

@@ -36,7 +36,21 @@ const LEAVE_MS = 30_000;
  */
 export class NotThisServer extends Error {}
 
-/** How many times the job went back unattempted (NotThisServer), kept in its payload: `attempts` counts every claim, so that no two runs of a job hold it alike. */
+/**
+ * What a handler throws when its job cannot run for a moment, such as the sync of a source that another run is about to
+ * let go: the job goes back to the queue with its attempts as they were, to run again after `seconds`. How long it may
+ * go on so is the handler's to end.
+ */
+export class NotYet extends Error {
+  constructor(
+    message: string,
+    readonly seconds: number,
+  ) {
+    super(message);
+  }
+}
+
+/** How many times the job went back unattempted (NotThisServer, NotYet), kept in its payload: `attempts` counts every claim, so that no two runs of a job hold it alike. */
 const putBack = (job: { payload?: JobRow["payload"] }): number => (typeof job.payload?.putBack === "number" ? job.payload.putBack : 0);
 type Attempt = Pick<JobRow, "type" | "attempts"> & { payload?: JobRow["payload"] };
 /** Which attempt this run is, of how many (as the log says it). */
@@ -184,11 +198,12 @@ export class JobWorker {
     }
     // No NUL: PostgreSQL's text takes none.
     const message = ((failure as Error)?.message ?? String(failure)).replaceAll("\0", "").slice(0, 1000);
-    if (failure instanceof NotThisServer) {
-      this.left.set(job.type, at + LEAVE_MS);
-      this.log.info({ job: job.id, type: job.type, err: message }, "job left to another server");
+    if (failure instanceof NotThisServer || failure instanceof NotYet) {
+      const seconds = failure instanceof NotYet ? failure.seconds : 0;
+      if (failure instanceof NotThisServer) this.left.set(job.type, at + LEAVE_MS);
+      this.log.info({ job: job.id, type: job.type, err: message }, seconds ? "job put back for a moment" : "job left to another server");
       await this.save(job, () => this.sql`
-        UPDATE jobs SET status = 'queued', last_error = ${message}, locked_at = NULL, run_after = now(), updated_at = now(),
+        UPDATE jobs SET status = 'queued', last_error = ${message}, locked_at = NULL, run_after = now() + make_interval(secs => ${seconds}), updated_at = now(),
           payload = jsonb_set(payload, '{putBack}', to_jsonb(${putBack(job) + 1}::int))
         WHERE ${held(this.sql, job)}`);
       return true;

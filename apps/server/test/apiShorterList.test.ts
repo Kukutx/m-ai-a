@@ -959,6 +959,7 @@ describe.skipIf(!DB)("accepting a shorter api list", () => {
     await sync(held);
     await admin("POST", `/sources/${held}/sync`, await accepting(held), 202);
     await sql`INSERT INTO source_sync_leases (source_id, holder, expires_at) VALUES (${held}, 'another', now() + interval '5 minutes')`;
+    await sql`UPDATE knowledge_sources SET status = 'running' WHERE id = ${held}`;
     await runJobs({ retries: true });
     await sql`DELETE FROM source_sync_leases WHERE source_id = ${held}`;
     expect((await jobsOf(held)).at(-1)).toMatchObject({ status: "failed", attempts: 3 });

@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTenant } from "../src/db/store.js";
-import { enqueueJob, JobWorker, NotThisServer, STOPPED_ERROR, type JobRow } from "../src/knowledge/jobs.js";
+import { enqueueJob, JobWorker, NotThisServer, NotYet, STOPPED_ERROR, type JobRow } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
 import { putJobBack } from "./fixtures/finishedJob.js";
 
@@ -228,6 +228,37 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     expect(await new JobWorker(refusing, watched, { operator_escalation: async () => {} }).tick()).toBe(true);
     expect(warned.map(([msg]) => msg)).toEqual([expect.stringMatching(/it runs again once stale/)]);
     expect(await state(refused)).toEqual({ status: "running", attempts: 1 });
+  });
+
+  it("a job that cannot run yet waits a moment, with no attempt used up, while the others of its kind go on", async () => {
+    let ready = false;
+    const did: unknown[] = [];
+    const worker = new JobWorker(sql, createLogger("silent"), {
+      ingest_source: async (job) => {
+        if (job.payload.n === 0 && !ready) throw new NotYet("not yet", 5);
+        did.push(job.payload.n);
+      },
+    });
+    const id = await enqueueJob(sql, tenantId, "ingest_source", { n: 0 });
+    await enqueueJob(sql, tenantId, "ingest_source", { n: 1 });
+    expect(await worker.tick()).toBe(true);
+    const [job] = await sql<{ status: string; wait: number }[]>`SELECT status, extract(epoch FROM run_after - now())::float8 AS wait FROM jobs WHERE id = ${id}`;
+    expect(job!.status).toBe("queued");
+    expect(job!.wait).toBeGreaterThan(3);
+    expect(job!.wait).toBeLessThanOrEqual(5);
+    expect(await worker.tick()).toBe(true);
+    expect(did).toEqual([1]);
+    expect(await worker.tick()).toBe(false);
+    // More times than it has attempts.
+    for (let i = 0; i < 4; i++) {
+      await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+      expect(await worker.tick()).toBe(true);
+    }
+    ready = true;
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    expect(await worker.tick()).toBe(true);
+    expect(did).toEqual([1, 0]);
+    expect((await state(id)).status).toBe("succeeded");
   });
 
   it("a server that cannot do a job leaves it to another at once, with no attempt used up, and says which attempt fails of how many", async () => {

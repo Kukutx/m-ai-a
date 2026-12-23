@@ -55,6 +55,8 @@
   changed while a read is running (then right after it). Before, the answers stayed on the old pages until the next
   scheduled sync, or for good without a schedule. The old documents answer until the new read ends well. API: `reread` in
   the answer of `PATCH /v1/admin/sources/{id}`.
+- **Knowledge: a sync asked for just as another one of the same source ends** runs a few seconds later. Before, with more
+  than one server, it could end without reading anything and leave the source *queued*.
 
 ## Per i clienti
 

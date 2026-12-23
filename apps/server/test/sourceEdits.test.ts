@@ -80,6 +80,23 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
   };
   const waiting = async (id: string) =>
     (await sql<{ due: boolean }[]>`SELECT run_after <= now() AS due FROM jobs WHERE type = 'ingest_source' AND status = 'queued' AND payload->>'sourceId' = ${id}`).map((j) => j.due);
+  const dueNow = (id: string) => sql`UPDATE jobs SET run_after = now() WHERE status = 'queued' AND payload->>'sourceId' = ${id}`;
+  /** Another server whose read, once all of it is written (`ended`), keeps the source until `letGo`. */
+  const slowToLetGo = () => {
+    let end!: () => void;
+    let letGo!: () => void;
+    const ended = new Promise<void>((ok) => (end = ok));
+    const released = new Promise<void>((ok) => (letGo = ok));
+    const slow = new Proxy(sql, {
+      apply(target, self, args: unknown[]) {
+        const run = () => Reflect.apply(target as (...a: unknown[]) => unknown, self, args);
+        if (!Array.isArray(args[0]) || !String(args[0][0]).includes("DELETE FROM source_sync_leases")) return run();
+        end();
+        return released.then(run);
+      },
+    });
+    return { ended, letGo, read: () => new JobWorker(sql, s.log, { ingest_source: ingestJob({ ...s.ingest, sql: slow }) }).tick(["ingest_source"]) };
+  };
   const create = async (body: Record<string, unknown>) => {
     const src = await admin("POST", "/sources", { name: "Site", type: "website", maxPages: 50, ...body }, 201);
     expect(await readAll()).toBe(1);
@@ -292,6 +309,51 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     expect(await waiting(id)).toEqual([true]);
     expect(await readAll()).toBe(1);
     expect(await docs(id)).toEqual(["/a/", "/a/p1", "/a/p2", "/a/p3"]);
+  });
+
+  it("is read again also when another server takes the next read before the first one has let the source go", async () => {
+    site.answers = { ...pages("/a/", 3), ...pages("/b/", 3) };
+    const id = await create({ url: `${base}/a/` });
+    // Saved while it is read: that read queues the next one with its last write.
+    await admin("POST", `/sources/${id}/sync`, undefined, 202);
+    const gate = hold("/a/p2");
+    const first = slowToLetGo();
+    const running = first.read();
+    await gate.reached;
+    await save(id, { url: `${base}/b/` });
+    gate.release();
+    await first.ended;
+    expect(await get(id)).toMatchObject({ status: "queued" });
+    expect(await readNext()).toBe(true);
+    // The next read waits a moment instead of ending there.
+    expect(await waiting(id)).toEqual([false]);
+    first.letGo();
+    await running;
+    await dueNow(id);
+    expect(await readAll()).toBe(1);
+    expect(await get(id)).toMatchObject({ status: "succeeded" });
+    expect(await docs(id)).toEqual(["/b/", "/b/p1", "/b/p2", "/b/p3"]);
+
+    // «Sync now» in the same moment; however often it has to wait, no attempt is used up.
+    await admin("POST", `/sources/${id}/sync`, undefined, 202);
+    const second = slowToLetGo();
+    const ending = second.read();
+    await second.ended;
+    expect(await get(id)).toMatchObject({ status: "succeeded" });
+    await admin("POST", `/sources/${id}/sync`, undefined, 202);
+    for (let i = 0; i < 4; i++) {
+      await dueNow(id);
+      expect(await readNext()).toBe(true);
+      expect(await waiting(id)).toEqual([false]);
+    }
+    second.letGo();
+    await ending;
+    site.asked = [];
+    await dueNow(id);
+    expect(await readAll()).toBe(1);
+    expect(site.asked.map((a) => a.path)).toContain("/b/p3");
+    expect(await get(id)).toMatchObject({ status: "succeeded" });
+    expect(await waiting(id)).toEqual([]);
   });
 
   it("says why a new address cannot be read, and removes nothing", async () => {
