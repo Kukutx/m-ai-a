@@ -50,6 +50,8 @@ const CORNER = "w-px text-end";
  * rounded box then, whose corners leave its words whole.
  */
 const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:rounded-lg [&_[data-slot=badge]]:whitespace-normal";
+/** Under a row, a value of several parts (words, a button) that has a line of its own keeps what follows at a distance. */
+const AIR = "not-last:has-[dd>*>:nth-child(2)]:mb-1.5";
 
 /** By its label, a figure of two lines starts at the left as every other value, not at the right. */
 const START = "[&>.items-end]:items-start";
@@ -211,7 +213,7 @@ export function DataTable<T>({
                             stands on a line shares all of it, so no value wraps beside room left empty. */}
                         <dl className={cn("flex flex-wrap gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
                           {facts.filter((f) => moved.has(f)).map((f) => (
-                            <div key={f.head} className={cn("flex min-w-0 grow gap-1.5", f.line ? "basis-full" : "basis-56")}>
+                            <div key={f.head} className={cn("flex min-w-0 grow gap-1.5", f.line ? cn("basis-full", AIR) : "basis-56")}>
                               <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
                               <dd className={cn("min-w-0", START)}>{f.cell(r)}</dd>
                             </div>

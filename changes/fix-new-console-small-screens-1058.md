@@ -30,6 +30,8 @@
 - **The new console (preview): a tick or a label no longer stands in the middle of several lines of words.** For a customer
   in order the tick is on the first line; in Overview, with nothing to check, the words that do not fit beside «all good»
   go under it, and no word stands alone on the last line.
+- **The new console (preview): in Overview's «Needs attention» every line's words start at the same place,** whatever the
+  number before them.
 - **The new console (preview): the × of the question before a source loses documents is on the title's line,** as in every
   other window; it stood higher and further out. In every window the words under the title are as wide as the rest.
 - **The new console (preview): in a source's documents and in «Test search» a page's name is text in its line:** on a phone
@@ -70,6 +72,8 @@
   un telefono, tutta la pagina scorreva di lato. Si spezzano dopo una barra, un punto o un trattino, non a metà parola.
 - **Nuova console (anteprima): in Panoramica la piccola linea accanto a un numero resta nel suo riquadro,** anche con
   numeri di cinque cifre o più.
+- **Nuova console (anteprima): in Panoramica le righe di «Da controllare» cominciano tutte allo stesso punto,** qualunque
+  sia il numero che le precede.
 - **Nuova console (anteprima): in Analisi il cerchio della percentuale sta sempre accanto al numero,** come in Panoramica, e
   non tocca più il «?» di «Risolte dall'assistente».
 - **Nuova console (anteprima): una conversazione con un file allegato non scorre più di lato sul telefono** con il testo

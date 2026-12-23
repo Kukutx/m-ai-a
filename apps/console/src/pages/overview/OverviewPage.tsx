@@ -385,9 +385,10 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
       </CardHeader>
       <CardContent>
         {lines.length ? (
-          <ul className="flex flex-col divide-y">
+          // The counts are one column, as wide as the widest: every line's words start at the same place.
+          <ul className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 divide-y">
             {lines.map((l) => (
-              <li key={l.kind} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0" data-kind={l.kind}>
+              <li key={l.kind} className="col-span-full grid grid-cols-subgrid items-start py-3 first:pt-0 last:pb-0" data-kind={l.kind}>
                 <Badge variant="count" className="mt-0.5 shrink-0" aria-hidden="true">
                   {l.count}
                 </Badge>

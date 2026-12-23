@@ -56,14 +56,14 @@ async function openAnswers(page) {
   await expect(page.getByRole("dialog").getByRole("list", { name: "Risposte verificate" })).toBeVisible();
 }
 
-/** The Overview of a period with many conversations, and a source without a name of its own that failed. */
+/** The Overview of a period with many conversations, a source without a name of its own that failed and many questions without an answer. */
 const busyOverview = (page) =>
   page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
     const current = { ...body.current, conversations: 12_480, handoffs: 7_120 };
     const daily = body.daily.map((d, i) => ({ ...d, conversations: 380 + ((i * 97) % 160), handoffs: 90 + (i % 9) }));
-    const attention = { ...body.attention, failedSources: [{ id: "src_small_9", name: ADDRESS, error: "getaddrinfo ENOTFOUND" }] };
+    const attention = { ...body.attention, knowledgeGaps: 1_406, failedSources: [{ id: "src_small_9", name: ADDRESS, error: "getaddrinfo ENOTFOUND" }] };
     await route.fulfill({ response: res, json: { ...body, current, daily, attention } });
   });
 
@@ -206,12 +206,13 @@ test("text at 125 %: the lone «Chiudi» of a window to read stands at its end o
 });
 
 for (const [width, height, text] of [
+  [360, 780, 1.25],
   [390, 844, 1.25],
   [844, 390, 1.25],
   [1366, 700, 1],
   [1526, 780, 1],
 ]) {
-  test(`${width} × ${height}, text at ${text * 100} %: Overview's mini lines stay in their figures, and an address in its card`, async ({ page }) => {
+  test(`${width} × ${height}, text at ${text * 100} %: Overview's mini lines stay in their figures, what needs a look starts at one edge, and an address stays in its card`, async ({ page }) => {
     await busyOverview(page);
     await open(page, "/console/overview", { width, height, text });
     const figures = page.getByRole("region", { name: "I dati del periodo" });
@@ -234,6 +235,17 @@ for (const [width, height, text] of [
     }
     const failed = page.locator('li[data-kind="sources"]');
     await expect(failed).toContainText(ADDRESS);
+    // Whatever the number before them, every line's words start at the same place, with room to be read.
+    const rows = await page.locator("main li[data-kind]").evaluateAll((all) =>
+      all.map((li) => {
+        const [count, words] = li.children;
+        const box = words.getBoundingClientRect();
+        return { count: count.textContent, left: Math.round(box.left), share: box.width / li.getBoundingClientRect().width };
+      }),
+    );
+    expect(rows.map((r) => r.count.length)).toEqual(expect.arrayContaining([1, 4]));
+    expect(new Set(rows.map((r) => r.left)).size, JSON.stringify(rows)).toBe(1);
+    expect(Math.min(...rows.map((r) => r.share)), JSON.stringify(rows)).toBeGreaterThan(2 / 3);
     expect(await past(failed)).toEqual([]);
     expect(await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth)).toBe(0);
   });
@@ -420,7 +432,14 @@ for (const [width, height, text] of [
     // A short one that does not fit beside the words before it is whole on the next line.
     const short = page.getByText("www.example.org/sitemap.xml", { exact: true }).filter({ visible: true }).first();
     expect(await short.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))), "lines").toBe(1);
-    await page.getByRole("button", { name: /^Accetta l'elenco più corto/ }).filter({ visible: true }).first().click();
+    const accept = page.getByRole("button", { name: /^Accetta l'elenco più corto/ }).filter({ visible: true }).first();
+    if (height === 390) {
+      // Under its row the state has a line of its own: what follows keeps a distance from its button, and stays by a label alone.
+      const air = (last) => last.evaluate((el) => Math.round(el.closest("dl > div").nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom));
+      expect(await air(accept)).toBeGreaterThanOrEqual(10);
+      expect(await air(page.locator("main dd [data-slot=badge]").filter({ hasText: "aggiornata", visible: true }).first())).toBeLessThanOrEqual(6);
+    }
+    await accept.click();
     const file = page.getByRole("dialog").getByRole("listitem").filter({ hasText: FILE });
     await expect(file).toBeVisible();
     expect([...(await midWord(file)), ...(await past(file))]).toEqual([]);
