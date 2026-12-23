@@ -1370,7 +1370,17 @@ test.describe("a customer's lifecycle", () => {
 
         await go(page, "/console/platform/customers/ten_e2e_1/usage");
         await expect(page.getByRole("heading", { level: 1, name: "Comune di esempio" })).toBeVisible();
-        await page.getByRole("button", { name: "Modifica" }).click();
+        // The pencil stands beside the value and today's use, over none of their words.
+        const change = page.getByRole("button", { name: "Modifica" });
+        const covered = await change.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          const words = document.createRange();
+          words.selectNodeContents(el.parentElement.firstElementChild);
+          const rects = [...words.getClientRects()].filter((r) => r.width);
+          return { seen: rects.length > 1, over: rects.filter((r) => r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom).length };
+        });
+        expect(covered).toEqual({ seen: true, over: 0 });
+        await change.click();
         await dialog.getByLabel("Token al giorno").fill("3000000");
         await fits(page, "ceiling dialog");
         await shot(page, "ceiling-dialog");

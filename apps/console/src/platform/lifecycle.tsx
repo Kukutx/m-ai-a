@@ -429,12 +429,13 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
   const [open, setOpen] = React.useState(false);
   const ceiling = c.dailyTokenCeiling;
   return (
-    <span className="flex flex-col gap-1">
-      <span className="flex items-center gap-1">
-        <span className="min-w-0">{ceiling ? t("{0} tokens a day", formats(lang).num(ceiling)) : t("None: each site's own daily budget applies")}</span>
-        {can("platform:limits.write") ? <RowAction action="edit" name={t("Change")} className="-my-2" onClick={() => setOpen(true)} /> : null}
+    <span className="flex w-max max-w-full items-center gap-1">
+      <span className="flex min-w-0 flex-col gap-1">
+        <span>{ceiling ? t("{0} tokens a day", formats(lang).num(ceiling)) : t("None: each site's own daily budget applies")}</span>
+        {ceiling ? used : null}
       </span>
-      {ceiling ? used : null}
+      {/* Beside both lines: beside the first alone, a finger's square would cover the second. */}
+      {can("platform:limits.write") ? <RowAction action="edit" name={t("Change")} className="-my-2 shrink-0" onClick={() => setOpen(true)} /> : null}
       {open ? <CeilingDialog customer={c} onClose={() => setOpen(false)} /> : null}
     </span>
   );
