@@ -63,6 +63,13 @@ aiutare di persona un cittadino che non ha trovato la risposta
 mi hanno assegnato una richiesta, cosa faccio adesso
 il messaggio non parte quando premo invio
 rispondre a un messaggio arrivato dal sito
+rispondere a un cittadino
+rispondere al visitatore
+scrivere al visitatore
+mandare una risposta
+come rispondo a chi aspetta
+prendere una richiesta e rispondere
+rispondere a chi chiede un operatore
 come rispondo a chi scrive
 rispondere a un messaggio
 
@@ -127,6 +134,13 @@ vado via e questa richiesta la deve continuare un altro ufficio
 far rispondere un altro ufficio al posto mio
 la segreteria ha ricevuto una richiesta per la biblioteca
 trasferire la richesta a un altro servizio
+passare la richiesta
+passare una richiesta
+girare la richiesta a un collega
+trasferire la richiesta a un altro ufficio
+mandare la richiesta al collega giusto
+la richiesta è di un altro ufficio
+assegnare la richiesta a un'altra persona
 
 [finish]
 ho risolto, come chiudo
@@ -189,6 +203,12 @@ devo chiudere io la richiesta o si chiude da sola
 segnare come risolto il problema di uno studente
 come termino la chat con un utente che ho aiutato
 chiudere la richiesta quando è tuto a posto
+chiudere una conversazione
+terminare la richiesta
+concludere la conversazione con il cittadino
+segnare una richiesta come finita
+chiudo la chat con la persona
+richiesta risolta, la chiudo
 
 [alert]
 non suona niente quando arriva qualcuno, come lo metto
@@ -240,6 +260,13 @@ faccio altri lavori e non guardo sempre la console
 dove si trova la campanella delle notifiche
 nuovo pc, devo riattivare le notifiche
 vorrei una notifca quando un genitore chiede di noi
+ricevere le notifiche
+ricevere un avviso
+attivare gli avvisi
+ricevere un avviso quando arriva una richiesta
+sapere subito quando arriva una richiesta
+suono quando arriva una richiesta
+avviso di una nuova richiesta
 
 [notifications]
 il pop up nell'angolo dello schermo non esce più
@@ -269,6 +296,23 @@ mi accorgo di chi aspetta solo se guardo la pagina
 ho cambiato computer e non mi avvisa più
 il riquadro degli avvisi non c'è nel mio account
 la prova risulta inviata ma sullo schermo non appare nulla
+non compare nessun avviso quando scrive qualcuno
+ho attivato gli avvisi ma il computer resta muto
+consentire di nuovo le notifiche al sito
+impostazioni del computer che nascondono gli avvisi
+ho detto no al permesso del browser, come rimedio
+avvisi spenti dopo l'aggiornamento del browser
+da quando ho il portatile nuovo nessuna notifica
+telefono aziendale, gli avisi non arrivano
+niente riquadro in basso a destra quando arriva una richiesta
+non trovo il pulsante attiva le notifiche
+pc in modalità concentrazione
+perdo le richieste perché non mi avvisa
+la prova parte ma il computer la trattiene
+fare una prova degli avvisi
+alla postazione accanto suona e alla mia no
+non sento il suono
+niente avvisi
 il suono non parte
 
 [resend]
@@ -332,6 +376,12 @@ devo mandare un altro messaggio per correggere il primo?
 ho spedito il link sbagliato a un utente
 ho scritto al cliente una cosa non vera, come la correggo
 ho sbagliato mesaggio, come lo tolgo
+correggere un messaggio già mandato
+modificare un messaggio inviato
+ho mandato un messaggio sbagliato
+rimandare il messaggio
+messaggio non partito
+reinviare un messaggio
 
 [away]
 vado in pausa pranzo, cosa devo fare
@@ -394,6 +444,12 @@ non posso rispondere ai clienti per mezz'ora
 vado a pranzo e non voglio lasciare un paziente ad aspettare me
 devo uscire dalla console quando vado via?
 non sono disponibbile per un po
+segnare che non ci sono
+mettermi assente
+faccio una pausa
+non ricevere richieste per un'ora
+mettermi in pausa
+torno più tardi, non mandatemi richieste
 
 [quick]
 scrivo sempre le stesse cose, si può preparare un testo
@@ -456,6 +512,11 @@ saluti e frasi di cortesia già pronti per chi risponde
 la risposta rapida ha un errore, devo sistemarla
 cercare una risposta rapida tra quelle salvate
 agiungere testi pronti per i pazienti
+creare una risposta rapida
+preparare le risposte pronte
+salvare una risposta che uso spesso
+usare una risposta pronta
+modificare una risposta rapida
 
 [name]
 non voglio che si legga il mio cognome
@@ -518,6 +579,9 @@ il nome che ho salvato non si vede in chat
 correggere un errore nel mio nome
 gli studenti vedono il mio nome vero?
 cambiare il nome che apare quando rispondo
+il nome che vede il visitatore
+mostrare solo il nome di battesimo
+cambiare il nome mostrato in chat
 
 [hours]
 siamo aperti dal lunedì al venerdì, dove lo scrivo
@@ -580,6 +644,14 @@ come imposto le vacanze di natale della scuola
 domani c'è sciopero e l'ufficio non apre
 fuori orario la gente scrive lo stesso, cosa le viene detto
 orario invernale e giorni festvi
+modificare gli orari di apertura
+inserire i giorni di chiusura
+mettere le festività
+ferie dell'ufficio
+cambiare le ferie dell'ufficio
+orari degli operatori
+chiusura estiva degli operatori
+quando rispondono gli operatori
 chiusura per ferragosto
 a pasqua e a natale siamo chiusi
 il 2 giugno è festa, siamo chiusi
@@ -649,6 +721,10 @@ lavoriamo più con la posta che con la console, come restiamo informati
 controllare che la mail di avviso funzioni
 gli studenti aspettano un operatore e noi lo scopriamo il giorno dopo, meglio una mail
 ricevere un e-mail se nesuno è collegato
+ricevere un'e-mail se qualcuno aspetta
+mandare una mail all'ufficio quando arriva una richiesta
+avvisare l'ufficio per e-mail
+e-mail per le richieste senza risposta
 
 [office]
 è nato un nuovo settore, come lo inserisco
@@ -711,6 +787,10 @@ tutti ricevono tutto, vorrei un gruppo per ogni argomento
 spostare un operatore da un ufficio a un altro
 mettere insieme i colleghi che rispondono agli studenti
 aggiungere un nuovo setore
+un nuovo ufficio
+creare un gruppo di operatori
+aggiungere un reparto
+mettere gli operatori in un ufficio
 creare l'ufficio tributi
 aggiungere l'ufficio scuola
 manca l'ufficio anagrafe nell'elenco degli uffici
@@ -777,6 +857,13 @@ posso leggere anche le chat dove non è intervenuto nessuno di noi
 vedere le ultime conversazioni
 cercare una chat con il nome o con il titolo
 dove sono le conversazoni di settimana scorsa
+trovare una conversazione
+leggere le conversazioni
+rivedere una vecchia chat
+trovare le conversazioni di ieri
+aprire una conversazione passata
+vedere che cosa hanno scritto
+leggere le chat
 ritrovare quello che ha scritto un cittadino
 cosa aveva scritto quella signora
 cercare chi ha chiesto una certa cosa
@@ -843,6 +930,11 @@ la risposta corretta che ho scritto vale per tutti?
 dice agli studenti che l'iscrizione è gratis ma si paga
 l'intelligenza artificiale ha detto una cosa sbagliata
 corregere la risposta del chatbot
+l'assistente ha risposto male
+sistemare una risposta sbagliata
+risposta sbagliata, la correggo
+insegnare la risposta giusta
+cambiare una risposta dell'assistente
 
 [export]
 scaricare tutto in excel
@@ -905,6 +997,9 @@ cosa c'è dentro il file scaricato delle conversazioni
 perché non posso scaricare le conversazioni
 portare le domande degli studenti in excel per lavorarci
 scaricare le conversazini sul pc
+scaricare le chat in excel
+salvare le conversazioni in un file
+esportazione delle conversazioni
 export delle conversazioni
 
 [figures]
@@ -968,6 +1063,10 @@ vedere i numeri di un solo assistente
 mi servono i dati sull'uso per una presentazione
 quanti genitori hanno usato la chat questo mese
 statistiche dele domande ricevute
+quante conversazioni ci sono state
+numeri della chat
+statistiche del mese
+vedere quanto viene usata la chat
 cosa vuol dire soddisfazione
 che cosa indica valutazioni positive
 valutazioni positive, come si calcola
@@ -1039,6 +1138,12 @@ quanti soldi spendiamo per l'ia
 quale assistente ci costa di più
 quanti token abbiamo usato questo mese
 vedere la spessa del periodo
+vedere quanto spendiamo
+vedere i costi
+controllare la spesa
+quanto costa la chat
+quanto abbiamo speso questo mese
+consumo del mese
 quanto costa l'assistente
 quanto ci costa la chat al mese
 
@@ -1060,6 +1165,23 @@ euro o dollari
 perché avvisa che il costo reale è più alto
 un modello senza prezzo viene contato zero?
 non quadra con l'estratto conto del fornitore
+la console dice venti euro e la fattura ne dice sessanta
+perche il costo stimato non coincide con quello pagato
+il prezzo che ho scritto per il modello è giusto?
+a quale cifra devo credere per il bilancio
+che cosa non entra nella stima
+la spesa mostrata è zero ma abbiamo usato la chat
+importo in dollari e noi paghiamo in euro
+i prezzi dei modelli li inseriamo noi?
+rendiconto delle spese, posso usare la stima?
+i riassunti per gli operatori sono compresi nel costo stimato?
+il fornitore ha aumentato i prezzi e la stima è rimasta uguale
+costo reale
+la stima è gonfiata
+come viene calcolato l'importo mostrato
+l'economato trova una differenza tra addebito e console
+la spesa non torna
+il costo è diverso dalla fattura
 
 [create]
 fare un secondo bot per la biblioteca
@@ -1122,6 +1244,9 @@ l'ufficio turismo ha chiesto un suo chatbot
 un assistente in inglese per gli studenti stranieri
 ho appena aperto la console e non c'è nessun assistente
 creare un asistente nuovo
+un nuovo assistente
+creare un secondo chatbot
+fare un assistente per un altro ufficio
 
 [welcome]
 cambiare la frase iniziale ciao come posso aiutarti
@@ -1184,6 +1309,12 @@ nel saluto vorrei mettere gli orari dello sportello
 all'inizio la chat dice una cosa che non va più bene
 far vedere agli studenti delle domande di esempio
 cambiare il mesaggio di benvenuto
+modificare il saluto
+cambiare il testo di apertura
+mettere un messaggio di benvenuto
+cambiare la prima frase della chat
+scrivere un altro testo di apertura
+modificare le domande suggerite
 
 [tone]
 è troppo freddo quando parla
@@ -1246,6 +1377,10 @@ può usare le faccine quando risponde?
 con i pazienti ci vuole più delicatezza
 il bot risponde in modo scortese
 risposte tropo formali
+cambiare il modo di rispondere
+modificare il tono delle risposte
+risposte più semplici
+farlo parlare in modo più formale
 
 [undo]
 ho rovinato l'assistente, come torno a ieri
@@ -1307,6 +1442,10 @@ quanto indietro posso tornare con le versioni
 ho ripristinato la versione sbagliata
 prima i clienti avevano risposte migliori, torniamo alla configurazione vecchia
 anullare le modifiche salvate
+tornare alla versione di prima
+ripristinare una versione
+rimettere come prima
+annullare le ultime modifiche all'assistente
 
 [model]
 collegare chatgpt alla console
@@ -1367,6 +1506,10 @@ il modello dice errore di connessione
 passare a un modello più veloce
 che cosa serve per collegare l'intelligenza artificiale
 collegare chat gpt con la ciave api
+collegare il modello di ia
+scegliere il modello
+aggiungere un modello
+aggiungere un modello di intelligenza artificiale
 
 [new-key]
 la chiave è scaduta, metterne una nuova
@@ -1386,6 +1529,22 @@ quella vecchia continua a valere dopo che ne incollo un'altra?
 l'abbonamento chatgpt è passato a un altro reparto, la chiave va rimpiazzata
 verificare con un clic se un modello già salvato è ancora vivo
 data di scadenza di un modello
+il tecnico mi ha mandato una chiave nuova per il modello, dove la incollo
+cambiare chiave senza rifare tutto il collegamento
+la chiave del modello scade a fine anno, posso scrivere la data?
+il campo chiave api è vuoto anche se è salvata, la riscrivo?
+controllare che il modello risponda dopo aver cambiato account
+ho cambiato indirizzo del server e mi chiede di nuovo la chiave
+ultimo giorno in cui il modello si può usare
+passiamo da un account openai a un altro
+percorso diverso sullo stesso server, la chiave resta?
+se sposto un server mcp devo reincollare la sua credenziale?
+testare un modello già in elenco
+ruotare la chiave del modello ogni sei mesi
+aggiornare la credenziale di claude
+ho incollato la chiave nuova, come verifico che vada prima di salvare
+cambio di server per il modello che usiamo già
+cambiare la chiave del modello
 
 [failover]
 aggiungere un secondo modello di riserva
@@ -1405,6 +1564,25 @@ l'ia esterna è fuori servizio, la chat va avanti lo stesso
 un modello viene saltato per qualche minuto e poi ripreso, è normale?
 avere un ricambio se claude non risponde
 credito finito nel weekend, restiamo scoperti?
+se il primo modello si guasta passa da solo al secondo?
+i visitatori vengono avvisati quando nessuna ia risponde?
+scritta all'apertura della chat che dice che riporta le pagine del sito
+il cambio di modello lo nota chi sta chattando?
+dopo un guasto torna da solo al modello principale?
+l'avviso sopra il saluto è sparito dopo un minuto, come mai
+un modello in errore quanto resta escluso prima di essere riprovato
+continuità del servizio se il fornitore dell'ia ha un blackout
+cosa trova un cittadino all'apertura se tutti i modelli sono fermi
+rete di sicurezza se l'ia si blocca
+servizio attivo anche di notte con l'ia in panne
+con due modelli collegati chi risponde se il primo tace
+passaggio automatico al modello successivo
+quando decide di saltare un modello e usarne un altro
+il modello di riserva scatta da solo o devo accenderlo io?
+cosa succede se il modello non risponde
+modello di riserva
+se chatgpt non funziona
+il modello principale è fermo
 
 [test]
 prima di andare online voglio essere sicura che non dica stupidaggini
@@ -1467,6 +1645,14 @@ quante risposte corrette ha dato nelle prove
 come valuto se è pronto per i clienti
 testre l'assistente
 ho aggiunto delle fonti, adesso risponde meglio o peggio di prima?
+provare l'assistente
+testare l'assistente
+verificare le risposte
+controllare se risponde bene
+provare le risposte dell'assistente
+testare le risposte
+fare delle prove
+verificare la qualità dell'assistente
 
 [website]
 fargli studiare le pagine del nostro portale
@@ -1529,6 +1715,13 @@ acquisire i contenuti dal portale
 il sito è in più lingue, aggiungo tutte le versioni?
 aggiungere le domande frequenti pubblicate sul sito
 agiungere sito internet
+aggiungere il nostro sito
+collegare un sito
+inserire le pagine del sito
+far leggere il sito all'assistente
+aggiungere una pagina web
+mettere un sito tra le fonti
+inserire un sito come fonte
 aggiungi sito
 
 [file]
@@ -1592,6 +1785,12 @@ aggiungere la guida ai servizi che abbiamo stampato, ho il file originale
 va bene un file di testo semplice?
 prendere le risposte dai nostri documenti
 caricre documento
+mettere un pdf
+aggiungere un file
+caricare un documento
+mettere un file
+caricare un file word
+inserire un regolamento
 
 [update]
 continua a dare l'indirizzo della vecchia sede
@@ -1654,6 +1853,12 @@ ha ancora le date dell'anno passato
 aggiornare tutte le fonti insieme
 il modulo da compilare sul sito adesso è un altro, lui manda ancora al vecchio
 agiornare informazioni
+aggiornare una pagina
+aggiornare un documento
+le informazioni sono vecchie
+ho cambiato una pagina del sito
+sostituire un file con quello nuovo
+rileggere il sito
 
 [remove]
 non deve più citare il vecchio regolamento
@@ -1716,6 +1921,12 @@ la promozione è terminata, eliminare la pagina dalle risposte
 un solo assistente non deve usare questa fonte
 per errore ho aggiunto un sito che non c'entra
 rimuovre pagina
+togliere una fonte
+cancellare un documento
+eliminare una fonte
+togliere un file
+rimuovere una pagina dalle risposte
+cancellare un file caricato
 
 [colors]
 la finestrella è blu e noi siamo verdi
@@ -1778,6 +1989,13 @@ la dirigente dice che la chat è troppo scura, serve un colore più chiaro
 colore icona chat sito
 prima di salvare posso vedere come cambia il colore della chat?
 colori chta
+cambiare il colore della chat
+colore dei pulsanti della chat
+cambiare il colore del pulsante della chat
+personalizzare i colori della chat
+usare i colori del nostro sito per la chat
+cambiare colore al widget
+chat dello stesso colore del sito
 
 [size]
 gli anziani dicono che le scritte della chat sono minuscole
@@ -1839,6 +2057,10 @@ togliere la chat da sopra il menu
 la bolla è troppo grande per il nostro sito
 spostare la chat al centro della pagina
 dimensine chat
+rimpicciolire la chat
+spostare il pulsante della chat
+finestra della chat più grande
+cambiare la posizione della chat
 
 [covered]
 copre il pulsante dei cookie
@@ -1858,6 +2080,23 @@ elementi sovrapposti
 la barra in alto taglia la parte superiore della finestrella
 va in conflitto con altri pulsanti fluttuanti
 passa sotto il menù a tendina
+non si vede il tasto accetta per colpa della chat
+abbassare il livello della chat
+che numero metto in livello di sovrapposizione
+la chat sparisce sotto la testata
+il bottone della chat copre quello per tornare in cima
+si sovrappone al pulsante di un altro servizio
+il menu del telefono passa davanti alla chat
+z-index troppo alto
+la barra del sito sta sopra la finestra
+la chat si mette davanti a tutto
+livelli sbagliati tra chat e menu
+copre il pulsante rifiuta tutti
+un riquadro del sito nasconde la finestrella
+chi sta davanti e chi sta dietro nella pagina
+una signora non riesce a premere rifiuta, il fumetto è proprio lì
+la chat copre il menu
+la chat finisce sotto
 
 [embed]
 ho creato l'assistente, adesso come lo pubblico
@@ -1919,6 +2158,13 @@ serve un nuovo widget per il secondo sito?
 mandare per mail il codice della chat al tecnico
 la chat va inserita in ogni pagina o basta la prima?
 incoporare la chat
+installare la chat sul sito
+installare il widget
+mettere il widget sul sito
+mettere il bot sul nostro sito
+codice da mettere nel sito
+mettere la chat in wordpress
+aggiungere la chat alla pagina
 
 [missing]
 ho messo il codice ma non appare nulla
@@ -1981,6 +2227,12 @@ l'abbiamo pubblicata ma nessuno la vede
 controllare se il codice della chat è messo bene
 dopo l'aggiornamento del sito la chat non si carica
 la caht non compare
+la chat non si vede
+non vedo la chat sul sito
+la chat è sparita dal sito
+il pulsante della chat non compare
+perché la chat non appare
+la chat non funziona sul sito
 
 [pause]
 domani c'è manutenzione, vorrei staccare la chat
@@ -2043,6 +2295,21 @@ bloccare la chat subito
 mettere in pausa il chatbot mentre rifacciamo il sito
 interrompere il servizio di chat
 spegnre chat
+sospendere la chat per un po'
+sospendo la chat
+metto in pausa la chat
+mettere in pausa il bot
+mettere in pausa l'assistente
+sospendere l'assistente
+disattivare il widget
+fermare la chat
+togliere la chat per qualche giorno
+fermare il chatbot
+bloccare il chatbot per ora
+riattivare il bot
+riaccendere il bot
+nascondere il bot
+rimettere in funzione la chat
 
 [channel]
 i ragazzi usano solo whatsapp
@@ -2105,6 +2372,10 @@ il canale telegram è acceso ma non arriva niente
 chi ci scrive su whatsapp può parlare anche con un operatore?
 usare lo stesso assistente del sito anche su whatsapp
 colegare whatsap
+collegare telegram
+attivare whatsapp
+usare la chat su whatsapp
+far rispondere l'assistente su whatsapp
 messaggistica
 aggiungere una app di messaggistica
 
@@ -2169,6 +2440,14 @@ accesso per un insegnante
 il collega dell'altro turno non è ancora nell'elenco degli utenti
 chi può invitare nuove persone
 agiungere collega
+inserire un collega
+aggiungere un operatore
+inserire un operatore
+creare un operatore
+aggiungere una persona alla console
+creare un account per un collega
+aggiungere un utente
+invitare qualcuno
 aggiungi utente
 
 [role]
@@ -2225,6 +2504,10 @@ ridare a una collega il ruolo che aveva prima
 togliere il ruolo di admin
 dopo il cambio di ruolo deve uscire e rientrare?
 cambiare rulo
+cambiare il ruolo
+cambiare il ruolo di un collega
+dare più permessi a un collega
+cambiare i permessi di un utente
 
 [roles]
 che differenza c'è tra operatore e analista
@@ -2250,6 +2533,24 @@ perché la collega ha più pagine di me
 serve per forza un proprietario?
 chi ha il potere di gestire gli altri proprietari
 che facoltà ha un visualizzatore
+l'operatore può anche cambiare i testi dell'assistente?
+il redattore può toccare le impostazioni della finestra sul sito?
+cosa vede chi ha soltanto le statistiche
+differenza tra analista e visualizzatore
+quanti tipi di utente ci sono in console
+il proprietario può fare cose che l'amministratore non fa?
+permessi di chi cura i contenuti
+quale ruolo conviene per l'ufficio stampa
+mi hanno messo come analista, che significa
+confronto tra i profili
+schema chi fa cosa
+il responsabile del servizio quale ruolo prende
+perchè il menu cambia da persona a persona
+un operatore può caricare documenti?
+chi può creare un assistente, solo l'amministratore?
+quali ruoli ci sono
+cosa può fare un redattore
+differenza tra i ruoli
 
 [leaver]
 è andata in pensione venerdì
@@ -2312,6 +2613,13 @@ ho rimosso una persona per sbaglio
 la collega in maternità non deve avere l'accesso finché non torna
 togliere dalla lista chi non lavora più con noi
 disativare utente
+togliere un collega
+togliere un utente
+togliere un operatore
+eliminare un operatore
+eliminare un utente
+bloccare l'accesso a un collega
+togliere l'accesso
 
 [signin]
 la mia collega è rimasta chiusa fuori
@@ -2374,6 +2682,11 @@ non riesce ad accedere con la sua email
 login collega non funziona
 la mail per la nuova password non arriva alla collega
 colega non riesce acedere
+un collega non riesce a entrare
+un utente ha dimenticato la password
+un collega non trova l'invito
+rimandare l'invito
+il collega resta fuori dalla console
 cambiare la password di un altro
 nuova password per un collega
 
@@ -2438,6 +2751,9 @@ risulta una modifica a mio nome che non ho fatto
 tenere sotto controllo chi modifica l'assistente
 stampare il registro delle modifiche per un controllo
 chi a modificato le impostazioni
+vedere chi ha cambiato le impostazioni
+sapere chi ha modificato
+registro delle modifiche
 chi ha toccato i testi della chat
 chi ha cambiato i colori
 chi ha spento la chat
@@ -2506,6 +2822,11 @@ vorrei l'icona del nostro ente vicino al nome, nella console
 il colore della console è uguale a quello di un altro ente, vorrei cambiarlo
 togliere il logo e lasciare solo il nome
 logo consolle
+cambiare il logo
+mettere il nostro logo
+mettere il logo nella console
+cambiare i colori della console
+logo in alto
 cambiare il colore della console
 colore dei pulsanti della console
 mettere il nostro colore nella console
@@ -2571,6 +2892,11 @@ regole gdpr sulla durata dei dati
 le chat dei pazienti vanno eliminate prima possibile, qual è il minimo di giorni
 meno giorni di archivio
 conservazone chat
+per quanto tempo si conservano le chat
+cancellare le conversazioni dopo un po'
+cambiare la durata di conservazione
+cancellazione automatica delle conversazioni
+tenere le conversazioni meno tempo
 
 [erase]
 un cittadino chiede il diritto all'oblio
@@ -2633,6 +2959,10 @@ l'avvocato di un cliente chiede di eliminare i suoi dati
 cancellare la cronologia di una persona
 eliminare i dati di chi ha scritto per sbaglio alla nostra chat
 canccellare dati persona
+eliminare i dati di un cittadino
+cancellare le conversazioni di una persona
+eliminare tutto quello che ha scritto una persona
+richiesta di cancellazione dei dati
 
 [password]
 la mia parola d'ordine la conosce troppa gente
@@ -2695,6 +3025,11 @@ ho ricevuto una mail sospetta e ci ho scritto la password
 posso riusare la password di prima?
 mi conviene cambiare la password ogni tanto?
 cambiare pasword
+cambiare la password
+cambiare la mia password
+aggiornare la password
+modificare la password
+voglio un'altra password
 
 [language]
 è tutto in inglese e non capisco i comandi
@@ -2757,6 +3092,9 @@ passare da chiaro a scuro
 scegliere un'altra lingua per la console
 vedo metà pagina in inglese e metà in italiano
 cambiare linuga
+cambiare la lingua della console
+mettere la console in italiano
+cambiare il tema
 
 [status]
 significato avvisi panoramica
@@ -2775,6 +3113,24 @@ ogni quanto si rinfrescano gli allarmi della pagina iniziale
 spia gialla
 sotto l'allarme leggo cosa fare con un collegamento, basta seguire quello?
 stato e previsioni
+c'è un allarme in cima alla pagina ma la chat mi sembra normale
+tra tutti gli avvisi qual è quello da sistemare oggi stesso
+nessun avviso in elenco vuol dire che è tutto a posto?
+accanto all'avviso c'è un collegamento, mi porta dove si risolve?
+da seguire, ma entro quando?
+bollino urgente
+chi non capisce di informatica come legge lo stato del servizio
+l'assessore chiede se oggi l'assistente è in salute o ha dei guasti
+cosa richiederà la nostra attenzione nelle prossime settimane
+un avviso danneggia già chi ci scrive e un altro è solo preventivo, come li distinguo
+la console mi avverte prima che si rompa qualcosa?
+mi dice cos'è successo ma non capisco la gravità
+elenco degli allarmi e del loro significato
+gli avvisi con scritto cosa fare vanno seguiti in ordine?
+sono la referente, non un tecnico, quegli avvisi riguardano me?
+che cosa vuol dire l'avviso in panoramica
+avvisi della panoramica
+cosa significa da seguire
 
 [languages]
 testi tradotti
@@ -2793,6 +3149,21 @@ un paziente rumeno trova tutto in italiano e non capisce
 manca l'ucraino nell'elenco da cui si sceglie
 comune di confine, metà degli abitanti parla sloveno
 i nomi degli uffici nell'avviso di inoltro vanno resi anche in inglese?
+aggiungere una scheda in cinese per il messaggio di benvenuto
+ho cambiato il saluto italiano, quello francese si aggiorna da solo?
+le domande pronte le devo riscrivere anche in inglese?
+un campo rimasto bianco nella scheda tedesca che testo fa vedere
+prima di aggiungere una lingua mi chiede quella dei testi principali
+la nostra interprete ha tradotto le frasi, dove le copio
+il nome dell'assistente può cambiare da una lingua all'altra?
+schede delle lingue
+anche l'avvertenza e il messaggio di rifiuto vanno tradotti?
+non trovo più il portoghese nell'elenco, forse l'ho già aggiunto
+sportello immigrati, servono saluto e domande in arabo e albanese
+la dicitura del pulsante per l'operatore in spagnolo
+da noi vengono studenti stranieri e leggono il benvenuto solo in italiano
+da una scheda all'altra posso avere domande suggerite diverse?
+la direttrice del museo vuole gli stessi testi in quattro lingue
 
 [suggested]
 cosa significa nascosta quando nessun modello di ia risponde
@@ -2811,6 +3182,24 @@ ho riformulato un esempio e l'indicazione è rimasta quella vecchia
 suggerimenti senza risposta
 verifica dei suggerimenti
 come mai certi esempi si vedono un giorno sì e uno no
+accanto alle domande pronte c'è scritto mostrata o nascosta
+un suggerimento scritto da me non compare quando l'ia è ferma
+chi controlla che alle domande di esempio si sappia rispondere
+ho aggiunto la pagina ma la domanda suggerita risulta ancora senza risposta
+domanda d'esempio che porta a un vicolo cieco
+le domande pronte vengono verificate da sole una volta al giorno?
+riformulare una domanda suggerita che le fonti non sanno coprire
+vale la pena tenere un esempio cliccabile con scritto nessuna risposta
+in inglese i suggerimenti hanno risposta e in italiano no
+mostrata o nascosta, da cosa dipende per le domande iniziali
+ho tolto una fonte, le domande proposte vengono ricontrollate?
+quanti minuti passano prima che cambi il giudizio su una domanda d'esempio
+con le sole citazioni spariscono alcune domande cliccabili
+la segreteria ha scritto sei esempi, quanti ne vede davvero un genitore
+stato delle domande proposte
+da dove vengono le domande suggerite
+perché vedo queste domande suggerite
+domande suggerite automatiche
 
 [laws]
 leggi nazionali
@@ -2829,6 +3218,25 @@ se il parlamento modifica una norma chi aggiorna l'articolo che cita
 agganciare un decreto perché lo usi quando serve
 riferimenti giuridici
 sulle questioni di diritto vorrei che leggesse il testo vero, non che andasse a memoria
+citare la legge giusta anche se nei nostri documenti non c'è
+attivare la consultazione delle leggi dello stato
+aggiungere un articolo di legge incollando il suo link
+la domanda del cittadino viene mandata al sito delle leggi?
+consultare i siti dei ministeri quando le nostre pagine non bastano
+anagrafe, vorrei risposte sulle norme nazionali con il link all'articolo
+serve la versione vigente della norma, non quella abrogata
+se premo due volte l'elenco di partenza gli articoli raddoppiano?
+l'argomento dell'articolo lo scrivo come lo direbbe un cittadino?
+polizia locale, chiedono i termini per un ricorso e noi non li pubblichiamo
+può cercare sui siti istituzionali oltre che sul nostro
+articoli di legge più chiesti in comune
+decreti nazionali
+l'autocertificazione è regolata da una legge, la può leggere da sola?
+il segretario comunale vuole che la norma sia citata con il suo articolo
+può leggere le leggi
+consultare le leggi nazionali
+rispondere con la legge vera
+da dove prende gli articoli di legge
 
 [tryout]
 riquadro prova
@@ -2847,6 +3255,24 @@ c'è scritto che ha chiesto un operatore ma ero io che sperimentavo
 sperimentare senza rischi
 ritocco le istruzioni e controllo subito cosa cambia
 si può collaudare la modifica al volo senza renderla pubblica
+riquadro accanto al modulo dove scrivo domande di prova
+ho scritto un tono nuovo e non l'ho ancora salvato, la prova ne tiene conto?
+le domande che faccio per prova finiscono nelle statistiche?
+azzerare la chiacchierata di prova e ripartire
+sotto la risposta di prova leggo delle fonti, è normale?
+testare una frase nuova delle istruzioni senza che la vedano gli utenti
+se chiudo il modulo senza salvare, la prova lascia tracce?
+provo dieci domande di fila accanto al modulo, mi costa qualcosa?
+nel riquadro di prova l'assistente annulla davvero un ordine?
+giocare con le impostazioni dell'assistente prima di confermarle
+la prova usa quello che ho scritto adesso o quello già salvato
+anteprima delle istruzioni modificate
+mostrare al dirigente come risponderebbe, prima di premere salva
+tasto chiedi accanto alle impostazioni
+che risposta darebbe con le istruzioni non ancora salvate
+provare senza salvare
+provare una modifica prima di salvarla
+anteprima di una modifica
 
 [chatters]
 chi può usare la chat
@@ -2865,6 +3291,23 @@ aprirla unicamente ai pazienti che hanno le credenziali dell'ospedale
 indirizzo della pagina di accesso, cosa ci metto
 assistente a uso interno
 abbonati sì, passanti no
+decidere se la chat è per tutti o solo per chi ha un account
+far vedere un pulsante accedi che porta al nostro login
+servizi riservati agli abbonati, gli altri non devono poter scrivere
+ridurre le spese facendo scrivere solo gli iscritti
+dedicare l'assistente ai soli studenti con matricola
+la chat della intranet non deve rispondere a estranei
+qual è l'impostazione di partenza, aperta a chiunque o ristretta
+assistente del personale, i cittadini non devono poterlo usare
+tagliare fuori chi non ha le credenziali
+utenti identificati soltanto
+portale fornitori, la finestra deve servire solo a loro
+restringere il pubblico della chat
+che testo trova un estraneo se la chat è solo per i registrati
+da domani la riservo agli iscritti, chi sta già scrivendo da anonimo viene fermato?
+scegliere quale pubblico può fare domande
+solo per utenti registrati
+limitare la chat a chi ha fatto l'accesso
 
 [features]
 pollice su e giù
@@ -2883,6 +3326,24 @@ non vogliamo che gli studenti diano un giudizio alle risposte
 nel menu della chat c'è non conservare più, cosa comporta
 memorizzazione della conversazione
 postazione self service in sala d'attesa, che impostazione scelgo
+accendere la cronologia delle conversazioni nella chat
+il visitatore può riaprire quello che ha scritto la settimana scorsa?
+impostare la chat perché si svuoti chiudendo la scheda
+quale opzione va bene per il computer in sala lettura usato da tutti
+spegnere il giudizio utile e non utile
+far vedere o no da quali pagine viene la risposta
+lasciare che l'utente tenga una conversazione sul suo telefono per un mese
+il cliente può conservarne più di una insieme sul suo dispositivo?
+interruttori della finestra, valutazione, fonti e cronologia
+nel menu della chat compare una data di scadenza
+sportello automatico, deve dimenticare tutto a fine uso
+permettere al visitatore di conservare la conversazione
+togliere l'elenco delle chat passate dalla finestra
+da uno a trenta giorni sul dispositivo, dove si sceglie
+cosa si può attivare nella finestra per chi ci scrive
+funzioni dell'assistente
+attivare una funzione
+quali funzioni si possono accendere
 
 [golive]
 siamo pronti per partire?
@@ -2901,6 +3362,24 @@ il sindaco vuole inaugurarla domani, siamo in regola con tutto
 perche mi ricorda sempre che nessuno riceve le richieste
 messa in linea
 un'ultima occhiata prima di dare l'ok al webmaster
+la console elenca punti in rosso prima di mettere la chat sul sito
+per pubblicare basta il codice nella pagina o c'è un altro passaggio?
+ogni punto della verifica ha un pulsante, dove mi porta
+mi blocca perché nessun sito è autorizzato
+ho salvato il widget ed è uscita una finestra con le cose mancanti
+la verifica dice che le conversazioni sono conservate senza limiti
+posso confermare un consiglio e farlo sparire dalla lista
+requisiti bloccanti
+cosa è pronto e cosa manca nel widget
+che succede se pubblico con delle cose ancora da fare
+in incorpora vedo una lista di punti, a che serve
+perché stavolta la finestra delle cose da completare non è uscita
+l'ufficio comunicazione aspetta il via libera della console
+semaforo verde per l'avvio
+inoltro acceso ma nessuno che riceva, per questo mi ferma?
+posso pubblicare
+siamo pronti per pubblicare
+cosa manca prima di pubblicare
 
 [simulator]
 canale simulatore
@@ -2919,6 +3398,23 @@ quello che scrivo nel simulatore arriva a qualcuno fuori?
 provare da smartphone
 fiera la prossima settimana, vorrei far toccare con mano la versione per messaggistica
 serve un contratto con qualcuno per simulare i messaggi
+simulare un messaggio arrivato dal cellulare di un cittadino
+per il simulatore ci vuole un numero di telefono?
+far vedere in riunione come risponde sulle app di messaggi
+insegnare alle operatrici a gestire richieste da telefono senza disturbare nessuno
+tasto prova nella riga del canale
+messaggistica finta
+nel simulatore si può chiedere di parlare con una persona?
+mostro in consiglio uno scambio come su whatsapp senza attivarlo
+come escono pulsanti e fonti sul telefono, vederlo prima in prova
+allenare le volontarie con messaggi inventati
+mettermi nei panni di chi scrive dal telefono
+serve registrarsi da qualche parte per usare il simulatore?
+provare un canale in casa prima di aprire telegram
+canale di prova per le demo
+l'assistente del sindaco vuole vedere un esempio da cellulare domattina
+cos'è il simulatore
+provare whatsapp senza un numero
 provare un canale senza accenderlo
 
 [channel-notice]
@@ -2938,6 +3434,23 @@ messaggi automatici su whatsapp
 la risposta arriva tutta insieme o un pezzo alla volta nel messaggino
 che succede di notte se qualcuno cerca un impiegato tramite telegram
 deve accettare la privacy prima di fare la prima domanda su whatsapp?
+su telegram come fa una persona a vedere le fonti
+chi scrive da whatsapp vede il nome dell'operatore che gli risponde?
+l'avviso che risponde l'ia esce anche nelle app di messaggi
+su whatsapp le scelte sono numerate, un anziano capisce cosa premere?
+che messaggio arriva su telegram quando chiudiamo la richiesta
+se da whatsapp nessuno risponde in tempo la persona che cosa riceve
+può annullare la richiesta di un operatore direttamente da telegram?
+fuori orario su whatsapp escono il telefono e la mail dell'ufficio?
+perche su telegram la risposta non compare parola per parola
+aspetto dei messaggi nelle app
+cosa vede dal suo telefono chi ci scrive con whatsapp
+in whatsapp le pagine citate stanno una per riga?
+il link alla privacy arriva all'inizio di ogni chat telegram?
+quando lo ripasso all'assistente su whatsapp compare una riga che lo avvisa
+testi che riceve il cittadino sulla sua app
+primo messaggio su whatsapp
+avviso su telegram
 
 [channel-off]
 spegnere whatsapp
@@ -2956,6 +3469,24 @@ fermare solo telegram e lasciare viva la chat sul sito
 mi chiede conferma prima di spegnere, che conseguenze ha per i clienti
 chiusura estiva del numero whatsapp, senza cancellare la configurazione
 il canale resta collegato anche da spento o va rifatto tutto?
+fermare whatsapp durante le ferie e poi riaccenderlo
+riaccendo telegram, le domande di ieri avranno risposta?
+su telegram ora si legge che l'assistente è sospeso, perché
+le chat già seguite da noi continuano anche a canale spento?
+bloccare solo whatsapp per qualche ora
+bottone spegni nella pagina canali
+questo fine settimana il numero whatsapp deve riposare
+guasto su telegram, meglio staccarlo finché non è risolto
+interrompere un canale senza eliminarlo
+rimettere in funzione il canale dopo la pausa
+non vogliamo ricevere messaggi dalle app fino a settembre
+mettere a tacere il bot sulle app
+qualcuno ha spento telegram e la gente non riceve più risposte
+domani c'è sciopero, sospendo i messaggi da cellulare
+stop temporaneo a telegram
+staccare telegram
+togliere whatsapp
+disattivare un canale
 
 [read]
 cosa ha letto davvero dal nostro portale
@@ -2974,6 +3505,24 @@ cerca le tariffe ma pesca la scheda sbagliata, come lo accerto
 accertarmi che il regolamento sia stato digerito
 a che serve il campo dei gruppi in fondo, dove si fa la ricerca di prova
 ispezionare il materiale importato
+vedere il testo che ha preso da una pagina
+scrivo una domanda in fondo alla base di conoscenza e premo cerca
+controllare se nella fonte c'è il documento giusto
+tra gli estratti non c'è la pagina giusta, cosa correggo
+aggiungere un testo incollato a una fonte manuale
+la bibliotecaria vuole verificare che il catalogo sia stato letto
+quali brani leggerebbe l'assistente per una domanda precisa
+collegamento e data di ogni documento
+dopo il caricamento voglio essere sicura che lo abbia letto
+cercare nella base di conoscenza come farebbe un genitore
+provare la ricerca con un gruppo di accesso
+nella lista dei documenti manca la delibera
+la pagina c'è ma il testo letto è vuoto
+come so quali pagine del sito conosce
+verifica del contenuto importato
+vedere cosa ha letto di una pagina
+controllare le pagine lette
+ha letto bene il pdf
 
 [readers]
 fonte riservata
@@ -2992,6 +3541,23 @@ se cambio la visibilità dei documenti quando ha effetto
 ho messo per sbaglio una circolare confidenziale come pubblica
 un estraneo potrebbe farsi raccontare cose dal fascicolo interno?
 che cosa sono i tag public e users nell'esportazione
+una fonte visibile solo a chi è collegato al nostro sito
+gruppo docenti e gruppo genitori, contenuti diversi
+nascondere i documenti interni ai visitatori anonimi
+se limito una fonte, l'assistente la cita lo stesso agli anonimi?
+chi decide in quale gruppo sta un utente
+il regolamento interno lo devono leggere solo i dipendenti
+ho cambiato chi può leggere la fonte, vale subito per tutti i documenti?
+impostare l'accesso a una raccolta di documenti
+i pazienti ricevono risposte prese da materiale per i medici
+tag di accesso dei documenti
+a chi sono destinati i contenuti di questa fonte
+materiale riservato al gruppo insegnanti
+evitare che un passante ottenga risposte dai documenti per iscritti
+la chat è aperta a tutti ma questo pdf lo devono usare solo i soci
+fonte leggibile da chi ha effettuato l'accesso
+chi può leggere una fonte
+documento solo per alcuni
 
 [describe]
 descrizione della fonte
@@ -3010,6 +3576,23 @@ esempio di descrizione
 cambia qualcosa se lascio la descrizione in bianco
 con una fonte sola ha senso compilare la descrizione
 orientare la ricerca
+due archivi simili, come gli faccio capire quale usare
+scrivere che in quella fonte ci sono orari e telefoni
+la descrizione la leggono i visitatori o serve solo alla ricerca?
+cerca negli avvisi invece che nei regolamenti
+presentare ogni fonte con una frase
+ho descritto una sola fonte su quattro e non cambia nulla
+campo descrizione in aggiungi una fonte, è obbligatorio?
+chiedono un telefono e risponde con la pagina di un servizio
+migliorare la scelta tra più fonti
+che frase uso per descrivere l'elenco degli uffici
+mescola le notizie con gli orari
+come verifico se la descrizione ha avuto effetto
+come capisce a quale raccolta si riferisce una domanda
+fonti con argomenti vicini, si confonde
+descrivere le raccolte con le parole di chi scrive
+descrizione di una fonte
+a cosa serve la descrizione
 
 [api-source]
 fonte di tipo api
@@ -3028,6 +3611,21 @@ importare gli eventi automaticamente
 feed di dati
 gli informatici parlano di api rest per l'elenco dei corsi
 calendario delle manifestazioni preso dal database, senza ricopiarlo
+i corsi serali stanno nel gestionale, l'assistente può leggerli da lì?
+fonte json pubblicata da un nostro sistema
+quale campo contiene il titolo e quale il testo degli elementi
+aggiungere un'api al posto di una pagina web
+solo il proprietario può collegare un'api alle fonti?
+nella risposta dell'api l'elenco sta dentro un altro campo
+l'api richiede una chiave nell'intestazione
+documentazione dell'api, cosa chiedo alla ditta del gestionale
+premo prova sulla fonte api e il testo esce vuoto
+campo id e campo url facoltativi
+orari di ricevimento dei professori presi dal registro elettronico
+leggere un elenco di servizi già esposto dai sistemi interni
+url dell'api
+da redattore posso almeno aggiornare una fonte api?
+eventi della biblioteca che entrano da soli tra i contenuti
 
 [sitemap]
 file sitemap xml
@@ -3046,6 +3644,24 @@ una pagina ritirata per legge resta finché non termina tutta la lettura?
 meglio la mappa del sito o seguire i link
 mappa del sito
 lo stato della fonte mi chiede di accettare qualcosa, è pericoloso?
+chi ha rifatto il portale ci ha dato l'indirizzo di una sitemap
+la mappa del sito all'improvviso è vuota, perdiamo i contenuti?
+le pagine tolte dal sito spariscono anche se la lettura è incompleta?
+indicare un file llms.txt al posto dei link da seguire
+sotto quale soglia un elenco accorciato aspetta la mia conferma
+abbiamo un file llms.txt già pronto, a che ci serve?
+portale con migliaia di pagine, conviene dividerlo in più fonti?
+se il sito manda una mappa incompleta i documenti restano?
+aggiornamento parziale, che fine fanno le pagine non lette
+pagina rimossa per ordine del giudice, quanto resta nelle fonti
+mappa xml del portale comunale
+salvaguardia se l'elenco delle pagine si accorcia di colpo
+alcune pagine ora chiedono il login, restano nella fonte?
+perche non cancella niente quando il file è più corto
+siti con tantissime pagine
+cos'è la sitemap
+sito troppo grande
+quante pagine legge
 
 [verified]
 risposte verificate
@@ -3064,6 +3680,24 @@ che differenza c'è tra risposta verificata e risposta rapida
 se carico due volte lo stesso csv le righe si duplicano?
 posso mettere un elenco puntato e un link nella faq
 modificare o eliminare una vecchia faq
+scrivere una volta la risposta giusta e farla usare sempre
+la segreteria ha un elenco di domande ricorrenti con le risposte pronte
+caricare domande e risposte in due colonne
+alla domanda sui rimborsi deve dire esattamente questo
+aggiungere altri modi in cui i genitori fanno la stessa domanda
+dopo aver scritto la risposta giusta, chi la attiva nell'assistente?
+filtrare le domande già scritte per ritrovarne una
+aggiornare trenta faq in una volta sola dal foglio
+risposta fissa per una domanda delicata
+la prima riga è la domanda, e quelle sotto?
+domande frequenti curate dalla redazione
+un quesito ricorrente senza pagina sul sito, scrivo io il testo
+una faq cambiata nel csv sostituisce quella vecchia?
+l'ufficio stampa vuole firmare parola per parola certe risposte
+creare una fonte di sole domande e risposte
+cos'è una risposta verificata
+risposta sempre uguale
+scrivere io la risposta esatta
 
 [why]
 perché ha risposto così
@@ -3082,6 +3716,23 @@ che versione dell'assistente era attiva quel giorno in quella chat
 analizzare un errore
 quali strumenti ha adoperato mentre rispondeva
 capire se aveva sotto gli occhi il documento giusto
+ha risposto una cosa sbagliata, vorrei vedere che pagine ha letto
+cosa contiene il pannello dettagli accanto a una risposta
+quanto ci ha messo a rispondere a quella singola domanda
+aveva il testo giusto ma ha risposto male, che correggo
+un genitore contesta una risposta di ieri, come la ricostruisco
+i token consumati da una sola risposta
+con quale versione delle istruzioni ha risposto quel giorno
+aprire i dettagli di un messaggio dell'assistente
+perchè ha citato proprio quella pagina
+si è inventato un orario, da dove viene
+passo dopo passo, cosa ha fatto prima di rispondere a quel signore
+ricostruzione tecnica di una risposta
+come vedo se il modello aveva ricevuto gli estratti giusti
+ha chiamato uno strumento durante la risposta, dove lo vedo
+radiografia di una risposta
+capire una risposta
+da dove ha preso questa risposta
 
 [results]
 leggere i risultati dei test
@@ -3100,6 +3751,23 @@ quanti quesiti metto per cominciare
 dopo la modifica è andata meglio o peggio, dove lo leggo
 indicazione «ora superata»
 la percentuale accanto a ogni controllo come va interpretata
+come interpreto l'esito della serie di test
+otto domande su dieci superate, è abbastanza?
+confrontare la versione pubblicata con una precedente
+dopo aver cambiato le istruzioni una domanda risulta peggiorata
+quanto consuma lanciare tutte le domande di prova
+far confrontare le risposte a un modello di ia, conviene lasciarlo spuntato?
+la serie di test gira in background, posso chiudere la pagina?
+quale risultato ci si aspetta per dire che va bene
+dove vedo per prime le domande andate male
+i test annullano ordini o mandano segnalazioni vere?
+punteggio sceso rispetto all'esecuzione precedente
+bastano venti domande di prova?
+leggere la tabella delle esecuzioni
+percentuale di domande superate
+il capo vuole un numero che dica se è migliorato
+cosa vuol dire il punteggio
+quante risposte sono giuste
 
 [sso]
 attivare il single sign-on
@@ -3118,6 +3786,24 @@ cambiare il provider di identità
 cosa devo chiedere agli informatici per l'autenticazione centralizzata
 togliere l'sso e tornare a e-mail e password
 il provider non dice se gli indirizzi sono verificati, che scelgo
+usare le utenze del dominio per entrare in console
+cosa passo al servizio informatico per collegare il login aziendale
+creare gli account in automatico o solo su invito
+dove copio l'indirizzo di reindirizzamento
+con il login unico può entrare chiunque abbia una mail della scuola?
+limitare il login unico alle mail della nostra organizzazione
+un'unica password per tutti i programmi dell'ufficio
+con il login dell'ente la verifica in due passaggi chi la fa
+federare la console con il nostro sistema di autenticazione
+cambiamo sistema di identità l'anno prossimo, cosa va rifatto
+l'informatico mi ha dato tre codici per il login unico, dove vanno
+creare l'applicazione web nel nostro sistema di login
+spunta sugli indirizzi e-mail non verificati dal provider
+invito già mandato e account aziendale, si collegano da soli?
+la scuola ha già un account per ogni docente, usiamo quello?
+accedere con l'account dell'ente
+single sign-on
+entrare con la password dell'ufficio
 
 [login-page]
 personalizzare la pagina di accesso
@@ -3136,6 +3822,24 @@ perché le schede tema e pagina di accesso sono in sola lettura
 font della console
 bottoni squadrati invece che tondi
 ho salvato il tema nuovo e vedo ancora quello di prima
+sistemare i testi accanto al modulo di accesso
+scegliere il tema blu da pubblica amministrazione
+cosa si vede accanto ai campi e-mail e password
+schermata di accesso con una frase nostra
+il tema nuovo lo vedono subito anche i colleghi?
+togliere le sfumature dai pulsanti della console
+non posso cambiare il tema perché il server è condiviso
+verde acqua o blu istituzionale
+se cambio il tema perdo il colore principale che avevo scelto?
+logo sopra i testi della pagina di accesso
+pagina d'ingresso più curata per i dipendenti
+due schede con due salva separati
+caratteri del dispositivo o caratteri del tema
+la dirigente trova la console troppo colorata, esiste uno stile più serio?
+descrizione del servizio vista da chi sta per entrare
+pagina di accesso
+cambiare la pagina di accesso
+immagine nella pagina di accesso
 
 [frame]
 cornice della console
@@ -3154,6 +3858,22 @@ quanto può pesare la foto di sfondo
 testo bianco poco leggibile sulla banda superiore
 loghi dei partner
 in fondo allo schermo vorrei una riga con il nome di chi ha realizzato il progetto
+mettere il logo della regione e quello europeo sopra la console
+riga in fondo alla console con un logo e una scritta
+accendere la fascia colorata in alto
+sfondo dietro al riquadro della console
+il bando ci obbliga a mostrare lo stemma del finanziatore
+tornare alla console senza contorno
+logo nel piè di pagina, quanti kb
+nome del logo letto dai lettori di schermo
+immagine ripetuta intorno alla console
+perché la cornice non si vede quando faccio il login
+testo del piè di pagina
+chi può impostare la cornice sul server condiviso
+incorniciare la console con i simboli dell'ente
+il bianco sulla fascia non si legge, che colore metto
+progetto finanziato, serve una banda con due loghi in tutte le pagine
+colore della cornice
 
 [provider]
 dati del fornitore
@@ -3172,6 +3892,21 @@ i modelli in casa non risultano trattati in ue, cosa ho compilato male
 compilare la scheda della ditta
 sui documenti per la gara il nome del gestore è vuoto
 abbiamo cambiato hosting e va corretto nei documenti ufficiali
+va scritto da qualche parte chi ci fornisce la piattaforma?
+un esperto ha trovato una falla, dove trova il contatto giusto
+compilare i dati richiesti dal capitolato
+mesi di aggiornamenti garantiti
+posso lasciare vuoto un campo del fornitore che non conosco?
+i dati dell'azienda valgono per tutti gli enti sul server?
+dpo del fornitore, dove si mette il nome
+scheda anagrafica di chi gestisce il server
+ci chiedono sede legale e contatto privacy del gestore
+mi ricorda che non c'è un contatto per la sicurezza
+documento per l'ufficio gare con il nome di chi ospita il servizio
+è cambiata la società che ci segue, dove aggiorno l'azienda
+scrivere in quale paese sta l'hosting
+l'ufficio contratti vuole sapere chi mantiene il software e per quanto
+chi è il fornitore del servizio
 
 [api-keys]
 crea chiave api
@@ -3190,6 +3925,23 @@ contenuti per strumenti di ia (mcp)
 eliminare una chiave che non usa più nessuno
 limitare ciò che una chiave può leggere
 in basso nel menu c'è il nome di una chiave al posto del mio
+creare una credenziale per un programma esterno
+un altro assistente ia deve leggere le nostre pagine, che chiave gli do
+dare a un consulente una chiave che legge solo i contenuti
+togliere la chiave a una ditta con cui abbiamo finito
+chiave che apre tutta l'amministrazione
+cambiare nome a una chiave senza rompere l'integrazione
+chiave api per gli sviluppatori dell'app comunale
+la chiave può leggere anche i contenuti per gli iscritti?
+se revoco una chiave il programma collegato smette subito?
+claude sul mio pc può leggere i nostri contenuti con una chiave?
+nuova chiave, cosa scelgo come ambito
+la software house vuole usare l'interfaccia di amministrazione
+chiave limitata a un gruppo di contenuti
+prima di chiudere la finestra chiede se ho copiato la chiave
+generare un codice di accesso per un'integrazione tecnica
+creare una chiave api
+chiavi api
 
 [others]
 cosa sono i webhook
@@ -3208,6 +3960,21 @@ mandare un evento a un altro software quando succede qualcosa in chat
 da dove viene il titolo che i visitatori leggono mentre lui esegue un'operazione
 accompagnare l'utente in un percorso a tappe
 vorrei che oltre a parlare facesse qualcosa di concreto
+controllare lo stato di un ordine dalla chat
+strumenti da approvare prima che l'assistente li usi
+l'assistente può compilare qualcosa al posto del cittadino?
+collegarlo al programma delle prenotazioni
+avvisare un altro sistema quando finisce una conversazione
+guidare il genitore passo dopo passo nell'iscrizione
+chi può approvare gli strumenti di un server mcp
+pagina azioni, a chi mi rivolgo per configurarla
+differenza tra azione, procedura e webhook
+il visitatore deve confermare prima che lui esegua l'operazione?
+è cambiata la descrizione dello strumento, va riapprovato?
+nome dello strumento che esce nella chat
+compiti che l'assistente esegue su altri programmi
+scrivere una procedura con più passaggi
+il lettore vuole prorogare un prestito direttamente in chat
 
 [weekly]
 routine settimanale
@@ -3226,6 +3993,21 @@ sono stato nominato referente del chatbot, in cosa consiste la gestione corrente
 buone abitudini per farlo crescere
 una volta al mese cosa bisogna ripassare
 mi serve un promemoria delle cose da guardare regolarmente
+quali controlli fare il venerdì prima di chiudere
+piano di lavoro settimanale per chi segue la chat
+mezz'ora alla settimana basta davvero?
+che cosa guardo ogni mese tra utenti e chiavi
+mantenere buone le risposte con poco tempo a disposizione
+ogni quanto rilancio i test
+in che ordine faccio le verifiche ogni settimana in console
+appuntamento fisso per migliorare le risposte
+passaggio di consegne, che abitudini lascio a chi mi sostituisce
+giro di controllo
+curare l'assistente nel tempo
+ho poco tempo, quali tre cose guardo per prime ogni settimana
+la bibliotecaria che lo gestisce vuole un calendario dei controlli
+la chat è online da un mese, che manutenzione le serve
+attività ricorrenti
 
 [saving]
 salvare è pubblicare?
@@ -3244,6 +4026,24 @@ leggo visualizza al posto di modifica
 serve l'approvazione di qualcuno prima che esca
 rischio di combinare guai cliccando in giro
 entro un minuto
+se premo salva lo vedono subito i visitatori?
+si può salvare senza pubblicare
+tenere in sospeso una modifica fino a lunedì
+il pulsante c'è ma premendolo esce solo un messaggio sul mio ruolo
+se sto per eliminare qualcosa per sbaglio mi avvisa prima?
+la finestra rossa chiede se voglio eliminare davvero
+quali azioni non hanno ritorno
+prima di cominciare, cosa devo sapere per non fare danni
+ho salvato pochi secondi fa e sul sito è ancora come prima
+modifica immediata o programmata
+bozza nascosta da finire domani
+ho paura che salvando cambi qualcosa per tutti
+salvare vale anche come mettere online?
+conferma prima di cancellare
+sono abituata a salvare e poi pubblicare, qui come funziona
+come si salva
+devo salvare
+le modifiche si vedono subito
 
 [operators]
 come funziona l'operatore
@@ -3262,6 +4062,24 @@ può essere il bot a proporre un essere umano?
 mi è arrivata una richiesta senza che la persona avesse confermato
 primo giorno come operatore
 in che momento la palla passa a noi
+in un minuto, cosa fa un operatore della chat
+come arriva da noi una persona che vuole parlare con qualcuno
+il cittadino scrive vorrei un impiegato, e poi cosa accade da noi
+perche non mi arriva nulla finché la persona non dice sì
+se la conferma è spenta la richiesta parte subito?
+quando l'assistente non ce la fa ci passa la persona?
+spiegazione breve per le colleghe dello sportello che iniziano lunedì
+schema della staffetta tra macchina e impiegato
+da che momento una richiesta compare nella nostra lista
+la richiesta nasce dal visitatore o dall'assistente?
+capire il meccanismo delle richieste prima di usarlo
+come ci dividiamo il lavoro con il bot
+iter di una richiesta di operatore
+mi hanno messa a rispondere ai cittadini e non ho mai visto questo sistema
+il passaggio di mano visto dalla parte dell'ufficio
+come funziona la richiesta a un operatore
+come lavora un operatore
+cosa fa un operatore
 
 [take]
 prendi in carico
@@ -3280,6 +4098,24 @@ accettare una chat in arrivo
 cosa cambia dopo che mi assegno una richiesta
 non voglio che parta un saluto ogni volta che entro
 un'altra impiegata è stata più veloce di me a prenderla
+come faccio a dire che questa chat la seguo io
+da quando smette di scrivere l'assistente
+rispondo direttamente senza prendere in carico, va bene?
+togliere il ciao automatico con il mio nome
+la richiesta ha il nome di un collega, posso entrare lo stesso?
+prendo la chat e il cittadino viene salutato?
+mettere in silenzio il bot per rispondere di persona
+diventare responsabile di una conversazione
+un attimo prima di me l'ha presa un altro
+il saluto parte nella lingua del visitatore?
+posso intervenire mentre l'assistente sta ancora scrivendo
+dopo averla presa la conversazione dove finisce
+la stessa persona la seguivo già, la saluta di nuovo?
+subentrare al robot
+da questo momento tocca a me rispondere, cosa premo
+prendere in carico
+cosa succede quando prendo in carico
+una richiesta già presa
 aprire una richiesta
 entrare in una chat in corso
 
@@ -3300,6 +4136,24 @@ aiuto per rispondere più in fretta
 da quali pagine attinge la proposta per l'operatore
 ritoccare il testo generato prima di spedirlo
 ho premuto bozza e propone una domanda da fare al cittadino, perché
+l'ia mi prepara la risposta e io la correggo
+la bozza la legge il visitatore prima che la invii?
+che tono usa la bozza, sembra scritta da un impiegato?
+c'è un buco tra parentesi quadre da riempire nel testo proposto
+generare un testo per il cittadino
+la bozza guarda le stesse pagine dell'assistente?
+mi serve un testo in tedesco per un cliente straniero, lo scrive lei?
+la proposta dice che verificherò, perché
+posso chiedere una seconda bozza se la prima non va
+perché la bozza è di poche righe
+se cambio pagina il testo generato resta salvato?
+cosa vuol dire check seguito da due punti nella proposta
+non mi piace scrivere, l'ia può farlo al posto mio?
+proposta di risposta
+il suggerimento per l'operatore legge tutta la chat o solo l'ultima domanda
+bozza dell'ia
+far scrivere la risposta all'ia
+usare la bozza
 
 [visitor]
 cosa vede il cittadino
@@ -3318,6 +4172,25 @@ può lasciare i recapiti se siamo pieni
 come si presenta il mio intervento nella sua finestrella
 gli esce richiesta inviata, e dopo?
 vista del visitatore
+che messaggio legge il paziente dopo aver chiesto una persona
+come appare al cittadino la mia risposta
+nella sua finestra si vede chi gli sta rispondendo?
+scade l'attesa e nessuno ha risposto, lui che cosa trova
+il pulsante cambia in richiesta inviata
+vede da quanti minuti sta aspettando?
+l'utente può cambiare idea e tornare all'assistente
+mentre aspetta noi l'assistente continua a rispondergli?
+se risponde no alla domanda sull'operatore cosa succede nella sua chat
+schermata del cliente durante l'attesa
+guardare la chat con gli occhi di chi ci scrive
+quando restituisco la conversazione all'assistente lui cosa legge
+sente un segnale quando gli rispondo e sta guardando un'altra pagina?
+passi che vive il visitatore dalla richiesta alla chiusura
+gli appare qualcosa mentre io digito
+cosa vede il visitatore
+cosa legge chi aspetta un operatore
+cosa vede il cittadino mentre aspetta
+cosa succede dalla parte del visitatore
 
 [manners]
 buone maniere in chat
@@ -3336,6 +4209,24 @@ esempio di primo messaggio da mandare quando subentro
 linee guida per chi sta allo sportello virtuale
 mi stanno dettando il numero della carta, come li fermo con garbo
 quanto deve essere lungo quello che scrivo
+come saluto una persona in chat
+tono da usare con un cittadino anziano
+posso chiedere la data di nascita per cercare la pratica?
+allegare il link al modulo ufficiale quando rispondo
+sto ancora cercando l'informazione, cosa gli scrivo intanto
+parole semplici al posto del burocratese
+la paziente mi racconta la sua malattia in chat, come mi comporto
+una risposta gentile a chi si lamenta
+quando rispondo io do del lei o del tu?
+scrive in inglese, in che lingua gli rispondo
+mai dare per certo un esito
+identificare la persona senza chiedere documenti in chat
+galateo dello sportello in chat
+come concludo la conversazione in modo cortese
+ricontrollare numeri e date prima di premere invia
+come scrivere a un cittadino
+consigli per rispondere bene
+che tono usare con le persone
 
 [donts]
 errori da evitare
@@ -3354,6 +4245,23 @@ fidarsi ciecamente del testo generato
 segnare risolta una richiesta a vuoto, che cosa legge la persona
 sbagli tipici degli operatori alle prime armi
 leggere per curiosità i file mandati dai pazienti
+cosa può mettere nei guai un operatore
+salvare sul desktop la foto mandata da un paziente
+inoltrare la conversazione sul telefono personale
+dimenticare una chat in corso a fine turno
+mandare la bozza senza rileggerla
+marcare come risolta senza scrivere nulla al cittadino
+incollare una chat in una mail al responsabile
+divieti per chi risponde in chat
+fotografare lo schermo con la chat di un cittadino
+stampare gli allegati dei cittadini è permesso?
+mi allontano mezz'ora con una persona in linea, che cosa rischio
+parlare dei casi dei cittadini nel gruppo whatsapp dei colleghi
+cattive abitudini
+aprire allegati che non servono per aiutare la persona
+una collega chiude le richieste senza dire niente, è un problema?
+cosa non devo fare
+cosa non scrivere in chat
 
 [no-button]
 manca prendi in carico
@@ -3372,6 +4280,22 @@ quanto tempo gli lascio se tace
 domande frequenti degli operatori
 abbiamo scritto nello stesso istante, chi dei due va avanti
 la mia collega ha la casella per il testo e io no
+il cittadino non scrive da dieci minuti, che faccio
+ha lasciato la pagina prima che rispondessi
+come scarico la foto che ha mandato l'utente
+siamo entrati in due nella stessa conversazione
+messaggio di chiusura per chi è sparito
+chi tiene la chat se l'abbiamo presa insieme
+l'allegato del visitatore dove si apre
+ho scritto e dall'altra parte silenzio
+la persona scrive e poi tace, quante volte la sollecito?
+dubbi più comuni di chi risponde in chat
+il visitatore può mandarmi un documento mentre lo seguo io?
+la collega scriveva nella mia stessa chat, chi si ritira
+l'utente se n'è andato, è corretto chiudere?
+un'immagine inviata in chat, la posso ingrandire?
+non trovo il pulsante per rispondere
+manca il pulsante prendi in carico
 manca il pulsante per rispondere
 non vedo il campo per scrivere la risposta
 
@@ -3392,6 +4316,21 @@ cosa deve fare il gruppo web per mostrare contenuti agli iscritti
 funzione lato server
 il campo sub va riempito con cosa
 si può mettere il segreto nel javascript della pagina?
+il portale riconosce l'utente, la chat come lo viene a sapere
+creare il token per gli utenti registrati
+istruzioni per gli sviluppatori sull'accesso degli utenti
+collegare l'area clienti alla chat
+quanto può durare il token firmato
+contenuti per gruppi, il sito deve comunicare i gruppi dell'utente
+cosa deve programmare il gruppo web se la chat è solo per iscritti
+autenticazione del visitatore
+il registro elettronico deve dire alla chat chi è lo studente
+funzione da mettere sul server per firmare
+l'utente esce dal sito, la chat se ne accorge?
+scadenza exp del jwt
+il segreto può stare in un repository?
+mi hanno dato una stringa segreta insieme al widget, a chi la consegno
+dire alla chat che è entrata la signora con la tessera socio
 
 [csp]
 content security policy
@@ -3410,6 +4349,21 @@ errore rosso in f12 che parla di policy violata
 la mascotte non appare, c'entra la csp?
 il sistemista vuole sapere cosa mettere in whitelist
 header di sicurezza
+la policy di sicurezza del sito non lascia caricare la chat
+aggiungere il server dell'assistente alle regole csp
+che righe mette il sistemista nell'intestazione del server web
+immagini del widget bloccate dal browser
+domini da autorizzare per lo script
+connect-src serve davvero?
+l'icona viene da un altro sito, cosa aggiungo a img-src
+il nostro ente ha la csp attiva, la chat funzionerà?
+logo sul pulsante rotto per una regola del server web
+permettere al sito le chiamate verso il server dell'assistente
+unsafe-inline è necessario?
+regola di sicurezza che blocca gli script esterni
+chi cura il sito parla di header csp, cosa gli rispondo
+blocked by content security policy
+il webmaster dice che la mascotte viola una direttiva
 
 [page-context]
 contesto della pagina
@@ -3428,6 +4382,23 @@ quante etichette si possono passare al massimo
 nascondere da quale pagina parte la domanda
 far sapere al bot che uno è nella parte pagamenti
 chiedono «come si compila questo modulo» e lui dovrebbe sapere quale
+l'assistente capisce da quale pagina gli scrivono?
+dalla pagina dei tributi deve capire che si parla di tributi
+passare etichette come profilo o sezione
+l'indirizzo della pagina con il codice pratica viene salvato?
+che cosa sa l'assistente della pagina aperta dal cliente
+risposte diverse a seconda della sezione del sito
+posso mettere il nome del cliente nelle etichette?
+informazioni che la pagina passa all'assistente
+chiede di questo bando e lui non capisce quale
+titolo della pagina inviato con la domanda
+attributi sezione e profilo in javascript
+limite di venti etichette
+sapere dove si trova il visitatore quando scrive
+un genitore scrive dalla pagina mensa, il bot lo sa?
+query string esclusa, che significa
+la chat sa in che pagina siamo
+sa quale pagina guarda il visitatore
 
 [uninstall]
 rimuovere la chat dal sito
@@ -3446,6 +4417,24 @@ il nostro bottone personalizzato apre ancora la chat sospesa
 smettere per sempre
 si può togliere senza chiamare chi ha fatto il sito
 abbandoniamo il servizio, cosa va ripulito
+cancellare la chat dal sito una volta per tutte
+chiudiamo il progetto, come togliamo la finestra
+il webmaster ha tolto lo script ma il pulsante si vede ancora
+togliere il codice e buttare via i file rimasti
+cosa dico al gestore del sito per levarla del tutto
+quale riga va cancellata dal modello di pagina
+dopo la rimozione dal sito le conversazioni restano in console?
+eliminare anche il file php del widget
+smantellare il chatbot
+sostituiamo la chat con quella di un altro fornitore
+il codice si può lasciare nel sito anche se non la usiamo più?
+rimozione della chat dal portale
+addio assistente, come si fa pulizia
+la sperimentazione è finita e la giunta ha detto di toglierla
+togliere lo script e non solo nascondere il pulsante
+togliere del tutto la chat
+disinstallare la chat
+eliminare il codice dal sito
 cancellare la chat dal sito per sempre
 
 [what]
@@ -3465,6 +4454,23 @@ sostituisce lo sportello o lo affianca
 vantaggi per un ente
 gli chiedono una ricetta di cucina, risponde?
 in pratica è un motore di ricerca o parla davvero
+che roba è questa chat che ci hanno messo sul sito
+spiegare all'assessore in parole povere a cosa serve
+risponde solo con quello che scriviamo noi?
+può vedere i voti degli studenti o le cartelle dei pazienti?
+ci si può fidare di quello che dice?
+che cosa aspettarsi e che cosa no
+quando non sa aiutare c'è una persona?
+compiti dell'assistente virtuale
+introduzione per chi non ne ha mai sentito parlare
+conosce le notizie di oggi o solo il nostro sito?
+due parole sul servizio per un giornalista
+è adatto anche a una piccola biblioteca?
+la consigliera chiede cos'è questo assistente
+è un programma, un sito o una persona che risponde
+che vantaggio ne ha chi visita il sito
+che cos'è questa console
+cos'è l'assistente
 
 [words]
 glossario dei termini
@@ -3482,9 +4488,30 @@ quanti token fa una parola
 in riunione parlavano di alias e modelli e non ho capito niente
 mi spieghi il gergo
 cosa si intende per tipo di modello
+che significa alias
+fonte, widget, assistente, non distinguo le parole
+token spiegato a chi non è informatico
+terminologia della console
+ho trovato una parola che non conosco nella guida
+vocabolario per la segretaria
+un token è una parola o una lettera?
+cosa chiamate widget, la finestra o il bottone?
+chiarire i nomi usati nelle riunioni con i tecnici
+sigle e termini
+lista delle parole usate nel programma
+come si chiama in gergo la finestrella della chat
+definizione di inoltro a un operatore
+cos'è un modello di ia in parole semplici
+il tecnico dice widget e token come se fosse ovvio
+cos'è un token
+cosa vuol dire api
+cosa vuol dire modello
 
 [together]
 differenza tra widget e assistente
+come stanno insieme le cose
+cos'è un widget
+differenza tra assistente e chat
 differenza tra assistente e widget
 che differenza c'è tra assistente e chat del sito
 assistente, widget, fonte: come si legano
@@ -3519,6 +4546,23 @@ chi scrive materialmente il testo che legge il cliente
 ricerca e scrittura
 prima sceglie i brani e poi li mette insieme, giusto?
 in che punto entra in gioco il modello di ia
+da dove parte e dove arriva una domanda del visitatore
+a cosa si riferiscono i numerini dentro la risposta
+prima legge i documenti e dopo scrive?
+la risposta la inventa o la ricava dalle pagine
+cosa succede tra la domanda e la risposta
+chi sceglie i brani da usare
+mostrare ai colleghi come lavora l'assistente passo per passo
+il modello vede tutto il sito o solo qualche brano?
+come fa a trovare la pagina giusta tra tante
+meccanismo domanda, ricerca, risposta
+perché due persone ricevono risposte diverse alla stessa domanda
+cerca ogni volta o riusa le risposte date ad altri?
+in che modo l'ia trasforma le nostre pagine in una risposta
+tappe di una risposta
+la segretaria dell'assessore vuole capire come fa a rispondere
+come fa a rispondere
+da dove prende le risposte
 
 [enter]
 indirizzo della console
@@ -3537,6 +4581,23 @@ accedere con l'impronta invece che digitare
 la pagina dice che il browser è troppo vecchio
 il bottone accedi con single sign-on è per me?
 gli amministratori sono obbligati alla doppia verifica
+dove trovo il sito della console
+quale indirizzo scrivo nel browser per lavorare
+ho il link per la prima password, lo apro e poi?
+il mio browser è vecchio, la console si apre lo stesso?
+usa una passkey, che vuol dire
+che app mi serve per il codice di accesso
+nuova collaboratrice, da dove mi collego la mattina
+salvare la pagina della console tra i preferiti
+primo collegamento, che cosa devo avere sottomano
+la password la scelgo io o me la date voi?
+mi chiede un codice dopo la password
+quale pulsante premo se l'ente ha un accesso unico
+si può lavorare da casa sulla console?
+pagina per entrare
+basta l'indirizzo e-mail dell'ufficio per collegarmi?
+come si entra nella console
+accedere alla console
 
 [first-steps]
 primi passi
@@ -3555,6 +4616,22 @@ la configurazione iniziale legge fino a 200 pagine, bastano?
 avviamento del servizio
 completare l'impostazione di base
 che cosa mi devo procurare prima di cominciare
+che ordine seguo dopo l'installazione
+ci hanno appena attivato il servizio, qual è la prima cosa
+collego prima il modello o prima le pagine del sito?
+configurazione rapida, che cosa crea
+la procedura mi fa tre domande iniziali, cosa rispondo
+completare i cinque passaggi iniziali
+quanto ci vuole per avere una chat di prova funzionante
+console vuota, da dove iniziare
+primo avvio per un piccolo comune
+mettere in piedi il servizio dal nulla
+dopo la configurazione rapida cosa resta da fare
+sequenza di avvio
+non sono pratica di informatica, riesco a impostarlo da sola?
+creare tutto in una volta con il percorso guidato
+impostazione iniziale per una biblioteca
+cosa faccio per prima cosa
 
 [data]
 quali dati raccoglie
@@ -3573,6 +4650,26 @@ il garante ci chiede che cosa trattiamo
 categorie di dati
 valutazione d'impatto
 teniamo traccia anche del riepilogo fatto per gli operatori?
+cosa resta registrato quando un paziente scrive
+trattiamo dati personali anche se la chat è anonima?
+che cosa si sa di un visitatore che non si registra
+tra i dati c'è anche la pagina da cui si scrive?
+voci da elencare tra i dati trattati
+le risposte degli impiegati fanno parte dei dati trattati?
+si racolgono nome e cognome?
+informazioni memorizzate per ogni conversazione
+gli allegati rientrano nei dati trattati?
+lingua e fuso orario del visitatore, perché li prendete
+quali dati tecnici arrivano insieme alla domanda
+alunni minorenni, che cosa si raccoglie di loro
+che dati abbiamo su chi usa la chat con il login
+chi risponde della privacy chiede una tabella dei dati raccolti
+tipi di dati
+quali dati si raccolgono
+quali dati dei visitatori salviamo
+che dati restano di chi scrive
+quali informazioni personali ci sono
+che cosa si registra di una persona
 
 [masking]
 oscurare i dati personali
@@ -3591,6 +4688,24 @@ limiti dell'oscuramento
 un numero di pratica è stato scambiato per un telefono
 anche quello che digitiamo noi impiegati viene coperto?
 è già attivo di partenza o bisogna spuntare qualcosa per nascondere i dati
+nascondere le e-mail scritte dai visitatori
+un paziente ha scritto il codice fiscale, lo vediamo noi?
+l'oscuramento va acceso per ogni assistente?
+con l'oscuramento attivo il modello vede lo stesso il telefono?
+nomi e cognomi restano visibili anche con l'oscuramento?
+asterischi al posto dei dati personali
+cancella i dati personali prima di salvare o dopo?
+una data di nascita viene coperta?
+partite iva e iban, li riconosce da sola?
+ha oscurato un codice che ci serviva
+proteggere chi scrive troppi dettagli su di sé
+l'oscuramento vale anche per il testo dei file allegati?
+diagnosi e indirizzi di casa non vengono mascherati?
+filtro automatico sui dati personali
+i messaggi vecchi vengono oscurati se lo attivo adesso?
+nascondere i dati personali
+oscurare i numeri di telefono
+codici fiscali nelle chat
 
 [where]
 dove stanno i dati
@@ -3609,6 +4724,25 @@ il ced chiede con che algoritmo sono protette le password dei servizi collegati
 database unico
 il testo delle chat è criptato o in chiaro?
 le copie fuori sede quanto durano
+su quale server sono le conversazioni dei cittadini
+i dati restano in italia?
+se rubano il server riescono a leggere le chat?
+copie di backup con dentro dati cancellati
+al produttore del software resta una copia dei dati?
+il paese dove sono salvate le chat
+posizione dell'archivio delle chat
+dobbiamo chiedere all'hosting di cifrare il disco?
+i dati stanno nel nostro ced o da un fornitore
+cancello oggi, per quante settimane restano nelle copie
+le password dei sistemi collegati come vengono salvate
+in quale database finiscono gli allegati
+backup fuori sede
+chi risponde della privacy chiede in che macchina è custodito tutto
+luogo di conservazione
+dove sono salvati i dati
+su quale server
+in che paese sono i dati
+dove si trova il database
 
 [receivers]
 chi riceve i dati
@@ -3627,6 +4761,24 @@ con il modello locale resta tutto dentro le nostre mura
 nomina a responsabile esterno, per quali soggetti serve
 sub-responsabili del trattamento
 quando preparo una bozza il testo del cittadino viene inviato fuori?
+i messaggi dei cittadini vengono mandati a qualcuno?
+a chi arrivano le domande quando usiamo claude
+aziende esterne che vedono il testo delle chat
+che cosa riceve il fornitore dell'ia oltre alla domanda
+la ricerca per significato usa un'altra società?
+un webhook manda i dati dei cittadini a un altro programma
+telegram riceve tutto quello che scrivono le persone?
+la foto di un documento allegata arriva al fornitore dell'ia?
+i dati escono dal nostro server?
+elenco dei fornitori che trattano i messaggi
+a chi vengono comunicati i dati
+se un genitore scrive il nome del figlio, chi lo riceve
+quali informazioni condividiamo con openai
+flussi verso l'esterno
+quando cerca nei siti ufficiali passa le parole a qualcuno?
+a chi vanno i messaggi
+quali aziende vedono le chat
+i messaggi vanno a openai
 
 [security]
 misure di sicurezza
@@ -3645,6 +4797,26 @@ argomenti e termini bloccati
 uno ci manda mille messaggi al minuto apposta per farci spendere
 le connessioni sono protette con https
 quanto dura una sessione di chat
+come vi difendete se qualcuno attacca la chat
+la chat gira soltanto sui domini che autorizziamo?
+i contenuti riservati sono filtrati prima che l'ia li veda?
+tentativi di aggirare le istruzioni dell'assistente
+i file caricati dai visitatori vengono controllati?
+elenco delle protezioni tecniche attive
+scheda di sicurezza informatica per l'ente
+quanto è sicura la piataforma
+insulti e richieste pericolose, le blocca?
+traffico cifrato tra il browser e il server
+codice malevolo dentro una risposta
+freno ai costi in caso di attacco
+cosa succede se provano a forzare il bot
+valutazione dei rischi informatici della chat
+protezioni di serie e protezioni facoltative
+la chat è sicura
+come è protetto il sistema
+misure di sicurezza della chat
+siamo protetti dagli attacchi
+le chiavi sono cifrate
 
 [browser]
 usa i cookie?
@@ -3663,6 +4835,24 @@ che succede in navigazione anonima
 il consulente cookie ha trovato un identificativo casuale, a che serve
 tracciamento degli utenti
 elementi salvati nel telefono di chi ci visita
+cosa lascia la chat nel browser di chi la usa
+identificativo casuale salvato nel computer
+dopo quante ore scade il token di sessione del visitatore
+esco dal portale, chi si siede dopo di me vede la mia chat?
+dati conservati sul dispositivo del visitatore
+svuotare la memoria della chat dal browser
+ritrova la conversazione senza cookie, come fa?
+elementi nella memoria locale e a cosa serve ciascuno
+un lettore della biblioteca teme di essere tracciato dalla chat
+per quanto restano sul computer gli avvisi già visti
+sigla che dice se l'utente era anonimo o autenticato
+session storage o local storage, quale usa la chat
+la lingua scelta viene ricordata alla visita seguente?
+se cancello la cronologia del browser per la chat sono una persona nuova?
+che tracce restano sul portatile di un genitore dopo la visita
+cosa salva nel browser
+cookie della chat
+dati sul computer del visitatore
 
 [disclosure]
 obblighi dell'ai act
@@ -3681,6 +4871,24 @@ cosa prevede la legge per i chatbot
 mostrare sempre il disclaimer
 se non compilo l'avvertenza cosa esce
 il testo completo si apre cliccando sulla riga breve?
+dobbiamo avvisare che risponde un'intelligenza artificiale?
+sigla ia vicino al nome
+la legge europea ci obbliga a scrivere che è un'ia?
+scegliere dove appare l'avvertenza, all'inizio o in fondo
+l'avviso predefinito basta o ne scriviamo uno nostro?
+se l'avviso sull'ia non è mostrato siamo in regola?
+i cittadini devono capire che non è una persona
+normativa ue sulla trasparenza dei chatbot
+il responsabile privacy vuole un'avvertenza più lunga
+avvertire che le risposte sono generate e possono essere sbagliate
+etichetta di contenuto generato dall'ia
+l'avviso sull'ia esce nella lingua del visitatore?
+disclaimer obbligatorio
+che cosa prevede bruxelles per chi usa un assistente automatico
+avviso che si parla con un sistema automatico
+dire che è un'intelligenza artificiale
+avviso che risponde l'ia
+obbligo di trasparenza
 
 [privacy-text]
 testo per l'informativa
@@ -3699,6 +4907,23 @@ gdpr, cosa pubblicare
 una formula già scritta per la ricerca nei siti ufficiali
 quali frasi servono in base alle funzioni attive
 informativa da aggiornare
+che frase aggiungo se è attivo il passaggio a un operatore
+abbiamo acceso gli allegati, cosa scrivo nell'informativa
+tabella delle funzioni attive e delle frasi per la privacy
+il modello tratta i dati fuori dall'ue, come lo dichiaro
+usiamo telegram, serve una riga in più nell'informativa?
+frasi da aggiungere caso per caso
+dettatura vocale attiva, va detto nell'informativa?
+memoria degli utenti registrati, che formula uso nella privacy
+helpdesk collegato, quale integrazione serve all'informativa
+cambiato fornitore di ia, che frase modifico nella pagina privacy
+un secondo fornitore per la ricerca va citato nell'informativa?
+riga sulle garanzie contrattuali per il paese extra ue
+ogni opzione accesa richiede una frase?
+ho attivato una funzione nuova, devo ritoccare l'informativa?
+che cosa va dichiarato nell'informativa a seconda di cosa usiamo
+cosa scrivere nell'informativa
+informativa privacy della chat
 
 [unknown]
 non ho trovato nulla
@@ -3717,6 +4942,24 @@ non trova le tariffe
 su certi temi allarga le braccia, eppure abbiamo il pdf
 sa tutto della tari ma niente della carta d'identità, come mai
 nelle fonti che posso consultare non c'è, ma non è vero
+non sa rispondere su una cosa banale
+la pagina esiste, perché risponde che non trova nulla
+ho aggiunto la fonte ma l'assistente dice ancora di non sapere
+dichiara di non avere informazioni sulla mensa
+non trova gli orari della biblioteca
+troppo spesso dice mi dispiace non lo so
+contenuto presente e risposta assente
+chiedono del bonus e lui non trova niente
+fonte riservata e visitatore anonimo, per questo non risponde?
+una studentessa chiede delle borse di studio, nessun risultato
+che cosa controllo quando non trova una risposta
+il pdf è caricato eppure dice di non avere l'informazione
+ieri lo sapeva, oggi no
+la risposta è sempre che nelle fonti non c'è nulla
+allo sportello mi dicono che la chat non sa niente dei passaporti
+dice che non lo sa
+non trova la risposta
+risponde che non ha trovato nulla
 
 [slow]
 risposte lente
@@ -3735,6 +4978,23 @@ modello più rapido
 i puntini girano e non esce testo
 tempi di risposta alti
 da cosa dipende il ritardo
+i visitatori aspettano troppo la prima parola
+preparo la risposta resta a lungo sullo schermo
+il modello locale è lento, è colpa del server?
+dove vedo quanto tempo passa prima che risponda
+rallentamenti al mattino
+ci mette venti secondi per un saluto
+rendere più svelte le risposte
+molto traffico, qualche secondo di attesa
+chiedere più potenza all'assistenza tecnica
+lento soprattutto con le domande lunghe
+i colleghi dicono che la chat è addormentata
+risposte che arivano in ritardo
+latenza alta
+prima prova un modello guasto e poi quello buono, si perde tempo
+uno studente ha contato quaranta secondi prima del testo
+è lento a rispondere
+ci mette tanto a rispondere
 troppo lente le risposte
 perché ci mette tanto
 impiega troppo tempo a rispondere
@@ -3757,6 +5017,24 @@ perché elenca estratti anziché riassumere
 è diventato stupido, incolla roba dal sito e basta
 le risposte non sono discorsive, solo ritagli tra virgolette
 non c'è nessun modello linguistico collegato, si nota?
+mostra pezzi delle pagine senza spiegare niente
+perché non riassume più
+tutto a un tratto risponde con brani copiati
+a mezzogiorno finisce i token e poi cita e basta
+tornare alle risposte scritte normali
+ecco cosa ho trovato, e poi un elenco di pezzi
+come esco dalla modalità solo citazioni
+il limite di oggi è esaurito, domani torna normale?
+mi mostra un collage di frasi del sito
+l'assistente sembra aver perso la parola, incolla testi
+a un cittadino ha risposto con paragrafi del regolamento
+virgolettati al posto di una spiegazione
+si limita a riportare righe dal sito
+da stamattina niente discorsi, solo passaggi delle nostre pagine
+perche mi dà brani e non una frase sua
+risponde solo con citazioni
+copia pezzi di pagina
+non scrive frasi sue
 
 [unavailable]
 assistente non disponibile
@@ -3775,6 +5053,22 @@ perché un utente è stato fermato dopo tanti invii
 il servizio di intelligenza artificiale non è al momento disponibile
 fuori uso durante l'aggiornamento
 dice di riprovare più tardi, quanto tardi?
+i cittadini leggono che l'assistente al momento non è disponibile
+messaggio riprovare più tardi nella chat
+da qualche minuto ogni domanda finisce in un messaggio di errore
+si è fermata a metà frase
+disservizio di pochi secondi
+che cosa vuol dire troppi messaggi
+aggiornamento del server in corso?
+errore di rete, è il telefono del cliente?
+nessun modello ha potuto rispondere
+significato delle frasi di errore nella chat
+ci ha messo troppo e ha rinunciato a rispondere
+perché a volte chiede al visitatore di riprovare
+sospeso o guasto, come lo distinguo dal messaggio
+una mamma ha mandato la foto di un errore uscito nella chat
+database fermo
+dice che il servizio non è disponibile
 
 [login-notice]
 chiede il login a tutti
@@ -3793,6 +5087,23 @@ perché un cittadino legge che deve autenticarsi
 togliere la richiesta di login
 token che dura più di un'ora
 una mamma collegata al portale vede comunque l'invito ad accedere
+la chat dice di accedere al sito ma noi la vogliamo pubblica
+il sito mi saluta per nome ma la chat mi vuole autenticato
+i visitatori non hanno la casella dove scrivere
+messaggio di accesso al posto della chat
+gli utenti si lamentano che devono registrarsi per fare una domanda
+dopo il nuovo segreto la chat respinge gli iscritti
+il gruppo web non chiama identify
+come mai solo alcuni vedono l'invito ad accedere
+il campo per la domanda è sparito, c'è solo accedi
+è normale che chiuda la porta a chi non è registrato?
+il token del sito scade troppo tardi e viene respinto
+prima funzionava per tutti, ora pretende il login
+genitori che leggono occorre accedere al sito
+credenziali valide sul sito ma non per la chat
+invito ad autenticarsi che non dovrebbe esserci
+i visitatori vedono accedi
+chiede di accedere per scrivere
 
 [failed-tests]
 domanda non superata
@@ -3811,6 +5122,23 @@ frase attesa troppo rigida
 si aspettava il passaggio a una persona e non è avvenuto
 come capisco quale verifica non è andata
 bocciata per una virgola
+il test dice non superata ma la risposta mi pare corretta
+ho scritto in deve contenere una frase intera, sbaglio?
+deve citare fallisce perché abbiamo rinominato la pagina
+nel test ha risposto a una domanda che doveva bloccare
+una domanda di prova continua a fallire, cosa aggiusto
+la risposta differisce da quella di riferimento
+correggo la domanda di prova o correggo la fonte?
+il numero è scritto in lettere e il test non lo riconosce
+parole diverse ma senso uguale, eppure il punteggio è basso
+perché la verifica sulla fonte citata non passa
+domanda di prova scritta male
+ieri superata, oggi no, senza aver toccato nulla
+causa probabile di un test fallito
+nel test doveva cedere il posto a un operatore
+comportamento atteso impostato male, lo cambio?
+le domande di prova non passano
+test non superati
 
 [trouble]
 e-mail o password errate
@@ -3829,6 +5157,21 @@ console bloccata
 errori della console
 ieri entravo e oggi mi dice di chiedere a un proprietario
 sintomi e cause dei problemi quando si lavora nel pannello
+la password è giusta ma non entro
+quanto aspetto dopo aver sbagliato la password troppe volte
+codice dell'app rifiutato
+la pagina della console resta vuota
+devo rifare l'accesso più volte al giorno
+salvataggio non riuscito con un messaggio rosso
+messaggi di errore dentro il pannello di gestione
+orologio del telefono indietro, i codici non vanno
+mi ha disconnesso mentre scrivevo
+un'altra persona ha modificato la stessa pagina mentre salvavo
+non carica le pagine del pannello
+sessione scaduta
+dove trovo il significato di un errore della console
+mi rifiuta l'accesso da stamattina
+tasto salva che non risponde
 
 [support]
 chiamare l'assistenza tecnica
@@ -3847,6 +5190,23 @@ risultano esportazioni che nessuno di noi ha fatto
 contattare il supporto
 non raggiunge un server della nostra rete interna
 voci sconosciute nel registro
+quando chiamo i tecnici e quando no
+cosa scrivo nella mail all'assistenza
+ho incollato una chiave in una chat pubblica
+il servizio è fermo da un quarto d'ora, chi avviso
+dettagli da raccogliere prima di telefonare
+non si carica più nulla per nessuno di noi
+forse ci hanno violato il sistema
+non si possono più caricare file, spazio esaurito
+segnalare un malfunzionamento con data e ora
+un problema che non riusciamo a risolvere da soli
+una chiave è finita in mani sbagliate, che faccio subito
+numero da chiamare se tutto si blocca
+gli errori aumentano da ieri, apro una segnalazione?
+l'avviso rosso non se ne va, passo la palla ai tecnici
+quali problemi competono ai tecnici
+a chi chiedo aiuto
+contattare l'assistenza
 
 [look]
 icona del pulsante tondo
@@ -3867,6 +5227,22 @@ vorrei che rispondesse soltanto in italiano e in inglese, non in tutte le lingue
 prima di scrivere il visitatore deve cliccare confermo sulla privacy
 versione scura della chat
 far scorrere le domande suggerite accanto al bottone
+mostrare la foto del nostro edificio nell'intestazione della chat
+scrivere un disservizio in cima alla chat
+il bottone deve mostrare la scritta solo quando ci passo sopra
+stile istituzionale per la finestra sul sito
+il personaggio sopra il saluto
+spegnere l'animazione del pulsante
+sei link utili nella prima schermata
+testo introduttivo prima delle domande
+l'immagine del pulsante non si carica e vedo il fumetto
+cuffie, stella o punto interrogativo sul bottone
+sottotitolo della chat
+richiedere la presa visione della privacy ogni sei mesi
+riga che avvisa quando sta rispondendo una persona
+sotto una risposta in inglese dire che il testo ufficiale è in italiano
+l'ufficio comunicazione vuole un invito diverso accanto al pulsante
+scegliere in quali lingue risponde
 cambiare l'aspetto della chat
 cambiare icona della chat
 cambiare l'immagine sul pulsante
@@ -3910,6 +5286,22 @@ far diventare un bottone il link di prenotazione
 cambiare la scritta «parla con un operatore»
 rigoroso o permissivo
 proporre altre domande di approfondimento dopo ogni risposta
+istruzioni per dire all'assistente come comportarsi
+modello di partenza per il negozio online
+vietargli di parlare dei concorrenti
+cambiare il testo grigio scrivi qui la tua domanda
+memoria tra una conversazione e l'altra
+regolare i minuti prima che la richiesta di operatore scada
+rifiutare le domande che contengono certe parole
+senza ia cita pagine che non c'entrano, rigoroso aiuta?
+far seguire una procedura a questo assistente
+il nome che i visitatori leggono in cima alla chat
+spegnere le domande di approfondimento
+togliere la conferma sì o no prima dell'operatore
+nota della modifica, cosa ci scrivo
+impostazioni avanzate dell'assistente, le lascio stare?
+sostituire una risposta che contiene una parola bloccata
+sbaglia l'ora quando dice se siamo aperti, è il fuso?
 
 [dashboard]
 cosa vogliono dire il verde e il rosso vicino ai numeri
@@ -3929,6 +5321,23 @@ nel file dei consumi c'è una riga senza nome, che roba è
 tempi di risposta e prestazioni
 decimali con la virgola nel file delle statistiche
 l'ultimo mese nel file sembra incompleto
+cosa significano i cinque numeri in cima
+come viene contata una conversazione risolta
+grafico a barre della prima pagina
+la lista da controllare segnala fonti vecchie e persone in attesa
+una riga al mese nel file dei consumi
+consumi per singolo widget
+è in verde anche se il numero è sceso, perché
+riquadri della panoramica
+domande non riuscite nel foglio esportato
+il foglio con i dati del periodo si apre male in excel
+come va l'assistente rispetto al trimestre scorso
+quota di conversazioni senza intervento umano
+consumi e prestazioni è chiuso, lo devo guardare?
+valutazioni positive in calo
+le ore nel file esportato seguono il nostro orario?
+a cosa serve la panoramica
+numeri in alto nella panoramica
 
 [insights]
 raggruppare le domande per argomento
@@ -3948,6 +5357,24 @@ lanciare l'analisi degli argomenti costa token?
 risolta dall'assistente vuol dire che la persona era contenta?
 temi che vanno peggio
 l'analisi copre meno giorni di quelli che ho scelto in alto
+le dieci cose che ci chiedono di più
+su quali temi l'assistente va male
+l'elenco delle domande rimaste senza contenuto
+scrivere la risposta partendo da una lacuna
+perché il visualizzatore non vede le domande delle persone
+soddisfazione bassa, come la leggo
+l'ufficio comunicazione vuole sapere quali pagine scrivere
+analizzare gli ultimi 30 giorni per tema
+risposte bocciate dagli utenti con il commento
+cosa cercano nel sito senza trovarlo
+l'analisi manda le domande all'ia?
+traccia per un nuovo articolo
+capire i bisogni dei lettori dalle domande fatte
+quali strumenti vengono usati di più
+un tema porta il nome di una frase scritta da un visitatore
+a cosa serve la pagina analisi
+domande senza risposta
+argomenti più chiesti
 
 [connection]
 la chiave api non si legge più dopo averla salvata
@@ -3967,6 +5394,21 @@ quando si aggiornano le fonti anche i nostri documenti vanno al servizio esterno
 scrivere a mano il nome di un modello che non è in elenco
 passiamo da un proxy interno, conta come rete nostra?
 regione fuori dall'ue rifiutata
+quale fornitore scelgo nell'elenco
+la chiave che incollo va solo a quel fornitore?
+claude su un cloud europeo, cosa serve dal nostro account
+prova la connessione risponde funziona, e poi?
+server di modelli nella rete interna non raggiungibile
+prezzo in entrata e in uscita
+indirizzo del server che finisce con v1
+dove tratta i dati, cosa seleziono nel modulo
+che nome do al modello collegato
+il contratto copre i dati riservati, dove lo dichiaro
+è il nostro unico modello, basta standard?
+prezzo di listino o prezzo del nostro contratto
+claude collegato così non cerca sui siti ufficiali
+altro server compatibile con openai
+quali permessi deve avere la chiave sul cloud
 
 [models]
 differenza tra standard, veloce e privato
@@ -3987,6 +5429,23 @@ alias fast e private
 perche l'assistente non indica un modello preciso ma un tipo
 non configurato
 a cosa serve la pagina modelli di ia
+mettere claude davanti a openai nell'ordine
+quali compiti vanno al modello veloce
+disattivare un modello senza scollegarlo
+due tabelle nella pagina dei modelli, che differenza c'è
+togliere da un tipo un modello configurato sul server
+un tipo di modello tutto nostro per i test
+tre tipi di modello nella pagina, quale usano gli assistenti nuovi
+ultime cifre della chiave nella tabella
+un assistente può usare un modello e un altro uno diverso?
+supporta le immagini, cosa indica accanto al modello
+i modelli messi dai tecnici e quelli aggiunti da noi
+se sposto un modello con le frecce devo salvare?
+quale ia scrive le risposte ai cittadini
+elenco delle ia collegate
+colonna usato per
+a cosa servono i modelli
+tipi di modello
 
 [offices]
 scrivere gli argomenti di un ufficio
@@ -4007,6 +5466,22 @@ il visitatore risponde «non so»
 due uffici con lo stesso argomento
 argomento non accettato perché troppo generico
 il cittadino può cambiare destinatario dopo aver confermato?
+la frase di cosa si occupa, chi la legge
+il visitatore sceglie l'ufficio sbagliato
+smistare le domande tra anagrafe e tributi
+accanto a un ufficio compare non disponibile ora
+la biblioteca chiude prima del municipio, le do orari suoi?
+che parole scrivo come argomenti
+perché proprio quell'ufficio sta in cima all'elenco
+contatti dell'ufficio tecnico quando è chiuso
+il sistema manda le multe all'ufficio scuola
+troppe richieste restano senza ufficio
+limitare un assistente a due uffici soltanto
+richieste spostate spesso, argomenti da rivedere
+sigle in maiuscolo tra gli argomenti
+ufficio senza membri, chi riceve gli avvisi
+domanda a chi scrivere mostrata al cittadino
+far arrivare le pratiche edilizie direttamente all'urbanistica
 
 [shifts]
 fuso orario degli operatori
@@ -4027,6 +5502,23 @@ dopo quanti minuti il sito capisce che nessuno ha la console aperta
 gli utenti vedono il nome di chi è di turno?
 turno fino a mezzanotte
 chi scrive a sportello chiuso ha una scadenza o resta in elenco finché rispondiamo?
+che cosa legge chi chiede una persona la domenica
+la chat dice che una persona è disponibile fino alle 17
+fuori orario mostro i contatti o registro la richiesta?
+console chiusa e per il pubblico risultiamo assenti
+il visitatore lascia la richiesta di notte e la leggiamo lunedì
+il pallino accanto al pulsante dell'operatore
+testo diverso per chi arriva dopo la chiusura
+le richieste della notte scadono?
+gli orari degli operatori valgono per tutti gli assistenti?
+prossima apertura scritta sopra l'elenco
+chi esce dalla console smette subito di risultare presente?
+continua con l'assistente o lascia la richiesta
+vigilia di natale solo al mattino, giorno particolare
+il sito promette una persona ma a quell'ora non c'è nessuno
+quando torna il team, lo dice la chat da sola?
+turni degli operatori
+orari diversi per ogni ufficio
 
 [office-mail]
 promemoria dopo 15 minuti
@@ -4047,6 +5539,21 @@ ho inserito l'indirizzo ma per quelli già in coda non è arrivato nulla
 nelle email di avviso finiscono dati sanitari?
 chi può cambiare gli indirizzi
 in che lingua è scritta l'email che arriva allo sportello
+dopo quanti secondi parte l'avviso per posta all'ufficio
+nella mail alla segreteria c'è il nome del cittadino?
+avvisare due caselle diverse dell'ufficio
+sollecito via posta dopo mezz'ora
+la mail di prova all'ufficio non è arrivata
+indirizzi e-mail, uno per riga
+cinque persone in attesa, cinque mail?
+testo dell'avviso spedito alla segreteria
+ha annullato prima che partisse la mail, arriva lo stesso?
+smettere di mandare posta alla casella dell'ufficio
+la pagina dice che la posta del server non è configurata
+quante volte ci ricorda per posta la stessa richiesta
+la mail dice da quale canale hanno scritto?
+casella comune o indirizzi personali per gli avvisi
+la protocollista vuole sapere perché le è arrivato un secondo messaggio
 
 [inbox-settings]
 cosa deve preparare l'amministratore prima che gli operatori comincino
@@ -4067,6 +5574,21 @@ cosa serve perche dall'altra parte risponda una persona vera
 predisporre un contatto alternativo se siamo tutti occupati
 operatori umani, da dove comincio
 da dove parte la risposta, dal sito o da whatsapp?
+compiti dell'amministratore per lo sportello in chat
+quanti minuti di attesa conviene promettere per il nostro ufficio
+garantire che qualcuno sia sempre davanti alla pagina
+richiesta finita senza che nessuno rispondesse
+il tempo è scaduto, posso ancora rispondere a quella persona?
+sistemare tutto prima di accendere il pulsante operatore
+messaggio che spiega quanto si aspetta un operatore
+chi abilitare a rispondere ai cittadini
+persone che hanno rinunciato ad aspettare
+raccolta delle conversazioni in cui chiedono una persona
+fare a turno tra colleghi per seguire le chat
+verificare che il passaggio a un operatore sia impostato bene
+requisiti per offrire l'aiuto di una persona
+apriamo lo sportello virtuale, cosa imposta il responsabile
+ci serve qualcuno di turno sulle richieste o basta la posta?
 
 [inbox-screen]
 richieste in ambra
@@ -4087,6 +5609,24 @@ dal cellulare come torno indietro all'elenco
 per quanti giorni restano tra le risolte
 azzera filtri
 leggevo più in alto e sono arrivati messaggi nuovi, c'è un pulsante?
+a cosa servono le tre colonne
+perché alcuni canali stanno in cima alla lista a sinistra
+dove vedo da quanto tempo aspetta una persona
+ritrovare una richiesta conclusa la settimana scorsa
+vista senza risposta
+selezionare più voci dal tablet
+sul telefono non vedo le viste
+legenda della pagina delle richieste
+colonna dettagli sul monitor grande
+togliere il filtro sui miei uffici
+mostra tutto, a cosa serve
+cosa cambia tra in corso e assegnate a me
+orientarsi nella schermata dove si risponde
+richieste ferme da più di un giorno in giallo
+la finestra è stretta e non trovo più l'elenco dei canali
+altri canali
+com'è fatta la pagina delle richieste
+cosa vuol dire in attesa
 
 [before-work]
 ricevere notifiche a console chiusa
@@ -4107,6 +5647,23 @@ cosa controllare a inizio turno
 attivare notifiche su ogni dispositivo
 vado in pausa e lascio la console aperta, cosa vedono i cittadini?
 email solo a me
+cosa accendo prima di mettermi a rispondere
+tenere la console aperta tutto il giorno o basta la notifica?
+perché devo usare il mio account e non quello dell'ufficio
+dopo quanti minuti arriva la mail personale
+lo stato disponibile vale anche sul telefono?
+cliccando sulla notifica dove vado
+preparativi dell'operatore
+l'elenco si aggiorna da solo o devo ricaricare la pagina
+la mail personale risulta non disponibile tra gli avvisi
+vengo avvisata anche quando il cittadino mi riscrive?
+con disponibile spento continuo a vedere le richieste?
+notifiche solo per i miei canali
+la mail personale arriva anche di sera tardi?
+sto per iniziare il turno e non so se gli altri mi vedono presente
+nella scheda del browser c'è un due davanti al titolo
+cosa preparo prima di cominciare il turno
+prima di cominciare a rispondere
 
 [people]
 scadenza per attivare la verifica in due passaggi
@@ -4127,6 +5684,23 @@ dopo troppi codici sbagliati si sblocca da solo?
 azzerando la verifica la persona viene avvisata per email?
 non vedo il pulsante sblocca
 da amministratore non riesco a mandare la password a un altro amministratore
+disattivare o rimuovere, che differenza c'è per un collega
+le risposte di un collega rimosso restano nelle conversazioni?
+ho cambiato ruolo a un collega e si è scollegato
+nuovo amministratore, quanto tempo ha per attivare il secondo fattore
+accesso sospeso accanto a un nome
+il link per la password vale anche domani?
+azzerata la verifica, la persona cosa deve fare dopo
+chi può mandare la password a un proprietario
+senza posta sul server come consegno una nuova password
+pulsanti sulla riga di una persona
+la sospensione per troppi errori finisce da sola?
+dopo la promozione la sua password è stata cancellata, perché
+più tardi con una scadenza accanto alla verifica
+un'insegnante torna a settembre, intanto le tolgo l'accesso senza perderla
+vedere chi ha accesso
+elenco degli utenti
+stato di un utente
 obbligare tutti alla verifica in due passaggi
 
 [invite]
@@ -4148,6 +5722,23 @@ primo accesso di un nuovo assunto
 una frase intera va bene come password?
 sapere quali operatori ricevono le notifiche
 colonna accesso, come entra ciascuno
+la collega non ha ricevuto la mail di invito
+come consegno il link di invito se la posta non funziona
+invito scaduto dopo tre giorni
+quanto deve essere lunga la password del nuovo utente
+cosa deve fare la persona invitata
+i dieci codici del primo accesso, dove li conservo
+scritta attivi o non attivi sotto il nome
+il link per un amministratore lo manda solo il proprietario?
+consegnare il link di invito in privato
+primo ingresso della nuova segretaria
+sapere se di notte qualcuno verrebbe avvisato
+chi entra con il login dell'ente ha bisogno di una password?
+passaggio da invitato ad attivo
+il nuovo arrivato deve scegliere subito il secondo fattore?
+ho sbagliato a scrivere l'indirizzo nell'invito
+quanto dura l'invito
+importare gli utenti da un file
 
 [account]
 cambiare app di autenticazione
@@ -4168,6 +5759,23 @@ sicurezza del mio profilo
 qualcuno potrebbe essere dentro con il mio utente, chiudo tutto il resto
 cosa trovo in il mio account
 quanti codici di emergenza mi restano, ne voglio di nuovi
+sostituire l'app dei codici con un'altra
+chiudere le sesioni aperte sugli altri computer
+registrare una passkey sul portatile
+nuovi codici di recupero al posto di quelli stampati
+da amministratrice non mi fa disattivare il secondo fattore
+telefono vecchio venduto, levo l'app dei codici
+sono entrato dal pc di un albergo e non sono uscito
+attivare per conto mio la verifica in due passaggi
+ho finito i codici di recupero
+le mie sessioni
+uscire da tutti i dispositivi tranne questo
+mi hanno rubato il portatile, come lo scollego
+aggiungere un secondo metodo di verifica al mio utente
+inquadro il quadratino con il telefono nuovo e la verifica passa lì?
+voce del menu con i miei dati di accesso
+cambiare la mia e-mail
+dispositivi collegati
 autenticazione a due fattori
 attivare la verifica in due passaggi sul mio account
 configurare l'app che genera i codici
@@ -4193,6 +5801,21 @@ del webhook vedo solo una parte dell'indirizzo
 spegnere le password per tutti
 invitato con un indirizzo diverso da quello aziendale
 fare tutti amministratori è una buona idea?
+l'unico proprietario se n'è andato, come rientriamo
+accesso di emergenza alla console
+single sign-on guasto e password disattivate
+perché conviene avere due proprietari
+posso declassare l'ultimo proprietario?
+il collega legge che il suo accesso è stato disattivato
+togliere il login dell'ente, chi resta fuori
+errori da evitare quando si danno gli accessi
+altri modi per accedere
+mi sono tolto i permessi da solo, possibile?
+comando per rientrare quando tutto è bloccato
+un'impiegata ha perso telefono e codici di recupero
+invito spedito a un indirizzo che il login dell'ente non conosce
+l'amministratore può spegnere il single sign-on?
+dare a tutti il ruolo più alto per comodità
 
 [usage]
 quanti giorni è consigliato tenere le chat
@@ -4213,6 +5836,20 @@ evitare che un picco di traffico consumi troppo
 90 o 180 giorni
 collegare un webhook per il riepilogo
 valore predefinito del server per i token
+la durata scelta qui deve essere uguale a quella dell'informativa?
+limite di token per tutti i widget
+riassunto degli argomenti mandato alla chat del team
+i giorni di conservazione li cambia solo il proprietario?
+se scrivo 30 giorni le chat vecchie spariscono subito?
+tetto di consumo predefinito
+impostazioni dei consumi e della durata
+come amministratrice vedo i giorni ma non li posso toccare
+un sito consuma troppo, gli altri ne risentono?
+avviso giallo sulla conservazione senza limiti
+limite del singolo widget e limite generale, quale vale
+ricevere i temi della settimana senza entrare in console
+riepilogo automatico con i temi della settimana
+hanno impostato un valore sul server e il mio campo è vuoto
 
 [console-look]
 riga sotto il nome della console
@@ -4233,6 +5870,22 @@ nella pagina di login resta il marchio di un altro
 logo rettangolare
 dare alla console l'immagine dell'ente
 link al nostro helpdesk interno nel menu dell'account
+che formato deve avere lo stemma
+scritta sotto il nome nel menu
+far comparire nel menu a chi telefonare
+svg convertito in png, va bene?
+annullare la personalizzazione della console
+lo stemma è alto e stretto, si deforma?
+nome che compare nella scheda del browser
+il colore scelto non si legge sui pulsanti della console
+si vede subito o devo ricaricare la pagina?
+interno dell'ufficio informatico nella pagina di accesso
+il logo caricato qui si può usare anche nella chat del sito?
+nome lungo dell'unione di comuni, ci sta nel menu?
+personalizzare la console con il nome della scuola
+la tinta cambia da sola con il tema scuro?
+mettere una mail di aiuto cliccabile
+anteprima del menu
 sfondo della console
 cambiare il nome in alto nella console
 icona della console
@@ -4256,6 +5909,22 @@ posso girare il registro ad altri uffici
 gli operatori non trovano la voce registro delle attività
 dettagli tecnici di una voce
 vedere solo un tipo di modifica
+risalire a un'esportazione fatta di notte
+cosa viene annotato nel registro e cosa no
+quante volte è entrata una persona nell'ultimo mese
+le voci si possono modificare?
+anche chi gestisce il server lascia traccia?
+tentativo respinto nel registro, che significa
+registro visibile solo agli amministratori?
+cercare le modifiche fatte a un solo widget
+quanti giorni indietro posso guardare nel registro
+prova che una cancellazione è stata eseguita
+colonna oggetto e colonna autore
+ricostruire cosa è successo martedì mattina
+le operazioni fatte con una chiave compaiono?
+un ispettore vuole vedere il registro, ci sono dati del personale?
+cosa c'è nel registro delle attività
+scaricare il registro
 
 [pausing]
 meglio nascondere la chat o lasciare un avviso, cosa cambia per chi visita?
@@ -4276,6 +5945,23 @@ bozza con l'ia in pausa
 indicare il telefono dello sportello intanto che il bot è fermo
 centro assistenza fermo anche lui?
 a chat ferma continuiamo a pagare il modello?
+cosa legge chi aveva la finestra aperta quando l'ho sospesa
+un cittadino aspetta un operatore e io sospendo, resta in fila?
+sospendi e aggiungi un avviso
+scrivere il numero dello sportello nell'avviso prima di sospendere
+chi può riprendere la chat, anche un redattore?
+ho ripreso ma sul sito il pulsante non c'è ancora
+la domanda scritta a chat ferma resta nella casella?
+l'avviso di sospensione solo in tedesco, si può?
+lasciare il pulsante ma spiegare che torniamo domani
+sospendo un widget, quello dell'altro sito resta attivo?
+se salvo il modulo la chat riparte da sola?
+togliere l'avviso dopo la riapertura
+le risposte fermate a metà contano come errori?
+sospesa la chat, un'operazione già confermata parte lo stesso?
+nascondi la chat oppure mostra un avviso
+cosa succede quando la chat è sospesa
+avviso di chat sospesa
 
 [react]
 chat dentro il gestionale interno
@@ -4296,6 +5982,21 @@ colonna fissa con il chatbot nell'intranet
 il gestionale sa già chi è l'impiegato, come lo dice alla chat?
 installare con npm
 aiuto per i dipendenti dentro l'applicazione che usano tutti i giorni
+i programmatori usano react, hanno bisogno di altro codice?
+l'assistente apre da solo una scheda del pannello
+barra laterale con la chat nel software degli uffici
+pacchetto npm, da dove si scarica
+aggiungere il pannello interno ai siti autorizzati
+documentazione tecnica per react
+riquadro accanto ai dati del gestionale
+serve configurare qualcosa in console per l'app react?
+aspetto della chat nel pannello interno, da dove si cambia
+aggiornare la libreria dopo una nuova versione
+sempre aperta o come pulsante nel programma interno
+file tgz sul nostro server
+gli impiegati chiedono aiuto senza uscire dal gestionale
+componenti per chi sviluppa il pannello
+riconoscere il dipendente che usa il pannello react
 
 [channel-setup]
 token del bot telegram
@@ -4316,6 +6017,21 @@ scegliere il nome utente del bot
 lasciare la richiesta al team anche da un'app di messaggi
 iscriversi al campo messages
 aggiungere il mio cellulare tra i destinatari di prova
+telegram vuole un nome utente che finisce con bot
+quali valori copio dal portale sviluppatori per whatsapp
+il campo dice salvato, lascia vuoto per mantenerlo
+il bot telegram risponde solo nelle chat private?
+mettere il link alla privacy nel canale whatsapp
+dove trovo il token che mi chiede il modulo del canale
+accendi salva anche il modulo?
+quale assistente risponde sul canale
+indirizzo da incollare presso il fornitore
+scegliere la lingua del canale
+serve un telefono dedicato per whatsapp?
+ultimo messaggio ricevuto e inviato
+prova la connessione del canale
+credenziali del bot, chi me le dà
+che account deve aprire l'ente prima di attivare whatsapp
 
 [channel-inbox]
 non consegnato sotto la mia risposta
@@ -4336,6 +6052,21 @@ chiavi segrete da inserire di nuovo
 togliendo telegram si perdono le conversazioni?
 id chat della persona
 il messaggio bloccato parte se lui riscrive nei prossimi giorni?
+whatsapp non mi lascia rispondere a un messaggio dell'altro ieri
+trova una persona in fondo ai canali
+ho risposto tardi su whatsapp, il messaggio resta fermo fino a quando?
+numero del cittadino visibile nella richiesta
+annullare una risposta whatsapp non ancora partita
+il canale non si accende, manca un campo
+il token di verifica non coincide
+rispondere il lunedì a chi ha scritto venerdì su whatsapp
+chi può eliminare un canale
+richiesta arrivata da telegram, dove scrivo la risposta
+errori tipici con telegram e whatsapp
+l'indirizzo del server non è https e telegram protesta
+sopra il campo c'è scritto fino a quando posso rispondere
+ha lasciato una richiesta dal telefono, la mia risposta dove gli arriva
+finestra di ventiquattro ore
 
 [sources]
 che tipi di fonte esistono
@@ -4355,6 +6086,22 @@ file llms.txt
 a cosa serve la base di conoscenza
 un elenco excel salvato in csv va bene?
 documenti spediti in automatico dal nostro gestionale
+quali tipi di contenuti posso dargli
+un file da trenta mega viene rifiutato
+da cosa nascono le risposte, elenco dei materiali
+significato degli stati pronta, in coda, aggiornata
+pulsanti accanto a ogni fonte
+colonna ultimo aggiornamento
+documenti inviati da un altro programma
+sito, file, api o risposte scritte, quale scelgo
+il file robots del sito viene rispettato?
+raccolta dei contenuti da cui attinge
+catalogo, regolamento e orari, che tipo di fonte uso per ciascuno
+markdown e html
+che differenza fa il tipo quando aggiungo una fonte
+una pagina sola o tutto il sito, sono due tipi diversi?
+elenco delle fonti, che cosa dice ogni colonna
+tipi di fonti
 
 [crawl]
 quante pagine legge al massimo se non tocco niente
@@ -4375,6 +6122,23 @@ i visitatori vedono gli indirizzi delle pagine lette?
 prende da solo anche le sottopagine?
 ho premuto aggiungi, adesso che succede?
 indicizzare soltanto l'area biblioteca
+conviene partire dalla home o da una sezione interna
+ogni giorno o ogni settimana, cosa conviene per rileggere il sito
+il sito è stato letto, ora va scelto nell'assistente?
+frequenza di rilettura del sito
+quanto dura la prima lettura di un sito
+lasciare fuori l'archivio delle vecchie notizie
+posso aggiungere due sezioni dello stesso portale
+numero massimo di pagine, meglio alto o basso?
+la lettura va avanti se spengo il computer?
+il blog sta su un altro dominio, lo prende?
+indirizzo di partenza della fonte sito web
+il nome che do alla fonte lo vedono i visitatori?
+leggere solo la parte segreteria del sito della scuola
+aggiornamento automatico già selezionato, lo lascio così?
+come scelgo la cartella del portale da far leggere
+ogni quanto rilegge il sito
+escludere delle pagine del sito
 
 [feeds]
 feed di domande suggerite
@@ -4395,6 +6159,21 @@ il redattore può aggiungere un feed?
 ordine delle voci per popolarità
 la voce risulta usata ma nella chat non si vede
 restano i suggerimenti vecchi per sette giorni
+collegare la classifica delle pagine più viste
+aggiungere un feed e mostrarlo nell'assistente
+feed non raggiungibile, i suggerimenti spariscono?
+elemento scartato perché sembra un dato personale
+usato o scartato nella prova del feed
+lingua delle voci del feed
+limite di 120 caratteri per una voce
+da dove arrivano le domande pronte che non ho scritto io
+il portale pubblica cosa cercano i cittadini, lo usiamo?
+impostazioni del feed, quale campo è la frase
+un feed si può limitare agli iscritti?
+le domande del feed compaiono insieme alle nostre?
+collegare alle domande iniziali un elenco che cambia ogni giorno
+doppioni tra feed e domande scritte a mano
+sugerimenti pubblicati da un altro sistema
 
 [reading]
 cosa significa e-mail oscurata
@@ -4415,6 +6194,23 @@ a che punto è l'attesa
 numero di telefono oscurato
 perché alcuni dati sono coperti quando rileggo una chat
 vedere che voto ha dato lo studente a ogni risposta
+capire chi ha scritto ogni riga della chat
+parti nascoste in una conversazione archiviata
+il visitatore di quella chat era registrato o no?
+fonti mostrate sotto ogni risposta passata
+in alto nella conversazione c'è scritto come si è conclusa l'attesa
+nome o numero al posto di persona anonima
+il turno dell'assistente dice che ha proposto un operatore
+nella stessa chat hanno risposto il bot e due colleghi, come mi oriento
+che cosa indicano le etichette dentro una conversazione
+non so con chi parlava, c'è solo persona anonima
+controllare cosa ha detto un'impiegata a un cliente
+vedere se la richiesta è scaduta o è stata presa
+simboli e scritte accanto ai messaggi
+autore di ogni messaggio
+il cliente si lamenta di una risposta, l'ha scritta una persona o il bot?
+cosa si vede in una conversazione
+note su una conversazione
 
 [exporting]
 formato ndjson
@@ -4434,6 +6230,23 @@ tante conversazioni con il segnale errore
 voto e commento nel foglio scaricato
 non giudicare il servizio da una chat sola
 file tecnico per il nostro informatico, una conversazione per riga
+quale dei due file scarico
+mi servono le chat di sei mesi fa in un file
+colonne del file delle conversazioni
+il file scaricato va cancellato dopo l'uso?
+passare le conversazioni a una ditta per un'analisi
+un redattore può cancellare una chat?
+restringere con ultima attività
+perche non trovo una persona cercando il cognome
+formato per importare le chat in un altro programma
+una riga per messaggio o per conversazione?
+posso mandare via mail il file esportato
+valutare il servizio leggendo qualche chat
+proteggere il file con le conversazioni
+titoli strani nell'elenco delle conversazioni
+ndjson si apre con word?
+cosa c'è nel file esportato
+formato del file
 
 [not-updating]
 aggiornamento non riuscito
@@ -4453,6 +6266,23 @@ the connection was refused
 le pagine fatte in java script non le prende
 il firewall non lascia entrare il server
 se la lettura fallisce, intanto con quali contenuti risponde?
+il sito è cambiato ma la fonte dà errore
+mancano le schede degli ultimi mesi
+trecento pagine sul sito e venti nella fonte
+bloccata da un'ora su aggiornamento in corso
+tempo scaduto durante la lettura del sito
+the name was not found
+fonte aggiornata con testi di un anno fa
+la pagina che ci serve non è stata presa, perché
+l'api ha cambiato un campo e non legge più
+nessuna risposta dal sito
+la sitemap indicata dal sito dà errore
+intranet non leggibile dal server
+errore in inglese sotto lo stato della fonte
+una pagina lunghissima letta solo a metà
+l'aggiornamento della fonte fallisce tutte le notti
+la fonte non si aggiorna
+pagina cambiata ma risponde come prima
 
 [backups]
 risposte date da un sistema di riserva
@@ -4473,6 +6303,23 @@ percentuale di risposte non date dal modello principale
 abbiamo superato il tetto di spesa su openai
 modello ritirato dal fornitore
 il visitatore si accorge se il modello è guasto?
+in panoramica dice che il 40% delle risposte viene da riserva
+devo preoccuparmi se rispondono spesso i modelli di riserva?
+la causa indicata nell'avviso è non era raggiungibile
+come faccio sparire l'avviso sui modelli di riserva
+risposte di riserva alte questa settimana, da dove comincio
+openai dice che abbiamo troppe richieste, chiedo di alzare il limite?
+finito il credito prepagato del modello, che faccio
+il server del fornitore ha restituito errori
+ho ricaricato il conto ma la percentuale di riserva resta alta
+l'avviso dice che il nome del modello non esiste
+aggiungere un secondo modello perché il primo supera spesso la quota
+le risposte di oggi sono più povere, forse usa il modello di scorta
+l'avviso scompare se scelgo sette giorni, è risolto?
+risolvere le cause che fanno intervenire la riserva
+perché l'avviso parla di un sistema di riserva
+avviso di modelli di riserva
+risposte date da un altro modello
 
 [inbox-trouble]
 non arriva mai nessuna richiesta
@@ -4492,6 +6339,23 @@ sono redattrice e non riesco a rispondere
 al posto del mio nome si legge una sigla
 l'ho presa in carico ma dall'altra parte non cambia niente
 il visitatore risulta offline
+da un mese non arriva nessuna richiesta di parlare con noi
+ho risposto ma sul suo schermo c'è ancora l'attesa
+una richiesta chiusa ieri è ricomparsa stamattina
+nome indesiderato rimasto nel campo delle risposte
+la pagina del visitatore era offline e la sua chat non si aggiorna
+perché una richiesta risolta torna in coda da sola
+dopo restituisci all'assistente la ritrovo in attesa
+l'operatore è attivo ma nessuno ci cerca, è un guasto?
+guasti della pagina delle richieste
+i visitatori non riescono a chiedere una persona, da dove controllo
+lista richieste vuota ma i clienti dicono di averci cercato
+chiusa due volte e continua a ripresentarsi
+ai cittadini compaio con il nome della collega che c'era prima
+problemi con le richieste, sintomi e rimedi
+il pulsante per l'operatore è spento nell'assistente?
+le richieste non arrivano agli operatori
+nessuno vede le richieste
 
 [site-needs]
 indirizzo con o senza www
@@ -4511,6 +6375,21 @@ elenco del materiale prima di toccare le pagine
 aggiungere il sottodominio dei servizi online
 nel codice ci va l'indirizzo del nostro server?
 siti autorizzati, come si scrivono
+che cosa chiede chi gestisce il sito per partire
+nell'indirizzo del sito autorizzato va la barra finale?
+dominio di prova e dominio vero
+cosa mando alla ditta che ha fatto il sito
+prerequisiti per l'installazione sul sito
+percorso della pagina nell'indirizzo autorizzato
+al tecnico del sito serve solo lo script o anche una password?
+portale comunale e sito turistico con la stessa chat
+un solo codice per tutte le pagine?
+attributo data-widget-id
+async nello script, va lasciato?
+il nuovo sito non è ancora online, quale indirizzo metto
+occorrente per il gestore del sito
+protocollo e dominio senza altro
+la scuola ha un webmaster esterno, che dati gli passo
 
 [php]
 sito fatto in php
@@ -4531,6 +6410,21 @@ m_ai_a.php dove lo trovo
 alzare il pulsante dal codice php con offsety
 il sito l'ha fatto un programmatore php su misura
 snippet pronto per il template php
+il sito non usa un cms, solo php
+copio il file php nel progetto, e poi?
+mettere la chat nel footer.php
+opzioni php per computer condivisi
+come passo l'identificativo del widget in php
+includere l'assistente nel template php
+offsety, storage e locale nell'array
+scrivere lo script in modo sicuro da php
+variabile cspnonce
+funzione php che stampa il codice della chat
+sito artigianale in php, chi lo mantiene come procede
+gestionale in php piuttosto vecchio, funziona?
+cartella examples php
+da data-offset-y a offsety nelle opzioni php
+il nostro sviluppatore php chiede un file già pronto
 
 [page-options]
 attributi del tag script
@@ -4551,6 +6445,22 @@ data-storage session
 parametri a disposizione del webmaster
 una pagina con uno stile diverso dal resto del sito
 voce «chiedi all'assistente» nel menu del sito
+forzare la lingua della finestra su una pagina
+nascondere il bottone tondo e usare il nostro
+parametri data- nello script
+colore diverso nella pagina dell'evento
+la chat dentro una colonna della pagina contatti
+far partire una domanda già scritta con un clic
+mettere la chat a sinistra solo nella home
+data-preset
+elenco completo degli attributi
+MAiA.ask
+data-offset-y
+chat incorporata in un div
+auto al posto del colore
+ogni pagina può avere un comportamento suo?
+codice del bottone chiedi all'assistente
+comandi javascript per il webmaster
 
 [cookies]
 la chat usa i cookie?
@@ -4570,6 +6480,22 @@ strumenti tecnici strettamente necessari
 distanza dal fondo in pixel
 due fumetti nello stesso angolo, il nostro e quello di un altro servizio
 la testata fissa del sito nasconde la chat
+nella cookie policy in che categoria metto la chat
+la distanza dal lato vale anche sui telefoni?
+stampa della pagina senza il pulsante della chat
+va inserita nel pannello dei consensi?
+regola css per la distanza dal lato
+la chat aperta resta sopra la barra dell'accessibilità
+livello 1035 dello stile istituzionale
+un nostro elemento deve restare sopra la chat aperta
+il consulente del sito chiede se la chat è uno strumento necessario
+data-offset-x sul cellulare
+dichiarare la chat tra gli strumenti tecnici
+il widget di accessibilità e la chat si pestano i piedi
+z-index della chat quando è aperta
+cookie, livelli e posizione, note per il webmaster
+posizione della chat e banner dei cookie
+la chat sopra agli altri elementi
 
 [before-live]
 cosa controllare prima di andare online
@@ -4589,6 +6515,23 @@ provare con chi entra e poi esce dall'area riservata
 a chi comunico la data di pubblicazione
 controllo dell'installazione dal computer del tecnico
 tab, invio ed esc funzionano con la chat?
+prove da fare sul sito di test
+controllare la chat su cellulare, tablet e pc
+esc chiude la finestra?
+la chat rovina l'impaginazione del sito?
+giro di prova con una domanda e un operatore
+cosa guardare nei primi giorni dopo l'uscita
+chi non usa il mouse riesce ad aprirla?
+la chat a tutto schermo sul telefono
+fare una richiesta dal sito e vedere se arriva in console
+il link all'informativa nella chat si apre?
+compare anche in pagine dove non dovrebbe
+test di accettazione prima dell'uscita pubblica
+errori javascript dopo l'inserimento
+chi collauda cosa deve provare sul sito
+sito di staging
+cosa provo prima di mettere la chat sul sito
+prove sul sito
 
 [old-code]
 codice di una versione precedente
@@ -4609,6 +6552,21 @@ dopo la nuova versione il nostro test automatico si è rotto
 cambiando i nomi i visitatori perdono le chat salvate?
 prima della 1.0.45
 loader.js è cambiato?
+codice incollato due anni fa, funziona ancora?
+nomi con ea al posto di ga
+css con prefisso ea
+dobbiamo avvisare la web agency dei nomi cambiati?
+compatibilità con le versioni precedenti
+file php con il nome vecchio
+window.EmbedAssistantConfig
+il nostro backend controlla intestazioni con il nome di prima
+aggiornare i nomi alla prossima revisione del sito
+un nostro bottone usa ancora il vecchio comando
+data-embed-assistant
+cosa smette di funzionare con la versione nuova
+fino a quando valgono gli alias
+tabella vecchi nomi e nuovi nomi
+il sito è stato fatto con una versione precedente della chat
 
 [retention]
 per quanto restano gli allegati
@@ -4629,6 +6587,24 @@ frammenti di risposta
 ricerche fatte dai visitatori, quanto le teniamo
 quali durate sono fisse e quali posso cambiare
 massimario di scarto per i dati della chat
+foto caricata e mai spedita, resta sul server?
+durata di ogni tipo di dato
+log e backup, chi ne stabilisce la durata
+le informazioni ricordate dall'assistente quando decadono
+che cosa ha una scadenza fissa che non possiamo toccare
+quadro delle scadenze per l'archivista
+i report degli argomenti scadono insieme alle chat?
+dopo la scadenza si può recuperare una chat?
+periodi di conservazione da riportare nel registro
+i numeri sui consumi di due anni fa ci sono ancora?
+cancellazione definitiva alla scadenza
+scadenze diverse per chat, file e log
+due giorni, un'ora, 400 giorni, a quali dati si riferiscono
+quanto vivono i pezzi di una risposta ancora in scrittura
+chi risponde della privacy vuole le durate voce per voce
+tempi di conservazione
+quanto restano i dati
+per quanti giorni restano le chat
 
 [rights]
 un cittadino vuole una copia dei suoi dati
@@ -4649,6 +6625,24 @@ chiedere data e ora per riconoscere chi ha scritto
 limitazione del trattamento
 copie finite nelle email e in altri programmi
 un genitore pretende che correggiamo quello che ha scritto nello storico
+un utente ci scrive per avere i suoi dati, procedura
+ha chiesto la cancellazione ma era anonimo, come lo riconosco
+l'utente può vedere da solo cosa ricorda di lui l'assistente?
+correggere un dato nella memoria dell'assistente
+consegnare le conversazioni in un file a chi le chiede
+un paziente si oppone all'uso dei suoi dati
+avvisare gli altri sistemi dopo una cancellazione
+su whatsapp la persona può chiedere copia dei suoi messaggi?
+copia delle chat di un solo utente, chi la fa
+articolo 15, come procediamo
+dopo la cancellazione restano copie nell'helpdesk?
+esercizio dei diritti
+istanza di un ex alunno sui propri dati
+è arrivato allo sportello un modulo sui diritti privacy
+un registrato non vuole più essere riconosciuto dalla chat
+un cittadino chiede i suoi dati
+diritti delle persone sui dati
+copia dei dati di una persona
 
 [access-control]
 revocare le chiavi vecchie
@@ -4669,6 +6663,24 @@ siem
 verifica di sicurezza sugli accessi
 a chi serve una chiave di amministrazione
 due impiegati usano lo stesso login, si può?
+chi dei nostri può entrare nella console e con quali regole
+i dipendenti usano un account a testa?
+se disattivo un impiegato esce subito dalla console?
+accesso del personale ai dati dei cittadini
+principio del minimo privilegio per gli utenti della console
+quante chiavi di amministrazione conviene tenere
+dimostrare al revisore chi accede ai dati
+mandare accessi e tentativi respinti al nostro monitoraggio
+chi vede solo le statistiche può leggere i messaggi dei pazienti?
+come si autentica il personale
+regole sugli accessi per la relazione sulla sicurezza
+a chi è permesso vedere cosa scrivono i cittadini
+hash delle chiavi di amministrazione
+gestione delle identità dei dipendenti
+garantire che un impiegato non veda più del necessario
+chi entra nella console
+chi del personale vede le chat
+accessi del personale
 
 [dpo]
 lista di controllo per il dpo
@@ -4687,6 +6699,23 @@ istruire gli operatori a non chiedere dati inutili
 interesse pubblico o legittimo interesse
 chi è il titolare
 sub-responsabili
+che cosa controlla il dpo prima di dare il via
+elementi da considerare nella valutazione d'impatto
+contratto con il fornitore dell'ia, cosa deve prevedere
+nomina dell'hosting come responsabile
+base legale per una pubblica amministrazione
+procedura in caso di fuga di dati
+aggiornare il registro dei trattamenti con la chat
+caselle da spuntare per la protezione dei dati
+clausola che vieta di addestrare i modelli con i nostri dati
+categorie particolari di dati, l'assistente le può trattare?
+stabilire chi evade le richieste degli interessati
+il rpd ci ha mandato un elenco di domande
+persone vulnerabili e minori, cosa valutare
+adempimenti gdpr in ordine
+decisione di adeguatezza
+lista per il dpo
+controlli per il responsabile privacy
 
 [decisions]
 cosa deve decidere l'ente
@@ -4707,6 +6736,22 @@ punti da far approvare alla direzione
 parlare al microfono invece di scrivere, lo accendiamo?
 opzioni di privacy da accendere o spegnere
 la memoria degli utenti conviene attivarla?
+cosa devono stabilire i dirigenti sul chatbot
+verbale con le scelte sull'assistente
+decidere se permettere ai cittadini di mandare allegati
+scelta del fornitore di ia, chi la fa e dove si imposta
+possibilità per ogni decisione
+conservazione, oscuramento, memoria, chi decide
+far scegliere alla direzione se usare il microfono
+a chi destinare le trascrizioni delle chat con l'operatore
+questioni aperte da portare in giunta
+scelte organizzative prima dell'avvio
+su quale pagina si imposta ciascuna scelta
+delibera sull'uso dell'assistente, quali punti
+conferma dell'informativa prima di scrivere, la vogliamo o no?
+preparare la riunione sulle impostazioni da scegliere
+il preside deve scegliere alcune cose, quali
+decisioni sulla privacy
 
 [template]
 testo pronto per l'informativa
@@ -4727,6 +6772,21 @@ bozza di informativa da far vedere all'avvocato
 diritti dell'utente, formula da mettere
 aggiornare la privacy policy della scuola
 come descrivere il codice casuale salvato nel browser
+paragrafo assistente virtuale da incollare sul sito
+come scrivo per quanti giorni conserviamo le chat
+inserire i contatti del titolare nel testo di esempio
+base giuridica, parole da usare nel testo per gli utenti
+frase che invita a non scrivere password e dati di pagamento
+paragrafo sul browser e sull'assenza di cookie
+come si scrive la parte sui diritti e sul garante
+bozza completa con finalità, destinatari e conservazione
+nome del fornitore e luogo del trattamento, dove li metto nel testo
+capitolo sull'assistente virtuale nella pagina privacy
+ci serve il testo integrale, non le singole frasi
+frase sulle risposte automatiche con possibili errori
+completare i campi vuoti dell'informativa d'esempio
+la segretaria deve pubblicare oggi il testo privacy
+esempio da adattare alla nostra organizzazione
 
 [incident]
 attacco informatico, che cosa mandiamo
@@ -5159,6 +7219,63 @@ conversazione in francese, cerco un compagno per esercitarmi
 le risposte del quiz della patente
 pagina 40 del libro di storia, esercizio 3
 i ruoli della recita di natale
+quanto costa il pulmino
+quanto costa un certificato
+quanto costa iscriversi al corso
+quanto costa l'abbonamento del bus
+quanto costa il pranzo
+quanto costa la palestra
+cambiare il colore delle pareti
+di che colore è la bandiera
+colore del nuovo arredo
+il colore del palazzo
+scaricare un modulo
+scaricare il certificato
+scaricare la bolletta
+caricare il camion
+caricare il telefono
+chiudere la finestra dell'ufficio
+chiudere il conto
+aprire un conto
+aggiungere un tavolo in sala riunioni
+aggiungere carta alla fotocopiatrice
+cambiare la stampante
+cambiare turno con un collega
+cambiare medico
+cambiare residenza
+prenotare un appuntamento
+prenotare la sala
+orari dell'autobus
+orari della biblioteca
+orari della segreteria
+orari del medico
+a che ora chiude la piscina
+un collega mi ha scritto una mail
+un collega non mi risponde
+un collega è in malattia
+il collega ha preso le mie chiavi
+la password del wifi
+la password del computer
+password della posta
+trovare un parcheggio
+trovare un documento in archivio
+cercare una pratica
+esportare un foglio di calcolo in pdf
+salvare un file word in pdf
+creare una tabella
+fare una presentazione
+cancellare un appuntamento
+cancellare l'iscrizione
+passare in ufficio domani
+rispondere a una mail
+rispondere al telefono
+collegare la stampante
+collegare il proiettore
+installare un programma
+aggiornare windows
+lingua straniera per il concorso
+corso di inglese
+chi ha cambiato la serratura
 quanto costa una tomba di famiglia al cimitero
 orari del cimitero nei giorni festivi
 concessione cimiteriale scaduta, come si rinnova

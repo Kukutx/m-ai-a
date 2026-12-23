@@ -36,6 +36,11 @@ a user is waiting for me and I don't know where to write
 how can I speak directly with someone who has a problem
 it's my turn to answer, what do I click first
 deal with an incoming question
+answer a visitor
+write back to the person
+answer someone who is waiting
+reply to a visitor
+take a request and answer it
 how do I reply to someone
 reply to a message
 reply to the visitor
@@ -74,6 +79,13 @@ let the technical office answer it
 came to us by mistake, it belongs to the library
 does the customer have to write again if I transfer them
 can I add an explanation for the office that receives the request
+pass a request
+pass a request to a colleague
+hand over a request
+forward the request
+transfer the request to another office
+give the request to a colleague
+send the request to another department
 
 [finish]
 we're done here, how do I close the chat
@@ -108,6 +120,14 @@ does the chat close by itself when the person leaves
 we helped the student, how do I end it properly
 the request is still open although I've already replied
 let the assistant answer this person again after me
+finish a request
+close the conversation with the visitor
+end a request
+finish a conversation
+end the chat with the person
+mark a request as done
+end a conversation
+close a conversation with a visitor
 
 [alert]
 I never notice when a new chat comes in
@@ -139,6 +159,10 @@ how do I turn off the sound of the requests
 be told right away if a patient needs me
 requests arrive and I don't notice because I'm using another program
 where do I activate the alerts for new chats
+get notifications
+get an alert for a new request
+sound when a request arrives
+be told when a request comes in
 
 [notifications]
 nothing popped up on my screen and a citizen had been there twenty minutes
@@ -154,6 +178,18 @@ they work on my phone but not on my PC
 blocked by the browser
 notifications stopped since the computer was updated
 the system settings of my PC hold them back
+my colleague gets a pop-up and I don't
+the bell is on but I only notice requests by looking
+unblock alerts for this site in the browser
+test sent, screen empty
+focus mode on the computer swallows the alerts
+new computer, no more alerts
+the box with the test button isn't in my account
+requests come in and my screen stays quiet
+silent since yesterday
+pop-ups allowed in the browser but not in the computer's settings
+I get no notifications
+no sound
 I don't get any notifications
 notifications don't arrive
 
@@ -190,6 +226,11 @@ I answered the wrong thing, how do I put it right with the person
 send a correction
 there's an error in the reply I gave a parent
 I wrote something wrong to a citizen, can they still see it
+fix a message I sent
+edit a sent message
+send a message again
+message not sent
+I sent the wrong message
 
 [away]
 going to lunch, how do I tell the system
@@ -224,6 +265,10 @@ how does the chat know that I'm not there
 I have to leave my desk for a while
 today I'm working on something else and can't take requests
 I'm back, how do I become availabe again
+I'm not available
+take a break from requests
+stop getting requests for an hour
+pause new requests for me
 
 [quick]
 I type the same answer fifty times a day
@@ -258,6 +303,10 @@ how do I put a saved reply into the chat
 write it once and use it every time I answer someone
 I always send customers the same instructions, can I store them
 can I see the quick replies of my colleagues
+create a quick reply
+create ready answers
+use a canned reply
+edit a quick reply
 
 [name]
 visitors see my full name and I'd rather they didn't
@@ -292,6 +341,9 @@ put my job title next to my name in replies
 correct the spelling of my name
 the name beside my messages is not the one I use
 where do I choose how my name is shown to parents
+the name visitors see
+show only my first name
+hide my surname
 
 [hours]
 we close for Christmas, where do I enter it
@@ -326,6 +378,12 @@ what does the chat say outside office hours
 new times for the front desk from next month
 people ask for an operator when there's nobody in the building
 we're closed on the patron saint's day
+change the hours
+set the hours
+add holidays
+operators' hours
+add a closing day
+change when operators answer
 we're closed over Easter
 bank holiday, we are closed
 holidays
@@ -363,6 +421,10 @@ who gets the email when a person is waiting
 why did we receive an email about someone waiting in the chat
 all operators had gone home and a parent kept waiting, we want an email
 e-mail to the office
+email the office when someone waits
+get an email for waiting requests
+notify the office by email
+email for unanswered requests
 
 [office]
 we have a new department, add it
@@ -397,6 +459,11 @@ make a group of operators
 a second office for school matters
 put a colleague in two offices
 we have three desks and all the questions go to everyone
+create a team
+add a team
+add a department
+new office
+put operators in an office
 add the school office
 new department
 
@@ -433,6 +500,12 @@ list of conversations
 show me the conversations of the last seven days
 check a conversation from last month
 someone phoned about a chat they had, how do I find it
+find a conversation
+search the conversations
+read a conversation
+read old chats
+look at yesterday's chats
+open a past conversation
 find what a parent wrote last week
 what did that person write to us
 search who asked about something
@@ -470,6 +543,10 @@ it always gives the same wrong reply about fees
 how do I stop it from saying wrong things
 replace an incorrect reply
 a citizen came to the office because of a wrong answer from the chat
+correct an answer
+fix a wrong answer
+the assistant answered wrong
+change what it answers
 
 [export]
 get all the chats into a spreadsheet
@@ -504,6 +581,10 @@ give my manager a file with what people asked
 extract conversations for a report
 open the downloaded conversations in a spreadsheet
 where is the button to export the chats
+export the conversations
+download the chats
+download conversations to excel
+save the conversations as a file
 
 [figures]
 how many people wrote to us this month
@@ -538,6 +619,10 @@ how many chats per day
 see the numbers for the last 30 days
 is the use of the assistant growing
 does the assistant really save us work, where are the numbers
+how many conversations
+how many people use the chat
+usage numbers
+this month's statistics
 what does satisfaction mean
 what is helpful ratings
 questions without an answer, what does the number mean
@@ -579,6 +664,9 @@ the cost is not shown
 add prices to the models to see the cost
 I have to tell the administration how much we spent on the AI
 how much money goes on the answers each week
+see how much we spend
+this month's cost
+how much did we use
 how much does the assistant cost us
 
 [bill]
@@ -593,6 +681,17 @@ is the amount in euros or dollars
 cost figures don't add up
 which number is right, ours or the one on the invoice
 what isn't included in the estimate
+accounting says the invoice is double what the console shows
+I typed the price per thousand instead of per million
+does a model without a price count as zero
+can I use the cost figure for the budget
+the estimate is far too low
+the amount in the overview doesn't match the supplier's statement
+are the little helper tasks in the cost
+how does it get from tokens to money
+the treasurer wants to know why the two sums differ
+currency of the prices I entered
+the cost does not match the bill
 
 [create]
 make a second bot for the library
@@ -627,6 +726,9 @@ how do I set up a chatbot for patients
 what templates are there for assistants
 we'd like an assistant that answers customers about products
 I want to make a new assistant without touching the old one
+make another bot
+add another bot
+a second assistant
 
 [welcome]
 change the first thing people read when they open the chat
@@ -661,6 +763,11 @@ put the most common questions at the start
 new welcome text
 the chat should start by saying who we are
 where do I change "hello, how can I help you"
+edit the greeting
+change the opening text
+change the suggested questions
+remove the suggested questions
+first sentence of the chat
 
 [tone]
 the answers are too long
@@ -695,6 +802,9 @@ choose between brief and detailed answers
 it should be polite with patients
 change the style of the answers
 customers say it sounds like a machine
+make it more formal
+change how it speaks
+simpler answers
 
 [undo]
 I messed up the assistant's settings, go back
@@ -729,6 +839,8 @@ compare versions
 I changed something in the assistant and now I want it back
 previous settings
 I deleted the instructions and pressed save, can I recover them
+restore a version
+undo the last change to the assistant
 
 [model]
 where do I paste the API key
@@ -761,6 +873,12 @@ choose the provider of the artificial intelligence
 we want to use our own ChatGPT account
 I have the key from OpenAI, where do I put it
 connect a new model because the one we have isn't good enough
+connect a model
+change the model
+add a model
+choose the model
+use claude
+add an ai model
 
 [new-key]
 our key has expired
@@ -775,6 +893,18 @@ renew the key of a model that's already connected
 I changed the provider in the form and now the model list doesn't load
 our AI supplier wrote that this version ends in March
 key end date
+our key ran out last night, where does the new one go
+we moved to another account with the AI company, what do I change
+the key box is blank when I edit the model, was it lost
+our contract for the model ends in June, can I note the date
+check with one click that a saved model still replies
+the list of models stays empty since I changed the server
+swap an expired key without disconnecting the model
+same site, different path, does the key stay
+it says this key belongs to the previous adress
+model being discontinued, note its last day
+replace the model's key
+the key has expired
 
 [test]
 how do I know if it answers correctly
@@ -809,6 +939,10 @@ are the answers correct
 prepare a list of questions with the right answers
 repeat the test after updating the documents
 I want to be sure it doesn't give wrong answers to patients
+try the assistant
+check the answers
+try the answers
+see if it answers well
 
 [website]
 make it read our site
@@ -843,6 +977,10 @@ how do I give it our site
 load the pages of the school's website
 everything is already written on our site, can it answer from there
 add the link of a page with useful information
+connect our website
+add web pages
+add a page of our site
+let it read our site
 add website
 
 [file]
@@ -878,6 +1016,8 @@ upload several files together
 I have the information in a PDF, how do I give it to the assistant
 which types of file does it accept
 put the application form in as a document
+add a file
+upload a word document
 upload file
 
 [update]
@@ -913,6 +1053,9 @@ automatic update of the website content
 old opening hours in the answers
 refresh a source
 I corrected the page on our site but customers still get the previous answer
+update a page
+update a document
+replace a file with the new one
 
 [remove]
 it must not use that document any more
@@ -947,6 +1090,10 @@ don't use this information any more
 remove a source from one assistant
 this service doesn't exist any more, take its page out
 delete old documents
+remove a page
+delete a file
+take a page out of the answers
+stop using a page
 
 [colors]
 the bubble should be green like our site
@@ -980,7 +1127,11 @@ colour of the window on the site
 choose a color for the chat
 appearance of the widget
 customers don't notice the chat button, I want a brighter colour
+change the colours of the chat
 change the chat colour
+change the colour of the chat button
+use our website's colours
+chat in our colours
 colour of the chat
 
 [covered]
@@ -995,6 +1146,18 @@ two floating buttons one on top of the other
 the drop-down menu hides the chat
 in front or behind
 distance from the side and distance from the bottom
+people can't click accept cookies because the chat is in the way
+the fixed header cuts off the top of the chat
+our menu opens over the chat window
+which value keeps it under the cookie notice but over the header
+which one is in front, the menu or the chat
+the chat slips behind a pop-up
+layers of the page in the wrong order
+stacking value, higher or lower
+a banner lies over the bubble
+bring the chat in frunt of the header
+the chat covers the cookie banner
+the chat covers the menu
 
 [size]
 put the chat on the left
@@ -1028,6 +1191,10 @@ the chat button is in the way
 make the chat window larger
 the chat hides part of the page on the phone
 our older customers can't read the messages, make them bigger
+make the chat bigger
+move the chat button
+make the chat smaller
+chat on the left
 
 [embed]
 code to paste in our site
@@ -1062,6 +1229,12 @@ allowed websites
 try the chat before it's online
 I created the assistant, how do visitors get to see it on the site
 who has to add the code to the pages
+put the chat on our site
+embed the chat
+embed the widget
+add the bot to my website
+code for the website
+embed the bot
 
 [missing]
 the bubble vanished
@@ -1096,6 +1269,10 @@ I added the code and I see nothing
 the assistant is not visible on the new site
 chat gone from the website
 a parent called to say the chat isn't there any more
+the chat does not show
+I can't see the chat on the site
+the chat button is missing
+why is the chat not there
 
 [pause]
 hide the chat during maintenance
@@ -1129,6 +1306,14 @@ reactivate the chat
 block the assistant until we've fixed the texts
 we have a problem with the answers, turn the chat off immediately
 turn the chat off at Christmas
+pause the assistant
+suspend the bot
+suspend the assistant
+suspend the widget
+disable the chat
+disable the bot
+stop the chat
+hide the widget for a while
 switch the chat off
 turn off the chat for the summer
 we are closed for two weeks, no chat please
@@ -1169,6 +1354,7 @@ link the assistant to our phone number
 activate telegram for citizens
 students never open the website, can they use telegram instead
 new channel
+add whatsapp
 messaging
 add a messaging app
 
@@ -1205,6 +1391,11 @@ the colleague didn't get the invitation email
 register a new employee in the console
 add people to the team
 we have a new person at the front desk who must answer chats
+add a user
+create a user
+create an operator
+invite someone
+new account for a colleague
 add user
 new user
 
@@ -1239,6 +1430,10 @@ allow a colleague to answer requests
 change what a person can do
 limit what a user can see
 my coworker has new duties and needs to manage the documents too
+change a role
+change a user's role
+change a colleague's permissions
+give more permissions
 
 [roles]
 what can an editor do compared to an analyst
@@ -1253,6 +1448,18 @@ why don't I see all the pages
 which role suits a receptionist
 what can only the owner do
 difference between editor and agent
+why does my coworker have more menu items than I do
+I only look after the texts, what should I be
+who is allowed to delete a widget
+table of permissions
+what am I allowed to do with my profile
+the press officer needs statistics and nothing else, which role
+is there a read-only role
+the librarian uploads documents but doesn't talk to people, editor or agent
+things an admin can't do
+levels of access in the console
+which roles are there
+what can an editor do
 
 [leaver]
 colleague retired
@@ -1287,6 +1494,10 @@ take someone off the team
 a colleague changed job and must not enter any more
 remove an operator
 a former colleague still has access
+remove a user
+delete a colleague
+block a colleague's account
+deactivate an account
 
 [signin]
 a coworker forgot the password
@@ -1321,6 +1532,8 @@ the code doesn't work for my colleague
 account blocked after wrong passwords
 how do I help someone who can't log in
 a colleague called me because the console doesn't let her in
+a user can't log in
+a colleague forgot the password
 set a new password for someone else
 
 [who]
@@ -1356,6 +1569,8 @@ who edited the assistant
 who changed a colleague's role
 check the changes made last week
 something is different from yesterday and I want to know who did it
+see who changed the settings
+log of the changes
 who touched the texts of the chat
 who changed the colours
 who switched the chat off
@@ -1396,6 +1611,9 @@ console icon
 personalise the console with our image
 we have a new logo, where do I replace the old one
 the hospital's logo should be there when staff open the console
+put our logo
+logo in the console
+change the console's colours
 change the colour of the console
 our colour on the console's buttons
 
@@ -1432,6 +1650,10 @@ save the conversations for one year
 old conversations are gone
 the law says we can't keep messages forever
 the chats must not be deleted before the end of the school year
+how long are chats kept
+delete conversations automatically
+change how long we keep conversations
+keep the chats for less time
 
 [erase]
 a citizen asked to be forgotten
@@ -1466,6 +1688,9 @@ forget a person
 a mother wants the data about her child removed
 someone wrote to the privacy office asking us to cancel their conversations
 delete a visitor
+erase a visitor's data
+delete everything a person wrote
+remove someone's personal data
 
 [password]
 I want a new password for myself
@@ -1500,6 +1725,8 @@ someone saw my password
 where do I change my password
 I still have the first password they gave me and want my own
 password change
+change the password
+update my password
 
 [language]
 everything is in Italian, I want English
@@ -1534,6 +1761,7 @@ screen too bright
 switch to a dark background
 use another language in the menus
 my eyes get tired, can I make the console darker
+switch the console to english
 
 [status]
 is everything working today
@@ -1546,6 +1774,18 @@ where do I look each morning to know the service is healthy
 which warnings can wait and which are hitting visitors right now
 health and forecast
 can the system tell me in advance if something is about to go wrong
+the yellow "to watch" line has been there for days, is that serious
+what will need our attention in the coming weeks
+is the service in good shape or is something breaking down
+the head of department asks whether the assistant is running fine, where do I check
+every alert ends with "what to do", do I just follow that
+warned of problems before the public notices them
+difference between an urgent alert and one to watch
+a red alert greeted me this morning when I opened the console
+alert about searches that only find passages by keywords
+overall state of the system at a glance
+what does the warning on the overview mean
+overview alerts
 
 [languages]
 greeting in French and German too
@@ -1558,6 +1798,16 @@ many families here don't speak the local language, can the chat talk to them
 what is the "main texts" tab for
 translate the disclaimer and the handoff message for English speakers
 add a langauge to the assistant
+our leaflets are in four languages, can the assistant's texts be too
+a Ukrainian mother asks for a person, in which language is the message she gets
+it wants the language of the main texts before I can add another
+the language I need isn't in the list I pick from
+can the assistant have a different name in the English version
+do I have to translate every field or can some stay blank
+Chinese customers read the refusal message in our language
+tabs above the texts for visitors
+bilingual town, two versions of the assistant's texts
+greeting for forein patients in their own words
 
 [suggested]
 hidden when no AI model answers
@@ -1570,6 +1820,18 @@ who checks the clickable questions and how often
 I rewrote a starter question, when does its mark get updated
 answered by the sources
 is a suggested question any good if the documents don't cover it
+some of the questions under the greeting come and go, is it a fault
+one of my starter questions is marked hidden, do visitors really not see it
+I want to be sure every example question gets a proper answer
+I added the page but the mark next to the suggested question hasn't changed
+spot the starter questions that lead nowhere
+are the suggested questions in Spanish checked against our documents as well
+fewer example questions show when no model is working
+advice about a typed question that our sources don't cover
+how come only two of my five proposed questions are visible today
+is there a daily check on the ready-made questions
+where do the suggested questions come from
+automatic suggested questions
 
 [laws]
 can it quote the law
@@ -1582,6 +1844,19 @@ when it looks up a statute, is the citizen's question sent out too
 is the legal text it reads the current one or an old one
 add a decree
 who tells it which article covers a change of residence
+a resident asks for the legal deadline to register a new address
+our legal office wants it to read the actual statute, not guess
+add a law that people at the counter keep asking about
+the link to the article must contain urn:nir, what is that
+which official websites can it search besides our own pages
+questions about national rules that no document of ours covers
+if a law is amended, does the assistant quote the new wording
+starter list of sixteen articles
+link to the article of law under the answer
+may it look on government sites when we have nothing on the subject
+can it read the laws
+answer from national laws
+official websites
 
 [tryout]
 try it before saving
@@ -1594,6 +1869,18 @@ does playing around in the side panel consume tokens
 experiment without visitors noticing
 ask the bot something while I'm still editing its form
 quick rehersal next to the form
+will anyone see the questions I type in the panel beside the form
+can I do any harm by chatting with it from the settings page
+if I ask the try panel to cancel an order, does it really cancel it
+"asked for a person" appeared under my own trial question
+wipe my trial chat and begin again
+dry run of new instructions
+question the bot without leaving a trace in the conversations
+hear how it answers with the form half filled in
+do trial questions cost anything
+check my edits in privite before saving
+try a change without saving
+preview a change
 
 [chatters]
 members only chat
@@ -1606,6 +1893,18 @@ if it's just for patients with an online login, what do the others see
 keep strangers out of the chat to save on traffic
 difference between "all visitors" and "only people signed in to the site"
 sign in button inside the chat for those who aren't logged in
+the chat should be for library card holders only
+nobody outside our members' portal should be able to ask questions
+can I reword what people read when they haven't logged in
+sign-in page address, what do I enter there
+I restricted the chat, are strangers who had already started cut off
+should a town hall leave its assistant open to all
+passers-by use it too much and costs go up, can I shut them out
+who is allowed to talk to the assistant
+only enrolled students may write to it
+reserved service, guests kept out
+who can use the chat
+only for signed-in users
 
 [features]
 thumbs up and down
@@ -1618,6 +1917,18 @@ keep for 7 days, what does the visitor get
 kiosk in the lobby
 how many days can a person save a conversation on their own device
 conversation history on or off, which is better for a shared PC
+touch screen in the waiting room, which history setting is right
+a reader wants to keep one conversation for a week on the library PC
+we don't want pupils to grade the answers
+"stop keeping" in the chat's menu, what does it do
+someone kept a chat on a shared PC, can the next person open it
+optional parts of the chat window I can switch on or off
+thirty days at most on the visitor's device
+if a visitor keeps a second conversation, does the first one go
+do people need the list of sources under each answer or can we drop it
+let visitors browse their earlier chats from the menu
+turn on a feature
+which features are there
 
 [golive]
 readiness check
@@ -1630,6 +1941,18 @@ checklist before the big day
 it complains that there's no privacy notice address
 the list says handoff is on with nobody to receive the requests
 does it matter if some points are still not green when we start
+the launch is tomorrow, what is still blocking us
+what does the red list under embed want from me
+which points stop us from opening and which are only recommendations
+it mentions that no quality test was ever run, is that mandatory
+the readiness list objects that conversations are kept forever
+can I tick off an advice we've decided to live with
+a list of what's ready and what's missing for this widget
+no allowed website, says the check before opening
+are we good to go
+amber item about how the model marks its answers
+are we ready to publish
+what is missing before publishing
 
 [simulator]
 what is the simulator
@@ -1642,6 +1965,16 @@ do I need a telegram account to give a demonstration
 mock phone conversation
 can the staff practise answering texts without bothering real people
 simulater channel
+we have a staff training day, how do they practise phone messages
+our WhatsApp number isn't ready yet, what can I show meanwhile
+do messages typed in the simulator reach a real phone
+role play a resident texting us
+is there a play version of the messaging apps
+try the request for a person as if I were texting
+new colleagues need a safe place to learn how the phone chat works
+stand at the trade fair, let people try the texting version
+test channel with no outside account
+do we have to sign a contract to rehearse phone messages
 try a channel before turning it on
 see how a channel answers before we go live
 
@@ -1656,6 +1989,16 @@ what shows on the phone when nobody from the office picks up
 is the operator's name visible in telegram replies
 yes or no on whatsapp before getting a person
 whatsapp user's view
+what's the very first thing a patient reads when texting us
+does the whole answer arrive in one go on the phone
+"reply with the number of your choice", where does that come from
+are people on WhatsApp warned that a machine replies
+someone on WhatsApp asks for a person at night, what comes back
+links to the cited pages inside a text message
+must they confirm the privacy notice before their first question on telegram
+how does a WhatsApp user cancel after asking for a person
+what a telegram user gets when the operator closes the request
+from the point of view of a customer who writes in the messaging app
 
 [channel-off]
 if I switch WhatsApp off, what are people told
@@ -1668,6 +2011,19 @@ do we have to set telegram up again after switching it off
 what happens to people texting us when the line is turned off
 whatsapp off for now
 is it noticeable from the phone that we've turned the channel off
+we don't want to answer on WhatsApp during August, the website chat stays
+does the channel keep its settings after being turned off
+texts that arrive while it's off, lost or answered afterwards
+a colleague is chatting on WhatsApp, can I switch the channel off meanwhile
+it asks me to confirm before switching the channel off
+take telegram offline without deleting it
+turn the messaging number back on after the break
+will people on WhatsApp know that we've suspended it
+no more texts for a while
+stop telegram only
+turn off whatsapp
+disconnect telegram
+remove a channel
 
 [read]
 test search
@@ -1680,6 +2036,18 @@ look inside a source
 paste the text of a document by hand
 verify what was taken in from our portal
 I want to see with my own eyes whether the regulation is in there
+did the whole handbook get in or only the first pages
+type a citizen's question and see which passages come up
+which of our pages ended up in there, and from what date
+the wrong page comes first when I search the way a visitor would
+replace a document by pasting the new text
+show my boss that it has really seen the new timetable
+access groups box in the search test, what do I type there
+how do I know my upload was taken in properly
+try the search alone, without an answer
+what's inside the source called regulations
+check what it read
+did it read the pdf well
 
 [readers]
 who can read this source
@@ -1692,6 +2060,18 @@ can an anonymous visitor get answers taken from internal circulars
 access column of a source
 if I change who may read a source, when does it take effect
 where are the groups for reserved documents decided
+the staff handbook must never come up for parents
+keep the minutes of closed meetings out of public answers
+our web team says there are user groups, where do I type their names
+I marked an internal memo as open to everyone by mistake
+can members get a different answer from guests to the same question
+price list that only resellers may see
+tags "public" and "users" in the export
+I limited the source, are the documents already loaded covered too
+visibility of a source
+information meant for enroled families only
+who can read a source
+a document only for some people
 
 [describe]
 description of a source
@@ -1704,6 +2084,16 @@ do all the sources need a description or is one enough
 a few words on what each source holds
 does describing a source make the search better
 we have ten sources and it keeps picking the wrong one
+it looks for opening hours among the services, how do I steer it
+one line to say what this collection is about
+is a description worth filling in if we have a single source
+in which language do I describe our sources
+asked about the museum, it searches the school documents first
+example of a good source description
+empty description box under add knowledge
+tell it that this source holds phone numbers and addresses
+point the search to the right collection
+two sources out of five have a short presentation, is that a problem
 
 [api-source]
 API (JSON) source
@@ -1716,6 +2106,16 @@ where does the header with the key of the external system go
 the supplier gave us a web service address that lists our services
 title field and content fields
 pull timetables automatically from the software we already use
+concert dates live in the ticketing system, can it read them from there
+do past events drop out of the answers by themselves
+the supplier says the list is one level down in the response, where do I write that
+our software publishes its list of services as json
+the external system wants a key with every request
+publication date field and last update field
+I'm an editor, may I at least sync the api source
+which field is the title and which the text
+event end field
+bus times come from another computer system, no copying by hand please
 
 [sitemap]
 what is a sitemap
@@ -1728,6 +2128,16 @@ why does it say nothing was deleted because the read was incomplete
 our webmaster says to use the sitemap instead of following links
 sitemap cut by half after the redesign
 how many pages it lists now and how many before
+there's a file with all the addresses of our site, can it use that
+half the pages are missing from the list since the redesign, what happens to them
+is it risky to accept a shorter list of pages
+a page withdrawn by law, is it gone at the next sync
+our site has eight thousand pages, what's the best way to load it
+it was 900 pages before and 300 now, do I confirm
+what is an llms file
+protection against losing pages when the list comes back cut
+who gives me the address of our site map
+some pages were deleted and the line under status says how many
 
 [verified]
 what are verified answers
@@ -1740,6 +2150,18 @@ a bank of approved replies for the robot
 export the approved answers
 does a verified answer win over what the website says
 verifed answers list
+we answer the same ten questions at the desk every day, I'd like to write the replies myself
+the press office wants its exact wording on this topic
+load our spreadsheet of questions and answers in one go
+my written answer and the web page disagree, which one wins
+the answer I approved isn't used, who has to tick it
+add the other ways parents phrase the same question
+if I import the question list twice, do I get doubles
+can a hand-written answer contain a link or a list
+search the answers our team has checked
+two columns, question and answer
+what is a verified answer
+always give the same answer
 
 [failover]
 what happens if the AI provider goes down
@@ -1752,6 +2174,19 @@ do visitors notice when the main model fails
 model order
 above the greeting it says it's not summarising, just quoting
 plan B when ChatGPT doesn't respond
+if Claude is down at night, does another model answer
+the chat says it answers by quoting the site's pages, when does that line go away
+can visitors tell that a spare model is replying
+is it worth connecting a second model just in case
+the first model failed three times and is being left out for now
+what takes over when none of the models work
+does the chat stay up if the AI company has an outage
+automatic switch to the next model
+in which order do the spare models step in
+safety net for the AI
+what if the model does not answer
+backup model
+the main model is down
 
 [why]
 why did it answer like that
@@ -1764,6 +2199,19 @@ passages the AI had in front of it when it replied
 reconstruct how the robot reached that conclusion
 was it the content or the instructions that led to a bad answer
 which version of the assistant gave this answer
+a parent complains about an answer, how do I see what it was based on
+where did it dig up that old phone number
+timeline of a single reply
+did it have the right pages in front of it when it got this wrong
+how many tokens did this one reply use
+which tools did it use for that answer
+the passages are right and the answer is wrong, what then
+which version was live when it told her that
+look behind one particular answer
+is the page to blame or the AI
+why did it answer that
+understand an answer
+where did it take this answer from
 
 [results]
 what does 8/10 passed mean
@@ -1776,6 +2224,18 @@ let an AI model compare answers with the reference answers, leave it ticked?
 now passes
 how do I read the outcome of a quality test
 run the test set on an earlier version to compare
+we got 14 out of 20, should I be worried
+it scores lower than last week on the same questions
+how many questions are enough for a first test set
+does running the questions use up tokens
+where do I see which questions got worse after my change
+percentage next to each check
+I pressed run and nothing seems to happen
+aim for 80 percent
+should the AI do the comparing with the reference answers
+test run of the version we had before Christmas
+read the test results
+what does the score mean
 
 [sso]
 single sign-on
@@ -1788,6 +2248,17 @@ should accounts be created on first sign-in
 the provider never marks e-mail addresses as verified, tick it or not
 connect our identity provider
 do we still need the second step if we come in through the company login
+colleagues want their office password to work for the console
+can people who weren't invited get in with the company account
+the identity provider doesn't say whether the e-mail is verified
+who may set up the common login, me or the owner
+one password for everything at the office
+where do I get the client secret from
+should the company login ask for the phone code
+does the first sign-in with a work account create a user by itself
+what do I have to ask IT for, so we can use the central login
+OIDC settings
+sign in with our work account
 
 [login-page]
 texts on the sign-in page
@@ -1800,6 +2271,18 @@ replace "Manage your digital assistant"
 what staff see before they log in
 fonts of the console
 does the theme change for everyone on the server or just for me
+the welcome sentence beside the login form isn't ours
+a photo of the town hall where staff log in
+plain blue theme with flat buttons
+why can I only look at the theme and not change it
+the teal look is too lively for a public office
+I saved the new theme but my colleague still sees the old one
+square corners in the whole console
+title and sentence next to the password box
+M-AI-A or institutional, what's the difference
+change what people read before they type their password
+change the sign-in page
+picture on the sign-in page
 
 [frame]
 console frame
@@ -1812,6 +2295,16 @@ border around the back office with the funding body's mark
 second logo in the band
 the band colour can't be saved because white text isn't readable
 get rid of the box and the picture around the pages
+a fund paid for the project and its logo must be visible in the console
+strip at the top with our crest and the region's
+a line at the bottom saying who financed it
+how heavy can the background picture be
+is the band with the logos visible before logging in
+another background picture for the dark theme
+the console sits in a box with wallpaper around it, how do I remove that
+two emblems side by side above the menu
+colour of the strip at the top of the console
+show the frame, tick or untick
 
 [provider]
 who supplies this system
@@ -1824,6 +2317,16 @@ security.txt
 privacy contact of the company that runs it
 the readiness check wants an address for reporting vulnerabilities
 support period in months, what do I put
+who do I name as the company running the system in the tender papers
+where do I record the hosting company and its country
+our models run in house but aren't counted as processing in the EU
+where can someone report a security hole they've found
+how many months is each version supported
+the supplier moved its registered office, where do I correct it
+contact person for privacy at the supplier
+can we leave the legal name empty for now
+the page about the supplier can only be read, not edited
+who runs this instalation, officially
 
 [api-keys]
 what are API keys for
@@ -1836,6 +2339,18 @@ revoke the key we gave a supplier
 MCP key
 the software house needs a key to integrate with the console
 why can't I see a key again after creating it
+a developer wants his program to talk to the console, what do I give him
+how much can someone do with a full access key
+limit what an outside AI tool can read of our knowledge
+I lost the key, can it be displayed once more
+there's the name of a key at the bottom of the menu instead of mine
+does a key stop working the moment I revoke it
+give a clearer name to the key used by the intranet
+why won't it let me revoke the key I'm using now
+scope of a new key
+only the owner can make a new key?
+create an api key
+revoke a key
 
 [others]
 what are webhooks
@@ -1848,6 +2363,16 @@ why does someone have to approve each tool
 send events to another program
 the actions page
 let it guide people through a procedure step by step
+could it book an appointment for a citizen instead of just talking
+a customer asks where his parcel is, can the chat look it up
+let the chat report a broken street lamp to our ticket system
+difference between actions and playbooks
+the new tool doesn't do anything until somebody approves it
+the name visitors read when the chat uses a tool
+tell another program when something happens in the chat
+walk a resident through a procedure one step after the other
+connect the assistant to other software we use
+the visitor is asked to confirm before it opens a ticket
 
 [weekly]
 weekly routine
@@ -1860,6 +2385,16 @@ a to-do list for the person in charge
 regular upkeep
 how do we make it better over time without spending hours on it
 half an hour a week, doing what
+I've been put in charge of the chatbot, what is my regular job
+what do I go over once a month
+it has been online for three months, how do we keep it in shape
+hand over the care of the assistant to a colleague, list of duties
+a short Friday check, what should be in it
+recurring reminder for the person who looks after the bot
+upkeep after the launch
+in what order do I go through the pages to improve the answers bit by bit
+which jobs come back every week
+how many hours should we plan for running this
 
 [saving]
 do my changes go live straight away
@@ -1872,6 +2407,18 @@ do I have to publish after saving
 why do I get View and not Edit
 I'm afraid of breaking something by clicking around
 is it dangerous to press the red button
+can I prepare the changes today and have them go out on Monday
+I pressed save halfway through, has the public seen it already
+does someone have to approve before it goes live
+people who already have the page open, do they get the new version
+which operations can't be taken back
+it says view where my colleague has edit
+a window asks if I'm sure, what happens if I say yes
+how soon is an edit visible on the website
+no draft and no separate publishing step?
+which buttons really delete things
+do I have to save
+when do changes show
 
 [operators]
 how does the handoff to a person work
@@ -1884,6 +2431,18 @@ handed off to a person
 the path of a request from the robot to the staff
 what goes on between the click on "talk to a person" and my screen
 operator's job in brief
+how does a citizen end up with one of us instead of the robot
+who decides that a human should step in
+I start at the help desk tomorrow, how does the chat hand people to us
+nothing reaches us until they press yes?
+a request came in without the person having confirmed
+explain to the new librarian how chats get from the assistant to her
+can the bot itself propose a human
+how people and machine share the work in the chat
+what is the operator's part in all this
+the stages from the robot giving up to me writing
+how does a request to an operator work
+what does an operator do
 
 [take]
 what happens when I press take over
@@ -1896,6 +2455,18 @@ active and mine
 no hello went out on telegram when I joined
 the assistant was still writing when I came in
 a line introducing me to the visitor appeared and I hadn't typed it
+if I step in, will the robot still butt in
+somebody else grabbed it a second before me
+it introduced me by name before I had typed a word
+what changes once the chat is assigned to me
+the AI was in the middle of a sentence when I stepped in, what happens to it
+do I have to press the button or is typing a reply enough
+why no hello from me on WhatsApp
+the person already belongs to a colleague, can I still step in
+when I take a chat, which list does it move to
+automatic "hi, how can I help you" in my name
+take over a request
+what happens when I take over
 open a request
 
 [draft]
@@ -1909,6 +2480,18 @@ will the visitor know that the AI helped me write
 can I edit what the AI proposes
 let the computer prepare my reply
 is a draft kept if I don't send it
+can the AI write the answer so I just have to check it
+it put [check: …] in my reply, is that normal
+the patient writes in French and I don't speak it, can it prepare something
+does the suggested text present itself as a robot or as me
+the prepared reply ends with a question for the visitor, why
+which documents does it look at when it prepares my reply
+does the proposal take into account what I've already written
+nothing goes out until I press send, right?
+machine-written reply, may I change it
+help me phrase an awnser
+let the ai write the reply
+ai draft
 
 [visitor]
 what does the visitor see while waiting
@@ -1921,6 +2504,18 @@ what do they see when I close the request
 the citizen's side of the screen
 can people go on asking the robot while they wait for us
 the maximum wait ran out, what are they told
+what do people read when none of us picks up in time
+can the person tell that I've stepped in for the robot
+what does the button turn into after they've asked for a human
+can a student take back the request while waiting
+is the parent told when I resolve the request
+how does all this look from their end
+which sentences appear between asking for a person and getting one
+are the minutes of waiting shown to them
+wording shown when everyone is busy
+does the chat tell them when I hand them back to the robot
+what does the visitor see
+what the person reads while waiting
 
 [manners]
 good manners in the chat
@@ -1933,6 +2528,18 @@ may I promise a refund or a date
 an upset visitor, how do I handle it
 etiquette for operators
 the robot told them something wrong, how do I put it to the person
+a man in the chat is furious, what words do I choose
+may I ask for a date of birth or an ID number
+she is about to type her card number, how do I stop her politely
+model sentence to open with when I join
+I need ten minutes to look it up, how do I tell them
+they want a firm date and I can't give one
+abbreviations we use in the office, fine in the chat?
+how long should my messages be
+the bot gave out the wrong fees, how do I put it right with the customer
+formal or friendly when I write to residents
+how to write to people
+tips for good replies
 
 [donts]
 what must an operator never do
@@ -1945,6 +2552,17 @@ common operator errors
 is it a problem if we all answer with the same admin key
 what's wrong with sending the AI's text as it is
 not allowed for operators
+is it allowed to save a citizen's attachment on my desktop
+closing a request in silence, what's wrong with that
+I went to lunch with a conversation still in my name, was that bad
+can I post a screenshot of a chat in the team group
+typical beginner mistakes when answering visitors
+forbidden things for whoever answers
+paste a conversation into a document for my boss, allowed?
+opening people's files out of curiosity
+sending the AI's text without reading it
+we share one admin key at the desk, is that wrong
+what should I not do
 
 [no-button]
 no take over button
@@ -1957,6 +2575,17 @@ the answer field is missing on my account
 who keeps it if a coworker and I wrote at the same time
 photo sent by a patient, is it confidential
 operator questions
+the visitor has stopped writing, do I wait or close
+how do I download the PDF a parent sent me
+both of us started typing to the same person
+he went silent in the middle of the conversation
+frequent questions from operators
+open the picture the customer attached
+has this lady written to us before, can I see it from here
+who backs off when two operators are in one chat
+can the person send me a file while I'm the one answering
+how many minutes do I give someone who doesn't reply
+I can't find the button to reply
 there is no reply button
 I can't see where to type my reply
 
@@ -1971,6 +2600,16 @@ rotate secret, what does it do
 what does our web team have to do so the assistant knows the user
 how long can the token last
 link the accounts of the reserved area with the assistant
+our programmer asks how to tell the chat who the user is
+where must the identity secret be kept
+can the secret go in the page's javascript
+pass the user's groups along with the login
+a function on our server that signs something for the chat
+I lost the widget secret that was shown only once
+HS256 signature
+what do the developers do so that members get the reserved documents
+when do we need signed tokens at all
+which user id do we put in the token
 
 [csp]
 content security policy
@@ -1983,6 +2622,16 @@ what is CSP
 the logo in the bubble is stopped by img-src
 IT says the site has strict security rules and wants a list of addresses
 contnet security policy error
+our site sends a security header, which addresses does the chat need
+the mascot picture doesn't load because of a site rule
+the web host has to whitelist something for the chat
+img-src, do we need to add the assistant server
+violates the following content security policy directive
+our site only allows scripts from its own domain
+the server administrator asks which directives to add
+chat picture stopped by the browser's policy
+connect-src for the assistant
+header image from another address, does the policy have to allow it
 
 [page-context]
 does it know which page the visitor is on
@@ -1995,6 +2644,17 @@ page context
 stop sending the title of the page
 is the part after the question mark kept
 it understood I was on the enrolment page, how come
+it knew which form the citizen was looking at, how
+can the chat tell the business section from the residents' section
+our page addresses contain case numbers, do they get stored
+pass the section of the site as a label
+how many labels can our developer send
+may we put the user's name in the labels
+someone asks "how do I fill this in" from a form page, does it understand
+what is sent about the page along with the question
+don't tell the AI where the visitor is on the site
+does the robot see the title of the page
+does the chat know the page
 
 [uninstall]
 remove the chat for good
@@ -2007,6 +2667,17 @@ dismantle everything at the end of the contract
 get the bubble off our pages permanently
 the trial is over, how do we clean it off the site
 take the code out
+we're changing supplier, how do we take the chat off completely
+is it enough to delete the line the webmaster added
+how soon does the bubble vanish once the script is gone
+what's left in the console after the chat is taken off the site
+stop it for a month or take it away for good, which one
+we're closing the old website, what do we do with the chat
+get rid of the ga_widget call
+final removal
+end of the pilot, clear it off all the pages
+remove the chat completely
+take the code off the site
 
 [what]
 what is this
@@ -2019,6 +2690,19 @@ what is it for
 can it be wrong like any AI
 introduction for someone who has never seen it
 who answers, a machine or one of us
+is this the same thing as ChatGPT
+describe it in a sentence for the newsletter
+does it replace the front desk
+will it answer a question about cooking
+what should I not expect from it
+a chat on our website that replies by itself?
+the local paper asks what this assistant is
+how reliable is it
+what kind of questions can people put to it
+I've never heard of it, what is this assistent
+what is this console
+what is the assistant
+what is this for
 
 [words]
 what is a token
@@ -2030,9 +2714,22 @@ meaning of handoff
 dictionary of the terms used in the console
 daily token budget, in plain words
 too many technical terms, where are they explained
+what do they mean by model type
+what is meant by "source" here
+how many tokens is a word
+a colleague said "widget" in the meeting and I just nodded
+explain the vocabulary to a beginner
+is a token money or text
+definition of quotes only
+list of terms with their meaning
+what do the words in the menu stand for
+handoff, widget, token: help
+what does api mean
 
 [together]
 difference between assistant and widget
+what is a widget
+assistant and widget, what's the difference
 difference between an assistant and a widget
 assistant vs widget
 how do assistants, sources and widgets fit together
@@ -2055,6 +2752,18 @@ helpful / not helpful
 how does it choose which sources to list
 what goes on inside when a student asks something
 which part does the search do and which part the AI
+does it search first and write afterwards
+how does the robot put a sentence together from our pages
+where do the numbered references come from
+the path of a question, step by step
+does it make up the text on the spot or pick ready sentences
+slide for the staff meeting on how an answer is made
+the councillor wants to know how this thing works
+what part does the AI play and what part our documents
+behind the scenes of a reply
+how can it answer so many different questions from one website
+how does it answer
+where do the answers come from
 
 [enter]
 address of the console
@@ -2067,6 +2776,18 @@ what is the code from the authenticator app
 the page says my browser is too old
 I lost my phone, can I enter with a recovery code
 other ways to sign in
+what do I type in the browser to get to the console
+it asks for six digits, where do I find them
+I got a mail to set my password, what now
+do I need to install anything on my PC
+is the button "sign in with single sign-on" for me
+what does the console's address look like, does it end in admin
+the old computer at the counter can't open the sign-in page
+where do I enter the admin key
+is my browser version new enough
+how to log in, step by step
+how do I get into the console
+the console's address
 
 [first-steps]
 where do I start
@@ -2079,6 +2800,17 @@ what does the quick setup create for me
 what are the ticks on the overview card
 we've just received the system and nobody has configured anything
 from zero to a working chat, what's the sequence
+we're a school and start today, what comes first
+the three questions of the quick setup
+what do I need to have ready before starting
+what's left to do after the quick setup has finished
+the system was handed over empty
+the getting started card won't go away
+how far along are we with the setup
+road map for the first day
+the quick setup reads 200 pages of the site, and then?
+initial configuration from start to finish
+first steps
 where do we begin
 where do I start with all this
 
@@ -2093,6 +2825,19 @@ data categories for our processing register
 are ratings and comments saved
 does it collect names and emails
 data processed
+what do you keep of a person who writes in the chat
+the data protection office wants the list of data we process
+is the time zone of the visitor's browser recorded too
+can someone be recognised from the random code
+do we store the reason given when asking for a person
+is a summary of the chat saved for whoever takes over
+what kinds of personal information pass through the chat
+does it know who is writing or are they all anonymous
+are the names of signed-in members stored
+information gathered about each user
+what data do we collect
+which visitor data is saved
+what is recorded about a person
 
 [masking]
 hide phone numbers and tax codes
@@ -2105,6 +2850,18 @@ someone wrote their email and I see a label in its place
 automatic anonymisation
 does it also cover up names and street addresses
 obscure sensitive details before they're stored
+a citizen typed his tax code, can we make sure nobody reads it
+is the masking on from the start or do I have to tick something
+are my own replies masked before they reach the AI
+will a surname slip through the automatic blanking
+blank out bank details people type
+does the masking work on attached files as well
+a case number was taken for a phone number and hidden
+visitors read [hidden] in place of their e-mail
+limits of the automatic anonimisation
+can the AI company still read the phone numbers people type
+hide personal data
+mask phone numbers
 
 [where]
 where is the data stored
@@ -2117,6 +2874,18 @@ does it stay in Europe
 is deleted stuff still in the backup copies
 database location
 can the software company look into our database
+are our chats kept in our country or abroad
+does the maker of the software keep a copy of our data
+in which data centre are the conversations
+could someone who steals the disk read the chats
+is the data on our own server or at the supplier's
+backup copies off site, for how many days
+are conversations stored in plain text
+the privacy officer asks where the conversations physically are
+one database or several
+ask the hosting company to encrypt the disk?
+in which country is the data
+which server
 
 [receivers]
 who receives our data
@@ -2129,6 +2898,19 @@ with a local model does anything go outside
 do attachments go to the AI company as well
 is information passed on to others
 to whom are the questions forwarded
+which companies get to read what citizens write
+does anything go to the United States
+what exactly does the AI company get with every question
+if I use the AI draft, is the citizen's text sent outside
+with a model in our own building, does the data stay inside
+the outside firms involved, for the privacy file
+are uploaded photos forwarded to an outside service
+to whom do we pass data on, and when
+does the AI provider get the visitor's page address as well
+nobody outside should read the chats, which services do
+who gets the data
+which companies see the chats
+are the messages sent to openai
 
 [security]
 is it safe
@@ -2141,6 +2923,19 @@ could a visitor get hold of reserved documents
 abuse limits
 can an uploaded file carry a virus
 security questionnaire from a client, what do I answer
+could someone copy our chat onto a fake website
+someone sends thousands of messages to run up our bill
+can visitors talk it into ignoring its rules
+is there a limit per visitor or IP address
+can a clever question pull out restricted documents
+are uploaded files checked
+is the connection encrypted
+how is the chat protected from attacks
+does code written by the AI run on our page
+technical protections to list for our IT security officer
+is the chat secure
+how is the system protected
+are the keys encrypted
 
 [browser]
 does the chat use cookies
@@ -2153,6 +2948,17 @@ does the chat track people
 someone cleared their browser data, what gets lost
 what stays in the browser after the visit
 cookeis
+our cookie consultant found keys that start with m-ai-a, what are they
+how long does the session token in the browser last
+what happens in a private window
+does it follow visitors from one website to another
+is a random id saved on the visitor's phone
+each item kept on the reader's device, with its duration
+how does the browser know whose saved items these are
+does the chat do any profiling or advertising
+unread replies remembered for 24 hours
+how does the chat remember that a visitor already confirmed the privacy notice
+what does it save in the browser
 
 [disclosure]
 do we have to say it's an AI
@@ -2165,6 +2971,18 @@ are people told they're talking to a machine
 transparency duty
 write our own warning about AI answers
 is the notice compulsory under European rules
+an elderly lady thought she was talking to a real person
+what do European rules require of a chatbot
+should the AI warning stay visible all the time or only at the start
+if I leave the disclaimer empty, what do people read
+the small AI label by the name can't be switched off, why
+article 50
+must a school tell pupils it's a machine
+the one-line notice opens a longer text when clicked
+duty to inform that answers come from a computer
+is our AI notice compliant
+do we have to say it is an ai
+ai notice
 
 [privacy-text]
 what do I write in the privacy notice
@@ -2177,6 +2995,17 @@ do we have to change the information notice of our site now that there's a chat
 which sentences go in when the search uses another provider
 parts in square brackets to fill in for the legal text
 sample clause
+we turned on voice input, what do I add to the privacy page
+which extra sentence for which function
+the assistant searches official websites, how do I mention that in the privacy notice
+safeguards in the contract, how to word them for a provider overseas
+we started using memory for members, is there a sentence for that
+update the privacy page after switching on a new function
+do attachments need a mention in our privacy information
+which parts of the notice depend on the options we use
+meaning-based search, privacy wording
+another company reorders the search results, do we have to say so
+what to write in the privacy notice
 
 [unknown]
 it says it doesn't know
@@ -2189,6 +3018,18 @@ it answers "I have no information" to simple questions
 it can't find a page that exists
 a customer asked about parking and it said it wasn't in the documentation
 replies that it dosen't know
+a mother asked about the school bus and it had no idea
+we have the PDF and still it claims not to know
+it knows everything about waste but nothing about ID cards
+why does it ignore the page I added yesterday
+maybe the source isn't ticked and that's why it finds nothing
+logged-in people get the answer, the others are told nothing was found
+it can't even answer a simple question about opening times
+plays dumb about enrolment
+it claims our documentation says nothing about it, not true
+why does it give up so easily
+it says it does not know
+it found nothing
 
 [slow]
 why is it so slow
@@ -2201,6 +3042,19 @@ half a minute goes by before it writes anything
 the assistant is very busy right now
 is it slow because many people are writing at once
 slow chat
+the dots keep moving and no text appears
+yesterday it was quick, today it crawls
+our own model has no graphics card, is that why it lags
+at lunchtime everybody writes and it gets stuck
+would a faster model help
+what causes the delay before it starts writing
+twenty seconds of silence after every question
+visitors give up before the first word
+can we make it quiker
+sluggish replies
+it is slow
+slow answers
+takes long to answer
 why does it take so long
 the chat is too slow
 
@@ -2215,6 +3069,17 @@ yesterday it talked normally, today only snippets
 when does the daily budget start again
 raw excerpts
 no proper written reply, just bits of text from the site
+since lunch it only repeats paragraphs from the site
+it has turned into a search engine, it used to talk
+no summary any more, only extracts in quotation marks
+the widget has used all its tokens, until what time does it last
+raise the daily limit so that it writes normally again
+why does it list pieces of text and not explain
+answers that are nothing but citations
+is no language model connected? it just shows passages
+every afternoon the same: passages, no sentences
+it used to explain things in its own words
+it only quotes
 
 [unavailable]
 the assistant is unavailable right now
@@ -2227,6 +3092,18 @@ connection problem
 visitors get an error instead of a reply
 is it broken or just restarting
 the chat opens but gives an error to every question
+visitors read "please try again" after every question
+what do the error messages in the chat mean
+for a minute this morning it answered nobody
+the reply broke off in the middle
+a student was told to slow down, why
+it says connection problem, is it ours or the customer's
+chat out of order during an update
+how long does a restart last
+error texts a visitor may come across
+all the public gets is a message that the service is down
+the assistant is unavailable
+service not available
 
 [login-notice]
 to use the assistant, sign in to the site
@@ -2239,6 +3116,16 @@ it should be open to all and instead demands a login
 a signed-in student is treated as a stranger
 sign-in message
 visitors are told to sign in and there's nowhere to write
+a mother logged in to the school portal still can't write
+our chat is a public service, yet it demands a login
+only a sign in button where the text box should be
+since last week every member is turned away by the chat
+the site knows me but the chat doesn't
+why does a resident read that he has to sign in first
+chat blocked for people who do have an account
+get rid of the login request in the chat
+members can't chat any more since the identity secret was renewed
+MAiA.identify is missing on the page?
 
 [failed-tests]
 "must include" failed but the answer is right
@@ -2251,6 +3138,17 @@ the check wants an exact phrase and the bot says it in other words
 failed because the page title changed
 it should have refused and it answered, says the check
 question failed
+the answer says the same thing in other words and is marked wrong
+three questions come out red every time
+expected a refusal, got an answer
+the page was renamed and now the citation check fails
+shorten the phrase the answer must contain?
+how do I find out which check made it fail
+the fact is missing from our pages, so the test fails
+failed over a comma
+it should have passed the person to an operator, the test says it didn't
+repair the red questions in the test
+test questions fail
 
 [trouble]
 e-mail or password is wrong
@@ -2263,6 +3161,16 @@ the six digits from my phone aren't accepted
 there's no "forgot password" link on my page
 it seems my account was switched off
 console not working
+the console throws me out every few minutes
+blank page when I open the console
+strange message when I press save
+I copy the code correctly and it's still refused
+yesterday I could get in, today it tells me to ask an owner
+table of console errors with cause and remedy
+my phone's clock is wrong, can that spoil the sign-in code
+signed out in the middle of my work
+what does this message in the console mean
+five wrong codes and I'm back at the start of the login
 
 [support]
 when should I call support
@@ -2275,6 +3183,18 @@ what information do they need to help quickly
 attachment storage is full
 call for help
 is this a job for technical assistance or can I solve it myself
+is it serious enough to call the technicians
+what do I write in a fault report
+there are exports in the log that none of us made
+the urgent alert won't go away whatever I do
+which details should go with the screenshot
+unknown entries in the log, are we being hacked
+no more room for attachments
+our model server in the basement can't be reached
+it has been down for half an hour, whom do I ring
+when is it our problem and when theirs
+call technical support
+who do I ask for help
 
 [look]
 mascot on the button
@@ -2291,6 +3211,16 @@ make the bot reply only in english and german even if they write in another lang
 links to our online forms on the opening screen
 translate the button and the start screen into french
 we want a message at the top of the chat about the phone lines being down today, chat stays on
+the hint appears too early, make it wait ten seconds
+show the rating as words, not thumbs
+question mark on the button in place of the bubble
+ask visitors to confirm the privacy notice again after six months
+name the language of the official text under a translated answer
+line under the writing box while one of us is answering
+the chat should follow the visitor's dark mode
+subtitle at the top of the chat with our institution's full name
+the suggested questions should take turns next to the button
+the header should show our logo, the button the mascot
 change how the chat looks
 change the chat icon
 picture on the button
@@ -2324,6 +3254,16 @@ template for an online shop
 reword the "AI can make mistakes" line
 booking link should appear as a button with our own wording
 rename the "talk to a person" button
+what does a template fill in by itself
+it must decline anything about medical advice
+how strict should it be when it can only quote our pages
+what goes in the change note
+tips for writing good instructions
+should I leave the model type on standard
+replace an answer that contains a forbidden word
+let the assistant follow a playbook we've written
+what do we call it so that people understand what it's for
+time zone field in the assistant's form
 
 [dashboard]
 green and red arrows meaning
@@ -2340,6 +3280,18 @@ row without a name in the exported totals
 average response time of the assistant
 the opening page of the console says something needs fixing, where do I go from there
 tokens burnt by each widget
+the number went up and it's shown in red, is that bad
+at what time of day do people write most
+what do I see when I point at one of the bars
+this month's figures as a spreadsheet for the director
+why does one day in the export have 25 hours
+what's inside the folded part called usage and performance
+how many tokens went in and out last quarter
+five key figures at the top of the first page
+compare these 90 days with the 90 before
+what kinds of things can turn up under needs attention
+what is the overview for
+numbers at the top of the overview
 
 [insights]
 group the questions by subject
@@ -2356,6 +3308,19 @@ does the topic analysis use up tokens
 questions blocked by the guardrails
 label saying "a person's words" on a copied question
 visitor left without voting, does that count as satisfied
+which subjects go badly and need a new page
+list of questions nobody has written an answer for yet
+it proposes an article to write, based on what
+put a visitor's question into the test set
+why do I see "what people wrote" and no questions
+the topics shown are from an older period
+how often were questions turned down by the rules
+is a high resolved rate the same as happy users
+which tools did the assistant use this month
+share of problems shown next to each topic
+what is the insights page for
+unanswered questions
+top topics
 
 [connection]
 where do I get the api key from
@@ -2371,6 +3336,16 @@ private is greyed out
 my model is not in the drop-down, type the name by hand
 localhost does not work as address of the model
 I switched provider and the pasted key vanished
+the AI runs on a computer in our server room, which address do I enter
+where do I tick that the model understands pictures
+which region do I choose to keep the model in the EU
+context window, what number
+is the key visible to other admins after saving
+the prices were filled in by themselves, may I put our contract's
+the model is on our internal network, who has to allow it
+a relay of ours passes questions to an outside AI, does that count as private
+our documents must not leave the building either, which model reads them
+"replied in 800 ms", so is the test fine
 
 [models]
 difference between standard, fast and private
@@ -2387,6 +3362,16 @@ the assistant form never names an ai, so where is it decided which one replies
 exclude the server's model from one type
 a spare model that steps in when the first one stays silent
 label "server configuration" next to a model, can I edit that one
+what is the fast type used for
+cloud model or one on our own machines, what suits us
+take a model out of the standard type without disconnecting it
+columns of the connected models table
+"sees images" next to a model
+can each assistant have a model of its own
+I messed up the order of the models
+models that come with the server's own settings
+how is a model type different from a model
+private type for sensitive matters
 
 [offices]
 topics for each office
@@ -2403,6 +3388,16 @@ separate phone and mail for the tax counter when none of them is in
 questions about waste land at the school desk, change the words that steer them
 can members of other teams still see all the requests
 it keeps asking which department although the question was obvious
+requests keep landing at the wrong department, what do I adjust
+requests that belong to no department, who gets them
+the citizen picks "not sure", then what
+what does "suggested" mean next to a department on the card
+do visitors read the sentence about what the department handles
+nobody in that department takes it, who is told next
+good words for the topics of the registry
+can the person change the department afterwards
+departments marked not available now
+we have one queue for everybody, do we need seperate groups at all
 
 [shifts]
 lunch break in the timetable
@@ -2419,6 +3414,16 @@ green dot and grey dot on the start screen
 range that ends at midnight
 summer time change, do I need to adjust the schedule by hand
 show our phone number instead of taking requests in the evening
+requests left on Saturday, do they expire
+how does the chat know that one of us is at the desk
+nobody logged in during opening hours, what does the visitor see
+record requests after closing or just give the phone number, which is better
+our own sentence for when the office is closed
+does the chat name the colleagues who are online
+"available until 17:00" on the start screen
+how long before a new timetable shows in the chat
+leave my request for the team
+line above the list with the next opening
 
 [office-mail]
 reminder after fifteen minutes
@@ -2435,6 +3440,16 @@ language of the mails sent to the front desk
 is the customer's phone number written in the mail to our mailbox
 nudge the reception after an hour rather than a quarter
 how many addresses fit in that box, ten?
+three people wait at the same moment, one mail or three
+what is written in the mail our office receives
+I took the request quickly, is the mail still sent
+someone left a phone number after hours, does the office get a mail
+how long after the first mail does the second one come
+what counts as nobody available, for the mail to go out
+we no longer want the mails to the office
+who may change the mailboxes that get the warning
+only a colleague of another website is online, does the office still get a mail
+link in the mail that opens the reqest
 
 [inbox-settings]
 what must be in place before operators start
@@ -2451,6 +3466,15 @@ analyst reads requests but cannot write
 contacts to give when no operator turns up
 does my reply still arrive if the patient has closed the page
 enable human handoff and who has to watch it
+a request that ended without anyone, where is it listed
+we are two at the desk, what maximum wait can we promise
+she gave up waiting, how is that marked
+I turned the handoff on, what else does it need from me as admin
+what do I set so that no request is overlooked
+how long did the ones who gave up wait
+admin checklist for answers by real people
+a reply to someone on WhatsApp, does it go back to WhatsApp
+what should the text say right after someone asks for a person
 
 [inbox-screen]
 red number beside waiting
@@ -2467,6 +3491,16 @@ who has been waiting longest
 button saying 1 new message while I scroll up
 "anonymous person" as the sender, can I tell who it is
 I see a little x next to "my groups" above the list, some requests seem to be missing
+what's the difference between waiting and unanswered
+where are the requests we finished last week
+look for a word in the requests
+on my tablet I can't tick the requests
+the reason they gave is cut off, show it all
+numbers next to the names of the channels
+the filters button says 1, what is it hiding
+extra column with details on a big monitor
+what is each part of the inbox for
+keep my choice of channel as a view of my own
 
 [before-work]
 number in the tab title
@@ -2483,6 +3517,16 @@ sign in with my own account or the shared key
 message at the bottom of the screen while I work on another page
 ring me on the mobile and on the pc as well
 I had a coffee break and visitors still read that someone is there
+what do I check before I start answering this morning
+how often does the list of requests refresh
+difference between the sound and the notification
+the personal reminder mail, after how many minutes
+does the alert say which channel the request is on
+can I still answer while I'm marked as away
+does the sound work with the console closed
+personal mail reminders are shown as not available
+can I see from another page that someone is waiting
+getting ready to answer: account, alerts, availability
 
 [people]
 disable or remove him
@@ -2499,6 +3543,17 @@ new password button
 will she get a mail when I reset her verification
 password gone after I made her an admin
 sign-in held again and again, the wait gets longer
+how long does a password link for an existing colleague work
+an admin lost his phone, can another admin reset him
+what does "sign-in held" mean in a colleague's row
+the server sends no mail, how do I get the new password to him
+copy link or new password, which button
+can a new owner put off the second step for a few days
+is she signed out when I reset her verification
+made him owner, what else has to happen
+blocked for fifteen minutes after wrong passwords
+see who has access
+list of users
 
 [invite]
 invitation expired
@@ -2515,6 +3570,18 @@ overview says with the console closed nobody gets alerts
 an admin cannot send the link to a new owner
 the trainee clicked the link twice and now it says it was already used
 what do the columns sign-in and two-step verification show
+does an invitation sent on Friday still work on Monday
+what does the new colleague do after opening the invitation
+the invitation link was shown once and I closed the window
+"invited" and "active" next to the names
+password of 15 characters, are they serious
+which second step does each person use
+only owners can invite owners?
+why does one colleague never get alerts with the console closed
+when do the recovery codes of a new admin show
+the new secretery can't open the link I sent
+how long does the invitation last
+import users from a file
 
 [account]
 sign out my other sessions
@@ -2531,6 +3598,18 @@ where is the security part of my profile
 owner cannot remove the last passkey
 I think somebody is using my login, end everything that is open
 from which menu do I manage my own sign-in methods
+log me out everywhere but here
+am I still logged in on some other computer
+what can I manage under my account
+add this laptop's passkey to my profile
+can an operator switch on the second step for herself
+are my old recovery codes still valid after making new ones
+print a fresh set of emergency codes
+I'm an admin and can't take off my only authenticator
+forgot to log out at the front desk yesterday
+link the codes app again on another phone
+two-step verification
+change my email
 two-factor authentication
 turn on two-step verification for my account
 set up two-step verification
@@ -2551,6 +3630,16 @@ remove single sign-on, what happens to the staff
 invited with a different address from the company directory
 the webhook address is shown only in part to me
 reset link went to a shared mailbox and the wrong person set the password
+the owner has left and nobody can manage the console any more
+how many owners should we have
+why can't I remove myself from the list
+since the change of login system the whole office is shut out
+console-access command
+mistakes to avoid when giving people access
+can an admin turn passwords off
+a manager only wants numbers and I made him analyst, was that wise
+the last owner is retiring, what do we do first
+was it wrong to make the operators editors
 
 [usage]
 leave the days field empty
@@ -2567,6 +3656,15 @@ default cap for widgets without their own
 data and usage section
 what is a daily token budget and what should I put
 who connects the digest every 7 days
+may an admin change the number of days or only the owner
+what does the weekly digest contain
+does one busy chat eat into the tokens of the others
+budget field left blank, what applies then
+conversations without an expiry date, is that a good idea
+should the number of days match our privacy notice
+the days field shows a grey number nobody typed
+topics of the week sent to our team chat by themselves
+storage period and token limit, on one card
 
 [console-look]
 rename the browser tab
@@ -2583,6 +3681,16 @@ extention number of the it desk in the account menu
 do all colleagues see the new look or just me
 warning that the accent is too light for the console buttons
 reuse the console emblem for the chat bubble too
+which picture formats does the console logo take
+our crest isn't square, will it be squashed
+is our name visible on the login page too
+who can change how the console looks
+how many characters can the console's name have
+does the little icon in the browser tab change with the logo
+the line under our name in the menu
+tell colleagues whom to ask for help, on every page
+shared server, our name doesn't show at sign-in
+we rebranded the console and want to undo all of it
 look of the console
 change the name at the top of the console
 icon of the console
@@ -2602,6 +3710,16 @@ it broke on monday, what had been altered just before
 look up an entry by widget id
 proof that somebody's data was erased
 technical details of an entry
+the column "by" shows an address I don't know
+what gets written in the register and what doesn't
+may I send the log to someone outside
+exports made in May
+list only the changes to the widgets
+did somebody try to sign in with a wrong password last night
+I can't see the audit log in my menu, who can
+are secrets readable in the entries
+trace of downloads and deletions for the inspector
+what does an entry in the register look like when opened
 
 [pausing]
 hide it or show notice
@@ -2618,6 +3736,17 @@ an answer was half writen when I pressed pause
 does the ai spending stop during a pause
 the search on the site stopped working as well, since we paused
 I resumed it an hour ago, some visitors still read that it's paused
+what do people read while the chat is suspended
+does stopping one chat also stop the one on our other site
+someone asks for a person during the pause, does it reach us
+may an editor stop the chat
+"not sent" next to a question
+I saved the widget's form, is the chat running again now
+how quickly does it really stop
+a customer was cancelling an order when I stopped the chat
+the overview keeps reminding me that it's suspended
+add the reason to a chat that is already suspended
+what happens while the chat is paused
 
 [react]
 react package
@@ -2634,6 +3763,16 @@ chat docked beside the orders table
 import into our frontend
 does the console need any change for an intranet application
 where do the devs find the technical docs for the react side
+our intranet is a single page app, can the assistant sit in a panel
+npm package for the chat
+our frontend developer asks for a ready component
+does the back office need a widget of its own
+do the look and features set in the console count in the react version
+is the package the same version as the server
+chat inside an internal web application, not a website
+the panel knows which employee is logged in, can the chat use that
+docs for the react developers
+with react, do we still need the line of script
 
 [channel-setup]
 where do I find the bot token
@@ -2650,6 +3789,16 @@ app secret, where is it
 privacy link at the beginning of telegram chats
 after saving, the token field looks empty
 use our real number instead of the trial one, permanent token
+what is botfather
+how do I know the channel is really on after saving
+let people leave a request on telegram when nobody answers, where do I turn that on
+the developer site wants a web address from us
+do I have to add my own phone as a recipient for the trial number
+subscribe to messages, where's that
+what type of app do I create for whatsapp
+time of the last message in and out
+ask telegram users to confirm the privacy notice, which switch
+the verify token, do I make it up or do you give it to me
 
 [channel-inbox]
 whatsapp reply not delivered
@@ -2666,6 +3815,16 @@ who can see the mobile number of the person
 must our privacy page mention telegram
 asks me to enter the secrets again
 I pasted the bot token in an e-mail to a colleague, is that a problem
+until when can I still answer her on whatsapp
+will my late answer go out if he writes again
+if I delete the channel, are its chats gone
+a request left on whatsapp at night, how do I answer in the morning
+how do requests from telegram look in our list
+look for a person by their telegram id
+what not to do with the bot's token
+the window for replying has closed
+typical errors with the messaging channels
+only the owner can delete a channel?
 
 [sources]
 which kind of source do I pick
@@ -2681,6 +3840,16 @@ how many documents in a source
 price list from excel, save it as csv?
 what do ready, queued and updating stand for
 another program of ours should send in documents by itself
+what kinds of material can it learn from
+how often is each type of source refreshed
+difference between a website and a single page
+buttons in the row of a source
+where do I see when a source was last refreshed
+is a csv accepted
+is a file of 25 MB too much
+everything the assistant can draw on, in one list
+the source says ready, does that mean it has been read
+html page saved from the browser, can I load that
 
 [crawl]
 maximum number of pages
@@ -2697,6 +3866,17 @@ pages in another folder were not taken
 I'm an editor and can't tick the new source in the assistant
 what name should I give a web source
 how often should it go over our pages
+will it follow links to other websites
+does it read only the pages below the address I enter
+do visitors see the name of the source
+daily or weekly for a small site that hardly changes
+the site has been read but the assistant doesn't use it, who ticks it
+only when I click sync, what does that involve
+do I have to reload the page while it goes through our site
+the site has a forum, is that read too
+give it the help folder as a starting point
+how often does it read the site again
+leave out some pages
 
 [feeds]
 most searched pages as suggested questions
@@ -2713,6 +3893,16 @@ why can't an editor add a feed
 an item of the list never shows in the chat
 how many questions does it take from our list
 language of the items without one
+popular searches turned into buttons in the chat
+the list went offline, do the questions stay
+why was a phrase from our list left out
+in which assistant do I choose the feed
+phrases that look like personal data
+do people who aren't logged in see the questions from the feed
+our statistics software exports the top searches, can we use that
+which field holds the phrase visitors see
+suggested questions that renew themselves
+the test shows only the first ten
 
 [reading]
 [e-mail hidden] in a message
@@ -2729,6 +3919,15 @@ how the request for a human ended, seen from the conversation
 can I uncover the masked text
 line at the top of the chat about the wait
 telegram nickname instead of anonymous
+how do I recognise an answer that failed in an old chat
+words in square brackets inside what a visitor wrote
+did the patient like the answer, where does it show
+a whatsapp chat in the history, whose name is on it
+the robot offered a person, does that count as an answer
+what do the marks in a conversation mean
+the request ended by itself, what does the top of the chat say
+"signed-in person" above a message
+is the customer's phone number readable in the old chats
 
 [exporting]
 ndjson or csv
@@ -2745,6 +3944,18 @@ technical format for our developers
 does anyone know that I downloaded them
 conversation deleted by mistake, get it back
 finished with the spreadsheet, do I have to throw it away
+what's in each row of the download
+the conversation list shows codes instead of names
+old chats don't appear until I ask for more
+may an analyst delete a conversation
+can the download start from a date I choose
+is it fair to judge the bot by one bad chat
+does the search cover all conversations or only those on screen
+conversations with titles that make no sense
+what should a healthy list of conversations look like
+who may remove a conversation from the list, and is it gone for good
+what is in the exported file
+file format
 
 [not-updating]
 update failed
@@ -2761,6 +3972,18 @@ the site opens fine for me but the sync says no answer in time
 items have no text in the body field
 they moved our home page and now nothing gets read
 certificate could not be verified
+the sync has been running since this morning
+the source says failed and I have no idea why
+some pages are missing although the status is fine
+is our firewall keeping the sync out
+what does the assistant use while the update keeps failing
+it read the home page and stopped
+one page doesn't open and everything below it is missing
+connection refused, name not found
+more items listed than the item limit
+the intranet site can't be reached by the sync
+the source does not update
+pages are missing
 
 [backups]
 % of answers needed a backup
@@ -2777,6 +4000,16 @@ our model was retired, which one now
 top up the ai account
 replace a revoked key
 replies are worse than last week and overview names another model
+the overview blames a model, what do I fix for each cause
+how do I make the warning about spare answers go away
+the alert says our prepaid AI credit is finished, what now
+what does "it could not be reached" mean in the alert
+a third of the replies came from the reserve, which fault is it
+"it did not answer in time", is that temporary
+add a second model because of the rate limit
+spending limit hit in the provider's account
+the alert says the model's name is wrong
+does the warning go on counting old failures
 
 [inbox-trouble]
 reply box missing
@@ -2792,6 +4025,15 @@ the ai won't prepare the reply for me
 the lady on the phone says the chat keeps her waiting, I had finnished with her
 odd nickname instead of mine
 inbox always empty although the chat is busy
+nobody has asked for a person for weeks, is something switched off
+the request I finished yesterday is back
+we've closed the request and their screen still says waiting
+strange signature under my answers
+visitors do ask for a person, but requests never reach the operators
+she asked for a person again after I had closed it
+who put it back in waiting
+the inbox behaves oddly, list of causes
+their chat is frozen on waiting for an operater
 
 [site-needs]
 what to give the webmaster
@@ -2808,6 +4050,15 @@ do we need a programmer to put it in
 identity secret, who has to have it
 just one line of script?
 chat works on the main site but not on the subdomain
+the web agency asks for the code and what else
+how do I write the site's address, with https or without
+what does the line of code look like
+an address with a path at the end isn't right?
+what do we collect before calling the webmaster
+the chat must appear on the library's site and the town's site
+is a developer needed only if people log in
+which id goes in the script
+note for whoever builds our website
 
 [php]
 php site
@@ -2824,6 +4075,15 @@ set offsetY in the array
 download m_ai_a.php
 ga_widget parameters
 is there something ready for php or do we paste the script by hand
+our pages are generated in php, is there a shortcut
+php function that prints the chat code
+copy the helper into the project
+our site still runs php 7
+set the language in the php call
+widgetId in the php array
+print the script safely from our own settings
+include the helper before the closing body tag
+data-offset-y, how is it written in php
 
 [page-options]
 our own button opens it
@@ -2840,6 +4100,16 @@ page and console say different things, which one wins
 pick up the brand colour of the site by itself
 bottom left only on the page with the map
 data-locale, data-target and the others, full list
+a link in our menu that opens the chat
+fixed in a column of the contact page
+what can the webmaster change in the code without the console
+different style just for the press section
+override the console's settings on a single page
+data-open
+attribute for left or right
+start a ready question from a button on the form page
+data-launcher false
+extra settings to write into the snippet
 
 [cookies]
 cookie banner hidden behind the chat
@@ -2855,6 +4125,15 @@ what stays saved in the visitor's browser
 what do we add to the cookies policy
 on phones the button moved to the middle of the screen
 raise the button a bit, 96 pixels from the bottom
+does the bubble come out on paper when someone prints the page
+does the chat count as strictly necessary in the cookie policy
+our accessibility tool must stay above the open chat
+keep the distance on wide screens but not on phones
+another chatbot already sits in that corner
+the open window covers the cookie notice, is that on purpose
+set the spacing of the button in our stylesheet
+z-index of the open window
+stacking value used by the institutional style
 
 [before-live]
 checklist before publishing
@@ -2871,6 +4150,16 @@ sign out and see whether the chat goes away
 answers should show up word by word
 tell whoever runs the console the launch date
 what to keep an eye on in the first days online
+does the page layout shift with the chat on it
+send a trial request for a person and see it arrive in the inbox
+do the numbered sources open the right pages
+does it fill the whole screen on a phone
+what does the webmaster verify after pasting the code
+can the technicians check the server beforehand
+does the privacy link in the chat open our notice
+round of tests on the real site
+try it with tab, enter and esc
+the button shows on pages where it shouldn't
 
 [old-code]
 does the old code still work
@@ -2887,6 +4176,15 @@ style rules stopped working after the update
 automatic test looks for class names that are gone
 data-ea attributes
 has the address of loader.js changed
+what did embed_assistant.php turn into
+table of old and new names
+do we have to change anything after updating to 1.0.45
+the previous webmaster used other names in the code
+our script waits for an event that never comes any more
+from ea to ga, what does it mean for us
+the class names inside the chat have changed
+EA-User-Id header
+old snippet and new one side by side
 
 [retention]
 storage times of everything
@@ -2903,6 +4201,17 @@ is there an archive of expired chats
 how often does the clean-up job run
 half-written answers, are they stored somewhere
 do the pictures people upload disappear together with the conversation
+does the period count from the first or the last message
+is the deletion automatic or must someone press a button
+which data has a fixed term we can't change
+can an expired chat be recovered
+do we lose the statistics older than the period too
+what the assistant remembers of a member, until when
+table with the expiry of every type of data
+when do old searches disapear
+what does the hourly job clean up
+how long is data kept
+retention times
 
 [rights]
 a citizen wants a copy of there data
@@ -2919,6 +4228,17 @@ copies sent by e-mail have to be erased too
 restrict the use of someone's data
 which version of the privacy notice did he confirm
 right of rectification, can we edit an old conversation
+a lawyer asks for the chats of his client
+someone demands that we stop using their data
+what do I ask an anonymous person so I can find their chat
+the export for one person only, who can make it
+articles 15 to 21, what do we do for each
+can people see what the assistant remembers of them
+copy and erasure by chat command
+how do we answer a citizen's request under the GDPR
+a member says a remembered fact about him is wrong
+a person asks for their data
+people's rights over their data
 
 [access-control]
 how many admin keys should exist
@@ -2935,6 +4255,17 @@ multi-factor for everybody
 the auditor wants to know how access is protected
 key for an integration has every right, risky?
 periodic review of who has access
+how do employees prove who they are when they log in
+can we trace what administrators have done, for the audit
+least privilege, how does that work here
+are the keys made during installation dangerous
+how strong is the staff sign-in, for our security certificate
+personal or shared accounts for the staff
+staff access rules for the security audit
+passwords, codes, passkeys: which protections does staff access have
+how is access to what visitors wrote limited
+who gets into the console
+which staff can see the chats
 
 [dpo]
 impact assessment
@@ -2951,6 +4282,16 @@ special categories of data
 article 28 appointment for the ai supplier
 transfer outside the eea, is it allowed
 our dpo sent me a list of questions, what have we done and what is left
+what must be done before the privacy officer gives the green light
+vulnerable people may use the chat, what do we weigh
+public interest or legitimate interest
+compliance list with boxes to tick
+is there a contract to sign with the AI provider
+paperwork for data protection
+have the operators been told what not to ask, says the checklist
+points to go through with the data protection officer
+who deals with citizens' data requests, to be put in writing
+checklist for the dpo
 
 [decisions]
 what do we have to decide ourselves
@@ -2967,6 +4308,16 @@ table of choices for the management meeting
 which options are ours and which belong to technical support
 microphone in the chat
 cloud provider or ai at home, who chooses
+choices the management has to make before we start
+which settings have consequences for privacy
+memory, masking, microphone: on or off
+what is left to our own judgement
+one table with every option and where to set it
+should a new conversation wait for the privacy confirmation too
+do we let the assistant remember our members
+points to settle with the head of department
+who chooses the AI provider and the region
+what does the organisation have to decide
 
 [template]
 ready-made privacy text
@@ -2983,6 +4334,16 @@ list the reserve providers too
 "kept for ... days" sentence
 contact of the data protection officer in the text
 our lawyer needs a draft on the virtual assistant to adapt
+a complete text about the virtual assistant to copy
+the sample says [legal basis], what do I put there
+how do I word the section on people's rights
+sentence saying our staff read the chat if someone asks for a person
+adapt the example to our library
+number of days, provider, contacts: fill in the blanks
+line telling visitors that answers may contain errors, for the privacy page
+draft with data, purpose, recipients, retention
+a whole example on the chatbot that our school can publish under privacy
+sample privacy text
 
 [none]
 what time does the registry office open on monday
@@ -3163,6 +4524,50 @@ lucky lottery numbers for tonight
 what day is easter next year
 good conversation topics for a first date
 who had the lead role in the new space film
+how much is the bus ticket
+how much does a certificate cost
+how much is lunch
+change the colour of the walls
+colour of the new furniture
+download a form
+download my certificate
+load the truck
+charge the phone
+close the office window
+close my bank account
+open an account at the bank
+add a table to the meeting room
+add paper to the copier
+change the printer
+swap my shift
+change my doctor
+change my address
+book an appointment
+book the meeting room
+bus timetable
+library opening times
+is the office open on monday
+is the pool open on sundays
+when does the pool close
+wifi password
+email password
+computer password
+find a parking space
+find a paper file
+save a word file as pdf
+make a table in excel
+make a presentation
+cancel an appointment
+answer an email
+answer the phone
+connect the printer
+connect the projector
+install a program
+update windows
+an english course
+who won the election
+send me the form
+please send me the timetable
 how much is a burial plot at the cemetery
 the bin lorry did not come this morning
 where do I recycle batteries

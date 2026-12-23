@@ -299,6 +299,8 @@ const EVERYONE: Asker = { can: () => true, provider: true };
 const OPEN_PAGE = 1.2;
 /** From this likely, a part is given as the answer. */
 const SURE = 0.8;
+/** The same when only one of the two measures puts it first, the words or the nearest phrases: it may follow a word several parts share. */
+const SURE_ALONE = 0.97;
 /** From this likely, it is known what is asked: that it is for another role, not of the page open. */
 const KNOWN = 0.6;
 /** From this likely when it is the likeliest, the question is not about the console. */
@@ -375,7 +377,7 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   }
   if (top && top.key === NOT_ABOUT && top.p >= SURE_NOT) return found("none");
   const about = likely.filter((x) => x.section !== null);
-  const mine = about.filter((x) => readable(x.section!));
+  const mine = stepsFirst(about.filter((x) => readable(x.section!)));
   const other = about.filter((x) => !readable(x.section!));
 
   if (other[0] && other[0].p >= (mine[0]?.p ?? 0) && other.reduce((x, y) => x + y.p, 0) >= KNOWN) return found("clear", other[0].section);
@@ -386,7 +388,8 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
     // An entry of «How to» and the chapter that says more of it are one answer; two entries of a chapter are not.
     const first = mine[0].section!.id;
     const same = mine.filter(({ section }) => section!.id === first || section!.id === chapterOf(first) || chapterOf(section!.id) === first);
-    if (same.reduce((x, y) => x + y.p, 0) >= SURE) return found("clear");
+    const sure = same.reduce((x, y) => x + y.firstBy, 0) === 2 ? SURE : SURE_ALONE;
+    if (same.reduce((x, y) => x + y.p, 0) >= sure) return found("clear");
     // Not sure: what the page open has with the question's words in its heading may be meant too.
     add(byWords.filter((s) => s.headed && aboutPage(s.entry.section) && readable(s.entry.section)).sort((x, y) => y.score - x.score)[0]?.entry.section);
     return found("near");
@@ -404,6 +407,16 @@ function chapterOf(part: string): string {
   const task = taskOf(part);
   const language = part.slice(0, 2) as GuideLanguage;
   return task ? `${language}/${task.chapter[language]}` : part;
+}
+
+/** How likely, beside its chapter, an entry of «How to» is for being given before it: the short steps, with the chapter under them. */
+const STEPS_FIRST = 0.25;
+
+/** The list with the entry of «How to» before its chapter, when that is the likeliest and the entry may be meant as well. */
+function stepsFirst(list: LikelyPart[]): LikelyPart[] {
+  const [first] = list;
+  const entry = first && list.find((x) => x.p >= first.p * STEPS_FIRST && x !== first && chapterOf(x.part!) === first.part);
+  return entry ? [entry, ...list.filter((x) => x !== entry)] : list;
 }
 
 /** Two readings of the same thing as one. */

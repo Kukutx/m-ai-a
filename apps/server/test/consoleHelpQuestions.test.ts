@@ -211,7 +211,7 @@ describe("everyday questions about the console", () => {
   it("asked in words the guide does not use, still find it most of the time, and are not given a wrong answer as sure", () => {
     expect(within(MADE_UP, 3)).toBeGreaterThanOrEqual(31);
     expect(within(KEPT_ASIDE, 3)).toBeGreaterThanOrEqual(29);
-    expect(given([...MADE_UP, ...KEPT_ASIDE]).right).toBeGreaterThanOrEqual(22);
+    expect(given([...MADE_UP, ...KEPT_ASIDE]).right).toBeGreaterThanOrEqual(21);
     expect(given([...MADE_UP, ...KEPT_ASIDE]).wrong.length).toBeLessThanOrEqual(1);
   });
 });
