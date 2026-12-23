@@ -124,7 +124,7 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
           closedIds[(body as { anonymousId: string }).anonymousId] ??= "conv_1";
           return json({ error: { code: "conflict", message: "asked", details: { reason: "request_waiting" } } }, 409);
         }
-        if (fail) return json({ error: { code: "internal_error", message: "no" } }, fail);
+        if (fail) return json({ error: { code: fail === 404 ? "not_found" : "internal_error", message: "no" } }, fail);
         const { anonymousId, conversationId } = body as { anonymousId: string; conversationId: string };
         if (conversationId !== "conv_1") return json({ error: { code: "not_found", message: "no" } }, 404);
         if (!endedIds.includes(anonymousId)) endedIds.push(anonymousId);
