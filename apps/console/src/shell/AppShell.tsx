@@ -167,8 +167,8 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
           the bar's edges: beside the brand the focus ring needs it. */}
       <SidebarTrigger className="pointer-coarse:-ms-1.5" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
-      <FrameBarLogo frame={frame} />
       <UpdateInBar />
+      <FrameBarLogo frame={frame} />
       {/* The provider's support access asks nothing of the help. */}
       {me.type === "support" ? null : (
         <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>

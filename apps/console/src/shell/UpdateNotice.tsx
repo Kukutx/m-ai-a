@@ -87,7 +87,7 @@ function Choices({ words }: { words: string }) {
   );
 }
 
-/** In the phone's bar, before what stands at its end, which keeps its place: the brand's name gives the room. */
+/** In the phone's bar, right after the brand, whose name gives the room: what stands at the bar's end (a frame's logo, «Help») keeps its place. */
 export function UpdateInBar() {
   const { t } = useI18n();
   if (!useUpdateOffered(true)) return null;
@@ -96,7 +96,7 @@ export function UpdateInBar() {
       <IconButton
         name={t("New version")}
         data-slot="update-button"
-        className="ms-auto pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)"
+        className="pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)"
       >
         <span className="motion-safe:animate-in motion-safe:fade-in-0">{ICON}</span>
       </IconButton>
