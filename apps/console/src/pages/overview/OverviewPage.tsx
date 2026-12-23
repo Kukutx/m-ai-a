@@ -441,7 +441,7 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
             ))}
           </ul>
         ) : (
-          <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-2 text-pretty text-muted-foreground">
             <Badge variant="success">
               <CircleCheck aria-hidden="true" />
               {t("all good")}
@@ -567,7 +567,7 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
           })}
         </ul>
       ) : (
-        <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-2 text-pretty text-muted-foreground">
           <Badge variant="success">
             <CircleCheck aria-hidden="true" />
             {t("all good")}
