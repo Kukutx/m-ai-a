@@ -902,8 +902,15 @@ export async function inbox(main) {
       };
       const open = h("a", { class: "ib-open", href: "#" });
       // Opened from the list (by click or Enter): the conversation's heading takes the focus.
-      open.addEventListener("click", () => wantFocus("heading"));
-      el = h("div", { class: "ib-item", role: "listitem", "data-id": c.id, onclick: (e) => picking && e.target !== check && check.click() }, pickable ? check : null, open);
+      open.addEventListener("click", () => picking || wantFocus("heading"));
+      // While choosing, a row is ticked and not opened, by Enter on its link too; the focus goes to its box.
+      const tickRow = (e) => {
+        if (!picking || e.target === check) return;
+        e.preventDefault();
+        check.focus({ preventScroll: true });
+        check.click();
+      };
+      el = h("div", { class: "ib-item", role: "listitem", "data-id": c.id, onclick: tickRow }, pickable ? check : null, open);
       nodes.set(c.id, el);
     }
     const open = el.querySelector(".ib-open");
@@ -1042,7 +1049,7 @@ export async function inbox(main) {
     else list.removeAttribute("role");
     // Nothing in the view and nothing that narrows it: no search and no filters over it until a request comes. Not while
     // someone is using them.
-    const used = search.value.trim() || !filters.hidden || search === document.activeElement || filtersButton === document.activeElement;
+    const used = searched || !filters.hidden || filtersButton === document.activeElement;
     listPane.classList.toggle("ib-bare", !items.length && !filtered && !used);
     evenRows();
     more.hidden = !cursor;
@@ -1063,6 +1070,9 @@ export async function inbox(main) {
 
   // Search and filters: the search always there, the rest behind «Filters».
   const search = h("input", { type: "search", class: "ib-search", value: q, placeholder: tx("Search requests"), "aria-label": tx("Search requests") });
+  // In use since the focus was on it, on this page or on the one it was drawn from.
+  let searched = !!focusNext?.typing;
+  search.addEventListener("focus", () => (searched = true));
   let typing;
   const find = () => {
     clearTimeout(typing);
@@ -1486,7 +1496,8 @@ export async function inbox(main) {
     }
     if (addressId() !== openId) return false;
     const active = document.activeElement;
-    if (!active || active === document.body || active === main || !main.contains(active)) {
+    // Nor with requests ticked, wherever the focus is.
+    if (!selected.size && (!active || active === document.body || active === main || !main.contains(active))) {
       route();
       return true;
     }
