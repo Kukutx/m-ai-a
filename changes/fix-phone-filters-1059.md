@@ -13,7 +13,12 @@
 
 ## Per i clienti
 
+### Novità
+
 - Sul telefono, nelle Analisi e nel Registro delle attività il pannello «Filtri» ha «Azzera filtri».
+
+### Correzioni
+
 - Nelle Conversazioni il periodo scelto resta quando si sceglie un canale o un assistente, o si cerca.
 - Con la tastiera, il pannello dei filtri si chiude quando si passa oltre.
 - Sul telefono i server MCP mostrano il nome intero, gli orari con testo grande sono più ordinati e gli avvisi non coprono più i pulsanti di una finestra.
