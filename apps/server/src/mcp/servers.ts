@@ -6,7 +6,7 @@ import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import type { RunTool } from "../runs/tools.js";
-import { cachedTools, McpClient, McpRpcError, modelToolName } from "./client.js";
+import { cachedTools, McpClient, McpOutcomeUnknown, McpRpcError, modelToolName } from "./client.js";
 import { httpProblem, outboundProblem, type OutboundCode, type OutboundProblem } from "../lib/outbound.js";
 import { toolResultText } from "./protocol.js";
 import { maskSecrets } from "../lib/secrets.js";
@@ -14,6 +14,7 @@ import { shownAddress } from "../lib/addresses.js";
 import { isUnreadable, openSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged, UnreadableSecretError } from "../lib/storedSecrets.js";
 import { approvedInUse, toolsShown, type StoredApproval } from "./approval.js";
 import { digestOf } from "../runs/inputs.js";
+import { unknownOutcome } from "../runs/outcome.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -203,6 +204,8 @@ export type McpProblem = Omit<OutboundProblem, "code"> & { code: OutboundCode | 
  * answered stays out of it (it may echo credentials): callers log it.
  */
 export function mcpProblem(err: unknown, allowPrivate: boolean): McpProblem {
+  // An outcome a run reads as unknown: the problem is its cause (a server error, a time-out).
+  if (err instanceof McpOutcomeUnknown && err.cause) return mcpProblem(err.cause, allowPrivate);
   if (err instanceof UnreadableSecretError) return { code: SECRET_UNREADABLE, message: err.message };
   if (err instanceof McpRpcError) {
     if (err.httpStatus && (err.httpStatus < 200 || err.httpStatus >= 300)) return httpProblem(err.httpStatus);
@@ -249,17 +252,28 @@ export function mcpRunTools(
     }
     // Only tools approved as listed now: a tool the server adds or changes is off until a person approves it.
     for (const t of approvedInUse(row)) {
+      // The server's read-only hint is not trusted: the approval's own setting decides.
+      const confirm = row.confirm && t.confirm;
+      // The hint counts only where a person, shown it, let the tool run without asking: a failed read may be made again.
+      const reads = !confirm && t.annotations?.readOnlyHint === true;
       out.push({
         def: { name: modelToolName(row.name, t.name), description: `${t.description}\n(From ${row.title}.)`.trim(), parameters: t.inputSchema },
         // What visitors see on each call: the tool's title, else (none, or only spaces) the server's label and its name.
         title: t.title?.trim() ? t.title : `${row.title}: ${t.name.replace(/[_-]+/g, " ")}`,
         kind: "mcp",
-        // The server's read-only hint is not trusted: the approval's own setting decides.
-        confirm: row.confirm && t.confirm,
+        confirm,
+        reads,
         source: `mcp/${row.id}@${row.revision ?? 0}`,
         ...(assistantId ? { stillCurrent: () => mcpToolStillCurrent(d.sql, row, t, assistantId) } : {}),
         run: async (input, signal) => {
-          const r = await clientFor(d, row).callTool(t.name, input, signal);
+          let r: Awaited<ReturnType<McpClient["callTool"]>>;
+          try {
+            r = await clientFor(d, row).callTool(t.name, input, signal);
+          } catch (err) {
+            // Stopped by the run: it ends here (the call stays unknown in the answer's journal).
+            if (err instanceof McpOutcomeUnknown && !signal.aborted && !reads) return { content: unknownOutcome(err.message), isError: true, unknown: true };
+            throw err;
+          }
           return { content: toolResultText(r) || (r.isError ? "error" : "(no content)"), isError: Boolean(r.isError) };
         },
       });

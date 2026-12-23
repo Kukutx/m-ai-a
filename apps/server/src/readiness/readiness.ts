@@ -238,6 +238,7 @@ export async function contexts(
         webhooks: dataHooks,
         weeklyDigest,
       },
+      actions: tools(actions, a.action_ids).map((r) => ({ id: r.id, title: r.title, method: r.method, url: r.url, confirm: r.confirm })),
     });
     out.push({ w, a, ctx, confirmations: confirmationsFor(confirmations, w.id), revisions: revisionsFor(confirmations, w.id) });
   }
@@ -335,6 +336,7 @@ function contextOf(
     suggested: { checks: Pick<Checks, "get">; items: readonly ItemCandidate[] };
     feed: ReadinessSuggestions["feed"];
     dataFlows: ReadinessDataFlows;
+    actions: NonNullable<ReadinessContext["actions"]>;
     channel?: ReadinessChannel | null;
     installation: ReadinessContext["installation"];
   },
@@ -392,6 +394,7 @@ function contextOf(
       ...(officialOn(a) ? { officialSources: true as const } : {}),
     },
     dataFlows: x.dataFlows,
+    actions: x.actions,
     template: def ? { id: def.id, ...(def.moderation !== undefined ? { moderation: def.moderation } : {}), ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}), ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}) } : null,
     tags: new Set(def?.tags ?? []),
     retentionDays: x.retention,

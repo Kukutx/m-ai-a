@@ -1143,8 +1143,8 @@ export class ChatController {
           }
         } else {
           vm.tools.push({ callId: e.data.callId, title: e.data.title, state: "waiting" });
-          vm.confirm = { runId: e.runId, callId: e.data.callId, title: e.data.title, input: e.data.input, labels: e.data.labels, busy: false };
-          if (!replay) view.announce(`${this.d.env.t.approvalNeeded} ${e.data.title}`);
+          vm.confirm = { runId: e.runId, callId: e.data.callId, title: e.data.title, note: e.data.note, input: e.data.input, labels: e.data.labels, busy: false };
+          if (!replay) view.announce([this.d.env.t.approvalNeeded, e.data.title, e.data.note].filter(Boolean).join(" "));
         }
         break;
       case "message.suggestions":
