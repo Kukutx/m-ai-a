@@ -32,6 +32,9 @@
   go under it, and no word stands alone on the last line.
 - **The new console (preview): the × of the question before a source loses documents is on the title's line,** as in every
   other window; it stood higher and further out. In every window the words under the title are as wide as the rest.
+- **The new console (preview): in a source's documents and in «Test search» a page's name is text in its line:** on a phone
+  it starts beside the bin, and no longer under an empty line, and the sign of a new tab stands after its last word, not
+  alone in the middle of the lines.
 - **The new console (preview): «Advanced settings» and «Model types» answer a finger over 44 px** on a touch screen.
 
 ## Per i clienti
@@ -52,5 +55,7 @@
   numeri di cinque cifre o più.
 - **Nuova console (anteprima): in Analisi il cerchio della percentuale sta sempre accanto al numero,** come in Panoramica, e
   non tocca più il «?» di «Risolte dall'assistente».
+- **Nuova console (anteprima): nell'elenco dei documenti di una fonte, sul telefono, il titolo comincia accanto al
+  cestino,** senza una riga vuota sopra, e il segno di «nuova scheda» sta dopo la sua ultima parola.
 - **Nuova console (anteprima): sul telefono con il testo ingrandito ogni parola resta intera e nel suo riquadro,** e con il
   telefono in orizzontale nella finestra delle risposte verificate ricerca e pulsanti stanno su una riga e l'elenco si vede.

@@ -37,6 +37,21 @@ export const movedPage = (pageId: string): boolean => Boolean(findPage(pageId)?.
  */
 export const opensHere = ({ pageId, open, query }: PageRef): boolean => movedPage(pageId) && !open && Object.keys(query ?? {}).every((k) => k === "days");
 
+/** The sign of a link that opens a new tab. Centred on the text's middle: on the baseline it stood higher than the words and,
+ * in a button, pushed them down. */
+const NEW_TAB = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
+
+/** A page of a customer's website, in a new tab, by its name: as text in a line, so it wraps beside a row's actions. */
+export function SiteLink({ href, children }: { href: string; children: string }) {
+  const { t } = useI18n();
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium wrap-anywhere text-primary underline-offset-4 hover:underline" dir="auto">
+      <LongText end={NEW_TAB}>{children}</LongText>
+      <span className="sr-only"> {t("(opens in a new tab)")}</span>
+    </a>
+  );
+}
+
 type PageLinkProps = PageRef & Omit<React.ComponentPropsWithoutRef<"a">, "href" | "target"> & { children: React.ReactNode };
 
 /** Inline link text to a page (in a sentence, a list, a card); a component's props (asChild) pass through. */
@@ -50,20 +65,18 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
       </Link>
     );
   }
-  // Centred on the text's middle: on the baseline it stood higher than the words and, in a button, pushed them down.
-  const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
   // The icon stays with the last word: a line never starts with it alone. One outer span, so a flex parent (a button) sees
   // one item and adds no gap inside the label.
   return (
     <a ref={ref} {...rest} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener">
       {typeof children === "string" ? (
         <span>
-          <LongText end={icon}>{children}</LongText>
+          <LongText end={NEW_TAB}>{children}</LongText>
         </span>
       ) : (
         <>
           {children}
-          {icon}
+          {NEW_TAB}
         </>
       )}
       <span className="sr-only"> {t("(classic console, new tab)")}</span>

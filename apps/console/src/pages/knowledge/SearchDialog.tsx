@@ -10,12 +10,14 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertTriangle, ExternalLink } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { intoView } from "../../inView";
+import { SiteLink } from "../../links";
 import { api } from "../../session/api";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { FORM_STACK } from "../../shell/form";
 import { SelectField, TextField } from "../../shell/formFields";
+import { LongText } from "../../shell/LongText";
 
 interface Found {
   /** `glossary`: added by the organization's search glossary (1.0.55), as answers get it. */
@@ -98,13 +100,9 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
                 {search.data.results.map((x, i) => (
                   <li key={i} className="flex flex-col gap-1 px-3 py-2.5 text-sm" dir="auto">
                     {/^https?:\/\//i.test(x.url ?? "") ? (
-                      <a href={x.url!} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium break-words text-primary underline-offset-4 hover:underline">
-                        {x.title}
-                        <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
-                        <span className="sr-only">{t("(opens in a new tab)")}</span>
-                      </a>
+                      <SiteLink href={x.url!}>{x.title}</SiteLink>
                     ) : (
-                      <span className="font-medium break-words">{x.title}</span>
+                      <span className="font-medium wrap-anywhere"><LongText>{x.title}</LongText></span>
                     )}
                     {x.glossary ? <p className="text-xs text-muted-foreground">{t("Found through the search glossary")}</p> : null}
                     <p className="break-words text-muted-foreground">{x.snippet}</p>

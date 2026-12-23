@@ -213,7 +213,8 @@ organisation if it works with any accent; the contrast test runs every pair with
   columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
   name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it goes
   whole to the next line where it fits there; a longer one breaks first after a `/ . _ -`, an e-mail address before its
-  `@`. What is copied and what a screen reader has is the text as it is.
+  `@`. What is copied and what a screen reader has is the text as it is. A link that opens a new tab has its sign after
+  its last word (`PageLink`, and `SiteLink` for a page of the customer's website, `src/links.tsx`).
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.

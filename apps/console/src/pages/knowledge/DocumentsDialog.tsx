@@ -15,9 +15,10 @@ import { RowAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, Plus, Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
+import { SiteLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
@@ -162,13 +163,7 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                       className="px-3 py-3"
                       name={
                         d.url ? (
-                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium wrap-anywhere text-primary underline-offset-4 hover:underline" dir="auto">
-                            <span>
-                              <LongText>{d.title}</LongText>
-                            </span>
-                            <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="sr-only">{t("(opens in a new tab)")}</span>
-                          </a>
+                          <SiteLink href={d.url}>{d.title}</SiteLink>
                         ) : (
                           <span className="font-medium wrap-anywhere" dir="auto">
                             <LongText>{d.title}</LongText>

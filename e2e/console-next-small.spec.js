@@ -413,6 +413,71 @@ for (const [width, height, text] of [
     expect(copied).toBe(FILE);
   });
 
+/** A link's lines of words, its sign («opens in a new tab») and, in its row, the action at the end. */
+const linkAt = (link) =>
+  link.evaluate((a) => {
+    const range = document.createRange();
+    const lines = [];
+    const texts = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      if (texts.currentNode.parentElement.closest(".sr-only")) continue;
+      range.selectNodeContents(texts.currentNode);
+      lines.push(...range.getClientRects());
+    }
+    const last = Math.max(...lines.map((l) => l.bottom));
+    const end = Math.max(...lines.filter((l) => l.bottom > last - 2).map((l) => l.right));
+    const height = Math.max(...lines.map((l) => l.height));
+    const sign = a.querySelector("svg").getBoundingClientRect();
+    const action = a.closest("li").querySelector("[data-slot=row-actions] button")?.getBoundingClientRect();
+    return {
+      lines: new Set(lines.map((l) => Math.round(l.top))).size,
+      after: sign.left - end,
+      above: last - height / 2 - (sign.top + sign.height / 2),
+      under: action ? Math.min(...lines.map((l) => l.top)) - action.bottom : null,
+      underlined: getComputedStyle(a.querySelector(".long-word") ?? a).textDecorationLine,
+    };
+  });
+
+const TITLES = ["Regolamento comunale per la concessione di contributi, sussidi e altri vantaggi economici alle associazioni del territorio", FILE];
+const documents = TITLES.map((title, i) => ({ id: `doc_small_${i}`, externalId: `doc-${i}`, title, url: `https://www.example.org/${i}`, access: ["public"], chunkCount: 12 + i, updatedAt: at(i) }));
+
+for (const [width, height] of [
+  [390, 844],
+  [844, 390],
+])
+  test(`${width} × ${height}, text at 125 %: a page's name starts beside its row's bin, and its sign stands after its last word, in the documents and in a search`, async ({ page }) => {
+    await page.route(/\/v1\/admin\/sources\/[^/]+\/documents\?/, (route) => route.fulfill({ json: documents }));
+    await page.route(/\/v1\/admin\/assistants\/[^/]+\/search\?/, (route) => route.fulfill({ json: { results: documents.map((d) => ({ title: d.title, url: d.url, snippet: "Le domande si presentano entro il 30 aprile." })) } }));
+    await open(page, "/console/knowledge", { width, height, text: 1.25 });
+    await unfold(page, "Sito del Comune");
+    const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: "Sito del Comune" }).filter({ visible: true }).first();
+    await row.getByRole("button", { name: /^Altre azioni/ }).click();
+    await page.getByRole("menuitem", { name: "Documenti" }).click();
+    const dialog = page.getByRole("dialog");
+    const links = dialog.getByRole("listitem").getByRole("link");
+    await expect(links).toHaveCount(2);
+    const first = await linkAt(links.first());
+    expect(first.under, "px the name starts under its bin").toBeLessThan(0);
+    const inDocuments = await Promise.all([0, 1].map((i) => linkAt(links.nth(i))));
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.locator("main").getByRole("button", { name: "Prova la ricerca" }).click();
+    await dialog.getByLabel("Domanda").fill("contributi");
+    await dialog.getByRole("button", { name: "Cerca" }).click();
+    await expect(links).toHaveCount(2);
+    for (const x of [...inDocuments, ...(await Promise.all([0, 1].map((i) => linkAt(links.nth(i)))))]) {
+      expect(x.after, JSON.stringify(x)).toBeGreaterThan(0);
+      expect(x.after, JSON.stringify(x)).toBeLessThan(10);
+      expect(Math.abs(x.above), JSON.stringify(x)).toBeLessThan(6);
+    }
+    if (width === 390) expect(inDocuments[0].lines).toBeGreaterThan(1);
+    // Under the mouse a name of one long word is underlined as every other link is.
+    await links.last().hover();
+    expect((await linkAt(links.last())).underlined).toBe("underline");
+    await links.first().hover();
+    expect((await linkAt(links.last())).underlined).toBe("none");
+  });
+
 for (const [width, height] of [
   [390, 844],
   [844, 390],
@@ -458,5 +523,17 @@ test.describe("a finger", () => {
     const more = page.getByRole("dialog").locator("summary").filter({ hasText: "Impostazioni avanzate" });
     await expect(more).toBeVisible();
     expect(await tall(more)).toBeGreaterThanOrEqual(43);
+  });
+
+  test("a long name's link is no more underlined after a tap than the others", async ({ page }) => {
+    await page.route(/\/v1\/admin\/sources\/[^/]+\/documents\?/, (route) => route.fulfill({ json: documents }));
+    await open(page, "/console/knowledge", { width: 390, height: 844, text: 1 });
+    await unfold(page, "Sito del Comune");
+    await page.getByRole("listitem").filter({ hasText: "Sito del Comune" }).filter({ visible: true }).first().getByRole("button", { name: /^Altre azioni/ }).tap();
+    await page.getByRole("menuitem", { name: "Documenti" }).tap();
+    const name = page.getByRole("dialog").getByRole("listitem").getByRole("link").last();
+    await name.hover();
+    expect(await name.evaluate((a) => a.matches(":hover"))).toBe(true);
+    expect((await linkAt(name)).underlined).toBe("none");
   });
 });
