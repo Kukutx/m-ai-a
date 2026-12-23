@@ -143,6 +143,10 @@ describe("questions as people ask them, without a model", () => {
     expect(gives("where are the settings", "en")).toBe("clear en/admin-guide#settings");
     expect(gives("知识库在哪里？", "zh")).toBe("clear en/admin-guide#knowledge");
     expect(gives("dov'è il registro delle attività?", "it", "agent")).toBe("not for the role: it/guida-amministratori#registro-delle-attività");
+    // A chapter that one entry of «How to» is about gives its steps, one that several are about itself; a heading of two chapters, a choice.
+    expect(gives("Leggere una conversazione")).toBe(`clear ${partOfTask("find", "it")}`);
+    expect(gives("Gestire le persone")).toBe("clear it/guida-amministratori#gestire-le-persone");
+    expect(gives("Prima di cominciare")).toMatch(/^near /);
     // More than its name: not what the page is for.
     for (const q of ["le conversazioni non funzionano", "chi può usare i widget?"]) expect(gives(q), q).not.toMatch(/^clear it\/guida-amministratori#(?:conversazioni|widget)$/);
   });
