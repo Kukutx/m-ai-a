@@ -123,6 +123,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** The mark that says when a reply was corrected: its date is an element of its own. */
+const marked = (words: string) => (_: string, el: Element | null) => el?.getAttribute("data-slot") === "written-mark" && Boolean(el.textContent?.startsWith(words));
+
 describe("Conversations: the export", () => {
   const open = async () => {
     await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "Esporta" })));
@@ -238,23 +241,26 @@ describe("Conversations: a corrected reply", () => {
     can.mockImplementation((perm) => perm !== "knowledge:write");
     thread = { items: [message("m1", "user", "Orari?"), message("m2", "assistant", "Dalle 9 alle 12.")], corrections: [{ messageId: "m2", sourceId: "s1", answerId: "v1", at: "2026-12-21T09:00:00Z" }] };
     let dialog = await open();
-    expect(dialog.getByText(/^Corretta il 21\/12\/2026/)).toBeTruthy();
+    expect(dialog.getByText(marked("Corretta il 21/12/2026"))).toBeTruthy();
     cleanup();
     can.mockImplementation(() => true);
     dialog = await open();
-    expect(dialog.getByText(/^Corretta il 21\/12\/2026/)).toBeTruthy();
+    expect(dialog.getByText(marked("Corretta il 21/12/2026"))).toBeTruthy();
     expect(dialog.queryByRole("button", { name: /^Correggi/ })).toBeNull();
     expect(dialog.getByRole("button", { name: "Vedi la risposta: Orari?" })).toBeTruthy();
   });
 
-  it("is saved for that reply, whose assistant reads the answer: the button then says it was corrected", async () => {
+  it("is saved for that reply, whose assistant reads the answer: the reply then says it was corrected, with the focus", async () => {
     thread = { items: [message("m1", "user", "Orari?"), message("m2", "assistant", "Dalle 9 alle 12.")] };
     saves = { id: "v1", sourceId: "s1", question: "Orari?", answer: "Dalle 9.", revision: 1, documentId: "d1", updatedAt: "2026-12-22T09:00:00Z", origin: { linked: true, corrected: true } };
     const dialog = await open();
     await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Correggi questa risposta: Orari?" })));
     fireEvent.change(await screen.findByLabelText("Risposta"), { target: { value: "Dalle 9." } });
     await act(async () => void fireEvent.submit(document.getElementById("verify-form")!));
-    expect(await screen.findByRole("button", { name: /^Corretta il 22\/12\/2026.*: Orari\?$/ })).toBeTruthy();
+    const said = await screen.findByText(/^Corretta il/);
+    expect(said.textContent).toMatch(/^Corretta il 22\/12\/2026, \d{2}:\d{2}$/);
+    expect(document.activeElement).toBe(said.closest("[data-done]"));
+    expect(dialog.queryByRole("button", { name: /^Correggi/ })).toBeNull();
     expect(sent.at(-1)).toMatchObject({ question: "Orari?", answer: "Dalle 9.", fromVisitor: true, origin: { messageId: "m2" } });
   });
 });
@@ -385,12 +391,12 @@ describe("Insights: the lists", () => {
   it("says when a rating the server knows an answer was saved for was corrected, to everyone, and offers nothing more", async () => {
     quoted = { downvoted: [rated({ corrected: saved })] };
     show(<InsightsPage />, "/console/insights");
-    expect(await screen.findByText(/^Corretta il 20\/12\/2026/)).toBeTruthy();
+    expect(await screen.findByText(marked("Corretta il 20/12/2026"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Correggi/ })).toBeNull();
     cleanup();
     can.mockImplementation((perm) => perm !== "knowledge:write");
     show(<InsightsPage />, "/console/insights");
-    expect(await screen.findByText(/^Corretta il 20\/12\/2026/)).toBeTruthy();
+    expect(await screen.findByText(marked("Corretta il 20/12/2026"))).toBeTruthy();
   });
 
   it("opens the answer from «Vedi la risposta»; one deleted meanwhile is said where the link was", async () => {
@@ -415,7 +421,7 @@ describe("Insights: the lists", () => {
     // A role that cannot read the knowledge: the mark alone.
     can.mockImplementation((perm) => perm !== "config:read");
     show(<InsightsPage />, "/console/insights");
-    expect(await screen.findByText(/^Corretta il 20\/12\/2026/)).toBeTruthy();
+    expect(await screen.findByText(marked("Corretta il 20/12/2026"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Vedi la risposta/ })).toBeNull();
   });
 

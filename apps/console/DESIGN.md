@@ -194,7 +194,9 @@ organisation if it works with any accent; the contrast test runs every pair with
   `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
   it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
   blur and where the person asks for less transparency, more contrast or a contrast theme.
-- **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse): a button with
+- **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse; the same at
+  every text size, a finger does not grow with it, and never less than the control itself; on the sign-in pages it grows
+  as on the classic ones): a button with
   words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
   much: it is drawn as tall as the classic console's); an icon keeps its look and answers over
   44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room; a tick box, a radio or a switch answers over
@@ -258,8 +260,10 @@ sync, upload, delete, see) stays outside the menu, which names them all. This ho
 row with an icon that is not clear alone gives a `RowMenu`, `touchOnly` when it needs none where a pointer hovers. A
 laptop with a touch screen has a mouse first and keeps the icons, so a finger on it reads no names. An action that
 cannot be used now says why (`off`): it keeps its place and the focus, and the reason is under its name in the tooltip
-and in the menu, and describes the button to a screen reader. What is done leaves the menu: the row says it in words,
-which take the focus when the «⋯» goes too. A page's main action, a dialog's buttons and an action that acts at once on
+and in the menu, and describes the button to a screen reader. What is done leaves the menu: the row says it in words
+with a tick, all in one quiet look, which take the focus when the «⋯» goes too. In a table's cell the icons stand side by
+side. In a conversation the actions of a message stand at the end of its first line, as a row's: who wrote it and what
+became of it wrap beside them. A page's main action, a dialog's buttons and an action that acts at once on
 something important keep their words.
 
 **A button that is only an icon**, outside a row, is an `IconButton` (`icon-button.tsx`): its `name` is its tooltip and
@@ -268,15 +272,19 @@ in the bar at the top and the X of a dialog or a sheet have only the accessible 
 (`FieldHelp`) keeps the browser's tooltip. In a dialog a tooltip would take the first Escape for itself and the window
 would need a second.
 
-**A row with more than a name** (`apps/console/src/shell/ListRow.tsx`): the actions stand beside the name, and what else
-is said has the whole width under both; from 24rem of the row's own width they stand beside all of it. Insights' three
+**A row with more than a name** (`apps/console/src/shell/ListRow.tsx`; a table's row on a phone when it has a menu): what
+else is said stands close under the name, however tall the actions beside them (`AroundEnd.tsx`). Its lines are shorter
+beside the actions and as wide as the row below them; a line that would wrap more for them, or show less, says
+`w-max max-w-full` and goes under them. From 24rem of the row's own width the actions stand beside all of it; under 8rem
+(320 px with the text at 200 %) they go under the text. Insights' three
 lists of questions share one row: the question across, then a line with the date, the count and the actions at its end; in
 a wide list the actions stand beside the question and take half of the row at most.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
-`dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not. A
-line narrower than the date itself (a phone with the text at 200 %) breaks inside it, so its element says `wrap-anywhere`
-or, in a row that wraps, `wrap-break-word`.
+`dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
+Where the place can be narrower than the two together (a figure, a narrow row, a phone with the text at 200 %) the words
+go in a `MomentText` (`apps/console/src/shell/MomentText.tsx`), which parts them before the time and never inside the
+figures; elsewhere the element says `wrap-anywhere` or, in a row that wraps, `wrap-break-word`.
 
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Button`: `variant="action"`, `"action-danger"` and `size="action"` are a row's icon (`RowAction`, not used alone):

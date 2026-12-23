@@ -24,6 +24,7 @@ import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
+import { MomentText } from "../../shell/MomentText";
 import { PageHeading } from "../../shell/PageHeading";
 import { actionName, dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
@@ -182,7 +183,9 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
                   <it.icon className="size-5" />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">{it.value}</p>
+                  <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">
+                    <MomentText>{it.value}</MomentText>
+                  </p>
                   <p className="text-sm text-muted-foreground">{it.label}</p>
                 </div>
               </div>

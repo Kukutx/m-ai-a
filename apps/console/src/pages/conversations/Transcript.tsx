@@ -176,38 +176,36 @@ function MessageItem({
     ...see.menu,
   ];
   const who = m.role === "user" ? t("Visitor") : m.author ? m.author.name : t("Assistant");
-  const marks = (
-    <>
-      {m.feedback ? <Badge variant={m.feedback === "up" ? "success" : "attention"}>{m.feedback === "up" ? t("helpful") : t("not helpful")}</Badge> : null}
-      {state ? <Badge variant="warning">{answerState(t, state, trace)}</Badge> : null}
-      {corrected && !correct?.saved ? <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark> : null}
-      {/* As tall as the line of names and badges they stand on. */}
-      <RowActions className="-my-1.5 empty:hidden pointer-coarse:-my-0.5">
-        {trace ? <RowAction action="details" name={t("Details")} onClick={() => onDetails(trace)} /> : null}
-        {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
-        {correct && (correct.saved || !corrected) ? (
-          <RowAction
-            action="edit"
-            name={t("Correct this answer")}
-            done={correct.saved ? savedWords : null}
-            aria-label={actionName(correct.saved ? savedWords : t("Correct this answer"), correct.question)}
-            onClick={correct.open}
-          />
+  // Who wrote it and what became of it wrap among themselves; the actions stand at the end of their first line, as a list
+  // row's, the eye beside the words it is about.
+  const head = (
+    <div className={cn("flex max-w-full items-start gap-2", assistant && "mb-2")}>
+      <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 self-center", team && "justify-end")}>
+        <Who className={assistant ? "text-primary" : "text-muted-foreground"}>{who}</Who>
+        {m.feedback ? <Badge variant={m.feedback === "up" ? "success" : "attention"}>{m.feedback === "up" ? t("helpful") : t("not helpful")}</Badge> : null}
+        {state ? <Badge variant="warning">{answerState(t, state, trace)}</Badge> : null}
+        {/* Just saved, it takes the focus from the button it stands for. */}
+        {correct?.saved ? (
+          <WrittenMark className="text-xs outline-none" data-done="" tabIndex={-1}>
+            {savedWords}
+          </WrittenMark>
+        ) : corrected ? (
+          <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark>
         ) : null}
+        {see.rest}
+      </div>
+      {/* As tall as the line of names and badges they stand on. */}
+      <RowActions className="-my-1.5 shrink-0 flex-nowrap empty:hidden pointer-coarse:-mt-1.5 pointer-coarse:-mb-1">
+        {trace ? <RowAction action="details" name={t("Details")} onClick={() => onDetails(trace)} /> : null}
+        {correct && !correct.saved && !corrected ? <RowAction action="edit" name={t("Correct this answer")} aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open} /> : null}
         {see.icon}
         <RowMenu touchOnly label={question ? t("More actions for {0}", shortQuestion(question)) : undefined} actions={actions} />
-        {see.rest}
       </RowActions>
-    </>
+    </div>
   );
   return (
     <li className={cn("flex max-w-[88%] min-w-0 flex-col gap-1.5", team ? "items-end self-end" : "self-start")}>
-      {assistant ? null : (
-        <div className={cn("flex flex-wrap items-center gap-2", team && "justify-end")}>
-          <Who className="text-muted-foreground">{who}</Who>
-          {marks}
-        </div>
-      )}
+      {assistant ? null : head}
       <div
         className={cn(
           "min-w-0 rounded-xl border px-4 py-3 text-sm",
@@ -216,12 +214,7 @@ function MessageItem({
           team && "rounded-ee-xs border-transparent bg-primary bg-(image:--button-fill) text-button-foreground",
         )}
       >
-        {assistant ? (
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <Who className="text-primary">{who}</Who>
-            {marks}
-          </div>
-        ) : null}
+        {assistant ? head : null}
         <MessageBody message={m} trace={trace} />
         <Attachments conversationId={conversationId} attachments={m.attachments} />
         {m.citations.length ? (

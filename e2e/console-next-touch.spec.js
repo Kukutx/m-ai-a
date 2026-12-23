@@ -78,7 +78,11 @@ async function tooSmall(page, window = null) {
   return page.evaluate((window) => {
     const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch]";
     const IN_TEXT = '[data-size="inline"], [data-variant="link"], [data-variant="quiet"], [data-slot="input-group-button"], a:not([data-slot], [data-sidebar])';
-    const need = 2.75 * parseFloat(getComputedStyle(document.documentElement).fontSize) - 1;
+    const probe = Object.assign(document.createElement("i"), { style: "position:absolute;height:var(--target-touch)" });
+    document.body.append(probe);
+    const size = probe.getBoundingClientRect().height;
+    probe.remove();
+    const need = size - 1;
     const small = [];
     for (const el of (window ? document.querySelector(window) : document).querySelectorAll(CONTROLS)) {
       if (el.closest("[aria-hidden=true], [inert]") || el.matches(`:disabled, ${IN_TEXT}`) || !el.checkVisibility()) continue;

@@ -42,6 +42,7 @@ import { ShowAll, useFirstRows } from "./firstRows";
 import { withAnswerText } from "../overview/figures";
 import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
+import { MomentText } from "../../shell/MomentText";
 import { TileGrid } from "../../shell/TileGrid";
 
 export function InsightsPage() {
@@ -330,21 +331,28 @@ function QuestionRow({ question, figures, actions, className, children }: { ques
   );
 }
 
-/** When a question was asked, or its answer rated. The date breaks only where it is wider than the row. */
+/** When a question was asked, or its answer rated. */
 function When({ at }: { at: string }) {
   const { lang } = useI18n();
-  return <p className="min-w-0 text-sm wrap-break-word text-muted-foreground">{dateTime(lang, at)}</p>;
+  return (
+    <p className="min-w-0 text-sm wrap-break-word text-muted-foreground">
+      <MomentText>{dateTime(lang, at)}</MomentText>
+    </p>
+  );
 }
 
-/** A gap with an answer: under the question the count, the tick, the words and the date, which goes under them if it must. */
+/**
+ * A gap with an answer: under the question the count, the tick, the words and the date, which goes under them if it must,
+ * as they go under the count on a small phone with large text.
+ */
 function AnsweredGap({ question, count, written, f }: { question: string; count: number; written: AnswerWritten; f: Formats }) {
   const { t, lang } = useI18n();
   const see = useSeeAnswer(written, question);
   return (
     <ListRow className="py-3 first:pt-0 last:pb-0" name={<Asked text={question} />} actions={see.icon}>
-      <div className="flex max-w-full items-start gap-2">
+      <div className="flex w-max max-w-full flex-wrap items-start gap-x-2 gap-y-1">
         <Times count={count} f={f} />
-        <WrittenMark>{t("Answer written on {0}", dateTime(lang, written.at))}</WrittenMark>
+        <WrittenMark className="max-w-max flex-1 basis-32">{t("Answer written on {0}", dateTime(lang, written.at))}</WrittenMark>
       </div>
       {see.rest}
     </ListRow>
@@ -381,7 +389,7 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
       {see.rest}
       {test && !write ? <RowAction action="addToTestSet" name={tests} done={test.done} aria-label={actionName(test.done ?? tests, question)} onClick={test.open} /> : null}
       {test && write && test.done ? (
-        <WrittenMark className="text-xs" data-done="" tabIndex={-1}>
+        <WrittenMark className="py-1 text-xs" data-done="" tabIndex={-1}>
           {test.done}
         </WrittenMark>
       ) : null}

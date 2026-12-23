@@ -271,6 +271,21 @@ for (const text of [1, 1.25]) {
   test.describe(`a phone, the text at ${text * 100} %`, () => {
     test.use({ ...device(devices["Pixel 7"]), viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 } });
 
+    test("a conversation's second line stands close under its title, both beside the menu", async ({ page, request, baseURL }) => {
+      if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
+      await open(page, request, baseURL, "conversations");
+      const menu = page.getByRole("button", { name: `Altre azioni per ${QUESTION}`, exact: true });
+      await menu.scrollIntoViewIfNeeded();
+      const seen = await menu.evaluate((el) => {
+        const row = el.closest("li").querySelector("[data-slot=row-text]");
+        const [name, said] = [...row.querySelectorAll(":scope > div")].map((x) => x.getBoundingClientRect());
+        const r = el.getBoundingClientRect();
+        return { gap: said.top - name.bottom, one: name.height < r.height, beside: r.top < name.bottom && r.bottom > said.top && said.right <= r.left };
+      });
+      expect(seen, JSON.stringify(seen)).toMatchObject({ one: true, beside: true });
+      expect(seen.gap).toBeLessThanOrEqual(4 * text + 0.5);
+    });
+
     for (const id of ["conversations", "insights"])
       test(`${id}: the icon has 44 px of its own for a finger, and the button beside it keeps its edge`, async ({ page, request, baseURL }) => {
         if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });

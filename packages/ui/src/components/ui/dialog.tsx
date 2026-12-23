@@ -232,8 +232,9 @@ function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       // m-ai-a: balanced lines (text-wrap: balance), so a title that wraps never leaves one word alone on its last line
-      // («Aggiungi a una serie di / test» on a phone with large text).
-      className={cn("font-heading text-lg leading-tight font-semibold text-balance text-heading", className)}
+      // («Aggiungi a una serie di / test» on a phone with large text). The focus is put on it by code (lib/open-focus.ts):
+      // it is no control, so it shows no outline, as the pages' titles.
+      className={cn("font-heading text-lg leading-tight font-semibold text-balance text-heading outline-none", className)}
       {...props}
     />
   )

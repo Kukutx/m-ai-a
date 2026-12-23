@@ -1083,10 +1083,13 @@ test.describe("Verified answers from Insights and Conversations", () => {
       const seen = await row.evaluate((li) => {
         const box = li.getBoundingClientRect();
         const done = [...li.querySelectorAll("button, [data-slot=written-mark]")].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
-        return { share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
+        const looks = [...li.querySelectorAll("[data-done]")].map((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).color].join(" "));
+        return { looks: [looks.length, new Set(looks).size], share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
       });
       expect(seen.share, `${width} px`).toBeGreaterThan(0.45);
       expect(seen.out, `${width} px`).toBe(0);
+      // Both say what is done in the same look.
+      expect(seen.looks, `${width} px`).toEqual([2, 1]);
     }
   });
 
@@ -1206,9 +1209,10 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(transcript).toBeVisible();
-    const saved = transcript.getByRole("button", { name: said("Corrected on", question) });
+    // The reply says it in place of the button, and the focus is there.
+    const saved = transcript.locator("[data-slot=written-mark]", { hasText: /^Corrected on / });
     await expect(saved).toBeFocused();
-    await expect(saved).toHaveAttribute("aria-disabled", "true");
+    await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
     const stored = (await verifiedAnswers(request)).find((a) => a.question.includes(`residence change ${tag}`));
     expectMasked(stored, tag);
     expect(stored.answer).toBe("An identity document and the new address, at the registry office.");
@@ -1273,14 +1277,18 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("textbox", { name: /^Risposta/ }).fill("Dalla sezione Widget: copia il codice e incollalo nel sito.");
     await dialog.getByRole("button", { name: "Salva", exact: true }).click();
     await expect(dialog).toBeHidden();
-    const saved = transcript.getByRole("button", { name: /^Corretta il .+: / });
+    const saved = transcript.locator("[data-slot=written-mark]", { hasText: /^Corretta il / });
     await expect(saved).toBeFocused();
-    const inside = await saved.evaluate((b) => {
-      const r = b.getBoundingClientRect();
-      const reply = b.closest("li").getBoundingClientRect();
-      return r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5;
+    const seen = await saved.evaluate((b) => {
+      const [r, reply, head, eye] = [b, b.closest("li"), b.parentElement, b.closest("li").querySelector("[data-row-action=clear]")].map((x) => x.getBoundingClientRect());
+      return {
+        inside: r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5,
+        // The eye stands beside the words, level with the head they are in, not on a line of its own under them.
+        beside: eye.left >= r.right && eye.top < r.bottom && eye.bottom > r.top,
+        level: eye.top <= head.top + 1,
+      };
     });
-    expect(inside).toBe(true);
+    expect(seen).toEqual({ inside: true, beside: true, level: true });
     await expectWindowOk(page);
   });
 

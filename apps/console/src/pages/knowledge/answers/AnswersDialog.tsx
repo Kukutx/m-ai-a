@@ -315,16 +315,17 @@ function AnswerList({
                 }
               >
                 {more.length ? (
-                  <span className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+                  <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
                     {t("Also asked as: {0}", more.join(" · "))}
-                  </span>
+                  </p>
                 ) : null}
-                <span className="line-clamp-2 text-sm wrap-anywhere" dir="auto">
+                {/* Beside the actions if it fits there, else as wide as the row: its two lines never show less of it. */}
+                <p className="line-clamp-2 w-max max-w-full text-sm wrap-anywhere" dir="auto">
                   {a.answer}
-                </span>
-                <span className="text-sm text-muted-foreground">
+                </p>
+                <p className="text-sm text-muted-foreground">
                   {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}
-                </span>
+                </p>
               </ListRow>
             );
           })}

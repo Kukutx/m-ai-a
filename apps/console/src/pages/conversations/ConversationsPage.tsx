@@ -212,7 +212,7 @@ export function ConversationsPage() {
           loading={sources.loading}
         >
           {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
-              «Clear filters» answers a finger in a 2.75rem band at the same look, so the line keeps a step clear of the
+              «Clear filters» answers a finger over --target-touch at the same look, so the line keeps a step clear of the
               fields above it (the toolbar's rows are 1rem apart on a phone; a little more on a tablet). */}
           <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
             <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
@@ -235,7 +235,7 @@ export function ConversationsPage() {
                 type="button"
                 variant="link"
                 size="inline"
-                // On a touch screen 2.75rem tall (a finger's target), the negative margins giving the line its height
+                // On a touch screen as tall as a finger's target, the negative margins giving the line its height
                 // back: the text stays where it was, in line with what is shown.
                 className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
                 onClick={() => {

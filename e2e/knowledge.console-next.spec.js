@@ -495,6 +495,17 @@ test.describe("Knowledge, computer", () => {
     expect((await admin(request, "GET", "/sources")).some((x) => x.id === s.id)).toBe(false);
   });
 
+  test("a source's two actions stand side by side at every width of the table", async ({ page }) => {
+    await openKnowledge(page);
+    for (const width of [1366, 1526, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const rows = await page.locator("main tbody [data-slot=row-actions]").evaluateAll((all) => all.map((el) => [...el.querySelectorAll("button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))));
+      const two = rows.filter((tops) => tops.length > 1);
+      expect(two.length, `${width} px`).toBeGreaterThan(1);
+      for (const tops of two) expect(new Set(tops).size, `${width} px: ${JSON.stringify(rows)}`).toBe(1);
+    }
+  });
+
   test("the keyboard walk: header actions, then each row's action and menu, in order", async ({ page }) => {
     await openKnowledge(page);
     // The page as a person sees it before walking: Test search shows once the assistants are read, the rows once the
@@ -552,6 +563,16 @@ test.describe("Knowledge, phone", () => {
     const card = sourceRow(page, "Getting started (demo)");
     await expect(card.getByText("aggiornata")).toBeVisible();
     await expectScreenOk(page);
+    // «Oggi, 10:32» in a figure too narrow for it parts after the day, never inside the time.
+    const times = await page.locator("main [data-slot=moment]").evaluateAll((all) =>
+      all.map((el) => {
+        const range = document.createRange();
+        range.setStart(el.firstChild, el.textContent.search(/\d{2}:\d{2}$/));
+        range.setEnd(el.firstChild, el.textContent.length);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      }),
+    );
+    expect(times).toEqual([1]);
     await openedRow(page, "Getting started (demo)");
     await expectScreenOk(page);
     await card.getByRole("button", { name: "Altre azioni per Getting started (demo)" }).click();
@@ -566,7 +587,7 @@ test.describe("Knowledge, phone", () => {
   });
 
   for (const text of [1, 1.25])
-    test(`text at ${text * 100} %: under a document's name its line has the whole row, and its date and time stay together`, async ({ page }) => {
+    test(`text at ${text * 100} %: a document's line stands close under its name, beside the bin, and its date and time stay together`, async ({ page }) => {
       if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
       await openKnowledge(page, { lang: "it" });
       await (await openedRow(page, "Getting started (demo)")).getByRole("button", { name: "Altre azioni per Getting started (demo)" }).click();
@@ -575,7 +596,7 @@ test.describe("Knowledge, phone", () => {
       await expect(rows.first()).toBeVisible();
       const seen = await rows.evaluateAll((all) =>
         all.map((li) => {
-          const words = [...li.querySelectorAll("span")].find((x) => /aggiornato il/.test(x.textContent) && !x.children.length).firstChild;
+          const words = [...li.querySelectorAll("p")].find((x) => /aggiornato il/.test(x.textContent) && !x.children.length).firstChild;
           const lines = (from, to) => {
             const range = document.createRange();
             range.setStart(words, from);
@@ -583,14 +604,19 @@ test.describe("Knowledge, phone", () => {
             return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
           };
           const date = /[0-9/]+,\s[0-9]{2}:[0-9]{2}/.exec(words.data);
-          const [row, bin, line] = [li, li.querySelector("[data-slot=row-actions]"), words.parentElement.parentElement].map((x) => x.getBoundingClientRect());
-          return { lines: lines(0, words.data.length), date: lines(date.index, date.index + date[0].length), under: line.top >= bin.bottom, share: line.width / row.width };
+          const [name, bin, line] = [li.querySelector("[data-slot=row-text] > div"), li.querySelector("[data-slot=row-actions]"), words.parentElement].map((x) => x.getBoundingClientRect());
+          const whole = document.createRange();
+          whole.selectNodeContents(words);
+          const over = [...whole.getClientRects()].filter((r) => r.top < bin.bottom && r.right > bin.left).length;
+          return { lines: lines(0, words.data.length), date: lines(date.index, date.index + date[0].length), gap: line.top - name.bottom, over };
         }),
       );
       expect(seen.length).toBeGreaterThan(0);
       for (const x of seen) {
-        expect(x, JSON.stringify(seen)).toMatchObject({ date: 1, under: true, ...(text === 1 ? { lines: 1 } : {}) });
-        expect(x.share, JSON.stringify(seen)).toBeGreaterThan(0.9);
+        expect(x, JSON.stringify(seen)).toMatchObject({ date: 1, over: 0 });
+        expect(x.lines, JSON.stringify(seen)).toBeLessThanOrEqual(2);
+        // A quarter of the text's size, whatever the height of what stands beside.
+        expect(x.gap, JSON.stringify(seen)).toBeLessThanOrEqual(4 * text + 0.5);
       }
     });
 
@@ -609,7 +635,7 @@ test.describe("Knowledge, phone", () => {
       all.map((li) => {
         const [row, bin] = [li, li.querySelector("[data-slot=row-actions] button")].map((x) => x.getBoundingClientRect());
         const range = document.createRange();
-        range.selectNodeContents(li.querySelector("[data-slot=row-actions]").previousElementSibling);
+        range.selectNodeContents(li.querySelector("[data-slot=row-text]"));
         const words = Math.max(...[...range.getClientRects()].filter((r) => r.width && r.top < bin.bottom).map((r) => r.right));
         return { bin: bin.right <= row.right + 0.5, words: words <= bin.left };
       }),
@@ -631,9 +657,13 @@ test.describe("Knowledge, phone", () => {
       const icon = row.getByRole("button", { name: /^Answers: /, includeHidden: true });
       await expect(icon).toHaveCount(1);
       await expect(icon).toBeHidden();
-      await others.click();
-      await page.getByRole("menuitem", { name: "Answers" }).click();
+      await others.tap();
+      await page.getByRole("menuitem", { name: "Answers" }).tap();
       const dialog = page.getByRole("dialog", { name: s.name, exact: true });
+      // It opens on its title, which is no control: the focus is there and no outline shows.
+      const title = dialog.getByRole("heading", { name: s.name, exact: true });
+      await expect(title).toBeFocused();
+      expect(await title.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
       const actions = dialog.locator('[data-slot="row-actions"]').getByRole("button");
       const more = dialog.getByRole("button", { name: "More actions for When is the e2e office open?" });
       await expect(more).toBeVisible();

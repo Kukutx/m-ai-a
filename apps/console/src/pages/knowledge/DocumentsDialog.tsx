@@ -174,9 +174,9 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                       }
                       actions={rights.edit ? <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)} /> : null}
                     >
-                      <span className="text-sm text-muted-foreground">
+                      <p className="text-sm text-muted-foreground">
                         {t("{0} · updated {1}", isOne(lang, d.chunkCount) ? t("1 passage") : t("{0} passages", f.num(d.chunkCount)), dateTime(lang, d.updatedAt))}
-                      </span>
+                      </p>
                     </ListRow>
                   ))}
                 </ul>

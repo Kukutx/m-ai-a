@@ -306,21 +306,18 @@ for (const text of [1, 1.25])
         all.map((row) => {
           const box = (el) => el.getBoundingClientRect();
           const [question, badge, mark, eye] = ["p", "[data-slot=badge]", "[data-slot=written-mark]", "button"].map((s) => box(row.querySelector(s)));
-          const words = row.querySelector("[data-slot=written-mark] span").firstChild;
-          const lines = (from, to) => {
+          const lines = (text) => {
             const range = document.createRange();
-            range.setStart(words, from);
-            range.setEnd(words, to);
-            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+            range.selectNodeContents(text);
+            return new Set([...range.getClientRects()].filter((r) => r.width).map((r) => Math.round(r.top))).size;
           };
-          const date = words.data.search(/\d/);
           return {
             eyeBeside: eye.left >= question.right && eye.top < question.bottom,
             // The line begins where the question does, under it.
             under: badge.top >= question.bottom && Math.abs(badge.left - question.left) < 1,
             countLevel: Math.abs(badge.top - mark.top) <= 4 && mark.left > badge.right,
-            words: lines(0, date - 1),
-            date: lines(date, words.data.length),
+            words: lines(row.querySelector("[data-slot=written-mark] > span").firstChild),
+            date: lines(row.querySelector("[data-slot=written-mark] [data-slot=moment]").firstChild),
           };
         }),
       );
@@ -335,7 +332,7 @@ for (const text of [1, 1.25])
 test.describe("Insights on a small phone, the text at 200 %", () => {
   test.use({ ...device(devices["Pixel 7"]), viewport: { width: 320, height: 640 }, screen: { width: 320, height: 640 } });
 
-  test("a date wider than its row breaks inside it, and nothing goes past the screen", async ({ page }) => {
+  test("a date wider than its row parts before the time, and nothing goes past the screen", async ({ page }) => {
     await filled(page);
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
     await openInsights(page);
@@ -346,17 +343,25 @@ test.describe("Insights on a small phone, the text at 200 %", () => {
         const box = row.getBoundingClientRect();
         const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
         for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-          if (!/\d{1,2}\/\d{1,2}\/\d{4},\s\d{2}:\d{2}/.test(n.data)) continue;
+          const at = /(\d{1,2}\/\d{1,2}\/\d{4},)\s(\d{2}:\d{2})/.exec(n.data);
+          if (!at) continue;
           const range = document.createRange();
           range.selectNodeContents(n);
           const rects = [...range.getClientRects()].filter((r) => r.width);
-          if (rects.length) out.push({ words: n.data, past: Math.round(Math.max(...rects.map((r) => r.right)) - box.right) });
+          if (!rects.length) continue;
+          // The day and the time each on one line.
+          const cut = [at[1], at[2]].filter((part) => {
+            range.setStart(n, n.data.indexOf(part));
+            range.setEnd(n, n.data.indexOf(part) + part.length);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+          });
+          out.push({ words: n.data, past: Math.round(Math.max(...rects.map((r) => r.right)) - box.right), cut });
         }
         return out;
       }),
     );
     expect(dates.length).toBeGreaterThan(8);
-    expect(dates.filter((d) => d.past > 0)).toEqual([]);
+    expect(dates.filter((d) => d.past > 0 || d.cut.length)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 });

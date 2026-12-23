@@ -13,14 +13,18 @@ import { Check } from "lucide-react";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { errorWords } from "../../../shell/ErrorNotice";
+import { MomentText } from "../../../shell/MomentText";
 import { actionName } from "../../../words";
 import { AnswersDialog } from "./AnswersDialog";
 
-export function WrittenMark({ children, className, ...props }: React.ComponentProps<"span">) {
+/** The tick and the words beside it, or under it where the line is too short for a word (a small phone, large text). */
+export function WrittenMark({ children, className, ...props }: Omit<React.ComponentProps<"span">, "children"> & { children: string }) {
   return (
-    <span data-slot="written-mark" className={cn("inline-flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground", className)} {...props}>
+    <span data-slot="written-mark" className={cn("inline-flex min-w-0 flex-wrap items-start gap-x-1.5 text-sm text-muted-foreground", className)} {...props}>
       <Check aria-hidden="true" className="h-lh w-4 shrink-0" />
-      <span className="min-w-0 wrap-break-word">{children}</span>
+      <span className="max-w-max min-w-0 flex-1 basis-20 wrap-break-word">
+        <MomentText>{children}</MomentText>
+      </span>
     </span>
   );
 }

@@ -24,7 +24,8 @@ function RowActions({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="row-actions"
       // On a touch screen the buttons' own edges, and the bit of room that also answers round each, need the larger gap.
-      className={cn("row-actions flex flex-wrap items-center gap-0.5 pointer-coarse:gap-1", className)}
+      // In a table's cell, as narrow as it can be, they stay side by side.
+      className={cn("row-actions flex flex-wrap items-center gap-0.5 in-[td]:w-max pointer-coarse:gap-1", className)}
       {...props}
     />
   )
@@ -63,9 +64,9 @@ function RowAction({
     <Tooltip open={open && !done} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
         <NamedButton
-          variant={done ? "ghost" : danger ? "action-danger" : "action"}
-          size={done ? "sm" : "action"}
-          wrap={Boolean(done)}
+          // Done, it is words like others of the row, with no box: two of them in a row look alike.
+          variant={done ? null : danger ? "action-danger" : "action"}
+          size={done ? null : "action"}
           data-row-action={done ? undefined : CLEAR_ALONE.has(action) ? "clear" : ""}
           data-done={done ? "" : undefined}
           aria-label={done || name}
@@ -73,11 +74,11 @@ function RowAction({
           off={off}
           aria-disabled={done || off ? true : undefined}
           onClick={done || off ? still : onClick}
-          className={cn(done && "max-w-full", className)}
+          className={cn(done && "max-w-full items-start justify-start gap-1.5 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground", className)}
           {...props}
         >
-          {done ? <Check aria-hidden="true" /> : busy ? <Spinner aria-hidden="true" /> : <Icon aria-hidden="true" />}
-          {done}
+          {done ? <Check aria-hidden="true" className="h-lh w-4" /> : busy ? <Spinner aria-hidden="true" /> : <Icon aria-hidden="true" />}
+          {done ? <span className="min-w-0 wrap-break-word">{done}</span> : null}
         </NamedButton>
       </TooltipTrigger>
       <NameTip name={name} off={off} />

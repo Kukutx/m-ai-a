@@ -12,9 +12,10 @@
   customer the power sign, no longer the triangle of «Test». The room this leaves stays empty. «Domande più frequenti»
   says in one line what its button does, a question already answered says so in words with a tick, and a page's main
   button, a window's buttons and «Approva» keep their words.
-- **The new console (preview): a row's second line has the whole width,** under the name and its actions, so on a phone a
-  document's date fits on it, and a solved gap's is there or whole on the next; a date and its time part only where the
-  line is narrower than the two together. Insights' three lists of questions read alike: the question across the row, under
+- **The new console (preview): a row's second line stands close under its name,** however tall the actions beside them, and
+  has the row's whole width where it would wrap more for them; a date and its time part only where the line is narrower
+  than the two together, and then before the time. In a conversation a message's actions stand at the end of its first
+  line, the eye beside «Corretta il…». Insights' three lists of questions read alike: the question across the row, under
   it its date and how often it was asked; in a wide list the actions take half of the row at most.
 - **The widget's test page opens from «Apri la prova»** in the classic console's Italian menu: it was «Prova», the word of
   what runs a test in the page. The texts and the guide that send there say the same.
@@ -25,13 +26,19 @@
   at the top and its panel's «Chiudi» say their names in the same tooltip. A menu cut by
   the screen shows a shade where more of it is hidden.
 - **The new console (preview): 44 px for a finger.** On a touch screen buttons with words, fields, lists to choose from and
-  toggles are 44 px tall; a button without words keeps its look and answers over 44 × 44 px; a tick box, a radio or a
-  switch answers over its whole row. With a mouse nothing changes.
+  toggles are 44 px tall, at every text size (no taller with larger text, never lower than the control itself); a button
+  without words keeps its look and answers over 44 × 44 px; a tick box, a radio or a switch answers over its whole row.
+  With a mouse nothing changes.
 - **The new console (preview), Conversations on a phone: «Esporta» and an answer's details take the whole screen,** as
   every other window with a form or a list.
 
 ### Fixes
 
+- **The new console (preview): Insights fits a small phone with large text.** At 320 px with the text at 200 % the page
+  scrolled sideways: the figures stand one to a row where a long name would not fit two, and «Analizza gli ultimi 30
+  giorni» wraps.
+- **The new console (preview): a window opened from a menu shows no ring round its title.** The title takes the focus so
+  that a screen reader starts there; it is no control.
 - **The new console (preview): a tooltip never names another button.** When the pointer went quickly from a row's button to
   the next, the first one's name stayed: over the bin it could say «Documenti». It now goes as soon as the pointer is
   neither on its button nor on it; Escape or a press takes it away, and a pressed button's stays away until the pointer
@@ -47,7 +54,7 @@
   conoscenza, risposte verificate e documenti le righe hanno meno testo e più spazio: le azioni più usate sono icone, con il nome che compare passando con
   il mouse o arrivando con la tastiera; le altre sono nel menu «⋯», ognuna con la sua icona e il suo nome. Su telefono e
   tablet resta fuori al massimo un'icona, di quelle che si capiscono da sole, e il menu elenca tutte le azioni per nome.
-- **Nuova console (anteprima): righe più ordinate.** Sotto il nome la seconda riga usa tutta la larghezza e data e ora
+- **Nuova console (anteprima): righe più ordinate.** La seconda riga sta subito sotto il nome e data e ora
   restano insieme. In Analisi i tre elenchi di domande si leggono allo stesso modo: la domanda, poi la data e
   quante volte è stata fatta.
 - **Widget: «Prova» ora si chiama «Apri la prova»,** perché apre la pagina di esempio in una nuova scheda.

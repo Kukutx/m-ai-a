@@ -39,10 +39,13 @@ function pageTitle() {
 /** What had the focus, and the actions of its row. */
 type Opener = { button: HTMLElement; row: Element | null } | null
 
-/** The focus to what the row says is done, else to its first button in sight (one hidden does not take it), else to the title. */
+/**
+ * The focus to what the row says is done, among its actions or beside them, else to its first button in sight (one hidden
+ * does not take it), else to the title.
+ */
 function near(row: Element | null | undefined) {
   if (row?.isConnected)
-    for (const el of [...row.querySelectorAll<HTMLElement>("[data-done]"), ...row.querySelectorAll("button")]) {
+    for (const el of [...(row.parentElement ?? row).querySelectorAll<HTMLElement>("[data-done]"), ...row.querySelectorAll("button")]) {
       if (!lost()) return
       el.focus()
     }
