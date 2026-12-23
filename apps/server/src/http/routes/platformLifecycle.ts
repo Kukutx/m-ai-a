@@ -9,6 +9,7 @@ import type { Context, Hono } from "hono";
 import { PlatformTenant, RecoveryInput, RecoveryList, Recovery, TenantDeletionInput, TokenCeilingView } from "@m-ai-a/protocol";
 import { inBackground } from "../../lib/background.js";
 import { badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
+import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { trySend } from "../../lib/mail.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { recordPlatformLog, writePlatformEntry } from "../../platform/log.js";
@@ -32,7 +33,7 @@ export async function ownerAddresses(sql: Services["sql"], tenantId: string): Pr
 export function mailOwners(s: Services, tenantId: string, m: LifecycleMail): void {
   if (!s.mailer.configured) return;
   inBackground(s.log, `${m.kind} notice`, async () => {
-    const text = lifecycleMailText(m);
+    const text = lifecycleMailText({ ...m, organisation: await organizationForPeople(s.sql, { id: tenantId, name: m.organisation }) });
     for (const to of await ownerAddresses(s.sql, tenantId)) await trySend(s.mailer, s.log, m.kind, { to, ...text });
   });
 }

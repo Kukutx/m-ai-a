@@ -4,7 +4,7 @@
  * sign-ins, My account (step-up, last factor, sessions), an admin's reset, and key rotation.
  */
 import { createHmac } from "node:crypto";
-import { Secret, TOTP } from "otpauth";
+import { Secret, TOTP, URI } from "otpauth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
@@ -95,7 +95,9 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
         const setup = await t.auth("/auth/setup/totp", { pending: step.pending }, { ip: ip() });
         expect(setup.status).toBe(200);
         expect(setup.body.uri).toMatch(/^otpauth:\/\/totp\/.*secret=/);
-        expect(setup.body.uri).toContain(encodeURIComponent("Acme"));
+        // Named as the console names itself, with the organization and the e-mail.
+        const named = URI.parse(setup.body.uri);
+        expect(named).toMatchObject({ issuer: "M-AI-A", label: `Acme (${u.email})` });
         expect(setup.body.qrSvg).toMatch(/^data:image\/svg\+xml;base64,/);
         expect(setup.body.secret).toMatch(/^([A-Z2-7]{4} )+[A-Z2-7]{1,4}$/);
         expect((await t.auth("/auth/setup/totp/confirm", { pending: step.pending, code: "000000" }, { ip: ip() })).status).toBe(401);

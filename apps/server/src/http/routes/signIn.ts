@@ -16,7 +16,6 @@ import { qualifies, requestMeta, SignIns, type AccountRow } from "../../auth/sig
 import { inBackground } from "../../lib/background.js";
 import { ApiError, badRequest, conflictBecause, forbidden } from "../../lib/errors.js";
 import { organizationForPeople } from "../../lib/firstRunOrganization.js";
-import { hasPlatformDefaultName } from "../../platform/organization.js";
 import { trySend } from "../../lib/mail.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -129,7 +128,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
             }
             const link = await issueLink(sql, a.id, "reset", "forgot-password");
             await accounts.audit(sql, a, "auth.password-reset-requested", null, meta).catch((err) => accounts.logAuditError(err));
-            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name }, cfg);
+            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name });
             const text = mailText({ kind: "reset", organisation, url: await linkFor(sql, cfg, { tenantId: a.tenant_id }, link.token, askedFrom), minutes: LINK_SECONDS.reset / 60 });
             await trySend(s.mailer, s.log, "reset", { to: a.email, ...text });
           }
@@ -144,9 +143,8 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
     const link = await findLink(sql, token);
     if (!link || link.account.disabled || !link.account.tenant_active) throw linkInvalid();
     if (!link.account.local_passwords) throw passwordsOff();
-    // The organization as the link's page names it and as the new password must not: the provider's own as in its e-mails.
-    const tenant = { id: link.account.tenant_id, name: link.account.tenant_name };
-    return { ...link, organisation: (await hasPlatformDefaultName(sql, tenant)) ? await organizationForPeople(sql, tenant, cfg) : tenant.name };
+    // The organization as the link's page names it and as the new password must not: as in the e-mail that brought the link.
+    return { ...link, organisation: await organizationForPeople(sql, { id: link.account.tenant_id, name: link.account.tenant_name }) };
   };
 
   route(app, {

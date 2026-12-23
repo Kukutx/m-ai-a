@@ -381,7 +381,7 @@ export class SignIns {
       // choose from (1.0.51). While one of the accounts asks for a second factor, nothing about them is said, neither
       // ids nor how many: a password alone, say a leaked one, learns nothing more, and the person enters the id.
       if (accepted.some((a) => secondFactors(a).length)) throw conflictBecause("this e-mail and password work in more than one organization: enter the organization id", "tenant_required");
-      const organizations = accepted.map((a) => ({ id: a.tenant_id, name: a.tenant_name }));
+      const organizations = await Promise.all(accepted.map(async (a) => ({ id: a.tenant_id, name: await organizationForPeople(this.s.sql, { id: a.tenant_id, name: a.tenant_name }) })));
       throw conflictBecause("this e-mail and password work in more than one organization: choose one", "tenant_required", { organizations });
     }
     const account = accepted[0]!;
@@ -522,7 +522,7 @@ export class SignIns {
       if (!r) return;
       const at = new Date();
       const zone = await teamTimeZone(sql, account.tenant_id);
-      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, this.s.cfg);
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name });
       const text = mailText({ kind, organisation, email: r.email, at, zone, address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
       await trySend(mailer, log, kind, { to: r.email, ...text });
     });
