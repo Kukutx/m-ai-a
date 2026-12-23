@@ -1,9 +1,9 @@
 import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, showError, srOnly, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, rowAction, showError, srOnly, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
-import { filterField } from "../lib/filters.js";
+import { besideTitle, filterField } from "../lib/filters.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
@@ -100,6 +100,9 @@ export async function overview(main) {
     if (unheard) void still?.then(readAlerted);
   };
   if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
+  const wholeExport = (props) => exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" }), props);
+  // On a phone at the end of the title's line, as an icon, as in Conversations: alone it took a row of its own.
+  besideTitle(main, wholeExport({ glyph: "download" }));
   main.append(
     ...present(
       first,
@@ -107,7 +110,7 @@ export async function overview(main) {
         "div",
         { class: "row", style: "margin-bottom:12px" },
         periodPick(days, (d) => (location.hash = `#/overview?days=${d}`)).el,
-        exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" })),
+        wholeExport({ cls: "beside-title" }),
       ),
       update,
       setup,
@@ -152,19 +155,14 @@ export async function overview(main) {
 /** Figures side by side, their numbers on one line whatever the length of their names (admin.css .figures). */
 const figures = (...tiles) => h("div", { class: "figures" }, h("div", { class: "grid" }, ...tiles));
 
-/** The usage export (GET /usage/export) as a CSV download, in the separator spreadsheets expect in the console's language. */
-function exportButton(title, query) {
-  return h("button", {
-    class: "btn",
-    type: "button",
-    text: tx("Export"),
-    title,
-    onclick: (e) =>
-      busy(e.currentTarget, () => {
-        const q = new URLSearchParams({ format: "csv", ...(csvSeparator() === ";" ? { separator: "semicolon" } : {}), ...query() });
-        return downloadFile(`/usage/export?${q}`, "usage.csv").catch(showError);
-      }),
-  });
+/** The usage export (GET /usage/export) as a CSV download, in the separator spreadsheets expect in the console's language; `glyph`: as an icon. */
+function exportButton(title, query, { glyph = null, cls = "" } = {}) {
+  const onclick = (e) =>
+    busy(e.currentTarget, () => {
+      const q = new URLSearchParams({ format: "csv", ...(csvSeparator() === ";" ? { separator: "semicolon" } : {}), ...query() });
+      return downloadFile(`/usage/export?${q}`, "usage.csv").catch(showError);
+    });
+  return glyph ? rowAction(glyph, tx("Export"), { class: "ghost", onclick }) : h("button", { class: `btn ${cls}`.trim(), type: "button", text: tx("Export"), title, onclick });
 }
 
 /** Conversations per day; hover or focus a day for its resolved and handed-off counts. */
@@ -576,7 +574,7 @@ function alertList(alerts, days) {
         h("div", {}, h("span", { class: `badge ${a.severity === "critical" ? "bad" : "warn"}`, text: a.severity === "critical" ? tx("urgent") : tx("to watch") }), " ", h("strong", { text: t.title })),
         t.meaning ? h("p", { class: "small", text: t.meaning }) : null,
         t.technical ? technicalDetails(t.technical) : null,
-        h("p", { class: "small muted" }, h("span", { text: tx("What to do: {0}", t.action) }), t.link ? [" ", h("a", { href: t.link[0], text: t.link[1] })] : null),
+        h("p", { class: "small muted" }, h("span", { text: tx("What to do: {0}", t.action) }), t.link ? [" ", h("a", { class: "lone-link", href: t.link[0], text: t.link[1] })] : null),
       );
     }),
   );

@@ -155,6 +155,18 @@ export function periodPick(days, pick) {
   return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
 }
 
+/** Runs `fn` once the page `el` is in takes the place of the one before, before it is painted. */
+export function whenShown(el, fn) {
+  const page = el.closest(".page");
+  if (!page?.classList.contains("pending")) return fn();
+  const shown = new MutationObserver(() => {
+    if (page.classList.contains("pending")) return;
+    shown.disconnect();
+    fn();
+  });
+  shown.observe(page, { attributes: true, attributeFilter: ["class"] });
+}
+
 /** A table's header row; an empty label is the column of a row's buttons, named for screen readers. */
 export const headRow = (...labels) =>
   h("thead", {}, h("tr", {}, labels.flat().map((t) => (t ? h("th", { scope: "col", text: t }) : h("th", { scope: "col" }, srOnly(tx("Row actions")))))));
@@ -1588,14 +1600,16 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 }
 
 /**
- * The same menu behind a button with a text (`text`, e.g. «Export»), else behind «⋯» named `label`. `head`: a line at the
- * menu's top that says what its items share (read with the menu's name, `label`).
+ * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
+ * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
  */
-export function menuButton(label, items, { text = null, head = null } = {}) {
+export function menuButton(label, items, { text = null, glyph = null, head = null } = {}) {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const id = `row-menu-${++rowMenus}`;
-  const trigger = text
+  const trigger = glyph
+    ? rowAction(glyph, text, { class: "ghost", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false" })
+    : text
     ? h("button", { class: "btn menu-btn", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", text })
     : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, "data-tip": tx("More actions") }, icon("more"));
   const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", onclick: () => {
@@ -2219,6 +2233,7 @@ const ICONS = {
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  download: "M12 4v12M7 11l5 5 5-5M4 16v4h16v-4",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",

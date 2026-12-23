@@ -34,7 +34,7 @@ What visitors see: an answer such as "I couldn't find anything about that in the
 
 ### Slow answers
 
-What visitors see: "Thinking…" for a long time before the first words.
+What visitors see: "Searching…" or "Thinking…" for a long time before the first words; after 15 seconds, "Still waiting for the answer…". They can stop waiting at any time with the button beside the box.
 
 | Likely cause | What to do |
 | --- | --- |
@@ -60,7 +60,7 @@ What visitors see: "Here is what I found in the documentation:" followed by pass
 | No model could answer and there is no quotes-only fallback | **AI models → Test**; fix the key or credit |
 | The server or database is down | If it lasts more than a few minutes, call technical support |
 
-Other messages visitors may see: "The answer took too long. Please try again." (a model too slow), "The answer was interrupted. Please try again." (a server restart while answering), "You're sending messages too quickly." (a limit per visitor, it passes by itself), "Connection problem." (the visitor's network).
+Other messages visitors may see: "The answer took too long. Please try again." (the server has the question, but the model is too slow), "No answer came in time. Please try again." (the server did not answer the chat: it is overloaded or cannot be reached, or the visitor's connection is stuck; trying again does not record the question twice), "The message may not have arrived. Please try again." (the same for a message written to an operator, which goes back into the box; if it happens to several visitors, call technical support), "The answer was interrupted. Please try again." (a server restart while answering), "You're sending messages too quickly." (a limit per visitor, it passes by itself), "Connection problem." (the visitor's network).
 
 "The assistant is paused for now. Please try again later.": someone on the team paused the widget. **Widgets** shows **Paused**, since when and by whom; **Resume** starts it again ([pause the chat](admin-guide.md#pause-the-chat)).
 
