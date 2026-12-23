@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { Context } from "hono";
 
@@ -56,10 +56,16 @@ export function serveDir(opts: StaticOptions) {
     let entry = production ? cache.get(safe) : undefined;
     if (!entry) {
       try {
-        const st = await stat(safe);
-        if (!st.isFile()) return null;
-        const body = new Uint8Array(await readFile(safe));
-        entry = { body, etag: `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"` };
+        // One handle for both: the tag is of the content read, also while the file is being replaced.
+        const file = await open(safe);
+        try {
+          const st = await file.stat();
+          if (!st.isFile()) return null;
+          const body = new Uint8Array(await file.readFile());
+          entry = { body, etag: `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"` };
+        } finally {
+          await file.close();
+        }
         if (production) cache.set(safe, entry);
       } catch {
         return null;

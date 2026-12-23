@@ -245,7 +245,7 @@ export function* records(text: string, sep: string): Generator<FileRecord> {
 /** Words of a first row that names the columns (any case, the console's languages and a few more). */
 const HEADER_QUESTION = /^(q|d|questions?|domand[ae]|quesit[oi]|preguntas?|fragen?|perguntas?|问题|問題|提问)$/;
 const HEADER_ANSWER = /^(a|r|answers?|rispost[ae]|respuestas?|antworten?|respostas?|答案|回答|答复)$/;
-const headerWord = (c: string | undefined) => (c ?? "").trim().toLowerCase().replace(/^["'*#\s]+|["'*:\s]+$/g, "");
+const headerWord = (c: string | undefined) => (c ?? "").trim().toLowerCase().replace(/^["'*#\s]+/, "").replace(/(?<!["'*:\s])["'*:\s]+$/, "");
 
 /**
  * The columns a first row names: "Question;Answer", "Domanda,Risposta", "Q;A", "id;domanda;risposta"… A single letter
