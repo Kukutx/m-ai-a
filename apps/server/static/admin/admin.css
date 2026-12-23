@@ -1294,6 +1294,26 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    (1024 and 768 px), and moves up with a larger browser text size. */
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
+/* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog. */
+.sp-filters{margin-bottom:var(--space-2);align-items:center}
+.sp-filters input[type=search]{min-width:min(320px,100%)}
+.sp-count{margin:0 0 var(--space-2)}
+.sp-title{overflow-wrap:anywhere;font-weight:600}
+.sp-addr{overflow-wrap:anywhere}
+.sp-state{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--space-2);margin-top:4px}
+.sp-back{margin-bottom:var(--space-3)}
+.sp-heading{margin:0 0 var(--space-1);overflow-wrap:anywhere}
+.sp-now{margin-top:var(--space-3)}
+.sp-text{max-width:70ch;margin-top:var(--space-3);padding-top:var(--space-2);border-top:1px solid var(--border);overflow-wrap:anywhere}
+.sp-text h4{margin:var(--space-4) 0 var(--space-1);font-size:1rem}
+.sp-table{overflow-x:auto}
+.sp-table td,.sp-table th{overflow-wrap:normal;min-width:6rem;text-align:start}
+.sp-folders{list-style:none;margin:var(--space-2) 0 var(--space-4);padding:0;border-top:1px solid var(--border)}
+.sp-folders>li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--border)}
+.sp-folder{min-width:0;overflow-wrap:anywhere}
+.sp-folders .btn{flex:none}
+.sp-another{flex-wrap:nowrap}
+.sp-another input{flex:1;min-width:0}
 /* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}

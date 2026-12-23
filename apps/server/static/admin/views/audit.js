@@ -30,6 +30,8 @@ const targetName = (e, names) => {
   const name = names.get(e.target.id) ?? e.target.name ?? c.title ?? c.name ?? c.email ?? null;
   return typeof name === "string" && name.trim() ? name : null;
 };
+/** Which page or folder of a source was left out of the answers or used again: the target is the source. */
+const targetPart = (e) => (/^sources\.(?:leave-out(?:-moved)?|put-back)$/.test(e.action) ? (e.changes?.title ?? e.changes?.folder ?? null) : null);
 /** What kind of thing was changed, in a word, when it has no name. */
 const targetType = (e) => RESOURCES[e.target.type] ?? null;
 const actorName = (a) => a.name ?? (a.type === "system" ? tx("System") : (a.id ?? a.type));
@@ -100,13 +102,14 @@ export async function auditLog(main) {
   const row = (e) => {
     const name = targetName(e, names);
     const type = targetType(e);
+    const part = targetPart(e);
     return h(
       "tr",
       { "data-id": e.id },
       h("td", { class: "small", "data-label": tx("When"), text: fmtDate(e.at) }),
       h("td", { "data-label": tx("Action") }, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
       // The name when it is known, else what kind of thing it is: the ID is in Details.
-      h("td", { class: "small", "data-label": tx("What") }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—"),
+      h("td", { class: "small", "data-label": tx("What") }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—", part ? h("div", { class: "muted", dir: "auto", text: part }) : null),
       h("td", { class: "small", dir: "auto", "data-label": tx("By"), text: actorName(e.actor) }),
       h(
         "td",

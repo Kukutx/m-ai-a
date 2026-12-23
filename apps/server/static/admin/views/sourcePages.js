@@ -1,0 +1,419 @@
+// ------------------------------------------------------------------ a source's documents: read, left out of the answers, used again
+import { allowed } from "../lib/auth.js";
+import { plural, tx } from "../lib/i18n.js";
+import { address, api, ApiError, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, icon, markField, modal, present, rowMenu, safely, srOnly } from "../lib/ui.js";
+import { filterField } from "../lib/filters.js";
+import { field, row } from "../lib/form.js";
+import { answerNode, loadMarkdown } from "../lib/markdown.js";
+import { route } from "../lib/nav.js";
+import { sentences } from "../lib/readiness.js";
+import { clock, toast } from "../lib/saving.js";
+
+/** Rows asked at a time, and how long the search waits for the next letter. */
+const PAGE = 100;
+const SEARCH_WAIT_MS = 250;
+
+/** Why a folder was refused (the server's `details.reason`), and what to do. */
+const folderProblem = (reason) =>
+  ({
+    not_a_folder: tx("Enter a folder of the site, such as /archive/, or its address."),
+    is_a_page: tx("This is the address of one page: choose «Do not use» beside it in the list of documents."),
+    other_site: tx("This address is of another site."),
+    whole_site: tx("This is the whole site: to stop using it, delete the source."),
+    holds_start: tx("Every sync starts from an address in this folder, so it has to be read."),
+    nothing_left: tx("No document would be left: to stop using the site, delete the source."),
+    too_long: tx("This address is too long."),
+    too_many: tx("This source already leaves out as many folders as it can: use one of them again first."),
+  })[reason] ?? null;
+
+/** A path of the site as a person reads it. */
+const pathOf = (url) => {
+  try {
+    const u = new URL(url);
+    return decodeURIComponent(u.pathname) + u.search;
+  } catch {
+    return url;
+  }
+};
+const documents = (n) => plural(n, tx("1 document"), tx("{0} documents", fmtNumber(n)));
+const notUsed = (n) => plural(n, tx("1 not used"), tx("{0} not used", fmtNumber(n)));
+const oneByOne = (n) => (n ? plural(n, tx("1 document left out by itself stays out."), tx("{0} documents left out by themselves stay out.", fmtNumber(n))) : null);
+
+/**
+ * The documents of a source: what the assistant has read of each, and which ones the answers use. Three views in one
+ * dialog (the list, one document's text, the folders of the site); the list stays as it was while another is open, with
+ * its search and what is typed in the form under it.
+ */
+export async function sourcePagesDialog(s) {
+  const list = h("div", {}, h("p", { class: "muted", text: tx("Loading…") }));
+  const other = h("div", { hidden: true });
+  const dlg = modal(tx("{0} · documents", s.name), h("div", { class: "sp" }, list, other), { wide: true });
+  // The list of sources counts what is not used: drawn again once something changed here.
+  let touched = false;
+  dlg.addEventListener("close", () => touched && route());
+  /** Crawled and API sources are read again at every sync; files and pushed documents are not. */
+  const synced = s.type !== "manual";
+
+  let items = [];
+  let total = 0;
+  let pages = 0;
+  let leftOut = 0;
+  let canChange = false;
+  let folders = s.leftOutFolders?.length ?? 0;
+  let asked = 0;
+
+  const search = h("input", { type: "search", placeholder: tx("Search titles and addresses"), maxlength: 200 });
+  const show = h("select", {}, h("option", { value: "all", text: tx("All") }), h("option", { value: "used", text: tx("In use") }), h("option", { value: "left_out", text: tx("Not used") }));
+  const foldersBtn = h("button", { class: "btn", type: "button", hidden: true, onclick: safely(() => openFolders()) });
+  const filters = h("div", { class: "row filters sp-filters" }, filterField(tx("Search titles and addresses"), search, { short: true }), filterField(tx("Show"), show), foldersBtn);
+  const count = h("p", { class: "small muted sp-count", "aria-live": "polite" });
+  const rows = h("tbody");
+  const table = h("table", { class: "stacked fit" }, headRow(tx("Title"), tx("Updated"), ""), rows);
+  const empty = h("p", { class: "muted" });
+  const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more"), onclick: safely(() => load(false)) });
+
+  const filtered = () => !!search.value.trim() || show.value !== "all";
+  const drawCounts = () => {
+    count.textContent = [filtered() ? plural(total, tx("1 document found"), tx("{0} documents found", fmtNumber(total))) : documents(pages), leftOut ? notUsed(leftOut) : null].filter(Boolean).join(" · ");
+    count.hidden = !pages;
+    // A source with nothing in it has nothing to look for.
+    filters.hidden = !pages && !folders;
+    table.hidden = !items.length;
+    empty.hidden = items.length > 0;
+    empty.textContent = pages && filtered() ? tx("No document matches.") : tx("No documents.");
+    moreBtn.hidden = items.length >= total;
+    foldersBtn.textContent = folders ? tx("Folders not used: {0}", fmtNumber(folders)) : tx("Do not use a folder");
+  };
+
+  /** Under a document's title: that answers do not use it, and why when it is not simply left out itself. */
+  const stateOf = (p) => {
+    if (!p.leftOut) return null;
+    const why = p.leftOut === "folder" ? tx("The folder {0} is not used.", p.folder ?? "") : !p.id ? tx("No longer at its source. If it comes back, it stays out of the answers.") : p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : null;
+    return h("div", { class: "sp-state" }, h("span", { class: "badge warn", text: tx("not used") }), why ? h("span", { class: "small muted", text: why }) : null);
+  };
+
+  /** The button that leaves a document out or uses it again; none while its folder leaves it out. */
+  const useButton = (p, words, done) =>
+    !canChange || p.leftOut === "folder"
+      ? null
+      : h("button", { class: `btn${words.small ? " small" : ""}`, type: "button", onclick: safely(() => change(p, !p.leftOut, done)) }, p.leftOut ? words.use : words.leave, words.small ? srOnly(` «${p.title}»`) : null);
+
+  const docRow = (p) => {
+    const tr = h("tr", { "data-id": p.id ?? p.externalId });
+    const draw = () => {
+      // The button pressed is drawn again with its other word: the focus stays on it.
+      const held = tr.contains(document.activeElement);
+      const use = useButton(p, { small: true, leave: tx("Do not use"), use: tx("Use again") }, draw);
+      const del = p.id && canChange ? { glyph: "trash", label: tx("Delete"), danger: true, run: (trigger) => safely(() => remove(p, tr))({ currentTarget: trigger }) } : null;
+      tr.replaceChildren(
+        h("td", { dir: "auto" }, h("strong", { class: "sp-title", text: p.title }), p.url ? h("div", { class: "small muted sp-addr" }, address(pathOf(p.url))) : null, stateOf(p)),
+        h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
+        h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
+      );
+      if (held) use?.focus();
+    };
+    draw();
+    return tr;
+  };
+
+  /** Leaves a document out, or uses it again; `done` draws what shows it. Said in a line, with the way back. */
+  const change = async (p, out, done, undo = false) => {
+    const path = `/sources/${s.id}/left-out`;
+    let r;
+    try {
+      r = out ? await api("POST", path, { externalId: p.externalId }) : await api("DELETE", `${path}?${new URLSearchParams({ externalId: p.externalId })}`);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 404)) throw err;
+      // Gone meanwhile (deleted, or its mark taken off by someone else): the list as it is now.
+      await back();
+      await load(true);
+      return void toast(tx("The list changed meanwhile: here it is as it is now."), { tone: "info" });
+    }
+    touched = true;
+    const was = !!p.leftOut;
+    p.leftOut = r.leftOut;
+    p.folder = r.folder;
+    leftOut += Number(!!p.leftOut) - Number(was);
+    // A page its source no longer holds has only its mark: used again, it leaves the list.
+    if (!p.id && !p.leftOut) {
+      items = items.filter((x) => x !== p);
+      total--;
+      pages--;
+      rows.querySelector(`[data-id="${CSS.escape(p.externalId)}"]`)?.remove();
+    }
+    drawCounts();
+    done();
+    const also = r.alsoIn.length ? tx("Changed in these sources too: {0}.", r.alsoIn.map((x) => x.name).join(", ")) : null;
+    const said = p.leftOut === "folder" ? tx("It stays out: the folder {0} is not used.", p.folder ?? "") : out ? sentences(tx("The answers no longer use it."), synced ? tx("Its text stays up to date.") : null) : tx("The answers use it again.");
+    toast(sentences(said, also), undo || (!p.id && !p.leftOut) ? {} : { action: { label: tx("Undo"), run: () => safely(() => change(p, !out, done, true))({}) } });
+  };
+
+  const remove = async (p, tr) => {
+    // An uploaded file is gone for good; what a sync reads comes back with the next one, unless it is left out.
+    const question = ask(
+      synced
+        ? tx("Delete \"{0}\"? If it is still at its source, the next syncs read it again. To keep it out of the answers for good, choose «Do not use».")
+        : tx("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again."),
+      p.title,
+    );
+    if (!(await confirmAction(question, tx("Delete")))) return;
+    await deleteItem(`/sources/${s.id}/documents/${p.id}`);
+    touched = true;
+    if (p.leftOut === "page") return void (await load(true));
+    items = items.filter((x) => x !== p);
+    total--;
+    pages--;
+    if (p.leftOut) leftOut--;
+    const next = tr.nextElementSibling ?? tr.previousElementSibling;
+    tr.remove();
+    drawCounts();
+    (next?.querySelector("button") ?? search).focus();
+  };
+
+  /** The first rows (reset) or the next ones; an answer to an older question is dropped. */
+  const load = async (reset) => {
+    const mine = ++asked;
+    const q = new URLSearchParams({ show: show.value, limit: String(PAGE), offset: String(reset ? 0 : items.length) });
+    if (search.value.trim()) q.set("q", search.value.trim());
+    const page = await api("GET", `/sources/${s.id}/pages?${q}`);
+    if (mine !== asked) return;
+    ({ total, pages, leftOut, canChange } = page);
+    foldersBtn.hidden = !page.hasFolders || (!canChange && !folders);
+    const known = new Set(reset ? [] : items.map((p) => p.externalId));
+    const fresh = page.items.filter((p) => !known.has(p.externalId));
+    items = reset ? fresh : [...items, ...fresh];
+    if (reset) rows.replaceChildren(...fresh.map(docRow));
+    else rows.append(...fresh.map(docRow));
+    drawCounts();
+  };
+  let typing;
+  search.oninput = () => {
+    clearTimeout(typing);
+    typing = setTimeout(safely(() => load(true)), SEARCH_WAIT_MS);
+  };
+  show.onchange = safely(() => load(true));
+
+  /** Shows one of the other views in the dialog, from its top; `back` returns to the list, where the person was. */
+  let from = null;
+  let scrolled = 0;
+  const body = () => dlg.querySelector(".dlg-body");
+  const open = (content, focus) => {
+    if (other.hidden) {
+      from = document.activeElement;
+      scrolled = body().scrollTop;
+    }
+    other.replaceChildren(h("button", { class: "btn sp-back", type: "button", onclick: () => back() }, icon("back"), h("span", { text: tx("All documents") })), ...present(content));
+    list.hidden = true;
+    other.hidden = false;
+    body().scrollTop = 0;
+    focus.tabIndex = -1;
+    focus.focus({ preventScroll: true });
+  };
+  const back = async () => {
+    if (other.hidden) return;
+    other.hidden = true;
+    other.replaceChildren();
+    list.hidden = false;
+    body().scrollTop = scrolled;
+    (from?.isConnected ? from : search).focus({ preventScroll: true });
+  };
+
+  // ---------------------------------------------------------------- one document's text
+
+  const openText = async (p, redraw) => {
+    const [d] = await Promise.all([api("GET", `/sources/${s.id}/documents/${p.id}`), loadMarkdown()]);
+    Object.assign(p, { leftOut: d.leftOut, folder: d.folder, movedFrom: d.movedFrom, title: d.title, updatedAt: d.updatedAt });
+    const heading = h("h3", { class: "sp-heading", dir: "auto", text: d.title });
+    const state = h("div", { class: "sp-now", "aria-live": "polite" });
+    const actions = h("div", { class: "row" });
+    const draw = () => {
+      const held = actions.contains(document.activeElement);
+      const said =
+        p.leftOut === "folder"
+          ? sentences(tx("The answers do not use it, because the folder {0} is not used.", p.folder ?? ""), canChange ? tx("To use it, use the folder again.") : null)
+          : p.leftOut
+            ? sentences(tx("The answers do not use it."), synced ? tx("Its text stays up to date.") : null, p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : null)
+            : null;
+      state.replaceChildren(...present(said ? h("p", { class: "notice warn", text: said }) : null));
+      const use = useButton(p, { leave: tx("Do not use this document"), use: tx("Use this document again") }, () => {
+        draw();
+        redraw();
+      });
+      const folder = p.leftOut === "folder" && canChange ? h("button", { class: "btn", type: "button", text: tx("Folders not used: {0}", fmtNumber(folders)), onclick: safely(() => openFolders()) }) : null;
+      actions.replaceChildren(...present(d.url ? h("a", { class: "btn", href: d.url, target: "_blank", rel: "noopener noreferrer" }, icon("external"), h("span", { text: tx("Open the original page") })) : null, use, folder));
+      if (held) (use ?? heading).focus();
+    };
+    draw();
+    redraw();
+    // A sync that finds a page unchanged keeps the text it has: both days, when they differ.
+    const later = synced && s.lastIngestedAt && Date.parse(s.lastIngestedAt) - Date.parse(d.updatedAt) > 86_400_000;
+    const read = sentences(tx("Text read on {0}.", fmtDate(d.updatedAt)), later ? tx("Source last read on {0}.", fmtDate(s.lastIngestedAt)) : null);
+    const text = h("article", { class: "sp-text" });
+    for (const part of d.sections) {
+      const at = part.heading?.split(" › ") ?? [];
+      if (at.length) text.append(h("h4", { dir: "auto" }, at.length > 1 ? h("span", { class: "small muted", text: `${at.slice(0, -1).join(" › ")} › ` }) : null, at.at(-1)));
+      text.append(answerNode(part.text));
+    }
+    // A wide table scrolls by itself; the text around it keeps its width.
+    for (const t of text.querySelectorAll("table")) {
+      const box = h("div", { class: "sp-table", tabindex: "0", role: "region", "aria-label": tx("Table") });
+      t.replaceWith(box);
+      box.append(t);
+    }
+    open(
+      [
+        heading,
+        d.url ? h("p", { class: "small muted sp-addr" }, address(d.url)) : null,
+        h("p", { class: "small muted", text: read }),
+        actions,
+        state,
+        d.verifiedAnswers
+          ? h("p", { class: "small", text: plural(d.verifiedAnswers, tx("1 verified answer links to this document: it stays in use whatever you choose here."), tx("{0} verified answers link to this document: they stay in use whatever you choose here.", fmtNumber(d.verifiedAnswers))) })
+          : null,
+        helpLine(tx("The text the assistant answers from, without pictures, menus and layout."), synced ? tx("What is missing here, the assistant does not know. To correct it, change the original page and sync the source again.") : tx("What is missing here, the assistant does not know. To correct it, change the document and add it again.")),
+        d.sections.length ? text : h("p", { class: "muted", text: tx("No text was read.") }),
+        d.cut ? h("p", { class: "notice", text: tx("The document is very long: only its beginning is shown here. The assistant knows all of it.") }) : null,
+      ],
+      heading,
+    );
+  };
+
+  // ---------------------------------------------------------------- the folders of the site
+
+  const openFolders = async () => {
+    const heading = h("h3", { class: "sp-heading", text: tx("Folders not used") });
+    const out = h("div");
+    const choose = h("div");
+    const draw = (now) => {
+      folders = now.leftOut.length;
+      s.leftOutFolders = now.leftOut.map((f) => f.folder);
+      foldersBtn.hidden = !canChange && !folders;
+      drawCounts();
+      const line = (f, said, action) => h("li", {}, h("div", { class: "sp-folder" }, h("strong", { dir: "ltr" }, address(f.folder)), said ? h("div", { class: "small muted", text: said }) : null), action);
+      const button = (text, f, run) => (canChange ? h("button", { class: "btn small", type: "button", onclick: safely(run) }, text, srOnly(` ${f.folder}`)) : null);
+      out.replaceChildren(
+        now.leftOut.length
+          ? h(
+              "ul",
+              { class: "sp-folders" },
+              now.leftOut.map((f) =>
+                line(
+                  f,
+                  sentences(f.pages ? plural(f.pages, tx("1 document, removed by the next sync."), tx("{0} documents, removed by the next sync.", fmtNumber(f.pages))) : null, oneByOne(f.oneByOne)),
+                  button(tx("Use again"), f, () => use(f)),
+                ),
+              ),
+            )
+          : h("p", { class: "muted", text: tx("None: the whole site is read.") }),
+      );
+      choose.replaceChildren(
+        ...present(
+          canChange && now.sections.length ? h("h3", { text: tx("Folders of the site") }) : null,
+          canChange && now.sections.length ? h("ul", { class: "sp-folders" }, now.sections.map((f) => line(f, documents(f.pages), button(tx("Do not use"), f, () => leave(f.folder).catch((err) => {
+            const why = refused(err);
+            if (!why) throw err;
+            toast(why, { tone: "warn" });
+          }))))) : null,
+        ),
+      );
+    };
+    const read = async () => draw(await api("GET", `/sources/${s.id}/folders`));
+    /** The list behind this view shows the folder's documents as they are now. */
+    const changed = async (said, options) => {
+      touched = true;
+      await Promise.all([read(), load(true)]);
+      heading.focus({ preventScroll: true });
+      toast(said, options);
+    };
+    const use = async (f) => {
+      const r = await api("DELETE", `/sources/${s.id}/left-out?${new URLSearchParams({ folder: f.folder })}`);
+      await changed(sentences(tx("The folder {0} is used again: a sync is reading it.", r.folder), oneByOne(r.oneByOne)));
+    };
+    // Nothing asked first: it can be used again at once, from the message or from this list.
+    const leave = async (folder) => {
+      const r = await api("POST", `/sources/${s.id}/left-out`, { folder });
+      await changed(tx("The answers no longer use the folder {0}.", r.folder), { action: { label: tx("Undo"), run: () => safely(() => use(r))({}) } });
+    };
+    /** Why a folder was refused, in words; null for any other failure. */
+    const refused = (err) => (err instanceof ApiError ? folderProblem(err.details?.reason) : null);
+    const input = h("input", { name: "folder", required: true, maxlength: 2000, dir: "ltr", spellcheck: "false", autocapitalize: "off", placeholder: "/news/2019/" });
+    const msg = h("div", { "aria-live": "polite" });
+    const form = canChange
+      ? h(
+          "form",
+          {
+            onsubmit: (e) =>
+              busySubmit(e, async () => {
+                msg.replaceChildren();
+                try {
+                  await leave(input.value.trim());
+                  input.value = "";
+                } catch (err) {
+                  const why = refused(err);
+                  if (!why) return void msg.replaceChildren(errorNotice(err));
+                  markField(input, why);
+                  input.focus();
+                }
+              }),
+          },
+          field(tx("Another folder"), h("div", { class: "row sp-another" }, input, h("button", { class: "btn", type: "submit", text: tx("Do not use") })), tx("Its path, or the address of the folder copied from the browser.")),
+          msg,
+        )
+      : null;
+    await read();
+    open(
+      [
+        heading,
+        helpLine(tx("The pages of these folders are not read and not used in answers."), tx("Their documents leave the answers at once and the next sync removes them; pages linked only from there are not found any more either. A folder used again is read at once by a sync, and a document left out by itself stays out.")),
+        out,
+        choose,
+        form,
+      ],
+      heading,
+    );
+  };
+
+  // ---------------------------------------------------------------- a document typed here (files and pushed documents)
+
+  /** Only sources without a sync take documents from here. */
+  const pushForm = () => {
+    const f = {
+      title: h("input", { name: "title", required: true, maxlength: 200 }),
+      url: h("input", { name: "url", type: "url", maxlength: 2048 }),
+      content: h("textarea", { name: "content", required: true, rows: 8 }),
+    };
+    const msg = h("div");
+    const form = h(
+      "form",
+      {
+        onsubmit: (e) =>
+          busySubmit(e, async () => {
+            msg.replaceChildren();
+            try {
+              await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
+              saved();
+              touched = true;
+              toast(tx("Saved at {0}", clock()));
+              await load(true);
+            } catch (err) {
+              msg.replaceChildren(errorNotice(err, form));
+            }
+          }),
+      },
+      row(field(tx("Title"), f.title), field(tx("Page address (optional)"), f.url)),
+      field(tx("Content"), f.content, tx("Markdown or plain text.")),
+      msg,
+      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
+    );
+    const saved = guardUnsaved(form);
+    return [h("h2", { style: "margin-top:20px", text: tx("Add or replace a document") }), form];
+  };
+
+  try {
+    await load(true);
+  } catch (err) {
+    list.replaceChildren(errorNotice(err));
+    return;
+  }
+  list.replaceChildren(...present(filters, count, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
+}

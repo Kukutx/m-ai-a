@@ -5,9 +5,16 @@ import { randomUUID } from "node:crypto";
 import { expect, fromSources, seed, signIn, test, withTestDatabase } from "./helpers.js";
 import { goTo, openRow, pressInRow, rowSources } from "./dialog-actions.js";
 
-/** A document in the source, so its list and the filter over it are there. */
+/** A document in the source, so its list and the filters over it are there. */
 const oneDocument = (page) =>
-  page.route(/\/v1\/admin\/sources\/[^/]+\/documents\?/, (route) => route.fulfill({ json: [{ id: "doc_1", title: "Opening hours", url: null, chunkCount: 3, updatedAt: new Date().toISOString() }] }));
+  page.route(/\/v1\/admin\/sources\/[^/]+\/pages\?/, (route) =>
+    route.fulfill({
+      json: {
+        items: [{ id: "doc_1", externalId: "hours", title: "Opening hours", url: null, updatedAt: new Date().toISOString(), leftOut: null, folder: null, movedFrom: null }],
+        total: 1, pages: 1, leftOut: 0, hasFolders: false, canChange: true,
+      },
+    }),
+  );
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
 const textSize = async (page, standard) => {
@@ -98,7 +105,7 @@ test("each filter's name over its field, every field as wide as the list, nothin
       await page.evaluate((id) => (location.hash = `#/evals/${id}`), suite.id);
       await expect(shown(page)).toHaveAttribute("data-route", /^#\/evals\/./);
     } },
-    documents: { fields: ["Filter by title"], go: fromRow("manual", "Documents") },
+    documents: { fields: ["Search titles and addresses", "Show"], go: fromRow("manual", "Documents") },
     answers: { fields: ["Filter"], go: fromRow("answers", "Answers") },
   };
   try {

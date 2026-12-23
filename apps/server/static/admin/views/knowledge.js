@@ -2,13 +2,13 @@ import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
-import { filterField } from "../lib/filters.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
+import { sourcePagesDialog } from "./sourcePages.js";
 import { outboundProblem } from "./webhooks.js";
 
 export async function knowledge(main) {
@@ -41,7 +41,7 @@ export async function knowledge(main) {
         ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
         : s.type === "suggestions"
           ? null
-          : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
+          : rowAction("document", tx("Documents"), { onclick: () => sourcePagesDialog(s) });
     const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
     const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
     const del = canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
@@ -107,6 +107,7 @@ export async function knowledge(main) {
                     fmtNumber(s.documentCount),
                     // A feed's items are suggested questions, not documents.
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
+                    s.leftOutPages ? h("div", { class: "muted small", text: plural(s.leftOutPages, tx("1 not used"), tx("{0} not used", fmtNumber(s.leftOutPages))) }) : null,
                   ),
                   h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
                   // One line of actions (admin.css td.row.keep-line, as Widgets and Assistants), the other columns wrapping first.
@@ -1506,127 +1507,4 @@ function uploadDialog(s) {
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
   dlg.addEventListener("close", () => route());
-}
-
-
-/** Documents of a source, 500 at a time, with a filter by title. */
-async function documentsDialog(s) {
-  const PAGE = 500;
-  const body = h("div", {}, h("p", { class: "muted", text: tx("Loading…") }));
-  modal(tx("{0} · documents", s.name), body, { wide: true });
-  let docs = [];
-  // As listed on the page (it may be older than the documents); and whether the server has more.
-  let total = s.documentCount ?? 0;
-  let more = false;
-  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), style: "max-width:320px" });
-  const filterRow = h("div", { class: "row filters", style: "margin-bottom:8px" }, filterField(tx("Filter by title"), filter, { short: true }));
-  const count = h("p", { class: "small muted", "aria-live": "polite" });
-  const rows = h("tbody");
-  const table = h("table", { class: "stacked" }, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
-  const empty = h("p", { class: "muted", text: tx("No documents.") });
-  const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more") });
-  const draw = () => {
-    const q = filter.value.trim().toLowerCase();
-    const shown = q ? docs.filter((d) => d.title.toLowerCase().includes(q)) : docs;
-    rows.replaceChildren(...shown.map(docRow));
-    count.textContent = more
-      ? total > docs.length
-        ? tx("Showing {0} of {1} documents; the filter looks only at the ones shown.", fmtNumber(docs.length), fmtNumber(total))
-        : tx("Showing the first {0} documents; the filter looks only at the ones shown.", fmtNumber(docs.length))
-      : q
-        ? tx("{0} of {1} documents match.", fmtNumber(shown.length), fmtNumber(docs.length))
-        : "";
-    filterRow.hidden = table.hidden = !docs.length;
-    empty.hidden = docs.length > 0;
-    moreBtn.hidden = !more;
-  };
-  const docRow = (d) =>
-    h(
-      "tr",
-      { "data-id": d.id },
-      h("td", { dir: "auto" }, d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", text: d.title }) : d.title),
-      h("td", { "data-label": tx("Passages"), text: fmtNumber(d.chunkCount) }),
-      h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(d.updatedAt) }),
-      canEdit()
-        ? h(
-            "td",
-            { class: "row" },
-            rowAction("trash", tx("Delete"), {
-              danger: true,
-              onclick: safely(async () => {
-                // An uploaded file is gone for good; a crawled page comes back at the next sync.
-                const question = ask(
-                  s.type === "manual"
-                    ? tx("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.")
-                    : tx("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync."),
-                  d.title,
-                );
-                if (!(await confirmAction(question, tx("Delete")))) return;
-                await deleteItem(`/sources/${s.id}/documents/${d.id}`);
-                await load(true);
-              }),
-            }),
-          )
-        : null,
-    );
-  /** The first page again (reset) or the next one. */
-  const load = async (reset) => {
-    const page = await api("GET", `/sources/${s.id}/documents?limit=${PAGE}&offset=${reset ? 0 : docs.length}`);
-    docs = reset ? page : [...docs, ...page];
-    more = page.length === PAGE;
-    total = more ? Math.max(total, docs.length) : docs.length;
-    draw();
-  };
-  moreBtn.onclick = safely(() => load(false));
-  filter.oninput = draw;
-
-  const f = {
-    title: h("input", { name: "title", required: true, maxlength: 200 }),
-    url: h("input", { name: "url", type: "url", maxlength: 2048 }),
-    content: h("textarea", { name: "content", required: true, rows: 8 }),
-  };
-  const msg = h("div");
-  // Only manual sources accept pushed documents: crawled and API sources are kept in sync by the server.
-  const pushForm =
-    s.type !== "manual" || !canEdit()
-      ? null
-      : h(
-          "form",
-          {
-            onsubmit: (e) =>
-              busySubmit(e, async () => {
-                msg.replaceChildren();
-                try {
-                  await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
-                  saved();
-                  toast(tx("Saved at {0}", clock()));
-                  await load(true);
-                } catch (err) {
-                  msg.replaceChildren(errorNotice(err, pushForm));
-                }
-              }),
-          },
-          row(field(tx("Title"), f.title), field(tx("Page address (optional)"), f.url)),
-          field(tx("Content"), f.content, tx("Markdown or plain text.")),
-          msg,
-          h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
-        );
-  const saved = pushForm ? guardUnsaved(pushForm) : () => {};
-  try {
-    await load(true);
-  } catch (err) {
-    body.replaceChildren(errorNotice(err));
-    return;
-  }
-  body.replaceChildren(
-    ...present(
-      filterRow,
-      count,
-      table,
-      empty,
-      moreBtn,
-      pushForm ? h("h2", { style: "margin-top:20px", text: tx("Add or replace a document") }) : null,
-      pushForm,
-    ),
-  );
 }
