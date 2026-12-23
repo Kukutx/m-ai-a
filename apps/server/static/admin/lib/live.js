@@ -114,10 +114,10 @@ export function keepCurrent(root, read, { from = Date.now(), every = () => [60_0
     } else want(why, waits() ? 0 : LOOK_EVERY);
   };
 
-  /** Looked at again, connected again, or a dialog closed. */
-  const again = () => {
+  /** Looked at again, connected again, or a dialog closed. `sure`: also what was read this lately. */
+  const again = (sure = false) => {
     if (!root.isConnected) return stop();
-    if (Date.now() - Math.max(shown, round?.at ?? 0) > FRESH) want(everything(), 0);
+    if (sure || Date.now() - Math.max(shown, round?.at ?? 0) > FRESH) want(everything(), 0);
     else if (wanted) plan();
   };
   const forget = onInboxChange((event, lookedAt) => {
@@ -129,8 +129,9 @@ export function keepCurrent(root, read, { from = Date.now(), every = () => [60_0
     else if (request || messages(event.conversationId)) want({ at: Date.now(), all: false, request, ids: [event.conversationId] }, SOON());
     return number && !hidden() && !waits();
   });
-  // A dialog's own `close` goes no further than the dialog, but is seen on its way there.
-  const closed = (e) => e.target instanceof HTMLDialogElement && again();
+  // A dialog's own `close` goes no further than the dialog, but is seen on its way there. After the question about leaving,
+  // what was heard since the other place was chosen may have been left out.
+  const closed = (e) => e.target instanceof HTMLDialogElement && again(chosen !== null);
   document.addEventListener("close", closed, true);
   const stop = () => {
     clearTimeout(timer);

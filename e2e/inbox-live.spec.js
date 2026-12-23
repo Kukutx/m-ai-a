@@ -355,52 +355,61 @@ test("with a dialog open nothing changes under it, nor is asked; closed, the lis
   await expect(row(page, v.id)).toBeVisible({ timeout: 1000 });
 });
 
-test("asked whether to leave what one is writing, nothing changes by itself; staying, the reply stays with its request", async ({ page, request }) => {
-  await signInAs(page, "agent");
-  const asked = requests(page);
-  const a = await visitor(request, "Quella a cui rispondo");
-  await a.asks();
-  const b = await visitor(request, "Quella che si apre");
-  await b.asks();
-  await inboxOpen(page, `#/inbox?tab=waiting&c=${a.id}`);
-  await shownIn(page).locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Take over" }).click();
-  const reply = shownIn(page).locator(".ib-input");
-  await expect(reply).toBeFocused();
-  await page.waitForTimeout(2200);
-  await reply.pressSequentially("Buongiorno, la sua pratica");
-  const at = page.url();
-  // Another request is chosen: the address names it already, and the question opens.
-  await row(page, b.id).locator(".ib-open").click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  expect(page.url()).toContain(b.id);
-  // Meanwhile a colleague takes the one being answered, and someone else asks for a person.
-  const since = Date.now();
-  const res = await page.request.post(`/v1/admin/conversations/${a.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Maria Rossi", force: true } });
-  expect(res.ok(), await res.text()).toBe(true);
-  const c = await visitor(request, "Arrivata nel frattempo");
-  await c.asks();
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event("focus"));
-    window.dispatchEvent(new Event("online"));
+for (const focus of ["in the reply", "nowhere"]) {
+  test(`asked whether to leave what one is writing, nothing changes by itself; staying, with the focus ${focus}, the page has what came once, and the reply stays with its request`, async ({ page, request }) => {
+    await signInAs(page, "agent");
+    const asked = requests(page);
+    const a = await visitor(request, "Quella a cui rispondo");
+    await a.asks();
+    const b = await visitor(request, "Quella che si apre");
+    await b.asks();
+    await inboxOpen(page, `#/inbox?tab=waiting&c=${a.id}`);
+    const reply = shownIn(page).locator(".ib-input");
+    await reply.fill("Buongiorno, la sua pratica");
+    if (focus === "nowhere") await page.evaluate(() => document.activeElement.blur());
+    const at = page.url();
+    // How many times a page takes the place of another.
+    await page.evaluate(() => {
+      window.__drawn = 0;
+      new MutationObserver((all) => (window.__drawn += all.flatMap((m) => [...m.addedNodes]).filter((n) => n.matches?.("section.page")).length)).observe(document.querySelector("main"), { childList: true });
+    });
+    // Another request is chosen (a link, or the address itself): the address names it already, and the question opens.
+    if (focus === "nowhere") await page.evaluate((id) => (location.hash = `#/inbox?tab=waiting&c=${id}`), b.id);
+    else await row(page, b.id).locator(".ib-open").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    expect(page.url()).toContain(b.id);
+    // Meanwhile a colleague takes the one being answered, and someone else asks for a person: the stream tells of both.
+    const since = Date.now();
+    const res = await page.request.post(`/v1/admin/conversations/${a.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Maria Rossi", force: true } });
+    expect(res.ok(), await res.text()).toBe(true);
+    const c = await visitor(request, "Arrivata nel frattempo");
+    await c.asks();
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await page.waitForTimeout(1500);
+    await expect(dialog).toBeVisible();
+    expect(asked.since(since).list ?? 0).toBe(0);
+    expect(await page.evaluate(() => window.__drawn)).toBe(0);
+    const open = shownIn(page).locator(".ib-head h2");
+    await expect(open).toHaveText("Quella a cui rispondo");
+    // They stay: what came meanwhile is there at once, and what they wrote is still for the same person.
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(row(page, c.id)).toBeVisible({ timeout: 2500 });
+    if (focus === "nowhere") await expect(shownIn(page).locator(".ib-head")).toContainText("Maria Rossi", { timeout: 2500 });
+    else await expect(shownIn(page).locator(".ib-stale")).toBeVisible({ timeout: 2500 });
+    await page.waitForTimeout(3000);
+    expect(await page.evaluate(() => window.__drawn)).toBe(focus === "nowhere" ? 1 : 0);
+    expect(page.url()).toBe(at);
+    await expect(open).toHaveText("Quella a cui rispondo");
+    await expect(reply).toHaveValue("Buongiorno, la sua pratica");
+    await expect(row(page, c.id)).toBeVisible();
+    await reply.fill("");
   });
-  await page.waitForTimeout(3000);
-  await expect(dialog).toBeVisible();
-  expect(asked.since(since).list ?? 0).toBe(0);
-  const open = shownIn(page).locator(".ib-conv h2, .ib-head h2").first();
-  await expect(open).toHaveText("Quella a cui rispondo");
-  await expect(reply).toHaveValue("Buongiorno, la sua pratica");
-  // They stay: what came meanwhile is there at once, and what they wrote is still for the same person.
-  await dialog.getByRole("button", { name: "Keep editing" }).click();
-  await expect(row(page, c.id)).toBeVisible({ timeout: 1500 });
-  expect(page.url()).toBe(at);
-  await page.waitForTimeout(1500);
-  expect(page.url()).toBe(at);
-  await expect(open).toHaveText("Quella a cui rispondo");
-  await expect(reply).toHaveValue("Buongiorno, la sua pratica");
-  await expect(shownIn(page).locator(".ib-stale")).toBeVisible();
-  await reply.fill("");
-});
+}
 
 test("two answers in reversed order: the older one is never drawn over the newer, nor in another view", async ({ page, request }) => {
   await signInAs(page, "agent");

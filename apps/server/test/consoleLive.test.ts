@@ -275,12 +275,25 @@ describe("a page that keeps up by itself", () => {
     await pass(1000);
     expect(p.drawn).toContain("late");
 
+    // Asked and answered within the 2 s after a round: read again all the same.
+    await pass(3000);
+    event("conv_A");
+    await pass(700);
+    expect(p.rounds).toHaveLength(4);
+    goTo("#/overview");
+    state.dialog = true;
+    await pass(300);
+    closeDialog();
+    state.hash = "#/inbox?c=A";
+    await pass(1000);
+    expect(p.rounds).toHaveLength(5);
+
     // An address the page sets itself (a filter) holds nothing back.
     state.hash = "#/inbox?c=A&team=x";
     await pass(3000);
     event("conv_A");
     await pass(1000);
-    expect(p.rounds).toHaveLength(4);
+    expect(p.rounds).toHaveLength(6);
 
     // Left for another page: once drawn, that one follows.
     goTo("#/conversations");
@@ -290,7 +303,7 @@ describe("a page that keeps up by itself", () => {
     event("conv_A");
     await pass(400);
     expect(next.rounds).toHaveLength(1);
-    expect(p.rounds).toHaveLength(4);
+    expect(p.rounds).toHaveLength(6);
   });
 
   it("asks nothing once the sign-in ended, and goes on after it", async () => {

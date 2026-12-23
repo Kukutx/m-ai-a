@@ -220,7 +220,7 @@ test("what a colleague changes while one writes is said over the messages: the h
     const was = await seen(page);
     expect([was.head.length, was.thread.length, was.box.length], `${size.width}: ${JSON.stringify(was)}`).toEqual([1, 1, 1]);
     await expectAccessible(page, { include: ".ib-head-top" });
-    await notice.getByRole("button").click();
+    await notice.getByRole("button", { name: "Mostra la versione aggiornata" }).click();
     await expect(notice).toHaveCount(0);
     await expect(shown.locator(".ib-input")).toHaveValue("Sto scrivendo");
     await shown.locator(".ib-input").fill("");
@@ -321,7 +321,7 @@ for (const [size, name] of [
   });
 }
 
-test("taking a request over keeps the header's height, two rows of buttons at most and the other buttons in their place, at every width, in the installation's frame too", async ({ page, request }) => {
+test("taking a request over keeps the header's height, two rows of buttons at most and the other buttons in their place, at every width, in the installation's frame too; on a phone «Trasferisci a…» stays where it was", async ({ page, request }) => {
   test.setTimeout(180_000);
   await api(request)("PATCH", "/settings/console-frame", FRAME);
   const words = { it: ["Prendi in carico", "Trasferisci a…", "Segna come risolta", "Restituisci all'assistente"], en: ["Take over", "Transfer to…", "Resolve", "Hand back to assistant"], zh: ["接管", "转给…", "标为已解决", "交还给助手"] };
@@ -329,7 +329,9 @@ test("taking a request over keeps the header's height, two rows of buttons at mo
   const cid = await add("Avviso TARI", 30);
   const read = (shown, names) =>
     shown.locator(".ib-head").evaluate((head, names) => {
-      const box = (el) => el && ((r) => [Math.round(r.x), Math.round(r.y)].join())(el.getBoundingClientRect());
+      // On a phone the header goes by with the messages (inbox.css): its places are those in the conversation.
+      const [phone, pane] = [innerWidth <= 900, head.closest(".ib-pane").getBoundingClientRect().y];
+      const box = (el) => el && ((r) => [Math.round(r.x), Math.round(r.y - (phone ? pane : 0))].join())(el.getBoundingClientRect());
       const buttons = [...head.querySelectorAll(".ib-buttons > .btn")].filter((b) => b.checkVisibility());
       const of = (name) => buttons.find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
       return { height: Math.round(head.getBoundingClientRect().height), rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().y))).size, transfer: box(of(names[1])), resolve: box(of(names[2])) };
@@ -338,7 +340,7 @@ test("taking a request over keeps the header's height, two rows of buttons at mo
     for (const lang of ["it", "en", "zh"]) {
       await page.evaluate((l) => localStorage.setItem("m-ai-a-admin-lang", l), lang);
       const names = words[lang];
-      for (const width of lang === "it" ? [1920, 1509, 1408, 1366, 1280, 1100, 1024, 944, 919, 905] : [1408, 919]) {
+      for (const width of lang === "it" ? [1920, 1509, 1408, 1366, 1280, 1100, 1024, 944, 919, 905, 900, 390] : [1408, 919, 390]) {
         await page.setViewportSize({ width, height: 790 });
         await change(cid, { mode: "assistant", assignee_id: null, assignee_name: null, assigned_at: null });
         const shown = await open(page, cid);
@@ -348,6 +350,9 @@ test("taking a request over keeps the header's height, two rows of buttons at mo
         await expect(shown.locator(".ib-head").getByRole("button", { name: names[3] }), what).toBeVisible();
         const after = await read(shown, names);
         expect(before.rows, what).toBeLessThanOrEqual(2);
+        for (const button of ["transfer", "resolve"]) expect(before[button], `${what}: ${button}`).toBeTruthy();
+        // On a phone the next step stands beside the title: Resolve comes there, the other button keeps its place.
+        if (width <= 900) before.resolve = after.resolve;
         expect(after, what).toEqual(before);
       }
     }
@@ -511,7 +516,7 @@ test("on a phone «Indietro» goes back to the list where it was left, the focus
     const was = (await seen(page)).row.filter(Boolean);
     expect(was, `${how}: ${was}`).toHaveLength(1);
     expect(Math.abs((await row.boundingBox()).y - y), how).toBeLessThanOrEqual(1);
-    if (how === "the button") await expect(row.locator(".ib-open")).toBeFocused();
+    await expect(row.locator(".ib-open"), how).toBeFocused();
   }
 });
 

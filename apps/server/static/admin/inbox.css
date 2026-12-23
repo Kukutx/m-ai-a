@@ -232,7 +232,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* The request changed while it was open here (views/inbox.js checkOnce): said under the header, over the messages, so
    nothing under the pointer moves. */
 .ib-head{position:relative}
-.ib-head-top>.ib-stale{position:absolute;z-index:3;top:100%;inset-inline:var(--ib-pad,18px);margin:8px 0 0;box-shadow:var(--shadow-lg)}
+.ib-head-top>.ib-stale{position:absolute;z-index:3;top:100%;inset-inline:var(--ib-pad,18px);margin:8px 0 0;padding-inline-end:48px;box-shadow:var(--shadow-lg)}
+.ib-stale>.ib-x{position:absolute;top:2px;inset-inline-end:2px;width:44px;height:44px;opacity:1;color:inherit;font-size:1.25rem;line-height:1}
 /* On a phone: the other buttons and the name, under the row that stays in sight (views/inbox.js placeHead). */
 .ib-head-rest:empty{display:none}
 /* The title and the buttons share a row while the title keeps 12em (1.0.54): the buttons stand side by side when there
