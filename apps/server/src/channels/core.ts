@@ -18,6 +18,8 @@ import {
   channelSubject,
   createConversation,
   getAssistant,
+  GONE_COLUMNS,
+  goneRows,
   handoffEnded,
   handoffEndedAt,
   handoffOf,
@@ -31,10 +33,12 @@ import {
   waitExpiry,
   type AssistantRow,
   type ConversationRow,
+  type GoneRow,
   type WidgetRow,
 } from "../db/store.js";
 import { cachedSector } from "../lib/sector.js";
 import type { Services } from "../http/env.js";
+import type { GoneConversation } from "../runs/events.js";
 import { addressOf, labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
@@ -1658,6 +1662,7 @@ export class ChannelService {
     const timed = (x: Said) => !(x.kind === "choice" && ctx.adapter.pressesUntimed);
     const before = (x: Said, y: Said) => timed(x) && timed(y) && x.sent_at < y.sent_at;
     const read = new Map(others.map((x) => [x.id, x.text]));
+    let deleted: GoneConversation[] = [];
     // In one transaction with its audit row: erased and recorded, or neither.
     const done = await sql.begin(async (tx): Promise<"here" | "elsewhere" | Doubt> => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
@@ -1707,7 +1712,8 @@ export class ChannelService {
         SELECT r.id FROM runs r JOIN conversations c ON c.id = r.conversation_id
         WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
       for (const r of running) this.s.executor.cancelLocal(r.id);
-      const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
+      const conversations = await tx<GoneRow[]>`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING ${GONE_COLUMNS(tx)}`;
+      deleted = goneRows(conversations);
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Its incoming and outgoing rows go with it (cascade).
       const threads = await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id} RETURNING id`;
@@ -1742,6 +1748,7 @@ export class ChannelService {
       return "here";
     });
     if (typeof done === "object") return done;
+    await this.s.bus.conversationsGone(deleted);
     ctx.erased = done;
     if (done === "elsewhere") return null;
     await this.pace(ctx);

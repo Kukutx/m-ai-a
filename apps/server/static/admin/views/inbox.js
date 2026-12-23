@@ -6,9 +6,10 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, pageWidth, placeMenu, present, safely, showError } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
-import { refreshLater, route } from "../lib/nav.js";
+import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
+import { route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
-import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
+import { alertSettings, checkWaitingNow, chime, countSince, saveAlertSettings, showWith } from "../lib/waiting.js";
 import { alertsOn, alertsPanel, answers, blockedText, notificationsSupported, turnAlertsOn } from "../lib/alerts.js";
 import { readMarker, readPosition, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
@@ -511,6 +512,8 @@ export async function inbox(main) {
   // Its height from the first moment it shows (inbox.css), also while what it needs is read.
   main.closest(".page")?.classList.add("ib-page");
   await adoptBrowserName();
+  // What the page shows is asked for from here on.
+  const from = Date.now();
   const tab = params.get("tab") ?? "waiting";
   const site = params.get("site") ?? "";
   const assistant = params.get("assistant") ?? "";
@@ -572,11 +575,13 @@ export async function inbox(main) {
     return p.toString();
   };
   // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`).
-  const readCounts = async () => {
-    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`).catch(() => null);
+  const readCounts = async (background = null) => {
+    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, false, background).catch(() => null);
     const [own, all] = await Promise.all([read(filterQuery()), team === "mine" ? read(filterQuery(true)) : null]);
     return own && { ...own, everywhere: all };
   };
+  /** Whether every number had an answer. */
+  const allCounted = (n) => !!n && (team !== "mine" || !!n.everywhere);
   const withFilters = (base) => [base, filterQuery()].filter(Boolean).join("&");
   // Where «← Inbox» on Quick replies goes back to: this list, with its view, channel and open request.
   try {
@@ -600,7 +605,7 @@ export async function inbox(main) {
   const views = VIEWS(hours);
   const view = views.find((v) => v.id === tab) ?? views[0];
   const { widgets, assistants, siteName } = src;
-  const fetchPage = (after) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
+  const fetchPage = (after, background = null) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
   // The request open, read with the list: its page is drawn once, whole.
   const [first, conv] = await Promise.all([
     fetchPage(),
@@ -737,6 +742,8 @@ export async function inbox(main) {
   // ------------------------------------------------------------ list (middle)
   const list = h("div", { class: "ib-list", role: "list" });
   const nodes = new Map();
+  /** Rows no longer in the list, kept where they are while someone's hand is at it (arrange). */
+  const gone = new Set();
   // Each request picked, with how it was handled when picked (1.0.55): a bulk close sends that, so one that changed
   // hands before the close was asked stays as it is and is named, even when a refresh drew the change on its row.
   const selected = new Map();
@@ -794,10 +801,16 @@ export async function inbox(main) {
     if (on) list.querySelector(".ib-check")?.focus({ preventScroll: true });
   };
   const bulkBar = h("div", { class: "ib-bulk", hidden: true });
+  /** What the bar was drawn for: the same ones, and it stays as it is, with the focus on its buttons. */
+  let bulkFor = "";
   const drawBulk = () => {
-    bulkBar.hidden = !selected.size && !picking;
-    if (bulkBar.hidden) return bulkBar.replaceChildren();
     const ids = [...selected.keys()];
+    const now = `${picking} ${ids.join()}`;
+    if (now === bulkFor) return;
+    bulkFor = now;
+    bulkBar.hidden = !ids.length && !picking;
+    if (bulkBar.hidden) return bulkBar.replaceChildren();
+    const focused = [...bulkBar.children].indexOf(document.activeElement);
     const each = async (button, fn, done, list = ids) =>
       busy(button, async () => {
         const letGo = holdPlace(button);
@@ -871,6 +884,7 @@ export async function inbox(main) {
       h("button", { class: "btn ghost ib-bulk-x", type: "button", "aria-label": tx("Clear selection"), title: tx("Clear selection"), text: "×", onclick: clearPicked }),
     );
     bulkBar.replaceChildren(...parts);
+    if (focused >= 0) bulkBar.children[focused]?.focus({ preventScroll: true });
   };
   // «×»: nothing ticked any more, and the focus back on the last tick, or on «Select».
   const clearPicked = () => {
@@ -916,10 +930,16 @@ export async function inbox(main) {
     const open = el.querySelector(".ib-open");
     open.href = hrefOf({ c: c.id });
     el.classList.toggle("current", c.id === openId);
+    el.classList.toggle("is-gone", gone.has(c.id));
+    if (gone.has(c.id)) el.title = tx("No longer in this list");
+    else el.removeAttribute("title");
     if (c.id === openId) open.setAttribute("aria-current", "true");
     else open.removeAttribute("aria-current");
     const check = el.querySelector(".ib-check");
-    if (check) check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
+    if (check) {
+      check.setAttribute("aria-label", tx("Select: {0}", titleText(c)));
+      check.disabled = gone.has(c.id);
+    }
     // In the waiting views, how long the request has waited (see waitedSince); elsewhere, the last activity.
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const age = since ? Date.now() - Date.parse(since) : null;
@@ -1060,12 +1080,16 @@ export async function inbox(main) {
     if (place >= 0) openRow = { id: openId, key: listKey, at: place, item: items[place] };
     if (focused && nodes.has(focused) && !nodes.get(focused).contains(document.activeElement)) nodes.get(focused).querySelector(".ib-open")?.focus({ preventScroll: true });
   };
+  let kept = null;
   more.onclick = safely(async () => {
+    arrange(true);
     const page = await fetchPage(cursor);
     const known = new Set(items.map((c) => c.id));
     items = [...items, ...page.items.filter((c) => !known.has(c.id))];
     cursor = page.nextCursor;
     drawList();
+    // A round asked before has the list without them.
+    kept?.drop();
   });
 
   // Search and filters: the search always there, the rest behind «Filters».
@@ -1185,6 +1209,7 @@ export async function inbox(main) {
     return b.top < Math.min(box.bottom, innerHeight) && b.bottom > Math.max(box.top, 0);
   };
   newPill.addEventListener("click", () => {
+    arrange(true);
     newRow?.scrollIntoView({ block: "nearest" });
     newRow?.querySelector(".ib-open")?.focus({ preventScroll: true });
     newPill.hidden = true;
@@ -1195,6 +1220,10 @@ export async function inbox(main) {
   };
   list.addEventListener("scroll", seen, { passive: true });
   addEventListener("scroll", seen, { passive: true });
+  const pillText = (n, up) =>
+    (newPill.textContent = up
+      ? plural(n, tx("{0} new request ↑", fmtNumber(n)), tx("{0} new requests ↑", fmtNumber(n)))
+      : plural(n, tx("{0} new request ↓", fmtNumber(n)), tx("{0} new requests ↓", fmtNumber(n))));
   const showNew = (ids) => {
     const rows = ids.map((cid) => nodes.get(cid)).filter(Boolean);
     for (const r of rows) {
@@ -1203,9 +1232,9 @@ export async function inbox(main) {
       r.classList.add("ib-new");
     }
     const out = rows.filter((r) => !inSight(r));
-    newRow = out[0] ?? null;
+    newRow = out[0] ?? rows[0] ?? null;
     newPill.hidden = !out.length;
-    if (out.length) newPill.textContent = plural(out.length, tx("{0} new request ↓", fmtNumber(out.length)), tx("{0} new requests ↓", fmtNumber(out.length)));
+    if (out.length) pillText(out.length, newRow.getBoundingClientRect().top < list.getBoundingClientRect().top);
   };
   const resolvedBox = resolved
     ? h("div", { class: "notice ok ib-resolved", role: "status", tabindex: "-1" }, h("span", { dir: "auto", text: tx("Request resolved: {0}.", resolved.title) }), " ", h("a", { href: `#/inbox?${new URLSearchParams({ tab: "resolved", c: resolved.id })}`, text: tx("Open") }))
@@ -1474,7 +1503,6 @@ export async function inbox(main) {
   let stale = null;
   // What the page shows of the request, or was told and put away.
   let told = conv && stateOf(conv);
-  let lastWaiting = (counts?.everywhere ?? counts)?.waiting;
   /**
    * The open request changed (taken over, handed back, resolved, the wait ended): drawn again when nobody is working on
    * the page, else said above it with a way to the latest. Asked by the list's refresh and, at once, by the open
@@ -1526,69 +1554,159 @@ export async function inbox(main) {
   };
   let checking = null;
   const checkOpen = () => (checking ??= checkOnce().finally(() => (checking = null)));
-  const tick = async () => {
-    if (!list.isConnected) return;
-    try {
-      const pages = Math.max(1, Math.ceil(items.length / PAGE));
-      const fresh = [];
-      let next = null;
-      for (let i = 0; i < pages; i++) {
-        const page = await fetchPage(next);
-        fresh.push(...page.items);
-        next = page.nextCursor;
-        if (!next) break;
-      }
-      if (!list.isConnected) return;
-      const known = new Set(items.map((c) => c.id));
-      const newIds = fresh.filter((c) => !known.has(c.id)).map((c) => c.id);
-      const added = newIds.length;
-      items = keepOpen(fresh);
-      cursor = next;
-      drawList();
-      if (added) showNew(newIds);
-      drawOldest();
-      // The counts beside the views, in place.
-      const now = await readCounts();
-      if (now && rail.isConnected) {
-        // Every number on the page at once (the views, the channels, the list's own, the menu's), so none disagree.
-        for (const v of views) {
-          const link = rail.querySelector(`[data-view="${v.id}"]`);
-          if (!link) continue;
-          const next = viewLink(v, now);
-          const focused = link === document.activeElement;
-          link.replaceWith(next);
-          if (focused) next.focus({ preventScroll: true });
-        }
-        // The channels keep their places: only their numbers change.
-        const by = now.waitingBySite ?? {};
-        lastBy = by;
-        for (const a of rail.querySelectorAll(".ib-site[data-site]")) {
-          a.querySelector(".ib-count")?.remove();
-          const c = siteCount(by[a.dataset.site]);
-          if (c) a.append(c);
-        }
-        rail.querySelector(".ib-more > summary")?.replaceChildren(...moreText(by));
-        const all = rail.querySelector('[data-team="all"]');
-        all?.querySelector(".ib-count")?.remove();
-        all?.append(...present([siteCount(now.everywhere?.waiting)]));
-        drawOthers(now);
-        if (!inPanel.matches && rail.scrollHeight > rail.clientHeight) fitChannels();
-        const m = countOf(view, now);
-        listCount.hidden = m === null || m === undefined;
-        listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
-        // The menu's number and the tab's title, asked again as soon as the number waiting changed.
-        const { waiting } = now.everywhere ?? now;
-        if (waiting !== lastWaiting) checkWaitingNow();
-        lastWaiting = waiting;
-      }
-      if (added) announce(plural(added, tx("{0} new conversation in this list.", fmtNumber(added)), tx("{0} new conversations in this list.", fmtNumber(added))));
-      if (await checkOpen()) return;
-    } catch {
-      // Tried again at the next refresh.
+  /** The list as far as it was read: { fresh, next }. */
+  const readList = async (background) => {
+    const pages = Math.max(1, Math.ceil(items.length / PAGE));
+    const fresh = [];
+    let next = null;
+    for (let i = 0; i < pages; i++) {
+      const page = await fetchPage(next, background);
+      fresh.push(...page.items);
+      next = page.nextCursor;
+      if (!next) break;
     }
-    refreshLater(tick, 8000);
+    return { fresh, next };
   };
-  refreshLater(tick, 8000);
+  // Every request waiting is in this list: the menu's number is read from it.
+  const everyWaiting = view.id === "waiting" && !filterQuery();
+  /** The numbers as they were when the list was last read. */
+  let listed = counts;
+  /** The list as last read ({ fresh, next }), while someone's hand is at the rows (lib/live.js handAt). */
+  let latest = null;
+  let arranging = null;
+  /** The one the rows show already, as far as they may; and the new ones the button is about: their place is above. */
+  let laid = null;
+  let above = [];
+  /** New ones said to a screen reader already. */
+  const announced = new Set();
+  /**
+   * The latest list takes its place. While someone's hand is at the rows none of them moves: what changed in a row shows
+   * in it, one no longer in the list stays there, pale, and new ones come in only after the last; a button says how many
+   * others there are. `asked`: the button, or «Load more».
+   */
+  const arrange = (asked) => {
+    clearTimeout(arranging);
+    if (!latest || !list.isConnected) return;
+    const free = asked === true || !handAt(list);
+    if (!free && laid === latest) return void (arranging = setTimeout(arrange, HAND_LOOK));
+    const fresh = keepOpen(latest.fresh);
+    const now = new Map(fresh.map((c) => [c.id, c]));
+    const here = new Set(items.map((c) => c.id));
+    const after = fresh.map((c) => here.has(c.id)).lastIndexOf(true);
+    const last = fresh.slice(after + 1);
+    // The button's own words go with those it was about.
+    if (above.length) newPill.hidden = true;
+    above = fresh.slice(0, after + 1).filter((c) => !here.has(c.id));
+    const stay = fresh.filter((c) => here.has(c.id));
+    const still = !above.length && stay.length === items.length && stay.every((c, i) => c.id === items[i].id);
+    // Rows that only moved up from the next page, which was not on the screen, are not news.
+    const news = cursor ? above : [...above, ...last];
+    const unheard = news.filter((c) => !announced.has(c.id)).length;
+    news.forEach((c) => announced.add(c.id));
+    gone.clear();
+    cursor = latest.next;
+    if (still || free) {
+      items = fresh;
+      latest = null;
+      above = [];
+      drawList();
+      if (news.length) showNew(news.map((c) => c.id));
+    } else {
+      laid = latest;
+      for (const c of items) {
+        if (now.has(c.id)) continue;
+        gone.add(c.id);
+        // Its tick goes at once: what the bar does is for the others.
+        selected.delete(c.id);
+        const el = nodes.get(c.id);
+        el?.classList.remove("picked");
+        if (el?.querySelector(".ib-check")) el.querySelector(".ib-check").checked = false;
+      }
+      items = [...items.map((c) => now.get(c.id) ?? c), ...last];
+      drawList();
+      if (last.length && news.includes(last[0])) showNew(last.map((c) => c.id));
+      if (above.length) {
+        newRow = null;
+        newPill.hidden = false;
+        pillText(above.length, true);
+      }
+      // As soon as the hand has gone.
+      arranging = setTimeout(arrange, HAND_LOOK);
+    }
+    if (unheard) announce(plural(unheard, tx("{0} new conversation in this list.", fmtNumber(unheard)), tx("{0} new conversations in this list.", fmtNumber(unheard))));
+  };
+  /** One round of the page's refresh (lib/live.js): the list, the numbers beside the views, the menu's and the title's, drawn at once. */
+  const readAgain = async ({ at, all, request, ids, signal, current }) => {
+    // The number of requests waiting and those beside the views change with a request, not with a message in one.
+    const numbers = request ? readCounts({ signal }) : null;
+    // «Mine» and «Active» hold what people handle: a request that is not in them changes them only with their number.
+    const theirs = all || !request || (view.id !== "mine" && view.id !== "active") || items.some((c) => ids.has(c.id));
+    const rows = theirs ? readList({ signal }) : numbers.then((now) => (now && countOf(view, now) === countOf(view, listed) ? null : readList({ signal })));
+    const lent = everyWaiting ? { at: Date.now(), items: rows.then((r) => (r.next ? null : r.fresh)), signal } : null;
+    lent?.items.catch(() => {});
+    const number = request ? countSince(at, lent, true) : null;
+    const read = Promise.all([rows, numbers]);
+    if (request) showWith(Promise.allSettled([read, number]), 1500);
+    const [found, now] = await read;
+    // Another tab may be asking for it: the list does not wait for long.
+    if (number) await Promise.race([number, new Promise((go) => setTimeout(go, 1000))]);
+    if (!current()) return false;
+    if (found) {
+      latest = found;
+      arrange();
+      if (request) listed = now;
+    }
+    drawOldest();
+    if (now) drawCounts(now);
+    // Its own events tell of the request open; read again with the slow check too, in case.
+    if (all || (request && ids.has(openId))) checkOpen().catch(() => {});
+    // The numbers without an answer: the round is not over (lib/live.js).
+    if (request && !allCounted(now)) throw new Error("the numbers had no answer");
+  };
+  /** The counts beside the views, in place: every number on the page at once (the views, the channels, the list's own), so none disagree. */
+  const drawCounts = (now) => {
+    for (const v of views) {
+      const link = rail.querySelector(`[data-view="${v.id}"]`);
+      if (!link) continue;
+      const next = viewLink(v, now);
+      if (next.isEqualNode(link)) continue;
+      const focused = link === document.activeElement;
+      link.replaceWith(next);
+      if (focused) next.focus({ preventScroll: true });
+    }
+    // The channels keep their places: only their numbers change.
+    const by = now.waitingBySite ?? {};
+    lastBy = by;
+    for (const a of rail.querySelectorAll(".ib-site[data-site]")) {
+      a.querySelector(".ib-count")?.remove();
+      const c = siteCount(by[a.dataset.site]);
+      if (c) a.append(c);
+    }
+    rail.querySelector(".ib-more > summary")?.replaceChildren(...moreText(by));
+    const all = rail.querySelector('[data-team="all"]');
+    all?.querySelector(".ib-count")?.remove();
+    all?.append(...present([siteCount(now.everywhere?.waiting)]));
+    drawOthers(now);
+    if (!inPanel.matches && rail.scrollHeight > rail.clientHeight) fitChannels();
+    const m = countOf(view, now);
+    listCount.hidden = m === null || m === undefined;
+    listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
+  };
+  // Someone who asked for a person before writing anything: what they write to the assistant meanwhile names their request,
+  // and the stream does not tell of it.
+  const unnamed = () => items.some((c) => !c.title && c.waitingSince && Date.now() - Date.parse(c.waitingSince) < 10 * 60_000);
+  kept = keepCurrent(list, readAgain, {
+    from,
+    owed: !allCounted(counts),
+    light: unnamed,
+    // A message changes the time and the place of a request in this list; one that is not in it is further down in what
+    // people handle, when there is more of it.
+    messages: (id, e) => items.some((c) => c.id === id) || (!!cursor && (view.id === "active" || (view.id === "mine" && e.kind === "message"))),
+    number: true,
+    redraw: drawList,
+    // One's own action draws the page again when it ends.
+    held: () => own.acts > 0 || own.changed,
+  });
 }
 
 /** A day line between messages of different days; times alone otherwise. */

@@ -4,7 +4,7 @@
 // whose requests it looked at; filters open over the list; and the focus and the place in the list are kept from page to
 // page. What moves is read on every frame, once painted: a still picture cannot show it.
 import { randomBytes } from "node:crypto";
-import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
@@ -595,7 +595,8 @@ test("a view with no request has no search and no filters over it, and says so n
     await expectAccessible(page, { include: ".ib-listpane" });
     await watch(page, { title: { at: size === LAPTOP ? ".ib-listtitle h2" : ".ib-views-btn" }, bell: { at: ".ib-bell" }, offer: { at: ".ib-alerts-offer" }, hours: { at: ".ib-listhead > .notice.warn" } });
     empty = false;
-    await expect(shown.locator(".ib-item").first(), what).toBeVisible({ timeout: 20_000 });
+    await readAgain(page);
+    await expect(shown.locator(".ib-item").first(), what).toBeVisible();
     await expect(shown.locator(".ib-search"), what).toBeVisible();
     await expect(shown.locator(".ib-filters-btn"), what).toBeVisible();
     const was = await seen(page);
@@ -616,7 +617,7 @@ test("a view with no request has no search and no filters over it, and says so n
   await expect(shown.locator(".ib-empty")).toHaveText(/^Nessuno in attesa\./);
   await expect(shown.locator(".ib-search")).toBeFocused();
   await shown.locator(".ib-search").blur();
-  await page.waitForResponse(/\/v1\/admin\/conversations\?/, { timeout: 20_000 });
+  await readAgain(page);
   await page.waitForTimeout(500);
   await expect(shown.locator(".ib-search")).toBeVisible();
 });
