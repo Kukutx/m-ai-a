@@ -122,12 +122,18 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .page{max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
-/* A newer console on the server (lib/update.js): a calm line above the page with Reload and ×. Its place takes no room
-   while empty; flow-root keeps the line's margins in its height, which the Inbox takes off its own (inbox.css). */
-.update-slot{display:flow-root;max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
-.update{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-3);margin-top:var(--space-3);padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4);border-radius:var(--radius-control);background:var(--tint);box-shadow:inset 3px 0 0 var(--accent);overflow-wrap:anywhere}
-.update-text{flex:1 1 16rem;min-width:0}
-.update-actions{display:flex;align-items:center;gap:var(--space-1);margin-left:auto}
+/* A newer console on the server (lib/update.js), in the frame: a row in the menu's foot (look.css) or, there and in a
+   phone's bar, an icon with a dot, and the small panel it opens. */
+.update-row,.help-entry>.update-open{display:none}
+.update-mark{position:relative;display:grid;flex:none}
+.update-mark::after{content:"";position:absolute;inset:-2px -3px auto auto;width:.5rem;height:.5rem;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--dot-ring,var(--menu-ground))}
+.mobilebar .update-mark{--dot-ring:var(--bg)}
+.update-panel{position:fixed;inset:0 auto auto 0;margin:0;width:min(20rem,calc(100vw - 16px));padding:var(--space-4);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
+.update-panel>p{margin:0 0 var(--space-3)}
+@media (prefers-reduced-motion:no-preference){.update-row,.update-open,.update-panel:popover-open{animation:update-in .2s ease-out}}
+@keyframes update-in{from{opacity:0}}
+/* A contrast theme drops the fills: the dot in the words' colour. */
+@media (forced-colors:active){.update-mark::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}}
 .eyebrow{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);margin-bottom:2px}
 .loading{display:flex;align-items:center;gap:10px;color:var(--muted);padding:24px 4px}
 .spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-strong);border-top-color:var(--accent);animation:spin .8s linear infinite}
@@ -1486,7 +1492,7 @@ tbody tr td{transition:background-color .1s}
    the card's right half, or the page's, empty. Texts keep a readable line (about 85
    characters), and the editors in categories give their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
-  .page,.update-slot{max-width:2400px;margin-inline:auto}
+  .page{max-width:2400px;margin-inline:auto}
   .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
   .page[data-route^="#/account"]>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
   /* The e-mail to the office puts its words beside its two fields, not above them with the card's right half empty. */

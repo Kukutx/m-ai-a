@@ -93,6 +93,18 @@
   .help-entry{flex-wrap:wrap}
   .side-fold{display:flex}
   .help-entry>.nav-item:not(.help-open,.side-fold){flex:1 0 100%}
+  /* A newer console (lib/update.js): a row over «Help» with its ×; where that would push the menu's foot down
+     (update-tight), and folded, its icon alone, on the line of «Help» or over it. */
+  .update-row{display:flex;align-items:center;flex:1 0 100%}
+  .update-row>.update-now{flex:1;width:auto;min-width:0;color:var(--accent)}
+  .update-row>.update-now>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .update-now .icon,.help-entry>.update-open .icon{width:1.125rem;height:1.125rem;color:inherit}
+  .help-entry>.update-open{color:var(--accent)}
+  .update-row>.update-later{flex:none;padding:4px}
+  .update-tight>.update-row{display:none}
+  .update-tight>.update-open{display:flex;flex:none;order:1}
+  .update-tight>.side-fold{order:2}
+  .update-tight>.nav-item:not(.help-open,.side-fold,.update-open){order:3}
   .nav{container-type:inline-size}
   @container (width<calc(246.5px - 1rem)){
     .nav-item[data-view="inbox"]{padding-inline-end:8px}
@@ -133,6 +145,8 @@
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
+  [data-side="rail"] .side .update-row{display:none}
+  [data-side="rail"] .side .help-entry>.update-open{display:flex;order:0}
   [data-side="rail"] .side .account>.who{gap:0;padding-inline:calc((var(--rail-in) - 2px - 32px) / 2);border-color:transparent;background:none;box-shadow:none}
   [data-side="rail"] .side .account>.who:hover,[data-side="rail"] .side .account[open]>.who{background:var(--menu-hover)}
   [data-side="rail"] .side .who-text{height:0}
@@ -158,7 +172,7 @@
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
   [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
-  [data-resize~="alone"] :is(.page,.update-slot){transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize~="alone"] .page{transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
   [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
   [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
   [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}
@@ -190,7 +204,7 @@ main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
      menu's column, and it is held in it at its own place. In the frame the footer, after the box, then moves it up. */
   .layout>div:has(>main>.page.ib-page:not(.pending)){display:flex;flex-direction:column}
   .layout>div>main:has(>.page.ib-page:not(.pending)){flex:1 0 auto}
-  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px) + var(--update-h,0px))}
+  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px))}
 }
 @media (min-width:901px) and (max-width:1100px){main{--ib-top:24px}}
 .ib-page>.page-head{position:static;z-index:auto;padding:0;background:none}
@@ -401,6 +415,8 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 }
 /* ---------------------------------------------------------------- every screen */
 /* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
+/* A request open on a phone starts right under the console's bar, when nothing is said over it (inbox.css has the pane). */
+@media (max-width:900px){.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}}
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
 fieldset.box{min-width:0;margin-inline:0}

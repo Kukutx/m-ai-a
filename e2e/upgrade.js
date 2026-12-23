@@ -42,3 +42,32 @@ export async function upgradable(page) {
   };
   return server;
 }
+
+/** What the classic console says of it. */
+export const OFFER = "An updated version of the console is available.";
+
+/**
+ * `come` brings the offer of a newer console, `shows` is the control of it that is then in sight: every other button and
+ * link of the classic console's frame, the page and its place stay where they were, to the pixel.
+ */
+export async function offerMovesNothing(page, come, shows) {
+  const places = () =>
+    page.evaluate(() => {
+      const at = {};
+      const parts = document.querySelectorAll(":is(.side,.mobilebar) :is(button,a,summary),.mobilebar,.side,main,section.page:not(.pending) h1,section.page:not(.pending) .content>*");
+      [...parts].filter((el) => !el.closest(".update-row,.update-open") && el.getClientRects().length).forEach((el, i) => {
+        const r = el.getBoundingClientRect();
+        // «Help» gives part of its line to the icon beside it; its own icon and word stay.
+        const help = el.matches(".help-open") && r.width > 60;
+        at[`${i} ${el.tagName.toLowerCase()} ${el.className.split?.(" ")[0] ?? ""}`] = [r.left, r.top, help ? 0 : r.width, r.height].map((n) => Math.round(n * 10) / 10).join(" ");
+      });
+      return { at, scroll: scrollY, wide: document.documentElement.scrollWidth - innerWidth };
+    });
+  await expect(page.locator(".loading")).toHaveCount(0);
+  const before = await places();
+  await come();
+  await expect(shows).toBeVisible();
+  // Its fade over.
+  await expect.poll(() => shows.evaluate((el) => el.getAnimations().length + (el.parentElement?.getAnimations().length ?? 0))).toBe(0);
+  expect(await places()).toEqual(before);
+}

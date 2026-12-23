@@ -1,8 +1,10 @@
 // What a person reads and presses in the classic console's windows on a phone, with the text at 125 % (1.0.59): a long
 // name shows from its start when its window opens, a visitor's code goes on to the next line at the edge, and the actions
-// beside a message are words, as in the Inbox, with a finger's 44 px.
+// beside a message are words, as in the Inbox, with a finger's 44 px. A newer version of the console is offered in the bar at
+// the top, which keeps its height and its buttons' places.
 import { goTo } from "./dialog-actions.js";
 import { expect, seed, signIn, test } from "./helpers.js";
+import { offerMovesNothing, upgradable } from "./upgrade.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const larger = async (page) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
@@ -89,3 +91,39 @@ test("a widget and an assistant with a long name open on its start, and what is 
     await request.delete(`/v1/admin/assistants/${a.id}`, { headers: auth() });
   }
 });
+
+for (const width of [360, 390])
+  test(`a newer console on a phone of ${width} px: an icon in the bar, for which only the name gives way`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await larger(page);
+    const server = await upgradable(page);
+    await signIn(page, { lang: "it" });
+    await goTo(page, "conversations");
+    await page.evaluate(() => scrollTo(0, 40));
+    const icon = page.locator(".mobilebar .update-open");
+    await offerMovesNothing(
+      page,
+      async () => {
+        server.version = "99.0.0";
+        await server.later();
+      },
+      icon,
+    );
+    const box = await icon.boundingBox();
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    await icon.tap();
+    const panel = page.locator(".update-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText("È disponibile una versione aggiornata della console.");
+    const [at, bar] = [await panel.boundingBox(), await page.locator(".mobilebar").boundingBox()];
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(width);
+    expect(at.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+    for (const name of ["Ricarica", "Più tardi"]) expect((await panel.getByRole("button", { name }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await page.touchscreen.tap(width / 2, 700);
+    await expect(panel).toBeHidden();
+    await expect(icon).toBeFocused();
+    await icon.tap();
+    await panel.getByRole("button", { name: "Più tardi" }).click();
+    await expect(icon).toHaveCount(0);
+  });
