@@ -60,6 +60,8 @@ export const AGAIN_MS = 30_000;
  * minutes); a file sent waits as long before it is given up: the server reads one at a time.
  */
 const OPEN_MS = 4 * 60_000;
+/** How long what a conversation's stream does not bring may take to be read: two requests, one after the other. */
+const READ_MS = 2 * ANSWER_MS;
 /** How long an answer that came late waits for who asks for it again. */
 const LATE_KEPT_MS = 5000;
 /** Bytes a file moves per ms at least, on a slow line (16 KB/s): what it needs besides. */
@@ -87,7 +89,9 @@ function watchedStream(outer: AbortSignal, ms: number) {
         stop();
       }, next);
     },
+    /** Over: also one still open, whose reading failed. */
     end() {
+      stop();
       clearTimeout(timer);
       outer.removeEventListener("abort", stop);
       window.removeEventListener("offline", stop);
@@ -111,8 +115,8 @@ interface Bounds<T> {
   again?: (() => boolean) | undefined;
   /** What it sends, in bytes. */
   bytes?: number;
-  /** The time it has besides ANSWER_MS. */
-  more?: number;
+  /** The time it has besides ANSWER_MS, as things stand. */
+  more?: () => number;
   /** The same request, sent before and still open: its answer counts too. */
   open?: Promise<T> | undefined;
   /** Takes the first sending, still open at the limit; the value it gives goes with the error (ApiError.late). */
@@ -162,7 +166,7 @@ function bounded<T>(send: (signal: AbortSignal, alive: (bytes?: number) => void)
     const alive = (bytes = 0) => {
       if (over) return;
       const ms = bytes / SLOWEST;
-      within(ANSWER_MS + ms + (o.more ?? 0));
+      within(ANSWER_MS + ms + (o.more?.() ?? 0));
       clearTimeout(repeat);
       if (twice) return;
       repeat = setTimeout(() => {
@@ -211,16 +215,32 @@ const readFault = (err: unknown) => !(err instanceof ApiError) && !(err instance
 const READ_FAULTS = 3;
 const unreadable = () => new ApiError(500, "stream_unreadable", "the stream could not be read");
 
-/** Waits until the browser is back online (or `signal` aborts); at most 30 s, in case it never says so. */
-function backOnline(signal: AbortSignal): Promise<void> {
+/** How long the browser is waited for to be back online, in case it never says so. */
+const OFFLINE_MS = 30_000;
+
+/**
+ * Waits `ms`, less when `signal` aborts or `done` settles; and, true then, when the browser is back online or the page is
+ * shown again: what was waited for on the connection of before may never come.
+ */
+async function rest(ms: number, signal: AbortSignal, done?: Promise<unknown>): Promise<boolean> {
   const wake = new AbortController();
   const stop = () => wake.abort();
-  window.addEventListener("online", stop);
+  let back = false;
+  const now = (e: Event) => {
+    if (e.type !== "online" && document.visibilityState !== "visible") return;
+    back = true;
+    stop();
+  };
+  window.addEventListener("online", now);
+  document.addEventListener("visibilitychange", now);
   signal.addEventListener("abort", stop, { once: true });
-  return pause(30_000, wake.signal).finally(() => {
-    window.removeEventListener("online", stop);
-    signal.removeEventListener("abort", stop);
-  });
+  if (signal.aborted) stop();
+  void done?.then(stop, stop);
+  await pause(ms, wake.signal);
+  window.removeEventListener("online", now);
+  document.removeEventListener("visibilitychange", now);
+  signal.removeEventListener("abort", stop);
+  return back;
 }
 
 export class ApiError extends Error {
@@ -428,6 +448,8 @@ function withProgress(url: string, method: string, headers: Record<string, strin
     x.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) progress(Math.min(1, e.loaded / e.total));
     };
+    // Also where the browser does not tell the size.
+    x.upload.onload = () => progress(1);
     x.onload = () => {
       const h = new Headers();
       for (const line of x.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
@@ -1278,6 +1300,8 @@ export class Client {
     const payload = body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body);
     // The same request again takes the answer of one still open. Not a file, nor a message to a person (the same words may be meant twice).
     const same = raw || /\/messages$/.test(path) ? "" : [method, path, o?.key ?? payload, headers.authorization].join(" ");
+    // A file's bytes are all gone (told so, where they are followed): only then does it wait for those of others.
+    let gone = !o?.onProgress;
     const open = this.open.get(same) as { answer: Promise<{ value: T } | null>; stop: () => void; got?: { value: T } | null } | undefined;
     if (open?.got) {
       this.closed(same);
@@ -1289,7 +1313,7 @@ export class Client {
         try {
           res =
             o?.onProgress && typeof XMLHttpRequest !== "undefined"
-              ? await withProgress(this.base + path, method, headers, payload, (f) => (alive(), o.onProgress!(f)), signal)
+              ? await withProgress(this.base + path, method, headers, payload, (f) => ((gone = f === 1), alive(), o.onProgress!(f)), signal)
               : // A visitor's own conversations, files included, are never kept in the browser's cache.
                 await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache: cache ?? (auth ? "no-store" : undefined), signal });
         } catch {
@@ -1307,7 +1331,7 @@ export class Client {
         signal: o?.signal,
         again: () => method === "GET" || path === "/v1/sessions" || !!o?.again?.(),
         bytes: raw ? (body as Blob).size : 0,
-        more: raw ? OPEN_MS : 0,
+        more: () => (raw && gone ? OPEN_MS : 0),
         open: open?.answer,
         keep: same ? (answer, stop) => this.keepOpen(same, answer, stop) : undefined,
       },
@@ -1491,10 +1515,11 @@ export class Client {
   /**
    * A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button;
    * `teamId`: the group chosen on a card with groups (1.0.55; null: none), left out otherwise. `ask`: the server's card first, where requests
-   * find their group by themselves (1.0.56). `change`: only the request that waits, never a new one.
+   * find their group by themselves (1.0.56). `change`: only the request that waits, never a new one. `again`: it may go
+   * twice when nothing answers (an open request keeps its place and its time).
    */
-  handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: boolean, change?: boolean): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { proposalId, teamId, ask, change });
+  handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: boolean, change?: boolean, again = () => false): Promise<HandoffResult> {
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { proposalId, teamId, ask, change }, true, false, "json", undefined, { again });
   }
   /**
    * A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message; `teamId`: the
@@ -1612,7 +1637,7 @@ export class Client {
         if (offline()) {
           // Offline: attempts do not count; the stream resumes when the browser is back online.
           setLost(true);
-          await backOnline(signal);
+          await rest(OFFLINE_MS, signal);
           heard = Date.now();
           continue;
         }
@@ -1631,8 +1656,9 @@ export class Client {
    * `signal` aborts. Reconnects with Last-Event-ID, so nothing is missed.
    * Rejects when the visitor must sign in (`sign_in_required`) or the conversation cannot be followed (403, 404).
    * `from`: a position from an earlier stream (e.g. on the previous page); `onPosition` hears each one, also where a stream starts.
-   * `onSilent`: a stream ended without a single byte, as behind a network that hands over only a whole one: what came is to be
-   * read. The stream is opened again once that has ended, so a server that answers nothing gets one request at a time.
+   * `onMissed`: what the stream does not bring is to be read, before it goes on: it opened without a position to go on from,
+   * so it starts from now, or it ended without a single byte, as behind a network that hands over only a whole one. The
+   * stream is opened again once that has ended, so a server that answers nothing gets one request at a time.
    */
   async followConversation(
     conversationId: string,
@@ -1640,7 +1666,7 @@ export class Client {
     signal: AbortSignal,
     from: string | null = null,
     onPosition?: (id: string) => void,
-    onSilent?: () => Promise<void>,
+    onMissed: () => Promise<void> = async () => {},
   ): Promise<void> {
     // A position the server sent (opaque since 1.0.55, a number before), only in a shape safe to send back as a header.
     let lastId: string | null = from && /^[\w-]{1,64}$/.test(from) ? from : null;
@@ -1652,6 +1678,20 @@ export class Client {
       let w: ReturnType<typeof watchedStream> | undefined;
       let read = false;
       let empty = false;
+      let back = false;
+      /** Waits for the reading of what was missed; rejects when it failed, or the wait was cut short. */
+      const caughtUp = async (within: AbortSignal) => {
+        let failed: unknown = new TypeError("not read");
+        back = await rest(
+          READ_MS,
+          within,
+          onMissed().then(
+            () => (failed = null),
+            (err) => (failed = err),
+          ),
+        );
+        if (failed) throw failed;
+      };
       try {
         const session = await this.ensureSession();
         w = watchedStream(signal, ANSWER_MS);
@@ -1672,12 +1712,17 @@ export class Client {
         const alive = () => {
           w!.alive();
           read = true;
-          attempt = 0;
         };
         for await (const e of parseSse(res.body, alive)) {
+          // No position until what came before it is read: failed, it is read again at the next opening.
+          if (e.id && !lastId) {
+            w.alive(READ_MS);
+            await caughtUp(w.signal);
+            w.alive();
+          }
           if (e.id) lastId = e.id;
           if (e.data) onEvent(JSON.parse(e.data) as ConversationEvent);
-          faults = 0;
+          faults = attempt = 0;
           // Also the position the stream starts from (its session is this visitor's).
           if (e.id) onPosition?.(e.id);
         }
@@ -1692,14 +1737,14 @@ export class Client {
         attempt++;
         if (offline()) {
           // As streamRun: opened again as soon as the browser is back online.
-          await backOnline(signal);
+          back = await rest(OFFLINE_MS, signal);
           attempt = 0;
-        } else if (empty || (w?.late && !read)) await onSilent?.();
+        } else if (empty || (w?.late && !read)) await caughtUp(signal).catch(() => {});
       } finally {
         w?.end();
       }
-      // The server ends streams after a few minutes; reconnect (with backoff after errors).
-      await pause(attempt ? Math.min(30_000, 500 * 2 ** attempt) : 100, signal);
+      // The server ends streams after a few minutes; reconnect (with backoff after errors, not once the visitor is back).
+      if (back || (await rest(attempt ? Math.min(30_000, 500 * 2 ** attempt) : 100, signal))) attempt = 0;
     }
   }
 }

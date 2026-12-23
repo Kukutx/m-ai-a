@@ -2,7 +2,7 @@
 // A server that does not answer (1.0.58): every request of the widget ends by itself, Stop works at once whatever is on its
 // way, and a question is stored once and answered once. The real client and chat, against a small server in memory whose
 // answers can be held back.
-import type { Conversation, Message, RunEvent } from "@m-ai-a/protocol";
+import type { Conversation, ConversationEvent, Message, RunEvent } from "@m-ai-a/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, SLOW_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { ARRIVED_MS } from "../src/chat/human.js";
@@ -20,8 +20,8 @@ interface Seen {
   path: string;
   body: Record<string, unknown> | null;
   token: string | null;
-  /** The position a stream goes on from. */
-  last: number;
+  /** The position a stream goes on from (none: from now). */
+  from: string | null;
   query: string;
 }
 /** What becomes of a request: "lost" on its way; "mute": the server handles it and its answer never comes; an answer: refused with it, not handled; a promise: answered once it settles, with what it gives if that is an answer. */
@@ -34,7 +34,12 @@ class Server {
   /** Answers stay open until `finish`. */
   hold = false;
   questions: { conv: string; key: string; run: string; content: string; status: string }[] = [];
-  said: { conv: string; id: string; content: string; attachments?: { id: string }[]; role?: "assistant"; author?: { type: "human"; name: string } }[] = [];
+  said: { conv: string; id: string; content: string; attachments?: { id: string }[]; role?: "assistant"; author?: { type: "human"; name: string }; createdAt?: string }[] = [];
+  /** How the conversations stand besides: a person asked for, or answering. */
+  state = new Map<string, Partial<Conversation>>();
+  /** What the streams of the conversations say: numbered, kept, and sent on to those open. */
+  private news: { id: number; conv: string; type: string; data: unknown }[] = [];
+  private listeners = new Set<{ conv: string; say: (e: { id: number; type: string; data: unknown }) => void }>();
   private streams = new Map<string, (e: RunEvent | null) => void>();
   private events = new Map<string, RunEvent[]>();
   private n = 0;
@@ -46,7 +51,7 @@ class Server {
       path: new URL(url).pathname,
       body: typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null,
       token: new Headers(init.headers).get("authorization"),
-      last: Number(new Headers(init.headers).get("last-event-id")),
+      from: new Headers(init.headers).get("last-event-id"),
       query: new URL(url).search,
     };
     this.seen.push(r);
@@ -77,6 +82,22 @@ class Server {
     this.event(run, "message.completed", { message: { id: `a_${run}`, conversationId: q.conv, role: "assistant", content: `Answer to ${q.content}`, citations: [], status: "complete", feedback: null, createdAt: NOW } });
     this.event(run, "run.completed", { usage: null });
   }
+  private tell(conv: string, type: ConversationEvent["type"], data: unknown) {
+    const e = { id: ++this.n, conv, type, data };
+    this.news.push(e);
+    for (const l of this.listeners) if (l.conv === conv) l.say(e);
+  }
+  /** How conversation `conv` stands changes, and its streams say so. */
+  update(conv: string, state: Partial<Conversation>) {
+    this.state.set(conv, { ...this.state.get(conv), ...state });
+    this.tell(conv, "conversation.updated", { conversation: this.conv(conv) });
+  }
+  /** A person writes in conversation `conv`. */
+  write(conv: string, content: string, name = "Anna") {
+    const m = { conv, id: `p_${++this.n}`, content, role: "assistant" as const, author: { type: "human" as const, name }, createdAt: new Date().toISOString() };
+    this.said.push(m);
+    this.tell(conv, "message.created", { message: { ...this.message(m.id, conv, content), role: m.role, author: m.author } });
+  }
 
   private answer(r: Seen, signal?: AbortSignal | null): Response {
     const [, , kind, id = "", what = ""] = r.path.split("/");
@@ -106,14 +127,28 @@ class Server {
     if (what === "messages" && r.method === "POST") {
       const m = this.message(`p_${++this.n}`, id, String(r.body!.content));
       this.said.push({ conv: id, id: m.id, content: m.content, attachments: ((r.body!.attachmentIds ?? []) as string[]).map((a) => ({ id: a })) });
+      this.tell(id, "message.created", { message: m });
       return json(m, 201);
+    }
+    if (what === "handoff") {
+      const now = new Date().toISOString();
+      // An open request keeps its place and its time; asked again, it is only answered.
+      if (r.path.endsWith("/cancel")) {
+        if (this.state.get(id)?.handoffWaitingSince) this.update(id, { handoffWaitingSince: null, handoffEnded: "cancelled" });
+        return json(this.conv(id));
+      }
+      if (!this.state.get(id)?.handoffWaitingSince) this.update(id, { handoffRequestedAt: now, handoffAskedAt: now, handoffWaitingSince: now, handoffExpiresAt: null, handoffEnded: null });
+      return json({ message: "The team was asked.", url: null, requestedAt: this.state.get(id)!.handoffRequestedAt, expiresAt: null });
     }
     if (what === "messages") {
       const asked = this.questions.filter((q) => q.conv === id).map((q) => this.message(`u_${q.run}`, id, q.content));
-      return json({ items: [...asked, ...this.said.filter((m) => m.conv === id).map(({ conv, ...m }) => ({ ...this.message(m.id, conv, m.content), ...m }))], nextCursor: null });
+      const said = this.said.filter((m) => m.conv === id).map(({ conv, ...m }) => ({ ...this.message(m.id, conv, m.content), ...m }));
+      // In the order they were stored (their number).
+      const at = (m: { id: string }) => Number(/\d+$/.exec(m.id)?.[0] ?? Infinity);
+      return json({ items: [...asked, ...said].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)), nextCursor: null });
     }
     if (kind === "runs" && what === "cancel") return this.cancel(id);
-    if (what === "events") return this.stream(kind === "runs" ? id : null, signal, r.last);
+    if (what === "events") return this.stream(kind === "runs" ? id : null, signal, r.from, id);
     return json({ items: [], nextCursor: null });
   }
   private cancel(run: string) {
@@ -123,16 +158,25 @@ class Server {
     return json({}, 202);
   }
   private owners = new Map<string, string | null>();
-  private conv = (id: string): Conversation => ({ id, title: null, createdAt: NOW, updatedAt: NOW });
+  private conv = (id: string): Conversation => ({ id, title: null, createdAt: NOW, updatedAt: NOW, ...this.state.get(id) });
   private message = (id: string, conversationId: string, content: string): Message => ({ id, conversationId, role: "user", content, citations: [], status: "complete", feedback: null, createdAt: NOW });
-  /** The events of a run (a conversation's: nothing but its opening). */
-  private stream(run: string | null, signal?: AbortSignal | null, last = 0): Response {
+  /** The events of a run, or of conversation `conv`: from a position, else from now, told first. */
+  private stream(run: string | null, signal: AbortSignal | null | undefined, from: string | null, conv: string): Response {
+    const last = Number(from);
     const body = new ReadableStream<Uint8Array>({
       start: (c) => {
         const write = (s: string) => c.enqueue(new TextEncoder().encode(s));
         signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")), { once: true });
+        if (!run) {
+          const at = from === null ? (this.news.at(-1)?.id ?? 0) : last;
+          write(`: ready\nid: ${at}\n\n`);
+          const l = { conv, say: (e: { id: number; type: string; data: unknown }) => write(`id: ${e.id}\ndata: ${JSON.stringify({ id: `e${e.id}`, conversationId: conv, ts: NOW, type: e.type, data: e.data })}\n\n`) };
+          for (const e of this.news) if (e.conv === conv && e.id > at) l.say(e);
+          this.listeners.add(l);
+          signal?.addEventListener("abort", () => this.listeners.delete(l), { once: true });
+          return;
+        }
         write(": ready\n\n");
-        if (!run) return;
         const say = (e: RunEvent | null) => e && write(`id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`);
         this.streams.set(run, say);
         for (const e of this.events.get(run) ?? []) if (e.seq > last) say(e);
@@ -429,6 +473,29 @@ describe("a request without an answer", () => {
       expect(share).toHaveBeenLastCalledWith(1);
       expect(xhr.abort).not.toHaveBeenCalled(); // 5 minutes, never silent for long
       expect((await sending)!.err).toMatchObject({ code: "timeout" }); // then silent
+    });
+
+    it("an upload whose bytes stop on the way ends sooner: nothing is waited for on the server", async () => {
+      const xhr = { upload: {} as { onprogress?: (e: unknown) => void; onload?: () => void }, open() {}, setRequestHeader() {}, send() {}, abort() {}, getAllResponseHeaders: () => "", status: 201 };
+      vi.stubGlobal("XMLHttpRequest", function () {
+        return xhr;
+      });
+      const c = newClient();
+      await c.canStart();
+      const upload = () => ends(c.uploadAttachment("conv_1", new Blob(["x"]), "a.txt", { onProgress: () => {} }), 700);
+      for (const loaded of [0, 3]) {
+        const sending = upload();
+        await after(10_000);
+        xhr.upload.onprogress!({ lengthComputable: true, loaded, total: 5 });
+        const end = (await sending)!;
+        expect(end.err, `${loaded} of 5`).toMatchObject({ code: "timeout" });
+        expect(end.ms).toBeLessThanOrEqual(12_000 + ANSWER_MS);
+      }
+      // All of them gone, also where the browser tells no size: its turn on the server is waited for.
+      const sending = upload();
+      await after(10_000);
+      xhr.upload.onload!();
+      expect((await sending)!.ms).toBeGreaterThanOrEqual(ANSWER_MS + 240_000);
     });
 
     it("a download has the time its bytes need, once its size is known", async () => {
@@ -1280,6 +1347,244 @@ describe("a message to a person without an answer", () => {
       expect(p.told("filesBack"), `${taken}`).toEqual([files[1 - taken]]);
       expect(p.chat.messages.map((m) => m.id)).toEqual([server.said[0]!.id]);
     }
+  });
+});
+
+describe("what a person writes while the page has no position in the conversation's stream", () => {
+  const isEvents = (r: Seen) => r.path.endsWith("/events") && r.path.includes("/conversations/");
+  const isRead = (r: Seen) => r.method === "GET" && r.path.endsWith("/messages");
+  const theirs = (p: ReturnType<typeof page>) => p.chat.messages.filter((m) => m.author).map((m) => m.content);
+  let p: ReturnType<typeof page>;
+  let conv: string;
+  /** A conversation with a question and its answer, loaded in a page that looks at it. */
+  const loaded = async (person = false) => {
+    const q = page();
+    conv = await q.chat.ensureConversation();
+    void q.chat.send("Q1");
+    await after(1000);
+    q.chat.destroy();
+    if (person) server.update(conv, { mode: "human", agentName: "Anna" });
+    server.seen = [];
+    p = page();
+    p.chat.human.look(true);
+    void p.chat.load(conv);
+  };
+  afterEach(() => {
+    p.chat.destroy();
+    p.chat.human.unfollow();
+  });
+
+  it("written between the reading of the messages and the opening of the stream: there, once", async () => {
+    // Its request takes a while to arrive: the stream starts from then.
+    const opens = deferred();
+    const real = server.fetch;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => (url.endsWith("/events") && url.includes("/conversations/") ? opens.promise.then(() => real(url, init)) : real(url, init)));
+    await loaded();
+    await after(1000);
+    server.write(conv, "Between");
+    opens.done();
+    await after(1000);
+    expect(theirs(p)).toEqual(["Between"]);
+    server.write(conv, "After");
+    await after(1000);
+    expect(theirs(p)).toEqual(["Between", "After"]);
+    expect(p.chat.messages.filter((m) => m.role === "user")).toHaveLength(1);
+    // Read at the load and once more, then the stream brings everything.
+    await after(10 * 60_000);
+    expect(server.seen.filter(isRead)).toHaveLength(2);
+  });
+
+  for (const person of [false, true])
+    it(`the first stream is lost, and the page shown again: there at once (${person ? "a person answers" : "the assistant answers"})`, async () => {
+      server.fate = (r) => (isEvents(r) ? "lost" : undefined);
+      await loaded(person);
+      await after(SHOWN_SILENCE_MS + 2000);
+      expect(server.seen.filter(isEvents)).toHaveLength(1);
+      server.write(conv, "Meanwhile");
+      server.fate = () => undefined;
+      document.dispatchEvent(new Event("visibilitychange"));
+      await after(2000);
+      expect(theirs(p)).toEqual(["Meanwhile"]);
+    });
+
+  it("the reading after the stream has opened fails: read again soon, a few times a minute at most, and then there", async () => {
+    await loaded();
+    let refused = 0;
+    server.fate = (r) => (isRead(r) && server.seen.some(isEvents) ? (refused++, Promise.resolve(refusal(503, "busy"))) : undefined);
+    await after(500);
+    server.write(conv, "Meanwhile");
+    await after(60_000);
+    expect(theirs(p)).toEqual([]);
+    expect(refused).toBeGreaterThan(1);
+    expect(refused).toBeLessThan(8);
+    server.fate = () => undefined;
+    await after(31_000);
+    expect(theirs(p)).toEqual(["Meanwhile"]);
+  });
+
+  it("what the stream brings while the rest is read comes after it, each once", async () => {
+    server.fate = (r) => (isEvents(r) ? "lost" : undefined);
+    await loaded();
+    await after(1000);
+    server.write(conv, "First");
+    const slow = deferred();
+    server.fate = (r) => (isRead(r) ? slow.promise : undefined);
+    await after(80_000);
+    server.write(conv, "Second");
+    await after(1000);
+    slow.done();
+    await after(60_000);
+    expect(theirs(p)).toEqual(["First", "Second"]);
+  });
+
+  it("a conversation begun here needs no reading: its stream starts at its beginning, however late it opens", async () => {
+    server.fate = (r) => (isEvents(r) ? "lost" : undefined);
+    p = page();
+    p.chat.human.look(true);
+    await p.chat.human.request();
+    conv = p.chat.conversationId!;
+    await after(5000);
+    server.update(conv, { mode: "human", agentName: "Anna", handoffWaitingSince: null });
+    server.write(conv, "Good morning");
+    server.fate = () => undefined;
+    await after(SHOWN_SILENCE_MS);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await after(2000);
+    expect(theirs(p)).toEqual(["Good morning"]);
+    expect(p.chat.human.mode).toBe("human");
+    expect(server.seen.filter(isRead)).toEqual([]);
+  });
+
+  it("a conversation that did not load shows nothing of before under what is asked in it now", async () => {
+    server.fate = (r) => (r.method === "GET" && !isEvents(r) ? Promise.resolve(refusal(500, "internal_error")) : undefined);
+    await loaded();
+    server.write(conv, "Yesterday");
+    await after(1000);
+    expect(p.chat.messages).toEqual([]);
+    server.fate = (r) => (isEvents(r) ? "lost" : undefined);
+    void p.chat.send("Q2");
+    await after(1000);
+    server.write(conv, "Today");
+    server.fate = () => undefined;
+    await after(SHOWN_SILENCE_MS);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await after(2000);
+    expect(p.chat.messages.map((m) => m.content)).toEqual(["Q2", "Answer to Q2", "Today"]);
+  });
+
+  describe("the visitor is back while the page waits to read what a silent stream did not bring", () => {
+    /** The stream says nothing, then nothing answers: `s` seconds later the page waits for the reading, or before the next try. */
+    const waiting = async (fate: Server["fate"], s: number) => {
+      server.fate = () => undefined;
+      await loaded();
+      await after(1000);
+      server.fate = fate;
+      await after(s * 1000);
+      server.write(conv, "Meanwhile");
+      server.fate = () => undefined;
+    };
+    for (const event of ["visibilitychange", "online"])
+      for (const [when, fate, s] of [
+        ["during the reading", () => "lost", 45 + 1 + ANSWER_MS / 1000 + 5],
+        ["before the next try", () => refusal(503, "busy"), 45 + 1 + 2 + 4 + 8 + 16 + 2],
+      ] as const)
+        it(`${when}, ${event}: their reply is there at once`, async () => {
+          await waiting(fate as Server["fate"], s);
+          const seen = server.seen.length;
+          await after(500);
+          expect(theirs(p)).toEqual([]);
+          expect(server.seen).toHaveLength(seen);
+          (event === "online" ? window : document).dispatchEvent(new Event(event));
+          await after(1000);
+          expect(theirs(p)).toEqual(["Meanwhile"]);
+        });
+  });
+});
+
+describe("a request for a person without an answer", () => {
+  const isAsk = (r: Seen) => r.path.endsWith("/handoff");
+  const notices = (p: ReturnType<typeof page>) => p.chat.messages.filter((m) => m.handoff).map((m) => m.handoff!.message);
+  /** A page on a new conversation, and the person asked for in it. */
+  const ask = async (fate: Server["fate"], followed = false) => {
+    const p = page();
+    if (followed) p.chat.human.look(true);
+    await p.chat.ensureConversation();
+    await after(100);
+    server.fate = fate;
+    return { p, conv: p.chat.conversationId!, end: ends(p.chat.human.request()) };
+  };
+  /** Its first request gets `fate`. */
+  const first = (fate: Fate) => (r: Seen) => (isAsk(r) && server.seen.filter(isAsk).length === 1 ? fate : undefined);
+
+  for (const fate of ["lost", "mute"] as const)
+    it(`${fate === "lost" ? "lost on its way" : "taken, its answer lost"}: sent once more, and said once`, async () => {
+      const { p, conv, end } = await ask(first(fate));
+      expect(await end).toMatchObject({ err: null, ms: AGAIN_MS });
+      expect(notices(p)).toEqual(["The team was asked."]);
+      expect(p.chat.human.pending).toBe(true);
+      expect(server.state.get(conv)!.handoffWaitingSince).toBeTruthy();
+      p.chat.destroy();
+      p.chat.human.unfollow();
+    });
+
+  it("answered past the limit: shown then, though told as failed before; it moves no reader", async () => {
+    const { p, end } = await ask((r) => (isAsk(r) ? wait(90) : undefined));
+    expect((await end)!.err).toMatchObject({ code: "timeout" });
+    expect(notices(p)).toEqual([]);
+    const synced = p.told("syncHandoff").length;
+    await after(21_000);
+    expect(notices(p)).toEqual(["The team was asked."]);
+    expect(p.chat.human.pending).toBe(true);
+    // The view hears it: the sentence that it failed goes.
+    expect(p.told("syncHandoff").length).toBeGreaterThan(synced);
+    expect(p.calls.filter(([k]) => k === "added").at(-1)![1][1]).toBe(true);
+    await after(60_000);
+    expect(notices(p)).toHaveLength(1);
+    p.chat.destroy();
+    p.chat.human.unfollow();
+  });
+
+  it("asked again after the limit: one request, said once", async () => {
+    const { p, end } = await ask((r) => (isAsk(r) ? wait(90) : undefined));
+    await end;
+    await expect(ends(p.chat.human.request())).resolves.toMatchObject({ err: null });
+    await after(120_000);
+    expect(notices(p)).toHaveLength(1);
+    p.chat.destroy();
+    p.chat.human.unfollow();
+  });
+
+  it("cancelled before its answer: not sent a second time, and its late answer brings nothing back", async () => {
+    for (const fate of [() => "mute" as const, () => wait(90)]) {
+      server = new Server();
+      vi.stubGlobal("fetch", server.fetch);
+      localStorage.clear();
+      const { p, conv, end } = await ask((r) => (isAsk(r) ? fate() : undefined), true);
+      // The conversation's stream says that the visitor waits.
+      await after(1000);
+      expect(p.chat.human.pending).toBe(true);
+      void p.chat.human.cancel();
+      await after(1000);
+      expect(p.chat.human.pending).toBe(false);
+      await end;
+      await after(60_000);
+      expect(server.seen.filter(isAsk)).toHaveLength(1);
+      expect(server.state.get(conv)!.handoffWaitingSince).toBeNull();
+      expect(p.chat.human.pending).toBe(false);
+      expect(notices(p)).toEqual([]);
+      p.chat.destroy();
+      p.chat.human.unfollow();
+    }
+  });
+
+  it("another conversation opened meanwhile: nothing shows there", async () => {
+    const { p, end } = await ask((r) => (isAsk(r) ? wait(90) : undefined));
+    await end;
+    p.chat.reset(false);
+    await after(60_000);
+    expect(p.chat.messages).toEqual([]);
+    expect(p.chat.human.pending).toBe(false);
+    p.chat.destroy();
   });
 });
 

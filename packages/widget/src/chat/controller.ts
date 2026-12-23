@@ -657,6 +657,8 @@ export class ChatController {
   private async created(): Promise<Conversation> {
     const ack = this.d.view.ackVersion();
     const c = await this.d.client.createConversation(ack);
+    // Followed from its start: nothing is missed, however late its stream opens.
+    this.human.at = { c: c.id, e: "0" };
     if (ack && c.privacyAcknowledgedAt) this.acked.set(c.id, ack);
     return c;
   }

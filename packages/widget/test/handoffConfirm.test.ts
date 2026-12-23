@@ -7,6 +7,7 @@ import { I } from "../src/dom.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
+import { ApiError, Client } from "../src/client.js";
 
 const IT = STRINGS.it;
 const OLD = "2025-11-20T10:39:00.000Z";
@@ -1846,6 +1847,28 @@ describe("operator hours (1.0.49)", () => {
           expect(values(w)).toEqual(["", "", ""]);
         });
     });
+
+    for (const changed of [false, true])
+      it(`taken past the limit, after the form said that it failed: ${changed ? "what was typed since stays" : "thanked for then, and the focus stays where it is"} (1.0.59)`, async () => {
+        const { w } = await askOutside(true);
+        let answer!: (r: unknown) => void;
+        const late = new Promise((r) => (answer = r));
+        const sending = vi.spyOn(Client.prototype, "handoffContact").mockImplementation(async () => {
+          throw Object.assign(new ApiError(0, "timeout", "no answer in time"), { late });
+        });
+        onTestFinished(() => sending.mockRestore());
+        const email = w.$<HTMLInputElement>(".ga-contact-form input")!;
+        email.value = "mario.rossi@example.com";
+        w.$<HTMLButtonElement>(".ga-contact-form button[type=submit]")!.click();
+        await until(() => w.$$(".ga-contact-error").some((e) => e.textContent === IT.contactFormFailed));
+        w.$(".ga-input")!.focus();
+        if (changed) email.value = "maria.rossi@example.com";
+        answer({ message: RECORDED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false });
+        await tick(80);
+        expect(w.$(".ga-contact-sent")?.textContent).toBe(changed ? undefined : SENT);
+        expect(w.waitBar().hidden).toBe(changed);
+        expect(w.root.activeElement).toBe(w.$(".ga-input"));
+      });
 
     it("a contact on its way: the other tabs hear in which conversation, also when it is refused (1.0.56)", async () => {
       const { w, sent } = await askOutside(true, (path) => (path === CONTACT ? json({ error: { code: "internal_error", message: "no" } }, 500) : undefined));

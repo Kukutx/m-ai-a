@@ -5,6 +5,7 @@
  * what was typed when the notice is drawn again, also once the conversation left comes back (1.0.58). Sent like a question: with the privacy acknowledgement when the server
  * asks for it again (its notice shows when it is not given here), and never thanked for when a person joined meanwhile.
  */
+import type { HandoffResult } from "@m-ai-a/protocol";
 import { ApiError, teamGone, type Client } from "../client.js";
 import { h, link } from "../dom.js";
 import { webUrl } from "../links.js";
@@ -131,12 +132,12 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
     form.setAttribute("aria-busy", "true");
     // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
     // once, by the live region.
-    const closed = (text: string) => {
+    const closed = (text: string, focus = true) => {
       if (chat.contactDraft?.id === id) chat.contactDraft = null;
       const done = h("p", { class: "ga-contact-sent", tabindex: -1, ...lang, text });
       form.replaceWith(done);
       forms.set(vm, done);
-      done.focus();
+      if (focus) done.focus();
       d.announce(text);
     };
     const contact = {
@@ -145,13 +146,19 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean, ne
       ...(body.message ? { message: body.message } : {}),
       ...(d.team !== undefined ? { teamId: d.team } : {}),
     };
+    const left = (r: HandoffResult, focus = true) => {
+      // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
+      closed(t.contactFormSent.replace("{contact}", body.email || body.phone), focus);
+      d.chat.human.contactLeft(id, r);
+    };
+    /** Taken after the visitor was told that it failed: said, unless the form is gone or they changed what is in it. */
+    const late = (r: HandoffResult) => {
+      const same = [body.email, body.phone, body.message].every((v, i) => fields[i]!.value.trim() === v);
+      if (form.isConnected && same) left(r, form.contains((form.getRootNode() as ShadowRoot).activeElement));
+    };
     d.chat
-      .withAck(id, () => d.chat.human.sent(id, () => d.client.handoffContact(id, contact)))
-      .then((r) => {
-        // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
-        closed(t.contactFormSent.replace("{contact}", body.email || body.phone));
-        d.chat.human.contactLeft(id, r);
-      })
+      .withAck(id, () => d.chat.human.sent(id, () => d.client.handoffContact(id, contact), late))
+      .then((r) => left(r))
       .catch((err: unknown) => {
         send.disabled = false;
         form.removeAttribute("aria-busy");
