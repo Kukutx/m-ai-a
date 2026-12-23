@@ -49,10 +49,11 @@ it("leaves the server its turn while it counts many addresses against long rules
   const longer = { ...ms, all: 4000 };
   let last = performance.now();
   let longest = 0;
-  const beat = setInterval(() => {
+  const waited = () => {
     longest = Math.max(longest, performance.now() - last);
     last = performance.now();
-  }, 20);
+  };
+  const beat = setInterval(waited, 20);
   const since = performance.now();
   try {
     const r = await checkAddress("website", `${S}/`, { allowPrivate: true, ms: longer });
@@ -60,6 +61,8 @@ it("leaves the server its turn while it counts many addresses against long rules
     expect(r.pages).toBeGreaterThan(0);
   } finally {
     clearInterval(beat);
+    // The wait under way: a timer that had no turn has not counted it.
+    waited();
   }
   expect(performance.now() - since).toBeLessThan(12_000);
   expect(longest).toBeLessThan(1500);
