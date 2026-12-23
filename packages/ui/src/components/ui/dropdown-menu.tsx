@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { FLOAT } from "@m-ai-a/tokens"
 import { cn } from "../../lib/utils"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
@@ -31,9 +32,31 @@ function DropdownMenuTrigger({
   )
 }
 
+/** m-ai-a: marks a scrolling list with the edges that hide more of it (styles.css, scroll-cue). */
+function scrollCue(list: HTMLElement | null) {
+  if (!list) return
+  const mark = () => {
+    // A pixel's room: scrollTop is a fraction at some zoom levels.
+    list.toggleAttribute("data-above", list.scrollTop > 1)
+    list.toggleAttribute("data-below", list.scrollTop + list.clientHeight < list.scrollHeight - 1)
+  }
+  mark()
+  list.addEventListener("scroll", mark, { passive: true })
+  const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark)
+  watch?.observe(list)
+  return () => {
+    list.removeEventListener("scroll", mark)
+    watch?.disconnect()
+  }
+}
+
+// m-ai-a: on the light floating surface (float-surface). The list inside it scrolls when it is taller than the room the
+// screen leaves, with a shade at the edge that hides more of it (scroll-cue).
 function DropdownMenuContent({
   className,
   sideOffset = 4,
+  collisionPadding = FLOAT.margin,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -41,12 +64,20 @@ function DropdownMenuContent({
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border bg-popover scroll-cue p-1 text-popover-foreground shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+          "z-50 float-surface float-in flex max-h-(--radix-dropdown-menu-content-available-height) min-w-32 flex-col overflow-hidden rounded-lg",
           className
         )}
         {...props}
-      />
+      >
+        <div
+          ref={scrollCue}
+          className="scroll-cue min-h-0 overflow-x-hidden overflow-y-auto p-1"
+        >
+          {children}
+        </div>
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   )
 }
@@ -230,7 +261,7 @@ function DropdownMenuSubContent({
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
       className={cn(
-        "z-50 min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-lg data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+        "z-50 float-surface float-in min-w-32 overflow-hidden rounded-lg p-1",
         className
       )}
       {...props}

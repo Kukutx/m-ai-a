@@ -5,11 +5,14 @@
  * - the organisation's area (`tenantRoute`): its pages at /console/<page>, in AppShell with the organisation's
  *   menu and brand;
  * - the platform area, the provider's view of every organisation, at /console/platform/…, beside the organisation's,
- *   with its own frame and menu (platform/PlatformLayout.tsx), for operators only, loaded only when one opens it;
+ *   with its own frame and menu (platform/PlatformLayout.tsx), for operators only, loaded only when one opens it; an
+ *   operator is led there from every address of the organisation's area;
  * - the component gallery at /console/gallery, and every sign-in step at /console/gallery/sign-in, for owners and
  *   admins, outside both.
  */
+import * as React from "react";
 import { Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
+import { lazyFile } from "./lazyFile";
 import { AppShell } from "./shell/AppShell";
 import { homePage, findPage } from "./shell/nav";
 import { useSession } from "./session/session";
@@ -18,12 +21,27 @@ import { PageLoader } from "./pages/PageLoader";
 import { pageSearch } from "./period";
 import { customersSearch, grantsSearch, logSearch } from "./platform/search";
 
+/** The provider's operators work in the platform area: any other address leads them into it. */
+const OperatorElsewhere = lazyFile(() => import("./platform/PlatformLayout").then((m) => m.OperatorElsewhere), { whole: true });
+
+/** The organisation's frame around `children`; for an operator, the way into the platform area instead. */
+function TenantArea({ missing, children }: { missing?: boolean; children: React.ReactNode }) {
+  const { state } = useSession();
+  if (state.status === "signed-in" && state.me.type === "operator")
+    return (
+      <React.Suspense fallback={null}>
+        <OperatorElsewhere missing={missing} />
+      </React.Suspense>
+    );
+  return <AppShell>{children}</AppShell>;
+}
+
 const rootRoute = createRootRoute({
   component: Outlet,
   notFoundComponent: () => (
-    <AppShell>
+    <TenantArea missing>
       <NotFoundPage />
-    </AppShell>
+    </TenantArea>
   ),
 });
 
@@ -32,16 +50,14 @@ const tenantRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "tenant",
   component: () => (
-    <AppShell>
+    <TenantArea>
       <Outlet />
-    </AppShell>
+    </TenantArea>
   ),
 });
 
 function Home() {
-  const { can, state } = useSession();
-  // The provider's operators work in the platform area; their own organisation has only its account pages.
-  if (state.status === "signed-in" && state.me.type === "operator") return <Navigate to="/platform" replace />;
+  const { can } = useSession();
   const home = homePage(can);
   return home ? <Navigate to="/$pageId" params={{ pageId: home.id }} replace /> : <NotFoundPage />;
 }
@@ -80,13 +96,13 @@ const signInGalleryRoute = createRoute({
 const platformRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "platform",
-  component: lazyRouteComponent(() => import("./platform/PlatformLayout"), "PlatformLayout"),
+  component: lazyFile(() => import("./platform/PlatformLayout").then((m) => m.PlatformLayout), { whole: true }),
 });
 const platformCustomers = createRoute({
   getParentRoute: () => platformRoute,
   path: "/",
   validateSearch: customersSearch,
-  component: lazyRouteComponent(() => import("./platform/CustomersPage"), "CustomersPage"),
+  component: lazyFile(() => import("./platform/CustomersPage").then((m) => m.CustomersPage)),
 });
 const platformCustomerHome = createRoute({
   getParentRoute: () => platformRoute,
@@ -99,29 +115,29 @@ const platformCustomerHome = createRoute({
 const platformCustomer = createRoute({
   getParentRoute: () => platformRoute,
   path: "customers/$tenantId/$tab",
-  component: lazyRouteComponent(() => import("./platform/CustomerPage"), "CustomerPage"),
+  component: lazyFile(() => import("./platform/CustomerPage").then((m) => m.CustomerPage)),
 });
 const platformAccess = createRoute({
   getParentRoute: () => platformRoute,
   path: "access",
   validateSearch: grantsSearch,
-  component: lazyRouteComponent(() => import("./platform/GrantsPage"), "GrantsPage"),
+  component: lazyFile(() => import("./platform/GrantsPage").then((m) => m.GrantsPage)),
 });
 const platformOperators = createRoute({
   getParentRoute: () => platformRoute,
   path: "operators",
-  component: lazyRouteComponent(() => import("./platform/OperatorsPage"), "OperatorsPage"),
+  component: lazyFile(() => import("./platform/OperatorsPage").then((m) => m.OperatorsPage)),
 });
 const platformLog = createRoute({
   getParentRoute: () => platformRoute,
   path: "log",
   validateSearch: logSearch,
-  component: lazyRouteComponent(() => import("./platform/LogPage"), "LogPage"),
+  component: lazyFile(() => import("./platform/LogPage").then((m) => m.LogPage)),
 });
 const platformSettings = createRoute({
   getParentRoute: () => platformRoute,
   path: "settings",
-  component: lazyRouteComponent(() => import("./platform/SettingsPage"), "PlatformSettingsPage"),
+  component: lazyFile(() => import("./platform/SettingsPage").then((m) => m.PlatformSettingsPage)),
 });
 
 export const router = createRouter({

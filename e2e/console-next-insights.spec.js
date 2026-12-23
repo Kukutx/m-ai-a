@@ -6,7 +6,7 @@
 // make a row a screen tall. Nothing moves by itself, nor beside a control that is pressed.
 // The rules without a browser: apps/console/test/conversations-insights.test.tsx.
 import { devices } from "@playwright/test";
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -49,7 +49,7 @@ async function filled(page, { rated = 3 } = {}) {
         feedbackUp: 13,
         feedbackDown: 3,
         quotesWithheld: undefined,
-        knowledgeGaps: [...list(7, (i) => ({ question: ask(i), count: 9 - i, lastAskedAt: now })), ...list(4, (i) => ({ question: ask(i + 2), count: 4 - i, lastAskedAt: now, answer: { sourceId: "s", answerId: `a${i}`, at: now } }))],
+        knowledgeGaps: [...list(7, (i) => ({ question: ask(i), count: 9 - i, lastAskedAt: now })), ...list(4, (i) => ({ question: ask(i + 2), count: 12 - 3 * i, lastAskedAt: now, answer: { sourceId: "s", answerId: `a${i}`, at: now } }))],
         topQuestions: list(8, (i) => ({ question: ask(i), count: 24 - 3 * i })),
         downvoted: list(rated, (i) => ({ conversationId: `c${i}`, messageId: `m${i}`, question: ask(i), answer: "La biblioteca è aperta dal lunedì al venerdì, dalle 9 alle 18.", comment: i ? null : "Non è quello che ho chiesto", createdAt: now })),
         tools: [{ name: "search_events", calls: 41, errors: 2 }, { name: "book_appointment", calls: 7, errors: 0 }],
@@ -90,10 +90,7 @@ async function filled(page, { rated = 3 } = {}) {
 async function openInsights(page) {
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();
@@ -108,6 +105,48 @@ async function openInsights(page) {
 }
 
 const card = (page, title) => page.locator('main [data-slot="card"]').filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+
+/** The lists of visitors' questions, and whether a row has a count. */
+const QUESTION_LISTS = [
+  ["Lacune nei contenuti", true],
+  ["Ricerche senza risultati (9 su 60 ricerche)", true],
+  ["Risposte valutate non utili", false],
+];
+
+/** For each open row in sight: the question's share of its width, whether its date is under it, and its count on that line. */
+const questionRows = (list) =>
+  list.getByRole("listitem").evaluateAll((all) =>
+    all.map((row) => {
+      const box = (el) => el.getBoundingClientRect();
+      const [question, ...rest] = row.querySelectorAll("p");
+      const date = rest.find((p) => /\d\d:\d\d$/.test(p.textContent));
+      const badge = row.querySelector("[data-slot=badge]");
+      const middle = (r) => r.top + r.height / 2;
+      return {
+        share: box(question).width / box(row).width,
+        dateUnder: box(date).top >= box(question).bottom,
+        count: badge ? { level: Math.abs(middle(box(badge)) - middle(box(date))) <= 2, beside: box(badge).left >= box(date).right && box(badge).left - box(date).right < 24 } : null,
+      };
+    }),
+  );
+
+/** The dates with a time in sight whose two parts stand on two lines. */
+const parted = (page) =>
+  page.locator("main").evaluate((main) => {
+    const out = [];
+    let seen = 0;
+    const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      for (const m of n.data.matchAll(/\d{1,2}\/\d{1,2}\/\d{4},\s\d{2}:\d{2}/g)) {
+        const range = document.createRange();
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        if (lines) seen++;
+        if (lines > 1) out.push(n.data);
+      }
+    return { seen, out };
+  });
 
 /** Where every card, row, control and picture of the page is, frame after frame: the kinds of frame seen (one: nothing moved). */
 const frames = (page, n = 60) =>
@@ -153,13 +192,18 @@ for (const [name, use] of [
       await expect(page.getByRole("button", { name: /^Filtri/ })).toBeHidden();
     });
 
-    test("a gap's question has most of its row, its buttons beside it only where there is room for both", async ({ page }) => {
+    test("the three lists of questions read alike: the question has most of its row, and under it its count beside its date", async ({ page }) => {
       await filled(page);
       await openInsights(page);
-      const rows = card(page, "Lacune nei contenuti").getByRole("listitem");
-      const shares = await rows.evaluateAll((all) => all.map((row) => row.querySelector("p").parentElement.getBoundingClientRect().width / row.getBoundingClientRect().width));
-      expect(shares.length).toBeGreaterThan(0);
-      for (const s of shares) expect(s, JSON.stringify(shares)).toBeGreaterThan(0.8);
+      for (const [title, counted] of QUESTION_LISTS) {
+        const seen = await questionRows(card(page, title));
+        expect(seen.length, title).toBeGreaterThan(0);
+        for (const x of seen) {
+          expect(x.share, `${title}: ${JSON.stringify(seen)}`).toBeGreaterThan(0.75);
+          expect(x.dateUnder, `${title}: ${JSON.stringify(seen)}`).toBe(true);
+          if (counted) expect(x.count, `${title}: ${JSON.stringify(seen)}`).toMatchObject({ level: true, beside: true });
+        }
+      }
     });
   });
 }
@@ -192,7 +236,7 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     expect(await frames(page)).toBe(1);
   });
 
-  test("the figures inside their tiles, at one size; a question with its count beside it; a frequent one's action an icon on the bar's line", async ({ page }) => {
+  test("the figures inside their tiles, at one size; a question with its count beside it; a frequent one's menu on the bar's line", async ({ page }) => {
     await filled(page);
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await openInsights(page);
@@ -227,17 +271,98 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     }, "non utili: 3");
     expect(lines, "«non utili: 3» on one line").toBe(1);
 
-    // How far a row's count is from the middle of what it stands beside.
+    // How far a row's count is from the middle of what it stands beside; a gap's stands with its date, by the buttons.
     const off = (title, by) => card(page, title).getByRole("listitem").evaluateAll((all, by) => all.map((row) => {
       const [a, b] = ["[data-slot=badge]", by].map((s) => row.querySelector(s).getBoundingClientRect()).map((r) => r.top + r.height / 2);
       return Math.round(Math.abs(a - b));
     }), by);
-    for (const [title, by] of [["Lacune nei contenuti", "p:first-child"], ["Ricerche senza risultati (9 su 60 ricerche)", "p:first-child"], ["Domande più frequenti", "button"]]) {
+    for (const [title, by, most] of [["Lacune nei contenuti", "[data-slot=row-actions]", 20], ["Ricerche senza risultati (9 su 60 ricerche)", "p:not([title])", 20], ["Domande più frequenti", "[data-slot=row-actions]", 2]]) {
       const found = await off(title, by);
       expect(found.length, title).toBeGreaterThan(0);
-      expect(Math.max(...found), `${title}: ${JSON.stringify(found)}`).toBeLessThanOrEqual(by === "button" ? 2 : 20);
+      expect(Math.max(...found), `${title}: ${JSON.stringify(found)}`).toBeLessThanOrEqual(most);
     }
-    await expect(card(page, "Domande più frequenti").getByRole("button", { name: /^Aggiungi alle domande suggerite: / }).first()).toHaveText("");
+    // «Add to suggested questions» has no icon that says it alone: here it is in the menu, in words.
+    const top = card(page, "Domande più frequenti").getByRole("listitem").first().getByRole("button");
+    await expect(top).toHaveCount(1);
+    await expect(top).toHaveAccessibleName(/^Altre azioni per /);
+    await expect(top).toHaveText("");
+  });
+});
+
+for (const text of [1, 1.25])
+  test.describe(`a phone, the text at ${text * 100} %: rows of questions`, () => {
+    test.use({ ...device(devices["Pixel 7"]), viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 } });
+
+    test("each question as wide as its row; a solved gap's count, tick and words on one line under it, its date there or whole on the next", async ({ page }) => {
+      await filled(page);
+      if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await openInsights(page);
+      for (const [title] of QUESTION_LISTS) for (const x of await questionRows(card(page, title))) expect(x.share, title).toBeGreaterThan(0.98);
+      const gaps = card(page, "Lacune nei contenuti");
+      await gaps.getByRole("button", { name: /^Risolte \(/ }).click();
+      const solved = gaps.getByRole("listitem").filter({ has: page.locator("[data-slot=written-mark]") });
+      await expect(solved).toHaveCount(4);
+      const seen = await solved.evaluateAll((all) =>
+        all.map((row) => {
+          const box = (el) => el.getBoundingClientRect();
+          const [question, badge, mark, eye] = ["p", "[data-slot=badge]", "[data-slot=written-mark]", "button"].map((s) => box(row.querySelector(s)));
+          const lines = (text) => {
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            return new Set([...range.getClientRects()].filter((r) => r.width).map((r) => Math.round(r.top))).size;
+          };
+          return {
+            eyeBeside: eye.left >= question.right && eye.top < question.bottom,
+            // The line begins where the question does, under it.
+            under: badge.top >= question.bottom && Math.abs(badge.left - question.left) < 1,
+            countLevel: Math.abs(badge.top - mark.top) <= 4 && mark.left > badge.right,
+            words: lines(row.querySelector("[data-slot=written-mark] > span").firstChild),
+            date: lines(row.querySelector("[data-slot=written-mark] [data-slot=moment]").firstChild),
+          };
+        }),
+      );
+      for (const x of seen) expect(x, JSON.stringify(seen)).toMatchObject({ eyeBeside: true, under: true, countLevel: true, words: 1, date: 1 });
+      const dates = await parted(page);
+      expect(dates.seen).toBeGreaterThan(4);
+      expect(dates.out).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    });
+  });
+
+test.describe("Insights on a small phone, the text at 200 %", () => {
+  test.use({ ...device(devices["Pixel 7"]), viewport: { width: 320, height: 640 }, screen: { width: 320, height: 640 } });
+
+  test("a date wider than its row parts before the time, and nothing goes past the screen", async ({ page }) => {
+    await filled(page);
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    await openInsights(page);
+    await card(page, "Lacune nei contenuti").getByRole("button", { name: /^Risolte \(/ }).click();
+    const dates = await page.locator('main [data-slot="card"] li').evaluateAll((all) =>
+      all.flatMap((row) => {
+        const out = [];
+        const box = row.getBoundingClientRect();
+        const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const at = /(\d{1,2}\/\d{1,2}\/\d{4},)\s(\d{2}:\d{2})/.exec(n.data);
+          if (!at) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const rects = [...range.getClientRects()].filter((r) => r.width);
+          if (!rects.length) continue;
+          // The day and the time each on one line.
+          const cut = [at[1], at[2]].filter((part) => {
+            range.setStart(n, n.data.indexOf(part));
+            range.setEnd(n, n.data.indexOf(part) + part.length);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+          });
+          out.push({ words: n.data, past: Math.round(Math.max(...rects.map((r) => r.right)) - box.right), cut });
+        }
+        return out;
+      }),
+    );
+    expect(dates.length).toBeGreaterThan(8);
+    expect(dates.filter((d) => d.past > 0 || d.cut.length)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 });
 

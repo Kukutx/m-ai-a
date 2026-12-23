@@ -58,7 +58,8 @@ function useDetails(id: string, label: React.ReactNode, more: React.ReactNode | 
       />
     ),
     details: (
-      <FieldDescription id={detailsId} hidden={!open} className={BELOW}>
+      // Over a tick box's label on a touch screen (touch-option): read, not pressed.
+      <FieldDescription id={detailsId} hidden={!open} className={`relative ${BELOW}`}>
         {more}
       </FieldDescription>
     ),

@@ -113,7 +113,8 @@ export const PLATFORM_TOKEN_PERMISSIONS: readonly PlatformPermission[] = Platfor
 /**
  * Marked platform calls (inviting or changing an operator, creating a platform key, a deletion, recovery, support
  * access) on an operator's session in Authorization carry a current code of the operator's authenticator app in this
- * header; without a valid one `403`, `reason: "confirm_required"` with `action`. On a session in the browser's cookie
+ * header; without one `403`, `reason: "confirm_required"` with `action`, for one that does not confirm `403`,
+ * `reason: "step_up"` with `cause` (`code_wrong`, `code_used`). On a session in the browser's cookie
  * they are confirmed again as on /v1/admin. Keys and the shared token are not asked.
  */
 export const PLATFORM_CODE_HEADER = "x-m-ai-a-code";
