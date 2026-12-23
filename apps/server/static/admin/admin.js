@@ -377,7 +377,7 @@ function render(error) {
  * sign-in page with the e-mail and that organization chosen. Nothing shows with only one.
  */
 function organizations() {
-  if (me.type === "user") learnOrganizationName(me.email ?? "", me.tenantId, me.tenantName);
+  if (me.type === "user" && !me.tenantNameFromSetup) learnOrganizationName(me.email ?? "", me.tenantId, me.tenantName);
   const all = me.type === "user" ? knownOrganizations(me.email ?? "") : [];
   const others = all.filter((o) => o.id !== me.tenantId);
   if (!others.length) return null;

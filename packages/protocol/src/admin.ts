@@ -4715,7 +4715,7 @@ export const Me = z.object({
   tenantName: z.string().optional(),
   /**
    * True while the organization has the name the installation's first setup gave it ("Default", 1.0.55): the console
-   * does not show that name. False once it is renamed, and for every other organization.
+   * does not show that name, also beside other organizations (1.0.57). False once it is renamed, and for every other.
    */
   tenantNameFromSetup: z.boolean().optional(),
   /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */

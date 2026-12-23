@@ -662,6 +662,18 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(mail!.text).toContain("- and 179 more");
   });
 
+  it("names the console while the organization still has the first setup's name", async () => {
+    await t.sql`UPDATE tenants SET name = 'Default' WHERE id = ${t.tenantId}`;
+    try {
+      const p = await remindedPerson();
+      await waiting(10);
+      expect(await round()).toBe(1);
+      expect(t.mail.to(p.email)[0]!.subject).toBe("A request is waiting: M-AI-A console");
+    } finally {
+      await t.sql`UPDATE tenants SET name = 'Acme' WHERE id = ${t.tenantId}`;
+    }
+  });
+
   it("tries an address the mail server refused again later, without sending twice", async () => {
     const u = await remindedPerson();
     await waiting(10);
