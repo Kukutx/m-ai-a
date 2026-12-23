@@ -1,7 +1,7 @@
 import { injectTraceHeaders } from "../lib/telemetry.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { BlockList, isIP } from "node:net";
-import { Agent, fetch as undiciFetch } from "undici";
+import { Agent, type Dispatcher, fetch as undiciFetch } from "undici";
 
 /**
  * SSRF-safe fetch for ingestion. Every DNS answer is checked against private,
@@ -132,7 +132,9 @@ export function isMetadataAddress(address: string): boolean {
 /** Whether an address may not be called: always for metadata services, otherwise unless private networks are allowed. */
 const refused = (address: string, allowPrivate: boolean) => isMetadataAddress(address) || (!allowPrivate && isPrivateAddress(address));
 
-/** The guard refused a call. `always`: whatever the setting (a cloud metadata service, a bad URL), not only while private networks may not be called. */
+/**
+ * The guard refused a call. `always`: whatever the setting (a cloud metadata service, a bad URL), not only while private networks may not be called.
+ */
 export class FetchBlockedError extends Error {
   constructor(
     message: string,
@@ -172,6 +174,8 @@ export interface SafeFetchOptions {
   userAgent?: string;
   /** Called before each request, redirects included; throwing stops before it is sent (a limit of requests). */
   onRequest?: (url: URL) => void;
+  /** Called when a request starts to go out on a connection that is made. Not called: nothing of it reached the other side. */
+  onSent?: () => void;
 }
 
 export interface FetchedDocument {
@@ -239,6 +243,26 @@ export function guardedFetch(allowPrivate: boolean): typeof fetch {
   }) as typeof fetch;
 }
 
+/**
+ * The agent, saying when a request starts to go out: on a connection that is made, TLS included. Without it, the name did
+ * not resolve, nobody took the connection, or the certificate was refused, and nothing of the request reached anyone.
+ */
+const tellingWhenSent = (agent: Agent, onSent: () => void): Dispatcher =>
+  agent.compose(
+    (dispatch) => (options, handler) =>
+      dispatch(
+        options,
+        Object.create(handler, {
+          onRequestStart: {
+            value(this: Dispatcher.DispatchHandler, ...args: Parameters<NonNullable<Dispatcher.DispatchHandler["onRequestStart"]>>) {
+              onSent();
+              handler.onRequestStart?.apply(this, args);
+            },
+          },
+        }) as Dispatcher.DispatchHandler,
+      ),
+  );
+
 const decoded = (bytes: Buffer) => ({ bytes, body: bytes.toString("utf8") });
 
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise<FetchedDocument> {
@@ -255,7 +279,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
     if (why) throw new FetchBlockedError(why, refusedBeforeLookup(url, true) !== null);
     opts.onRequest?.(url);
     const res = await undiciFetch(url, {
-      dispatcher: agent,
+      dispatcher: opts.onSent ? tellingWhenSent(agent, opts.onSent) : agent,
       redirect: "manual",
       method,
       signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutMs ?? 20_000)]) : AbortSignal.timeout(opts.timeoutMs ?? 20_000),

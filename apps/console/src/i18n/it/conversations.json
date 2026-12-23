@@ -82,6 +82,8 @@
   "asked the visitor": "con conferma del visitatore",
   "ran in the page": "eseguito nella pagina",
   "no result": "nessun risultato",
+  "outcome not known": "esito non noto",
+  "It may have been done: check in the other system before repeating it.": "Potrebbe essere stata eseguita: verifica nell'altro sistema prima di ripeterla.",
   "failed": "non riuscita",
   "ok": "riuscita",
   "No tools were called.": "Non è stato usato nessuno strumento.",

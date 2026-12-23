@@ -140,8 +140,9 @@ a certificate from your organization's own authority: run the check with
   its stream can be read on any instance. When an instance stops, answers in
   progress get `SHUTDOWN_GRACE_MS` to finish (see
   [stopping and restarting](#stopping-and-restarting)); when it dies, the
-  others end its answers as failed (`executor_lost`) once they had no
-  heartbeat for `RUN_REAPER_STALE_MS` (12 seconds), checking every
+  others end its answers as failed (`executor_lost`), or as completed when
+  they were already stored (1.0.57), once they had no heartbeat for
+  `RUN_REAPER_STALE_MS` (12 seconds), checking every
   `RUN_REAPER_INTERVAL_MS` (5 seconds). A visitor then waits 12 to 17
   seconds, not until the stream times out. An answer marked lost while its
   instance was only stalled (a long database pause) is stopped there at its
@@ -893,6 +894,8 @@ open.
 | `safeguards` | blocking, can be confirmed | a safeguard the assistant's template turns on is off (`off`: moderation, prompt-injection checks, masking of personal data); confirm a deliberate difference, with a note on why | Assistants |
 | `handoff` | blocking | handoff is on and nobody receives the requests: no contact page, nobody who answers in the Inbox, no webhook for `handoff.requested` (`nobody`) | Assistants → Human handoff, Team, Webhooks |
 | `paused` | advice, not confirmable | the widget is paused (`paused`; `params`: `since`, `by`, `mode`): it answers nobody until it is resumed ([pausing a widget](api.md#pausing-a-widget)); only while it lasts | Widgets → Resume |
+| `actions_confirm` | advice, can be confirmed | an action of the assistant that may write (any method but GET) runs without asking the visitor first (`not_asking`; `params.actions`: `id`, `title`, `method`). Only for assistants with such actions, and not on a channel (1.0.57). Confirm the list when they only read: it opens again when one is added or its method changes | Actions → Ask the visitor before each call |
+| `actions_channel` | advice, can be confirmed | the widget is a channel and an action of the assistant asks the visitor first (`cannot_ask`; `params.actions`: `id`, `title`, `method`): a channel cannot show the question, so the action is never performed there and the assistant sends people to the website (1.0.57). Only for assistants with actions. Confirm the list when they are meant for the website: it opens again when one is added | Actions → Ask the visitor before each call |
 | `model_expiry` | advice; blocking once a date has passed | a model connection that may answer the assistant is near its *Available until* date (`expiring`) or past it (`expired`) | AI models |
 | `output_marking` | advice | a model that may write the assistant's answers (failovers included) marks nothing (`none`), or nobody stated how (`not_stated`); `params.models` lists them, `connected: false` for the server's own. Only while a language model answers and answers may be longer than 200 tokens (the threshold of the AI Act's Code of Practice; they may be up to 4096) | AI models → How answers are marked; the server's own: `outputMarking` in `models.json` or `*_OUTPUT_MARKING` |
 | `official_sources` | advice | the assistant searches official websites (`officialSources` on, with websites listed), but no model of its aliases has a web search (`no_search_model`: today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), or it keeps its data private (`private`), so the tool is not offered and the answers never check those websites; `params.alias`. Only while a language model answers (1.0.54) | Assistants: a model with a web search, or `officialSources.enabled: false` |

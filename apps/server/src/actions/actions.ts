@@ -118,7 +118,7 @@ export async function createAction(sql: Tx, key: Buffer, tenantId: string, a: Ac
                          confirm, require_user, timeout_ms, enabled)
     VALUES (${newId("act")}, ${tenantId}, ${a.name}, ${a.title}, ${a.description}, ${sql.json(a.parameters as never)},
             ${a.method}, ${a.url}, ${names.length ? encrypt(key, JSON.stringify(a.headers)) : null}, ${names},
-            ${a.confirm}, ${a.requireUser}, ${a.timeoutMs}, ${a.enabled})
+            ${a.confirm ?? writes(a.method)}, ${a.requireUser}, ${a.timeoutMs}, ${a.enabled})
     RETURNING *`;
   return rows[0]!;
 }
@@ -137,11 +137,13 @@ export async function updateAction(sql: Tx, key: Buffer, tenantId: string, id: s
     if (p.url !== undefined && p.headers === undefined && c.headers && secretMoves(c.url, p.url)) throw secretOriginChanged("headers", "headers", c.url);
     const headers = p.headers !== undefined ? (Object.keys(p.headers).length ? encrypt(key, JSON.stringify(p.headers)) : null) : c.headers;
     const headerNames = p.headers !== undefined ? Object.keys(p.headers) : c.header_names;
+    // Without `confirm` the stored setting stays, except where a read becomes a write: "do not ask" was said of a read.
+    const confirm = p.confirm ?? (c.confirm || (!writes(c.method) && writes(p.method ?? c.method)));
     const rows = await tx<ActionRow[]>`
       UPDATE actions SET
         name = ${p.name ?? c.name}, title = ${p.title ?? c.title}, description = ${p.description ?? c.description},
         parameters = ${tx.json((p.parameters ?? c.parameters) as never)}, method = ${p.method ?? c.method}, url = ${p.url ?? c.url},
-        headers = ${headers}, header_names = ${headerNames}, confirm = ${p.confirm ?? c.confirm},
+        headers = ${headers}, header_names = ${headerNames}, confirm = ${confirm},
         require_user = ${p.requireUser ?? c.require_user}, timeout_ms = ${p.timeoutMs ?? c.timeout_ms},
         enabled = ${p.enabled ?? c.enabled}, revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id}
@@ -179,6 +181,11 @@ export interface ActionOutcome {
    * to another site.
    */
   code?: typeof SECRET_UNREADABLE | typeof PLACEHOLDER_IN_HOST | typeof SECRET_ORIGIN_CHANGED;
+  /**
+   * A call that writes (any method but GET) went out, but no clear answer came back: a time-out, a dropped connection, a
+   * server error (5xx), or a redirect that does not say. It may have been done (decision rule: never repeated by itself).
+   */
+  unknown?: true;
 }
 
 const MAX_OUTPUT = 16_000;
@@ -202,6 +209,9 @@ export function buildActionRequest(method: string, template: string, args: Recor
   }
   return { url, body: JSON.stringify(rest) };
 }
+
+/** An action that may change something on the site: any method but GET. */
+export const writes = (method: string): boolean => method.toUpperCase() !== "GET";
 
 /**
  * Call an action endpoint. Every request is signed so the receiver can verify it
@@ -256,9 +266,12 @@ export async function callAction(
   for (const k of ["conversation-id", "user-id", "user-email", "user-name", "user-groups", "signature"]) {
     if (headers[`ga-${k}`] !== undefined) headers[`ea-${k}`] = headers[`ga-${k}`]!; // alias until 1.0.48
   }
+  const write = writes(a.method);
+  let sent = false;
   try {
     const res = await safeFetch(url, {
       allowPrivate: o.allowPrivate,
+      onSent: () => (sent = true),
       method: a.method,
       headers,
       ...(body !== undefined ? { body } : {}),
@@ -267,8 +280,12 @@ export async function callAction(
       accept: "application/json, text/plain;q=0.9, */*;q=0.5",
       userAgent: "m-ai-a-action/1.0",
     });
-    const isError = res.status >= 400;
-    let output = res.body.trim();
+    // A redirect to a write is not followed. 303: done, its result is elsewhere. 307 and 308: to be sent again elsewhere, so not done.
+    const redirected = write && res.status >= 300 && res.status < 400 && res.status !== 303;
+    const refused = res.status === 307 || res.status === 308;
+    const isError = res.status >= 400 || redirected;
+    const unknown = write && (res.status >= 500 || (redirected && !refused));
+    let output = redirected ? `the address answered with a redirect, which is not followed${refused ? "; the request was not carried out" : ""}` : res.body.trim();
     if (/json/i.test(res.contentType)) {
       try {
         output = JSON.stringify(JSON.parse(output));
@@ -277,8 +294,9 @@ export async function callAction(
       }
     }
     if (output.length > MAX_OUTPUT) output = `${output.slice(0, MAX_OUTPUT)}… (truncated)`;
-    return { status: res.status, isError, output: isError ? `HTTP ${res.status}: ${output.slice(0, 2000)}` : output, durationMs: Date.now() - started };
+    return { status: res.status, isError, output: isError ? `HTTP ${res.status}: ${output.slice(0, 2000)}` : output, durationMs: Date.now() - started, ...(unknown ? { unknown } : {}) };
   } catch (err) {
-    return { status: 0, isError: true, output: `request failed: ${(err as Error).message}`, durationMs: Date.now() - started };
+    const unknown = write && sent;
+    return { status: 0, isError: true, output: `request failed: ${(err as Error).message}`, durationMs: Date.now() - started, ...(unknown ? { unknown } : {}) };
   }
 }

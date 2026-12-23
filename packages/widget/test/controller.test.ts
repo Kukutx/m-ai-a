@@ -519,6 +519,44 @@ describe("asking", () => {
     expect(v.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT });
   });
 
+  it("a run that fails after its answer arrived: the answer stays complete, with no error and nothing to try again", async () => {
+    const failed = ev("run.failed", { code: "internal_error", message: "Something went wrong while answering. Please try again." });
+    const s = setup({ events: [...ANSWER.slice(0, 4), failed] });
+    await s.chat.send("Please book it");
+    expect(s.chat.messages).toHaveLength(2);
+    expect(s.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT });
+    expect(s.chat.messages[1]!.error ?? null).toBeNull();
+    expect(s.chat.messages[1]!.retryText ?? null).toBeNull();
+    expect(events(s, "error")).toEqual([]);
+    expect(s.chat.running).toBeNull();
+
+    // Without the answer's own event, the same end offers to try again.
+    const t = setup({ events: [...ANSWER.slice(0, 3), failed] });
+    await t.chat.send("Please book it");
+    expect(t.chat.messages[1]).toMatchObject({ status: "failed", retryText: "Please book it" });
+  });
+
+  it("an answer whose stream is lost offers «Try again», which sends the same words as a new question; the card it may bring says why (1.0.57)", async () => {
+    const s = setup();
+    s.client.streamRun.mockRejectedValueOnce(new ApiError(0, "network", "network error"));
+    await s.chat.send("Please book it");
+    const lost = s.chat.messages[1]!;
+    expect(lost).toMatchObject({ status: "failed", retryText: "Please book it" });
+
+    // The server had completed that answer, so it asks before it books again (its toolOutcomes tests).
+    const note = "A request to the same service was already sent in this conversation.";
+    s.stream.events = [
+      ev("message.started", { messageId: "msg_b" }),
+      ev("tool.input_required", { callId: "c1", name: "book", title: "Booking", kind: "confirmation", input: {}, note, timeoutMs: 120000 }),
+      ev("tool.completed", { callId: "c1", name: "book", isError: true }),
+      ...ANSWER.slice(3),
+    ];
+    s.chat.retry(lost);
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)!.status).toBe("complete"));
+    expect(s.client.createRun.mock.calls.map(([, content]) => content)).toEqual(["Please book it", "Please book it"]);
+    expect(s.chat.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
   it("an action approved before the pause stopped the answer (the approval taken, then the stop): stopped, not under way", async () => {
     const s = setup({
       hold: true,
