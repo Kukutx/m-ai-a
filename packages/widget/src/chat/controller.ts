@@ -2,7 +2,7 @@
  * The conversation and its answers: loading it, asking a question and streaming the answer, stopping it,
  * approvals and the page's own tools. No DOM: what the visitor sees goes through ChatView.
  */
-import type { ClientToolDef, Conversation, CreateRunResponse, PageContext, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
+import type { ClientToolDef, Conversation, CreateRunResponse, Message, PageContext, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, pause, privacyAckVersion, type Client } from "../client.js";
 import { last } from "../compat.js";
 import { errorText, firstSentence, maskedData, uploadCode, uploadErrorText } from "../format.js";
@@ -118,6 +118,10 @@ export interface ChatDeps {
 const PREVIOUS_RUN_WAIT_MS = 7 * 60_000;
 /** How often an answer this page cannot follow is checked. */
 const POLL_MS = 3000;
+/** How long earlier messages that could not be read are not asked for again, unless the server says longer. */
+export const EARLIER_PAUSE_MS = 5000;
+/** How many pages back the messages of another tab are looked for. */
+const CATCH_UP_PAGES = 5;
 /** How long an answer may show no words before screen readers hear that it is being prepared. */
 export const THINKING_SAID_MS = 1500;
 /** How long an answer may show no words before the visitor is told that it takes longer than usual. */
@@ -419,11 +423,13 @@ export class ChatController {
   /** The message the server has more of this conversation before (null: all of it is here), and whether it is being read. */
   private before: string | null = null;
   private reading = false;
+  /** When (ms) they may be asked for again after a read that failed: every scroll near the top asks. */
+  private olderFrom = 0;
 
-  /** The messages before those here (1.0.58), as the visitor scrolls up to them; a read that fails goes again at the next scroll. */
+  /** The messages before those here (1.0.58), as the visitor scrolls up to them; after a read that fails, at a scroll a little later. */
   async older() {
     const { conversationId: id, before } = this;
-    if (!id || !before || this.reading) return;
+    if (!id || !before || this.reading || Date.now() < this.olderFrom) return;
     this.reading = true;
     try {
       const page = await this.d.client.listMessages(id, before);
@@ -434,8 +440,8 @@ export class ChatController {
       this.messages.unshift(...list);
       this.human.offers(list);
       this.d.view.earlier(list.length);
-    } catch {
-      /* still there to read */
+    } catch (err) {
+      this.olderFrom = Date.now() + Math.max(EARLIER_PAUSE_MS, ((err as ApiError).retryAfter ?? 0) * 1000);
     } finally {
       this.reading = false;
     }
@@ -452,12 +458,19 @@ export class ChatController {
     const busy = () => this.running || this.sendWaiting || this.pendingLoad || this.human.mode === "human" || talk().some((m) => m.role === "user" && !m.id);
     if (!id || !talk().length || busy()) return;
     const seq = this.loadSeq;
-    const page = await this.d.client.listMessages(id).catch(() => null);
-    if (!page || seq !== this.loadSeq || id !== this.conversationId || busy()) return;
-    const here = new Set(talk().map((m) => m.id));
-    const at = page.items.map((m) => here.has(m.id)).lastIndexOf(true);
-    if (at < 0) return;
-    const added = page.items.slice(at + 1);
+    let items: Message[] = [];
+    let at = -1;
+    // Back to what is here already.
+    for (let n = 0, cursor: string | null | undefined; at < 0; n++) {
+      if (n === CATCH_UP_PAGES || cursor === null) return;
+      const page = await this.d.client.listMessages(id, cursor).catch(() => null);
+      if (!page || seq !== this.loadSeq || id !== this.conversationId || busy()) return;
+      items = [...page.items, ...items];
+      cursor = page.nextCursor;
+      const here = new Set(talk().map((m) => m.id));
+      at = items.map((m) => here.has(m.id)).lastIndexOf(true);
+    }
+    const added = items.slice(at + 1);
     // An answer to a question that has one here is that one (stopped or failed before its id was known).
     if (last(talk())?.role !== "user") while (added[0]?.role === "assistant") added.shift();
     if (!added.length) return;
@@ -565,13 +578,13 @@ export class ChatController {
 
   /**
    * A message at the end (the one before it loses its follow-up questions; an offer of a person open before a question or
-   * an answer closes). Notices are kept in the browser (`key`: see Note.k), but for the person button's own card. `news`:
+   * an answer closes, but for the person button's card when another tab's message comes). Notices are kept in the browser (`key`: see Note.k), but for the person button's own card. `news`:
    * see ChatView.added.
    */
   append(vm: ViewMessage, key?: string, news?: boolean | "kept") {
     const prev = last(this.messages);
     if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });
-    if (vm.role !== "notice") this.human.closeOffers();
+    if (vm.role !== "notice") this.human.closeOffers(news === "kept");
     this.messages.push(vm);
     if (prev?.suggestions.length) this.d.view.changed(prev);
     this.d.view.added(vm, news);

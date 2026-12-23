@@ -2,10 +2,11 @@
 // Reading in the chat (1.0.58), its rules without a layout: earlier messages, what another tab added, and an answer's
 // words drawn again in place. What moves on screen: e2e/widget-reading.spec.js.
 import type { Message } from "@m-ai-a/protocol";
-import { beforeEach, describe, expect, it } from "vitest";
-import { ChatController, type ChatDeps, type ChatView } from "../src/chat/controller.js";
-import type { Client } from "../src/client.js";
-import { patch } from "../src/dom.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatController, EARLIER_PAUSE_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
+import { localMessage } from "../src/chat/model.js";
+import { ApiError, type Client } from "../src/client.js";
+import { patch, topIn } from "../src/dom.js";
 import { STRINGS } from "../src/i18n/index.js";
 
 const NOW = "2026-12-23T10:00:00.000Z";
@@ -16,6 +17,9 @@ let stored: Message[];
 let kept: Record<string, string>;
 /** What a read waits for before it answers. */
 let gate: Promise<unknown> | null;
+/** The cursor of each read, and the error the reads end with. */
+let reads: (string | undefined)[];
+let fails: Error | null;
 
 /** A chat on conversation c1 with pages of 4 messages. */
 async function chatOn() {
@@ -31,7 +35,9 @@ async function chatOn() {
     followConversation: () => new Promise(() => {}),
     listMessages: async (_id: string, cursor?: string) => {
       const items = stored.slice(0, cursor ? stored.findIndex((m) => m.id === cursor) : undefined);
+      reads.push(cursor);
       await gate;
+      if (fails) throw fails;
       return { items: items.slice(-4), nextCursor: items.length > 4 ? items[items.length - 4]!.id : null };
     },
   } as unknown as Client;
@@ -45,7 +51,17 @@ beforeEach(() => {
   stored = range(1, 10);
   kept = { conversation: "c1" };
   gate = null;
+  reads = [];
+  fails = null;
 });
+afterEach(() => vi.useRealTimers());
+
+/** Holds the reads from now on, until called. */
+const holdReads = () => {
+  let give!: () => void;
+  gate = new Promise<void>((r) => (give = r));
+  return give;
+};
 
 describe("earlier messages", () => {
   it("come page by page up to the first, one read at a time, with the notices kept for them in their place", async () => {
@@ -53,6 +69,7 @@ describe("earlier messages", () => {
     const { chat, ids, told } = await chatOn();
     expect(ids()).toEqual(["m7", "m8", "After 8", "m9", "m10"]);
     await Promise.all([chat.older(), chat.older()]);
+    expect(reads).toEqual([undefined, "m7"]);
     expect(ids()).toEqual(["m3", "m4", "After 4", "m5", "m6", "m7", "m8", "After 8", "m9", "m10"]);
     await chat.older();
     await chat.older();
@@ -62,14 +79,36 @@ describe("earlier messages", () => {
 
   it("read for a conversation left meanwhile go nowhere", async () => {
     const { chat, ids, told } = await chatOn();
-    let give!: () => void;
-    gate = new Promise<void>((r) => (give = r));
+    const give = holdReads();
     const read = chat.older();
     chat.reset(false);
     give();
     await read;
     expect(ids()).toEqual([]);
     expect(told("earlier")).toEqual([]);
+  });
+
+  it("not read: asked for again after a pause, longer when the server says so, not at every scroll", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { chat, ids } = await chatOn();
+    reads = [];
+    const scrolls = async () => {
+      for (let i = 0; i < 20; i++) await chat.older();
+      return reads.length;
+    };
+    fails = new Error("offline");
+    expect(await scrolls()).toBe(1);
+    vi.advanceTimersByTime(EARLIER_PAUSE_MS - 1);
+    expect(await scrolls()).toBe(1);
+    vi.advanceTimersByTime(1);
+    fails = new ApiError(503, "busy", "busy", 30);
+    expect(await scrolls()).toBe(2);
+    vi.advanceTimersByTime(29_999);
+    expect(await scrolls()).toBe(2);
+    vi.advanceTimersByTime(1);
+    fails = null;
+    await chat.older();
+    expect(ids().slice(0, 4)).toEqual(["m3", "m4", "m5", "m6"]);
   });
 });
 
@@ -111,6 +150,72 @@ describe("what another tab added", () => {
     await chat.catchUp();
     expect(ids().slice(-2)).toEqual(["m10", "On its way"]);
   });
+
+  it("a question sent here while it is read: nothing is added under it", async () => {
+    const { chat, ids } = await chatOn();
+    stored.push(msg(11), msg(12));
+    const give = holdReads();
+    const read = chat.catchUp();
+    chat.sendWaiting = true;
+    give();
+    await read;
+    expect(ids().at(-1)).toBe("m10");
+    chat.sendWaiting = false;
+    await chat.catchUp();
+    expect(ids().at(-1)).toBe("m12");
+  });
+
+  it("more than a page of it comes whole and in order; with nothing here on the server any more, the search ends", async () => {
+    const { chat, ids, told } = await chatOn();
+    stored.push(...range(11, 20));
+    await chat.catchUp();
+    expect(ids()).toEqual(range(7, 20).map((m) => m.id));
+    expect(told("announce")).toEqual([["10 new messages"]]);
+    stored = range(101, 160);
+    reads = [];
+    await chat.catchUp();
+    expect(reads).toHaveLength(5);
+    expect(ids().at(-1)).toBe("m20");
+  });
+
+  it("the person button's card opened here stays open, the assistant's older offer closes", async () => {
+    stored = [...range(1, 9), { ...msg(10), handoffProposed: true } as Message];
+    const { chat } = await chatOn();
+    const offer = chat.messages.at(-1)!;
+    expect(offer.proposal?.open).toBe(true);
+    const card = localMessage("notice", "", { proposal: { open: true } });
+    chat.append(card);
+    stored.push(msg(11), msg(12));
+    await chat.catchUp();
+    expect(offer.proposal?.open).toBe(false);
+    expect(card.proposal?.open).toBe(true);
+    expect(chat.messages).toContain(card);
+    // A question asked here closes it, as before.
+    chat.append(localMessage("user", "Another question"));
+    expect(chat.messages).not.toContain(card);
+  });
+});
+
+it("a request for a person on its way counts for its own conversation only", async () => {
+  const { chat } = await chatOn();
+  let answer!: () => void;
+  const sent = chat.human.sent("c1", () => new Promise<void>((r) => (answer = r)));
+  expect(chat.human.requesting).toBe(1);
+  chat.reset(false);
+  chat.setConversation("c2");
+  expect(chat.human.requesting).toBe(0);
+  chat.setConversation("c1");
+  expect(chat.human.requesting).toBe(1);
+  answer();
+  await sent;
+  expect(chat.human.requesting).toBe(0);
+});
+
+it("a place in the conversation is told in the chat's own pixels, under the host page's zoom", () => {
+  const at = (top: number, extra = {}) => Object.assign(document.createElement("div"), { getBoundingClientRect: () => ({ top }) as DOMRect }, extra);
+  const body = at(100, { currentCSSZoom: 1.5 });
+  body.scrollTop = 40;
+  expect(topIn(body, at(400))).toBe(240);
 });
 
 describe("an answer's words drawn again", () => {

@@ -1510,6 +1510,21 @@ describe("the way back from the visitor's own New conversation to one with a per
     }
   });
 
+  it("a request for a person still on its way: leads back to where the person will answer", async () => {
+    configExtra = { handoff: { enabled: true, url: null, label: null } };
+    let answer!: () => void;
+    handoffGate = new Promise<void>((r) => (answer = r));
+    const { w, sent } = await talking(OFF, {});
+    w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+    menuItem(w, IT.newChat).click();
+    expect(wayBack(w)).not.toBeNull();
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(wayBack(w)).not.toBeNull();
+    expect(w.$(".ga-msg")).toBeNull();
+  });
+
   it("New chat at the question whether to continue leads back too", async () => {
     const { w } = await talking(OFF, WAITS);
     w.handle.close();

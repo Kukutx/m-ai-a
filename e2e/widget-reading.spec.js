@@ -27,6 +27,15 @@ const belowEnd = (page) => bodyOf(page).evaluate((b) => b.scrollHeight - b.scrol
 /** Where the element that holds `text` starts, on screen. */
 const topOf = (page, text) => page.locator(".ga-msg", { hasText: text }).first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
 
+/** The tab left for another one and shown again. */
+const showAgain = (page) =>
+  page.evaluate(() => {
+    for (const hidden of [true, false]) {
+      Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+
 /** A conversation with a first question and its answer, on the demo page; its id. */
 async function talk(page, w, question = "Quali sono gli orari dell'ufficio?") {
   const { panel } = await openChat(page, w.widget.id);
@@ -108,7 +117,8 @@ test("a message from the team leaves who reads further up where they are; a butt
   await expect.poll(() => belowEnd(page)).toBeLessThan(2);
 });
 
-test("a long conversation can be read from its beginning after a reload, and what is in view stays there as earlier messages come", async ({ page, request }) => {
+// "none": as browsers without scroll anchoring.
+for (const anchor of ["auto", "none"]) test(`a long conversation can be read from its beginning after a reload, and what is in view stays there as earlier messages come (overflow-anchor: ${anchor})`, async ({ page, request }) => {
   w = await handoffWidget(request);
   const { panel, id } = await talk(page, w);
   await addMessages(id, 118);
@@ -120,6 +130,7 @@ test("a long conversation can be read from its beginning after a reload, and wha
   let give;
   const held = new Promise((r) => (give = r));
   await page.route(/\/messages\?limit=50&cursor=/, async (route) => (await held, route.fallback()));
+  await bodyOf(page).evaluate((b, a) => (b.style.overflowAnchor = a), anchor);
   await scrollTo(page, 40);
   const seen = await topOf(page, "Messaggio 71 della");
   give();
@@ -197,6 +208,44 @@ const scriptedAnswers = (page) =>
     };
   });
 
+for (const down of [0, 150])
+  test(`the team's first message leaves in place who reads a long answer ${down ? "further down" : "from its start"}, and counts one`, async ({ page, request }) => {
+    w = await handoffWidget(request);
+    await scriptedAnswers(page);
+    const { panel } = await openChat(page, w.widget.id);
+    await panel.getByRole("textbox").fill("Dimmi tutto");
+    await panel.getByRole("textbox").press("Enter");
+    await page.waitForFunction(() => window.say);
+    const say = (type, data) => page.evaluate(([t, d]) => window.say(t, d), [type, data]);
+    await say("message.started", { messageId: "msg_scripted" });
+    let content = "";
+    for (let i = 1; i <= 25; i++) {
+      const text = `Paragrafo ${i} della risposta, con abbastanza parole per occupare due righe nel pannello.\n\n`;
+      content += text;
+      await say("message.delta", { messageId: "msg_scripted", text });
+      await expect(panel.getByText(`Paragrafo ${i} della`)).toBeAttached();
+    }
+    await say("message.completed", { message: { id: "msg_scripted", conversationId: "c", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: new Date().toISOString() } });
+    await expect(panel.locator(".ga-msg-assistant .ga-copy")).toBeAttached();
+    await expect(panel.locator(".ga-msg-user")).toBeInViewport();
+    const top = () => bodyOf(page).evaluate((b) => b.scrollTop);
+    if (down) {
+      const from = await top();
+      await bodyOf(page).hover();
+      await page.mouse.wheel(0, down);
+      await expect.poll(top).toBe(from + down);
+    }
+    const reading = await top();
+    await w.admin("POST", `/conversations/${await w.conversation(page)}/reply`, { content: "Buongiorno, la aiuto io." });
+    const button = panel.getByRole("button", { name: NEW_ONE, exact: true });
+    await expect(button).toBeVisible();
+    await expect(panel.locator(".ga-msg-person")).toBeAttached();
+    expect(await top()).toBe(reading);
+    await button.click();
+    await expect(panel.locator(".ga-msg-person")).toBeInViewport();
+    await expect(button).toBeHidden();
+  });
+
 test("words selected in an answer still being written stay selected, while it grows and once it is complete", async ({ page }) => {
   await scriptedAnswers(page);
   await page.goto(`/demo?widget=${seed().widgetId}`);
@@ -243,23 +292,44 @@ test("what another tab asked shows when this one is shown again, and moves nothi
   await expect.poll(() => belowEnd(page)).toBeLessThan(2);
   const reading = await topOf(page, "Messaggio 20 della");
   await addMessages(id, 2, { ago: -1, text: (i) => (i ? `La risposta nell'altra scheda. ${"Una riga di testo in più. ".repeat(20)}` : "Domanda nell'altra scheda") });
-  const show = () =>
-    page.evaluate(() => {
-      for (const hidden of [true, false]) {
-        Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
-        document.dispatchEvent(new Event("visibilitychange"));
-      }
-    });
-  await show();
+  await showAgain(page);
   await expect(panel.getByText("La risposta nell'altra scheda.")).toBeAttached();
   expect(await topOf(page, "Messaggio 20 della")).toBe(reading);
   await expect(panel.getByRole("button", { name: "2 nuovi messaggi", exact: true })).toBeVisible();
   // Shown again with nothing new: nothing twice.
   const read = page.waitForResponse(/\/messages\?limit=50$/);
-  await show();
+  await showAgain(page);
   await read;
   await expect(panel.locator(".ga-msg-user", { hasText: "Domanda nell'altra scheda" })).toHaveCount(1);
   await expect(panel.locator(".ga-msg")).toHaveCount(24);
+});
+
+test("after a short message of another tab the end is still in view: the team's reply comes into view", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 20);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 20 della")).toBeVisible();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  await addMessages(id, 1, { ago: -1, text: () => "ok" });
+  await showAgain(page);
+  await expect(panel.locator(".ga-msg-user", { hasText: /ok/ })).toBeAttached();
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Una riga della risposta.\n\n".repeat(6) });
+  await expect(panel.locator(".ga-msg-person")).toBeAttached();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  await expect(panel.locator(".ga-to-latest")).toBeHidden();
+});
+
+test("what another tab asked while the chat was closed shows when it is opened again", async ({ page, request }) => {
+  w = await handoffWidget(request, {}, { theme: { resumeConversation: "continue" } });
+  const { panel, id } = await talk(page, w);
+  await panel.locator("[data-role=close]").click();
+  await expect(panel).not.toHaveClass(/ga-open/);
+  await addMessages(id, 2, { ago: -1, text: (i) => (i ? "La risposta nell'altra scheda" : "Domanda nell'altra scheda") });
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("La risposta nell'altra scheda")).toBeAttached();
+  await expect(panel.locator(".ga-msg")).toHaveCount(4);
 });
 
 test("New conversation while a person is waited for, with History off: the start screen leads back to it and to the person's reply", async ({ page, request }) => {

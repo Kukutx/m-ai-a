@@ -702,6 +702,8 @@ class App {
           await chat.load(chat.conversationId, () => !tabsOn(this.env) || nav.view === "chat");
         }
         else if (!chat.messages.length && nav.view === "chat") this.renderChat();
+        // On screen from before: what another tab added while the chat was closed.
+        else void chat.catchUp();
       })
       .catch((err) => {
         this.decided(seq);

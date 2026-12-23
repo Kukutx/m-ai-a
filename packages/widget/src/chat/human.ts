@@ -194,8 +194,12 @@ export class Human {
   began = 0;
   /** Another tab asks for a person in this conversation (1.0.56), until the server says here how that stands: the timer that asks it (heard). */
   elsewhere: number | null = null;
-  /** Requests for a person on their way to the server: sent, not answered yet. */
-  requesting = 0;
+  /** The conversations whose request for a person is on its way to the server: sent, not answered yet. */
+  private readonly asking: string[] = [];
+  /** How many of them are this conversation's. */
+  get requesting(): number {
+    return this.asking.filter((id) => id === this.chat.conversationId).length;
+  }
 
   /**
    * Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting). The other tabs hear
@@ -204,14 +208,14 @@ export class Human {
   async sent<T>(id: string, send: () => Promise<T>): Promise<T> {
     const say = () => this.d.view.asks(id);
     this.began++;
-    this.requesting++;
+    this.asking.push(id);
     say();
     const again = setInterval(say, TAB_SAYS_MS);
     try {
       return await send();
     } finally {
       clearInterval(again);
-      this.requesting--;
+      this.asking.splice(this.asking.indexOf(id), 1);
     }
   }
 
@@ -652,9 +656,9 @@ export class Human {
     this.d.view.changed(vm);
   }
 
-  /** Every open offer closes: a person was asked for or joined, or the visitor moved on. */
-  closeOffers() {
-    for (const m of [...this.chat.messages]) if (m.proposal?.open) this.closeOffer(m);
+  /** Every open offer closes: a person was asked for or joined, or the visitor moved on (`kept`: in another tab; the person button's card opened here stays). */
+  closeOffers(kept = false) {
+    for (const m of [...this.chat.messages]) if (m.proposal?.open && !(kept && m.role === "notice")) this.closeOffer(m);
   }
 
   /**

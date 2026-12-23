@@ -56,6 +56,8 @@ export class MessageView {
   private raf = 0;
   /** Whether the visitor was at the end at the last scroll: content that grows since leaves no scroll event (1.0.54). */
   private atEnd = true;
+  /** An answer stopped being followed with its end still below: the visitor reads it from its start, without scrolling (1.0.58). */
+  private reading = false;
   /** Where the conversation was at its last scroll. */
   private lastTop = 0;
   /** Messages that came while the visitor read further up and are still below (1.0.58). */
@@ -85,7 +87,9 @@ export class MessageView {
         const top = body.scrollTop;
         const up = top < this.lastTop - 1;
         this.lastTop = top;
-        if (up || this.nearBottom()) this.atEnd = this.nearBottom();
+        const near = this.nearBottom();
+        if (near) this.ended();
+        else if (up) this.atEnd = false;
         this.seen();
         // Near the top: the messages before.
         if (up && top < body.clientHeight && d.nav.view === "chat") void d.chat.older();
@@ -101,6 +105,8 @@ export class MessageView {
       new ResizeObserver(() => {
         const was = high;
         high = body.clientHeight;
+        // Made taller, the end may be in view without a scroll.
+        if (high && this.nearBottom()) this.ended();
         if (high >= was || body.scrollHeight - body.scrollTop - was > 1) return;
         scrollAt(body, body.scrollHeight);
       }).observe(body);
@@ -134,6 +140,12 @@ export class MessageView {
   /** True when there is no conversation yet (empty or only plain notices, so the start screen still belongs below). */
   private passiveOnly(): boolean {
     return this.d.chat.messages.every((m) => m.role === "notice" && !m.proposal && !m.handoff && !m.contacts);
+  }
+
+  /** The end of the conversation is in view. */
+  private ended() {
+    this.atEnd = true;
+    this.reading = false;
   }
 
   /** Every message, or the start screen when there is none (also under passive notices). */
@@ -171,6 +183,8 @@ export class MessageView {
   add(vm: ViewMessage, news?: boolean | "kept") {
     const under = this.d.nav.view === "paused" ? this.body.querySelector(":scope > .ga-paused-under") : null;
     if (this.d.nav.view !== "chat" && !under) return;
+    // Not measured: a scroll to the end still under way counts as there.
+    const away = !this.atEnd || this.reading;
     const passive = !under && this.passiveOnly();
     // A question asked instead of answering "continue the previous conversation?" (1.0.50): the question goes.
     if (!passive) this.body.querySelector(":scope > .ga-resume")?.remove();
@@ -193,8 +207,9 @@ export class MessageView {
     } else if (under) {
       // Paused: from the message on, as the paused view shows what replaces the input (the browser stops at the end).
       this.body.scrollTop = this.top(el);
-    } else if (news && (news === "kept" || !this.atEnd) && this.body.closest(".ga-open,.ga-inline")) {
-      this.atEnd = false;
+    } else if (news && (news === "kept" || away) && this.body.closest(".ga-open,.ga-inline")) {
+      // A short one leaves the end in view: the next message comes into view.
+      this.atEnd = this.nearBottom();
       this.news.push(el);
       // Its start may be in view already.
       this.seen();
@@ -224,9 +239,9 @@ export class MessageView {
     this.body.scrollTop = first ? this.top(first) : this.body.scrollHeight;
   }
 
-  /** How many new messages are still below. */
+  /** How many new messages are still below (a notice, "X joined", is none). */
   get unread(): number {
-    return this.news.length;
+    return this.news.filter((el) => !el.matches(".ga-msg-notice")).length;
   }
 
   /** The new messages that start in view, and all of them at the very end, are new no more. */
@@ -258,6 +273,7 @@ export class MessageView {
       const left = b.scrollHeight - b.scrollTop - b.clientHeight;
       // Where the visitor was before this frame's change: at the end, a card drawn now comes fully into view.
       const atEnd = this.atEnd || left < 80;
+      const answer = this.following || running;
       // An answer written in full (its icons, rating and quick replies coming) is followed while the view still follows it,
       // else only from the end of the conversation (also where the panel grew meanwhile): never from where the visitor
       // reads, so a long answer does not move when it ends.
@@ -277,6 +293,7 @@ export class MessageView {
       // Followed once written: from then on, from the end only.
       if (written) this.following = false;
       if (stick || atEnd) this.showCard();
+      if (answer && !this.following) this.reading = !this.nearBottom();
     });
   }
 
@@ -381,7 +398,7 @@ export class MessageView {
   private scrollToEnd() {
     const b = this.body;
     b.scrollTop = Math.min(b.scrollHeight, this.cardTop());
-    this.atEnd = true;
+    this.ended();
     this.news = [];
   }
 
