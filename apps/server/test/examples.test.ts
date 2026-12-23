@@ -14,6 +14,7 @@ import { createConversation } from "../src/db/store.js";
 import { markEarlierExamples } from "../src/examples/earlier.js";
 import { examplesOf, markExamples } from "../src/examples/marks.js";
 import { healthDeps, tenantHealth } from "../src/platform/health.js";
+import { pushKeys } from "../src/inbox/alerts.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -37,6 +38,8 @@ async function installed(o: { args?: string[]; env?: Record<string, string> } = 
   expect(r.status, r.stderr).toBe(0);
   const owner = /ga_admin_\S+/.exec(r.stdout)![0];
   const a = await consoleApp(DB!, { PUBLIC_BASE_URL: HOST, DEFAULT_LANGUAGE: "it" }, { keepSchema: true });
+  // As the server does at start-up (main.ts).
+  await pushKeys({ sql: a.sql, cfg: a.s.cfg, key: a.s.secretsKey, log: a.s.log }, { make: true });
   // consoleApp makes an organization of its own: only the installed one stays.
   await a.sql`DELETE FROM tenants WHERE id = ${a.tenantId}`;
   const [t] = await a.sql<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer'`;
@@ -88,7 +91,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     const { body: ready } = await a.admin("GET", "/readiness");
     expect(ready.items.map((x: any) => [x.ready, x.example])).toEqual([[false, true]]);
     const { body: ov } = await a.admin("GET", "/overview?days=7");
-    expect(ov.attention.nobodyAlerted ?? false).toBe(false);
+    expect(ov.attention.nobodyAlerted).toBe(false);
     const { body: cap } = await a.admin("GET", "/capacity?days=7");
     expect(cap.storage).toMatchObject({ sources: 0, documents: 0, chunks: 0 });
     // Nor is it a site of the organization's for the provider.
@@ -117,6 +120,11 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect((await items()).length).toBe(3 + 14 * 4);
     const { body: ov } = await a.admin("GET", "/overview?days=7");
     expect(ov.attention.pausedWidgets).toEqual([]);
+    // Requests to an example would be heard by nobody, and that is nothing to check.
+    const [offering] = await a.sql<{ id: string }[]>`
+      SELECT w.id FROM widgets w JOIN assistants s ON s.id = w.assistant_id
+      WHERE (s.handoff->>'enabled')::boolean AND w.id <> ALL(${widgets.slice(0, 4).map((w) => w.id)}::text[]) ORDER BY w.id LIMIT 1`;
+    expect(ov.attention.nobodyAlerted).toBe(false);
 
     const change = async (what: string, method: string, path: string, body: unknown) => {
       const before = (await items()).length;
@@ -136,6 +144,8 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     // A source renamed still holds the installation's pages: no knowledge of the organization's yet; the document is.
     const s = await setup();
     expect(done(s)).toEqual(["knowledge", "assistant", "website"]);
+    await change("a site whose assistant offers a person", "PATCH", `/widgets/${offering!.id}`, { name: "Il nostro sito" });
+    expect((await a.admin("GET", "/overview?days=7")).body.attention.nobodyAlerted).toBe(true);
   }, 120_000);
 
   it("the example sites added or refreshed again stay examples, and what a person changed among them stays theirs", async () => {
@@ -299,7 +309,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(await steps()).toEqual(["account"]);
     await a.admin("PUT", `/sources/${src.id}/documents`, { externalId: "orari", title: "Orari", content: "Aperto il lunedì." });
     expect(await steps()).toEqual(["account", "knowledge"]);
-    const { body: own } = await a.admin("POST", "/assistants", { name: "Sportello", sourceIds: [src.id] });
+    const { body: own } = await a.admin("POST", "/assistants", { name: "Sportello", sourceIds: [src.id], handoff: { enabled: true, message: "Le rispondiamo appena possibile.", url: null, label: null } });
     expect(await steps()).toEqual(["account", "knowledge", "assistant"]);
     // A widget nobody can open yet: this computer, every site, or this server's own address.
     const { body: site } = await a.admin("POST", "/widgets", { assistantId: own.id, name: "Sito", allowedOrigins: [HOST, "http://localhost:3000"] });
@@ -369,9 +379,10 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await markEarlierExamples(a.sql);
       expect(recorded).toHaveLength(3 + 14 * 4);
       expect(await items()).toEqual(recorded);
-      // Once: what a person makes later under the same names is theirs.
-      const [as] = await list("/assistants");
-      await a.admin("PATCH", `/assistants/${as!.id}`, { greeting: "Buongiorno" });
+      // Once: what a person changes afterwards is theirs, also with its first words given back.
+      const [suite] = await list("/evals");
+      for (const name of ["Le nostre domande", suite!.name]) expect((await a.admin("PATCH", `/evals/${suite!.id}`, { name })).status).toBe(200);
+      expect(await items()).toHaveLength(recorded.length - 1);
       await markEarlierExamples(a.sql);
       expect(await items()).toHaveLength(recorded.length - 1);
     }, 120_000);
@@ -406,7 +417,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await a.sql`UPDATE eval_suites SET updated_at = now() + interval '1 day' WHERE id = ${suites[1]!.id}`;
       // One a person made, under the seed's names, long after the first setup.
       const { body: mine } = await a.admin("POST", "/assistants", { name: "Copia" });
-      await a.sql`UPDATE assistants SET name = ${assistants[0]!.name}, greeting = (SELECT greeting FROM assistants WHERE id = ${assistants[0]!.id}), created_at = now() + interval '1 day' WHERE id = ${mine.id}`;
+      await a.sql`UPDATE assistants m SET name = s.name, greeting = s.greeting, suggestions = s.suggestions, disclaimer = s.disclaimer, created_at = now() + interval '1 day' FROM assistants s WHERE m.id = ${mine.id} AND s.id = ${assistants[0]!.id}`;
       await markEarlierExamples(a.sql);
       const touched = [`assistant ${assistants[0]!.name}`, `widget ${widgets[0]!.name}`, `source ${sources[0]!.name}`, `widget ${widgets[1]!.name}`, `assistant ${assistants[1]!.name}`, `source ${sources[1]!.name}`, `source ${sources[2]!.name}`, `suite ${suites[0]!.name}`, `suite ${suites[1]!.name}`];
       expect(await items()).toEqual(recorded.filter((x) => !touched.includes(x)));

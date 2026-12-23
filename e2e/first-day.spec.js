@@ -4,7 +4,7 @@
 // theirs, the lists say it is an example, and all of it goes in one go: the list shown, or nothing.
 import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
-import { adminKeyForm, clearSignInLimits, expect, nextKeyField, openPage, seed, settled, test, title } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, nextKeyField, openPage, seed, settled, test, title } from "./helpers.js";
 import { httpsDoor } from "./https-door.js";
 import { installed } from "./preview.js";
 
@@ -61,6 +61,8 @@ async function signIn(page) {
 }
 const shown = (page) => page.locator("section.page:not(.pending)");
 const steps = (page) => shown(page).getByRole("heading", { name: /^Primi passi/ });
+/** The server refuses to delete a list that changed: the browser logs the answer. */
+const REFUSED = /status of 409 .*\/v1\/admin\/examples\?revision=/;
 const NOTHING_DONE = /^Primi passi · 0 su \d+ completati$/;
 
 test("the first page after the first sign-in counts nothing as done, offers Quick setup and has nothing of the examples to check", async ({ page }) => {
@@ -77,6 +79,16 @@ test("the first page after the first sign-in counts nothing as done, offers Quic
   await expect(rows.first()).toContainText("Crea il tuo account");
   for (const row of await rows.all()) await expect(row).toContainText("da fare");
   await expect(shown(page).getByText(/widget da completare prima/)).toHaveCount(0);
+  // Two by two on a laptop; on a phone, where eight explanations fill more than a screen, only the next step's.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const top = async (i) => (await rows.nth(i).boundingBox()).y;
+  expect(await top(1)).toBe(await top(0));
+  expect(await top(2)).toBeGreaterThan(await top(0));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(rows.nth(0).locator("div")).toBeVisible();
+  await expect(rows.nth(1).locator("a")).toBeVisible();
+  await expect(rows.nth(1).locator("div")).toBeHidden();
+  await page.setViewportSize({ width: 1366, height: 768 });
 
   for (const view of ["knowledge", "assistants", "widgets"]) {
     await openPage(page, view);
@@ -102,6 +114,7 @@ test("the new console reads the same", async ({ page }) => {
 
 test("the example sites added later are examples too; a list that changed under the question deletes nothing", async ({ page, request }) => {
   test.setTimeout(120_000);
+  allowConsoleError(page, REFUSED);
   execFileSync(process.execPath, [join(import.meta.dirname, "..", "apps", "server", "dist", "cli", "seed.js"), "--demo-gallery"], {
     env: { ...process.env, NODE_ENV: "production", DATABASE_URL: database, PUBLIC_BASE_URL: origin, SECRET_KEY: "e2e-only-secret-key-not-for-real-use-0123456789" },
     stdio: "pipe",
@@ -129,6 +142,7 @@ test("the example sites added later are examples too; a list that changed under 
 });
 
 test("the classic console deletes the examples in one go, after saying what goes; what somebody made theirs stays", async ({ page, request }) => {
+  allowConsoleError(page, REFUSED);
   await signIn(page);
   await expect(steps(page)).toHaveText(NOTHING_DONE);
   await shown(page).getByRole("button", { name: "Elimina gli esempi" }).click();
@@ -136,11 +150,14 @@ test("the classic console deletes the examples in one go, after saying what goes
   await expect(dialog).toContainText("Eliminare gli esempi?");
   await expect(dialog).toContainText("Widget (14)");
   await expect(dialog).toContainText("Questi restano, perché in uso:");
+  // Longer than the window, it is read from its beginning, with its buttons in view.
+  await expect(dialog.getByText("Ciò che hai modificato è tuo e resta.")).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "Annulla" })).toBeInViewport({ ratio: 1 });
   // Changed meanwhile here too: it asks again, with the list as it is now.
   const widgets = await call(request, "GET", "/widgets");
   await call(request, "PATCH", `/widgets/${widgets[4].id}`, { name: "Il nostro negozio" });
   await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
-  await expect(dialog).toContainText("Nel frattempo qualcosa è cambiato");
+  await expect(dialog.getByText("Nel frattempo qualcosa è cambiato")).toBeInViewport();
   await expect(dialog).toContainText("Widget (13)");
   expect(await call(request, "GET", "/widgets")).toHaveLength(15);
   await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
