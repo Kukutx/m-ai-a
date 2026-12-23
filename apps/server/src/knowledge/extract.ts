@@ -49,8 +49,9 @@ export class DocumentReadError extends Error {
   }
 }
 
-/** The upload code of a document error: an unsupported type, or a file that cannot be read. */
-export function documentProblem(err: unknown): "file_type" | "file_unreadable" | null {
+/** The upload code of a document error: an unsupported type, a file that cannot be read, or a server too busy to read it now. */
+export function documentProblem(err: unknown): "file_type" | "file_unreadable" | "busy" | null {
+  if (err instanceof DocumentReadError && err.retryable) return "busy";
   if (err instanceof DocumentWithoutTextError || err instanceof DocumentReadError) return "file_unreadable";
   return err instanceof UnsupportedDocumentError ? "file_type" : null;
 }

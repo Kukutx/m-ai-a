@@ -117,7 +117,7 @@ export default {
         eraseNo: "No, keep them",
         eraseKept: "Nothing was deleted.",
         erased: "Done: your conversations in this chat and your contact have been deleted. To start afresh, write again.",
-        captionOnly: "I can't open attachments yet: I'm answering the words you sent with it.",
+        captionOnly: "I can't open attachments or voice messages yet: I'm answering what you wrote.",
         menu: "Options",
         privateOnly: "For your data, write to me in a private chat.",
       },
