@@ -65,6 +65,13 @@ const steps = (page) => shown(page).getByRole("heading", { name: /^Primi passi/ 
 const REFUSED = /status of 409 .*\/v1\/admin\/examples\?revision=/;
 const NOTHING_DONE = /^Primi passi · 0 su \d+ completati$/;
 
+/** How far the buttons of a confirmation end from the foot of its window: nothing is read under them, or behind them. */
+const underButtons = (dialog) =>
+  dialog.evaluate((d) => {
+    const [body, foot] = [d.querySelector(".dlg-body"), d.querySelector(".confirm > .row.end")].map((x) => x.getBoundingClientRect());
+    return Math.round(Math.abs(body.bottom - foot.bottom));
+  });
+
 test("the first page after the first sign-in counts nothing as done, offers Quick setup and has nothing of the examples to check", async ({ page }) => {
   await signIn(page);
   const first = page.getByRole("region", { name: "Configura questa installazione" });
@@ -89,6 +96,16 @@ test("the first page after the first sign-in counts nothing as done, offers Quic
   await expect(rows.nth(1).locator("a")).toBeVisible();
   await expect(rows.nth(1).locator("div")).toBeHidden();
   await page.setViewportSize({ width: 1366, height: 768 });
+  // A short list: the whole of it stands above the buttons.
+  await shown(page).getByRole("button", { name: "Elimina gli esempi" }).click();
+  const asked = page.locator("dialog[open]");
+  await expect(asked).toContainText("Eliminare gli esempi?");
+  expect(await underButtons(asked)).toBe(0);
+  const last = asked.locator(".examples-list dd").last();
+  await expect(last).toHaveText("Guida introduttiva (prova)");
+  expect((await last.boundingBox()).y + (await last.boundingBox()).height).toBeLessThanOrEqual((await asked.locator(".confirm > .row.end").boundingBox()).y);
+  await asked.getByRole("button", { name: "Annulla" }).click();
+  await expect(asked).toHaveCount(0);
 
   for (const view of ["knowledge", "assistants", "widgets"]) {
     await openPage(page, view);
@@ -153,6 +170,7 @@ test("the classic console deletes the examples in one go, after saying what goes
   // Longer than the window, it is read from its beginning, with its buttons in view.
   await expect(dialog.getByText("Ciò che hai modificato è tuo e resta.")).toBeInViewport();
   await expect(dialog.getByRole("button", { name: "Annulla" })).toBeInViewport({ ratio: 1 });
+  expect(await underButtons(dialog)).toBe(0);
   // Changed meanwhile here too: it asks again, with the list as it is now.
   const widgets = await call(request, "GET", "/widgets");
   await call(request, "PATCH", `/widgets/${widgets[4].id}`, { name: "Il nostro negozio" });
