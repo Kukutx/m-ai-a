@@ -777,10 +777,24 @@ export async function inbox(main) {
   // Ticked to be taken over or resolved together: in the views where that can be done.
   const pickable = canReply && view.id !== "resolved";
   let lastPicked = null;
+  // On a touch screen, which has no pointer to show a row's tick box, the rows have none until «Select» asks for them
+  // (inbox.css); then a tap anywhere on a row ticks it, and «×» ends it.
+  let picking = false;
+  const pickButton = pickable
+    ? h("button", { class: "btn ghost ib-pick", type: "button", "aria-pressed": "false", "aria-label": tx("Select"), title: tx("Select"), onclick: () => (picking ? clearPicked() : pick(true)) }, icon("pick"), h("span", { text: tx("Select") }))
+    : null;
+  const pick = (on) => {
+    picking = on;
+    list.classList.toggle("picking", on);
+    pickButton.setAttribute("aria-pressed", String(on));
+    pickButton.classList.toggle("on", on);
+    drawBulk();
+    if (on) list.querySelector(".ib-check")?.focus({ preventScroll: true });
+  };
   const bulkBar = h("div", { class: "ib-bulk", hidden: true });
   const drawBulk = () => {
-    bulkBar.hidden = !selected.size;
-    if (!selected.size) return bulkBar.replaceChildren();
+    bulkBar.hidden = !selected.size && !picking;
+    if (bulkBar.hidden) return bulkBar.replaceChildren();
     const ids = [...selected.keys()];
     const each = async (button, fn, done, list = ids) =>
       busy(button, async () => {
@@ -814,6 +828,7 @@ export async function inbox(main) {
         ? h("button", {
             class: "btn",
             type: "button",
+            disabled: !ids.length,
             text: tx("Take over"),
             onclick: (e) => each(e.currentTarget, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/assign`, {}), (n) => tx("{0} taken over.", fmtNumber(n))),
           })
@@ -822,6 +837,7 @@ export async function inbox(main) {
         ? h("button", {
             class: "btn",
             type: "button",
+            disabled: !ids.length,
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
@@ -854,16 +870,22 @@ export async function inbox(main) {
     );
     bulkBar.replaceChildren(...parts);
   };
-  // «×»: nothing ticked any more, and the focus back on the last tick.
+  // «×»: nothing ticked any more, and the focus back on the last tick, or on «Select».
   const clearPicked = () => {
     selected.clear();
     for (const el of list.querySelectorAll(".ib-item.picked")) {
       el.classList.remove("picked");
       el.querySelector(".ib-check").checked = false;
     }
-    drawBulk();
-    lastPicked?.focus({ preventScroll: true });
+    if (!picking) {
+      drawBulk();
+      return lastPicked?.focus({ preventScroll: true });
+    }
+    pick(false);
+    pickButton.focus({ preventScroll: true });
   };
+  // The titles more than one row of the list has.
+  let twins = new Set();
   const itemOf = (c) => {
     let el = nodes.get(c.id);
     if (!el) {
@@ -879,7 +901,7 @@ export async function inbox(main) {
       const open = h("a", { class: "ib-open", href: "#" });
       // Opened from the list (by click or Enter): the conversation's heading takes the focus.
       open.addEventListener("click", () => wantFocus("heading"));
-      el = h("div", { class: "ib-item", role: "listitem", "data-id": c.id }, pickable ? check : null, open);
+      el = h("div", { class: "ib-item", role: "listitem", "data-id": c.id, onclick: (e) => picking && e.target !== check && check.click() }, pickable ? check : null, open);
       nodes.set(c.id, el);
     }
     const open = el.querySelector(".ib-open");
@@ -908,8 +930,10 @@ export async function inbox(main) {
     const title = person ?? titleText(c);
     // The reason for the request, unless it only repeats the title above it: then who asked.
     const reason = c.handoffReason && !repeats(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
-    const second = reason ?? (person ? titleText(c) : subjectText(c));
-    const key = JSON.stringify([endsHere, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
+    // Two rows with the same title: who asked before the reason, where it is known.
+    const asker = reason && !person && c.subjectKind !== "anonymous" && twins.has(titleText(c)) ? subjectText(c) : null;
+    const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
+    const key = JSON.stringify([endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -991,6 +1015,8 @@ export async function inbox(main) {
   document.fonts?.ready.then(evenRows);
   const drawList = () => {
     const focused = [...nodes].find(([, el]) => el.contains(document.activeElement))?.[0];
+    const titles = items.map(titleText);
+    twins = new Set(titles.filter((t, i) => titles.indexOf(t) !== i));
     const wanted = items.map(itemOf);
     for (const [id, el] of nodes) {
       if (!items.some((c) => c.id === id)) {
@@ -1015,6 +1041,8 @@ export async function inbox(main) {
     listPane.classList.toggle("ib-bare", !items.length && !filtered && !used);
     evenRows();
     more.hidden = !cursor;
+    if (pickButton) pickButton.hidden = !items.length;
+    if (picking && !items.length) pick(false);
     drawBulk();
     const place = openId ? items.findIndex((c) => c.id === openId) : -1;
     if (place >= 0) openRow = { id: openId, key: listKey, at: place, item: items[place] };
@@ -1185,7 +1213,7 @@ export async function inbox(main) {
           )
         : null,
       // What the actions for the requests ticked stand in for; the notices over it stay.
-      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
+      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, pickButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
     ),
     list,
     more,

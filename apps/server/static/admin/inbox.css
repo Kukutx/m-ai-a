@@ -171,7 +171,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-item:hover .ib-check,.ib-check:focus-visible,.ib-check:checked,.ib-list:has(.ib-check:checked) .ib-check{opacity:1}
 /* Touch: no hover, so every control shows, and each is at least 44 px tall. */
 @media (hover:none){
-  .ib-item .ib-check{opacity:1;width:24px;height:24px;margin:0 4px 0 0}
+  /* No tick box until «Select» asks for them (inbox.js pick): then at the end of the row's last line, so the lines over
+     it stay as they are, and a tap anywhere on the row ticks it. */
+  .ib-list:not(.picking) .ib-check{display:none}
+  .ib-list.picking .ib-check{position:absolute;inset:auto 12px 8px auto;margin:0;opacity:1;width:24px;height:24px}
+  .ib-list.picking :is(.ib-line3,.ib-text:last-child>.ib-line2){padding-inline-end:36px}
+  .ib-list.picking .ib-open{pointer-events:none}
   .qr-keys{display:none}
   .ib-item{padding-top:10px;padding-bottom:10px}
   .ib-view,.ib-more>summary{min-height:44px;display:flex;align-items:center}
@@ -185,6 +190,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-open{flex:1;min-width:0;display:grid;align-content:start;gap:3px;color:var(--fg);text-decoration:none}
 .ib-open::after{content:"";position:absolute;inset:0;border-radius:var(--radius-control)}
 .ib-check{position:relative;z-index:1}
+/* «Select», where there is no pointer to show a row's box: the word where the list has the width of a phone, else its icon. */
+.ib-pick{display:none}
+@media (hover:none){.ib-pick:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}}
+.ib-pick>span{display:none}
+@media (22rem<=width<=900px){.ib-pick>.icon{display:none}.ib-pick>span{display:inline}}
 .ib-open:focus-visible{outline:none}
 .ib-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
 .ib-line1{display:flex;align-items:baseline;gap:8px;min-width:0}
@@ -226,7 +236,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    (the pane, or the conversation beside Details). */
 .ib-pane{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;--ib-pad:max(18px,calc((100cqi - 52rem) / 2))}
 .ib-pane>.notice{margin:10px var(--ib-pad,18px) 0}
-.ib-none{margin:auto;padding:40px 24px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;min-width:0;max-width:100%}
+/* Near the top too, beside what the list says: the column may be much taller than the window. */
+.ib-none{margin:0 auto;padding:clamp(40px,12vh,96px) 24px 40px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;min-width:0;max-width:100%}
 .ib-none>.icon{width:36px;height:36px;stroke-width:1.25;opacity:.55}
 .ib-none p{margin:0;max-width:32ch}
 .ib-none p:has(>.btn){max-width:100%}
@@ -431,18 +442,20 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-rail>.ib-rail-foot{grid-column:1/-1;margin-top:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:16px}
   /* The title and the bell, then the search and «Filters», in two columns; what narrows the list, named and removable. */
   .ib-listhead{gap:8px}
-  .ib-listtop{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+  .ib-listtop{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px}
   .ib-listtop>*{grid-column:1/-1}
   .ib-listtitle{display:contents}
-  .ib-listtitle>h2{grid-area:1/1;overflow:visible}
-  .ib-listtitle>.ib-bell{grid-area:1/2;justify-self:end}
-  .ib-listtop>.ib-search{grid-area:2/1}
-  .ib-listtitle>.ib-filters-btn{grid-area:2/2;margin:0}
+  .ib-listtitle>h2{grid-area:1/1/auto/3;overflow:visible}
+  .ib-listtitle>.ib-pick{grid-area:1/2;margin:0;padding-inline:6px}
+  .ib-listtitle>.ib-bell{grid-area:1/3;justify-self:end}
+  .ib-listtop>.ib-search{grid-area:2/1/auto/3}
+  .ib-listtitle>.ib-filters-btn{grid-area:2/3;margin:0}
   .ib-bare .ib-listtop{row-gap:0}
   .ib-bare .ib-filters-btn{height:0;min-height:0;padding-block:0;border-block:0}
   /* The bell and «Filters» end where the fields and the cards do: what shows of them, not the room around it. */
   .ib-listtitle>:is(.ib-bell,.ib-filters-btn){justify-content:flex-end;padding-inline:10px;margin-inline-end:-10px}
   .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>h2,.ib-listtop:not(:has(.ib-filters-btn))>.ib-search{grid-column:1/-1}
+  @media (hover:none){.ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1}}
   .ib-chips{display:flex}
   /* The conversation's column is narrow here too: who asks and where from take its whole width, «Show all» beside
      the wait (as on a phone, below). */
@@ -596,7 +609,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-listtitle>.btn~.btn{margin-left:0}
 .ib-listtitle>.ib-bell{padding:4px 8px;color:var(--muted)}
 .ib-listtitle>.ib-bell.on{background:none;color:var(--accent)}
-.ib-bell .icon{width:18px;height:18px}
+:is(.ib-bell,.ib-pick) .icon{width:18px;height:18px}
 .ib-alerts-offer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 var(--space-1);padding:4px 4px 4px var(--space-3)}
 .ib-alerts-offer>.btn{padding:4px 12px}
 .ib-alerts-offer>.ib-x{opacity:1;width:32px;height:32px;font-size:1.25rem;line-height:1}

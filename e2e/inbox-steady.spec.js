@@ -563,6 +563,8 @@ async function withNotices(page, opensAt = new Date(Date.now() + 5 * 24 * 60 * M
 }
 const SMALL_PHONE = { width: 360, height: 640 };
 const HALF = { width: 950, height: 990 };
+/** The same window with the screen at 125 %. */
+const HALF_ENLARGED = { width: 760, height: 790 };
 
 test("a view with no request has no search and no filters over it, and says so near the top; the first request brings them back and moves nothing that stays", async ({ page }) => {
   test.setTimeout(120_000);
@@ -572,7 +574,7 @@ test("a view with no request has no search and no filters over it, and says so n
   let empty = true;
   await page.route(/\/v1\/admin\/conversations\?/, (r) => (empty ? r.fulfill({ json: { items: [], nextCursor: null } }) : r.continue()));
   await add("La prima richiesta", 1);
-  for (const size of [SMALL_PHONE, PHONE, HALF, LAPTOP]) {
+  for (const size of [SMALL_PHONE, PHONE, HALF_ENLARGED, HALF, LAPTOP]) {
     empty = true;
     await page.setViewportSize(size);
     const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
@@ -585,6 +587,11 @@ test("a view with no request has no search and no filters over it, and says so n
     await expect(size === LAPTOP ? shown.locator('.ib-rail [data-view="active"]') : shown.locator(".ib-views-btn"), what).toBeVisible();
     const [head, line] = [await shown.locator(".ib-listhead").boundingBox(), await says.locator("span").first().boundingBox()];
     expect(line.y - head.y - head.height, `${what}: from the head of the list to what it says`).toBeLessThanOrEqual(48);
+    // Beside it, the other column's sentence near the top too.
+    if (size.width > 900) {
+      const [pane, sign] = [await shown.locator(".ib-pane").boundingBox(), await shown.locator(".ib-none > .icon").boundingBox()];
+      expect(sign.y - pane.y, `${what}: from the top of the other column to what it says`).toBeLessThanOrEqual(100);
+    }
     await expectAccessible(page, { include: ".ib-listpane" });
     await watch(page, { title: { at: size === LAPTOP ? ".ib-listtitle h2" : ".ib-views-btn" }, bell: { at: ".ib-bell" }, offer: { at: ".ib-alerts-offer" }, hours: { at: ".ib-listhead > .notice.warn" } });
     empty = false;
@@ -633,8 +640,9 @@ test("over the list the alerts are offered on one line and the closed hours said
     expect(Math.abs(bell.right - card.right), `${what}: the bell`).toBeLessThanOrEqual(3);
     expect(Math.abs(o.x + o.width - card.right), `${what}: the offer`).toBeLessThanOrEqual(1);
     expect(Math.abs(views.right - search.right), `${what}: the fields`).toBeLessThanOrEqual(1);
-    // No frame in a frame: a card is as wide as the page's text.
-    expect(card.width, what).toBeGreaterThanOrEqual((await page.evaluate(() => document.documentElement.clientWidth)) - 32);
+    // No frame in a frame: a card is as wide as the page's title over it.
+    const [wide, room] = await shown.evaluate((page) => [".ib-item", ".page-head"].map((at) => page.querySelector(at).getBoundingClientRect().width));
+    expect(Math.abs(wide - room), what).toBeLessThanOrEqual(1);
   }
   // Refused by the browser: said under the line, and the offer stays.
   const shown = shownPage(page);
@@ -648,19 +656,20 @@ test("over the list the alerts are offered on one line and the closed hours said
   await expect((await inboxAt(page, "#/inbox?tab=waiting&groups=all")).locator(".ib-alerts-offer")).toHaveCount(0);
 });
 
-test("in a window of 950 px the page is one box, and the availability, the alerts and the quick replies are in one panel behind the list's title, each with its sign", async ({ page, request }) => {
+test("in a window of 950 px, or of 760, the page is one box, and the availability, the alerts and the quick replies are in one panel behind the list's title, each with its sign", async ({ page, request }) => {
   await signInAs(page, "admin", { lang: "it" });
-  await page.setViewportSize(HALF);
   await add("Avviso TARI", 5);
   try {
-    for (const frame of [NO_FRAME, FRAME]) {
+    for (const [size, frame] of [[HALF, NO_FRAME], [HALF, FRAME], [HALF_ENLARGED, FRAME]]) {
+      await page.setViewportSize(size);
       await api(request)("PATCH", "/settings/console-frame", frame);
       const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
       const names = ["Disponibile", "Avvisi", "Senza risposta dopo", "Risposte rapide"];
       const rail = shown.locator(".ib-rail");
       await expect(rail).toBeHidden();
-      // The list and the conversation fill the one box there is.
-      const boxes = await shown.locator(".ib").evaluate((ib) => {
+      // The list and the conversation fill the one box there is; where only one of them shows, there is none.
+      if (size === HALF_ENLARGED) expect(await shown.locator(".ib-listpane").evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+      const boxes = size === HALF_ENLARGED ? { top: [], bottom: [], left: 0, right: 0, side: 0 } : await shown.locator(".ib").evaluate((ib) => {
         const r = (el) => el.getBoundingClientRect();
         const [b, l, p] = [r(ib), r(ib.querySelector(".ib-listpane")), r(ib.querySelector(".ib-pane"))];
         return { top: [l.top - b.top, p.top - b.top], bottom: [b.bottom - l.bottom, b.bottom - p.bottom], left: l.left - b.left, right: b.right - p.right, side: p.left - l.right };
