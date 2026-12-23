@@ -250,6 +250,9 @@ export async function conversations(main) {
       const n = fresh.length;
       if (n && newPill.hidden) announce(plural(n, tx("{0} new conversation in this list.", fmtNumber(n)), tx("{0} new conversations in this list.", fmtNumber(n))));
       newPill.hidden = !n;
+      // Under the page's own heading, which stays at the top while one scrolls (not on a phone).
+      const head = main.closest(".page")?.querySelector(".page-head");
+      newPill.parentElement.style.setProperty("--head-h", head && getComputedStyle(head).position === "sticky" ? `${head.offsetHeight}px` : "0px");
       if (n) newPill.textContent = plural(n, tx("{0} new conversation ↑", fmtNumber(n)), tx("{0} new conversations ↑", fmtNumber(n)));
       // As soon as nobody is at a row any more.
       looking = setTimeout(comeIn, 1000);

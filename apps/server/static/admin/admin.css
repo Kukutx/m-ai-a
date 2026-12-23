@@ -466,7 +466,7 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .cv-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
 .cv-foot>[aria-live]:not(:empty){padding-block:var(--space-2)}
 /* New conversations while one reads further down: a way to them, over the list, which does not move (as the Inbox's .ib-newpill). */
-.cv-new-at{position:sticky;top:var(--space-3);height:0;z-index:3;display:flex;justify-content:center;align-items:flex-start}
+.cv-new-at{position:sticky;top:calc(var(--head-h,0px) + var(--space-2));height:0;z-index:3;display:flex;justify-content:center;align-items:flex-start}
 @media (max-width:900px){.cv-new-at{top:calc(var(--mobilebar-h,56px) + var(--space-2))}}
 .cv-new{border-radius:999px;box-shadow:var(--shadow-md)}
 table.cv-list>tbody>tr.cv-fresh{animation:cv-fresh 4s ease-out}

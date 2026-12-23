@@ -165,6 +165,7 @@ test("someone who reads conversations and does not answer them sees it at once t
 
 test("a message alone brings its request to the top of those in progress, and asks for nothing where only requests that wait show", async ({ page, request }) => {
   await signInAs(page, "agent");
+  await inboxFollowed(page, request);
   const people = [await visitor(request, "Chi scrive"), await visitor(request, "Chi non scrive")];
   for (const v of people) {
     await v.asks();
@@ -200,7 +201,6 @@ test("a request made before writing anything gets its title from what the person
 });
 
 test("the events of an older server, which do not say what changed, are read as a change of the request", async ({ page }) => {
-  await signInAs(page, "agent");
   // The stream closes at once; opened again from where it was, it tells of a change as such a server does. Nothing else
   // makes the page read: it goes on.
   let opened = 0;
@@ -215,6 +215,7 @@ test("the events of an older server, which do not say what changed, are read as 
     }
     await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body }).catch(() => {});
   });
+  await signInAs(page, "agent");
   await inboxOpen(page);
   await expect.poll(() => opened, { timeout: 10_000 }).toBe(2);
   go();
@@ -355,7 +356,7 @@ test("with a dialog open nothing changes under it, nor is asked; closed, the lis
   await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
 });
 
-for (const focus of ["in the reply", "nowhere"]) {
+for (const focus of ["in the page", "in the menu"]) {
   test(`asked whether to leave what one is writing, nothing changes by itself; staying, with the focus ${focus}, the page has what came once, and the reply stays with its request`, async ({ page, request }) => {
     await signInAs(page, "agent");
     const asked = requests(page);
@@ -366,19 +367,18 @@ for (const focus of ["in the reply", "nowhere"]) {
     await inboxOpen(page, `#/inbox?tab=waiting&c=${a.id}`);
     const reply = shownIn(page).locator(".ib-input");
     await reply.fill("Buongiorno, la sua pratica");
-    if (focus === "nowhere") await page.evaluate(() => document.activeElement.blur());
     const at = page.url();
     // How many times a page takes the place of another.
     await page.evaluate(() => {
       window.__drawn = 0;
       new MutationObserver((all) => (window.__drawn += all.flatMap((m) => [...m.addedNodes]).filter((n) => n.matches?.("section.page")).length)).observe(document.querySelector("main"), { childList: true });
     });
-    // Another request is chosen (a link, or the address itself): the address names it already, and the question opens.
-    if (focus === "nowhere") await page.evaluate((id) => (location.hash = `#/inbox?tab=waiting&c=${id}`), b.id);
+    // Another request, or another page in the menu, is chosen: the address names it already, and the question opens.
+    if (focus === "in the menu") await page.locator('.nav [data-view="conversations"]').click();
     else await row(page, b.id).locator(".ib-open").click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    expect(page.url()).toContain(b.id);
+    expect(page.url()).toContain(focus === "in the menu" ? "#/conversations" : b.id);
     // Meanwhile a colleague takes the one being answered, and someone else asks for a person: the stream tells of both.
     const since = Date.now();
     const res = await page.request.post(`/v1/admin/conversations/${a.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Maria Rossi", force: true } });
@@ -396,13 +396,14 @@ for (const focus of ["in the reply", "nowhere"]) {
     expect(await page.evaluate(() => window.__drawn)).toBe(0);
     const open = shownIn(page).locator(".ib-head h2");
     await expect(open).toHaveText("Quella a cui rispondo");
-    // They stay: what came meanwhile is there at once, and what they wrote is still for the same person.
+    // They stay: what came meanwhile is there at once, and what they wrote is still for the same person. Someone at the page
+    // reads what changed in it above it, and nothing moves; for anyone else it is drawn again, once.
     await dialog.getByRole("button", { name: "Keep editing" }).click();
     await expect(row(page, c.id)).toBeVisible({ timeout: 2500 });
-    if (focus === "nowhere") await expect(shownIn(page).locator(".ib-head")).toContainText("Maria Rossi", { timeout: 2500 });
+    if (focus === "in the menu") await expect(shownIn(page).locator(".ib-head")).toContainText("Maria Rossi", { timeout: 2500 });
     else await expect(shownIn(page).locator(".ib-stale")).toBeVisible({ timeout: 2500 });
     await page.waitForTimeout(3000);
-    expect(await page.evaluate(() => window.__drawn)).toBe(focus === "nowhere" ? 1 : 0);
+    expect(await page.evaluate(() => window.__drawn)).toBe(focus === "in the menu" ? 1 : 0);
     expect(page.url()).toBe(at);
     await expect(open).toHaveText("Quella a cui rispondo");
     await expect(reply).toHaveValue("Buongiorno, la sua pratica");
@@ -543,7 +544,7 @@ test("Overview's figures and «Needs attention» follow, in place: nothing else 
   await signInAs(page, "analyst");
   await page.goto("/admin/#/overview");
   const waiting = shownIn(page).locator(".attention li").filter({ hasText: /waiting for a person/ });
-  await expect(shownIn(page).locator(".figures .kpi")).toHaveCount(5);
+  await expect(shownIn(page).locator(".figures").first().locator(".kpi")).toHaveCount(5);
   const said = async () => Number((await waiting.count()) ? await waiting.locator(".badge").textContent() : 0);
   const before = await said();
   const handed = shownIn(page).locator('.figures a.kpi[href="#/inbox"]');
@@ -605,6 +606,8 @@ test.describe("Conversations", () => {
       await next.asks();
       await expect(pill).toHaveText("1 new conversation ↑", { timeout: SOON + 4000 });
       await expect(pill).toBeInViewport({ ratio: 1 });
+      // Nothing over it: neither the page's heading nor the phone's bar.
+      expect(await pill.evaluate((b) => [0.1, 0.5, 0.9].every((y) => b.contains(document.elementFromPoint(b.getBoundingClientRect().x + b.offsetWidth / 2, b.getBoundingClientRect().y + b.offsetHeight * y))))).toBe(true);
       expect(await place()).toEqual(before);
       await pill.click();
       await expect(rows(page).first()).toContainText("Quella dopo");
@@ -635,7 +638,7 @@ test.describe("Conversations", () => {
     await mine.locator(".cell-btn").focus();
     await expect(mine.locator(".badge")).toHaveCount(0);
     await v.asks();
-    await expect(mine.locator(".cv-title .badge")).toHaveText(/waiting/i, { timeout: SOON });
+    await expect(mine.locator(".cv-title .badge")).toHaveText("Handoff requested", { timeout: SOON });
     await expect(mine.locator(".cell-btn")).toBeFocused();
     // A search: only what it finds.
     const search = shownIn(page).getByRole("searchbox");
