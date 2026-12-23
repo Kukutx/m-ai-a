@@ -77,11 +77,10 @@ export const cookieSession = () => current;
 
 /** How long a request about who is signed in may take: with no answer by then the server counts as busy. */
 const ANSWER_MS = 15_000;
-export class NoAnswer extends Error {}
-/** `answer`, or NoAnswer once it has taken too long. */
+/** `answer`, or an error once it has taken too long. */
 export function inTime(answer) {
   let timer;
-  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new NoAnswer("no answer in time")), ANSWER_MS)));
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("no answer in time")), ANSWER_MS)));
   return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
 /**
