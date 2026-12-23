@@ -367,7 +367,7 @@ function render(error) {
     new ResizeObserver(() => bar.offsetHeight && document.documentElement.style.setProperty("--mobilebar-h", `${bar.offsetHeight}px`)).observe(bar);
   watchWaiting();
   // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
-  mountHelp();
+  mountHelp(VIEWS);
   // The side menu's edge to pull and the button that folds it (lib/side.js).
   mountSide();
   // The side menu moves with the page, when the window is shorter than it (lib/menu.js).

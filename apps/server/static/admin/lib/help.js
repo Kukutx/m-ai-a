@@ -1,10 +1,12 @@
-// The console's help (1.0.55): a panel that answers questions about using the console from the user guide of the
-// version installed (a written answer when the organisation has a model connection of its own, else the guide's parts
-// that fit), and the notice of what changed in the version installed, once per person and version.
+// The console's help (1.0.55; a conversation since 1.0.59): a panel beside the page that answers questions about using the
+// console from the user guide of the version installed (a written answer when the organisation has a model connection of its
+// own, else the lines of the guide that fit), and the notice of what changed in the version installed, once per person and
+// version. The conversation is only in this tab: kept while the panel is closed and from page to page, gone at sign-out.
 import { LANG, tx } from "./i18n.js";
 import { answerNode, loadMarkdown } from "./markdown.js";
 import { onIdentityChange } from "./session.js";
-import { announce, api, errorText, h, icon, modal, notice } from "./ui.js";
+import { lendRoom } from "./side.js";
+import { announce, api, currentPage, errorText, h, icon, modal, notice, roleName, supportLine } from "./ui.js";
 
 const svg = (d) => {
   const el = icon("");
@@ -13,36 +15,52 @@ const svg = (d) => {
 };
 const NEW_ICON = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6h.01";
 
-/** The title of the page open, for the question's context. */
-const pageTitle = () => document.querySelector("#page-title")?.textContent?.trim() || null;
+/** The page open, for the question's context: its title and its id. */
+const pageOpen = () => ({ page: document.querySelector("#page-title")?.textContent?.trim().slice(0, 120) || null, pageId: currentPage().slice(0, 40) || null });
 
 /** Text of a part's place in the guide: «Guida per gli amministratori › Base di conoscenza › Caricare file». */
 const placeOf = (part) => [part.guide, ...part.path].join(" › ");
+const nameOf = (part) => part.path.at(-1) ?? part.guide;
 
 // ------------------------------------------------------------------ the help panel
 
+/** The panel is on the page's side and the page beside it (help.css); narrower, it covers part of the page, on a phone all of it. */
+const BESIDE = "(min-width: 901px)";
+const COVERS = "(max-width: 600px)";
+/** In a window this narrow (1650 px, more with large text) the side menu folds to its icons while the panel is open: the page keeps 900 px and more from 1366 on. */
+const TIGHT = "(max-width: 103rem)";
+/** The guide's parts show under the question when the written answer takes longer than this: ms. */
+const SLOW = 4000;
+/** The turns sent along with a question. */
+const TURNS = 3;
+
 let panel = null;
 let opener = null;
-/** The question shown, so an answer that comes after a newer question (or after a sign-out) is dropped. */
-let asked = 0;
-/** Where the panel covers the whole page (help.css): a phone. */
-let phone = null;
-/** Whether the page is inert under the panel now (changed only when that changes). */
+/** The conversation: what was asked and answered, oldest first. */
+let turns = [];
+/** The conversation open: ended by «New question» and by a sign-out, which drop the answers still on their way. */
+let talk = new AbortController();
+/** The console's pages (lib/pages.js), given by admin.js: imported here they would come round to this file. */
+let views = {};
+/** The panel follows the window and the page. */
+let follows = false;
+/** The page under the panel is out of reach now. */
 let covering = false;
+const media = (query) => typeof matchMedia === "function" && matchMedia(query).matches;
 
 const isOpen = () => !!panel?.isConnected && !panel.hidden;
 
 /**
- * On a phone the open panel covers the page: the page is inert meanwhile, so neither the keyboard's focus nor a screen
- * reader reaches what is hidden under it. Beside the page on a wide screen, the page stays usable.
+ * What the open panel asks of the page: beside it, the room of the menu's words when there is little (lib/side.js); over
+ * all of it on a phone, that nothing under it is reached by the keyboard or a screen reader.
  */
-function coverPage() {
-  const on = isOpen() && !!phone?.matches;
-  if (on === covering) return;
-  covering = on;
-  const page = document.getElementById("app");
-  if (on) page?.setAttribute("inert", "");
-  else page?.removeAttribute("inert");
+function placePanel() {
+  const open = isOpen();
+  lendRoom(open && media(BESIDE) && media(TIGHT));
+  const covers = open && media(COVERS);
+  if (covers === covering) return;
+  covering = covers;
+  for (const el of panel.parentElement?.children ?? []) if (el !== panel) covers ? el.setAttribute("inert", "") : el.removeAttribute("inert");
 }
 
 /** The Help buttons say whether the panel is open, and which panel they open once it exists. */
@@ -54,93 +72,176 @@ function syncButtons() {
   }
 }
 
-function closePanel() {
+function closePanel({ focus = true } = {}) {
   if (!isOpen()) return;
   panel.hidden = true;
-  coverPage();
+  placePanel();
   syncButtons();
-  if (opener?.isConnected) opener.focus();
+  if (focus && opener?.isConnected) opener.focus();
+}
+
+function endTalk() {
+  talk.abort();
+  talk = new AbortController();
+  turns = [];
 }
 
 /**
- * Removes the panel with the question, the answer and what was asked before: whoever signs in next (after signing out,
- * switching organization or another person's session) starts from an empty one, and an answer still on its way is dropped.
+ * Removes the panel and the conversation: whoever signs in next (after signing out, switching organization or another
+ * person's session) starts from an empty one, and an answer still on its way is dropped.
  */
 export function resetHelp() {
-  panel?.remove();
-  panel = null;
+  endTalk();
   opener = null;
-  asked++;
-  coverPage();
+  if (!panel) return;
+  panel.hidden = true;
+  placePanel();
+  panel.remove();
+  panel = null;
   syncButtons();
 }
 onIdentityChange(resetHelp);
 
-/** One part of the guide, closed: its place as the summary, its text inside. `n`: its number in the answer. */
-function partNode(part, md, n = null) {
+/** A part of the guide: its name and place, then the lines that fit, with the rest one click away. */
+function partText(part, md) {
+  const box = h("div", { class: "help-text" }, answerNode(part.excerpt || part.content, md));
+  if (part.excerpt && part.excerpt !== part.content)
+    box.append(h("button", { class: "btn ghost help-whole", type: "button", onclick: () => box.replaceChildren(answerNode(part.content, md)) }, tx("Show the whole part")));
+  return box;
+}
+const partNode = (part, md) =>
+  h("details", { class: "help-part" }, h("summary", {}, h("span", { class: "help-place" }, h("span", { text: nameOf(part) }), h("small", { class: "muted", text: placeOf(part) }))), partText(part, md));
+
+/** Where an answer comes from, in one line; opened, the parts of the guide. */
+function sources(parts, md) {
+  if (!parts.length) return null;
+  return h("details", { class: "help-from" }, h("summary", { text: tx("From the guide: {0}", parts.map(nameOf).join(", ")) }), h("div", { class: "help-parts" }, parts.map((p) => partNode(p, md))));
+}
+
+/** The pages an answer is about: a button to each this person can open, and who can do what they cannot. */
+function pageLinks(pages = []) {
+  const here = currentPage();
+  const known = pages.filter((p) => Object.hasOwn(views, p.page));
+  const open = known.filter((p) => p.open && p.page !== here);
+  const others = known.find((p) => p.open && p.roles.length);
+  if (!open.length && !others) return null;
   return h(
-    "details",
-    { class: "help-part" },
-    h("summary", {}, n ? h("span", { class: "help-num", text: `[${n}]` }) : null, h("span", { class: "help-place" }, h("strong", { text: part.path.at(-1) ?? part.guide }), h("small", { class: "muted", text: placeOf(part) }))),
-    answerNode(part.content, md),
+    "div",
+    { class: "help-pages" },
+    open.map((p) => h("a", { class: "btn", href: `#/${p.page}`, onclick: () => media(COVERS) && closePanel({ focus: false }) }, tx("Open {0}", views[p.page].title))),
+    others ? h("p", { class: "muted small", text: tx("Changes there are made by: {0}.", others.roles.map(roleName).join(", ")) }) : null,
   );
 }
 
-/** What the panel shows for a question: the answer, or why there is none, then the guide's parts. */
-async function show(out, question, run) {
-  const md = await loadMarkdown();
-  const head = h("p", { class: "help-question", dir: "auto" }, h("span", { class: "muted small", text: tx("Your question") }), h("span", { text: question }));
-  const waiting = h("div", { class: "loading help-waiting", role: "status" }, h("span", { class: "spinner" }), tx("Looking in the guide…"));
-  out.replaceChildren(head, waiting);
-  const page = pageTitle();
-  // The guide's parts come at once; the written answer, when a model writes one, after them. Both in the body, never in
-  // the address: proxies keep addresses in their logs.
-  const search = api("POST", "/help/search", { q: question, lang: LANG, page }).catch(() => null);
-  const ask = api("POST", "/help/ask", { question, lang: LANG, page });
-  const early = await search;
-  if (run !== asked) return;
-  if (early?.parts?.length) {
-    waiting.lastChild.textContent = tx("Writing the answer…");
-    out.append(h("h3", { class: "help-sub", text: tx("In the guide") }), h("div", { class: "help-parts" }, early.parts.map((p) => partNode(p, md))));
-  }
-  let r;
+/** Why there is no written answer. */
+function whyNot(r) {
+  if (r.reason === "other_role") return tx("Your role does not open this. Ask someone who is: {0}.", (r.pages[0]?.roles ?? []).map(roleName).join(", "));
+  return (
+    {
+      no_match: tx("The guide does not say anything about this. Try other words."),
+      no_model: tx("Here is what the guide says."),
+      timeout: tx("The written answer did not arrive in time. Here is what the guide says."),
+      not_in_guide: tx("The guide does not answer this. These parts are the closest."),
+      limit: tx("Today's written answers are used up. Here is what the guide says."),
+    }[r.reason] ?? tx("The written answer did not arrive. Here is what the guide says.")
+  );
+}
+
+/** What is under a question: the answer with its pages and its source, or the guide's own lines. */
+function answered(r, md) {
+  const links = pageLinks(r.pages);
+  if (r.answer) return [h("div", { class: "help-text" }, answerNode(r.answer, md)), links, sources(r.sources, md)];
+  const why = h("p", { class: "help-why", text: whyNot(r) });
+  // The support contact of Settings, where the guide has nothing to say.
+  const support = r.reason === "no_match" || r.reason === "not_in_guide" ? supportLine() : null;
+  if (r.reason === "other_role" || r.reason === "no_match") return [why, links, support];
+  if (r.reason === "not_in_guide") return [why, h("div", { class: "help-parts" }, r.more.slice(0, 3).map((p) => partNode(p, md))), links, support];
+  const [first, ...rest] = r.more;
+  return [
+    why,
+    first ? h("div", { class: "help-first" }, h("h3", { text: nameOf(first) }), partText(first, md)) : null,
+    links,
+    rest.length ? h("details", { class: "help-from" }, h("summary", { text: tx("Also in the guide") }), h("div", { class: "help-parts" }, rest.map((p) => partNode(p, md)))) : null,
+  ];
+}
+
+/** Brings a question to the top of the conversation, so its answer grows under it and nothing moves while it is read. */
+function toTop(el) {
+  const out = panel?.querySelector(".help-out");
+  if (out) out.scrollTop += el.getBoundingClientRect().top - out.getBoundingClientRect().top - 12;
+}
+
+async function ask(question) {
+  const { signal } = talk;
+  const out = panel.querySelector(".help-thread");
+  const status = h("p", { class: "loading help-waiting" }, h("span", { class: "spinner" }), h("span", { text: tx("Looking in the guide…") }));
+  const body = h("div", { class: "help-answer" }, status);
+  const turn = h("section", { class: "help-turn" }, h("h3", { class: "help-question", dir: "auto", text: question }), body);
+  panel.querySelector(".help-start").hidden = true;
+  panel.querySelector(".help-new").hidden = false;
+  out.append(turn);
+  toTop(turn);
+  announce(tx("Looking in the guide…"));
+  const where = { lang: LANG, ...pageOpen() };
+  const history = turns.slice(-TURNS);
+  // All in the body, never in the address: proxies keep addresses in their logs.
+  const slow = setTimeout(async () => {
+    const early = await api("POST", "/help/search", { q: question, before: history.at(-1)?.question ?? null, ...where }).catch(() => null);
+    const md = await loadMarkdown();
+    if (signal.aborted || !status.isConnected || !early?.parts?.length) return;
+    status.lastChild.textContent = tx("Still writing the answer. Meanwhile, in the guide:");
+    body.append(h("div", { class: "help-parts help-early" }, early.parts.slice(0, 3).map((p) => partNode(p, md))));
+  }, SLOW);
+  signal.addEventListener("abort", () => clearTimeout(slow));
+  let nodes;
+  let r = null;
   try {
-    r = await ask;
+    const [answer, md] = await Promise.all([api("POST", "/help/ask", { question, history, ...where }), loadMarkdown()]);
+    r = answer;
+    nodes = answered(r, md);
   } catch (err) {
-    if (run !== asked) return;
-    waiting.replaceWith(notice(errorText(err), true));
-    return;
+    nodes = [notice(errorText(err), true)];
+  } finally {
+    clearTimeout(slow);
   }
-  if (run !== asked) return;
-  const parts = [];
-  if (r.answer) {
-    parts.push(h("div", { class: "help-answer" }, answerNode(r.answer, md)));
-    if (r.sources.length) parts.push(h("h3", { class: "help-sub", text: tx("Sources in the guide") }), h("div", { class: "help-parts" }, r.sources.map((p, i) => partNode(p, md, i + 1))));
-    if (r.more.length) parts.push(h("h3", { class: "help-sub", text: tx("Also in the guide") }), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))));
-    announce(tx("Answer ready"));
-  } else {
-    const why = {
-      no_match: tx("The guide has nothing on this. Try other words, or the name of the page."),
-      no_model: tx("No AI model of your organization answers here, so there is no written answer: these are the parts of the guide that fit."),
-      timeout: tx("The AI model did not answer in time: these are the parts of the guide that fit."),
-      not_in_guide: tx("Not found in the guide. These are the parts closest to your question."),
-      limit: tx("Your organization's written answers for today are used up: these are the parts of the guide that fit."),
-    }[r.reason] ?? tx("The AI model did not answer: these are the parts of the guide that fit.");
-    parts.push(h("p", { class: "help-why muted", text: why }));
-    if (r.more.length) parts.push(h("h3", { class: "help-sub", text: tx("In the guide") }), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))));
-    announce(r.more.length ? tx("{0} parts of the guide found", r.more.length) : tx("Nothing found in the guide"));
-  }
-  out.replaceChildren(head, ...parts);
+  if (signal.aborted) return;
+  // A part being read stays open under the answer.
+  const reading = body.querySelector(".help-early details[open]");
+  body.replaceChildren(...nodes.filter(Boolean), ...(reading ? [reading] : []));
+  if (r) turns.push({ question, answer: (r.answer ?? r.more[0]?.excerpt ?? "").slice(0, 4000) });
+  announce(r?.answer ? tx("Answer ready") : (body.textContent ?? "").slice(0, 200));
+}
+
+/** The questions to start from on the page open (help/starters.ts on the server). */
+async function offer() {
+  const box = panel?.querySelector(".help-starters");
+  if (!box || turns.length) return;
+  const { pageId } = pageOpen();
+  if (box.dataset.page === pageId) return;
+  box.dataset.page = pageId ?? "";
+  const list = await api("GET", `/help/starters?${new URLSearchParams({ lang: LANG, page: pageId ?? "" })}`).catch(() => null);
+  if (box.dataset.page !== (pageId ?? "")) return;
+  box.replaceChildren(...(list?.questions ?? []).map((q) => h("button", { class: "btn help-starter", type: "button", onclick: () => void ask(q) }, q)));
+}
+
+function newQuestion() {
+  endTalk();
+  panel.querySelector(".help-thread").replaceChildren();
+  panel.querySelector(".help-start").hidden = false;
+  panel.querySelector(".help-new").hidden = true;
+  delete panel.querySelector(".help-starters").dataset.page;
+  void offer();
+  panel.querySelector("#help-q").focus();
 }
 
 function buildPanel() {
-  const input = h("textarea", { id: "help-q", rows: "2", maxlength: "1000", dir: "auto", placeholder: tx("For example: how do I add a website to the knowledge?") });
-  const out = h("div", { class: "help-out" }, h("p", { class: "muted", text: tx("Ask how to do something in the console. The answer comes from the user guide of this version.") }));
+  const input = h("textarea", { id: "help-q", rows: "1", maxlength: "1000", dir: "auto", "aria-label": tx("Your question"), placeholder: tx("Ask how to do something") });
   const submit = (e) => {
     e?.preventDefault();
     const q = input.value.trim();
     if (!q) return input.focus();
-    void show(out, q, ++asked);
+    input.value = "";
+    void ask(q);
   };
   // Enter asks, Shift+Enter starts a new line (as in a chat).
   input.addEventListener("keydown", (e) => {
@@ -154,38 +255,47 @@ function buildPanel() {
     h(
       "div",
       { class: "help-top" },
-      h("h2", { id: "help-title" }, icon("help"), tx("Help")),
-      h("button", { class: "btn icon-btn", type: "button", onclick: closePanel, "aria-label": tx("Close"), title: tx("Close") }, icon("close")),
+      h("h2", { id: "help-title", tabindex: "-1" }, icon("help"), tx("Help")),
+      h("button", { class: "btn ghost help-new", type: "button", hidden: true, onclick: newQuestion }, tx("New question")),
+      h("button", { class: "btn icon-btn ghost help-close", type: "button", onclick: () => closePanel(), "aria-label": tx("Close help"), title: tx("Close help") }, icon("close")),
     ),
-    h("form", { class: "help-ask", onsubmit: submit }, h("label", { for: "help-q", class: "help-label", text: tx("Your question") }), input, h("button", { class: "btn primary", type: "submit", text: tx("Ask") })),
-    out,
+    h(
+      "div",
+      { class: "help-out" },
+      h("div", { class: "help-start" }, h("p", { text: tx("How to use the console, from the guide of this version. Write it in your own words, or start here:") }), h("div", { class: "help-starters" })),
+      h("div", { class: "help-thread", role: "log", "aria-live": "off", "aria-label": tx("Questions and answers") }),
+    ),
+    h("form", { class: "help-ask", onsubmit: submit }, input, h("button", { class: "btn primary", type: "submit", text: tx("Ask") })),
   );
   box.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     e.stopPropagation();
     closePanel();
   });
-  // Leaving the page keeps the panel open: the next question is asked on the new one.
   return box;
 }
+
+/** Puts the panel after the menu in the shell just drawn. */
+const settlePanel = () => document.querySelector(".layout>.side-col")?.after(panel);
 
 /** Opens the help panel (beside the page, which stays usable; over it on a phone) or closes it when it is open. */
 export function toggleHelp(event) {
   if (isOpen()) return closePanel();
   opener = event?.currentTarget ?? document.activeElement;
-  if (!panel?.isConnected) {
-    panel = buildPanel();
-    document.body.append(panel);
-  }
-  if (!phone && typeof matchMedia === "function") {
-    phone = matchMedia("(max-width: 600px)");
-    // Turning the phone or resizing the window while the panel is open.
-    phone.addEventListener?.("change", coverPage);
+  panel ??= buildPanel();
+  if (!panel.isConnected) settlePanel();
+  if (!follows) {
+    follows = true;
+    // Turning the phone, or resizing the window, while the panel is open; another page open beside it.
+    window.addEventListener("resize", () => isOpen() && placePanel());
+    window.addEventListener("hashchange", () => isOpen() && void offer());
   }
   panel.hidden = false;
-  coverPage();
+  placePanel();
   syncButtons();
-  panel.querySelector("#help-q").focus();
+  void offer();
+  // A finger's keyboard would cover the questions to start from: there it opens when the field is touched.
+  panel.querySelector(media("(pointer: coarse)") ? "#help-title" : "#help-q").focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------------ what changed
@@ -247,8 +357,9 @@ function notesBanner(info) {
 
 // ------------------------------------------------------------------ in the shell
 
-/** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell). */
-export function mountHelp() {
+/** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell, with its pages). */
+export function mountHelp(pages) {
+  views = pages;
   const account = document.querySelector(".side .account");
   if (account && !document.querySelector(".side .help-open")) {
     account.before(h("div", { class: "help-entry" }, h("button", { class: "nav-item help-open", type: "button", onclick: toggleHelp }, icon("help"), h("span", { text: tx("Help") }))));
@@ -256,6 +367,13 @@ export function mountHelp() {
   const bar = document.querySelector(".mobilebar");
   if (bar && !bar.querySelector(".help-open")) {
     bar.append(h("button", { class: "btn ghost help-open", type: "button", "aria-label": tx("Help"), title: tx("Help"), onclick: toggleHelp }, icon("help")));
+  }
+  // The shell drawn again (another language, the brand): the open panel goes on beside the new one.
+  if (panel && !panel.isConnected) {
+    const open = !panel.hidden;
+    settlePanel();
+    covering = false;
+    if (open) placePanel();
   }
   syncButtons();
   void api("GET", "/me/whats-new")

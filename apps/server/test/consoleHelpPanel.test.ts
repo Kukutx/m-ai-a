@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * The console's Help panel and notice of what changed (static/admin/lib/help.js, 1.0.55), on happy-dom, in English:
- * whoever signs in next (after signing out, switching organization or another person's session) gets an empty panel,
+ * The console's Help panel (a conversation since 1.0.59) and notice of what changed (static/admin/lib/help.js), on
+ * happy-dom, in English: whoever signs in next (after signing out, switching organization or another person's session) gets an empty panel,
  * never the last person's question and answer; the Help buttons say whether it is open; the focus moves into it and
- * back; on a phone the page under it is inert; closing or reading the notice leaves the focus on the page.
+ * back; the conversation stays with the panel and from page to page; on a phone the page under it is inert; closing or reading the notice leaves the focus on the page.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -17,9 +17,10 @@ let requests: { method: string; url: string; body: unknown }[] = [];
 /** Requests answered at once, by path; the others wait for the test. */
 let auto: Record<string, unknown> = {};
 let phone = false;
-const phoneListeners: (() => void)[] = [];
 
-const PART = { id: "en/guide#add-a-website", guide: "Admin guide", path: ["Knowledge", "Add a website"], content: "Press **Add source**." };
+const PART = { id: "en/guide#add-a-website", guide: "Admin guide", path: ["Knowledge", "Add a website"], content: "Press **Add source**.\n\nThe rest of the part.", excerpt: "Press **Add source**." };
+/** The console's pages, as admin.js gives them. */
+const VIEWS = { widgets: { title: "Widgets" }, knowledge: { title: "Knowledge" }, team: { title: "Team" } };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();
@@ -57,7 +58,7 @@ beforeAll(async () => {
       return phone;
     },
     media: query,
-    addEventListener: (_: string, fn: () => void) => phoneListeners.push(fn),
+    addEventListener() {},
     removeEventListener() {},
   });
   (globalThis as Record<string, unknown>).matchMedia = media;
@@ -67,13 +68,12 @@ beforeAll(async () => {
 });
 
 /**
- * The console's shell as admin.js draws it in #app (the menu, the account menu, the phone's bar and the page); as
- * render() does, what is outside #app (the Help panel, dialogs) stays.
+ * The console's shell as admin.js draws it in #app: the menu, the account menu, the phone's bar and the page.
  */
 function drawShell() {
   if (!$("#app")) document.body.append(Object.assign(document.createElement("div"), { id: "app" }));
-  $("#app")!.innerHTML = `<div class="layout"><aside class="side"><nav class="nav"></nav>
-    <details class="account"><div class="account-menu"><button class="btn ghost" type="button">Sign out</button></div></details></aside>
+  $("#app")!.innerHTML = `<div class="layout"><div class="side-col"><aside class="side"><nav class="nav"></nav>
+    <details class="account"><div class="account-menu"><button class="btn ghost" type="button">Sign out</button></div></details></aside></div>
     <div><div class="mobilebar"><button class="btn ghost" type="button" aria-label="Menu">M</button></div>
     <main id="main" tabindex="-1"><section class="page"><h1 id="page-title">Widgets</h1></section></main></div></div>`;
 }
@@ -82,7 +82,8 @@ beforeEach(() => {
   sent = [];
   requests = [];
   phone = false;
-  auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] } };
+  auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] }, "/help/starters": { questions: ["How do I add a website?", "What is this page for?"] } };
+  location.hash = "#/widgets";
   document.body.replaceChildren();
   drawShell();
 });
@@ -93,28 +94,30 @@ afterEach(() => {
 
 /** Opens Help from the menu's button, asks `question` and answers it with `answer`. */
 async function askAndAnswer(question: string, answer: unknown) {
-  help.mountHelp();
-  const open = $(".side .help-open")!;
-  open.focus();
-  open.click();
+  if (!$(".help-panel") || $(".help-panel")!.hidden) {
+    help.mountHelp(VIEWS);
+    const open = $(".side .help-open")!;
+    open.focus();
+    open.click();
+  }
+  sent = [];
   const box = $("#help-q") as HTMLTextAreaElement;
   box.value = question;
   box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   const ask = await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent");
-  expect(ask.body).toMatchObject({ question, lang: "en", page: "Widgets" });
+  expect(ask.body).toMatchObject({ question, lang: "en", page: "Widgets", pageId: "widgets" });
   ask.answer(200, answer);
-  await until(() => $(".help-panel .help-out") && !$(".help-panel .help-waiting") && $(".help-panel .help-question"), "the answer drawn");
+  await until(() => !$(".help-panel .help-waiting") && $(".help-panel .help-turn"), "the answer drawn");
+  return ask.body as { history: unknown[] };
 }
 
 describe("the Help panel and whoever signs in next", () => {
   it("is removed with the question and the answer once whoever is signed in changes", async () => {
-    await askAndAnswer("How do I delete Mario Rossi's conversation?", { answer: "Open **Conversations** [1].", reason: null, sources: [PART], more: [] });
+    await askAndAnswer("How do I delete Mario Rossi's conversation?", { answer: "Open **Conversations**.", reason: null, sources: [PART], more: [], pages: [] });
     expect($(".help-panel")!.hidden).toBe(false);
     expect($(".help-panel")!.textContent).toContain("Mario Rossi");
     expect($(".help-panel .help-answer")!.textContent).toContain("Conversations");
-    // The question went in the bodies of the search and the question, never in an address (proxies log addresses).
-    const search = requests.find((r) => r.url.startsWith("/v1/admin/help/search"))!;
-    expect(search).toMatchObject({ method: "POST", url: "/v1/admin/help/search", body: { q: "How do I delete Mario Rossi's conversation?", lang: "en", page: "Widgets" } });
+    // The question went in the body, never in an address (proxies log addresses).
     for (const r of requests) for (const piece of ["Mario", "Rossi", encodeURIComponent("Mario Rossi")]) expect(r.url).not.toContain(piece);
 
     // Sign out, Switch organization or another person's session: changeIdentity() (lib/auth.js, lib/ui.js).
@@ -124,7 +127,7 @@ describe("the Help panel and whoever signs in next", () => {
 
     // The next person opens Help: an empty panel.
     drawShell();
-    help.mountHelp();
+    help.mountHelp(VIEWS);
     $(".side .help-open")!.click();
     const panel = $(".help-panel")!;
     expect(panel.hidden).toBe(false);
@@ -134,7 +137,7 @@ describe("the Help panel and whoever signs in next", () => {
   });
 
   it("drops an answer still on its way when the person signs out", async () => {
-    help.mountHelp();
+    help.mountHelp(VIEWS);
     $(".side .help-open")!.click();
     const box = $("#help-q") as HTMLTextAreaElement;
     box.value = "Where are the settings?";
@@ -143,7 +146,7 @@ describe("the Help panel and whoever signs in next", () => {
     session.changeIdentity();
     await settle();
     drawShell();
-    help.mountHelp();
+    help.mountHelp(VIEWS);
     $(".side .help-open")!.click();
     await settle();
     expect($(".help-panel")!.textContent).not.toContain("Where are the settings?");
@@ -152,19 +155,98 @@ describe("the Help panel and whoever signs in next", () => {
 });
 
 describe("the Help panel's search", () => {
-  it("searches with the whole question, a character outside the basic plane included (never cut in half)", async () => {
+  it("shows the guide's lines while a written answer takes long, searched with the whole question (never cut in half)", async () => {
     const question = `${"a".repeat(499)}😀 ${"b".repeat(300)}`;
-    await askAndAnswer(question, { answer: null, reason: "no_match", sources: [], more: [] });
+    help.mountHelp(VIEWS);
+    $(".side .help-open")!.click();
+    const box = $("#help-q") as HTMLTextAreaElement;
+    box.value = question;
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await until(() => $(".help-early"), "the guide's lines", 9000);
+    expect($(".help-early .help-place span")!.textContent).toBe("Add a website");
     const search = requests.find((r) => r.url === "/v1/admin/help/search")!;
+    expect(search).toMatchObject({ method: "POST", body: { lang: "en", page: "Widgets", pageId: "widgets" } });
     expect((search.body as { q: string }).q).toBe(question);
     // Well formed: no half of a surrogate pair left alone.
     expect((search.body as { q: string }).q.isWellFormed()).toBe(true);
+    // Opened to be read meanwhile, it is not taken away when the answer comes.
+    ($(".help-early details") as HTMLDetailsElement).open = true;
+    sent.find((r) => r.url.endsWith("/help/ask"))!.answer(200, { answer: "Press it.", reason: null, sources: [PART], more: [], pages: [] });
+    await until(() => !$(".help-waiting"), "the answer drawn");
+    expect($(".help-answer")!.textContent).toContain("Press it.");
+    expect($(".help-answer details[open]")).not.toBeNull();
+  }, 15_000);
+});
+
+describe("the conversation in the Help panel", () => {
+  const written = (answer: string, pages: unknown[] = []) => ({ answer, reason: null, sources: [PART], more: [], pages });
+
+  it("starts from questions for the page open, one click each, and follows the page", async () => {
+    help.mountHelp(VIEWS);
+    $(".side .help-open")!.click();
+    const offered = await until(() => $(".help-starter"), "the questions offered");
+    expect(requests.find((r) => r.url.includes("/help/starters"))!.url).toBe("/v1/admin/help/starters?lang=en&page=widgets");
+    auto["/help/starters"] = { questions: ["How do I answer a request?"] };
+    location.hash = "#/inbox";
+    window.dispatchEvent(new Event("hashchange"));
+    await until(() => $(".help-starter")?.textContent === "How do I answer a request?", "the other page's questions");
+    expect(offered.isConnected).toBe(false);
+    $(".help-starter")!.click();
+    const ask = await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent");
+    expect(ask.body).toMatchObject({ question: "How do I answer a request?", history: [], pageId: "inbox" });
+    expect($(".help-start")!.hidden).toBe(true);
+  });
+
+  it("goes on with the turns before, kept while the panel is closed and from page to page, until «New question»", async () => {
+    expect((await askAndAnswer("How do I add a website?", written("Press **Add source**."))).history).toEqual([]);
+    $(".help-close")!.click();
+    expect($(".help-panel")!.hidden).toBe(true);
+    $(".side .help-open")!.click();
+    drawShell();
+    help.mountHelp(VIEWS);
+    expect($(".help-panel")!.hidden).toBe(false);
+    expect((await askAndAnswer("And a file?", written("Press **Upload**."))).history).toEqual([{ question: "How do I add a website?", answer: "Press **Add source**." }]);
+    expect([...document.querySelectorAll(".help-question")].map((q) => q.textContent)).toEqual(["How do I add a website?", "And a file?"]);
+    for (const n of [3, 4]) await askAndAnswer(`Question ${n}`, written(`Answer ${n}.`));
+    // The last three only.
+    expect((await askAndAnswer("Question 5", written("Answer 5."))).history).toHaveLength(3);
+    $(".help-new")!.click();
+    expect(document.querySelectorAll(".help-turn")).toHaveLength(0);
+    expect($(".help-start")!.hidden).toBe(false);
+    expect(document.activeElement).toBe($("#help-q"));
+    expect((await askAndAnswer("Question 6", written("Answer 6."))).history).toEqual([]);
+    // Nothing of it is kept in the browser.
+    for (const store of [localStorage, sessionStorage]) for (let i = 0; i < store.length; i++) expect(store.getItem(store.key(i)!)).not.toMatch(/website|Question \d/);
+  });
+
+  it("puts the answer first, its source in one closed line, and links only to the console's pages this person opens", async () => {
+    await askAndAnswer("How do I add a website?", written("Press **Add source**.", [{ page: "knowledge", open: true, roles: [] }, { page: "https://evil.example", open: true, roles: [] }]));
+    const kids = [...$(".help-answer")!.children].map((el) => el.className);
+    expect(kids).toEqual(["help-text", "help-pages", "help-from"]);
+    expect([...document.querySelectorAll(".help-pages a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open Knowledge", "#/knowledge"]]);
+    const from = $(".help-from") as HTMLDetailsElement;
+    expect(from.open).toBe(false);
+    expect(from.querySelector("summary")!.textContent).toBe("From the guide: Add a website");
+    // The lines that fit, then the whole part on request.
+    expect(from.textContent).not.toContain("The rest of the part");
+    (from.querySelector(".help-whole") as HTMLButtonElement).click();
+    expect(from.textContent).toContain("The rest of the part");
+  });
+
+  it("says who does what this person's role cannot, on the page open and elsewhere", async () => {
+    await askAndAnswer("How do I change the colors?", written("Change them in **Widgets**.", [{ page: "widgets", open: true, roles: ["owner", "admin"] }]));
+    expect($(".help-pages a")).toBeNull();
+    expect($(".help-pages p")!.textContent).toBe("Changes there are made by: Owner, Admin.");
+    await askAndAnswer("How do I invite a colleague?", { answer: null, reason: "other_role", sources: [], more: [], pages: [{ page: "team", open: false, roles: ["owner", "admin"] }] });
+    const last = document.querySelector(".help-turn:last-child .help-answer")!;
+    expect(last.textContent).toBe("Your role does not open this. Ask someone who is: Owner, Admin.");
+    expect(last.querySelector("a")).toBeNull();
   });
 });
 
 describe("the Help panel for the keyboard and screen readers", () => {
   it("says on both buttons whether it is open, takes the focus and gives it back", async () => {
-    help.mountHelp();
+    help.mountHelp(VIEWS);
     const buttons = [$(".side .help-open")!, $(".mobilebar .help-open")!];
     for (const b of buttons) expect(b.getAttribute("aria-expanded")).toBe("false");
     buttons[0]!.focus();
@@ -180,50 +262,52 @@ describe("the Help panel for the keyboard and screen readers", () => {
     expect(document.activeElement).toBe(buttons[0]);
   });
 
-  it("on a phone, where it covers the page, leaves the page inert until it closes", async () => {
+  it("on a phone, where it covers the page, leaves the rest inert until it closes", async () => {
     phone = true;
-    help.mountHelp();
+    help.mountHelp(VIEWS);
     const open = $(".mobilebar .help-open")!;
+    const rest = () => [...$(".layout")!.children].filter((el) => el !== $(".help-panel"));
+    const inert = () => rest().map((el) => el.hasAttribute("inert"));
     open.focus();
     open.click();
-    expect($("#app")!.hasAttribute("inert")).toBe(true);
-    // The panel itself is outside the page and usable.
-    expect($("#app")!.contains($(".help-panel"))).toBe(false);
-    expect(document.activeElement).toBe($("#help-q"));
-    ($(".help-top .btn") as HTMLButtonElement).click();
-    expect($("#app")!.hasAttribute("inert")).toBe(false);
+    expect(inert()).toEqual([true, true]);
+    expect($(".help-panel")!.hasAttribute("inert")).toBe(false);
+    $(".help-close")!.click();
+    expect(inert()).toEqual([false, false]);
     expect(document.activeElement).toBe(open);
     // Turned to a wider screen while open: the page is usable again.
     open.click();
-    expect($("#app")!.hasAttribute("inert")).toBe(true);
     phone = false;
-    for (const fn of phoneListeners) fn();
-    expect($("#app")!.hasAttribute("inert")).toBe(false);
-    // Signed out with it open on a phone: nothing stays inert.
+    window.dispatchEvent(new Event("resize"));
+    expect(inert()).toEqual([false, false]);
+    // The console drawn again under it (another language): the new page is covered too.
     phone = true;
-    for (const fn of phoneListeners) fn();
-    expect($("#app")!.hasAttribute("inert")).toBe(true);
+    window.dispatchEvent(new Event("resize"));
+    drawShell();
+    help.mountHelp(VIEWS);
+    expect(inert()).toEqual([true, true]);
+    // Signed out with it open on a phone: nothing stays inert.
     session.changeIdentity();
-    expect($("#app")!.hasAttribute("inert")).toBe(false);
+    expect(inert()).toEqual([false, false]);
   });
 
-  it("on a wide screen leaves the page usable beside it", () => {
-    help.mountHelp();
+  it("on a wide screen is beside the page, which stays usable", () => {
+    help.mountHelp(VIEWS);
     $(".side .help-open")!.click();
-    expect($(".help-panel")!.hidden).toBe(false);
-    expect($("#app")!.hasAttribute("inert")).toBe(false);
+    expect($(".layout > .side-col + .help-panel")!.hidden).toBe(false);
+    expect($("[inert]")).toBeNull();
   });
 
   it("says why there is no written answer: not in the guide, or the organization's answers for today used up", async () => {
-    await askAndAnswer("Write an essay about the console", { answer: null, reason: "not_in_guide", sources: [], more: [PART] });
-    expect($(".help-panel .help-why")!.textContent).toBe("Not found in the guide. These are the parts closest to your question.");
-    expect($(".help-panel .help-answer")).toBeNull();
-    expect($(".help-panel .help-part strong")!.textContent).toBe("Add a website");
-    session.changeIdentity();
-    drawShell();
-    sent = [];
-    await askAndAnswer("How do I add a website?", { answer: null, reason: "limit", sources: [], more: [PART] });
-    expect($(".help-panel .help-why")!.textContent).toBe("Your organization's written answers for today are used up: these are the parts of the guide that fit.");
+    await askAndAnswer("Write an essay about the console", { answer: null, reason: "not_in_guide", sources: [], more: [PART], pages: [] });
+    expect($(".help-panel .help-why")!.textContent).toBe("The guide does not answer this. These parts are the closest.");
+    expect($(".help-panel .help-text")!.closest("details")!.open).toBe(false);
+    expect($(".help-panel .help-part .help-place span")!.textContent).toBe("Add a website");
+    await askAndAnswer("How do I add a website?", { answer: null, reason: "limit", sources: [], more: [PART], pages: [] });
+    const last = document.querySelector(".help-turn:last-child .help-answer")!;
+    expect(last.querySelector(".help-why")!.textContent).toBe("Today's written answers are used up. Here is what the guide says.");
+    // The guide's own lines stand in for the answer, open.
+    expect(last.querySelector(".help-first")!.textContent).toContain("Add source");
   });
 });
 
@@ -231,7 +315,7 @@ describe("the notice of what changed", () => {
   const notes = { version: "1.0.55", sections: [{ heading: "Novità", items: ["**Aiuto.** Una riga."] }] };
   const showNotice = async () => {
     auto = { ...auto, "/me/whats-new": { version: "1.0.55", current: notes, unseen: [notes] }, "/me/whats-new/seen": null };
-    help.mountHelp();
+    help.mountHelp(VIEWS);
     return await until(() => $(".whats-new"), "the notice shown");
   };
 

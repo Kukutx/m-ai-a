@@ -4,40 +4,69 @@
 .help-entry{padding:0 var(--space-2) var(--space-2)}
 .help-entry .nav-item .icon,.help-open .icon{flex:none}
 
-/* The panel: beside the page on a wide screen (the page stays usable), the whole screen on a phone. */
-.help-panel{position:fixed;inset:var(--space-3) var(--space-3) var(--space-3) auto;width:min(440px,calc(100vw - 2 * var(--space-3)));z-index:40;display:flex;flex-direction:column;overflow:hidden;border:1px solid color-mix(in srgb,var(--border) 85%,transparent);border-radius:calc(var(--radius-base) * 1.6);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-xl)}
+/* The panel stands between the menu and the page, as tall as the window (under the frame's band when it is on), and the page
+   keeps the rest of the width: nothing of it is covered (1.0.59). */
+:root{--help-w:clamp(340px,26vw,max(400px,21rem))}
+.help-panel{display:flex;flex-direction:column;overflow:hidden;background:var(--panel);color:var(--fg);border-right:1px solid var(--border)}
 .help-panel[hidden]{display:none}
-.help-top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
-.help-top h2{display:flex;align-items:center;gap:8px;margin:0;font-size:1.0625rem}
+@media (min-width:901px){
+  .layout:has(>.help-panel:not([hidden])){grid-template-columns:var(--side-w) var(--help-w) minmax(0,1fr)}
+  .help-panel{position:sticky;top:0;align-self:start;height:calc(100dvh - var(--cf-top,0px))}
+}
+.help-top{display:flex;align-items:center;gap:var(--space-1);min-height:3.25rem;padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4);border-bottom:1px solid var(--border)}
+.help-top h2{display:flex;align-items:center;gap:8px;margin:0;margin-inline-end:auto;font-size:1.0625rem;outline:none}
 .help-top h2 .icon{color:var(--accent)}
-.help-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px var(--space-2);align-items:end;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
-.help-ask .help-label{grid-column:1/-1;font-weight:600;font-size:.875rem}
-.help-ask textarea{min-height:2.75rem;resize:vertical;width:100%;box-sizing:border-box}
-.help-ask .btn{min-height:2.75rem}
-.help-out{flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-3) var(--space-4) var(--space-5);overflow-wrap:anywhere}
-.help-out>p:first-child{margin-top:0}
-.help-question{display:grid;gap:2px;margin:0 0 var(--space-3)}
-.help-question>span:last-child{font-weight:600}
-.help-waiting{padding:var(--space-3) 0}
-.help-answer{padding:var(--space-3);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--radius-control);background:var(--panel)}
-.help-why{margin:0 0 var(--space-2)}
-.help-sub{margin:var(--space-4) 0 var(--space-2);font-size:.8125rem;text-transform:none;color:var(--muted);font-weight:600}
-.help-parts{display:grid;gap:6px}
+.help-top .help-new{font-size:.8125rem}
+.help-out{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-4);overflow-wrap:anywhere;font-size:.875rem;line-height:1.55}
+.help-start>p{margin:0 0 var(--space-3);color:var(--muted)}
+.help-starters{display:grid;gap:8px}
+.help-starter{justify-content:flex-start;width:100%;min-height:2.75rem;text-align:start;white-space:normal;font-weight:500;color:var(--accent)}
+.help-turn+.help-turn{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--border)}
+/* Room under the last question, so it can stand at the top while its answer comes. */
+.help-turn:last-child{min-height:calc(100% - 8px)}
+.help-question{margin:0 0 var(--space-3);font-size:.9375rem;font-weight:600;line-height:1.4}
+.help-answer{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
+.help-answer>p{margin:0}
+.help-waiting{padding:0;justify-content:flex-start}
+.help-why{color:var(--muted)}
+.help-text .body{overflow-x:auto}
+.help-text .body>:first-child{margin-top:0}
+.help-text .body>:last-child{margin-bottom:0}
+.help-text ol,.help-text ul{padding-inline-start:1.4em}
+.help-text li+li{margin-top:.35em}
+.help-text table{font-size:.8125rem}
+.help-whole{margin-top:var(--space-2);padding-inline:0;font-size:.8125rem;color:var(--accent)}
+.help-first h3{margin:0 0 var(--space-2);font-size:.875rem;font-weight:600}
+.help-pages{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.help-pages .btn{color:var(--accent);font-weight:600}
+.help-pages p{flex:1 1 100%;margin:0}
+.help-from{font-size:.8125rem;color:var(--muted)}
+.help-from>summary{padding-block:4px;cursor:pointer}
+.help-from>.help-parts{margin-top:6px;color:var(--fg)}
+.help-parts{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 .help-part{border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel)}
-.help-part>summary{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;cursor:pointer;list-style:none;min-height:2.75rem;box-sizing:border-box}
+.help-part>summary{padding:8px 10px;cursor:pointer;list-style:none;min-height:2.75rem;box-sizing:border-box}
 .help-part>summary::-webkit-details-marker{display:none}
 .help-part>summary:hover{background:var(--hover)}
-.help-part>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.help-part>summary:focus-visible,.help-from>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:var(--radius-control)}
 .help-part[open]>summary{border-bottom:1px solid var(--border)}
-.help-place{display:grid;gap:1px;min-width:0}
-.help-place small{font-size:.75rem}
-.help-num{flex:none;color:var(--muted);font-size:.8125rem;line-height:1.5}
-.help-part>.body{padding:8px 12px 10px;overflow-x:auto;font-size:.875rem}
+.help-place{display:grid;gap:1px;min-width:0;font-size:.8125rem;font-weight:600}
+.help-place small{font-size:.75rem;font-weight:400}
+.help-part>.help-text{padding:10px 12px}
+.help-ask{display:flex;align-items:flex-end;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-top:1px solid var(--border)}
+/* As tall as what is written, up to six lines. */
+.help-ask textarea{flex:1;min-width:0;min-height:2.75rem;max-height:9.5rem;resize:none;field-sizing:content;box-sizing:border-box}
+.help-ask .btn{min-height:2.75rem;flex:none}
 
+/* Between a phone and a computer the panel is over the page's end, under the bar; the bar's «?» puts it aside and brings it back. */
+@media (max-width:900px){
+  .help-panel{position:fixed;inset:var(--mobilebar-h,3.5rem) 0 0 auto;width:min(400px,100vw);z-index:9;border-right:0;border-left:1px solid var(--border);box-shadow:var(--shadow-xl)}
+}
+/* On a phone it covers the page. */
 @media (max-width:600px){
-  .help-panel{inset:0;width:100vw;width:100dvw;height:100vh;height:100dvh;border-radius:0;border:0}
-  .help-ask{grid-template-columns:minmax(0,1fr)}
-  .help-ask .btn{justify-self:start}
+  .help-panel{inset:0;width:auto;height:100dvh;z-index:40;border:0;box-shadow:none}
+  .help-top .btn{min-height:44px}
+  .help-top .help-close{min-width:44px}
 }
 
 /* The notice of what changed: under the top of every page until it is read or closed. */

@@ -34,14 +34,25 @@ function stored() {
 }
 /** This tab's. */
 const kept = stored();
+/** Folded for the help beside the page (lib/help.js), not by the person. */
+let lent = false;
 /** Changes the choice; in the browser only what is changed, so another tab's fold or width stays. */
 function choose(change) {
+  if ("rail" in change) lent = false;
   Object.assign(kept, change);
   const all = { ...stored(), ...change };
   try {
     if (all.width || all.rail) localStorage.setItem(KEPT, JSON.stringify(all));
     else localStorage.removeItem(KEPT);
   } catch {}
+}
+/** Folds the menu while the help needs its room, for this tab only, and opens it again after, unless the person chose meanwhile. */
+export function lendRoom(on) {
+  if (on === lent || (on && kept.rail)) return;
+  lent = on;
+  if (on) kept.rail = true;
+  else delete kept.rail;
+  moved ? moved() : put();
 }
 const onRail = (yes) => (yes && beside.matches ? (root.dataset.side = "rail") : delete root.dataset.side);
 /** The choice, on the page. */
@@ -57,6 +68,8 @@ const at100 = (width) => Math.round((width * REM) / parseFloat(getComputedStyle(
 
 /** What the menu drawn last does at a new window size, and its end. */
 let drawn = null;
+/** Moves the menu drawn last to the choice. */
+let moved = null;
 let life = null;
 /** Lets go of the edge a pointer holds, as if it had never been pulled. */
 let drop = null;
@@ -117,6 +130,7 @@ export function mountSide() {
     layout.style.removeProperty("--side-w");
     timer = setTimeout(rest, MOVES);
   };
+  moved = settle;
   const fold = () => {
     choose({ rail: kept.rail ? undefined : true });
     settle();
