@@ -415,7 +415,16 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the group while the request waits.
 // App 304 KB (2026-12-22, 1.0.56; a few bytes over 303 KB): on a phone, after sending, one ring around the box and none on
 // the send button the page moved the focus to.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 304 * 1024, look: 27.5 * 1024 };
+// App 307 KB (2026-12-23, 1.0.58; measured 313,968 B, 3,349 B more than release 1.0.57's 310,619): an end for every request
+// that gets no answer (client.ts, bounded), Stop at once whatever is on its way, a question asked again by its key.
+// App 308 KB (2026-12-23, 1.0.58; measured 314,533 B, 565 B more): words that come back join what the visitor typed since,
+// in the order they were sent, with the caret and the files kept.
+// App 309 KB (2026-12-23, 1.0.58; measured 315,463 B): the words that come back, a silent connection, the contact form kept and
+// the double tap together 71 B over 308 KB.
+// App 318 KB (2026-12-23, 1.0.58; measured 325,446 B, was 315,463). 4,848 B: the second request beside the first, answers
+// that come late, a stop that finds its question again, messages to a person told apart. 5,135 B: reading in the chat:
+// earlier messages on scrolling up, new ones counted instead of moving the reader, what another tab added, CSS zoom.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 318 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
