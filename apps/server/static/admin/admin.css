@@ -1008,9 +1008,12 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
 @media (max-width:760px){
   table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}
   table.stacked.cv-list>tbody>tr>td{padding:0}
-  table.stacked.cv-list>tbody>tr>td:first-child{grid-column:1/-1;min-width:0;padding-inline-end:52px}
-  /* «⋯», as tall as a finger, on the middle of the title's first line. */
-  table.stacked.cv-list>tbody>tr>td.row{position:absolute;top:calc(10px + (1lh - var(--row-action-h))/2);inset-inline-end:0;z-index:1}
+  table.stacked.cv-list>tbody>tr>td:first-child{grid-column:1/-1;min-width:0;padding-inline-end:40px}
+  /* «⋯», as tall as a finger, on the middle of the title's first line; in sight on every row, so only its dots are drawn,
+     as on a wide screen (look.css), and they end where the words do. */
+  table.stacked.cv-list>tbody>tr>td.row{position:absolute;top:calc(10px + (1lh - var(--row-action-h))/2);inset-inline-end:-12px;z-index:1}
+  table.stacked.cv-list>tbody>tr>td.row .row-more{border-color:transparent;background:transparent;color:var(--muted)}
+  table.stacked.cv-list>tbody>tr>td.row .row-more:is(:focus-visible,[aria-expanded="true"]){background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--fg)}
   /* The card has its own room above the first one. */
   table.stacked.cv-list>tbody>tr:first-child:not([hidden]){padding-top:0}
   table.stacked.cv-list>tbody>tr:first-child>td.row{top:calc((1lh - var(--row-action-h))/2)}

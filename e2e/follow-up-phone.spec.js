@@ -250,15 +250,21 @@ test("a filter that opens the page again leaves the panel open, with the focus w
 });
 
 test("a filter chosen, then the phone's Back: the panel is closed when the page opens again", async ({ page }) => {
-  await phone(page);
-  await open(page, "overview");
-  await open(page, "conversations");
-  await shown(page).getByRole("button", { name: "Filtri", exact: true }).click();
-  await shown(page).getByRole("combobox", { name: "Ultima attività" }).selectOption({ index: 1 });
-  await page.goBack();
-  await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
-  await open(page, "conversations");
-  await expect(shown(page).getByRole("button", { name: "Filtri", exact: true })).toHaveAttribute("aria-expanded", "false");
+  const waiting = await oneRequest("Orari");
+  try {
+    await phone(page);
+    await open(page, "overview");
+    await open(page, "conversations");
+    await shown(page).getByRole("button", { name: "Filtri", exact: true }).click();
+    await shown(page).getByRole("combobox", { name: "Ultima attività" }).selectOption({ index: 1 });
+    await expect(shown(page).getByRole("button", { name: "Filtri (1)", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await page.goBack();
+    await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+    await open(page, "conversations");
+    await expect(shown(page).getByRole("button", { name: "Filtri", exact: true })).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    await waiting.remove();
+  }
 });
 
 test("the pinned «Salva» is wider than the fields that pass under it", async ({ page }) => {

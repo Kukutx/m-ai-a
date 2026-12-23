@@ -15,7 +15,8 @@
 
 - **On a phone nothing shows at the ends of the pinned «Save»**: the borders of the fields passed on its two sides.
 - **MCP servers on a phone:** an opened row says its error once.
-- **Conversations on a phone:** no empty strip under a title of one line, and a press anywhere on the row opens it.
+- **Conversations on a phone:** no empty strip under a title of one line, a press anywhere on the row opens it, and its
+  menu is three dots on the title's line, without a box.
 - **Inbox in a low window of a phone** (a split screen): the reply box in use has the whole width, its
   buttons under it.
 - **Inbox:** an empty view speaks of requests, not of conversations; on a phone the bell is not beside the line that offers
