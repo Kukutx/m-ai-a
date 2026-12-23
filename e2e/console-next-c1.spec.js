@@ -1077,23 +1077,24 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog).toBeHidden();
     await expect(row.getByRole("button", { name: /^(Answer written on|Saved as a verified answer)/ })).toBeFocused();
     await expect(row.getByRole("button", { name: /^See the answer: / })).toBeVisible();
-    // The two widths where the list is wide and what was done would take more than half of the row.
-    for (const width of [768, 1920]) {
+    // A phone, and the two widths where the list is wide and what was done would take more than half of the row.
+    for (const width of [390, 768, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       const seen = await row.evaluate((li) => {
         const box = li.getBoundingClientRect();
         const done = [...li.querySelectorAll("button, [data-slot=written-mark]")].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
         const looks = [...li.querySelectorAll("[data-done]")].map((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).color].join(" "));
-        const eye = li.querySelector("[data-row-action=clear]").getBoundingClientRect();
-        const words = [...li.querySelectorAll("[data-done]")].map((el) => el.getBoundingClientRect());
-        return { looks: [looks.length, new Set(looks).size], last: words.every((r) => r.right <= eye.right + 0.5 && r.top <= eye.bottom), share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
+        const [eye, saved, tested, ...ticks] = ["[data-row-action=clear]", "button[data-done]", "[data-slot=written-mark]", "button[data-done] svg", "[data-slot=written-mark] svg"].map((s) => li.querySelector(s).getBoundingClientRect());
+        const middle = (r) => r.top + r.height / 2;
+        const units = { eyeAfter: eye.left >= saved.right - 0.5, level: Math.abs(middle(eye) - middle(saved)) <= 1, under: tested.top >= Math.max(eye.bottom, saved.bottom) - 0.5, ticks: Math.abs(ticks[0].left - ticks[1].left) <= 0.5 };
+        return { looks: [looks.length, new Set(looks).size], units, share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
       });
       expect(seen.share, `${width} px`).toBeGreaterThan(0.45);
       expect(seen.out, `${width} px`).toBe(0);
       // Both say what is done in the same look.
       expect(seen.looks, `${width} px`).toEqual([2, 1]);
-      // The eye stands after them, at the row's end.
-      expect(seen.last, `${width} px`).toBe(true);
+      // The eye stays with the answer it opens, and the two ticks stand one under the other.
+      expect(seen.units, `${width} px`).toEqual({ eyeAfter: true, level: true, under: true, ticks: true });
     }
   });
 

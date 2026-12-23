@@ -74,7 +74,7 @@ function RowAction({
           off={off}
           aria-disabled={done || off ? true : undefined}
           onClick={done || off ? still : onClick}
-          className={cn(done && "max-w-full items-start justify-start gap-1.5 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground", className)}
+          className={cn(done && "max-w-full min-w-0 shrink items-start justify-start gap-1.5 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground", className)}
           {...props}
         >
           {done ? <Check aria-hidden="true" className="h-lh w-4" /> : busy ? <Spinner aria-hidden="true" /> : <Icon aria-hidden="true" />}

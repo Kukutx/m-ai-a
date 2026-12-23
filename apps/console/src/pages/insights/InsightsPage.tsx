@@ -382,17 +382,23 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
     ...see.menu,
     ...(toTest ? [{ id: "test", action: "addToTestSet" as const, name: tests, onSelect: toTest.open }] : []),
   ];
+  // Both done, they are two lines from the same edge.
+  const both = Boolean(write?.done && test?.done);
   return (
-    <RowActions className={ACTIONS}>
-      {write ? <RowAction action="edit" name={writes} done={write.done} aria-label={actionName(write.done ?? writes, question)} onClick={write.open} /> : null}
+    <RowActions className={cn(ACTIONS, both && "flex-col flex-nowrap items-start")}>
+      {/* What is saved and the eye that opens it never part. */}
+      {write ? (
+        <span className="flex max-w-full items-center gap-0.5 pointer-coarse:gap-1">
+          <RowAction action="edit" name={writes} done={write.done} aria-label={actionName(write.done ?? writes, question)} onClick={write.open} />
+          {see.icon}
+        </span>
+      ) : null}
       {test && !write ? <RowAction action="addToTestSet" name={tests} done={test.done} aria-label={actionName(test.done ?? tests, question)} onClick={test.open} /> : null}
       {test && write && test.done ? (
         <WrittenMark className="py-1 text-xs" data-done="" tabIndex={-1}>
           {test.done}
         </WrittenMark>
       ) : null}
-      {/* The icons after all the words, at the row's end as in the other rows. */}
-      {see.icon}
       {see.rest}
       {/* Beside the pencil, the test set is in the menu only. */}
       <RowMenu touchOnly={!(toTest && write)} label={t("More actions for {0}", shortQuestion(question))} actions={actions} />

@@ -261,7 +261,8 @@ row with an icon that is not clear alone gives a `RowMenu`, `touchOnly` when it 
 laptop with a touch screen has a mouse first and keeps the icons, so a finger on it reads no names. An action that
 cannot be used now says why (`off`): it keeps its place and the focus, and the reason is under its name in the tooltip
 and in the menu, and describes the button to a screen reader. What is done leaves the menu: the row says it in words
-with a tick, all in one quiet look, which take the focus when the «⋯» goes too. In a table's cell the icons stand side by
+with a tick, all in one quiet look, which take the focus when the «⋯» goes too. The eye that opens what was saved
+stays at the end of its words, and two things done are two lines from one edge. In a table's cell the icons stand side by
 side. In a conversation the actions of a message stand at the end of its first line, as a row's: who wrote it and what
 became of it wrap beside them. A page's main action, a dialog's buttons and an action that acts at once on
 something important keep their words.
