@@ -42,7 +42,8 @@ export function changeIdentity() {
 
 /**
  * Every module forgets what it kept, and the requests on their way go on: for the same person whose role or sites
- * changed, what was kept may be outside them now, while their own save on its way still answers.
+ * changed, what was kept may be outside them now, while their own save on its way still answers. So it is while the page
+ * is loaded again for someone else (reloadFor): the person may stay.
  */
 export function forgetKept() {
   for (const forget of forgetters) forget();
@@ -106,7 +107,7 @@ export function useSession(session) {
   clearInterval(timer);
   timer = current ? setInterval(checkSession, 4 * 60_000) : null;
   // A tab looked at again asks at once: one left open while its session ended or changed in another tab clears before
-  // it is read.
+  // it is read. A tab that never ran on the cookie has nothing to ask.
   if (current && !listening) {
     listening = true;
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && lookedAt());
@@ -115,31 +116,39 @@ export function useSession(session) {
 }
 
 let away = () => {};
-/** What happens when a tab whose session ended is looked at again; auth.js sets it (the same person may be back in another tab). */
+/** What happens when a tab that lost its session is looked at again; auth.js sets it (someone may have signed in again in another tab). */
 export const onLookedAtWithoutSession = (handler) => (away = handler);
 const lookedAt = () => (current ? checkSession() : away());
 
 /** What happens when the keep-alive finds this tab's session ended; auth.js sets it (as for a refused request). */
 export const onSessionGone = (handler) => (gone = handler);
 
-/** The keep-alive, one at a time: the session ended (401) goes to `gone`; another person's session reloads the page. */
+/** The keep-alive, one at a time: the session ended (401, or someone else's and the person stayed) goes to `gone`; another person's session reloads the page (reloadFor). */
 function checkSession() {
-  if (!current) return;
   checking ??= requestAs("/v1/admin/session/keep-alive", { method: "POST", headers: sessionHeaders() }, (r) => (r.status === 204 ? null : r.json()))
     .then(({ res, data }) => {
       const details = data?.error?.details;
       if (!current) return;
-      if (res?.status === 401) gone();
-      else if (res?.status === 409 && details?.reason === "session_changed" && !sameOwner(details.session)) {
-        changeIdentity();
-        location.reload();
-      }
+      if (res?.status === 401) return gone();
+      if (res?.status !== 409 || details?.reason !== "session_changed" || sameOwner(details.session)) return;
+      const stayed = reloadFor(details.session);
+      if (!stayed) gone();
+      // The next keep-alive does not wait for what the person chooses.
+      else void stayed.then(() => current && gone());
     })
-    .finally(() => (checking = null));
+    .finally(() => {
+      checking = null;
+      // Lost here, or by a refused request while this was on its way: someone may have signed in again since it was asked.
+      if (!current) away();
+    });
 }
 
-/** The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. */
+/**
+ * The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. Where
+ * the new console is not served to everyone this console has nothing to do with that session, and nothing is asked.
+ */
 export async function browserSession() {
+  if (!(await previewOn())) return null;
   const res = await fetchRead("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
   const data = res?.ok ? await res.json().catch(() => null) : null;
   return data?.session ?? null;
@@ -177,16 +186,71 @@ export function sameOwner(next) {
   return true;
 }
 
-/** Moves this tab's sign-in into the cookie: the credential stops working at once. Resolves to { ok, status, data }. */
+/** The session this tab was last loaded again for. */
+const LOADED_FOR = "m-ai-a-admin-loaded-for";
+/** The page while it is loaded again: for which session, and the promise that whoever stays on it settles. */
+let loading = null;
+/**
+ * Someone else's session is in the cookie, and this page is not theirs: every module forgets what it kept, and the page
+ * is loaded again for them (the browser asks first when something is typed, lib/ui.js). Once for each session: false
+ * when it was already, because the person chose to stay or the page still does not get on with that session. This tab has
+ * no session then, and asks to sign in; it never loads again and again.
+ *
+ * Until then a promise, which resolves only when the person stays: what found that session goes on as refused, so a
+ * form's button is free again. The requests on their way are not cancelled, since after Stay the page waits for them;
+ * they name the session of the one before, so the server refuses them.
+ */
+export function reloadFor(session) {
+  const id = String(session?.id ?? "");
+  try {
+    if (sessionStorage.getItem(LOADED_FOR) === id) return loading?.id === id ? loading.stayed : false;
+    sessionStorage.setItem(LOADED_FOR, id);
+  } catch {}
+  forgetKept();
+  let stay = () => {};
+  const now = { id, stayed: new Promise((r) => (stay = r)) };
+  loading = now;
+  // No event says what the person chose. The first timer runs once the browser's question is closed; a page they leave
+  // is gone before the second, or shows the refusal for a moment while the next one loads.
+  const asked = (e) => {
+    if (!e.defaultPrevented) return;
+    setTimeout(() => setTimeout(() => {
+      if (loading === now) loading = null;
+      stay();
+    }, STAYED_MS));
+  };
+  window.addEventListener("beforeunload", asked, { once: true });
+  location.reload();
+  return now.stayed;
+}
+/** How long after the browser's question the page is still here because the person stayed. */
+const STAYED_MS = 1000;
+
+/** Moves this tab's sign-in into the cookie: the credential stops working at once. Resolves to { ok, status, data } (status 0: no answer). */
 export async function handOver(credential) {
+  const signal = identitySignal();
   const res = await fetch("/auth/console-session/handover", {
     method: "POST",
     headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", [CONSOLE_HEADER]: "1" },
     body: "{}",
-  });
-  const data = await res.json().catch(() => null);
-  if (res.ok) useSession(data.session);
-  return { ok: res.ok, status: res.status, data };
+    signal,
+  }).catch(() => null);
+  const data = await res?.json().catch(() => null);
+  if (signal.aborted) return NEVER;
+  const ok = res?.ok === true && !!data?.session;
+  if (ok) {
+    useSession(data.session);
+    tellNewConsole();
+  }
+  return { ok, status: res?.status ?? 0, data };
+}
+
+/** Someone signed in: the new console's tabs of this browser change at once (CHANNEL in apps/console/src/session/session.tsx). */
+function tellNewConsole() {
+  if (typeof BroadcastChannel === "undefined") return;
+  const tabs = new BroadcastChannel("m-ai-a-console-session");
+  tabs.postMessage("in");
+  tabs.close();
 }
 
 /** The new console is the one this browser opens. */

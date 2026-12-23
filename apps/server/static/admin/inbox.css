@@ -191,11 +191,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-open{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;color:var(--fg);text-decoration:none}
 .ib-open::after{content:"";position:absolute;inset:0;border-radius:var(--radius-control)}
 .ib-check{position:relative;z-index:1}
-/* «Select», where there is no pointer to show a row's box: the word where the list has the width of a phone, else its icon. */
+/* «Select», where there is no pointer to show a row's box: the word where the view's name leaves it the room, else its icon. */
 .ib-pick{display:none}
 @media (hover:none){.ib-pick:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}}
 .ib-pick>span{display:none}
-@media (22rem<=width<=900px){.ib-pick>.icon{display:none}.ib-pick>span{display:inline}}
+@media (28rem<=width<=900px){.ib-pick>.icon{display:none}.ib-pick>span{display:inline}}
 .ib-open:focus-visible{outline:none}
 .ib-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
 .ib-line1{display:flex;align-items:baseline;gap:8px;min-width:0}
@@ -384,7 +384,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-details .ib-contact{margin-top:12px}
 
 /* Quick replies: a list above the composer, opened with its button or with "/" at the start of the reply. */
-.qr-pop{position:absolute;left:var(--ib-pad,18px);right:var(--ib-pad,18px);bottom:calc(100% - 6px);z-index:5;display:flex;flex-direction:column;gap:6px;max-height:min(360px,55vh,var(--qr-room,100vh));padding:8px;
+.qr-pop{position:absolute;left:var(--ib-pad,18px);right:var(--ib-pad,18px);bottom:calc(100% - 6px - var(--qr-down,0px));z-index:5;display:flex;flex-direction:column;gap:6px;max-height:min(360px,55vh,var(--qr-room,100vh));padding:8px;
   background:var(--panel);border:1px solid var(--border-strong);border-radius:12px;box-shadow:var(--shadow-lg)}
 .qr-pop[hidden]{display:none}
 .qr-list{flex:1 1 auto;overflow-y:auto;display:grid;align-content:start;gap:1px;min-height:0}
@@ -397,6 +397,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .qr-foot a{margin-left:auto}
 .qr-empty{padding:10px;color:var(--muted);font-size:.8125rem}
 .qr-again{margin:0;padding:6px 10px 2px;font-size:.8125rem}
+/* Open on a phone it stands over the title that stays in sight, so a low screen shows the search and the first replies; it
+   is as wide as the reply box. */
+@media (max-width:900px){.ib-composer:has(>.qr-pop:not([hidden])){z-index:4}.qr-pop{left:0;right:0}}
 
 /* Quick replies page. */
 .rp-back{display:inline-flex;margin:-4px 0 12px -8px;padding:4px 8px}
@@ -460,6 +463,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-listtitle>:is(.ib-bell,.ib-filters-btn:not(.on)){justify-content:flex-end;padding-inline:10px;margin-inline-end:-10px}
   .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>h2,.ib-listtop:not(:has(.ib-filters-btn))>.ib-search{grid-column:1/-1}
   @media (hover:none){.ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1}}
+  /* As an icon «Select» stands beside the bell, over «Filters»: the view's name keeps its room. */
+  @media (hover:none) and (width<28rem),(hover:none) and (width>900px){
+    .ib-listtop:has(.ib-pick:not([hidden])){grid-template-columns:minmax(0,1fr) auto minmax(78px,auto)}
+    .ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1/3}
+    .ib-listtitle>.ib-pick{grid-area:1/3;justify-self:start}
+  }
   .ib-chips{display:flex}
   /* The conversation's column is narrow here too: who asks and where from take its whole width, «Show all» beside
      the wait (as on a phone, below). */
@@ -524,6 +533,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-listpane>.ib-list{padding:0}
   .ib>.ib-pane{margin-inline:calc(-1*var(--main-pad-x));border-inline:0;border-radius:0;--ib-pad:max(var(--main-pad-x),calc((100cqi - 52rem) / 2))}
   .ib-list{overflow:visible}
+  /* Right under the console's bar, when nothing is said over it. */
+  .update-slot:empty+.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}
   .ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
   .page.ib-page{display:block;height:auto;min-height:0}
@@ -531,24 +542,24 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
      mature inboxes: the way back, the title on one line, the main action. The other buttons, the name, who asks and
      why scroll with the messages (views/inbox.js placeHead); the newest message opens in sight under the row. */
   .ib-head{display:contents}
-  .ib-head-top{position:sticky;top:var(--mobilebar-h,49px);z-index:3;flex-wrap:nowrap;align-items:center;gap:6px;margin:0;padding:6px 10px 6px 4px;
+  .ib-head-top{position:sticky;top:var(--mobilebar-h,49px);z-index:3;flex-wrap:nowrap;align-items:center;gap:6px;margin:0;padding:6px var(--ib-pad) 6px calc(var(--ib-pad) - 8px);
     background:var(--panel);border-bottom:1px solid var(--border)}
   /* Its corners follow the pane's while at the top; held under the bar, it runs straight across. Clipped, not
      scrolled: the page still scrolls, so the row stays in sight. */
   .ib-pane{overflow:clip}
-  .ib-back{display:inline-flex;flex:none;gap:2px;margin:0;padding:4px 8px 4px 4px}
+  .ib-back{display:inline-flex;flex:none;gap:2px;margin:0 0 0 -4px;padding:4px 8px 4px 4px}
   .ib-back>.icon{width:20px;height:20px}
   .ib-head-top h2{flex:1 1 0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
   .ib-head-top>.ib-actions{flex:none}
-  .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px 12px 0}
+  .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px var(--ib-pad) 0}
   .ib-head-rest .ib-buttons{justify-content:flex-start}
   .ib-head-rest .btn{white-space:normal;text-align:center;padding-inline:10px}
-  .ib-head-info{padding:8px 12px 10px}
+  .ib-head-info{padding:8px var(--ib-pad) 10px}
   /* Who asks and where from take the whole width; «Show all» goes beside the wait, under them, so a short channel and
      assistant are not cut for its sake (inbox.js measures the parts it holds). */
   .ib-head-lines{display:contents}
   .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
-  .ib-head>.chan-bar-slot{padding:0 12px 10px}
+  .ib-head>.chan-bar-slot{padding:0 var(--ib-pad) 10px}
   .ib-thread{max-height:none;overflow:visible;border-top:1px solid var(--border)}
   .ib-msg{max-width:92%}
   /* A conversation open on a phone: the chat gets the screen, the reply box stays at hand. */

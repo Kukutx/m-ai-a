@@ -1,6 +1,6 @@
 {
   "name": "@m-ai-a/console",
-  "version": "1.0.56",
+  "version": "1.0.57",
   "private": true,
   "description": "The new admin console (React, preview): served by the server at /console/ when CONSOLE_PREVIEW is on.",
   "license": "Apache-2.0",

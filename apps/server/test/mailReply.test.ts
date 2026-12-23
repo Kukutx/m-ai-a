@@ -206,6 +206,19 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     await sql`DELETE FROM rate_limits`;
   });
 
+  it("a visitor reads the console's name, not the one the first setup gave the organization", async () => {
+    await sql`UPDATE tenants SET name = 'Default' WHERE id = ${tenantId}`;
+    try {
+      const conv = await visitor();
+      expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, agentToken)).toMatchObject({ from: "M-AI-A" });
+      await reply(conv, "Il documento è pronto.", 201, agentToken);
+      expect(mail.sent[0]).toMatchObject({ to: VISITOR_MAIL, fromName: "M-AI-A", subject: "M-AI-A: risposta alla richiesta" });
+      expect(mail.sent[0]!.text).not.toContain("Default");
+    } finally {
+      await sql`UPDATE tenants SET name = 'Ufficio di prova' WHERE id = ${tenantId}`;
+    }
+  });
+
   it("sends the reply in the organization's name and the conversation's language, nothing else of the visitor's, and keeps it", async () => {
     const conv = await visitor();
     expect(await admin("GET", `/conversations/${conv}/reply/email`, undefined, 200, agentToken)).toEqual({ available: true, reason: null, from: "Ufficio di prova", to: VISITOR_MAIL, replyTo: null });

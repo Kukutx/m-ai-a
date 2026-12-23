@@ -1,7 +1,7 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
-import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { cookieSession, probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
@@ -11,7 +11,8 @@ import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { mountSide } from "./lib/side.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -257,6 +258,19 @@ function render(error) {
     .map(([label, ids]) => [label, ids.filter((id) => VIEWS[id] && allowed(VIEWS[id].perm))])
     .filter(([, ids]) => ids.length)
     .map(([label, ids]) => h("div", { class: "nav-group", role: "group", "aria-label": label ?? undefined }, label ? h("div", { class: "nav-label", "aria-hidden": "true", text: label }) : null, ids.map(item)));
+  // The provider's staff: their customers are in the provider's console, first here as they are first there. With a
+  // sign-in that cannot move, that console is another tab's, and the entry says so before the click.
+  const customers =
+    me.providerConsole === "own-sign-in"
+      ? h(
+          "a",
+          { class: "nav-item", href: PROVIDER_CONSOLE, target: "_blank", rel: "noopener", "aria-labelledby": "nav-customers", "aria-describedby": "nav-customers-where" },
+          icon("teams"),
+          h("span", {}, h("span", { id: "nav-customers", text: tx("Customers") }), h("span", { id: "nav-customers-where", class: "small muted", style: "display:block", text: tx("Opens in another tab, with a sign-in of its own.") })),
+        )
+      : me.providerConsole
+        ? h("button", { class: "nav-item", type: "button", onclick: openProviderConsole }, icon("teams"), h("span", { text: tx("Customers") }))
+        : null;
   // A key shows its name, a key icon and "Key · Owner" (on hover "Admin key · Owner"), so it does not read like a person;
   // the short word keeps it on one line in Italian too.
   const isKey = me.type === "api_key";
@@ -293,11 +307,12 @@ function render(error) {
     h(
       "div",
       { class: "layout" },
-      h("div", { class: "side-col" }, h(
-        "aside",
-        { class: "side", "aria-label": tx("Menu") },
+      // The landmark is the column: the menu's edge (lib/side.js) stands in it beside the menu.
+      h("aside", { class: "side-col", "aria-label": tx("Menu") }, h(
+        "div",
+        { class: "side" },
         brand(tx("Admin console")),
-        h("nav", { class: "nav" }, groups),
+        h("nav", { class: "nav" }, customers ? h("div", { class: "nav-group" }, customers) : null, groups),
         // «Help» (lib/help.js) and the account after the pages, at the menu's foot where there is room to spare (look.css).
         h("div", { class: "side-foot" }, h(
           "details",
@@ -310,17 +325,18 @@ function render(error) {
             // The state for visitors («Away») is said on the role's line and the organization has its own, so the card is
             // as tall in both states.
             h("span", { class: "who-text" },
-              h("span", { class: "name", text: who }), icon("chevron"),
-              h("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
-              org ? h("span", { class: "place", dir: "auto", text: org }) : null),
+              keeps("span", { class: "name" }, who), icon("chevron"),
+              keeps("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
+              org ? keeps("span", { class: "place", dir: "auto" }, org) : null),
           ),
           h(
             "div",
             { class: "account-menu" },
+            h("p", { class: "account-who" }, h("b", { text: who }), h("span", { text: roleLine })),
             organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),
-            me.type === "user"
+            isPerson()
               ? h("button", { class: "btn ghost", type: "button", onclick: () => (document.querySelector("details.account")?.removeAttribute("open"), (location.hash = "#/account")) }, icon("account"), tx("My account"))
               : null,
             tryNew,
@@ -352,6 +368,8 @@ function render(error) {
   watchWaiting();
   // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
   mountHelp();
+  // The side menu's edge to pull and the button that folds it (lib/side.js).
+  mountSide();
   // The side menu moves with the page, when the window is shorter than it (lib/menu.js).
   mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
@@ -364,7 +382,7 @@ function render(error) {
  * sign-in page with the e-mail and that organization chosen. Nothing shows with only one.
  */
 function organizations() {
-  if (me.type === "user") learnOrganizationName(me.email ?? "", me.tenantId, me.tenantName);
+  if (me.type === "user" && !me.tenantNameFromSetup) learnOrganizationName(me.email ?? "", me.tenantId, me.tenantName);
   const all = me.type === "user" ? knownOrganizations(me.email ?? "") : [];
   const others = all.filter((o) => o.id !== me.tenantId);
   if (!others.length) return null;

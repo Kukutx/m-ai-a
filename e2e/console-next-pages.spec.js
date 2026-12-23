@@ -48,12 +48,10 @@ test("a page whose code cannot be downloaded says so under its title, and opens 
   const { violations } = await new AxeBuilder({ page }).include("#main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(" ")} ${n.failureSummary}`).join(" | ")}`)).toEqual([]);
 
-  // Back on the server: Reload opens the page (signing in again where the credential lived only in the page).
+  // Back on the server: Reload opens the page, still signed in.
   await page.unroute(gone);
   await alert.getByRole("button", { name: "Reload the page" }).click();
   const heading = page.getByRole("heading", { level: 1, name: "Widgets" });
-  await expect(heading.or(page.getByRole("heading", { level: 1, name: "Sign in" })).first()).toBeVisible();
-  if (!(await heading.isVisible())) await withKey(page);
   await expect(heading).toBeVisible();
   await expect(page).toHaveURL(/\/console\/widgets$/);
   await expect(page.getByText("This page could not be loaded")).toHaveCount(0);

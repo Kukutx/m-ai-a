@@ -1,6 +1,6 @@
 {
   "name": "@m-ai-a/ui",
-  "version": "1.0.56",
+  "version": "1.0.57",
   "private": true,
   "description": "The console's kit: shadcn/ui components copied in (Radix, Tailwind 4), themed only from @m-ai-a/tokens; the text function.",
   "license": "Apache-2.0",

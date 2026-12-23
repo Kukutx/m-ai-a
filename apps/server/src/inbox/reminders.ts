@@ -19,6 +19,7 @@ import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { INBOX_WAITING, operatorHoursOf, tenantOperatorHours } from "../db/store.js";
 import { mailText, type MailLanguage } from "../auth/mailTexts.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { sendFailure, sendOrError, type Mailer } from "../lib/mail.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { hoursStatus } from "../runs/hours.js";
@@ -98,7 +99,6 @@ interface Person {
   /** Their last e-mail was not sent (now no longer held back): tried after those whose was. */
   failed: boolean;
   language: MailLanguage;
-  organisation: string;
   requests: DueRequest[];
 }
 
@@ -158,7 +158,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     const eligible = await alertRecipients(sql, req);
     if (!eligible.length) continue;
     for (const p of await unreadBy(sql, req, eligible)) {
-      const person = people.get(p.id) ?? { email: p.email, failed: p.failed, language: reminderLanguage(p.language), organisation: req.organisation, requests: [] };
+      const person = people.get(p.id) ?? { email: p.email, failed: p.failed, language: reminderLanguage(p.language), requests: [] };
       person.requests.push(req);
       people.set(p.id, person);
     }
@@ -167,6 +167,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
   let sent = 0;
   let refused = 0;
   const zones = new Map<string, string>();
+  const names = new Map<string, string>();
   // Those with no recent failure first, so people whose e-mail keeps failing never stop a round before them (and an
   // outage is noticed at the first of them).
   for (const [userId, person] of [...people].sort(([, a], [, b]) => Number(a.failed) - Number(b.failed))) {
@@ -177,10 +178,11 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     // Times in the organization's zone, as the console's other e-mails (lib/orgTimeZone.ts).
     const tenant = claimed[0]!.tenant_id;
     if (!zones.has(tenant)) zones.set(tenant, await teamTimeZone(sql, tenant));
+    if (!names.has(tenant)) names.set(tenant, await organizationForPeople(sql, { id: tenant, name: claimed[0]!.organisation }));
     const text = mailText(
       {
         kind: "waiting",
-        organisation: person.organisation,
+        organisation: names.get(tenant)!,
         zone: zones.get(tenant)!,
         requests: claimed.map((r) => ({ site: r.site, since: r.queued_at })),
         url: reminderLink(cfg.PUBLIC_BASE_URL, claimed.length === 1 ? claimed[0]!.id : null),

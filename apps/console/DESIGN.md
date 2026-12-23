@@ -373,7 +373,13 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
   so in the gallery they take their side's theme.
-- `sidebar.tsx` does not write its `sidebar_state` cookie: the console's only cookie is its session.
+- `sidebar.tsx` does not write its `sidebar_state` cookie: the console's only cookie is its session. Whether the menu is
+  folded, and how wide it is, stay in the browser's storage (`packages/ui/src/lib/menu-width.ts`), one choice for both
+  consoles.
+- `sidebar.tsx`: the menu's edge (`SidebarEdge`, in place of `SidebarRail`) is pulled, or moved with the arrow keys, from
+  12.5 to 20rem; well under the smallest it folds to a rail of icons, as `SidebarFold`, the button beside Help, does
+  without any pulling. On the rail the rows keep their height and their name (for screen readers, and in a tooltip beside
+  the icon), a group's name is a line, a counter stands at its icon's corner. As the classic console's (`lib/side.js`).
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.
