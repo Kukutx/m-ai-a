@@ -112,12 +112,13 @@ export async function sourcePagesDialog(s) {
     return h("div", { class: "sp-state" }, h("span", { class: "badge warn", text: tx("not used") }), why ? h("span", { class: "small muted", text: why }) : null);
   };
 
+  const timesCited = (p) => (p.citedBy === null ? null : p.citedBy ? plural(p.citedBy, tx("in 1 answer"), tx("in {0} answers", fmtNumber(p.citedBy))) : tx("never"));
   /** How many answers cite a document, and the last one's day; for one that had less time to be cited, since when. */
   const citedOf = (p) => {
     if (p.citedBy === null) return ["—"];
     const since = !p.citedBy && cited && Date.parse(p.addedAt) > Date.parse(cited.from) ? tx("added on {0}", day(p.addedAt)) : null;
     const last = p.lastCitedAt ? tx("last on {0}", day(p.lastCitedAt)) : since;
-    return present(h("div", { text: p.citedBy ? plural(p.citedBy, tx("in 1 answer"), tx("in {0} answers", fmtNumber(p.citedBy))) : tx("never") }), last ? h("div", { class: "muted", text: last }) : null);
+    return present(h("div", { text: timesCited(p) }), last ? h("div", { class: "muted", text: last }) : null);
   };
 
   /** The button that leaves a document out or uses it again; none while its folder leaves it out. */
@@ -136,7 +137,7 @@ export async function sourcePagesDialog(s) {
       const del = p.id && canChange ? { glyph: "trash", label: tx("Delete"), danger: true, run: (trigger) => safely(() => remove(p, tr))({ currentTarget: trigger }) } : null;
       tr.replaceChildren(
         h("td", { dir: "auto" }, h("strong", { class: "sp-title", text: p.title }), p.url ? h("div", { class: "small muted sp-addr" }, address(pathOf(p.url))) : null, stateOf(p)),
-        h("td", { class: "small", "data-label": tx("Cited") }, ...citedOf(p)),
+        h("td", { class: "small", "data-label": tx("Cited"), "data-short": timesCited(p) }, ...citedOf(p)),
         h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
         h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
       );
@@ -290,6 +291,8 @@ export async function sourcePagesDialog(s) {
     const text = h("article", { class: "sp-text" });
     for (const part of d.sections) {
       const at = part.heading?.split(" › ") ?? [];
+      // The document's own title is above already.
+      if (at[0] === d.title) at.shift();
       if (at.length) text.append(h("h4", { dir: "auto" }, at.length > 1 ? h("span", { class: "small muted", text: `${at.slice(0, -1).join(" › ")} › ` }) : null, at.at(-1)));
       text.append(...pageNodes(part.text));
     }

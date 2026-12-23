@@ -53,7 +53,8 @@ test("a document's text is read as the assistant has it, never as the page's HTM
     await dialog.getByRole("row", { name: /Fees/ }).getByRole("button", { name: /^Read/ }).click();
     await expect(dialog.getByRole("heading", { name: "Fees", level: 3 })).toBeFocused();
     const text = dialog.locator(".sp-text");
-    await expect(text.getByRole("heading", { name: /Amounts/ })).toBeVisible();
+    // By section, without the title that is above already.
+    await expect(text.getByRole("heading").first()).toHaveText("Amounts");
     await expect(text.getByRole("cell", { name: "16" })).toBeVisible();
     await expect(text).toContainText('<img src=x onerror="window.hacked=1">');
     expect(await text.locator("img, script").count()).toBe(0);

@@ -1308,14 +1308,15 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sp-text h4{margin:var(--space-4) 0 var(--space-1);font-size:1rem}
 .sp-table{overflow-x:auto;margin:var(--space-2) 0}
 .sp-table table{border-collapse:collapse}
-.sp-table td,.sp-table th{overflow-wrap:normal;min-width:6rem;padding:3px 6px;border:1px solid var(--border);text-align:start;vertical-align:top}
+.sp-table table tr>:is(td,th){overflow-wrap:normal;min-width:6rem;padding:3px 6px;border:1px solid var(--border);text-align:start;vertical-align:top}
 .sp-table td p{margin:0}
 .sp-folders{list-style:none;margin:var(--space-2) 0 var(--space-4);padding:0;border-top:1px solid var(--border)}
 .sp-folders>li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--border)}
 .sp-folder{min-width:0;overflow-wrap:anywhere}
 .sp-folders .btn{flex:none}
-.sp-another{flex-wrap:nowrap}
-.sp-another input{flex:1;min-width:0}
+.sp-another input{flex:1 1 8rem;min-width:0}
+/* What is wrong with the folder, under the box and its button. */
+.sp-another .hint{order:1;flex-basis:100%}
 /* A site looked at before it is added (views/siteCheck.js). */
 .sc-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-3)}
 .sc-ask .btn{flex:none}
