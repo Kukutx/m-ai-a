@@ -1,0 +1,263 @@
+// Who reads in the chat is never moved, cut off or left without what was said before (1.0.58): the first suggested question
+// of a sideways row, a message from the team while reading further up, the start of a long conversation, a host page with
+// CSS zoom, a selection in an answer still being written, and what another tab added. A real browser, server and database.
+import { randomUUID } from "node:crypto";
+import { allowConsoleError, answeringAssistant, expect, seed, test, withTestDatabase } from "./helpers.js";
+import { handoffWidget, openChat } from "./handoff-widget.js";
+
+const NEW_ONE = "1 nuovo messaggio";
+
+/** Adds `count` messages to conversation `id`, the visitor's and the assistant's in turn, `ago` seconds in the past. */
+const addMessages = (id, count, { ago = 3600, text = (i) => `Messaggio ${i + 1} della conversazione.` } = {}) =>
+  withTestDatabase(async (sql) => {
+    const [{ tenant_id }] = await sql`SELECT tenant_id FROM conversations WHERE id = ${id}`;
+    const from = Date.now() - ago * 1000;
+    for (let i = 0; i < count; i++)
+      await sql`INSERT INTO messages ${sql({ id: `msg_${randomUUID().replaceAll("-", "")}`, tenant_id, conversation_id: id, role: i % 2 ? "assistant" : "user", content: text(i), status: "complete", created_at: new Date(from + i * 1000) })}`;
+  });
+
+const bodyOf = (page) => page.locator(".ga-body");
+const scrollTo = (page, top) =>
+  bodyOf(page).evaluate((b, t) => {
+    b.style.scrollBehavior = "auto";
+    b.scrollTop = t;
+  }, top);
+/** How far the end of the conversation is below the view. */
+const belowEnd = (page) => bodyOf(page).evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
+/** Where the element that holds `text` starts, on screen. */
+const topOf = (page, text) => page.locator(".ga-msg", { hasText: text }).first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
+
+/** A conversation with a first question and its answer, on the demo page; its id. */
+async function talk(page, w, question = "Quali sono gli orari dell'ufficio?") {
+  const { panel } = await openChat(page, w.widget.id);
+  await panel.getByRole("textbox").fill(question);
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.locator(".ga-msg-assistant .ga-meta time")).toBeAttached({ timeout: 15_000 });
+  return { panel, id: await w.conversation(page) };
+}
+
+let w;
+test.afterEach(async () => {
+  await w?.remove();
+  w = undefined;
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const [width, height] of [[320, 568], [360, 560], [360, 800]])
+    for (const preset of ["institutional", "default"])
+      test(`the first suggested question is in view from its first letter (${preset}, ${width}x${height})`, async ({ page, request }) => {
+        await page.setViewportSize({ width, height });
+        const town = await answeringAssistant(request);
+        try {
+          const widget = await town.widget(request, { preset });
+          await page.goto(`/demo?widget=${widget.id}`);
+          await page.getByRole("button", { name: "Virtual assistant" }).click();
+          const row = page.locator(".ga-start .ga-suggestions");
+          const first = row.locator(".ga-suggestion").first();
+          await expect(first).toBeVisible();
+          await row.evaluate((r) => (r.scrollLeft = 0));
+          const [q, body] = await Promise.all([first.boundingBox(), bodyOf(page).boundingBox()]);
+          expect(q.x).toBeGreaterThanOrEqual(body.x);
+          expect(q.x).toBeLessThan(body.x + body.width / 2);
+        } finally {
+          await town.remove(request);
+        }
+      });
+});
+
+test("a message from the team leaves who reads further up where they are; a button with their number goes to it", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 30);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 30 della")).toBeVisible();
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
+  // At the end, a message comes into view as before, and nothing counts it.
+  await expect(panel.locator(".ga-msg-person", { hasText: "Buongiorno, la aiuto io." })).toBeInViewport();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  await expect(panel.locator(".ga-to-latest")).toBeHidden();
+
+  await panel.getByRole("textbox").focus();
+  await scrollTo(page, 300);
+  const reading = await topOf(page, "Messaggio 8 della");
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Serve la carta d'identità.\n\nE una fototessera." });
+  const button = panel.getByRole("button", { name: NEW_ONE, exact: true });
+  await expect(button).toBeVisible();
+  expect(await topOf(page, "Messaggio 8 della")).toBe(reading);
+  await expect(panel.getByRole("textbox")).toBeFocused();
+  // Read out once: the message itself; the button only names it, and changes in no live region.
+  await expect(panel.locator("[aria-live=polite]")).toContainText("Serve la carta d'identità.");
+  expect(await button.evaluate((b) => !b.closest("[aria-live]") && !b.title && !b.getAttribute("aria-label"))).toBe(true);
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "A presto." });
+  const two = panel.getByRole("button", { name: "2 nuovi messaggi", exact: true });
+  await expect(two).toBeVisible();
+  expect(await topOf(page, "Messaggio 8 della")).toBe(reading);
+  // With the keyboard: before the message box.
+  await page.keyboard.press("Shift+Tab");
+  await expect(two).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel.locator(".ga-msg-person", { hasText: "Serve la carta d'identità." })).toBeInViewport();
+  await expect(two).toBeHidden();
+  // The visitor's own message goes to the end, from wherever they read.
+  await scrollTo(page, 300);
+  await panel.getByRole("textbox").fill("Grazie mille.");
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.locator(".ga-msg-user", { hasText: "Grazie mille." })).toBeInViewport();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+});
+
+test("a long conversation can be read from its beginning after a reload, and what is in view stays there as earlier messages come", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 118);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 118 della")).toBeVisible();
+  await expect(panel.locator(".ga-msg")).toHaveCount(50);
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  let give;
+  const held = new Promise((r) => (give = r));
+  await page.route(/\/messages\?limit=50&cursor=/, async (route) => (await held, route.fallback()));
+  await scrollTo(page, 40);
+  const seen = await topOf(page, "Messaggio 71 della");
+  give();
+  await expect(panel.locator(".ga-msg")).toHaveCount(100);
+  expect(Math.abs((await topOf(page, "Messaggio 71 della")) - seen)).toBeLessThanOrEqual(1);
+  // With the wheel, up to the first message ever.
+  await bodyOf(page).hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, -3000);
+    await expect(panel.getByText("Messaggio 1 della")).toBeInViewport({ timeout: 300 });
+  }).toPass();
+  await expect(panel.locator(".ga-msg")).toHaveCount(120);
+  const order = await panel.locator(".ga-msg").evaluateAll((all) => all.map((m) => Number(/Messaggio (\d+)/.exec(m.textContent)?.[1])).filter(Boolean));
+  expect(order).toEqual(Array.from({ length: 118 }, (_, i) => i + 1));
+});
+
+test("earlier messages that could not be read are read at the next try, from the very top", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 60);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 60 della")).toBeVisible();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  let asked = 0;
+  allowConsoleError(page, /503/);
+  await page.route(/\/messages\?limit=50&cursor=/, (route) => (++asked < 2 ? route.fulfill({ status: 503, json: { error: { code: "busy", message: "busy" } } }) : route.fallback()));
+  await scrollTo(page, 0);
+  await expect.poll(() => asked).toBe(1);
+  await bodyOf(page).hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, -100);
+    await expect(panel.locator(".ga-msg")).toHaveCount(62, { timeout: 300 });
+  }).toPass();
+});
+
+for (const [name, viewport, touch] of [["desktop", { width: 1366, height: 768 }, false], ["phone", { width: 360, height: 800 }, true]])
+  test.describe(`a host page with CSS zoom (${name})`, () => {
+    test.use({ viewport, hasTouch: touch, isMobile: touch });
+    for (const style of ["body{zoom:1.1}", "body{zoom:1.25}", "body{zoom:1.5}", "html{zoom:.8}"])
+      test(`${style}: the header and the message box stay on the screen`, async ({ page }) => {
+        await page.goto(`/demo?widget=${seed().widgetId}`);
+        await page.addStyleTag({ content: style });
+        await page.getByRole("button", { name: "Virtual assistant" }).click();
+        const panel = page.locator(".ga-panel");
+        await expect(panel).toHaveClass(/ga-open/);
+        const inside = async () => {
+          const boxes = await Promise.all([panel, panel.locator("[data-role=close]"), panel.locator(".ga-composer")].map((x) => x.boundingBox()));
+          // The window as the page has it: a phone zooms out where the enlarged page is wider than its screen.
+          const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
+          return boxes.every((b) => b.y >= -1 && b.x >= -1 && b.y + b.height <= height + 1 && b.x + b.width <= width + 1);
+        };
+        await expect.poll(inside).toBe(true);
+        if (touch) await expect.poll(async () => Math.round((await panel.boundingBox()).height)).toBe(viewport.height);
+        // The page's own control changes the zoom with the chat open.
+        await page.addStyleTag({ content: "html{zoom:1!important}body{zoom:1.4!important}" });
+        await expect.poll(inside).toBe(true);
+      });
+  });
+
+/** Answers come from the test, word by word: `say(type, data)` in the page. */
+const scriptedAnswers = (page) =>
+  page.addInitScript(() => {
+    const real = window.fetch;
+    let seq = 0;
+    window.fetch = (url, init) => {
+      const run = /\/v1\/runs\/([^/]+)\/events/.exec(String(url))?.[1];
+      if (!run) return real(url, init);
+      const body = new ReadableStream({
+        start(c) {
+          window.say = (type, data) => c.enqueue(new TextEncoder().encode(`id: ${++seq}\nevent: ${type}\ndata: ${JSON.stringify({ seq, runId: run, ts: new Date().toISOString(), type, data })}\n\n`));
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    };
+  });
+
+test("words selected in an answer still being written stay selected, while it grows and once it is complete", async ({ page }) => {
+  await scriptedAnswers(page);
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.getByRole("button", { name: "Virtual assistant" }).click();
+  const input = page.getByRole("textbox").last();
+  await input.fill("How do I renew my card?");
+  await input.press("Enter");
+  await page.waitForFunction(() => window.say);
+  const say = (type, data) => page.evaluate(([t, d]) => window.say(t, d), [type, data]);
+  const answer = page.locator(".ga-msg-assistant .ga-content");
+  await say("message.started", { messageId: "msg_scripted" });
+  await say("message.delta", { messageId: "msg_scripted", text: "Book an appointment first.\n\nBring a photo and the" });
+  await expect(answer).toContainText("Bring a photo and the");
+  const select = (p, from, to) =>
+    answer.locator("p").nth(p).evaluate((el, [a, b]) => {
+      const text = el.firstChild;
+      const s = el.getRootNode().getSelection?.() ?? document.getSelection();
+      s.setBaseAndExtent(text, a, text, b);
+    }, [from, to]);
+  const selected = () => answer.evaluate((el) => String(el.getRootNode().getSelection?.() ?? document.getSelection()));
+  // In a paragraph already whole, then in the one being written.
+  await select(0, 0, 19);
+  await say("message.delta", { messageId: "msg_scripted", text: " expired card." });
+  await expect(answer).toContainText("the expired card.");
+  expect(await selected()).toBe("Book an appointment");
+  await select(1, 0, 13);
+  await say("message.delta", { messageId: "msg_scripted", text: " The office opens at 9." });
+  await expect(answer).toContainText("opens at 9.");
+  expect(await selected()).toBe("Bring a photo");
+  const content = "Book an appointment first.\n\nBring a photo and the expired card. The office opens at 9.";
+  await say("message.completed", { message: { id: "msg_scripted", conversationId: "c", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: new Date().toISOString() } });
+  await expect(page.locator(".ga-msg-assistant .ga-copy")).toBeVisible();
+  expect(await selected()).toBe("Bring a photo");
+  await expect(answer.locator("p")).toHaveText(["Book an appointment first.", "Bring a photo and the expired card. The office opens at 9."]);
+});
+
+test("what another tab asked shows when this one is shown again, and moves nothing", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 20);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 20 della")).toBeVisible();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  const reading = await topOf(page, "Messaggio 20 della");
+  await addMessages(id, 2, { ago: -1, text: (i) => (i ? `La risposta nell'altra scheda. ${"Una riga di testo in più. ".repeat(20)}` : "Domanda nell'altra scheda") });
+  const show = () =>
+    page.evaluate(() => {
+      for (const hidden of [true, false]) {
+        Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+    });
+  await show();
+  await expect(panel.getByText("La risposta nell'altra scheda.")).toBeAttached();
+  expect(await topOf(page, "Messaggio 20 della")).toBe(reading);
+  await expect(panel.getByRole("button", { name: "2 nuovi messaggi", exact: true })).toBeVisible();
+  // Shown again with nothing new: nothing twice.
+  const read = page.waitForResponse(/\/messages\?limit=50$/);
+  await show();
+  await read;
+  await expect(panel.locator(".ga-msg-user", { hasText: "Domanda nell'altra scheda" })).toHaveCount(1);
+  await expect(panel.locator(".ga-msg")).toHaveCount(24);
+});

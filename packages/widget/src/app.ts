@@ -23,7 +23,7 @@ import { presetName } from "./presets.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
 import { TitleNote } from "./tab-title.js";
-import { I, h, label, link, retint, themeImage } from "./dom.js";
+import { I, h, label, link, retint, themeImage, topIn, zoomOf } from "./dom.js";
 import { errorText } from "./format.js";
 import { webUrl } from "./links.js";
 import en from "./i18n/en.js";
@@ -427,8 +427,8 @@ class App {
   /** How the conversation reaches the panel. */
   private chatView(): ChatView {
     return {
-      added: (vm) => {
-        this.list.add(vm);
+      added: (vm, news) => {
+        this.list.add(vm, news);
         this.syncPausedText();
         // A message after a request left for the team: the input's invitation to write what is needed goes (1.0.54).
         this.composer.syncPlaceholder();
@@ -451,6 +451,7 @@ class App {
       },
       busy: () => this.composer.syncSendButton(),
       follow: () => (this.list.following = true),
+      earlier: (n) => this.built && this.list.earlier(n),
       restore: (text) => this.composer.restore(text),
       sendDraft: () => this.composer.sendDraft(),
       putBack: (text) => this.composer.putBack(text),
@@ -834,7 +835,10 @@ class App {
   /** A hidden page does not look at the chat (see Human.look). */
   private readonly onVisibility = () => {
     if (!this.opened) return;
-    if (!document.hidden) this.note.clear();
+    if (!document.hidden) {
+      this.note.clear();
+      void this.chat.catchUp();
+    }
     this.chat.human.look(!document.hidden);
     // Back on the page: the start screen's team row read again at once; hidden, it is not read.
     this.teamClock(true);
@@ -1070,11 +1074,10 @@ class App {
     const body = (this.body = h("div", { class: "ga-body", role: "log", "aria-live": "off", tabindex: "-1" }));
     // While the newest content is below the fold: a small round button to it (1.0.54); smooth unless the visitor asks
     // for less motion (the body's scroll-behavior). A keyboard user goes on in the input, as the button leaves.
-    this.toLatest = h("button", { class: "ga-to-latest", type: "button", html: I.toLatest, hidden: true });
+    this.toLatest = h("button", { class: "ga-to-latest", type: "button", hidden: true });
     this.toLatest.addEventListener("click", () => {
       const keyboard = this.toLatest.matches(":focus-visible");
-      this.list.following = true;
-      body.scrollTop = body.scrollHeight;
+      this.list.toNewest();
       if (keyboard && !this.composer.footer.hidden) this.composer.input.focus({ preventScroll: true });
     });
     body.addEventListener("scroll", () => this.syncLatest(), { passive: true });
@@ -1436,7 +1439,7 @@ class App {
   private fitMenu = () => {
     if (this.menu.hidden) return;
     this.menu.style.maxHeight = "";
-    const room = this.panel.getBoundingClientRect().bottom - this.menu.getBoundingClientRect().top - 8;
+    const room = (this.panel.getBoundingClientRect().bottom - this.menu.getBoundingClientRect().top) / zoomOf(this.panel) - 8;
     this.menu.style.maxHeight = room > 0 ? `${room}px` : "";
   };
 
@@ -1761,8 +1764,18 @@ class App {
       const b = this.body;
       const below = b.scrollHeight - b.scrollTop - b.clientHeight;
       this.panel.classList.toggle("ga-below", below > 2);
-      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && b.clientHeight >= 54 && this.menu.hidden;
-      if (show) label(this.toLatest, this.env.t.toLatest);
+      // New messages while the visitor reads further up (1.0.58): how many, in words. Else the arrow alone, named.
+      const n = this.list.unread;
+      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && (below > 80 || n > 0) && b.clientHeight >= 54 && this.menu.hidden;
+      const { t } = this.env;
+      const said = n ? (n > 1 ? t.newMessages.replace("{n}", `${n}`) : t.newMessage) : "";
+      if (show && (this.toLatest.textContent !== said || !this.toLatest.firstChild)) {
+        this.toLatest.innerHTML = I.toLatest;
+        this.toLatest.prepend(said);
+        this.toLatest.classList.toggle("ga-new", !!n);
+      }
+      if (show && !n) label(this.toLatest, t.toLatest);
+      else for (const a of ["aria-label", "title"]) this.toLatest.removeAttribute(a);
       // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
       if (!show && !this.toLatest.hidden && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
       this.toLatest.hidden = !show;
@@ -1940,7 +1953,7 @@ class App {
     } else b.replaceChildren(pausedScreen(this.env));
     this.chrome();
     // From the top, or with the start of what replaces the input in view (the browser stops at the end).
-    b.scrollTop = under ? under.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12 : 0;
+    b.scrollTop = under ? topIn(b, under) - 12 : 0;
     // Focus on something now hidden or gone (e.g. the input) moves to the screen, not back to the page; so does focus the
     // page got when what had it in the panel was removed (e.g. the approval card after a decision).
     const fell = !active && this.lastFocus && !this.lastFocus.isConnected;

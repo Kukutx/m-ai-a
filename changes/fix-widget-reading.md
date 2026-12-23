@@ -1,0 +1,34 @@
+### Changed
+
+- **A message from the team no longer moves who is reading further up.** The place stays, and the round button to the newest
+  content says how many came («1 new message») and goes to the first of them. At the end of the conversation a new message
+  comes into view as before, and the visitor's own message always goes to the end.
+- **A long conversation can be read from its beginning.** After a reload the chat had the last 50 messages only; the earlier
+  ones now come as the visitor scrolls up, and what is in view stays where it is.
+- **What another tab asked shows when this one is shown again.** One read of the conversation; it comes at the end and moves
+  nothing.
+
+### Fixes
+
+- **The first suggested question can be reached on small touch screens with the institutional look.** On windows up to 600px
+  high its start was cut off at the left, out of reach.
+- **The chat stays inside the window on a site that uses CSS `zoom`.** The header or the message box went off the screen
+  already at 1.1. The page may also change its zoom with the chat open. Browsers without `currentCSSZoom` stay as they were.
+- **Words selected in an answer still being written stay selected**, while it grows and once it is complete.
+
+## Per i clienti
+
+### Novità
+
+- **Chi sta rileggendo non viene più spostato quando scrive un operatore.** La posizione resta ferma e un pulsante, per esempio
+  «1 nuovo messaggio», porta a quello che è arrivato.
+- **Una conversazione lunga si può rileggere dall'inizio.** Scorrendo verso l'alto arrivano anche i messaggi più vecchi, senza spostare
+  quello che si sta leggendo.
+- **Le domande fatte in un'altra scheda compaiono quando si torna su questa.**
+
+### Correzioni
+
+- **Sui telefoni con lo schermo basso la prima domanda suggerita si legge per intero.** Con l'aspetto istituzionale l'inizio restava
+  tagliato a sinistra.
+- **La chat resta tutta visibile nei siti che ingrandiscono la pagina con lo zoom CSS.**
+- **Il testo selezionato in una risposta che si sta ancora scrivendo resta selezionato.**

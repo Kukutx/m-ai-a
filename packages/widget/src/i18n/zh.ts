@@ -8,6 +8,8 @@ export default {
   resumeContinue: "继续",
   resumePrevious: "继续之前的对话",
   toLatest: "转到最新消息",
+  newMessage: "1 条新消息",
+  newMessages: "{n} 条新消息",
   resumeFirst: "要添加文件，请先选择“{continue}”或“{new}”。",
   clearChat: "删除对话",
   chatCleared: "已从此设备删除对话。",

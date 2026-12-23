@@ -7,7 +7,7 @@ import type { Citation } from "@m-ai-a/protocol";
 import { startNotice } from "../ai-notice.js";
 import type { Client } from "../client.js";
 import { last } from "../compat.js";
-import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } from "../dom.js";
+import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, patch, scrollAt, themeImage, topIn } from "../dom.js";
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
@@ -56,6 +56,10 @@ export class MessageView {
   private raf = 0;
   /** Whether the visitor was at the end at the last scroll: content that grows since leaves no scroll event (1.0.54). */
   private atEnd = true;
+  /** Where the conversation was at its last scroll. */
+  private lastTop = 0;
+  /** Messages that came while the visitor read further up and are still below (1.0.58). */
+  private news: HTMLElement[] = [];
   /** Messages that grow after they are drawn (a card's buttons, pictures, fonts): an offer at the end stays in view. */
   private readonly grown = typeof ResizeObserver === "function" ? new ResizeObserver(() => this.atEnd && this.showCard()) : null;
 
@@ -64,20 +68,27 @@ export class MessageView {
     private readonly d: MessageDeps,
   ) {
     // Scrolling up while an answer streams stops the auto-scroll.
-    const stopFollowing = () => (this.following = false);
+    const stopFollowing = () => {
+      this.following = false;
+      // At the very top nothing scrolls any more: what came before, if it could not be read as the top came near.
+      if (body.scrollTop < 1 && d.nav.view === "chat") void d.chat.older();
+    };
     body.addEventListener("wheel", (e) => e.deltaY < 0 && stopFollowing(), { passive: true });
     body.addEventListener("touchmove", stopFollowing, { passive: true });
     body.addEventListener("keydown", (e) => ["ArrowUp", "PageUp", "Home"].includes(e.key) && stopFollowing());
     // Scrolled up by the visitor: nothing pulls them down; at the end, a card that grows comes into view. Only a scroll up
     // leaves the end: the event of our own scroll to the end can arrive after the content grew (a slow device), and
     // growth alone is not the visitor leaving.
-    let top = body.scrollTop;
     body.addEventListener(
       "scroll",
       () => {
-        const up = body.scrollTop < top - 1;
-        top = body.scrollTop;
+        const top = body.scrollTop;
+        const up = top < this.lastTop - 1;
+        this.lastTop = top;
         if (up || this.nearBottom()) this.atEnd = this.nearBottom();
+        this.seen();
+        // Near the top: the messages before.
+        if (up && top < body.clientHeight && d.nav.view === "chat") void d.chat.older();
       },
       { passive: true },
     );
@@ -91,10 +102,7 @@ export class MessageView {
         const was = high;
         high = body.clientHeight;
         if (high >= was || body.scrollHeight - body.scrollTop - was > 1) return;
-        const smooth = body.style.scrollBehavior;
-        body.style.scrollBehavior = "auto";
-        body.scrollTop = body.scrollHeight;
-        body.style.scrollBehavior = smooth;
+        scrollAt(body, body.scrollHeight);
       }).observe(body);
     }
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
@@ -134,6 +142,9 @@ export class MessageView {
     body.replaceChildren();
     this.els.clear();
     this.grown?.disconnect();
+    this.news = [];
+    // Drawn anew, it goes from its top to its end: no scroll up.
+    this.lastTop = 0;
     const passive = this.passiveOnly();
     for (const vm of this.d.chat.messages) body.appendChild(this.messageEl(vm));
     if (passive) {
@@ -152,8 +163,12 @@ export class MessageView {
     if (line) this.body.prepend(line);
   }
 
-  /** A message added at the end; drawn while the conversation is on screen (paused: above what stands in the input's place). */
-  add(vm: ViewMessage) {
+  /**
+   * A message added at the end; drawn while the conversation is on screen (paused: above what stands in the input's
+   * place). `news`: not the visitor's own doing (1.0.58): it moves nobody who reads further up in the open chat ("kept":
+   * nor at the end), and the button to the newest content counts it.
+   */
+  add(vm: ViewMessage, news?: boolean | "kept") {
     const under = this.d.nav.view === "paused" ? this.body.querySelector(":scope > .ga-paused-under") : null;
     if (this.d.nav.view !== "chat" && !under) return;
     const passive = !under && this.passiveOnly();
@@ -177,7 +192,12 @@ export class MessageView {
       this.body.scrollTop = 0;
     } else if (under) {
       // Paused: from the message on, as the paused view shows what replaces the input (the browser stops at the end).
-      this.body.scrollTop = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12;
+      this.body.scrollTop = this.top(el);
+    } else if (news && (news === "kept" || !this.atEnd) && this.body.closest(".ga-open,.ga-inline")) {
+      this.atEnd = false;
+      this.news.push(el);
+      // Its start may be in view already.
+      this.seen();
     } else {
       this.scrollToEnd();
       // A notice taller than the view (the leave-a-contact form under its explanation, XC-26) reads from its start.
@@ -186,8 +206,39 @@ export class MessageView {
     }
   }
 
+  /** The first `n` messages, read from the server as the visitor scrolled up to them (1.0.58): what is in view stays where it is. */
+  earlier(n: number) {
+    const { body } = this;
+    const { messages } = this.d.chat;
+    const first = this.els.get(messages[n]!);
+    if (!first || first.parentNode !== body) return;
+    const below = body.scrollHeight - body.scrollTop;
+    for (const vm of messages.slice(0, n)) body.insertBefore(this.messageEl(vm), first);
+    scrollAt(body, body.scrollHeight - below);
+  }
+
+  /** To the first of the new messages, else to the end, which an answer being written then keeps in view. */
+  toNewest() {
+    const [first] = this.news;
+    this.following = !first;
+    this.body.scrollTop = first ? this.top(first) : this.body.scrollHeight;
+  }
+
+  /** How many new messages are still below. */
+  get unread(): number {
+    return this.news.length;
+  }
+
+  /** The new messages that start in view, and all of them at the very end, are new no more. */
+  private seen() {
+    const b = this.body;
+    const end = b.scrollTop + b.clientHeight;
+    if (b.clientHeight) this.news = this.news.filter((el) => b.scrollHeight - end > 2 && this.top(el) > end - 60);
+  }
+
   remove(vm: ViewMessage) {
     const el = this.els.get(vm);
+    this.news = this.news.filter((x) => x !== el);
     if (el) this.grown?.unobserve(el);
     el?.remove();
     this.els.delete(vm);
@@ -302,7 +353,7 @@ export class MessageView {
 
   /** Where an element in the conversation starts, as a scroll position with a little room above it. */
   private top(el: Element): number {
-    return el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12;
+    return topIn(this.body, el) - 12;
   }
 
   /**
@@ -331,6 +382,7 @@ export class MessageView {
     const b = this.body;
     b.scrollTop = Math.min(b.scrollHeight, this.cardTop());
     this.atEnd = true;
+    this.news = [];
   }
 
   /** Where the latest message starts when it is such a card or notice (Infinity otherwise). */
@@ -390,7 +442,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // The picture beside an answer is kept while it is drawn again (an answer streams), so it does not load again.
   const icon = wrap.querySelector<HTMLImageElement>(":scope > .ga-msg-icon");
   const place = wordsPlace(wrap, active);
-  wrap.replaceChildren();
+  // An answer's words stay in place while they are drawn again (patch, below); everything else is new.
+  const words = vm.role === "assistant" ? wrap.querySelector<HTMLElement>(":scope > .ga-content") : null;
+  for (const c of [...wrap.childNodes]) if (c !== words) c.remove();
   wrap.classList.remove("ga-with-icon");
   if (vm.role === "user") {
     wrap.appendChild(speakerLabel(env, vm));
@@ -414,6 +468,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const blank = !vm.content && !streaming && !stopped && !vm.tools.length && !vm.confirm && !vm.error;
   wrap.hidden = blank && !vm.handoff && !vm.proposal;
   if (blank) {
+    words?.remove();
     if (vm.proposal) wrap.appendChild(proposalCard(d, vm, kept));
     else if (vm.handoff) wrap.appendChild(handoffBox(d, vm.handoff));
     if (!vm.proposal && formAfter(vm.handoff)) appendForm(d, wrap, vm);
@@ -439,7 +494,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const offer = (vm.proposal?.open || vm.proposal?.said) && done ? proposalCard(d, vm, kept) : null;
   const answered = offer && !vm.proposal!.open ? offer : null;
   const busyTool = vm.tools.some((x) => x.state === "running" || x.state === "waiting");
-  const content = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto", lang: vm.lang });
+  let content: HTMLElement = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto", lang: vm.lang });
   const byIndex = new Map(vm.citations.map((c) => [c.index, c]));
   // One marker per source in a paragraph or list, numbered in the order they show (1.0.50).
   const md = collapseCitations(vm.content);
@@ -455,7 +510,16 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   }
   if (streaming && vm.offline) content.appendChild(h("div", { class: "ga-status ga-offline", text: t.reconnecting }));
   // Never an empty box: a failed answer with no text shows only the error, a step under way (an approval card) only itself.
-  if (content.firstChild) wrap.appendChild(content);
+  if (words && content.firstChild && words.lang === content.lang) {
+    // What was drawn so far goes before the words.
+    for (const c of [...wrap.childNodes]) if (c !== words) wrap.insertBefore(c, words);
+    words.className = content.className;
+    patch(words, content);
+    content = words;
+  } else {
+    words?.remove();
+    if (content.firstChild) wrap.appendChild(content);
+  }
   if (place) backInPlace(content, place);
   if (offer && !answered) wrap.appendChild(offer);
   // Who wrote the answer and when: beside its copy and rating icons, or, without them, the message's last part (below).

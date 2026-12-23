@@ -9,6 +9,8 @@ export default {
   resumeContinue: "Nadaljuj",
   resumePrevious: "Nadaljuj prejšnji pogovor",
   toLatest: "Pojdi na najnovejše sporočilo",
+  newMessage: "1 novo sporočilo",
+  newMessages: "Nova sporočila: {n}",
   resumeFirst: "Za prilaganje datoteke najprej izberite »{continue}« ali »{new}«.",
   clearChat: "Izbriši pogovor",
   chatCleared: "Pogovor je izbrisan iz te naprave.",

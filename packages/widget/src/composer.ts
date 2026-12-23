@@ -2,7 +2,7 @@
 import { noticeText } from "./ai-notice.js";
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
-import { I, fileLabel, h, label, link } from "./dom.js";
+import { I, fileLabel, h, label, link, zoomOf } from "./dom.js";
 import { webUrl } from "./links.js";
 import type { PrivacyAck } from "./privacy-ack.js";
 import {
@@ -199,7 +199,7 @@ export class Composer {
       // The whole notice, not its short line. In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
       if (open) {
         this.disclaimer.querySelector(".ga-brief")?.remove();
-        const below = this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom;
+        const below = (this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom) / zoomOf(this.footer);
         if (below > 0) this.footer.scrollTop += below;
       }
     });

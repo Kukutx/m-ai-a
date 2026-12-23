@@ -728,7 +728,7 @@ describe("focus", () => {
     input.focus();
     await until(() => words().includes("Il resto"));
     expect(w.root.activeElement).toBe(input);
-    // The table's box again, scrolled sideways, then the answer written: drawn once more, the focus on the same box,
+    // The table's box again, scrolled sideways, then the answer written: the same box, never without the focus (1.0.58),
     // its sideways scroll kept.
     const box2 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
     box2.focus();
@@ -740,7 +740,7 @@ describe("focus", () => {
     s.end!();
     await until(() => words().includes("Fine."));
     const box3 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
-    expect(box3).not.toBe(box2);
+    expect(box3).toBe(box2);
     expect([w.root.activeElement === box3, box3.scrollLeft]).toEqual([true, box2.scrollLeft]);
   });
 
@@ -3649,8 +3649,8 @@ describe("phones", () => {
   it("full screen and short of room, the message box keeps one line of its own text at any size: no fixed 36 px (1.0.55)", () => {
     // 1.5em of line and 12px of padding: 55.5px at 200 % text, where 36px cut the line being written.
     const floor = "calc(1.5em + 12px)";
-    expect(STYLES.match(/\.ga-panel:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},min(150px,calc(var(--ga-vv-height,100vh) - 160px)))`);
-    expect(STYLES.match(/\.ga-panel\.ga-short:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},calc(var(--ga-vv-height,100vh) - 180px))`);
+    expect(STYLES.match(/\.ga-panel:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},min(150px,calc(var(--ga-vv-height,var(--ga-vh)) - 160px)))`);
+    expect(STYLES.match(/\.ga-panel\.ga-short:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},calc(var(--ga-vv-height,var(--ga-vh)) - 180px))`);
     expect(STYLES).not.toMatch(/\.ga-input\{max-height:max\(36px/);
   });
 

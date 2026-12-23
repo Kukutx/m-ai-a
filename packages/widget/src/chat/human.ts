@@ -332,7 +332,7 @@ export class Human {
       pending.id = m.id;
       return;
     }
-    chat.append(fromMessage(m));
+    chat.append(fromMessage(m), undefined, true);
     if (m.role === "assistant") {
       this.d.view.announce(m.author ? `${m.author.name}: ${plainText(m.content)}` : plainText(m.content));
       chat.emitMessage({ conversationId: id, messageId: m.id, content: m.content, citations: m.citations, ...(m.author ? { author: m.author } : {}) });
@@ -495,7 +495,7 @@ export class Human {
     const say = (notice: Notice) => {
       if (id !== this.chat.conversationId || this.chat.destroyed) return;
       const [text, more] = typeof notice === "string" ? [notice] : notice;
-      if (text) this.chat.append(localMessage("notice", text, extra), key);
+      if (text) this.chat.append(localMessage("notice", text, extra), key, true);
       const all = [text, more].filter(Boolean).join(" ");
       if (all) this.d.view.announce(all);
     };
@@ -526,7 +526,7 @@ export class Human {
     this.askedAt = askedAt(conv);
     this.contactGiven = this.waiting && !!conv.handoffContactLeft;
     this.times(conv);
-    for (const m of this.chat.messages) if (m.proposal) Object.assign(m.proposal, { open: this.offered(m), said: this.said(m) });
+    this.offers(this.chat.messages);
     this.missedEnd(conv);
     // Moved to another group meanwhile: told as a move seen as it happens (updated).
     const move = this.waiting && conv.handoffTransfer;
@@ -557,6 +557,11 @@ export class Human {
   }
 
   // ---------------------------------------------------------------- offers of a person (1.0.47)
+  /** The offers in messages read from the server: still open, and how the visitor answered them. */
+  offers(list: ViewMessage[]) {
+    for (const m of list) if (m.proposal) Object.assign(m.proposal, { open: this.offered(m), said: this.said(m) });
+  }
+
   /**
    * Whether an offer is still open: it is the newest message, nobody was asked for after it (or is being waited for),
    * nobody handles the conversation, and the visitor did not answer it in this browser. Both times are the server's; an

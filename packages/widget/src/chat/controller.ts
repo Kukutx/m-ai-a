@@ -14,8 +14,10 @@ import { fromMessage, handoffOf, localMessage, quotesOnly, writtenBy, type Hando
 
 /** What the conversation asks of the UI. */
 export interface ChatView {
-  /** A message was added at the end of the list. */
-  added(vm: ViewMessage): void;
+  /** A message was added at the end of the list; `news`: not the visitor's own doing (MessageView.add). */
+  added(vm: ViewMessage, news?: boolean | "kept"): void;
+  /** The first `n` messages of the list are new there: read as the visitor scrolled up to them. */
+  earlier(n: number): void;
   /** A message was taken out of the list. */
   removed(vm: ViewMessage): void;
   /** A message changed: draw it again. */
@@ -345,6 +347,7 @@ export class ChatController {
     this.disconnect();
     // Held first: the assistant's mode that comes now changes nothing in the tray (see Composer.syncAttach).
     this.held = id;
+    this.before = null;
     this.human.reset();
     this.conversationId = null;
     this.messages = [];
@@ -383,6 +386,7 @@ export class ChatController {
       // An answer only checked now and then belongs to the list being replaced.
       if (this.running?.passive) this.disconnect();
       this.setConversation(id);
+      this.before = page.nextCursor;
       this.messages = this.withNotes(id, page.items.map(fromMessage));
       this.human.resume(id, conv);
       // The latest answer still being written (e.g. the page was reloaded meanwhile): followed again.
@@ -412,6 +416,63 @@ export class ChatController {
     }
   }
 
+  /** The message the server has more of this conversation before (null: all of it is here), and whether it is being read. */
+  private before: string | null = null;
+  private reading = false;
+
+  /** The messages before those here (1.0.58), as the visitor scrolls up to them; a read that fails goes again at the next scroll. */
+  async older() {
+    const { conversationId: id, before } = this;
+    if (!id || !before || this.reading) return;
+    this.reading = true;
+    try {
+      const page = await this.d.client.listMessages(id, before);
+      // Another conversation meanwhile, or this one left.
+      if (this.before !== before) return;
+      this.before = page.nextCursor;
+      const list = this.withNotes(id, page.items.map(fromMessage));
+      this.messages.unshift(...list);
+      this.human.offers(list);
+      this.d.view.earlier(list.length);
+    } catch {
+      /* still there to read */
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  /**
+   * What another tab added to the conversation meanwhile (1.0.58), read when the page is shown again: at its end, moving
+   * nothing. Not while something is under way here, a person answers (their stream brings it), or a question is here whose
+   * fate the server has not told.
+   */
+  async catchUp() {
+    const id = this.conversationId;
+    const talk = () => this.messages.filter((m) => m.role !== "notice");
+    const busy = () => this.running || this.sendWaiting || this.pendingLoad || this.human.mode === "human" || talk().some((m) => m.role === "user" && !m.id);
+    if (!id || !talk().length || busy()) return;
+    const seq = this.loadSeq;
+    const page = await this.d.client.listMessages(id).catch(() => null);
+    if (!page || seq !== this.loadSeq || id !== this.conversationId || busy()) return;
+    const here = new Set(talk().map((m) => m.id));
+    const at = page.items.map((m) => here.has(m.id)).lastIndexOf(true);
+    if (at < 0) return;
+    const added = page.items.slice(at + 1);
+    // An answer to a question that has one here is that one (stopped or failed before its id was known).
+    if (last(talk())?.role !== "user") while (added[0]?.role === "assistant") added.shift();
+    if (!added.length) return;
+    for (const m of added) {
+      const vm = fromMessage(m);
+      this.append(vm, undefined, "kept");
+      this.human.offers([vm]);
+      if (vm.proposal?.open) this.d.view.changed(vm);
+    }
+    const { t } = this.d.env;
+    this.d.view.announce(added.length > 1 ? t.newMessages.replace("{n}", `${added.length}`) : t.newMessage);
+    const latest = last(this.messages)!;
+    if (latest.status === "streaming") this.resume(latest);
+  }
+
   /**
    * What is typed in the contact form of conversation `id`, under its notice `vm` (1.0.58): in this page's memory only,
    * for the form drawn again when the conversation comes back (setConversation).
@@ -424,6 +485,7 @@ export class ChatController {
     const held = this.held;
     this.held = null;
     if (id !== this.conversationId) {
+      this.before = null;
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
       // What another tab said was of the one left: the server says how this one stands.
@@ -503,15 +565,16 @@ export class ChatController {
 
   /**
    * A message at the end (the one before it loses its follow-up questions; an offer of a person open before a question or
-   * an answer closes). Notices are kept in the browser (`key`: see Note.k), but for the person button's own card.
+   * an answer closes). Notices are kept in the browser (`key`: see Note.k), but for the person button's own card. `news`:
+   * see ChatView.added.
    */
-  append(vm: ViewMessage, key?: string) {
+  append(vm: ViewMessage, key?: string, news?: boolean | "kept") {
     const prev = last(this.messages);
     if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });
     if (vm.role !== "notice") this.human.closeOffers();
     this.messages.push(vm);
     if (prev?.suggestions.length) this.d.view.changed(prev);
-    this.d.view.added(vm);
+    this.d.view.added(vm, news);
   }
 
   remove(vm: ViewMessage) {
@@ -1421,13 +1484,13 @@ export class ChatController {
     this.d.client.set("notices", JSON.stringify(all));
   }
 
-  /** The stored messages with the notices kept for them put back in place. */
+  /** The stored messages with the notices kept for them put back in place; those before any message, at the conversation's start. */
   private withNotes(id: string, list: ViewMessage[]): ViewMessage[] {
     const own = this.notes()[id];
     if (!Array.isArray(own)) return list;
     for (const n of own) {
       const at = n.a === null ? -1 : list.findIndex((m) => m.id === n.a);
-      if (n.a !== null && at < 0) continue; // its message is not on this page of the history
+      if (n.a === null ? this.before : at < 0) continue; // its message is not on this page of the history
       if (n.m || n.p) {
         if (at >= 0 && n.h) list[at]!.handoff = n.h;
         if (at >= 0 && n.p && list[at]!.proposal) list[at]!.proposal!.texts = n.p;

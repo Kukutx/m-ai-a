@@ -8,6 +8,8 @@ export default {
   resumeContinue: "Reprendre",
   resumePrevious: "Reprendre la conversation précédente",
   toLatest: "Aller au dernier message",
+  newMessage: "1 nouveau message",
+  newMessages: "{n} nouveaux messages",
   resumeFirst: "Pour joindre un fichier, choisissez d’abord « {continue} » ou « {new} ».",
   clearChat: "Supprimer la conversation",
   chatCleared: "Conversation supprimée de cet appareil.",

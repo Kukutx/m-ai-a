@@ -8,6 +8,8 @@ export default {
   resumeContinue: "続ける",
   resumePrevious: "前回の会話を続ける",
   toLatest: "最新のメッセージへ移動",
+  newMessage: "新着メッセージ 1 件",
+  newMessages: "新着メッセージ {n} 件",
   resumeFirst: "ファイルを添付するには、先に「{continue}」か「{new}」を選んでください。",
   clearChat: "会話を削除",
   chatCleared: "この端末から会話を削除しました。",
