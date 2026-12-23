@@ -487,15 +487,16 @@ test("on a 2560 screen the request's details have a column beside the conversati
   const details = shown.locator(".ib-details");
   await expect(details).toBeVisible();
   await expect(details.locator("h3")).toHaveText("Dettagli");
-  await expect(details.locator("dt")).toHaveText(["Chi chiede", "Canale", "Assistente", "Stato", "Motivo"]);
+  await expect(details.locator("dt")).toHaveText(["Richiesta", "Chi chiede", "Canale", "Assistente", "Stato", "Motivo"]);
   const dd = details.locator("dd");
-  await expect(dd.nth(0)).toHaveText("Persona anonima");
-  await expect(dd.nth(1)).toHaveText(made.widgets[0].name);
-  await expect(dd.nth(2)).toHaveText(made.assistant.name);
-  await expect(dd.nth(3)).toHaveText(/^in attesa da /);
+  await expect(dd.nth(0)).toHaveText(/^n\. \d+$/);
+  await expect(dd.nth(1)).toHaveText("Persona anonima");
+  await expect(dd.nth(2)).toHaveText(made.widgets[0].name);
+  await expect(dd.nth(3)).toHaveText(made.assistant.name);
+  await expect(dd.nth(4)).toHaveText(/^in attesa da /);
   // The reason whole, nothing cut.
-  await expect(dd.nth(4)).toContainText("numero 14 della richiesta");
-  expect(await dd.nth(4).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await expect(dd.nth(5)).toContainText("numero 14 della richiesta");
+  expect(await dd.nth(5).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
   // Said once: the header keeps the title, the buttons and the name.
   await expect(shown.locator(".ib-head-info")).toBeHidden();
   // The conversation keeps its column of readable width, beside the details.

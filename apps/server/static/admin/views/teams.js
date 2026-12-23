@@ -446,6 +446,36 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
 /** What happened to a request's group, read once for both places that show it (the header and the details beside it). */
 export const teamEventsOf = (id) => api("GET", `/conversations/${encodeURIComponent(id)}/teams`).catch(() => []);
 
+/** A request passed on, to a group or to a colleague. */
+const handed = (e) => e.kind === "transferred" || e.kind === "passed";
+
+/** What happened to a request, in a line. */
+function eventLine(e) {
+  const to = e.team?.name ?? tx("the general queue");
+  if (e.kind === "passed") return tx("{0} passed it to {1}", e.actor?.name ?? "—", e.to?.name ?? "—");
+  if (e.kind === "returned") return tx("{0} can no longer answer: it is waiting again", e.to?.name || "—");
+  if (e.kind === "proposed") return tx("The assistant suggested {0}", to);
+  if (e.kind === "assigned") return e.note ? tx("It went to {0} by itself, for the topic “{1}”", to, e.note) : tx("It went to {0} by itself", to);
+  if (e.kind === "chosen" && e.from) return tx("The person who wrote moved it from {0} to {1}", e.from.name, to);
+  if (e.kind === "chosen") return e.team ? tx("The person who wrote chose {0}", to) : tx("The person who wrote chose the general queue");
+  return e.from ? tx("{0} moved it from {1} to {2}", e.actor?.name ?? "—", e.from.name, to) : tx("{0} moved it to {1}", e.actor?.name ?? "—", to);
+}
+
+/** The notes a request was passed on with, for its thread: when each was written, and its card (inboxNotes.js noteCard's look). */
+export const passedNotes = (events) =>
+  (events ?? [])
+    .filter((e) => handed(e) && e.note)
+    .map((e) => ({
+      createdAt: e.at,
+      card: (when) =>
+        h(
+          "div",
+          { class: "ib-internal ib-passed", role: "note", "aria-label": eventLine(e), "data-at": e.at },
+          h("div", { class: "ib-msg-who" }, h("b", { dir: "auto", text: eventLine(e) }), h("time", { datetime: e.at, title: fmtDate(e.at), text: when })),
+          h("div", { class: "ib-internal-text", dir: "auto", text: e.note }),
+        ),
+    }));
+
 /**
  * A request's group and what happened to it (proposed, chosen, gone there by itself, moved or passed to a colleague with a note), once `events` (teamEventsOf) is read:
  * the latest note for the people who get it, then the history, folded. `team`: also a line naming its group (the header
@@ -457,17 +487,6 @@ export function teamHistory(events, team) {
   if (team !== undefined) box.append(h("div", { class: "ib-team-line" }, h("span", { class: "muted", text: `${W.one}: ` }), h("span", { dir: "auto", text: team?.name ?? W.none })));
   events.then((list) => {
     if (!list.length) return;
-    const line = (e) => {
-      const to = e.team?.name ?? tx("the general queue");
-      if (e.kind === "passed") return tx("{0} passed it to {1}", e.actor?.name ?? "—", e.to?.name ?? "—");
-      if (e.kind === "returned") return tx("{0} can no longer answer: it is waiting again", e.to?.name || "—");
-      if (e.kind === "proposed") return tx("The assistant suggested {0}", to);
-      if (e.kind === "assigned") return e.note ? tx("It went to {0} by itself, for the topic “{1}”", to, e.note) : tx("It went to {0} by itself", to);
-      if (e.kind === "chosen" && e.from) return tx("The person who wrote moved it from {0} to {1}", e.from.name, to);
-      if (e.kind === "chosen") return e.team ? tx("The person who wrote chose {0}", to) : tx("The person who wrote chose the general queue");
-      return e.from ? tx("{0} moved it from {1} to {2}", e.actor?.name ?? "—", e.from.name, to) : tx("{0} moved it to {1}", e.actor?.name ?? "—", to);
-    };
-    const handed = (e) => e.kind === "transferred" || e.kind === "passed";
     const last = [...list].reverse().find(handed);
     box.append(
       ...present(
@@ -476,7 +495,7 @@ export function teamHistory(events, team) {
           "details",
           { class: "ib-team-events" },
           h("summary", { text: me?.teams?.count ? W.history : tx("What happened to it") }),
-          h("ol", {}, list.map((e) => h("li", {}, h("span", { dir: "auto", text: line(e) }), handed(e) && e.note && e !== last ? h("q", { dir: "auto", text: e.note }) : null, h("span", { class: "muted", text: ` · ${fmtDate(e.at)}` })))),
+          h("ol", {}, list.map((e) => h("li", {}, h("span", { dir: "auto", text: eventLine(e) }), handed(e) && e.note && e !== last ? h("q", { dir: "auto", text: e.note }) : null, h("span", { class: "muted", text: ` · ${fmtDate(e.at)}` })))),
         ),
       ),
     );

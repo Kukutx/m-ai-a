@@ -6,6 +6,8 @@ import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from
 const id = (prefix) => `${prefix}_E2EIP${randomBytes(8).toString("hex").toUpperCase()}`;
 /** Nothing wider than the screen: no sideways scrolling. */
 const fitsWidth = (page) => page.evaluate(() => document.scrollingElement.scrollWidth <= window.innerWidth);
+/** The choices whose text does not fit in their own row: it would be written over the next one's. */
+const overlapping = (dialog) => dialog.locator(".ib-people label").evaluateAll((els) => els.filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent));
 /** Whether an element is whole within the screen. */
 const inView = (locator) =>
   locator.evaluate((el) => {
@@ -75,6 +77,7 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   await expect(add).toBeVisible();
   expect(await inView(add)).toBe(true);
   expect(await fitsWidth(page)).toBe(true);
+  expect(await overlapping(note)).toEqual([]);
   await note.getByLabel("Nota", { exact: true }).fill("Ha già il modulo firmato.");
   const someone = note.getByRole("checkbox", { name: /^Massimiliano/ });
   await someone.scrollIntoViewIfNeeded();
@@ -91,6 +94,7 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   const move = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
   const submit = move.getByRole("button", { name: "Trasferisci" });
   const last = move.getByRole("radio", { name: /^Collega 24/ });
+  expect(await overlapping(move)).toEqual([]);
   await last.scrollIntoViewIfNeeded();
   await last.check();
   await expect(move).toContainText("Passa subito a Collega 24");

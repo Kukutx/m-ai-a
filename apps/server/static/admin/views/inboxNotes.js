@@ -120,21 +120,22 @@ export async function noteDialog(id, done) {
 /**
  * The marks of a request on its row, for the person who reads the list, in words: one badge at most (a note that names
  * them, else something they have not read, else one passed on and not opened yet), and how long the visitor has waited for
- * an answer while somebody has it. «Waiting» is about the visitor, «to read» about oneself: of what a colleague has read
- * nothing is said, but for «not opened». They go on the row's second line, so that no mark makes a row taller.
+ * an answer while somebody has it: in minutes, then whole hours and days (the time to the minute is its tip). «Waiting»
+ * is about the visitor, «to read» about oneself: of what a colleague has read nothing is said, but for «not opened», which
+ * says by itself that nobody answers. They go on the row's second line, so that no mark makes a row taller.
  */
 export function rowMarks(c, now = Date.now()) {
+  const HOUR = 3_600_000;
   const waited = c.unansweredSince ? now - Date.parse(c.unansweredSince) : 0;
+  const since = waited >= 60_000 ? tx("The person wrote and nobody has answered since {0}", fmtDate(c.unansweredSince)) : null;
+  const notOpened = !c.mentioned && !c.unread && c.passed && !c.passed.opened;
   const mark = c.mentioned
     ? h("span", { class: "badge ib-mark ib-mention", text: tx("Note for you") })
     : c.unread
       ? h("span", { class: "badge ib-mark ib-unread", text: tx("To read") })
-      : c.passed && !c.passed.opened
-        ? h("span", { class: "badge ib-mark ib-unopened", title: c.passed.by ? tx("Passed by {0}", c.passed.by) : null, text: tx("Not opened yet") })
+      : notOpened
+        ? h("span", { class: "badge ib-mark ib-unopened", title: present(c.passed.by ? tx("Passed by {0}", c.passed.by) : null, since).join(" · "), text: tx("Not opened yet") })
         : null;
-  const waits =
-    waited >= 60_000
-      ? h("span", { class: "ib-unanswered", title: tx("The person wrote and nobody has answered since {0}", fmtDate(c.unansweredSince)), text: tx("Waiting for {0}", fmtElapsed(waited)) })
-      : null;
+  const waits = since && !notOpened ? h("span", { class: "ib-unanswered", title: since, text: tx("Waiting for {0}", fmtElapsed(waited < HOUR ? waited : waited - (waited % HOUR))) }) : null;
   return present(mark, waits);
 }

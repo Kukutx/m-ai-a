@@ -98,7 +98,16 @@ test("a request is told by its number, passes to a colleague with a note, and th
     await expect(page).toHaveURL(/tab=active/);
     await expect(row.locator(".ib-by")).toHaveText("Bruno");
     await expect(row.locator(".ib-line2")).toContainText("Non ancora aperta");
-    await expect(shownAt(page).locator(".ib-team-note:visible")).toContainText("Ha già il modulo firmato.");
+    // The note among the messages, where the header is short; on a wide screen in the header, said once.
+    const [passed, onTop] = [shownAt(page).locator(".ib-thread .ib-passed"), shownAt(page).locator(".ib-team-note:visible")];
+    await expect(passed).toContainText(`${annaIs} l'ha passata a ${brunoIs}`);
+    await expect(passed).toContainText("Ha già il modulo firmato.");
+    await expect(passed).toBeInViewport({ ratio: 1 });
+    await expect(onTop).toHaveCount(0);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect(onTop).toContainText("Ha già il modulo firmato.");
+    await expect(passed).toBeHidden();
+    await page.setViewportSize({ width: 1440, height: 860 });
 
     // Their own list has it, to read; opened, neither list says so any more.
     await open(bruno, "#/inbox?tab=mine");
@@ -106,7 +115,8 @@ test("a request is told by its number, passes to a colleague with a note, and th
     await expectAccessible(bruno, { include: ".ib-page" });
     const read = bruno.waitForResponse((r) => r.url().endsWith("/v1/admin/me/reads") && r.ok());
     await rowOf(bruno, "Rinnovo della carta d'identità").locator(".ib-open").click();
-    await expect(shownAt(bruno).locator(".ib-team-note:visible")).toContainText("Ha già il modulo firmato.");
+    await expect(shownAt(bruno).locator(".ib-thread .ib-passed")).toContainText("Ha già il modulo firmato.");
+    await expect(shownAt(bruno).locator(".ib-thread .ib-passed")).toBeInViewport({ ratio: 1 });
     await bruno.bringToFront();
     await read;
     await readAgain(page);

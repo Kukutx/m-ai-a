@@ -12,6 +12,10 @@
 - **Notes among colleagues.** `GET`, `POST` and `DELETE …/notes`: at any time, whoever has the request, up to 2,000 characters, naming up to 20 colleagues, who are alerted without the text. They are in a table of their own: the visitor's page, the model, the webhooks and the exports never read them, and support access is closed to them. Masked when the assistant masks personal data, deleted with the conversation. An export for a data access request (`subjectId`) says in the `Internal-Notes` header how many there are about that visitor.
 - **What the list says of a request in charge.** `unansweredSince`, since when the visitor has waited for the team's answer (the greeting sent on a take-over is none); `unread`, for the person who has it, when the visitor wrote something they have not seen; `passed`, who passed it and whether it was opened. No total and no figure per person is stored.
 
+### Changed
+
+- **The note a request was passed on with is read at once on a laptop and a phone.** It is among the messages, at the time of the transfer, where the conversation's header is short or scrolls away: there it was behind «Show all» or above the messages. On a wide screen it stays at the top.
+
 ### Fixes
 
 - **What was written in a conversation no longer outlives it in the audit log.** The log kept the first 500 characters of every operator's reply for 400 days, also after the conversation was deleted or the person's data erased. It keeps the length now.
@@ -33,6 +37,10 @@
 - **Note interne.** I colleghi possono scriversi accanto a una conversazione, in qualsiasi momento, e avvisare chi deve leggere. Il visitatore e l'assistente non le vedono mai.
 - **L'elenco dice che cosa aspetta.** **Da leggere** e **Nota per te** per ciò che non hai ancora visto; **Attende da 12 min** quando una persona seguita da qualcuno ha scritto e nessuno le ha ancora risposto.
 - **Chi aveva una richiesta riceve un avviso** se un collega la prende, la passa o la chiude al suo posto.
+
+### Modifiche
+
+- **La nota di chi passa una richiesta si legge subito anche su un portatile e sul telefono.** È tra i messaggi, all'ora del trasferimento: prima lì si vedeva solo con **Mostra tutto** o scorrendo in alto. Su uno schermo largo resta in cima.
 
 ### Correzioni
 

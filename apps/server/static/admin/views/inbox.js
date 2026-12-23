@@ -15,7 +15,7 @@ import { readMarker, readPosition, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
-import { teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
+import { passedNotes, teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js";
 import { noteCard, noteDialog, notesOf, readsNotes, rowMarks } from "./inboxNotes.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen, windowUntil } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
@@ -2099,7 +2099,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // What this person has seen of it, for the e-mail reminder (lib/reminders.js): sent while the page is in front of them.
   const seen = readMarker(id, () => pane.isConnected && live());
   const draw = async () => {
-    const [msgs, beside] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), readsNotes() ? notesOf(id) : null, loadMarkdown()]);
+    const [msgs, beside, moved] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), readsNotes() ? notesOf(id) : null, teamEvents, loadMarkdown()]);
     notes = beside ?? notes;
     const key = `${msgs.items.length}:${msgs.items.at(-1)?.id ?? ""}:${notes.map((n) => n.id).join()}`;
     const changed = key !== drawnKey;
@@ -2118,11 +2118,17 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         day = dayOf(at);
         out.push(h("div", { class: "ib-day", text: dateOf(at) }));
       };
-      // Each note at its time, among the messages; one written before the oldest message shown comes first.
-      const left = [...notes];
+      // Each note at its time, among the messages; one written before the oldest message shown comes first. Those it was
+      // passed on with too, where the header has no room for them (inbox.css).
+      const left = [...notes, ...passedNotes(moved)].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
       const notesUntil = (at) => {
         while (left.length && (at === null || Date.parse(left[0].createdAt) <= Date.parse(at))) {
           const note = left.shift();
+          if (note.card) {
+            // No day of its own: on a wide screen it does not show.
+            out.push(note.card(dayOf(note.createdAt) === day ? timeOf(note.createdAt) : fmtDate(note.createdAt)));
+            continue;
+          }
           dayLine(note.createdAt);
           out.push(noteCard(id, note, () => refresh()));
         }
