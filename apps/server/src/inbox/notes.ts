@@ -43,16 +43,16 @@ export async function listNotes(sql: Tx, tenantId: string, conversationId: strin
   return rows.map((r) => toNote(r, mine, any));
 }
 
-/** Adds a note that names `mentionIds` (console users who may answer the request, checked by the caller). */
+/** Adds a note that names `mentionIds` (console users who may answer the request, checked by the caller). Null: the conversation was deleted meanwhile. */
 export async function addNote(
   sql: Sql,
   conv: Pick<ConversationRow, "tenant_id" | "id" | "assistant_id">,
   author: { id: string; name: string },
   note: { content: string; mentionIds: string[] },
   any: boolean,
-): Promise<ConversationNote> {
+): Promise<ConversationNote | null> {
   const id = newId("note");
-  return sql.begin(async (tx) => {
+  const added = sql.begin(async (tx) => {
     const [a] = await tx<{ redact_pii: boolean }[]>`SELECT redact_pii FROM assistants WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.assistant_id}`;
     await tx`
       INSERT INTO conversation_notes (id, tenant_id, conversation_id, author_id, author_name, content)
@@ -63,13 +63,18 @@ export async function addNote(
     const [row] = await tx<NoteRow[]>`SELECT ${tx.unsafe(COLUMNS)} FROM conversation_notes n WHERE n.tenant_id = ${conv.tenant_id} AND n.id = ${id}`;
     return toNote(row!, author.id, any);
   });
+  return added.catch((err: { code?: string }) => {
+    if (err.code === "23503") return null;
+    throw err;
+  });
 }
 
-/** Deletes a note, the caller's own (`author`) or anybody's (null). False: not there, or not theirs. */
-export async function deleteNote(sql: Tx, tenantId: string, conversationId: string, id: string, author: string | null): Promise<boolean> {
-  return (await sql`
+/** Deletes a note, the caller's own (`author`) or anybody's (null): returns who wrote it. Null: not there, or not theirs. */
+export async function deleteNote(sql: Tx, tenantId: string, conversationId: string, id: string, author: string | null): Promise<string | null> {
+  const [gone] = await sql<{ author_id: string }[]>`
     DELETE FROM conversation_notes WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND id = ${id} ${author === null ? sql`` : sql`AND author_id = ${author}`}
-    RETURNING id`).length > 0;
+    RETURNING author_id`;
+  return gone?.author_id ?? null;
 }
 
 /** How many notes there are about a visitor (a data access request), on the sites `scope` allows (null: every site). `ofSubject`: the condition on `conversations` that finds them. */

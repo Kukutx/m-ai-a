@@ -152,6 +152,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     if (conv.mode === "human" && !force && !handledBy(conv, actor, name)) throw busy(conv);
     const userId = actor.type === "user" ? actor.id : null;
     const keyId = actor.type === "api_key" ? actor.id : null;
+    // Closed, and nobody asked again: when, for since when the visitor waits (requestColumns). One that ran out waits still.
+    if (conv.handoff_resolved_at)
+      await tx`UPDATE request_numbers n SET closed_at = c.handoff_resolved_at FROM conversations c
+        WHERE c.id = ${conv.id} AND n.conversation_id = c.id AND c.handoff_resolved_at IS DISTINCT FROM c.handoff_expired_at`;
     const [row] = await tx<ConversationRow[]>`
       UPDATE conversations SET mode = 'human', assignee_id = ${userId}, assignee_key_id = ${keyId}, assigned_at = now(), assignment_rev = assignment_rev + 1,
         assignee_key_at = CASE WHEN ${keyId}::text IS NULL THEN NULL ELSE now() END, assignee_name = ${name},
@@ -547,7 +551,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "For passing it to one of them (`/transfer` with `userId`) or naming them in a note: everyone who may answer visitors on its site, the caller " +
         "too, those available first. `state`: `available` (their console is open and they are not away), `away` (they said so) or `offline`; `handling`: how many " +
-        "requests they have now. As things are now: nothing about it is stored.",
+        "requests they have now. As things are now: nothing about it is stored. For whoever may answer there, also one limited to that site: the number counts " +
+        "a colleague's requests on every site, since it is all their work, and the e-mail address shows only for colleagues without a name or with the same one.",
       auth: "admin", response: { status: 200, schema: z.array(Colleague) },
     },
     async (c) => {
