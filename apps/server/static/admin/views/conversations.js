@@ -456,7 +456,7 @@ async function transcript(c) {
       while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event", { stopped }));
       return out;
     };
-    // What colleagues wrote to each other beside it (1.0.58), by time among the messages.
+    // What colleagues wrote to each other beside it, by time among the messages.
     const notes = [...(beside ?? [])];
     const notesBefore = (m) => {
       const out = [];

@@ -365,7 +365,7 @@ export async function teams(main) {
 }
 
 /**
- * «Transfer to…» in the Inbox: another group (or the general queue) or a colleague (1.0.58), and a note for who gets it. In
+ * «Transfer to…» in the Inbox: another group (or the general queue) or a colleague, and a note for who gets it. In
  * a group's queue a request a person handles leaves them and waits; a colleague has it at once, so that it is always
  * somebody's. The visitor reads that it moved. `done(person)` after it moved, `person`: to a colleague. `move` runs the
  * request to the server, sent by a button of the dialog, for a page that follows what changes it. `until`: by when a reply

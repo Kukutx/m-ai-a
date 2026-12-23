@@ -1,4 +1,4 @@
-// A team that answers people (1.0.58), with no groups: which request is which (its number), passing one to a colleague with
+// A team that answers people, with no groups: which request is which (its number), passing one to a colleague with
 // a note, what colleagues write to each other beside it, and what the list says of a request in charge. Two people, each
 // in a browser of their own.
 import { randomBytes } from "node:crypto";

@@ -1,4 +1,4 @@
-// A team that answers people (1.0.58) on a phone 390 px wide with the text at 125 %, in Italian: the request's number and
+// A team that answers people on a phone 390 px wide with the text at 125 %, in Italian: the request's number and
 // its marks on the row, passing it to a colleague and a note for them, each whole on the screen and large enough to tap.
 import { randomBytes } from "node:crypto";
 import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";

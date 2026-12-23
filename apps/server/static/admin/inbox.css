@@ -606,7 +606,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Groups (1.0.55): a request's group on its row, its latest note and its history in the header or the details; the
    groups page reuses the quick replies' list. The note is for the people who get the request: the console's notice. */
 .ib-line3 .ib-team{color:var(--fg);background:var(--fill-active)}
-/* A team that answers (1.0.58). The request's number, before what was asked and before who asks: a name, never cut. */
+/* A team that answers. The request's number, before what was asked and before who asks: a name, never cut. */
 .ib-no{margin-inline-end:6px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
 .ib-head-meta>.ib-head-no{flex:none;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
 .ib-head-no::after{content:"\00a0\00b7";font-weight:400;color:var(--muted)}

@@ -57,7 +57,7 @@ export function requestState(
   return { text: t("Handoff requested"), tone: "warning" };
 }
 
-/** A request's number as colleagues say it to each other (1.0.58): «#128». It is a name: no thousands separator. */
+/** A request's number as colleagues say it to each other: «#128». It is a name: no thousands separator. */
 export const numberText = (t: I18n["t"], c: Pick<AdminConversation, "requestNumber">): string | null => (c.requestNumber ? t("#{0}", String(c.requestNumber)) : null);
 
 /** The Inbox's view an open request is in (waiting for a person, or taken over); null for none, or one that ended. */
@@ -97,7 +97,7 @@ export function waitState(w: Words, c: AdminConversation, now = Date.now()): str
   return [by, endedText(w, c), waitedText(w, c)].filter(Boolean).join(" · ");
 }
 
-/** The messages in their order with the colleagues' notes among them (1.0.58), each before the first message written after it. */
+/** The messages in their order with the colleagues' notes among them, each before the first message written after it. */
 export function withNotes(messages: readonly Message[], notes: readonly ConversationNote[]): (Message | ConversationNote)[] {
   const rest = [...notes];
   const out: (Message | ConversationNote)[] = [];

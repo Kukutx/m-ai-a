@@ -71,7 +71,7 @@ export function tx(text, ...args) {
 const PLURALS = new Intl.PluralRules(LANG);
 /** The singular or the plural text for a count, by the plural rules of the console language. */
 export const plural = (count, one, other) => (PLURALS.select(Number(count)) === "one" ? one : other);
-/** A request's number as people say it to each other (1.0.58): «n. 128». No thousands separator: it is a name, not a quantity. */
+/** A request's number as people say it to each other: «n. 128». No thousands separator: it is a name, not a quantity. */
 export const numberText = (n) => tx("#{0}", String(n));
 export function setLang(lang) {
   try { localStorage.setItem(LANG_KEY, lang); } catch {}

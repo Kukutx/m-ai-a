@@ -981,7 +981,7 @@ export async function inbox(main) {
         "span",
         // An anonymous person's full id in the tip, to tell two of them apart.
         { class: "ib-line2", dir: "auto", title: reason || c.channel || c.subjectKind !== "anonymous" ? second : `${second} · ${c.subjectId}` },
-        // Its number, as colleagues say it (1.0.58): first, so that it is never cut.
+        // Its number, as colleagues say it: first, so that it is never cut.
         c.requestNumber ? h("span", { class: "ib-no", text: numberText(c.requestNumber) }) : null,
         // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make
         // the row taller than the others, and the rows under it would move. Not in Mine, where it is always you.
@@ -1897,7 +1897,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    */
   const unseen = new Set();
   let shownMsgs = [];
-  // What colleagues wrote beside it (1.0.58), as last read: the thread goes on without it when it cannot be read.
+  // What colleagues wrote beside it, as last read: the thread goes on without it when it cannot be read.
   let notes = [];
   /** The notes that count as read: none while a message is still further down, which one written after it would mark as read. */
   const notesSeen = () => (unseen.size ? [] : notes);
@@ -2326,7 +2326,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // the title, the buttons and the name. Each line only when there is something to say.
   const siteLabel = ctx.src.siteName.get(state?.widgetId);
   const asstLabel = ctx.src.assistantName.get(state?.assistantId);
-  // With groups (1.0.55), or passed to a colleague (1.0.58): what happened to it, read once for the header and the details.
+  // With groups (1.0.55), or passed to a colleague: what happened to it, read once for the header and the details.
   const teamEvents = showsTeam(state) ? teamEventsOf(id) : null;
   // The line that says which group it is in: only where there are any.
   const grouped = !!(me?.teams?.count || state?.team);
@@ -2411,7 +2411,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     );
   // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
   // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
-  // To another group (1.0.55) or to a colleague (1.0.58), with a note: a request waiting, or one a person handles (as the
+  // To another group (1.0.55) or to a colleague, with a note: a request waiting, or one a person handles (as the
   // caller sees it now). Not where there is nobody to pass it to.
   const openRequest = human || (!!state?.waitingSince && !state?.handoffResolvedAt);
   /** The transfer itself, asked from its dialog's `button`: one's own action too. */

@@ -1,4 +1,4 @@
-// ------------------------------------------------------------------ the Inbox among colleagues (1.0.58)
+// ------------------------------------------------------------------ the Inbox among colleagues
 // The notes the team writes beside a conversation, and the colleagues who may answer it: to pass it to one (teams.js,
 // transferDialog) or to name some in a note. A note is written in a dialog of its own, never in the reply box, so that
 // it cannot be sent to the person by mistake; the server keeps notes apart from the messages (inbox/notes.ts).

@@ -543,7 +543,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the person waited. On a website's chat a reply still reaches the person while their chat is open, and the reply box says so; on a messaging channel the reply goes out on that channel, as the line above the reply box says.
 
-When several people answer (from version 1.0.58), every request has a number, the same for everybody, and whoever has one can pass it to a colleague with a note, also when you have set up no groups. Colleagues can also write each other **internal notes** beside a conversation, which the visitor and the assistant never read. See [Among colleagues](operator-guide.md#among-colleagues-passing-a-request-and-writing-to-each-other) in the operator guide and, for data access requests, [Privacy and data](privacy-and-data.md).
+When several people answer, every request has a number, the same for everybody, and whoever has one can pass it to a colleague with a note, also when you have set up no groups. Colleagues can also write each other **internal notes** beside a conversation, which the visitor and the assistant never read. See [Among colleagues](operator-guide.md#among-colleagues-passing-a-request-and-writing-to-each-other) in the operator guide and, for data access requests, [Privacy and data](privacy-and-data.md).
 
 ### Operator hours
 
@@ -560,7 +560,7 @@ At the bottom of **Operator hours**, **E-mail to the office** tells your office'
 
 - **Addresses (optional)**: one per line, up to ten (the office's mailbox, for example). Empty: no e-mail.
 - An e-mail goes when someone has waited 30 seconds and nobody who may answer it on its site is online and available (the console open and **Available** on; the rule of the alerts: someone who may answer only on another site does not count), and when someone leaves a contact, even with someone online.
-- **Reminder if nobody takes the request**: one more e-mail, once, if the request still waits (by default 15 minutes after the wait started; from 5 minutes to 4 hours, or **No reminder**). Not for requests left outside hours. The same time holds for a request passed to a colleague who does not open it (from version 1.0.58): whoever passed it and those who may answer get an alert, no e-mail.
+- **Reminder if nobody takes the request**: one more e-mail, once, if the request still waits (by default 15 minutes after the wait started; from 5 minutes to 4 hours, or **No reminder**). Not for requests left outside hours. The same time holds for a request passed to a colleague who does not open it: whoever passed it and those who may answer get an alert, no e-mail.
 - Requests close together come in one e-mail, at most one every 2 minutes. A request taken, closed, handed back or cancelled before its e-mail sends none. Requests already waiting when you enter the first address are not mailed about.
 - The e-mail names the channel, the time and a link to the request in the Inbox. It **never** holds what the person wrote or their details, not even the contact they left: those are read in the console only. It is in the language of the console's other e-mails.
 - **Send a test e-mail** sends one to the saved addresses.

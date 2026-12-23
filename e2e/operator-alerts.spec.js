@@ -115,7 +115,7 @@ const writes = (page, v, content) =>
     { ...v, content },
   );
 
-/** An alert's text of a request on `site`: its number, then the name (1.0.58). */
+/** An alert's text of a request on `site`: its number, then the name. */
 const numbered = (site, before = "") => expect.stringMatching(new RegExp(`^${before}#\\d+ · ${site}$`));
 
 async function siteName(page) {

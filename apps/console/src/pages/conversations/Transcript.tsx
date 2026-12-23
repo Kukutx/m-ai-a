@@ -6,7 +6,7 @@
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
  * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
  * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
- * The colleagues' notes (1.0.58) stand among the messages by their time, to read: they are written in the Inbox.
+ * The colleagues' notes stand among the messages by their time, to read: they are written in the Inbox.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -140,7 +140,7 @@ function Who({ children, className }: { children: React.ReactNode; className?: s
 }
 
 /**
- * A note among colleagues (1.0.58): across the thread, dashed, neither the visitor's side nor the team's, and named in words,
+ * A note among colleagues: across the thread, dashed, neither the visitor's side nor the team's, and named in words,
  * so that nobody takes it for something that was sent.
  */
 function NoteItem({ note }: { note: ConversationNote }) {

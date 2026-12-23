@@ -44,7 +44,7 @@ document.addEventListener("visibilitychange", seen);
 window.addEventListener("focus", seen);
 
 /**
- * Away now. The requests one has stay one's own (1.0.58), so what their visitors write waits for this person alone: with
+ * Away now. The requests one has stay one's own, so what their visitors write waits for this person alone: with
  * some in charge, how many and a way to them, to pass them on or close them. Nothing is passed by itself.
  */
 async function saidAway() {

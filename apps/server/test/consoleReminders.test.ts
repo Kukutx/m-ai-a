@@ -151,7 +151,7 @@ describe("console: what a person has seen of a conversation", () => {
     expect(mod.readPosition(conv, [{ createdAt: "2026-12-21T09:58:00.000Z" }])).toBe("2026-12-21T10:00:00.000Z");
     expect(mod.readPosition(conv, [{ createdAt: "2026-12-21T09:58:00.000Z" }, { createdAt: "2026-12-21T10:03:00.123Z" }])).toBe("2026-12-21T10:03:00.123Z");
     expect(mod.readPosition({ ...conv, handoffReleasedAt: "2026-12-21T10:05:00.000Z" }, [{ createdAt: "2026-12-21T10:03:00.000Z" }])).toBe("2026-12-21T10:05:00.000Z");
-    // Passed to this person after the last message, and a note of a colleague after that (1.0.58).
+    // Passed to this person after the last message, and a note of a colleague after that.
     expect(mod.readPosition({ ...conv, passed: { at: "2026-12-21T10:06:00.000Z" } }, [{ createdAt: "2026-12-21T10:03:00.000Z" }])).toBe("2026-12-21T10:06:00.000Z");
     expect(mod.readPosition({ ...conv, passed: { at: "2026-12-21T10:06:00.000Z" } }, [], [{ createdAt: "2026-12-21T10:07:00.000Z" }])).toBe("2026-12-21T10:07:00.000Z");
     expect(mod.readPosition({}, [])).toBeNull();
