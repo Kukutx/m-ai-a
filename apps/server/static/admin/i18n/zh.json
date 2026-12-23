@@ -3886,7 +3886,7 @@
 "Note for you": "给你的备注",
 "Passed by {0}": "由 {0} 转来",
 "Not opened yet": "尚未打开",
-"The person wrote and nobody has answered since {0}": "来访者自 {0} 起一直在等回复",
+"Waiting for an answer since {0}": "自 {0} 起等待回复",
 "Waiting for {0}": "已等 {0}",
 "Colleagues": "同事",
 "Nobody else can answer requests of this channel.": "没有其他人可以答复此渠道的请求。",

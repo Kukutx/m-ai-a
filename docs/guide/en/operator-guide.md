@@ -49,7 +49,7 @@ When something waits for you or for a colleague, the item says so under its titl
 | **To read** | You have it and the person wrote something you have not seen yet. Only you see it |
 | **Note for you** | A colleague alerted you with an [internal note](#among-colleagues-passing-a-request-and-writing-to-each-other) you have not seen yet. Only you see it |
 | **Not opened yet** | A colleague got it from another and has not opened it yet; point at it to see who passed it and since when the person has waited for an answer |
-| **Waiting for 12 min** | Somebody has it, the person wrote and nobody has answered yet; point at it for the exact time. The automatic greeting is no answer |
+| **Waiting for 12 min** | Somebody has it and the person still waits for an answer: since they asked or wrote or, when nobody owed them an answer, since the request was moved. Point at it for the exact time. The automatic greeting is no answer |
 
 On the right, the open conversation: the messages of the person who asked ("Anonymous person", or their name on a messaging channel), the **Assistant** and the people of your team, any attached files, and the buttons **Take over**, **Hand back to assistant** (**Hand back** where there is little room) and **Resolve**. While you read further up, a message that comes in does not move the conversation: a button above the reply box ("1 new message ↓") says how many there are and takes you there. Below: the reply box, **Quick replies**, **Draft with AI** and **Send**.
 

@@ -49,7 +49,7 @@ Quando qualcosa aspetta te o un collega, la voce lo dice sotto il titolo:
 | **Da leggere** | È in carico a te e la persona ha scritto qualcosa che non hai ancora visto. Lo vedi solo tu |
 | **Nota per te** | Un collega ti ha avvisato con una [nota interna](#tra-colleghi-passare-una-richiesta-e-scriversi) che non hai ancora visto. Lo vedi solo tu |
 | **Non aperta** | Un collega l'ha ricevuta da un altro e non l'ha ancora aperta; passaci sopra per vedere chi gliel'ha passata e da quando la persona attende una risposta |
-| **Attende da 12 min** | È in carico a qualcuno, la persona ha scritto e nessuno le ha ancora risposto; passaci sopra per l'ora esatta. Il saluto automatico non conta come risposta |
+| **Attende da 12 min** | È in carico a qualcuno e la persona attende ancora una risposta: da quando l'ha chiesta o ha scritto o, se nessuno doveva risponderle, da quando la richiesta è stata trasferita. Passaci sopra per l'ora esatta. Il saluto automatico non conta come risposta |
 
 A destra c'è la conversazione aperta: i messaggi di chi ha chiesto («Persona anonima», o il suo nome su un canale di messaggistica), dell'**Assistente** e delle persone del tuo ufficio, gli eventuali file allegati e i pulsanti **Prendi in carico**, **Restituisci all'assistente** (**Restituisci**, dove lo spazio è poco) e **Segna come risolta**. Se stai leggendo più in alto, un messaggio che arriva non sposta la conversazione: un pulsante sopra il campo di risposta («1 nuovo messaggio ↓») dice quanti sono e ti porta lì. Sotto trovi il campo di risposta, **Risposte rapide**, **Bozza con l'IA** e **Invia**.
 

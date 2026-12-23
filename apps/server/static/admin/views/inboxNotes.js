@@ -127,7 +127,7 @@ export async function noteDialog(id, done) {
 export function rowMarks(c, now = Date.now()) {
   const HOUR = 3_600_000;
   const waited = c.unansweredSince ? now - Date.parse(c.unansweredSince) : 0;
-  const since = waited >= 60_000 ? tx("The person wrote and nobody has answered since {0}", fmtDate(c.unansweredSince)) : null;
+  const since = waited >= 60_000 ? tx("Waiting for an answer since {0}", fmtDate(c.unansweredSince)) : null;
   const notOpened = !c.mentioned && !c.unread && c.passed && !c.passed.opened;
   const mark = c.mentioned
     ? h("span", { class: "badge ib-mark ib-mention", text: tx("Note for you") })
