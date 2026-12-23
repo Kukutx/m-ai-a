@@ -31,7 +31,7 @@
   in order the tick is on the first line; in Overview, with nothing to check, the words that do not fit beside «all good»
   go under it, and no word stands alone on the last line.
 - **The new console (preview): the × of the question before a source loses documents is on the title's line,** as in every
-  other window; it stood higher and further out.
+  other window; it stood higher and further out. In every window the words under the title are as wide as the rest.
 - **The new console (preview): «Advanced settings» and «Model types» answer a finger over 44 px** on a touch screen.
 
 ## Per i clienti

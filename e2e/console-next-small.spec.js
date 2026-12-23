@@ -313,7 +313,7 @@ for (const [width, height, text] of [
   [844, 390, 1.25],
   [1526, 780, 1],
 ])
-  test(`${width} × ${height}, text at ${text * 100} %: in every window the × is on the title's first line and ends where the content ends`, async ({ page }) => {
+  test(`${width} × ${height}, text at ${text * 100} %: in every window the × is on the title's first line and ends where the content ends, as the words under the title do`, async ({ page }) => {
     await open(page, "/console/overview", { width, height, text });
     for (const [path, opener, title] of [
       ["overview", "Esporta", "Esporta"],
@@ -334,10 +334,29 @@ for (const [width, height, text] of [
         range.selectNodeContents(d.querySelector("[data-slot=dialog-title]"));
         const [line, cross] = [range.getClientRects()[0], d.querySelector("[data-slot=dialog-close] > svg").getBoundingClientRect()];
         const end = d.getBoundingClientRect().left + d.clientLeft + d.clientWidth - parseFloat(style.paddingRight);
-        return { above: line.top + line.height / 2 - cross.top - cross.height / 2, short: end - cross.right };
+        const under = d.querySelector("[data-slot=dialog-description]").getBoundingClientRect();
+        return { above: line.top + line.height / 2 - cross.top - cross.height / 2, short: end - cross.right, narrow: end - under.right, apart: under.top - cross.bottom };
       });
       expect(Math.abs(at.above), `${title}: px above the title's line`).toBeLessThan(2);
       expect(Math.abs(at.short), `${title}: px from where the content ends`).toBeLessThan(1);
+      expect(Math.abs(at.narrow), `${title}: px the words under it end before the content`).toBeLessThan(1);
+      expect(at.apart, `${title}: px between the × and the words under it`).toBeGreaterThan(2);
+      // A title of several lines goes on beside the ×, never under it; with no words under it, what follows is clear of it.
+      const long = await dialog.evaluate((d) => {
+        const [title, under, close] = ["dialog-title", "dialog-description", "dialog-close"].map((slot) => d.querySelector(`[data-slot=${slot}]`));
+        title.textContent = "Regolamento comunale per la concessione di contributi alle associazioni del territorio. ".repeat(3);
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const [lines, cross] = [[...range.getClientRects()], close.getBoundingClientRect()];
+        const all = { lines: lines.length, beside: cross.left - Math.max(...lines.map((l) => l.right)), clear: under.getBoundingClientRect().top - lines.at(-1).bottom };
+        title.textContent = "Regolamento";
+        under.hidden = true;
+        return { ...all, alone: d.querySelector("[data-slot=dialog-header]").nextElementSibling.getBoundingClientRect().top - close.querySelector("svg").getBoundingClientRect().bottom };
+      });
+      expect(long.lines, title).toBeGreaterThan(1);
+      expect(long.beside, `${title}: px between a long title and the ×`).toBeGreaterThanOrEqual(0);
+      expect(long.clear, `${title}: px between a long title and the words under it`).toBeGreaterThan(0);
+      expect(long.alone, `${title}: px between the × and what follows a lone title`).toBeGreaterThan(4);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
     }

@@ -174,7 +174,8 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
     // m-ai-a: read from the start of each line at every width (Material 3's dialogs, GOV.UK): centred on a phone, as the
     // kit has it, sibling dialogs differed with the length of their text, its language and the text size.
     // Among the dialog's own children (HeaderSlot) it holds the close button in a column of its own, centred on the
-    // title's first line (1lh of the title's text), and its texts keep clear of it. On a screen with room for both
+    // title's first line (1lh of the title's text): the title, its first child, keeps clear of it; what is under the title
+    // is as wide as the dialog's content. On a screen with room for both
     // (roomy) it stays in view at the top as the footer does at the foot: on the dialog's background, out to its
     // edges (its padding, 6, or 4 for a reader on a phone) and over the gap below it less the focus ring, so nothing
     // moves; its bottom hairline (drawn over its foot, taking no room) shows only while something is scrolled away
@@ -185,7 +186,7 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
       data-slot="dialog-header"
       className={cn(
         "grid gap-2 text-start",
-        slot?.close ? "grid-cols-[minmax(0,1fr)_auto] [&>:not([data-slot=dialog-close])]:col-start-1" : "grid-cols-1",
+        slot?.close ? "grid-cols-[minmax(0,1fr)_auto] [&>:first-child]:col-start-1 [&>:not(:first-child,[data-slot=dialog-close])]:col-span-full" : "grid-cols-1",
         slot &&
           "relative z-10 -mx-6 -mt-6 -mb-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] bg-background px-6 pt-6 pb-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] after:absolute after:inset-x-0 after:bottom-0 after:h-px roomy:sticky roomy:-top-6 roomy:[@container_scroll-state(scrollable:top)]:after:bg-border",
         slot?.pinned === "reader" && "max-sm:-mx-4 max-sm:-mt-4 max-sm:px-4 max-sm:pt-4 max-sm:roomy:-top-4",

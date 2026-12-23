@@ -341,6 +341,9 @@ describe("a dialog's header and its close button", () => {
     expect(close.parentElement).toBe(header);
     expect(close.className).toMatch(/\bcol-start-2\b/);
     expect(close.className).toMatch(/\brow-start-1\b/);
+    // Only the title keeps clear of it: what is under the title has both columns.
+    expect(header.className).toContain("[&>:first-child]:col-start-1");
+    expect(header.className).toContain("[&>:not(:first-child,[data-slot=dialog-close])]:col-span-full");
     // Centred on the title's first line: as tall as one line of the title's text, whatever the text size.
     expect(close.className).toContain("-my-[calc((--spacing(8)_-_1lh)/2)]");
     expect(close.className).toContain("text-lg");
