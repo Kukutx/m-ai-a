@@ -117,8 +117,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-chip-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (hover:none){.ib-chip{padding-block:0}.ib-chip-x{width:44px;height:44px}}
 .ib-search{width:100%;text-overflow:ellipsis}
-/* Over the list, under the line of its button: opening them moves no request. */
-.ib-filters{position:absolute;top:calc(100% + 6px);inset-inline:-6px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
+/* Over the list, under the line of its button: opening them moves no request. The fields are as wide as the search. */
+.ib-filters{position:absolute;top:calc(100% + 18px);inset-inline:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px}
+.ib-filters::before{content:"";position:absolute;inset:-12px -10px;z-index:-1;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .ib-filters[hidden]{display:none}
 .ib-filters select{flex:1 1 140px;min-width:0}
 .ib-filters>form{flex-basis:100%}

@@ -199,10 +199,6 @@ const elsewhere = (e) => e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
 let carried = null;
 /** The conversation on screen: the page drawn again on the same request, whatever the reason, takes from it what is written and where it is read. */
 let paneNow = null;
-// Left, even while the page it was left for is read: what was given up there does not come back with it.
-addEventListener("hashchange", () => {
-  if (paneNow && new URLSearchParams(location.hash.split("?")[1] ?? "").get("c") !== paneNow.id) paneNow = null;
-});
 // A request just resolved from its page (redraw): said once above the list the person is back in, with a way to it.
 let resolvedNote = null;
 /**
@@ -1024,20 +1020,16 @@ export async function inbox(main) {
   const filters = h(
     "div",
     { class: "filters ib-filters", hidden: !filtersOpen },
-    ...sourceSelects(
-      src,
-      { site, assistant },
-      (change) => {
-        const at = [...filters.querySelectorAll("select")].indexOf(document.activeElement);
-        wantControl((box) => box.querySelectorAll(".ib-filters select")[at] ?? box.querySelector(".ib-filters-btn"));
-        go({ ...change, c: null });
-      },
-      { channels: true },
-    ),
+    ...sourceSelects(src, { site, assistant }, (change) => choose(change), { channels: true }),
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Save as a view"), onclick: () => ((saveView.hidden = false), saveName.focus()) }) : null,
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => (wantControl((box) => box.querySelector(".ib-filters-btn")), go({ site: "", assistant: "", q: "", c: null })) }) : null,
     saveView,
   );
+  const choose = (change) => {
+    const at = [...filters.querySelectorAll("select")].indexOf(document.activeElement);
+    wantControl((box) => box.querySelectorAll(".ib-filters select")[at] ?? box.querySelector(".ib-filters-btn"));
+    go({ ...change, c: null });
+  };
   const filterCount = [site, assistant].filter(Boolean).length;
   const filtersButton =
     widgets.length > 1 || assistants.length > 1
@@ -2407,8 +2399,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     toAnchor();
     if (was && !anchor.newest) missed(shownMsgs.filter((m) => was.unseen.has(m.id) || !was.known.has(m.id)));
     // Also what is being written: the reply box of a request that changed meanwhile has another hint, so the shell does not
-    // take it for the same field (admin.js keepDrafts).
-    paneNow = { id, pane, carry: () => ({ id, from: form ? input : null, toFill, reading: readAt }) };
+    // take it for the same field (admin.js keepDrafts). Not what was given up on leaving, opened again before the page left
+    // is gone (no longer marked as unsaved, lib/ui.js mayLeave).
+    paneNow = { id, pane, carry: () => ({ id, from: form?.dataset.dirty ? input : null, toFill, reading: readAt }) };
   };
   if (ready()) place();
   else if (page) {

@@ -50,7 +50,11 @@ test.beforeAll(async ({ request }) => {
     [{ tenant_id: made.tenantId }] = await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widgets[0].id}`;
   });
 });
-test.afterEach(clear);
+// The page first: it goes on reading its request.
+test.afterEach(async ({ page }) => {
+  await page.goto("about:blank");
+  await clear();
+});
 test.afterAll(async ({ request }) => {
   const admin = api(request);
   await admin("PATCH", "/settings/console-frame", NO_FRAME);
