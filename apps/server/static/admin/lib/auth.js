@@ -429,33 +429,70 @@ function ended(key, sentOn = cookieSession()?.id ?? null, person = false) {
 onSessionEnd(ended);
 // The keep-alive found the browser's console session ended: as a refused request.
 onSessionGone(() => ended(null));
+/** The question who the browser's session is, while it is on its way: asked once, however often the tab is looked at. */
+let looking = null;
 /**
  * A tab without its sign-in looks for the browser's session: when it is looked at again, since someone may have signed in
  * again in another tab meanwhile, and once its own sign-in ended. The same person goes on where they were, with what was
- * typed (drawn afresh when their role or sites changed). For anyone else the page is loaded again, and whoever stays on it
- * keeps being asked to sign in: this tab never runs on a session that is not theirs. A tab with a sign-in of its own (an
- * admin key, say) looks for nothing. One signed out on purpose stays so until another session than that one is there.
+ * open and typed (drawn afresh when their role or sites changed), but not while they sign in in "Sign in again". For
+ * anyone else the page is loaded again, and whoever stays on it keeps being asked to sign in: this tab never runs on a
+ * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. One signed out on
+ * purpose stays so until another session than that one is there.
  */
 async function backAgain() {
   const before = me;
-  if (signedInHere() || !(before || signInPage?.isConnected)) return;
-  const session = await browserSession();
-  // Signed in here meanwhile (another look may have been faster), or signed out.
-  if (!session || me !== before || signedInHere()) return;
+  if (signedInHere() || signingInAgain() || !(before || signInPage?.isConnected)) return;
+  const session = await (looking ??= browserSession().finally(() => (looking = null)));
+  // Signed in here meanwhile (another look may have been faster) or about to, or signed out.
+  if (!session || me !== before || signedInHere() || signingInAgain()) return;
   if (!before) {
     if (session.id === signedOutOf || !signInPage?.isConnected) return;
     useSession(session);
     return render();
   }
-  if (session.tenantId === before.tenantId && session.actor.id === before.id) {
-    useSession(session);
-    // Not known who they are now (no answer): the tab asks again when it is looked at again.
-    await resumed(before, againDialog).catch(() => cookieSession()?.id === session.id && useSession(null));
-  } else await reloadFor(session);
+  if (session.tenantId !== before.tenantId || session.actor.id !== before.id) return void (await reloadFor(session));
+  useSession(session);
+  // Nothing is typed or sent in the dialog while the page asks who they are now.
+  const dlg = againDialog;
+  const body = dlg?.querySelector(".dlg-body");
+  const at = document.activeElement;
+  if (body) body.inert = true;
+  try {
+    await resumed(before, () => dlg && closeUnasked(dlg));
+  } catch {
+    // Not told (too many requests, a busy server): the tab is as it was, and asks again when next looked at.
+    if (cookieSession()?.id === session.id) useSession(null);
+    if (!body) return;
+    body.inert = false;
+    if (body.contains(at) && !dlg.querySelector(".top").contains(document.activeElement)) at.focus();
+  }
+}
+/**
+ * Whether the person is signing in in "Sign in again": they typed something there, or what they sent is being answered.
+ * A password filled in by the browser or a password manager is there before they did anything: it does not count.
+ */
+const signingInAgain = () =>
+  !!againDialog && (!!againDialog.querySelector('[aria-busy="true"]') || [...typedAgain].some((el) => el.isConnected && !!el.value && !el.matches(":autofill")));
+/**
+ * Closes "Sign in again" though nobody signed in there. The person may be about to type their password (the click into
+ * its field is what the tab was looked at again for): the focus goes to the title of what is open, not back into a text,
+ * where the password would be read, saved, or sent to a visitor with Enter.
+ */
+function closeUnasked(dlg) {
+  if (!dlg.open) return;
+  dlg.close();
+  const under = [...document.querySelectorAll("dialog[open]")].at(-1);
+  // A page on a phone may show no title (an open conversation).
+  for (const el of under ? [under.querySelector(".top h2"), under] : [document.querySelector("section.page:not(.pending) #page-title"), document.querySelector("#main")]) {
+    if (!el) continue;
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    if (document.activeElement === el) return;
+  }
 }
 onLookedAtWithoutSession(backAgain);
 // The same person goes on with another session of theirs (signed in again in another tab): who are they now?
-onSessionSwitch(() => me && resumed(me, null, true).catch(() => {}));
+onSessionSwitch(() => me && resumed(me, undefined, true).catch(() => {}));
 
 /** Signed out of this tab under the page ("Sign in again" closed): the next step asks again, and goes on `to` there after. */
 export function askToSignInAgain(to = null) {
@@ -474,8 +511,8 @@ const sameIdentity = (a, b) =>
   a.tenantId === b.tenantId && a.type === b.type && (a.id === b.id || a.type === "api_key") && a.role === b.role && sameSites(a.widgetScope, b.widgetScope);
 const samePerson = (a, b) => a.tenantId === b.tenantId && a.type === b.type && a.id === b.id;
 
-/** Signed in again (in the dialog, or found on the browser's console session): the page goes on where it was. */
-async function resumed(before, dlg, quiet = false) {
+/** Signed in again (in the dialog, which `close` closes, or found on the browser's console session): the page goes on where it was. */
+async function resumed(before, close = () => {}, quiet = false) {
   const next = await api("GET", "/me");
   const to = goTo;
   goTo = null;
@@ -484,7 +521,7 @@ async function resumed(before, dlg, quiet = false) {
     // them, as for a changed role found by a request, so the browser asks first and Stay keeps it. What modules kept is
     // forgotten; their requests on the way are theirs and go on, so a save already sent still answers after Stay.
     if (samePerson(before, next) && (hasUnsaved() || uncopiedSecret())) {
-      dlg?.close();
+      close();
       forgetKept();
       location.reload();
       return;
@@ -497,7 +534,7 @@ async function resumed(before, dlg, quiet = false) {
   me = next;
   setBrand(next.brand, "console");
   setAside = false;
-  dlg?.close();
+  close();
   // The alerts on this computer ended with the sign-in before: registered with this one, when they are on.
   void resumeAlerts();
   // The messages that asked to sign in again are answered now: they go, and so do error dialogs that only said that.
@@ -516,6 +553,8 @@ async function resumed(before, dlg, quiet = false) {
 
 /** "Sign in again" while it is open. */
 let againDialog = null;
+/** The fields the person typed in there. */
+let typedAgain = new Set();
 /** `person`: they asked for it just now, so the focus goes to the first field. Else it stays out of it while the focus is in a text: what is being written never ends up in the password. */
 function signInAgain(person = false) {
   asking = true;
@@ -525,7 +564,7 @@ function signInAgain(person = false) {
   const before = me;
   // Signed in with a password: the same person signs in again here, with the second factor if they have one.
   const withPassword = isPerson(before) && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
-  const done = () => resumed(before, dlg);
+  const done = () => resumed(before, () => dlg.close());
   const body = h("div");
   // The steps after the password (a second factor, its setup) show in this dialog, not on the page.
   const flow = {
@@ -554,6 +593,8 @@ function signInAgain(person = false) {
   };
   const dlg = (againDialog = modal(tx("Sign in again"), body));
   dlg.classList.add("narrow", "sign-in-again");
+  typedAgain = new Set();
+  dlg.addEventListener("input", (e) => e.isTrusted && typedAgain.add(e.target));
   dlg.addEventListener("close", () => {
     asking = false;
     setAside = !signedInHere();

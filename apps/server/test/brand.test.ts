@@ -1,5 +1,5 @@
 /** Console brand: validation, the settings API, the caller's brand and the public sign-in brand; renaming API keys. */
-import { BRAND_LOGO_MAX_BYTES, ConsoleBrand, ConsoleBrandPatch, isSafeContact, SignInPage } from "@m-ai-a/protocol";
+import { BRAND_LOGO_MAX_BYTES, ConsoleBrand, ConsoleBrandPatch, isSafeContact, isSecurityContact, SignInPage } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { routePermission } from "../src/auth/permissions.js";
@@ -79,6 +79,18 @@ describe("console brand checks", () => {
     for (const v of ["IT help desk, ext. 1234", "help@example.org", "mailto:help@example.org", "https://help.example.org/console", "Room:12", "tel:+391234", "Help: http://x.example (intranet)"]) expect(isSafeContact(v), v).toBe(true);
     for (const v of ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "http://help.example.org", "ftp://files.example.org", "mailto:nobody", "https://", "vbscript:x", "file:///etc/passwd"]) expect(isSafeContact(v), v).toBe(false);
     expect(ok({ supportContact: "javascript:alert(1)" })).toBe(false);
+  });
+
+  it("reads an e-mail address in one pass, however long the text", () => {
+    for (const v of ["help@example.org", "mailto:help@example.org", "a@b.c", "a@.b.c"]) expect(isSecurityContact(v), v).toBe(true);
+    for (const v of ["help@example", "a@.c", "a@b.", "@b.c", "a@b@c.d", "a:b@c.d", "a@b.c/d", "a@b.c?subject=x", "mailto:", ""]) {
+      expect(isSecurityContact(v), v).toBe(false);
+      expect(isSafeContact(`mailto:${v.replace("mailto:", "")}`), v).toBe(v === "a:b@c.d");
+    }
+    const long = `!@!.${"!.".repeat(100_000)}@`;
+    const from = performance.now();
+    expect([isSecurityContact(long), isSafeContact(`mailto:${long}`)]).toEqual([false, false]);
+    expect(performance.now() - from).toBeLessThan(1000);
   });
 
   it("checks the logo's bytes, structure and decoded size", () => {

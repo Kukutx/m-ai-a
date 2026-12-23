@@ -252,7 +252,7 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
     a.nobodyAlerted
-      ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."))
+      ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."))
       : null,
     // In the person's words, as the pages they lead to and «Health and forecast» say it; the server's own text (English,
     // for whoever runs the server) is on those pages under «Technical details», never here.
