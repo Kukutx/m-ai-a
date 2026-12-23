@@ -49,7 +49,8 @@ const ASKED_MS = 60_000;
  * asked for, in seconds (retryAfter).
  */
 export function nextAsk(i, after = null) {
-  const from = Date.now();
+  // Not the computer's clock: set back while the page waits, it would put the next question off by as much.
+  const from = performance.now();
   const spread = 0.75 + Math.random() / 2;
   const least = Math.min((after ?? 0) * 1000, ASKED_MS) * (1 + Math.random() / 4);
   const usual = () => (document.visibilityState !== "visible" && i >= PATIENT_MS.length - 1 ? UNSEEN_MS : PATIENT_MS[Math.min(i, PATIENT_MS.length - 1)]) * spread;
@@ -57,7 +58,7 @@ export function nextAsk(i, after = null) {
     let timer;
     const at = (ms) => {
       clearTimeout(timer);
-      timer = setTimeout(done, Math.max(ms, least) - (Date.now() - from));
+      timer = setTimeout(done, Math.max(ms, least) - (performance.now() - from));
     };
     const looked = () => at(document.visibilityState === "visible" ? Math.min(LOOKED_MS, usual()) : usual());
     const events = [[document, "visibilitychange"], [window, "focus"], [window, "online"]];

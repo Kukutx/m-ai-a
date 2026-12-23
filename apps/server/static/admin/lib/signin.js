@@ -38,8 +38,8 @@ const TRIES = 3;
 const PATIENCE_MS = 120_000;
 /** The page says that it waits by now, also while the first request is still without an answer. */
 const SAID_MS = 5000;
-/** A refusal of the sign-in itself; everything else (a busy server, one out of reach, a proxy's error) says nothing about it. */
-export const refusedSignIn = (err) => err instanceof ApiError && (err.status === 401 || err.status === 403);
+/** The server itself refuses the sign-in; everything else (a busy server, one out of reach, a proxy's page) says nothing about it. */
+export const refusedSignIn = (err) => err instanceof ApiError && (err.status === 401 || err.status === 403) && !!err.code;
 
 /** The tab goes on with this session. */
 function takeSession(token) {
@@ -524,40 +524,46 @@ const WAITS = () => tx("The server is not answering yet. Your sign-in goes on by
 const busyLine = (text) => h("div", { class: "loading" }, h("span", { class: "spinner", style: "flex:none", "aria-busy": "true" }), text);
 const waitingLine = () => busyLine(WAITS());
 
-/**
- * The console opened by someone signed in while the server does not say who they are (whoIsHere, auth.js): the page asks
- * by itself, and says so. `leave`: Back to sign-in. Returns the card, gone once something else is shown; the one on screen
- * already stays, with this way back.
- */
-export function waitForServer(leave) {
-  leaveWait = leave;
-  if (waitCard?.isConnected) return waitCard;
-  signInBrand();
-  const line = waitingLine();
-  const card = (waitCard = showStep({ title: tx("Sign in"), back: backLink(() => leaveWait()) }, line));
-  // Read out: the text came with the page, and the focus is on its heading.
-  announce(WAITS());
+/** A page that asks by itself: `head` over a line that says so, read out too (the text came with the page, and the focus is on its heading). */
+function waitingPage(head, text, longer) {
+  const line = busyLine(text);
+  const card = showStep(head, line);
+  announce(text);
   // An answer that is no answer to the question (another page at this address, say) never ends by itself.
   setTimeout(() => {
     if (!card.isConnected) return;
-    const text = tx("This is taking longer than usual. If it goes on, tell whoever runs the server; you can also go back to the sign-in.");
-    line.after(h("p", { class: "small muted", text }));
-    announce(text);
+    line.after(h("p", { class: "small muted", text: longer }));
+    announce(longer);
   }, LONG_MS);
   return card;
 }
+/** The page that waits says `longer` after this long. */
+const LONG_MS = 180_000;
+
+/**
+ * The console opened while the server does not say who is signed in (whoIsHere and findSession, auth.js): the page asks by
+ * itself, and says so. `leave`: Back to sign-in. `known`: there is a sign-in that goes on; else the server has not said yet
+ * whether this console goes on with one. Returns the card, gone once something else is shown; the one on screen already
+ * stays, with this way back.
+ */
+export function waitForServer(leave, known) {
+  leaveWait = leave;
+  if (waitCard?.isConnected) return waitCard;
+  signInBrand();
+  const text = known ? WAITS() : tx("The server is not answering yet. This page goes on by itself as soon as it does: stay on this page.");
+  const longer = tx("This is taking longer than usual. If it goes on, tell whoever runs the server; you can also go back to the sign-in.");
+  return (waitCard = waitingPage({ title: tx("Sign in"), back: backLink(() => leaveWait()) }, text, longer));
+}
 let waitCard = null;
 let leaveWait = null;
-/** The page that waits says so after this long. */
-const LONG_MS = 180_000;
 
 /** The page of whoever asked to be out while the server has not confirmed it (leaveBrowser, auth.js). Returns the card. */
 export function waitToLeave() {
   signInBrand(tx("Signing out"));
   const text = tx("The server has not confirmed the sign-out yet: this browser may still be signed in. It goes on by itself as soon as the server answers: stay on this page until the sign-in shows.");
-  const card = showStep({ title: tx("Signing out") }, busyLine(text));
-  announce(text);
-  return card;
+  // Closing the windows is no way out: the session goes on at the server, and a browser may open them again on it.
+  const longer = tx("This is taking longer than usual: tell whoever runs the server. Before you leave this computer, lock it or delete this site's cookies in the browser: closing the windows does not end the sign-in. This page goes on trying.");
+  return waitingPage({ title: tx("Signing out") }, text, longer);
 }
 
 /**

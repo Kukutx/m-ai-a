@@ -68,6 +68,18 @@ describe("a page that waits for a busy server", () => {
     expect(await wait(0, 3600)).toBe(60_000);
   });
 
+  it("asks as soon as before when the computer's clock is set back while it waits", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const from = performance.now();
+    let over = 0;
+    void busy.nextAsk(9).then(() => (over = performance.now() - from));
+    await vi.advanceTimersByTimeAsync(5000);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    look();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(over).toBe(5000);
+  });
+
   it("reads Retry-After in seconds or as a date", () => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
     const said = (value: string | null) => busy.retryAfter({ headers: { get: () => value } });

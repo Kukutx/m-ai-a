@@ -706,10 +706,15 @@ test("the console opened while the server is busy: a moment of it is not even sa
 
   const token = await kept(page);
   const left = await busyServer(page);
+  // Whose alerts this browser shows.
+  const alertsOf = () => page.evaluate(() => localStorage.getItem("m-ai-a-admin-alerts-owner"));
+  await page.evaluate(() => localStorage.setItem("m-ai-a-admin-alerts-owner", "ten_a:usr_a"));
   await page.reload();
   await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+  expect(await alertsOf()).toBe("ten_a:usr_a");
   await press(page, "Back to sign-in");
   await expect(emailField(page)).toBeVisible();
+  await expect.poll(alertsOf).toBeNull();
   expect(await kept(page)).toBeNull();
   await isOver(request, token);
   left.answers();
@@ -725,6 +730,36 @@ test("the console opened while the server is busy: a moment of it is not even sa
   ends.answers();
   await expect(emailField(page)).toBeVisible({ timeout: 15_000 });
   await nobody(page);
+});
+
+test("a sign-in that ended, while the ways to sign in cannot be read: the sign-in page says so, with the admin key at hand, and promises nothing", async ({ page }) => {
+  allowConsoleError(page, /status of (401|503) /);
+  await open(page);
+  await page.evaluate((k) => sessionStorage.setItem(k, "ga_cs_over"), KEY);
+  await page.route("**/auth/methods", (route) => route.fulfill({ status: 503, contentType: "text/html", body: "<h1>busy</h1>" }));
+  await page.reload();
+  await expect(page.locator(".login .notice.warn")).toContainText("Your session ended", { timeout: 15_000 });
+  await expect(page.locator(".login").getByText("The ways to sign in could not be loaded.")).toBeVisible({ timeout: 15_000 });
+  await page.locator(".login details.other-ways summary").click();
+  await expect(page.locator('.login input[name="adminKey"]')).toBeVisible();
+  // Longer than the page waits before it would say so.
+  await page.waitForTimeout(4000);
+  await expect(page.getByText(/goes on by itself|may still be signed in/)).toHaveCount(0);
+  await expect(page.locator('.login input[name="adminKey"]')).toBeVisible();
+});
+
+test("a page with 403 in the place of who is signed in ends no sign-in: the console opened waits, and goes on", async ({ page, request, baseURL }) => {
+  const who = await person(request, baseURL);
+  await open(page);
+  await signIn(page, who);
+  await expect(named(page)).toHaveText(who.name);
+  allowConsoleError(page, /status of 403 /);
+  let inFront = true;
+  await page.route("**/v1/admin/me", (route) => (inFront ? route.fulfill({ status: 403, contentType: "text/html", body: "<h1>Not here</h1>" }) : route.fallback()));
+  await page.reload();
+  await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+  inFront = false;
+  await expect(named(page)).toHaveText(who.name, { timeout: 15_000 });
 });
 
 test("a server that takes the question and never answers it counts as busy, at a sign-in and when the console is opened", async ({ page, request, baseURL }) => {

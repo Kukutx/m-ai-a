@@ -407,6 +407,26 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(banner(next)).toHaveCount(inside ? 1 : 0);
   });
 
+  test("the operator's own session ends elsewhere: the customer's page is covered, says until when, and is gone then", async ({ page, request }) => {
+    const op = await operator(page, request);
+    const tab = await enter(page, op, await managed(request, "Harbour Museum"));
+    for (const p of [page, tab]) allowConsoleError(p, /status of 401 /);
+    await tab.clock.install();
+    await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = (SELECT id FROM console_users WHERE email = ${op.email})`, platform.database);
+    await tab.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Knowledge" }).click();
+    const over = tab.getByRole("dialog", { name: "The support session has ended" });
+    await expect(over).toContainText("Otherwise it is cleared at");
+    await expect(tab).toHaveTitle("The support session has ended");
+    // As long as every covered page (CONSOLE_IDLE_MINUTES: an hour).
+    await tab.clock.fastForward("50:00");
+    await expect(over).toContainText("Otherwise it is cleared at");
+    expect(await tab.content()).toContain("Harbour Museum");
+    await tab.clock.fastForward("11:00");
+    await expect(over).toContainText("It ended after a while without use");
+    expect(await tab.content()).not.toContain("Harbour Museum");
+    expect(await tab.evaluate(() => sessionStorage.getItem("m-ai-a-support-session"))).toBeNull();
+  });
+
   /** Signs in to the classic console, at `address`, with the password and a code of the app. */
   const classicSignIn = async (page, op, address = "/admin/") => {
     await page.goto(address);
@@ -432,6 +452,28 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(customers(page)).toBeVisible();
     // One session, not two: the classic console's went with the move.
     expect(await withTestDatabase((sql) => sql`SELECT carrier FROM console_sessions s JOIN console_users u ON u.id = s.user_id WHERE u.email = ${op.email}`, platform.database)).toEqual([{ carrier: "cookie" }]);
+  });
+
+  test("back in the classic console while the server is busy, Back to sign-in signs the operator out of the provider's console too", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
+    await classicSignIn(page, op);
+    await expect(customers(page)).toBeVisible();
+    allowConsoleError(page, /status of 503 /);
+    await page.route("**/auth/methods", (route) => route.fulfill({ status: 503, contentType: "text/html", body: "<h1>busy</h1>" }));
+    await page.goBack();
+    // Whether this console goes on with that sign-in is not known yet: it does not say so.
+    const waits = page.locator(".login .loading").filter({ hasText: /^The server is not answering yet\. This page goes on by itself/ });
+    await expect(waits).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    await expect(waits).toHaveCount(0);
+    await expect(page.locator(".login")).toBeVisible();
+    const next = await context.newPage();
+    await next.goto("/console/platform");
+    await expect(signInField(next)).toBeVisible();
+    await expect(customers(next)).toHaveCount(0);
   });
 
   test("with a page of the classic console in the address the operator stays there, and its menu leads to the customers", async ({ page, request }) => {

@@ -126,6 +126,9 @@ it("a customer's console, while its operator is signing in again: the tab and th
   expect(document.title).toBe("The support session has ended");
   expect(document.documentElement.getAttribute("style")).not.toBe(before[1]);
   const cover = screen.getByRole("dialog");
+  // Until when what is under it waits: nobody knows yet whether the operator is signing in again.
+  expect(session.keptUntil).not.toBeNull();
+  expect(cover.textContent).toMatch(/Otherwise it is cleared at \d{1,2}:\d{2}/);
   // The whole screen, not a card on a veil.
   expect(cover.className).toContain("inset-0");
   for (const other of document.body.children) if (!other.contains(cover) && !other.hasAttribute("data-radix-focus-guard")) expect(other.hasAttribute("data-covered")).toBe(true);

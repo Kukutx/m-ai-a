@@ -107,8 +107,21 @@ describe("a tab of the console", () => {
   it("asks to sign in when nobody is, or where this server has no such session", async () => {
     browser();
     expect((await open()).session.state).toEqual({ status: "signed-out", ended: false });
-    vi.stubGlobal("fetch", vi.fn(async () => json({}, 404)));
+    vi.stubGlobal("fetch", vi.fn(async () => refusal(404, "not_found")));
     expect((await open()).session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
+  it.each([200, 401, 403, 404])("a page with %s in the place of who is signed in says nothing: the console could not be opened, and nobody is signed out", async (status) => {
+    const b = browser();
+    b.signIn("A");
+    const server = globalThis.fetch;
+    let inFront = true;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => (inFront ? Promise.resolve(new Response("<h1>Not here</h1>", { status })) : server(path, init)));
+    const tab = await open();
+    expect(tab.session.state).toEqual({ status: "loading", failed: "open" });
+    inFront = false;
+    await act(() => tab.session.retry());
+    expect(tab.session.state).toEqual(signedInAs("A"));
   });
 
   it("says when it cannot know, and tries again", async () => {
@@ -670,6 +683,51 @@ describe("signing out", () => {
     expect(b.cookie).toBeNull();
   });
 
+  it.each([200, 401, 403, 404, 409])("a page with %s in the place of its answer is no sign-out: this tab and the next say so, the others are told nothing, until the server says it", async (status) => {
+    const b = browser();
+    const { id } = b.signIn("A");
+    const server = globalThis.fetch;
+    let inFront = true;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+      inFront && path === "/v1/admin/logout" ? Promise.resolve(new Response("<h1>Not here</h1>", { status })) : server(path, init),
+    );
+    const other = await open();
+    const tab = await open();
+    await act(() => tab.session.signOut());
+    await settle();
+    expect(tab.session.state).toEqual({ status: "loading", failed: "sign-out" });
+    expect(other.session.state).toEqual(signedInAs("A"));
+    tab.close();
+    const next = await open();
+    expect([next.session.state, b.cookie?.id]).toEqual([{ status: "loading", failed: "sign-out" }, id]);
+    inFront = false;
+    await act(() => next.session.retry());
+    await settle();
+    for (const t of [next, other]) expect(t.session.state).toEqual({ status: "signed-out", ended: false });
+    expect([b.cookie, localStorage.length]).toEqual([null, 0]);
+  });
+
+  it("that reached the server and whose answer was lost: the tab opened next learns that it is over, and tells the others", async () => {
+    const b = browser();
+    b.signIn("A");
+    const other = await open();
+    const tab = await open();
+    const server = globalThis.fetch;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      const answer = await server(path, init);
+      if (path === "/v1/admin/logout") throw new TypeError("Failed to fetch");
+      return answer;
+    });
+    await act(() => tab.session.signOut());
+    await settle();
+    expect([b.cookie, tab.session.state, other.session.state]).toEqual([null, { status: "loading", failed: "sign-out" }, signedInAs("A")]);
+    tab.close();
+    const next = await open();
+    await settle();
+    for (const t of [next, other]) expect(t.session.state).toEqual({ status: "signed-out", ended: false });
+    expect(localStorage.length).toBe(0);
+  });
+
   it("of a sign-in left without a connection is asked again until the server answers", async () => {
     const b = browser();
     const { id } = b.signIn("A");
@@ -773,8 +831,10 @@ describe("signing out", () => {
 
 describe("a tab inside a customer's console", () => {
   /** The operator signed in on this browser, and the tab opened for the customer. */
-  async function inside() {
+  async function inside(idleMinutes = 60) {
     const b = browser(() => json({ rows: [] }));
+    const info = b.info;
+    b.info = (c) => ({ ...info(c), idleMinutes });
     const { id } = b.signIn("O");
     b.support = { of: id };
     const tab = await open(() => location.pathname === "/console/assistenza");
@@ -898,16 +958,34 @@ describe("a tab inside a customer's console", () => {
     expect([sent, tab.session.state]).toEqual([2, { status: "signed-in", me: INSIDE }]);
   });
 
-  it("is covered while the operator's sign-in takes longer, and goes on with it; the session has no end of its own meanwhile", async () => {
+  it("is covered while the operator's sign-in takes longer, and goes on with it, with no end of its own any more", async () => {
     at("/console/assistenza");
     const { b, tab } = await inside();
     between(b);
     await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
     await settle();
-    expect([tab.session.state, tab.session.keptUntil, sessionStorage.getItem(KEPT)]).toEqual([COVERED, null, SUPPORT]);
+    expect([tab.session.state, tab.session.keptUntil !== null, sessionStorage.getItem(KEPT)]).toEqual([COVERED, true, SUPPORT]);
     b.support = { of: b.signIn("O").id };
     await said("in");
-    expect([tab.session.state, tab.api.sessionId(), sessionStorage.getItem(KEPT_FROM)]).toEqual([{ status: "signed-in", me: INSIDE }, SUPPORT, b.cookie!.id]);
+    expect([tab.session.state, tab.session.keptUntil, tab.api.sessionId(), sessionStorage.getItem(KEPT_FROM)]).toEqual([{ status: "signed-in", me: INSIDE }, null, SUPPORT, b.cookie!.id]);
+  });
+
+  it("covered because the operator's session expired or was ended elsewhere, it waits as long as every covered page, then nothing of it stays", async () => {
+    at("/console/assistenza");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const { b, tab } = await inside(30);
+    between(b);
+    await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
+    await settle();
+    expect([tab.session.state, tab.session.keptUntil]).toEqual([COVERED, Date.now() + 30 * 60_000]);
+    const pass = async (minutes: number) => {
+      await act(async () => void vi.advanceTimersByTime(minutes * 60_000));
+      await settle();
+    };
+    await pass(29);
+    expect(tab.session.state).toEqual(COVERED);
+    await pass(1.5);
+    expect([tab.session.state, tab.session.keptUntil, sessionStorage.length]).toEqual([{ status: "signed-out", ended: true, support: true }, null, 0]);
   });
 
   it("covered so, it is over once someone else is signed in, or the operator signs out", async () => {

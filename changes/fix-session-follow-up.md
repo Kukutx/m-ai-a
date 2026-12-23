@@ -14,17 +14,20 @@
   saved as a PDF, the page is the sign-in alone. The page waits as long as an idle session (`CONSOLE_IDLE_MINUTES`, or an
   hour when that is `0`) and says until when; then the tab drops it. A session that ended by itself keeps waiting, as
   before. Recovery codes that were not saved yet, and a file chosen in a dialog, count as typed. A tab with nothing typed
-  leaves its page at once, as before. A file on its way when that happens is not saved.
+  leaves its page at once, as before. A file on its way when that happens is not saved, nor is one on its way when the
+  session ends by itself: it is to be asked for again after signing in.
 - **Provider console: a customer's page is gone once its support session is over.** The tab says why it ended on a page of
   its own, without the customer's data behind it or the customer's name in its title. What was typed there and not saved
-  goes with it, since nobody could save it any more.
+  goes with it, since nobody could save it any more. When the operator's own sign-in expired or was ended elsewhere, the
+  tab covers the page and says until when it waits (as long as any covered page) before it goes.
 - **Both consoles: under «Sign in again» the page is not printed.**
 - **Classic console: opened while the server is busy, it stays signed in.** It says that the server is not answering yet
   and goes on by itself, with *Back to sign-in* beside it; before, the tab lost its sign-in. A server that takes the
   request and never answers counts as busy too. It asks less often the longer it waits (down to about four times a
   minute, once in a tab nobody sees) and not before the time the server names (`Retry-After`); looked at, it asks at once.
   *Back to sign-in* is a sign-out: until the server has confirmed it, the page says that this browser may still be signed
-  in, and signs it out as soon as it can.
+  in, and signs it out as soon as it can. It ends the session of that tab and no other, stops this browser's alerts, and
+  says after three minutes whom to tell and what to do before leaving the computer.
 - **Classic console: a sign-in that is refused after the right password** says «This sign-in has expired. Start again.»
   instead of «error 401», and the text of the page that waits is read out by screen readers.
 - **Provider console: a customer's tab is not lost in the moment between two sign-ins of the same operator.** What it asks
@@ -32,7 +35,8 @@
 - **New console: a password or a code being typed at the sign-in is not cut short** when someone signs in in another tab.
   Once it is emptied and the tab is looked at again, it goes on with them; an address alone does not hold it.
   So it is on the classic console's sign-in page.
-- **A sign-out that does not reach the server is not taken for one.** The classic console says that the browser is still
+- **A sign-out that does not reach the server is not taken for one**, nor is one answered by a page that comes in the place
+  of the server's answer (a firewall's, a maintenance page). The classic console says that the browser is still
   signed in, as the new one does; the new console ends that session as soon as it is opened again, and its other tabs hear
   of it. A sign-out repeated in the background no longer touches the cookie of whoever signed in meanwhile
   (`x-m-ai-a-keep-cookie` on `POST /v1/admin/logout`).

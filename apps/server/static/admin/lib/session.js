@@ -1,16 +1,29 @@
 // The console session in the browser's cookie (CONSOLE_PREVIEW, ADR 0008). The cookie is HttpOnly: this page never sees
 // its token, only the session's public id, which every request names. With the preview off nothing here is used: the
 // console signs in, stores and sends its own credential as before.
+//
+// Towards the browser's session a tab is in one of four states. Only an answer of the server's own moves it: with a busy
+// server, none, or a page in the place of the answer (a proxy's, a firewall's, whatever its status) it asks again.
+//   asking   its page waits, and says so once that takes a while (findSession, whoIsHere in auth.js)
+//            a session: on · `session: null` or a refusal: out · Back to sign-in: leaving the one it ran on (ranOn)
+//   on       it runs on this session (cookieSession), and keeps its id
+//            401: out, under "Sign in again" · 409 naming another: on that one for the same person, else loaded again
+//            Sign out, confirmed: out
+//   leaving  whoever was on it asked to be out: it keeps that session's id, also once it is loaded again (leaveBrowser)
+//            204 or 401 to the sign-out: out, and the other tabs hear of it · 409 naming another: out, that one stays
+//   out      the sign-in page: a sign-in here, or one found when the tab is looked at: on
 import { fetchRead, retryAfter } from "./busy.js";
 
 /** "new": this browser opens the new console after signing in here (the new console's way back clears it). */
 export const CHOICE_KEY = "m-ai-a-console";
-/** This tab runs on the cookie, and as whom (ownerOf; no credential in it): theme.js reads it before the page paints. */
+/** This tab runs on the cookie, and on which session (its public id: no credential): theme.js reads it before the page paints. */
 const ON_COOKIE = "m-ai-a-admin-cookie";
-/** Whoever ran this tab on the cookie asked to be out, and the server has not confirmed it: as ON_COOKIE. */
+/** The session, by the same id, whose person asked to be out in this tab while the server has not confirmed it. */
 const LEAVING = "m-ai-a-admin-leaving";
 const CONSOLE_HEADER = "x-m-ai-a-console";
 const SESSION_HEADER = "x-m-ai-a-session";
+/** The answer of a sign-out leaves the cookie as it is (protocol CONSOLE_KEEP_COOKIE_HEADER). */
+const KEEP_COOKIE_HEADER = "x-m-ai-a-keep-cookie";
 
 let current = null;
 let preview = null;
@@ -78,7 +91,7 @@ export const cookieSession = () => current;
 /** How long a request about who is signed in may take: with no answer by then the server counts as busy. */
 const ANSWER_MS = 15_000;
 /** `answer`, or an error once it has taken too long. */
-export function inTime(answer) {
+function inTime(answer) {
   let timer;
   const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("no answer in time")), ANSWER_MS)));
   return Promise.race([answer, late]).finally(() => clearTimeout(timer));
@@ -132,7 +145,7 @@ export function useSession(session) {
   current = session ?? null;
   if (current) watchLooks();
   try {
-    if (current) sessionStorage.setItem(ON_COOKIE, ownerOf(current));
+    if (current) sessionStorage.setItem(ON_COOKIE, current.id);
     else sessionStorage.removeItem(ON_COOKIE);
   } catch {}
   if (current) keepLeaving(null);
@@ -142,8 +155,6 @@ export function useSession(session) {
   timer = current ? setInterval(checkSession, 4 * 60_000) : null;
 }
 
-/** Whose a session is: the person (or key) in their organization. */
-const ownerOf = (session) => `${session.tenantId}:${session.actor.id}`;
 const kept = (name) => {
   try {
     return sessionStorage.getItem(name);
@@ -151,15 +162,15 @@ const kept = (name) => {
     return null;
   }
 };
-/** Whose the browser's session was that this tab ran on, also before the page was loaded; null when it ran on none, "" when not known. */
-export const ranAs = () => kept(ON_COOKIE)?.replace(/^[^:]*$/, "") ?? null; // Before 1.0.59 the tab kept «1» and not whose.
-/** Whose session of the browser this tab is leaving ("": whoever's it is); null when it leaves none. */
-export const leavingAs = () => kept(LEAVING);
-/** `owner`: this tab leaves their session from now on, also once it is loaded again; null: no longer. */
-export function keepLeaving(owner) {
+/** The browser's session this tab ran on, by its id, also before the page was loaded; null when it ran on none, "" when not known. */
+export const ranOn = () => kept(ON_COOKIE)?.replace(/^(?!ses_).*$/, "") ?? null; // Before 1.0.59 the tab kept «1» and not which.
+/** The browser's session this tab is leaving, by its id; null when it leaves none. */
+export const leavingNow = () => kept(LEAVING);
+/** `id`: this tab leaves that session from now on, also once it is loaded again; null: no longer. */
+export function keepLeaving(id) {
   try {
-    if (owner === null) sessionStorage.removeItem(LEAVING);
-    else sessionStorage.setItem(LEAVING, owner);
+    if (id === null) sessionStorage.removeItem(LEAVING);
+    else sessionStorage.setItem(LEAVING, id);
   } catch {}
 }
 
@@ -205,16 +216,18 @@ function checkSession() {
 /**
  * The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. Where
  * the new console is not served to everyone this console has nothing to do with that session, and nothing is asked. It
- * rejects when the server does not say (busy, or out of reach; `retryAfter`: what it asks for). `get`: fetchOnce for a page
- * that asks again by itself.
+ * rejects when the server does not say (busy, out of reach, or a page in the place of its answer; `retryAfter`: what it
+ * asks for). `get`: fetchOnce for a page that asks again by itself.
  */
 export async function askSession(get = fetchRead) {
   if (!(await askPreview(get))) return null;
   const session = async () => {
     const res = await get("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } });
-    if (res.ok) return (await res.json()).session ?? null;
-    if (res.status === 429 || res.status >= 500) throw notNow(res);
-    return null;
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.session !== undefined) return data.session;
+    // Refused by the server itself (two cookies of the name, say): no session for this page.
+    if (data?.error && res.status !== 429 && res.status < 500) return null;
+    throw notNow(res);
   };
   return inTime(session());
 }
@@ -225,19 +238,19 @@ export const browserSession = () => askSession().catch(() => null);
 export const firstSession = () => (probing = askSession());
 
 /**
- * Ends the browser's session of `owner` ("": whoever's it is), which this tab does not run on any more: true once it is
- * over, false when the browser has none, or somebody else's by now, which is left alone. It rejects while the server does
- * not say (as askSession). `known`: that session, when this tab had it.
+ * Ends the browser's session of this id, and no other: { over: true } once the server says that it is over (204, or 401:
+ * it was already), { now } when it names another one, in the browser by now. It rejects on everything else, which says
+ * nothing (as askSession). `keepCookie`: asked again by itself, the answer may come once somebody else has signed in, and
+ * does not touch their cookie; that of an ended session opens nothing.
  */
-export async function endBrowserSession(owner, known = null) {
-  const session = known ?? (await askSession(fetchOnce));
-  // Somebody signed in while it was asked: the session may be theirs.
-  if (leavingAs() === null) return false;
-  if (!session || (owner && ownerOf(session) !== owner)) return false;
-  const res = await fetchOnce("/v1/admin/logout", { method: "POST", headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: session.id } });
-  if (res.ok || res.status === 401) return true;
-  // Another session is in the cookie by now: whose, is asked first.
-  if (res.status === 409 && known) return endBrowserSession(owner);
+export async function endBrowserSession(id, keepCookie = false) {
+  const headers = { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id, ...(keepCookie ? { [KEEP_COOKIE_HEADER]: "1" } : {}) };
+  const res = await fetchOnce("/v1/admin/logout", { method: "POST", headers });
+  if (res.status === 204) return { over: true };
+  const error = (await res.json().catch(() => null))?.error;
+  if (res.status === 401 && error) return { over: true };
+  const now = res.status === 409 ? error?.details?.session : null;
+  if (now?.id && now.id !== id) return { now };
   throw notNow(res);
 }
 
