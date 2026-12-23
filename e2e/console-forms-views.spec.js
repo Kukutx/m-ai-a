@@ -851,8 +851,11 @@ for (const width of [312, 768, 1366, 1600])
       ["assistants", ["Edit", "History", "Delete"], null],
     ]) {
       await page.goto(`/admin/#/${view}`);
-      await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"] .loading`)).toHaveCount(0);
-      const rows = page.locator("main tbody tr");
+      // The page left stays on screen until the new one has its content: its rows are not the ones to read.
+      const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route^="#/${view}"]`);
+      await expect(shown).toBeVisible();
+      await expect(shown.locator(".loading")).toHaveCount(0);
+      const rows = shown.locator("tbody tr");
       await expect(rows).not.toHaveCount(0);
       for (const row of await rows.all()) {
         await openRow(row);
