@@ -381,7 +381,7 @@ they are separate, the backup storage, and the messaging provider of each channe
 | Rate-limit counters | 2 days |
 | Daily counts of searches of official websites (`official_searches`: assistant, day, number; no visitor data) | 2 days |
 | Daily counts of law articles read (`law_reads`: assistant, day, number; no visitor data) | 2 days |
-| Finished background jobs | 30 days |
+| Finished background jobs | 30 days; a webhook delivery loses its body as soon as it was received or given up (1.0.58) |
 | Backups (single-server install) | 14 days on the server; 35 days in Oracle Object Storage with the off-site script (`KEEP_DAYS`) |
 
 Expired data is deleted permanently by an hourly job, not hidden. Data deleted
