@@ -645,6 +645,48 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(inClassicMenu(page)).toHaveCount(0);
   });
 
+  const HERE = "This is your organization's console: sign in here.";
+  /** The classic sign-in page a refused sign-in ends on: it says where one is, the field with the focus reads it out, the address holds a fixed word only. */
+  const sentHere = async (page) => {
+    await page.waitForURL(`${origin}/admin/#/sign-in-here`);
+    await expect(page.locator("#login-here")).toHaveText(HERE);
+    await expect(page.locator(".login input:focus")).toHaveAccessibleDescription(new RegExp(`^${HERE.replace(".", "\\.")}`));
+    // Nothing typed on the way is on the page.
+    expect(await page.locator(".login input").evaluateAll((all) => all.map((i) => i.value).join(""))).toBe("");
+  };
+
+  test("a wrong key and a right one, typed at the provider's console, end on the same words: this is your organization's console, sign in here", async ({ page, request }) => {
+    const { adminKey } = await byToken(request, "POST", "/tenants", { name: "Harbour Town" });
+    allowConsoleError(page, /status of 403 .*\/auth\/console-session\/key/);
+    for (const key of ["ga_sk_not_a_key_of_anyone", adminKey]) {
+      await page.goto("/console/");
+      const [ways, field] = [page.getByText("Other ways to sign in"), page.getByLabel("Admin key", { exact: true })];
+      await expect(ways.first()).toBeVisible();
+      if (!(await field.isVisible())) await ways.click();
+      await field.fill(key);
+      await page.getByRole("button", { name: "Sign in with key" }).click();
+      await sentHere(page);
+    }
+    // Said again after a reload and in another language, until somebody signs in.
+    await page.reload();
+    await sentHere(page);
+    await page.locator(".login-lang select").selectOption("it");
+    await expect(page.locator("#login-here")).toHaveText("Questa è la console della tua organizzazione: accedi qui.");
+    const key = page.locator('.login input[name="adminKey"]');
+    if (!(await key.isVisible())) await page.locator(".other-ways > summary").click();
+    await key.fill(adminKey);
+    await key.press("Enter");
+    await expect(page.locator(".login")).toHaveCount(0);
+    await expect(title(page)).toBeVisible();
+    expect(new URL(page.url()).hash).not.toContain("sign-in-here");
+  });
+
+  test("whoever opens the classic console by themselves reads no such line", async ({ page }) => {
+    await page.goto("/admin/");
+    await expect(page.locator(".login input:focus")).toBeVisible();
+    await expect(page.locator("#login-here")).toHaveCount(0);
+  });
+
   test("a customer's person gets no session there, and goes on in the classic console with the same password", async ({ page, context, request }) => {
     const { adminKey } = await byToken(request, "POST", "/tenants", { name: "Seaside Town" });
     const admin = async (path, data) => (await request.post(`/v1/admin${path}`, { headers: { authorization: `Bearer ${adminKey}` }, data })).json();
@@ -659,7 +701,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await signInField(page).fill(email);
     await page.getByLabel("Password", { exact: true }).fill(PW);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.waitForURL(/\/admin\//);
+    await sentHere(page);
     expect(await consoleCookie(context)).toBeUndefined();
     expect(await withTestDatabase((sql) => sql`SELECT 1 FROM console_sessions s JOIN console_users u ON u.id = s.user_id WHERE u.email = ${email}`, platform.database)).toHaveLength(0);
     await page.getByLabel(/e-?mail/i).first().fill(email);

@@ -137,6 +137,9 @@ function keyForm({ submitLabel, onKey, submitClass = "btn" }) {
 const otherWays = (...content) =>
   h("details", { class: "fold other-ways" }, h("summary", {}, h("span", { class: "other-ways-key" }, icon("key")), h("span", { text: tx("Other ways to sign in") }), icon("down")), ...content);
 
+/** Where the provider's console sends whoever it is not for (CLASSIC_SIGN_IN in the new console's session/api.ts). */
+const SENT_HERE = "#/sign-in-here";
+
 /** The first empty field of a form on screen (the e-mail, or the password once the e-mail is there). */
 const firstEmpty = (el) => [...el.querySelectorAll("input")].find((i) => !i.value && !i.readOnly && (i.checkVisibility?.() ?? i.offsetParent !== null)) ?? el.querySelector("input");
 
@@ -161,6 +164,14 @@ export function loginView(error) {
   quietAnnouncements();
   // A session that ended is not a mistake of the person's: a warning, not an error (read out at once, as an error is).
   const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "alert", text: error.text }) : error ? notice(error, true) : null);
+  // Sent here from the provider's console: where one is now. Nothing about what was typed there.
+  const here = !error && location.hash === SENT_HERE ? h("div", { class: "notice", id: "login-here", text: tx("This is your organization's console: sign in here.") }) : null;
+  // Read out with the first field, which takes the focus.
+  const start = (field) => {
+    if (!field) return;
+    if (here) field.setAttribute("aria-describedby", [here.id, field.getAttribute("aria-describedby")].filter(Boolean).join(" "));
+    field.focus();
+  };
   // Under the heading, with the e-mail and password form: what to enter.
   const lead = h("p", { class: "login-sub", hidden: true, text: tx("Enter the details of your account.") });
   const methods = h("div");
@@ -181,13 +192,13 @@ export function loginView(error) {
         if (hint) hint.hidden = !!o.keyFirst;
         methods.replaceChildren(...(o.keyFirst ? [notice(tx("No account has a password yet: sign in with the admin key. The installation guide says where to find it."))] : []), form);
         if (parts.length) others.replaceChildren(otherWays(...ways));
-        input.focus();
+        start(input);
         return;
       }
       methods.replaceChildren(...ways);
       lead.hidden = !o.password?.enabled;
       others.replaceChildren(otherWays(form));
-      firstEmpty(methods)?.focus();
+      start(firstEmpty(methods));
     };
     signInMethods().then(show, () => {
       // The page cannot tell which ways this server offers: say so, and keep the key where it usually is.
@@ -199,7 +210,7 @@ export function loginView(error) {
   };
   load();
   const old = tooOld() ? h("div", { class: "notice warn", text: tx("This browser is too old for the console: some pages will not work. Update it to Chrome or Edge 117, Firefox 128, Safari 17 or later.") }) : null;
-  return (signInPage = signInCard(null, lead, old, msg, methods, others));
+  return (signInPage = signInCard(null, lead, old, here, msg, methods, others));
 }
 /** The sign-in page shown last: on screen (isConnected) until a step after it, a set-password link or the console takes its place. */
 let signInPage = null;

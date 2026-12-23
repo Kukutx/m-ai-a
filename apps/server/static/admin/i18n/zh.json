@@ -264,6 +264,7 @@
 "Conversation history": "对话历史",
 "Conversations": "对话",
 "Customers": "客户",
+"This is your organization's console: sign in here.": "这里是你所在机构的控制台：请在此登录。",
 "This sign-in cannot move to the provider's console. Choose Customers again: that console opens in another tab, with a sign-in of its own.": "此次登录无法转到服务商控制台。请再次选择“客户”：该控制台会在另一个标签页中打开，需要单独登录。",
 "Opens in another tab, with a sign-in of its own.": "在另一个标签页中打开，需要单独登录。",
 "Copied": "已复制",
