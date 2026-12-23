@@ -1394,6 +1394,7 @@ describe("reading back in the chat while the server is slow or silent", () => {
     it(`an answer given up while the page was hidden (${named ? "begun" : "not begun"}) is there when it is shown again: once, not asked anew`, async () => {
       const { p, q } = await lost(named);
       const asked = server.asked("/runs").length;
+      q.status = "completed";
       added = [item(`u_${q.run}`, "user", "Q1"), item(`a_${q.run}`, "assistant", "The whole answer"), item("t1", "user", "Asked there")];
       await p.chat.catchUp();
       expect(texts(p).slice(4)).toEqual(["Q1", "The whole answer", "Asked there"]);
