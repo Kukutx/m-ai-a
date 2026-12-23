@@ -2218,6 +2218,8 @@ const ICONS = {
   suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
   open: "M5 12h14M13 6l6 6-6 6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  // A list with a plus: a question added to a test set.
+  listplus: "M4 6h13M4 12h8M4 18h7M17 12.5v7M13.5 16h7",
   // A tick box: choosing several of a list.
   pick: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 12.2l2.4 2.4 4.6-5",
   plus: "M12 5v14M5 12h14",

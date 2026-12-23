@@ -236,8 +236,8 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        // The icon of Quality tests, where a test set lives: «+» in this page adds a suggested question.
-        allowed("config:write") ? act("evals", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        // A list with a plus, as in the new console: a bubble with a plus adds a suggested question.
+        allowed("config:write") ? act("listplus", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);

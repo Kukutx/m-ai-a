@@ -162,7 +162,7 @@ async function backToToggle(id) {
 function pauseButton(w, done, addTexts = null, inForm = false) {
   const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
   if (w.paused) {
-    return button("play", tx("Resume"), {
+    return button("power", tx("Resume"), {
       // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
       "data-focus-key": "pause",
       onclick: safely(async () => {

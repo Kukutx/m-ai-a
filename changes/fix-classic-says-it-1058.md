@@ -12,6 +12,8 @@
   removing a person or an MCP server, revoking a key, erasing a person's data and rotating a signing or identity secret:
   the question has the name, and the line under it the consequence, such as the requests a removed person was handling,
   which stay open for a colleague.
+- **Classic console: icons that say what the action does.** Up and down arrows with their tip in Quick replies, a list
+  with a plus for «Add to a test set», the power sign to resume a widget.
 
 ### Fixes
 
@@ -26,6 +28,7 @@
   and fields with large text on a small one.
 - **Classic console: a piece of an answer reads in plain words**, without the signs of its Markdown: answers rated not
   helpful in Insights, the list of verified answers, the question before replacing one, the results of a test run.
+- **Classic console, Italian:** two hints of Channels name the requests page as the menu does.
 
 ## Per i clienti
 
@@ -33,6 +36,8 @@
 
 - **Conferme più chiare.** Prima di eliminare un webhook, una conversazione o un'azione, di rimuovere una persona o un
   server MCP, di revocare una chiave o di rigenerare un segreto, la console dice quale elemento è e che cosa succede dopo.
+- **Icone più chiare.** Frecce su e giù nelle Risposte rapide, un elenco con un più per aggiungere una domanda a una serie
+  di test, il simbolo di accensione per riprendere un widget in pausa.
 - **Panoramica: perché un server MCP non risponde.** «Da controllare» dice il motivo, per esempio che il server non ha
   risposto in tempo o che il suo certificato non è valido.
 

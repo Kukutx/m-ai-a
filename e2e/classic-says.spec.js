@@ -417,3 +417,26 @@ test("a person removed: the request in their hands stays open, as the question s
   }
 });
 
+test("Quick replies: up and down are icons with their word as a tip and the reply in their name", async ({ page, request }) => {
+  const tag = stamp();
+  const made = [];
+  for (const title of [`First ${tag}`, `Second ${tag}`]) made.push(await api(request, "POST", "/saved-replies", { title, body: "Example text.", personal: false }));
+  try {
+    await signIn(page);
+    await page.goto("/admin/#/replies");
+    await expect(shown(page).locator(".loading")).toHaveCount(0);
+    for (const word of ["Move up", "Move down"]) {
+      const button = page.getByRole("button", { name: `${word}: ${made[1].title}`, exact: true });
+      await expect(button.locator("svg.icon")).toBeVisible();
+      expect(await button.textContent()).not.toMatch(/[↑↓]/);
+      const edit = page.getByRole("button", { name: `Edit: ${made[1].title}`, exact: true });
+      const [a, b] = [await button.boundingBox(), await edit.boundingBox()];
+      expect([Math.round(a.height), Math.round(a.y)]).toEqual([Math.round(b.height), Math.round(b.y)]);
+      if (await button.isDisabled()) continue;
+      await button.hover();
+      await expect(page.locator(".tip")).toHaveText(word);
+    }
+  } finally {
+    for (const r of made) await api(request, "DELETE", `/saved-replies/${r.id}`);
+  }
+});

@@ -82,6 +82,12 @@ describe("what the console says of the server", () => {
     expect(after.filter(([, ms]) => ms < 300)).toEqual([]);
   });
 
+  it("the requests page has the menu's name in every Italian sentence", () => {
+    const it: Record<string, string> = JSON.parse(readFileSync(join(import.meta.dirname, "..", "static", "admin", "i18n", "it.json"), "utf8"));
+    expect(it["Inbox"]).toBe("Richieste all'operatore");
+    expect(Object.values(it).filter((text) => /\binbox\b/i.test(text))).toEqual([]);
+  });
+
   it("whoever reads Overview may read the MCP servers", () => {
     for (const [role, may] of Object.entries(ROLE_PERMISSIONS)) if (may.includes("analytics:read")) expect(may, role).toContain("config:read");
   });
