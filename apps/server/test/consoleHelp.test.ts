@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { answerHelp, helpBudget, helpPrompt, helpSystem, ownLabels } from "../src/help/answer.js";
 import { anchorOf, compareVersions, guideDirCandidates, guideLanguage, loadGuide, parseNotes, resolveGuideDir, searchGuide, sectionsOf, unseenNotes, withoutGuideLinks } from "../src/help/guide.js";
+import { notesFor } from "../src/help/notes.js";
 import { loadConfig } from "../src/config.js";
 import { createApp } from "../src/http/app.js";
 import { createLogger } from "../src/lib/log.js";
@@ -539,5 +540,24 @@ describe("notes for customers", () => {
     expect(v(unseenNotes(all, "1.0.57", null))).toEqual([]);
     expect(compareVersions("1.0.9", "1.0.10")).toBe(-1);
     expect(compareVersions("1.1.0", "1.0.99")).toBe(1);
+  });
+
+  it("leaves out what is about pages the person does not open, and says nothing when that was all", () => {
+    const note = (...items: string[]) => ({ version: "1.0.55", sections: [{ heading: "Novità", items }] });
+    const items = (list: { sections: { items: string[] }[] }[]) => list.flatMap((v) => v.sections.flatMap((s) => s.items));
+    const settings = "**Logo.** In **Impostazioni** si carica il logo.";
+    const either = "**Colori.** Nei **Widget** e in **Impostazioni** si scelgono i colori.";
+    const everyone = "**Telefono.** Le tabelle vanno a capo, con le impostazioni di prima.";
+    const all = [note(settings, either, everyone)];
+    expect(items(notesFor(all, who("owner")))).toEqual([settings, either, everyone]);
+    expect(items(notesFor(all, who("agent")))).toEqual([either, everyone]);
+    expect(notesFor([note(settings)], who("agent"))).toEqual([]);
+    const provider = "**Console del fornitore.** Un elenco nuovo.";
+    expect(notesFor([note(provider)], who("owner"))).toEqual([]);
+    expect(notesFor([note(provider)], { ...who("viewer"), provider: true })).toHaveLength(1);
+    // The shipped notes: everyone is left with something, an operator with less than an owner.
+    const shippedNotes = parseNotes(shipped.notes ?? "").slice(0, 5);
+    expect(items(notesFor(shippedNotes, who("agent"))).length).toBeLessThan(items(shippedNotes).length);
+    expect(items(notesFor(shippedNotes, who("agent"))).length).toBeGreaterThan(0);
   });
 });

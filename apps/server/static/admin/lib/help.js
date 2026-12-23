@@ -42,6 +42,9 @@ let turns = [];
 let talk = new AbortController();
 /** The console's pages (lib/pages.js), given by admin.js: imported here they would come round to this file. */
 let views = {};
+/** The notice of what changed, until it is read or closed, and the page it is on: the one the console opens on. */
+let news = null;
+let home = null;
 /** The panel follows the window and the page. */
 let follows = false;
 /** The page under the panel is out of reach now. */
@@ -91,6 +94,7 @@ function endTalk() {
  * person's session) starts from an empty one, and an answer still on its way is dropped.
  */
 export function resetHelp() {
+  news = null;
   endTalk();
   opener = null;
   if (!panel) return;
@@ -321,13 +325,14 @@ export async function showNotes(versions, running) {
   return dlg;
 }
 
-/** The notice under the page's top: shown until it is read or closed. */
+/** The notice under the top of the page: there until it is read or closed. */
 function notesBanner(info) {
   // The focus was on one of its buttons: it goes to the page rather than to the start of the document.
   const remove = () => {
     const active = document.activeElement;
     const lost = !active || active === document.body || bar.contains(active);
     bar.remove();
+    if (news === bar) news = null;
     if (lost) document.getElementById("main")?.focus();
   };
   const close = async () => {
@@ -354,9 +359,19 @@ function notesBanner(info) {
 
 // ------------------------------------------------------------------ in the shell
 
-/** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell, with its pages). */
-export function mountHelp(pages) {
+/** The notice only where the console opens, so no other page starts lower for it; from any page the notes are in the account menu. */
+function placeNews() {
+  const main = document.querySelector("main:not(.login)");
+  if (!news || !main) return;
+  if (currentPage() !== home) news.remove();
+  else if (!news.isConnected) main.before(news);
+}
+window.addEventListener("hashchange", placeNews);
+
+/** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell, with its pages and the one this person's console opens on). */
+export function mountHelp(pages, first) {
   views = pages;
+  home = first;
   const account = document.querySelector(".side .account");
   if (account && !document.querySelector(".side .help-open")) {
     account.before(h("div", { class: "help-entry" }, h("button", { class: "nav-item help-open", type: "button", onclick: toggleHelp }, icon("help"), h("span", { text: tx("Help") }))));
@@ -383,7 +398,9 @@ export function mountHelp(pages) {
         const open = h("button", { class: "btn ghost notes-open", type: "button", onclick: () => void showNotes([info.current], info.version) }, svg(NEW_ICON), tx("What's new in version {0}", info.version));
         menu.lastElementChild ? menu.lastElementChild.before(open) : menu.append(open);
       }
-      if (info.unseen.length && !document.querySelector(".whats-new")) main.before(notesBanner(info));
+      news?.remove();
+      news = info.unseen.length ? notesBanner(info) : null;
+      placeNews();
     })
     .catch(() => {});
 }

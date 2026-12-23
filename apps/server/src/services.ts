@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { configWarnings, type Config } from "./config.js";
 import { SessionSigner } from "./auth/session.js";
@@ -12,6 +9,7 @@ import type { Services } from "./http/env.js";
 import { deriveKey, keyring, previousKeys } from "./lib/crypto.js";
 import { createLogger, type Logger } from "./lib/log.js";
 import { metrics } from "./lib/metrics.js";
+import { serverVersion } from "./lib/version.js";
 import { RateLimiter } from "./lib/rateLimit.js";
 import { ApiError } from "./lib/errors.js";
 import { createMailer, type Mailer } from "./lib/mail.js";
@@ -31,15 +29,7 @@ import type { OfficialPageReader } from "./knowledge/officialSources.js";
 import { configureLawProviders } from "./runs/lawArticles.js";
 import { setResponseLimits } from "./models/limits.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-
-export function serverVersion(): string {
-  try {
-    return (JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as { version: string }).version;
-  } catch {
-    return "0.0.0";
-  }
-}
+export { serverVersion };
 
 /**
  * The database goes last when the server stops: the last run events are announced to the other

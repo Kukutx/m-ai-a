@@ -346,9 +346,42 @@ describe("the notice of what changed", () => {
   const notes = { version: "1.0.55", sections: [{ heading: "Novità", items: ["**Aiuto.** Una riga."] }] };
   const showNotice = async () => {
     auto = { ...auto, "/me/whats-new": { version: "1.0.55", current: notes, unseen: [notes] }, "/me/whats-new/seen": null };
-    help.mountHelp(VIEWS);
+    location.hash = "#/widgets";
+    help.mountHelp(VIEWS, "widgets");
     return await until(() => $(".whats-new"), "the notice shown");
   };
+  const goTo = (hash: string) => {
+    location.hash = hash;
+    window.dispatchEvent(new Event("hashchange"));
+  };
+
+  it("is only on the page the console opens on, until it is closed", async () => {
+    await showNotice();
+    goTo("#/knowledge");
+    expect($(".whats-new")).toBeNull();
+    // From there the notes are in the account menu.
+    expect($(".account-menu .notes-open")).not.toBeNull();
+    goTo("#/widgets?q=1");
+    ($(".whats-new [aria-label='Close the notice']") as HTMLButtonElement).click();
+    goTo("#/knowledge");
+    goTo("#/widgets");
+    expect($(".whats-new")).toBeNull();
+  });
+
+  it("opened on another page, waits for the first one", async () => {
+    auto = { ...auto, "/me/whats-new": { version: "1.0.55", current: notes, unseen: [notes] } };
+    location.hash = "#/knowledge";
+    help.mountHelp(VIEWS, "widgets");
+    await until(() => $(".account-menu .notes-open"), "the notes in the account menu");
+    expect($(".whats-new")).toBeNull();
+    goTo("#/widgets");
+    expect($(".whats-new")).not.toBeNull();
+    // Signed out before it was read: it is not the next person's.
+    session.changeIdentity();
+    drawShell();
+    goTo("#/widgets");
+    expect($(".whats-new")).toBeNull();
+  });
 
   it("closed, leaves the focus on the page rather than at the start of the document", async () => {
     const bar = await showNotice();

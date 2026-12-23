@@ -44,7 +44,7 @@ import { metrics } from "../lib/metrics.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import { iso } from "../lib/time.js";
-import { createSession, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
+import { createSession, notesAtSignIn, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
 import { createCookieSession, endCookieSessions, hasLiveCookieSession, type NewCookieSession } from "./cookieSession.js";
 import {
   BACKOFF_FAILURES_PER_HOUR,
@@ -546,7 +546,7 @@ export class SignIns {
       await endCookieSessions(tx, meta.cookie.replaces);
       cookie = await createCookieSession(tx, { userId: account.id }, { method: "password", factor, hours, ...client });
     } else bearer = await createSession(tx, account.id, hours, client, "password", factor);
-    await tx`UPDATE console_users SET last_login_at = now() WHERE id = ${account.id}`;
+    await tx`UPDATE console_users SET last_login_at = now(), notes_seen_version = ${notesAtSignIn(tx)} WHERE id = ${account.id}`;
     // A classic sign-in while the person has a live session in a browser's cookie (the new console) is marked.
     const browser = !cookie && newConsoleOn(this.s.cfg) && (await hasLiveCookieSession(tx, account.id, this.s.cfg.CONSOLE_IDLE_MINUTES));
     await this.audit(tx, account, "auth.login", { method: "password", factor, ...(cookie ? { carrier: "cookie" } : {}), ...(browser ? { browserSession: true } : {}) }, meta);

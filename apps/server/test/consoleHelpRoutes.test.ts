@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
-import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
+import { createLoginCode, createUser, notesAtSignIn, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
@@ -187,7 +187,26 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     s.models.setTenantDeployments(b.id, []);
   });
 
+  it("has no news for a new account: what changed is told to who was there before", async () => {
+    for (const token of [tokens.admin!, tokens.agent!, adminKey]) {
+      const r = await call(token, "GET", "/me/whats-new");
+      expect(r.body.unseen).toEqual([]);
+      // The notes are there to open.
+      expect(r.body.current.version).toBe(version);
+    }
+    // Invited on an older version and signing in for the first time on this one; then again, on a later one.
+    const invited = (await createUser(sql, tenantId, { email: "new@example.com", name: null, role: "editor" }))!;
+    const signIn = async () => (await sql<{ v: string }[]>`UPDATE console_users SET last_login_at = now(), notes_seen_version = ${notesAtSignIn(sql)} WHERE id = ${invited.id} RETURNING notes_seen_version AS v`)[0]!.v;
+    await sql`UPDATE console_users SET notes_seen_version = '0.9.0' WHERE id = ${invited.id}`;
+    expect(await signIn()).toBe(version);
+    await sql`UPDATE console_users SET notes_seen_version = '0.9.0' WHERE id = ${invited.id}`;
+    expect(await signIn()).toBe("0.9.0");
+  });
+
   it("shows the notes of the version installed once per person, on any device", async () => {
+    // Accounts and keys from before the notes were kept.
+    await sql`UPDATE console_users SET notes_seen_version = NULL`;
+    await sql`UPDATE admin_keys SET notes_seen_version = NULL`;
     const first = await call(tokens.admin!, "GET", "/me/whats-new");
     expect(first.status).toBe(200);
     expect(first.body.version).toBe(version);

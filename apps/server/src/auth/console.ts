@@ -7,6 +7,7 @@ import { isUnreadable, readSecret } from "../lib/storedSecrets.js";
 import { OidcError, SSO_SETTINGS_CHANGED } from "./oidc.js";
 import { newId, randomToken } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
+import { serverVersion } from "../lib/version.js";
 import { HOLD_KEEP_DAYS, SECOND_FACTOR_GRACE_DAYS } from "./limits.js";
 import { scopable } from "./permissions.js";
 import { newPublicId } from "./cookieSession.js";
@@ -91,6 +92,9 @@ export async function getUser(sql: Tx, tenantId: string, id: string): Promise<Us
   return r ?? null;
 }
 
+/** What changed in a version is news only to who used the one before: at a first sign-in the running version's notes count as read. */
+export const notesAtSignIn = (sql: Tx) => sql`CASE WHEN last_login_at IS NULL THEN ${serverVersion()} ELSE notes_seen_version END`;
+
 /** Returns null when the e-mail is already taken in this tenant. */
 export async function createUser(
   sql: Tx,
@@ -98,8 +102,8 @@ export async function createUser(
   u: { email: string; name: string | null; role: Role; widgetScope?: string[] | null },
 ): Promise<UserRow | null> {
   const [r] = await sql<UserRow[]>`
-    INSERT INTO console_users (id, tenant_id, email, name, role, widget_scope)
-    VALUES (${newId("usr")}, ${tenantId}, ${u.email}, ${u.name}, ${u.role}, ${u.widgetScope ?? null})
+    INSERT INTO console_users (id, tenant_id, email, name, role, widget_scope, notes_seen_version)
+    VALUES (${newId("usr")}, ${tenantId}, ${u.email}, ${u.name}, ${u.role}, ${u.widgetScope ?? null}, ${serverVersion()})
     ON CONFLICT DO NOTHING RETURNING *`;
   return r ?? null;
 }
@@ -363,7 +367,7 @@ export async function resolveLogin(
     }
     if (user.disabled) return { ok: false, reason: "your account is disabled" } as const;
     const [updated] = await tx<UserRow[]>`
-      UPDATE console_users SET last_login_at = now(), name = coalesce(name, ${id.name}) WHERE id = ${user.id} RETURNING *`;
+      UPDATE console_users SET last_login_at = now(), notes_seen_version = ${notesAtSignIn(tx)}, name = coalesce(name, ${id.name}) WHERE id = ${user.id} RETURNING *`;
     return { ok: true, user: updated! } as const;
   });
 }

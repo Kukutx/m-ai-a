@@ -60,6 +60,7 @@ import { newId } from "../lib/ids.js";
 import { eligible, nobodyInGroup } from "../inbox/eligible.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
+import { serverVersion } from "../lib/version.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
@@ -780,8 +781,8 @@ export async function insertAdminKey(
   access: string[] = ["public"],
 ) {
   const id = newId("key");
-  await sql`INSERT INTO admin_keys (id, tenant_id, name, key_hash, prefix, scopes, access)
-            VALUES (${id}, ${tenantId}, ${name}, ${hash}, ${prefix}, ${scopes}, ${access})`;
+  await sql`INSERT INTO admin_keys (id, tenant_id, name, key_hash, prefix, scopes, access, notes_seen_version)
+            VALUES (${id}, ${tenantId}, ${name}, ${hash}, ${prefix}, ${scopes}, ${access}, ${serverVersion()})`;
   return id;
 }
 

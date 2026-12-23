@@ -15,6 +15,7 @@ import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
 import { signIns } from "../src/http/routes/signIn.js";
 import { issueLink } from "../src/auth/links.js";
 import { updateUser } from "../src/auth/console.js";
+import { serverVersion } from "../src/lib/version.js";
 import { PER_IP } from "../src/auth/limits.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -160,6 +161,16 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
   });
 
   describe("one answer for every failure", () => {
+    it("counts the running version's notes as read at a first sign-in, not at a later one", async () => {
+      const u = await account();
+      const seen = async () => (await t.sql<{ v: string }[]>`SELECT notes_seen_version AS v FROM console_users WHERE id = ${u.id}`)[0]!.v;
+      for (const after of [serverVersion(), "0.1.0"]) {
+        await t.sql`UPDATE console_users SET notes_seen_version = '0.1.0' WHERE id = ${u.id}`;
+        expect((await signIn(u.email, PW)).status).toBe(200);
+        expect(await seen()).toBe(after);
+      }
+    });
+
     it("answers an unknown e-mail, a wrong password and a disabled account alike, with one hash each", async () => {
       const known = await account();
       const off = await account();

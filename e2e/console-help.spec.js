@@ -107,7 +107,22 @@ test.describe("on a phone with large text", () => {
   });
 });
 
-/** The notes of the version the server runs, as the release writes them (the e2e servers have none of their own). */
+test("a new account has no notice of what changed on any page; the notes are in its account menu", async ({ page }) => {
+  // The server's own notes: nothing is put in their place.
+  const answer = page.waitForResponse((r) => r.url().endsWith("/v1/admin/me/whats-new"));
+  await signInAs(page, "admin", { lang: "it" });
+  const { current, unseen, version } = await (await answer).json();
+  expect(unseen).toEqual([]);
+  for (const view of ["overview", "widgets", "settings"]) {
+    await openPage(page, view);
+    await expect(page.locator(".whats-new")).toHaveCount(0);
+  }
+  // A version still being prepared may have no notes yet.
+  await page.locator("details.account > summary").click();
+  await expect(page.locator(".account-menu .notes-open")).toHaveText(current ? [`Novità della versione ${version}`] : []);
+});
+
+/** Notes of the version the server runs, short. */
 const notesOf = (version) => ({
   version,
   sections: [
@@ -124,6 +139,10 @@ test("the notice of what changed shows once, opens the notes and stays in the ac
   await signInAs(page, "agent", { lang: "it" });
   const bar = page.locator(".whats-new");
   await expect(bar).toContainText(`È installata la versione ${version}.`);
+  // Only where the console opens: every other page starts at its own top.
+  await openPage(page, "conversations");
+  await expect(bar).toHaveCount(0);
+  await openPage(page, "inbox");
   await expectAccessible(page, { include: ".whats-new" });
   const seen = page.waitForResponse((r) => r.url().endsWith("/v1/admin/me/whats-new/seen"));
   await bar.getByRole("button", { name: "Novità" }).click();

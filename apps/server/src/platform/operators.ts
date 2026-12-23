@@ -11,6 +11,7 @@ import type { Sql } from "../db/pool.js";
 import { conflictBecause } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
+import { serverVersion } from "../lib/version.js";
 import { operatorEnded } from "./hooks.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -84,8 +85,8 @@ export function operatorConflict(err: unknown): never {
 export async function createOperator(tx: Tx, platformId: string, p: { email: string; name: string | null; role: PlatformRole }): Promise<OperatorRow> {
   try {
     const [r] = await tx<OperatorRow[]>`
-      INSERT INTO console_users (id, tenant_id, email, name, role, platform_role)
-      VALUES (${newId("usr")}, ${platformId}, ${p.email}, ${p.name}, 'viewer', ${p.role})
+      INSERT INTO console_users (id, tenant_id, email, name, role, platform_role, notes_seen_version)
+      VALUES (${newId("usr")}, ${platformId}, ${p.email}, ${p.name}, 'viewer', ${p.role}, ${serverVersion()})
       RETURNING *, false AS has_passkey`;
     return r!;
   } catch (err) {

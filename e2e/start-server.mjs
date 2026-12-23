@@ -3,10 +3,9 @@
 // Needs PostgreSQL with pgvector and `pnpm -r build`. Uses no model provider: answers come from the
 // built-in extractive mode, so the tests are free and deterministic.
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startMailSink } from "./mail-sink.mjs";
 
@@ -42,11 +41,6 @@ env.MAIL_FROM = "Console <console@example.com>";
 env.UPDATE_CHECK = "false";
 // The host allows the nightly update, so the spec of its Settings card can turn it on (and off again).
 env.NIGHT_UPDATE = "true";
-// The user guide without its notes for customers: once a release writes this version's, the notice of what changed
-// would show above every page for every new user. The specs of the notice (console-help.spec.js) give their own notes.
-const guide = mkdtempSync(join(tmpdir(), "m-ai-a-e2e-guide-"));
-cpSync(join(root, "docs", "guide"), guide, { recursive: true, filter: (src) => !src.endsWith(`${sep}novita.md`) });
-env.GUIDE_DIR = guide;
 // The Mascot style's pictures of this installation (mascot-look.spec.js serves them with page.route).
 for (const [k, file] of [["BUTTON", "button.svg"], ["BUTTON_MOVING", "button-moving.svg"], ["HEADER", "mark.svg"], ["MESSAGE", "mark-small.svg"], ["WELCOME", "welcome.svg"]])
   env[`WIDGET_MASCOT_${k}`] = `https://images.example.test/mascot-${file}`;

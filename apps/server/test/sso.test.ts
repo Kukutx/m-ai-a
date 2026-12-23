@@ -17,6 +17,7 @@ import type { Services } from "../src/http/env.js";
 import { deriveKey, oldSaltKey, sha256 } from "../src/lib/crypto.js";
 import { randomToken } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
+import { serverVersion } from "../src/lib/version.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
@@ -281,7 +282,12 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
   });
 
   it("enforces the role on every admin route", async () => {
+    // Invited on an older version: at the first sign-in the running version's notes count as read, later ones are news.
+    const seen = async () => (await sql<{ v: string }[]>`SELECT notes_seen_version AS v FROM console_users WHERE tenant_id = ${tenantId} AND email = 'ed@acme.test'`)[0]!.v;
+    await sql`UPDATE console_users SET notes_seen_version = '0.1.0' WHERE tenant_id = ${tenantId} AND email = 'ed@acme.test'`;
     const token = await session({ sub: "u1", email: "ed@acme.test", email_verified: true, name: "Edith" });
+    expect(await seen()).toBe(serverVersion());
+    await sql`UPDATE console_users SET notes_seen_version = '0.1.0' WHERE tenant_id = ${tenantId} AND email = 'ed@acme.test'`;
     const me = await call(token, "GET", "/me");
     expect(me.body).toMatchObject({ type: "user", email: "ed@acme.test", name: "Ed", role: "editor", tenantId });
     expect(me.body.permissions).toContain("knowledge:write");
@@ -304,6 +310,7 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     // Subsequent sign-ins match the subject, even if the e-mail changes.
     const again = await session({ sub: "u1", email: "edith@acme.test", email_verified: true });
     expect((await call(again, "GET", "/me")).body.email).toBe("ed@acme.test");
+    expect(await seen()).toBe("0.1.0");
 
     // A role change ends existing sessions.
     const users = (await admin("GET", "/users")).body;

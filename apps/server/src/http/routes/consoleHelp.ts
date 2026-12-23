@@ -9,6 +9,7 @@ import { ErrorCode, HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult,
 import { can } from "../../auth/permissions.js";
 import { answerHelp, findHelp, guidePart } from "../../help/answer.js";
 import { loadGuide, parseNotes, resolveGuideDir, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
+import { notesFor } from "../../help/notes.js";
 import { startersFor } from "../../help/starters.js";
 import { ApiError, badRequest } from "../../lib/errors.js";
 import { route } from "../define.js";
@@ -112,13 +113,14 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/me/whats-new", tag: ME, summary: "What changed in the version installed",
       description:
         "The notes for customers of the version the server runs (`current`, from the user guide's «Novità per i clienti», in " +
-        "Italian; what to do before upgrading left out) and those the caller has not marked as seen (`unseen`): the console " +
-        "shows them once per person and version, on any device.",
+        "Italian; what to do before upgrading left out) and those the caller has not marked as seen (`unseen`), without the " +
+        "points about pages their role does not open: the console shows them once per person and version, on any device. A " +
+        "new account or key starts with the version it is made on as seen.",
       auth: "admin", response: { status: 200, schema: WhatsNew },
     },
     async (c) => {
       const all = allNotes();
-      const body: WhatsNew = { version: s.version, current: all.find((v) => v.version === s.version) ?? null, unseen: unseenNotes(all, s.version, await seenOf(c)) };
+      const body: WhatsNew = { version: s.version, current: all.find((v) => v.version === s.version) ?? null, unseen: notesFor(unseenNotes(all, s.version, await seenOf(c)), who(c).asker) };
       c.header("Cache-Control", "no-store");
       return c.json(body);
     });
