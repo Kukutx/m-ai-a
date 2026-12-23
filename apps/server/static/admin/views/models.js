@@ -2,7 +2,7 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask, rowAction } from "../lib/ui.js";
 import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { allowed } from "../lib/auth.js";
@@ -131,8 +131,8 @@ export async function models(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.name }), h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
+                  { "data-id": x.id },
+                  h("td", {}, h("strong", { dir: "auto", text: x.name }), x.name === presetLabel(presetOf(x)) ? null : h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
                   h("td", { "data-label": tx("Model") }, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
                   h("td", { "data-label": tx("Used for") }, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
                   h(
@@ -158,14 +158,12 @@ export async function models(main) {
                   ),
                   h(
                     "td",
-                    { class: "row" },
-                    write ? h("button", { class: "btn", type: "button", onclick: () => testDialog(x), text: tx("Test") }) : null,
-                    write ? h("button", { class: "btn", type: "button", onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)), text: tx("Edit") }) : null,
+                    { class: "row keep-line" },
+                    write ? rowAction("play", tx("Test"), { onclick: () => testDialog(x) }) : null,
+                    write ? rowAction("edit", tx("Edit"), { onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Disconnect"),
+                      ? rowAction("unlink", tx("Disconnect"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list."), x.name), tx("Disconnect")))) return;
                             await deleteItem(`/model-connections/${x.id}`);
@@ -199,7 +197,7 @@ const LOCATION = () => ({
   external: { text: tx("external service"), title: tx("The questions and the passages from your knowledge go to this outside service.") },
   trusted: {
     text: tx("external service, approved for confidential data"),
-    title: tx("An outside service approved for confidential data by your data protection officer: it may answer for Private."),
+    title: tx("An outside service approved for confidential data: it may answer for Private."),
   },
   network: { text: tx("on your network"), title: tx("Its address is on your own network: what this model receives stays there, unless that server passes it on.") },
 });
@@ -370,7 +368,7 @@ function aliasChain(m, write, connections, first) {
           ? h("p", { class: "small notice", role: "status", text: tx("This server never calls the address of a model marked \"cannot be called\" (for example a cloud metadata service): give it another address.") })
           : null,
         info.problems?.some((p) => p.code === "private_outside_first")
-          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service approved for confidential data answers this type first. Put a model on your network first, unless your data protection officer wants otherwise.") })
+          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service approved for confidential data answers this type first. To have a model on your network answer first, move it to the top.") })
           : null,
         searchModels(info.search),
         write && info.ordered
@@ -645,8 +643,9 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote.hidden = (f.region.value || autoRegion) !== "non_eu";
   };
   const regionNote = note(
-    tx("Processes the data outside the EU: check with your data protection officer that the provider's contract allows it."),
+    tx("Processes the data outside the EU. Remember to say so in your privacy notice."),
     tx("Where it processes the data is under Advanced settings: Automatic works it out from the model's address. Choose another value when the provider's contract says otherwise."),
+    { plain: true },
   );
   const askPlace = async () => {
     const q = new URLSearchParams({ provider: preset.provider });
@@ -685,8 +684,8 @@ function modelForm(x, names, markings, first, taken = []) {
   const trusted = check(
     f.trusted,
     tx("Approved for confidential data"),
-    tx("Only with your data protection officer's approval."),
-    tx("For services outside your network: it lets this model answer for Private. The change is recorded in the audit log."),
+    tx("Lets this outside service answer for Private too."),
+    tx("If ticked, this service may also receive the conversations of assistants on Private (questions, attachments, page address) and the passages from their knowledge. The change is recorded in the audit log."),
   );
   const syncPrivate = () => {
     const out = outside();
@@ -1214,8 +1213,7 @@ function modelForm(x, names, markings, first, taken = []) {
     h("div", { class: "row" }, testButton),
     result,
     more,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") }), { msg }),
   );
 
   applyPreset(false);

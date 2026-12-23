@@ -903,7 +903,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await close(last.id, ...requests.map((r) => r.id));
   });
 
-  it("counts one failure of a computer a minute at most, and none for a push service that says when to come back", async () => {
+  it("counts one failure of a computer a minute at most, and none for a push service that says when to come back; only refused itself is it forgotten", async () => {
     const anna = await person("anna36@shop.example", "agent");
     await register(anna.token, browser("http://down.example:81/anna36").subscription);
     const keys = (await pushKeys(deps))!;
@@ -921,19 +921,33 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     says = 503;
     for (let i = 0; i < 12; i++) await alert();
     expect(await failures()).toEqual([1]);
-    // Down for longer: one more each minute, and forgotten at the tenth.
     const aMinuteLater = () => {
       const { failed } = services.get("down.example:81")!;
       for (const [id, at] of failed) failed.set(id, at - 60_001);
     };
-    for (let n = 2; n < 10; n++) {
-      aMinuteLater();
-      await alert();
-      await alert();
-      expect(await failures()).toEqual([n]);
+    /** The count after each of `times` alerts, a minute apart. */
+    const after = async (times: number) => {
+      const counts: number[][] = [];
+      for (let i = 0; i < times; i++) {
+        aMinuteLater();
+        await alert();
+        await alert();
+        counts.push(await failures());
+      }
+      return counts.flat();
+    };
+    // Down for longer, for whatever reason that is not the computer's own (no answer, this server without a way out, a
+    // fault of the service): up to the three the console warns of, and never forgotten for it.
+    expect(await after(4)).toEqual([2, 3, 3, 3]);
+    for (const fault of [0, -1, 500, 502, 503, 504, 408]) {
+      says = fault;
+      expect([fault, await after(12)]).toEqual([fault, Array(12).fill(3)]);
     }
-    aMinuteLater();
-    await alert();
+    // Nothing ever arrived there: the pages that say who gets alerts know it (alertsState.ts).
+    expect(await liveDevices(sql, tenantId, [anna.id], 60)).toMatchObject([{ failing: true }]);
+    // Refused itself: one more each minute, and forgotten at the tenth.
+    says = 400;
+    expect(await after(7)).toEqual([4, 5, 6, 7, 8, 9]);
     expect(await failures()).toEqual([]);
   });
 
@@ -1008,7 +1022,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     // Noted: the ids of the eight, and nothing else of them.
     expect((third.payload.told as string[]).slice().sort()).toEqual(eight.map((d) => d.id));
     expect(Object.keys(third.payload).sort()).toEqual(["at", "conversationId", "entry", "kind", "told"]);
-    expect(await deliverOperatorAlert({ ...deps, sql: refusing("last_sent_at", 1), send }, third)).toBe(2);
+    expect(await deliverOperatorAlert({ ...deps, sql: refusing("SET last_sent_at", 1), send }, third)).toBe(2);
     expect(to.slice().sort()).toEqual(people.map((_, i) => `/send/p${i}x27`).sort());
     expect(await deliverOperatorAlert({ ...deps, send }, await claim())).toBe(0);
     expect(to).toHaveLength(10);

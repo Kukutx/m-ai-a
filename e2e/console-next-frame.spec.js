@@ -2,7 +2,7 @@
 // without it; on, a band above the box, the box on the picture as wide as the page less its gutters, a footer after it,
 // on a computer; on a phone with the text at 125 % the bar at the top is the band, with no picture and no box. Never on
 // the sign-in page. The frame's look is @m-ai-a/tokens/frame.css, the classic console's too.
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 import { barStates } from "./frame-bar.js";
 
@@ -27,7 +27,8 @@ const OFF = { ...Object.fromEntries(Object.keys(ON).map((k) => [k, null])), enab
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
 const SIGN_OUT = /^(Sign out|Esci)$/;
-const KEY_ACCOUNT = /^(Admin key|Chiave di amministrazione)/;
+/** The account card of a sign-in with a key: the key's name, then what it is and its role. */
+const KEY_ACCOUNT = /(Key|Chiave) ·/;
 
 async function setFrame(request, data) {
   const res = await request.fetch(`${origin}/v1/admin/settings/console-frame`, { method: "PATCH", headers: { authorization: `Bearer ${key()}`, origin }, data });
@@ -36,10 +37,7 @@ async function setFrame(request, data) {
 
 async function signIn(page) {
   await page.goto(`${origin}/console/overview`);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await expect(field).toBeHidden();
@@ -97,15 +95,14 @@ test("off, the console is as without the frame; on, a band, the box on the pictu
   await expect(foot.getByRole("img", { name: "Example Foundation" })).toBeVisible();
   await expect(foot.locator(".cf-foot-meta")).toContainText(/(Version|Versione) \d+\.\d+\.\d+/);
   expect((await box(page, "footer.cf-foot")).top).toBeGreaterThanOrEqual((await box(page, ".cf-box")).bottom);
-  // Scrolled into a long page, the menu's column runs on below the menu (which keeps the window's height less the band's):
-  // the box's colour there, not the picture.
+  // Scrolled into a long page, the menu's column reaches the window's bottom: the box's colour there, not the picture.
   await expect.poll(() => page.evaluate(() => document.querySelector(".cf-box").getBoundingClientRect().bottom + window.scrollY)).toBeGreaterThan(1200);
   await page.evaluate(() => window.scrollTo(0, 200));
   const column = await page.evaluate(() => {
     const menu = document.querySelector('[data-slot="sidebar-container"]').getBoundingClientRect();
     const el = document.elementFromPoint(menu.left + menu.width / 2, window.innerHeight - 8);
-    const style = el && getComputedStyle(el);
-    return { inMenu: !!el?.closest('[data-slot="sidebar"]'), painted: !!style && (style.backgroundImage !== "none" || style.backgroundColor !== "rgba(0, 0, 0, 0)") };
+    const column = el?.closest('[data-slot="sidebar"]');
+    return { inMenu: !!column, painted: !!column && getComputedStyle(column).backgroundColor !== "rgba(0, 0, 0, 0)" };
   });
   expect(column).toEqual({ inMenu: true, painted: true });
   // One banner and one footer for screen readers: the band and the frame's footer (the phone bar is hidden here).
@@ -115,7 +112,7 @@ test("off, the console is as without the frame; on, a band, the box on the pictu
   // Signing out: the sign-in page has no frame.
   await page.getByRole("button", { name: KEY_ACCOUNT }).click();
   await page.getByRole("menuitem", { name: SIGN_OUT }).click();
-  await expect(page.locator("#signin-key").or(page.getByRole("button", { name: /admin key|chiave di amministrazione/i })).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^(Sign in|Accedi)$/ })).toBeVisible();
   await expect(html).not.toHaveAttribute("data-console-frame");
   await expect(page.locator(".cf-band, .cf-foot, .cf-box")).toHaveCount(0);
 });

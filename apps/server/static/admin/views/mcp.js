@@ -2,15 +2,19 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, announce, api, rowMenu, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, row } from "../lib/form.js";
 import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
+import { formatHint } from "./actions.js";
 
-/** Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. */
-function connectProblem(x) {
+/**
+ * Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. Also Overview's
+ * «Needs attention», so a fault has one sentence everywhere.
+ */
+export function connectProblem(x) {
   const code = x.lastErrorCode ?? x.lastError?.code;
   const why =
     code === "secret_unreadable"
@@ -22,6 +26,12 @@ function connectProblem(x) {
 
 /** What Edit and Tools say of a server someone else removed after the page listed it (see readItem). */
 const gone = (x) => tx("The MCP server “{0}” was deleted meanwhile.", x.title);
+
+/** «Protocol 2025-06-18», the version whole: a narrow column breaks the line before it, never inside the date. */
+function protocolLine(version) {
+  const [before, after = ""] = tx("Protocol {0}", "\u0001").split("\u0001");
+  return h("div", { class: "muted" }, before, h("span", { style: "white-space:nowrap", text: version }), after);
+}
 
 export async function mcpServers(main) {
   const list = await api("GET", "/mcp-servers");
@@ -53,7 +63,7 @@ export async function mcpServers(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted mono" }, address(x.url))),
                   h(
                     "td",
@@ -85,8 +95,11 @@ export async function mcpServers(main) {
                             const p = connectProblem(x);
                             return h("div", { class: "bad" }, p.why, technicalDetails(p.raw));
                           })()
-                        : h("span", { class: "badge ok", text: x.protocolVersion ?? tx("connected") }),
+                        : // Its state in the chip; the protocol's version, a date that read as an old one there, on a grey line.
+                          [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? protocolLine(x.protocolVersion) : null],
                     x.pendingTools ? h("div", {}, h("span", { class: "badge warn", text: plural(x.pendingTools, tx("1 tool to approve"), tx("{0} tools to approve", x.pendingTools)) })) : null,
+                    // The chips are the cell's own, a gap apart by the styles (admin.css, two badges in a row): a phone's row then
+                    // says «disabled» in its head and not again under it.
                     x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
                     x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
                     h("div", { class: "muted", text: x.refreshedAt ? tx("Checked {0}", fmtDate(x.refreshedAt)) : "" }),
@@ -94,31 +107,31 @@ export async function mcpServers(main) {
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", type: "button", onclick: opener((e, signal) => mcpTools(x, signal), forms), text: tx("Tools") }),
-                    h("button", { class: "btn", type: "button", onclick: edit(x), text: write ? tx("Edit") : tx("View") }),
+                    // Remove alone under «⋯», as Delete in Knowledge.
+                    rowAction("tools", tx("Tools"), { onclick: opener((e, signal) => mcpTools(x, signal), forms) }),
+                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write
-                      ? h("button", {
-                          class: "btn",
-                          type: "button",
-                          text: tx("Refresh"),
+                      ? rowAction("refresh", tx("Refresh"), {
                           onclick: safely(async () => {
                             await api("POST", `/mcp-servers/${x.id}/refresh`);
                             route();
                           }),
                         })
                       : null,
-                    write ? h("button", { class: "btn", type: "button", disabled: !x.tools.length, onclick: () => mcpTest(x), text: tx("Test") }) : null,
+                    write ? rowAction("play", tx("Test"), { disabled: !x.tools.length, onclick: () => mcpTest(x) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Remove"),
-                          onclick: safely(async () => {
-                            if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
-                            await deleteItem(`/mcp-servers/${x.id}`);
-                            route();
-                          }),
-                        })
+                      ? rowMenu(tx("More actions for {0}", x.title), [
+                          {
+                            glyph: "trash",
+                            label: tx("Remove"),
+                            danger: true,
+                            run: safely(async () => {
+                              if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
+                              await deleteItem(`/mcp-servers/${x.id}`);
+                              route();
+                            }),
+                          },
+                        ])
                       : null,
                   ),
                 ),
@@ -130,7 +143,7 @@ export async function mcpServers(main) {
     // The other way round, rarely needed: this server's knowledge in other AI tools. Below, folded.
     h(
       "details",
-      { class: "fold box" },
+      { class: "card fold" },
       h("summary", {}, h("h2", { text: tx("Use this knowledge from other AI tools") })),
       helpLine(tx("Create a key for AI tools in Settings, then add this to your tool:"), tx("Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28. Tools: search_knowledge, ask, get_document, list_sources. The key reads only the knowledge of its access groups."), "muted"),
       h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),
@@ -158,6 +171,8 @@ function mcpForm(x) {
   };
   const nameRule = tx("Lowercase letters, digits and _, starting with a letter (up to 24), for example helpdesk.");
   explainPattern(f.name, nameRule);
+  // Its format in sight under it before anything is typed, as an action's tool name; the error takes its place.
+  const nameField = formatHint(field(tx("Name"), f.name, tx("Prefix of its tools: lowercase letters, digits and _, starting with a letter (up to 24).")));
   const msg = h("div");
   // The revision this form's edits start from: the server's as listed, or as just created here (taken at the first edit).
   let rev = null;
@@ -201,7 +216,7 @@ function mcpForm(x) {
           }
         }),
     },
-    row(field(tx("Name"), f.name, tx("Prefix of its tools.")), field(tx("Label"), f.title)),
+    row(nameField, field(tx("Label"), f.title)),
     field(tx("URL (Streamable HTTP endpoint)"), f.url),
     field(
       tx("Headers (optional)"),
@@ -214,8 +229,7 @@ function mcpForm(x) {
     ),
     check(f.confirm, tx("Ask the visitor before each call"), tx("Each tool can be set apart under Tools.")),
     advanced(field(tx("Allowed tools (optional)"), f.allowedTools, tx("Tool names, comma-separated.")), check(f.requireUser, tx("Signed-in users only")), check(f.enabled, tx("Server enabled"))),
-    msg,
-    write ? formActions(submit) : null,
+    write ? formActions(submit, { msg }) : msg,
   );
   const resetDirty = write ? guardUnsaved(form) : () => {};
   if (!write) readOnly(form);

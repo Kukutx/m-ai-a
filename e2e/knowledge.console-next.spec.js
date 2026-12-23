@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -40,9 +40,7 @@ async function sessionOf(request, role) {
 async function openKnowledge(page, { credential = key(), lang = "en" } = {}) {
   await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
   await page.goto("/console/knowledge");
-  const field = page.locator("#signin-key");
-  await expect(field.or(page.getByRole("button", { name: /admin key|chiave/i }))).toBeVisible();
-  if (!(await field.isVisible())) await page.getByRole("button", { name: /admin key|chiave/i }).click();
+  const field = await nextKeyField(page);
   await field.fill(credential);
   await field.press("Enter");
   // The sign-in page has its own heading: Knowledge's is the one once the sign-in has gone.
@@ -69,8 +67,14 @@ async function expectScreenOk(page) {
   expect(sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
 }
 
-/** The row of a source in the table (computer) or its card (phone), whichever shows. */
+/** The row of a source in the table (computer) or in the list (phone), whichever shows. */
 const sourceRow = (page, name) => page.locator("tr, li").filter({ hasText: name }).filter({ visible: true }).first();
+/** On a phone a tap on the row opens what it holds, its actions too. */
+async function openedRow(page, name) {
+  const row = sourceRow(page, name);
+  await row.locator("button[aria-labelledby][aria-expanded=false]").click();
+  return row;
+}
 
 const LAPTOP = { viewport: { width: 1440, height: 900 }, locale: "en-US", colorScheme: "light" };
 
@@ -197,7 +201,7 @@ test.describe("Knowledge, computer", () => {
     }
   });
 
-  test("a failed sync says why in words with what to do (C08); Sync switched off passes the focus on", async ({ page, request }) => {
+  test("a failed sync says why in words with what to do (C08); Sync under way keeps the focus and says why it is off", async ({ page, request }) => {
     const s = await admin(request, "POST", "/sources", { name: "E2E unreachable", type: "website", url: "https://c2-e2e-nowhere.invalid/", access: ["public"], maxPages: 5, syncIntervalHours: 24 });
     try {
       await expect.poll(async () => (await admin(request, "GET", `/sources/${s.id}`)).status, { timeout: 30_000 }).toBe("failed");
@@ -210,13 +214,35 @@ test.describe("Knowledge, computer", () => {
       await expect(row.getByText("Technical details")).toBeVisible();
       await expectScreenOk(page);
 
-      // Sync by keyboard: switched off while it runs, the focus goes to the row's other control, not to the page.
+      // Sync by keyboard: while it runs the button does nothing more, keeps the focus, and its name says why.
+      let answer;
+      const held = new Promise((done) => (answer = done));
+      let asked = 0;
+      await page.route(`**/v1/admin/sources/${s.id}/sync`, async (route) => {
+        asked++;
+        await held;
+        await route.continue();
+      });
       const sync = row.getByRole("button", { name: "Sync" });
+      const why = "A sync is already under way";
       await sync.focus();
       await page.keyboard.press("Enter");
-      await expect(sync).toBeDisabled();
-      await expect(row.getByRole("button", { name: "More actions for E2E unreachable" })).toBeFocused();
-      await expect(row.getByText("under way").or(row.getByText("update failed"))).toBeVisible();
+      await expect(sync).toHaveAttribute("aria-disabled", "true");
+      await expect(sync).toBeFocused();
+      await page.keyboard.press("Enter");
+      // For a screen reader with no tooltip open; in sight under the pointer, and in the menu under the action's word.
+      await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0);
+      await expect(sync).toHaveAccessibleDescription(why);
+      await sync.hover();
+      await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(why);
+      await row.getByRole("button", { name: `More actions for ${s.name}` }).click();
+      await expect(page.getByRole("menuitem", { name: /^Sync/ })).toContainText(why);
+      await expect(page.getByRole("menuitem", { name: /^Sync/ }).getByText(why)).toBeVisible();
+      await page.keyboard.press("Escape");
+      expect(asked).toBe(1);
+      await page.mouse.move(5, 5);
+      answer();
+      await expect(row.getByText("under way", { exact: true }).or(row.getByText("update failed"))).toBeVisible();
     } finally {
       await admin(request, "DELETE", `/sources/${s.id}`);
     }
@@ -288,7 +314,7 @@ test.describe("Knowledge, computer", () => {
     try {
       await openKnowledge(page);
       const row = sourceRow(page, "E2E answers");
-      await row.getByRole("button", { name: "Answers", exact: true }).click();
+      await row.getByRole("button", { name: "Answers: E2E answers", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "E2E answers", exact: true });
       await expect(dialog.getByText("A visitor's words", { exact: true })).toBeVisible();
 
@@ -345,7 +371,7 @@ test.describe("Knowledge, computer", () => {
     allowConsoleError(page, /status of 409/);
     try {
       await openKnowledge(page);
-      await sourceRow(page, "E2E answer overtaken").getByRole("button", { name: "Answers", exact: true }).click();
+      await sourceRow(page, "E2E answer overtaken").getByRole("button", { name: /^Answers: / }).click();
       const dialog = page.getByRole("dialog", { name: "E2E answer overtaken", exact: true });
       await dialog.getByRole("button", { name: "Edit the answer to When is the e2e desk open?" }).click();
       await dialog.getByLabel("Answer", { exact: true }).fill("From nine to one, Monday to Friday.");
@@ -388,7 +414,7 @@ test.describe("Knowledge, computer", () => {
           CREATE TRIGGER e2e_stop_import BEFORE INSERT ON verified_answers FOR EACH ROW EXECUTE FUNCTION e2e_stop_import();`),
       );
       await openKnowledge(page);
-      await sourceRow(page, "E2E stops midway").getByRole("button", { name: "Answers", exact: true }).click();
+      await sourceRow(page, "E2E stops midway").getByRole("button", { name: /^Answers: / }).click();
       const dialog = page.getByRole("dialog", { name: "E2E stops midway", exact: true });
       await dialog.locator('input[type="file"]').setInputFiles(file);
       // 1002 rows take some seconds.
@@ -469,6 +495,17 @@ test.describe("Knowledge, computer", () => {
     expect((await admin(request, "GET", "/sources")).some((x) => x.id === s.id)).toBe(false);
   });
 
+  test("a source's two actions stand side by side at every width of the table", async ({ page }) => {
+    await openKnowledge(page);
+    for (const width of [1366, 1526, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const rows = await page.locator("main tbody [data-slot=row-actions]").evaluateAll((all) => all.map((el) => [...el.querySelectorAll("button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))));
+      const two = rows.filter((tops) => tops.length > 1);
+      expect(two.length, `${width} px`).toBeGreaterThan(1);
+      for (const tops of two) expect(new Set(tops).size, `${width} px: ${JSON.stringify(rows)}`).toBe(1);
+    }
+  });
+
   test("the keyboard walk: header actions, then each row's action and menu, in order", async ({ page }) => {
     await openKnowledge(page);
     // The page as a person sees it before walking: Test search shows once the assistants are read, the rows once the
@@ -482,7 +519,7 @@ test.describe("Knowledge, computer", () => {
       order.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent?.trim() || ""));
     }
     expect(order.slice(0, 2)).toEqual(["Test search", "Add knowledge"]);
-    expect(order).toContain("Documents");
+    expect(order).toContain("Documents: Getting started (demo)");
     expect(order).toContain("More actions for Getting started (demo)");
     // A row's menu opens with Enter, its entries with the arrows; Escape gives the focus back to its button.
     const more = sourceRow(page, "Getting started (demo)").getByRole("button", { name: "More actions for Getting started (demo)" });
@@ -500,7 +537,7 @@ test.describe("Knowledge, computer", () => {
       await openKnowledge(page, { credential: await sessionOf(request, "viewer") });
       await expect(page.getByRole("button", { name: "Add knowledge" })).toHaveCount(0);
       await expect(sourceRow(page, "Getting started (demo)").getByRole("button", { name: "Sync" })).toHaveCount(0);
-      await sourceRow(page, "E2E read only").getByRole("button", { name: "Answers", exact: true }).click();
+      await sourceRow(page, "E2E read only").getByRole("button", { name: "Answers: E2E read only", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "E2E read only", exact: true });
       await expect(dialog.getByText("Read-only question?")).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeEnabled();
@@ -517,7 +554,7 @@ test.describe("Knowledge, computer", () => {
 test.describe("Knowledge, phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "it-IT", colorScheme: "light" });
 
-  test("in Italian, text at 125 %: a card per source, its menu, the source form; no sideways scrolling", async ({ page }) => {
+  test("in Italian, text at 125 %: a row per source that a tap opens, its menu, the source form; no sideways scrolling", async ({ page }) => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await openKnowledge(page, { lang: "it" });
@@ -525,6 +562,18 @@ test.describe("Knowledge, phone", () => {
     await expect(page.getByRole("table")).toBeHidden();
     const card = sourceRow(page, "Getting started (demo)");
     await expect(card.getByText("aggiornata")).toBeVisible();
+    await expectScreenOk(page);
+    // «Oggi, 10:32» in a figure too narrow for it parts after the day, never inside the time.
+    const times = await page.locator("main [data-slot=moment]").evaluateAll((all) =>
+      all.map((el) => {
+        const range = document.createRange();
+        range.setStart(el.firstChild, el.textContent.search(/\d{2}:\d{2}$/));
+        range.setEnd(el.firstChild, el.textContent.length);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      }),
+    );
+    expect(times).toEqual([1]);
+    await openedRow(page, "Getting started (demo)");
     await expectScreenOk(page);
     await card.getByRole("button", { name: "Altre azioni per Getting started (demo)" }).click();
     await expect(page.getByRole("menuitem", { name: "Carica file" })).toBeVisible();
@@ -535,6 +584,114 @@ test.describe("Knowledge, phone", () => {
     await expectScreenOk(page);
     await dialog.getByRole("button", { name: "Annulla" }).click();
     await expect(dialog).toBeHidden();
+  });
+
+  for (const text of [1, 1.25])
+    test(`text at ${text * 100} %: a document's line stands close under its name, beside the bin, and its date and time stay together`, async ({ page }) => {
+      if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await openKnowledge(page, { lang: "it" });
+      await (await openedRow(page, "Getting started (demo)")).getByRole("button", { name: "Altre azioni per Getting started (demo)" }).click();
+      await page.getByRole("menuitem", { name: "Documenti" }).click();
+      const rows = page.getByRole("dialog", { name: "Getting started (demo)", exact: true }).getByRole("list", { name: "Documenti" }).getByRole("listitem");
+      await expect(rows.first()).toBeVisible();
+      const seen = await rows.evaluateAll((all) =>
+        all.map((li) => {
+          const words = [...li.querySelectorAll("p")].find((x) => /aggiornato il/.test(x.textContent) && !x.children.length).firstChild;
+          const lines = (from, to) => {
+            const range = document.createRange();
+            range.setStart(words, from);
+            range.setEnd(words, to);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          };
+          const date = /[0-9/]+,\s[0-9]{2}:[0-9]{2}/.exec(words.data);
+          const [name, bin, line] = [li.querySelector("[data-slot=row-text] > div"), li.querySelector("[data-slot=row-actions]"), words.parentElement].map((x) => x.getBoundingClientRect());
+          const whole = document.createRange();
+          whole.selectNodeContents(words);
+          const over = [...whole.getClientRects()].filter((r) => r.top < bin.bottom && r.right > bin.left).length;
+          return { lines: lines(0, words.data.length), date: lines(date.index, date.index + date[0].length), gap: line.top - name.bottom, over };
+        }),
+      );
+      expect(seen.length).toBeGreaterThan(0);
+      for (const x of seen) {
+        expect(x, JSON.stringify(seen)).toMatchObject({ date: 1, over: 0 });
+        expect(x.lines, JSON.stringify(seen)).toBeLessThanOrEqual(2);
+        // A quarter of the text's size, whatever the height of what stands beside.
+        expect(x.gap, JSON.stringify(seen)).toBeLessThanOrEqual(4 * text + 0.5);
+      }
+    });
+
+  test("a document's title longer than the screen, with no space in it, breaks inside its row, the bin beside it", async ({ page }) => {
+    await page.route("**/v1/admin/sources/*/documents?*", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: (await res.json()).map((d) => ({ ...d, title: "Deliberazione_della_Giunta_comunale_".repeat(5) })) });
+    });
+    await openKnowledge(page);
+    await (await openedRow(page, "Getting started (demo)")).getByRole("button", { name: "More actions for Getting started (demo)" }).click();
+    await page.getByRole("menuitem", { name: "Documents" }).click();
+    const dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
+    const rows = dialog.getByRole("list", { name: "Documents" }).getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    const seen = await rows.evaluateAll((all) =>
+      all.map((li) => {
+        const [row, bin] = [li, li.querySelector("[data-slot=row-actions] button")].map((x) => x.getBoundingClientRect());
+        const lines = [];
+        const walk = document.createTreeWalker(li.querySelector("[data-slot=row-text]"), NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          lines.push(...range.getClientRects());
+        }
+        const words = Math.max(...lines.filter((r) => r.width && r.top < bin.bottom).map((r) => r.right));
+        return { bin: bin.right <= row.right + 0.5, words: words <= bin.left };
+      }),
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    for (const x of seen) expect(x, JSON.stringify(seen)).toEqual({ bin: true, words: true });
+    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
+  });
+
+  test("a verified answer keeps Edit outside its menu, which says every action in words, however wide the touch screen", async ({ page, request }) => {
+    const s = await admin(request, "POST", "/sources", { name: "E2E phone row", type: "answers", url: null, access: ["public"], maxPages: 1 });
+    await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
+    try {
+      await openKnowledge(page);
+      // The answers' icon, not clear without its name, is drawn but out of sight: the menu has it.
+      const row = await openedRow(page, s.name);
+      const others = row.getByRole("button", { name: `More actions for ${s.name}` });
+      await expect(others).toBeVisible();
+      const icon = row.getByRole("button", { name: /^Answers: /, includeHidden: true });
+      await expect(icon).toHaveCount(1);
+      await expect(icon).toBeHidden();
+      await others.tap();
+      await page.getByRole("menuitem", { name: "Answers" }).tap();
+      const dialog = page.getByRole("dialog", { name: s.name, exact: true });
+      // It opens on its title, which is no control: the focus is there and no outline shows.
+      const title = dialog.getByRole("heading", { name: s.name, exact: true });
+      await expect(title).toBeFocused();
+      expect(await title.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+      const actions = dialog.locator('[data-slot="row-actions"]').getByRole("button");
+      const more = dialog.getByRole("button", { name: "More actions for When is the e2e office open?" });
+      await expect(more).toBeVisible();
+      await expect(actions).toHaveCount(2);
+      await expect(actions.first()).toHaveAccessibleName("Edit the answer to When is the e2e office open?");
+      await more.click();
+      await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Delete"]);
+      await expectScreenOk(page);
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+      const confirm = page.getByRole("dialog", { name: "Please confirm" });
+      await confirm.getByRole("button", { name: "Cancel" }).click();
+      await expect(confirm).toBeHidden();
+      await expect(more).toBeFocused();
+      // As wide as a tablet, or the phone on its side: still a finger, which reads no tooltip.
+      for (const size of [{ width: 768, height: 1024 }, { width: 844, height: 390 }]) {
+        await page.setViewportSize(size);
+        await expect(more).toBeVisible();
+        await expect(actions).toHaveCount(2);
+        await expect(actions.first()).toHaveAccessibleName("Edit the answer to When is the e2e office open?");
+      }
+    } finally {
+      await admin(request, "DELETE", `/sources/${s.id}`);
+    }
   });
 
   // A refusal is said under the window's fields; on a phone those run past the pinned footer, and a press that seemed
@@ -581,7 +738,7 @@ test.describe("Knowledge, phone", () => {
 
       try {
         await openKnowledge(page);
-        const demo = sourceRow(page, "Getting started (demo)");
+        const demo = await openedRow(page, "Getting started (demo)");
         const more = () => demo.getByRole("button", { name: "More actions for Getting started (demo)" }).click();
 
         // The source form, its save refused.
@@ -604,7 +761,8 @@ test.describe("Knowledge, phone", () => {
         await expect(dialog).toBeHidden();
 
         // Documents: a delete refused, then a document's save.
-        await demo.getByRole("button", { name: "Documents" }).click();
+        await more();
+        await page.getByRole("menuitem", { name: "Documents" }).click();
         dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
         await dialog.getByRole("button", { name: /^Delete / }).first().click();
         const confirm = page.getByRole("dialog", { name: "Please confirm" });
@@ -622,7 +780,8 @@ test.describe("Knowledge, phone", () => {
         await expect(dialog).toBeHidden();
 
         // Answers: an import refused, then an answer's save.
-        await sourceRow(page, s.name).getByRole("button", { name: "Answers", exact: true }).click();
+        await (await openedRow(page, s.name)).getByRole("button", { name: `More actions for ${s.name}` }).click();
+        await page.getByRole("menuitem", { name: "Answers" }).click();
         dialog = page.getByRole("dialog", { name: s.name, exact: true });
         await dialog.locator("input[type=file]").setInputFiles([{ name: "e2e-answers.csv", mimeType: "text/csv", buffer: Buffer.from("question,answer\nWhere is the office?,In the square.\n") }]);
         await inSight(dialog.getByRole("alert").last(), "answers' import");

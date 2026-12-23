@@ -134,28 +134,30 @@ const pauseSince = (p, afterBadge) => {
 /** What each check looks at. A check this console does not know yet shows its id. */
 const TITLES = () => ({
   allowed_websites: tx("Allowed websites"),
-  channel: tx("Channel connected and on"),
-  model: tx("An AI model answers"),
+  channel: tx("Channel connection"),
+  model: tx("AI model"),
   privacy_notice: tx("Privacy notice"),
-  ai_disclosure: tx("Notice that answers come from AI"),
-  sources: tx("Knowledge synced"),
+  ai_disclosure: tx("Notice about AI"),
+  sources: tx("Knowledge sync"),
   retention: tx("Retention period for conversations"),
   safeguards: tx("Safeguards of the template"),
-  handoff: tx("Someone receives requests for a person"),
-  paused: tx("The chat is not paused"),
+  handoff: tx("Who receives requests for a person"),
+  paused: tx("Chat status"),
+  actions_confirm: tx("Actions that may change data"),
+  actions_channel: tx("Actions on this channel"),
   model_expiry: tx("End dates of the AI models"),
-  output_marking: tx("Answers marked as AI-generated"),
-  official_sources: tx("Official websites can be searched"),
-  quality_tests: tx("Quality tests passed"),
+  output_marking: tx("Marking of AI-generated answers"),
+  official_sources: tx("Search of official websites"),
+  quality_tests: tx("Quality tests"),
   assistant_languages: tx("The assistant's texts in other languages"),
   widget_languages: tx("The widget's texts in other languages"),
   answer_languages: tx("Languages the widget answers in"),
-  suggestions_answered: tx("Suggested questions the sources answer"),
+  suggestions_answered: tx("Answers to the suggested questions"),
   suggestions_feed: tx("Feed of suggested questions"),
   suggestions_quotes: tx("Suggested questions while answers are only quotes"),
   privacy_review: tx("Review by the data protection officer"),
   minors_safeguards: tx("Visitors who may be minors"),
-  security_contact: tx("Security contact published"),
+  security_contact: tx("Security contact"),
 });
 
 /**
@@ -174,6 +176,7 @@ const PAGES = () => ({
   widgets: tx("Widgets"),
   channels: tx("Channels"),
   assistants: tx("Assistants"),
+  actions: tx("Actions"),
   models: tx("AI models"),
   knowledge: tx("Knowledge"),
   settings: tx("Settings"),
@@ -193,6 +196,9 @@ const names = (list) => (Array.isArray(list) ? list.join(", ") : "");
 export const gap = () => (/^(zh|ja)/.test(LANG) ? "" : " ");
 /** Sentences one after the other. */
 export const sentences = (...parts) => parts.filter(Boolean).join(gap());
+
+/** Actions by their title, with their method. */
+const actionList = (actions) => new Intl.ListFormat(LANG, { type: "conjunction" }).format((actions ?? []).map((x) => tx("{0} ({1})", x.title, x.method)));
 
 /** Models that may write the answers, with how they mark them (open items only list unmarked or not stated). */
 const markingList = (models) =>
@@ -304,7 +310,7 @@ function describe(item) {
     case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
     // The alias is named in AI models, not here: office staff read this.
-    case "model:quotes_only": return tx("No AI model answers this assistant's questions: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
+    case "model:quotes_only": return tx("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok": return tx("A language model writes the answers.");
     // The category's own name in the widget editor, which the item's link opens (WIDGET_SECTIONS).
     case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", tx("Texts for visitors"));
@@ -349,6 +355,10 @@ function describe(item) {
     case "handoff:operators": return tx("Team members who answer in the Inbox: {0}.", p.count);
     case "handoff:webhook": return tx("Requests are sent to your helpdesk by webhook.");
     case "paused:paused": return sentences(pauseText({ at: p.since, by: p.by, mode: p.mode }), tx("Questions are refused until it is resumed: open the widget to resume it."));
+    case "actions_confirm:not_asking": return tx("These actions may change data and run without asking the visitor first: {0}. Under Actions, turn on Ask the visitor before each call, or confirm this list if they only read.", actionList(p.actions));
+    case "actions_confirm:ok": return tx("Every action that may change data asks the visitor first.");
+    case "actions_channel:cannot_ask": return tx("A channel cannot ask for a confirmation, so these actions are never performed here: {0}. Under Actions, turn off Ask the visitor before each call for those that may run without asking, or confirm this list if they are meant for the website.", actionList(p.actions));
+    case "actions_channel:ok": return tx("No action of the assistant needs a confirmation, which a channel cannot show.");
     case "model_expiry:expiring":
     case "model_expiry:expired":
       return sentences(...(p.models ?? []).map(modelLine), tx("Connect the next model before that date, then run the quality tests."));
@@ -399,7 +409,7 @@ function describe(item) {
       return tx("While answers are only quotes, no suggested question is left in {0}: the sources do not answer them with quotes, also when searching by words alone. Add their answers to the knowledge, for example as verified answers.", languageList(p.languages));
     case "suggestions_quotes:not_checked": return tx("While answers are only quotes, no suggested question shows yet in {0}: they have not been checked against the sources yet. The check runs in the background after each change: open this list again in a minute.", languageList(p.languages));
     case "suggestions_quotes:ok": return tx("While answers are only quotes, each language keeps suggested questions the sources answer.");
-    case "privacy_review:": return tx("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
+    case "privacy_review:": return tx("Note here who reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:": return tx("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
     case "security_contact:not_set": return tx("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
     case "security_contact:not_https": return tx("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
@@ -413,12 +423,15 @@ const STATE = () => ({
   confirmed: ["ok", tx("Confirmed")],
   blocking: ["bad", tx("To do")],
   advice: ["warn", tx("Advice")],
+  later: ["", tx("For later")],
 });
 
 /** The category of the widget editor where an item is fixed (its key in views/widgets.js): the link opens it there. */
 export const WIDGET_SECTIONS = { allowed_websites: "general", privacy_notice: "texts" };
 /** The field there, which the editor brings into view with the focus (views/widgets.js, showField). */
 const WIDGET_FIELDS = { allowed_websites: "origins", privacy_notice: "privacyUrl" };
+/** Where in the widget editor an item of that widget is fixed: its category and field, or null. */
+export const widgetFixPlace = (item) => (item.fix?.page === "widgets" && WIDGET_SECTIONS[item.id] ? { section: WIDGET_SECTIONS[item.id], field: WIDGET_FIELDS[item.id] ?? null } : null);
 
 /** Where the item is fixed: its page, the item opened there and, in the widget editor, the category with the field. */
 export function fixHref(fix, itemId = null) {
@@ -458,14 +471,19 @@ function confirmDialog(widgetId, item) {
               // Still open: shown as it is now, to read before confirming.
               shown = now;
               text.textContent = describe(now);
-              msg.replaceChildren(notice(tx("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")));
+              const again = notice(tx("This item changed while you were reading it. It is shown again as it is now: read it, then confirm."));
+              // Someone else's note since this opened: confirming replaces it, so it is read first.
+              const c = now.confirmation;
+              if (c?.note && c.note !== item.confirmation?.note) again.append(h("div", { dir: "auto", text: tx("Note saved meanwhile by {0} on {1}: {2}", c.by ?? "—", fmtDate(c.at), c.note) }));
+              msg.replaceChildren(again);
+              // On a phone it opens below the fold, with Confirm still in reach.
+              again.scrollIntoView({ block: "nearest" });
             }
           }),
       },
       text,
       field(tx("Note (optional)"), note, tx("Who decided, and on which document. Your name and today's date are recorded.")),
-      msg,
-      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") }), { msg }),
     );
     const dlg = modal(CONFIRM_TITLES()[item.id] ?? tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
     dlg.classList.add("narrow");
@@ -474,8 +492,12 @@ function confirmDialog(widgetId, item) {
   });
 }
 
-/** The list of one widget's items; `refresh` reloads it after a confirmation. */
-export function readinessPanel(r, refresh) {
+/**
+ * The list of one widget's items; `refresh` reloads it after a confirmation. `here`: the page it is shown on (in one of
+ * its dialogs), whose items get no link to it: the person is there already. `inPlace(item)`: for an item fixed in the
+ * form the list is shown over, { text, go }: its link keeps its address but acts there (go), so nothing typed is lost.
+ */
+export function readinessPanel(r, refresh, { here = null, inPlace = null } = {}) {
   const canWrite = allowed("config:write");
   const titles = TITLES();
   const pages = PAGES();
@@ -484,14 +506,20 @@ export function readinessPanel(r, refresh) {
   const summary = r.ready
     ? h("p", { class: "rd-summary ok" }, h("strong", { text: tx("Ready: nothing blocking is open.") }), advice)
     : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
-  const rows = r.items.map((item) => {
-    const [cls, label] = item.state === "todo" ? states[item.severity] : states[item.state];
+  const row = (item) => {
+    const [cls, label] = item.state === "todo" ? states[item.later ? "later" : item.severity] : states[item.state];
     const href = fixHref(item.fix, item.id);
     const c = item.confirmation;
     const actions = [];
-    if (item.state === "todo" && href) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
+    const local = item.state === "todo" && href ? inPlace?.(item) : null;
+    if (local) actions.push(h("a", { class: "btn", href, text: local.text, onclick: (e) => (e.preventDefault(), local.go()) }));
+    else if (item.state === "todo" && href && item.fix.page !== here) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
     if (canWrite && item.state === "todo" && (item.manual || item.confirmable)) {
       actions.push(h("button", { class: "btn", type: "button", text: item.manual ? tx("Confirm…") : tx("Confirm as intended…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
+    }
+    // Confirmed, and what it covered has changed since (one for later stays confirmed): given again in place, with its note.
+    if (canWrite && c?.outdated && item.state === "confirmed" && item.fingerprint) {
+      actions.push(h("button", { class: "btn", type: "button", text: tx("Update the confirmation…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
     }
     if (canWrite && c && item.state === "confirmed") {
       const withdraw = async () => {
@@ -509,20 +537,24 @@ export function readinessPanel(r, refresh) {
       };
       actions.push(h("button", { class: "btn", type: "button", text: tx("Withdraw"), onclick: safely(withdraw) }));
     }
+    // What to note is said while it is asked, here and in the dialog, not under a confirmation.
+    const found = item.id === "privacy_review" && item.state === "confirmed" ? "" : describe(item);
     return h(
       "li",
-      { class: `rd-item rd-${item.state === "todo" ? item.severity : item.state}`, "data-check": item.id },
-      h("span", { class: `badge ${cls}`, text: label }),
+      { class: `rd-item rd-${item.state === "todo" ? (item.later ? "later" : item.severity) : item.state}`, "data-check": item.id },
+      h("span", { class: `badge ${cls}`.trim(), text: label }),
       h(
         "div",
         { class: "rd-body" },
         h("strong", { text: titles[item.id] ?? item.id }),
         // Kept on one line: the dot never ends a line on its own.
         item.manual ? h("span", { class: "muted small rd-who", text: `· ${tx("decided by a person")}` }) : null,
-        h("p", { class: "small", dir: "auto", text: describe(item) }),
+        found ? h("p", { class: "small", dir: "auto", text: found }) : null,
         c && item.state === "confirmed"
-          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.scope === "tenant" ? tx("Applies to every widget.") : null, c.note) })
+          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.outdated ? tx("Something in the chat has changed since.") : null, c.scope === "tenant" ? tx("Applies to every widget.") : null) })
           : null,
+        // The person's own words, apart from the console's.
+        c?.note && item.state === "confirmed" ? h("p", { class: "small muted", dir: "auto", text: tx("Note: {0}", c.note) }) : null,
         // What it confirmed has changed since: open again until confirmed again.
         c?.outdated && item.state === "todo"
           ? h("p", { class: "small rd-outdated", dir: "auto", text: tx("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", fmtDate(c.at)) })
@@ -530,20 +562,40 @@ export function readinessPanel(r, refresh) {
         actions.length ? h("div", { class: "row" }, actions) : null,
       ),
     );
-  });
-  return h("section", { class: "readiness", "aria-label": tx("Readiness check") }, summary, h("ul", { class: "rd-list" }, rows));
+  };
+  const later = r.items.filter((item) => item.later);
+  return h(
+    "section",
+    { class: "readiness", "aria-label": tx("Readiness check") },
+    summary,
+    h("ul", { class: "rd-list" }, r.items.filter((item) => !item.later).map(row)),
+    later.length ? laterGroup(later.map(row)) : null,
+  );
+}
+
+let laterIds = 0;
+/** What nothing waits for (ReadinessItem.later): under its own words after the list, never among the things to do. */
+function laterGroup(rows) {
+  const id = `rd-later-${++laterIds}`;
+  return h(
+    "div",
+    { class: "rd-later-group", role: "group", "aria-labelledby": id },
+    h("p", { id }, h("strong", { text: tx("When you sign the contract") })),
+    h("p", { class: "small muted", text: tx("For the contract's documents: the chat works without it.") }),
+    h("ul", { class: "rd-list" }, rows),
+  );
 }
 
 /**
  * A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. Its `loaded`
- * settles once the first check (or its error) is shown.
+ * settles once the first check (or its error) is shown. `here`: as for readinessPanel.
  */
-export function readinessBox(widgetId) {
+export function readinessBox(widgetId, { here = null, inPlace = null } = {}) {
   const box = h("div", { class: "rd-box", "aria-busy": "true" }, h("p", { class: "muted small", text: tx("Checking…") }));
   const load = async () => {
     try {
       const r = await readinessOf(widgetId);
-      box.replaceChildren(readinessPanel(r, load));
+      box.replaceChildren(readinessPanel(r, load, { here, inPlace }));
     } catch (err) {
       box.replaceChildren(errorNotice(err));
     } finally {

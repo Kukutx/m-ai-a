@@ -19,7 +19,7 @@ import { selfTranslatingTexts } from "../src/i18n/messages.js";
 import { ASSISTANT_FIELDS, holds } from "../src/i18n/versions.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import { checkById, evaluate, fingerprint, type ReadinessContext, type ReadinessLanguages, type ReadinessVersion, type StoredConfirmation } from "../src/readiness/checks.js";
+import { checkById, evaluate, fingerprint, setPrivacyReviewMode, type ReadinessContext, type ReadinessLanguages, type ReadinessVersion, type StoredConfirmation } from "../src/readiness/checks.js";
 import { assistantVersions, showsNotice, widgetVersions } from "../src/readiness/readiness.js";
 import { createServices } from "../src/services.js";
 import { listTemplates } from "../src/templates/assistants.js";
@@ -283,6 +283,10 @@ describe("readiness: what a version lacks of the main texts", () => {
     expect(widgetVersions(w({ theme: own, features: { ...asks, keepAsk: false } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
     expect(widgetVersions(w({ theme: own, features: asks }))).toEqual({ en: { missing: ["notice", "links", "keepAskQuestion", "keepAskYes"], onScreen: true } });
     expect(widgetVersions(w({ theme: own, features: asks, texts: { en: { subtitle: "Town", keepAskQuestion: "Keep it for {n} days?" } } }))).toEqual({ en: { missing: ["notice", "links", "keepAskYes"], onScreen: true } });
+    // The line on replacing the one kept before: also after Keep in the menu, with the question off (1.0.56).
+    const line = { ...w().theme, keepAskReplaces: "Sostituisce quella di prima." } as WidgetRow["theme"];
+    expect(widgetVersions(w({ theme: line, features: { ...asks, keepAsk: false } }))).toEqual({ en: { missing: ["notice", "links", "keepAskReplaces"], onScreen: true } });
+    expect(widgetVersions(w({ theme: line, features: { ...asks, keep: false } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
   });
 });
 
@@ -327,7 +331,15 @@ describe("readiness: the AI notice and the privacy review in other languages", (
       const c = ready(langs());
       return { ...c, widget: { ...c.widget, privacyUrls } };
     };
-    const state = (ctx: ReadinessContext, fp: string) => evaluate(ctx, confirmed("privacy_review", fp)).find((i) => i.id === "privacy_review")!;
+    // As where the installation makes it blocking: there a change opens it again.
+    const state = (ctx: ReadinessContext, fp: string) => {
+      setPrivacyReviewMode("block");
+      try {
+        return evaluate(ctx, confirmed("privacy_review", fp)).find((i) => i.id === "privacy_review")!;
+      } finally {
+        setPrivacyReviewMode("advice");
+      }
+    };
     // Without them it covers what it did before.
     expect((review.covers!(urls({})) as { privacyNotice: unknown }).privacyNotice).toEqual({ url: "https://www.comune.example/privacy", ack: null });
     const without = fingerprint(review, urls({}), null);
@@ -391,7 +403,8 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    // The privacy review opens again on a change where the installation makes it blocking (readiness.test.ts: the default).
+    const cfg = loadConfig({ READINESS_PRIVACY_REVIEW: "block", SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], fast: ["extractive"] } });
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
     app = createApp(s);

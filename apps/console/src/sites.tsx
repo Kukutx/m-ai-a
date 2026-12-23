@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
+import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { Label } from "@m-ai-a/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
@@ -116,10 +117,27 @@ export const SELECT_WIDTH = {
  * and Gmail's filter panels), a step further from the lead than from each other, so a name reads with its own field;
  * folded, the filters on are chips under the lead, each taking its filter off (Material's input chips). Middle (a
  * tablet) and wide: every select in the row at one width, its name for screen readers only, since each shows what it
- * holds. A long name is cut in the field and whole in the list and in the field's tooltip. `loading`: places kept for
- * the site and the assistant while they are read, so the row does not jump. `children`: what is shown, under them.
+ * holds; `named`: seen there too, before its select, where two filters start with the same «All». A long name is cut in
+ * the field and whole in the list and in the field's tooltip. `shown`: how the page shows what it lists (cards or a
+ * list), which it offers beside its title where there is room: on a phone it waits in the panel, last, neither counted
+ * among the filters nor a chip. `loading`: places kept for the site and the assistant while they are read, so the row
+ * does not jump. `children`: what is shown, under them.
  */
-export function FilterBar({ lead, filters, loading, children }: { lead: React.ReactNode; filters: readonly SelectFilter[]; loading: boolean; children?: React.ReactNode }) {
+export function FilterBar({
+  lead,
+  filters,
+  loading,
+  named = false,
+  shown,
+  children,
+}: {
+  lead: React.ReactNode;
+  filters: readonly SelectFilter[];
+  loading: boolean;
+  named?: boolean;
+  shown?: SelectFilter;
+  children?: React.ReactNode;
+}) {
   const { t, lang } = useI18n();
   const [folded, setFolded] = React.useState(false);
   const button = React.useRef<HTMLButtonElement>(null);
@@ -132,14 +150,14 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
       {lead}
       {filters.length || loading ? (
         <>
-          <Button
+          <IconButton
             ref={button}
-            type="button"
+            name={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
             // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
             variant="outline"
             size={on.length ? "default" : "icon"}
-            className={`${on.length ? "h-9" : "size-9"} @lg/filters:hidden`}
-            aria-label={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
+            // As tall as the search beside it, on a touch screen too, and at once as it changes between the two.
+            className={`${on.length ? "h-9" : "size-9 pointer-coarse:size-(--target-touch) pointer-coarse:min-h-(--target-touch)"} @lg/filters:hidden`}
             aria-expanded={folded}
             aria-controls={`${id}-filters`}
             onClick={() => setFolded((open) => !open)}
@@ -151,7 +169,7 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
                 {num(on.length)}
               </Badge>
             ) : null}
-          </Button>
+          </IconButton>
           {!folded && on.length ? (
             <ul aria-label={t("Filters on")} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
               {on.map((f) => {
@@ -163,7 +181,7 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
                       variant="field"
                       size="sm"
                       className="max-w-full"
-                      aria-label={t("Remove the filter «{0}»", text)}
+                      aria-label={t("Remove the filter “{0}”", text)}
                       onClick={() => {
                         f.onChange(f.options[0]![0]);
                         // The chip goes: the focus goes to the filter button, not to the page's start.
@@ -181,10 +199,15 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
             </ul>
           ) : null}
           <div id={`${id}-filters`} className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:contents`}>
-            {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 ${width}`} />) : null}
+            {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 pointer-coarse:h-(--target-touch) ${width}`} />) : null}
             {filters.map((f) => (
-              <FilterSelect key={f.key} filter={f} className={width} />
+              <FilterSelect key={f.key} filter={f} named={named} className={named ? SELECT_NAMED : width} />
             ))}
+            {shown ? (
+              <div className="sm:hidden">
+                <FilterSelect filter={shown} named className={SELECT_NAMED} />
+              </div>
+            ) : null}
           </div>
         </>
       ) : null}
@@ -193,12 +216,15 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
   );
 }
 
-/** One filter: its name above it in a phone's open panel, for screen readers only in the toolbar's row. */
-function FilterSelect({ filter: f, className }: { filter: SelectFilter; className: string }) {
+/** A named filter's select in the toolbar's row: at middle width it takes the room its name leaves, on a wide page one width for all. */
+const SELECT_NAMED = "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:grow @4xl/filters:w-56 @4xl/filters:grow-0";
+
+/** One filter: its name above it in a phone's open panel; in the toolbar's row before it (`named`), or for screen readers only. */
+function FilterSelect({ filter: f, named, className }: { filter: SelectFilter; named: boolean; className: string }) {
   const id = React.useId();
   return (
-    <div className="flex flex-col gap-1.5 @lg/filters:contents">
-      <Label htmlFor={id} className="@lg/filters:sr-only">
+    <div className={`flex flex-col gap-1.5 ${named ? "@lg/filters:grow @lg/filters:basis-0 @lg/filters:flex-row @lg/filters:items-center @lg/filters:gap-2 @4xl/filters:grow-0 @4xl/filters:basis-auto" : "@lg/filters:contents"}`}>
+      <Label htmlFor={id} className={named ? "@lg/filters:shrink-0" : "@lg/filters:sr-only"}>
         {f.label}
       </Label>
       <NativeSelect id={id} title={chosen(f)} value={f.value} onChange={(e) => f.onChange(e.target.value)} className={className}>

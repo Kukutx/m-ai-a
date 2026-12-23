@@ -1,12 +1,13 @@
 // Shared building blocks: DOM helper, numbers, API client and its errors, dialogs, unsaved-changes guard,
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
-import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
+import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
+import { MENU_ICONS } from "./tokens.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -120,6 +121,38 @@ export const address = (text) =>
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
 /** Text only screen readers read, such as the name of a column of buttons. */
 export const srOnly = (text) => h("span", { style: HIDDEN_STYLE, text });
+/**
+ * The names in a table's cell: up to three in full; of a longer list the first two and a button with how many more
+ * («+10»), which shows them all and back, so a row stays a row. `draw` makes the text shown (such as `address`); each
+ * name keeps its own direction.
+ */
+export function fewNames(names, draw = (text) => text) {
+  const list = (some) => some.flatMap((name, i) => [...(i ? [", "] : []), h("bdi", {}, draw(name))]);
+  if (names.length <= 3) return list(names);
+  const cell = h("span", {});
+  const more = h("button", { class: "more-names", type: "button", onclick: () => show(more.getAttribute("aria-expanded") !== "true") });
+  const show = (all) => {
+    more.setAttribute("aria-expanded", String(all));
+    more.title = all ? "" : names.slice(2).join(", ");
+    more.replaceChildren(...(all ? [tx("Show less")] : [`+${names.length - 2}`, srOnly(` ${tx("Show all")}`)]));
+    const focused = document.activeElement === more;
+    // All of them take the width the column had: the two first stay under them, unseen, and it is they who give it
+    // (admin.css .names-all, .names-room), so no column moves.
+    if (all) cell.replaceChildren(h("span", { class: "names-all" }, list(names), " ", more), h("span", { class: "names-room", "aria-hidden": "true" }, list(names.slice(0, 2)), ` +${names.length - 2}`));
+    else cell.replaceChildren(...list(names.slice(0, 2)), " ", more);
+    if (focused) more.focus({ preventScroll: true });
+  };
+  show(false);
+  return [cell];
+}
+/** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
+ * the page has its figures. */
+export function periodPick(days, pick) {
+  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), onclick: (e) => pick(d, e) }));
+  const el = h("div", { class: "period", role: "group", "aria-label": tx("Period") }, buttons);
+  return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
+}
+
 /** A table's header row; an empty label is the column of a row's buttons, named for screen readers. */
 export const headRow = (...labels) =>
   h("thead", {}, h("tr", {}, labels.flat().map((t) => (t ? h("th", { scope: "col", text: t }) : h("th", { scope: "col" }, srOnly(tx("Row actions")))))));
@@ -329,6 +362,8 @@ export async function downloadFile(path, fallbackName) {
 
 // ------------------------------------------------------------------ errors
 export const roleName = (role) => ({ owner: tx("Owner"), admin: tx("Admin"), editor: tx("Editor"), analyst: tx("Analyst"), agent: tx("Agent"), viewer: tx("Viewer") })[role] ?? role;
+/** The provider's operators have a platform role instead (the platform organization's people). */
+export const platformRoleName = (role) => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support"), billing: tx("Billing"), viewer: tx("Viewer") })[role] ?? role;
 
 /** Plain texts for the API's error codes (stable), in the console's language. */
 const ERROR_TEXTS = () => ({
@@ -488,7 +523,7 @@ const REASONS = {
   country: (f) => tx("{0}: choose a country from the list.", f),
   range_empty: () => tx("The end of the period must come after its start."),
   hours_time: (f) => tx("{0}: write a time such as 09:00 (24-hour clock).", f),
-  hours_order: (f) => tx("{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.", f),
+  hours_order: (f) => tx("{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 24:00 and start the next day at 00:00.", f),
   hours_overlap: (f) => tx("{0}: overlaps another range of the same day.", f),
   hours_date: (f) => tx("{0}: not a day of the calendar.", f),
   hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
@@ -582,12 +617,21 @@ function issueText(d, label) {
   }
 }
 
+/** An error the browser threw at the console's own code, not one written for the person (those are plain Errors). */
+export const isFault = (err) => [TypeError, ReferenceError, RangeError, SyntaxError].some((kind) => err instanceof kind) && !err.field;
+/** The server too busy for a request: it says so itself, or what stands in front of it refused it (lib/busy.js), without a code of its own. */
+export const serverBusy = (err) => err instanceof ApiError && (err.code ? err.code === "busy" : err.status === 503 || err.status === 508);
+
 /**
  * An error in words for the person: the sentence to show, the fields at fault, and the server's own
  * text (English, technical) when the sentence had to be a generic one.
  */
 function errorParts(err, form) {
-  if (!(err instanceof ApiError)) return { text: err?.message ?? String(err), fields: [], technical: null };
+  if (!(err instanceof ApiError)) {
+    // A fault of the console itself says what broke in code: a plain sentence, and its own words folded away.
+    if (isFault(err)) return { text: tx("This part of the console did not work. Reload the page; if it keeps happening, tell whoever runs the server."), fields: [], technical: `${err.name}: ${err.message}` };
+    return { text: err?.message ?? String(err), fields: [], technical: null };
+  }
   const texts = ERROR_TEXTS();
   const d = err.details;
   const raw = [err.message, d && typeof d === "object" ? JSON.stringify(d) : d].filter(Boolean).join("\n");
@@ -635,6 +679,7 @@ function errorParts(err, form) {
   if (d?.reason === "secret_unreadable") return { text: tx("A saved key or secret cannot be read: enter it again."), fields: [], technical: raw };
   if (err.code === "session_ended" || err.code === "unreachable") return { text: texts[err.code], fields: [], technical: null };
   if (texts[err.code]) return { text: texts[err.code], fields: [], technical: err.code === "internal_error" ? (err.requestId ? `request id: ${err.requestId}` : null) : raw };
+  if (serverBusy(err)) return { text: texts.busy, fields: [], technical: null };
   // A code this console does not know (an older or newer server, a proxy): a plain sentence, the rest folded away.
   return {
     text: err.status ? tx("The server could not do this (error {0}). Try again; if it keeps happening, tell whoever runs the server.", err.status) : texts.unreachable,
@@ -660,7 +705,7 @@ export const technicalDetails = (text) =>
   text
     ? h(
         "details",
-        { class: "fm-more fm-more-inline small", style: "margin-top:6px" },
+        { class: "fm-more fm-more-inline small" },
         h("summary", {}, h("span", { text: tx("Technical details") })),
         h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px", text }),
       )
@@ -730,8 +775,44 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
+  // The focus scrolls a control half in sight by the least, or not at all: its message in sight, then the control's top,
+  // from its name when they fit together (see shownPart). Where nothing is laid out (tests without a browser), the focus
+  // is all.
+  if (typeof getComputedStyle === "function" && el.getBoundingClientRect) {
+    const scroller = scrollerOf(el);
+    // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
+    const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
+    const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
+    const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+    said?.scrollIntoView?.({ block: "nearest" });
+    (name ?? el).scrollIntoView?.({ block: "nearest" });
+  }
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
-  nextFrame(() => clearOfFooter(el));
+  nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
+}
+
+/**
+ * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
+ * when the name is its own (a field's label, the legend of a group that is only this field), measures (not one with
+ * display:none), and fits with the control and its message in `view` px; otherwise `name` is null and the control and
+ * its message win, so that a long group's legend far above never pushes them out of sight. `top`: where that starts.
+ */
+function shownPart(el, view) {
+  const said = document.getElementById(el.dataset.errorId ?? "");
+  const own = el.getBoundingClientRect();
+  const message = said?.getBoundingClientRect();
+  const top = Math.min(own.top, message?.top ?? own.top);
+  const bottom = Math.max(own.bottom, message?.bottom ?? own.bottom);
+  const label = el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset.field")?.querySelector(":scope>legend") ?? null;
+  const at = label?.getBoundingClientRect();
+  const name = at?.height && bottom - Math.min(at.top, top) <= view ? label : null;
+  return { name, said, top: name ? Math.min(at.top, top) : top };
+}
+/** The box a control scrolls in (a dialog's body), or null for the page. */
+function scrollerOf(el) {
+  let scroller = el.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  return scroller;
 }
 
 /** After the next layout (at once where there is none, as in tests without a browser). */
@@ -741,17 +822,17 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
  * Scrolls a dialog's body so that a control, with its message, is not under the form's sticky footer (on a phone the
  * footer holds the notice and can take half the dialog).
  */
-export function clearOfFooter(el) {
-  const foot = el.isConnected ? el.closest("form")?.querySelector(".sf-foot") : null;
+export function clearOfFooter(el, footer = ".sf-foot") {
+  const foot = el.isConnected ? el.closest("form")?.querySelector(footer) : null;
   if (!foot || getComputedStyle(foot).position !== "sticky" || foot.contains(el)) return;
-  let scroller = foot.parentElement;
-  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  const scroller = scrollerOf(foot);
   if (!scroller) return;
   const said = document.getElementById(el.dataset.errorId ?? "");
   const bottom = Math.max((el.closest("label") ?? el).getBoundingClientRect().bottom, said?.getBoundingClientRect().bottom ?? 0);
   const free = foot.getBoundingClientRect().top - 8;
-  // Never so far that the control's own top leaves the view (a tall text box).
-  const room = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+  const start = scroller.getBoundingClientRect().top + 8;
+  // Never so far that the control leaves the view at its top (a tall text box), nor its name when it fits with it.
+  const room = shownPart(el, free - start).top - start;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 
@@ -1417,13 +1498,19 @@ let dialogMessages = 0;
 let rowMenus = 0;
 
 /**
+ * How wide the page is: the window without the room of its scrollbar, which admin.css keeps on every page. innerWidth
+ * counts that room, and so does clientWidth where a page is too short to scroll.
+ */
+export const pageWidth = () => document.documentElement.getBoundingClientRect().width;
+
+/**
  * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
  * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
  * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
  * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
  */
 export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
-  const w = innerWidth;
+  const w = pageWidth();
   const hgt = innerHeight;
   const m = menu.getBoundingClientRect();
   const rtl = getComputedStyle(menu).direction === "rtl";
@@ -1443,24 +1530,20 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
  * first as before. The menu is a popover in the top layer, by its button, so a card that scrolls sideways never cuts it.
  * The arrow keys, Home and End move between its items; Escape, Tab or a click elsewhere closes it, and the focus goes back
  * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
- * `items`: { label, run, danger }, null ones left out; `run` gets the «⋯» button. Null when no item is left.
+ * `items`: { label, glyph, run, danger }, null ones left out (`glyph`: the icon the same action has in a row); `run` gets the «⋯» button. Null when no item is left.
  */
-/**
- * On a phone, where a table is a list of cards (table.stacked), a row shows its name, its status and its actions; what
- * it marks `data-detail` shows once this button opens the row (aria-expanded), as Gmail's and Linear's mobile lists
- * open an item. Wider screens show every column and no button (admin.css).
- */
-export function rowDetails(name) {
-  const button = h("button", { class: "btn small row-details", type: "button", "aria-expanded": "false", "aria-label": tx("Details of {0}", name) }, h("span", { text: tx("Details") }));
-  button.onclick = () => {
-    const open = button.closest("tr").classList.toggle("open");
-    button.setAttribute("aria-expanded", String(open));
-  };
-  return button;
-}
-
 export function rowMenu(label, items) {
   return menuButton(label, items);
+}
+
+/**
+ * One action of a list's row (1.0.56): its icon (ICONS) on every screen, as Gmail's and Linear's lists have them, named by
+ * its word; the word shows over it under the pointer and on keyboard focus (lib/tip.js). The same action has the same icon
+ * on every page (consoleIconNames.test.ts); one that no icon says by itself goes behind «⋯» with its word (rowMenu). `danger`:
+ * it deletes or revokes: red once pointed at, and it asks first. `props` as h()'s: onclick, disabled, data-…
+ */
+export function rowAction(glyph, text, { class: cls = "", danger = false, ...props } = {}) {
+  return h("button", { type: "button", ...props, class: `btn row-act${danger ? " danger" : ""} ${cls}`.trim() }, icon(glyph), h("span", { class: "row-act-name", text }));
 }
 
 /**
@@ -1473,12 +1556,12 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
   const id = `row-menu-${++rowMenus}`;
   const trigger = text
     ? h("button", { class: "btn menu-btn", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", text })
-    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
-  const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", text: it.label, onclick: () => {
+    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, "data-tip": tx("More actions") }, icon("more"));
+  const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", onclick: () => {
     trigger.focus();
     menu.hidePopover();
     it.run(trigger);
-  } }));
+  } }, it.glyph ? icon(it.glyph) : null, h("span", { text: it.label })));
   // A line before the first risky item, when safer ones come before it.
   const firstDanger = list.findIndex((it) => it.danger);
   const kids = entries.flatMap((el, i) => (i > 0 && i === firstDanger ? [h("div", { class: "row-menu-sep", role: "separator" }), el] : [el]));
@@ -1972,13 +2055,35 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
- * and the primary button, bottom-right.
+ * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
  */
-export function formActions(primary) {
+export function formActions(primary, { msg = null } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
   const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
-  return keepClear(h("div", { class: "row end form-actions" }, unsaved, cancel, primary));
+  if (msg) formAnswer(msg, ".form-actions");
+  return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
+}
+/**
+ * `msg`, where a form writes what Save answers, in the bar that stays in view (`bar`, its selector): at most a third of
+ * the window, then it scrolls (form.css .form-answer), from its first line at every new answer.
+ */
+export function formAnswer(msg, bar) {
+  msg.classList.add("form-answer");
+  if (typeof MutationObserver === "function") new MutationObserver(() => (msg.scrollTop = 0)).observe(msg, { childList: true });
+  if (typeof ResizeObserver !== "function") return;
+  let tall = 0;
+  new ResizeObserver(() => {
+    // An answer longer than its room scrolls: with the arrow keys too, in every browser.
+    if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
+    else msg.removeAttribute("tabindex");
+    // Longer than it was (its technical details opened): a refused field it would cover moves up with it.
+    const grown = tall && msg.offsetHeight - tall;
+    tall = msg.offsetHeight;
+    const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
+    if (refused && refused.getBoundingClientRect().bottom <= msg.parentElement.getBoundingClientRect().top + grown) clearOfFooter(refused, bar);
+  }).observe(msg);
 }
 /**
  * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
@@ -2048,44 +2153,52 @@ export function copyButton(text) {
 }
 
 
-// Line icons (24×24, drawn with the current text color).
+// Line icons (24×24, drawn with the current text color): the menu's pages, «Help» and the phone's menu button, drawn once for
+// both consoles (packages/tokens/src/icons.ts), then this console's own.
 const ICONS = {
-  overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
-  inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
-  hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
-  teams: "M3 21h18M5 21V7l7-4 7 4v14M10 21v-4h4v4M9 10h2M13 10h2M9 13.5h2M13 13.5h2",
-  conversations: "M4 5h16v11H9.5L5 20v-4H4z",
-  insights: "M5 20V11M12 20V4M19 20v-6",
+  ...MENU_ICONS,
+  // Under this name the assistants' work (a draft with AI); their page has the robot.
+  robot: MENU_ICONS.assistants,
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
-  knowledge: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3",
-  actions: "M13 2L4.5 13.5H11L10 22l8.5-11.5H12z",
-  playbooks: "M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5",
-  models: "M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
-  mcp: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
-  widgets: "M3 5h18v14H3zM3 9h18M10 13l-2 2 2 2M14 13l2 2-2 2",
-  channels: "M7 3h10v18H7zM11 17.5h2M10 6h4",
-  evals: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5",
-  webhooks: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  team: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21a6.5 6.5 0 0 1 13 0M16 3.3a4 4 0 0 1 0 7.4M18 14.2a6.5 6.5 0 0 1 3.5 6.8",
-  audit: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2",
-  settings: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
-  menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
+  // What a thing was before: a clock turned back. The menu's «audit» is the activity log's page.
+  history: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2",
   // Alerts on this computer (1.0.55): on and off.
   bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
   belloff: "M8.7 3A6 6 0 0 1 18 8c0 2.2.3 3.8.6 5M17 17H3s3-2 3-9c0-.6.1-1.2.3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20",
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   signout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",
-  logo: "M5 5h14v10H10l-5 4z",
   chevron: "M7 14l5-5 5 5",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0 4.1-4.1m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9",
+  up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
+  // What a row's actions do (rowAction).
+  edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
+  document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
+  play: "M7 4.5v15l12-7.5z",
+  trash: "M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",
+  pause: "M8.5 5v14M15.5 5v14",
+  send: "M21 3L10 14M21 3l-7 18-4-7-7-4z",
+  // A bubble with lines (what it answers), and with a plus (a question to suggest).
+  answers: "M4 5h16v11H9.5L5 20v-4H4zM8 9h8M8 12h5",
+  suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
+  open: "M5 12h14M13 6l6 6-6 6",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  plus: "M12 5v14M5 12h14",
+  copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
+  power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
+  tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.9 1.9 0 0 0 2.7 2.7l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.3-.2-.2-2.3z",
   // The sign-in steps: back, and the picture of each step.
   back: "M15 18l-6-6 6-6",
   phone: "M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2",
   lock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 8 0v2.5",
+  unlock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 7.8-1.3",
   mail: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 7l8.5 6 8.5-6",
   shield: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4",
   more: "M5 12h.01M12 12h.01M19 12h.01",
@@ -2103,11 +2216,11 @@ export function icon(name) {
 }
 /**
  * The organization's name and logo (Settings), else the installation's mark, else the product's (brandName,
- * brandLogos); a picture that does not load gives way to the next, then to the built-in icon, as the tab's icon does.
+ * brandLogos); a picture that does not load gives way to the next, then to the product's mark, as the tab's icon does.
  * `subtitle` is the default line under the name (none in the mobile bar); `b` draws another brand, for a preview.
  */
 export function brand(subtitle, b = currentBrand()) {
-  const builtIn = () => h("span", { class: "mark" }, icon("logo"));
+  const builtIn = () => h("span", { class: "mark product" }, h("img", { src: PRODUCT_MARK, alt: "" }));
   const markOf = ([first, ...rest]) => {
     if (!first) return builtIn();
     const el = h("span", { class: "mark logo" }, h("img", { src: first, alt: "", onerror: () => el.replaceWith(markOf(rest)) }));
@@ -2140,13 +2253,13 @@ export function drawFrame(b = currentBrand()) {
   const f = b.frame;
   const who = { name: brandName(b), subtitle: b.subtitle || tx("Admin console"), mark: brandLogos(b)[0] ?? null };
   mountFrame(box, f ? { band: frameBand(f, who), foot: frameFooter(f, { poweredBy: b.page?.poweredByName ?? null }) } : null);
-  // On a phone the bar at the top is the band: the frame's first logo at its end.
+  // On a phone the bar at the top is the band: the frame's first logo at its end, before «Help».
   const bar = box.querySelector(".mobilebar");
   bar?.querySelector(".cf-bar-logo")?.remove();
   if (bar && f?.bandLogo) {
     const img = h("img", { class: "cf-bar-logo", src: f.bandLogo, alt: f.bandLogoName, decoding: "async" });
     img.addEventListener("error", () => img.remove(), { once: true });
-    bar.append(img);
+    bar.insertBefore(img, bar.querySelector(".help-open"));
   }
 }
 

@@ -49,14 +49,26 @@ function setOn(on) {
 
 let pushing = false;
 let connecting = null;
+let resuming = null;
 let checkedAt = 0;
 /** Whether push is registered here with this sign-in, as last checked (the server may forget it since: see refreshPush). */
 export const pushActive = () => pushing && alertsOn();
 onIdentityChange(() => {
   pushing = false;
   connecting = null;
+  resuming = null;
   checkedAt = 0;
 });
+
+/**
+ * This computer being registered with this sign-in (1.0.56), for a page that says who gets alerts: what the server knows
+ * meanwhile is from before it, so the page reads it again once this ends. It ends when the registration does, well or
+ * badly, or after half a minute (a network that blocks the push service can keep a browser trying); null: none is under way.
+ */
+export function registering() {
+  const now = alertsOn() ? (resuming ?? connecting) : null;
+  return now && Promise.race([now, new Promise((resolve) => setTimeout(resolve, 30_000))]);
+}
 
 const keyBytes = (key) => Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(key.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
 const sameKey = (sub, key) => {
@@ -70,6 +82,8 @@ const sameKey = (sub, key) => {
 /** The worker's registration, once it is active (its scope holds no page, so `ready` would never come). */
 async function worker() {
   const reg = await navigator.serviceWorker.register(WORKER, { scope: SCOPE, updateViaCache: "none" });
+  // Registering a worker the browser already has asks the server for nothing: after an update it would keep the old one.
+  if (reg.active) reg.update().catch(() => {});
   const w = reg.installing ?? reg.waiting ?? reg.active;
   if (w && w.state !== "activated") {
     await new Promise((resolve, reject) => {
@@ -134,7 +148,7 @@ function connectPush() {
 
 /**
  * Checks again, at most every 5 minutes (when the tab goes to the background), that the server still has this
- * computer: it forgets one its push service refused or could not reach many times in a row, and registers it again.
+ * computer: it forgets one its push service refused many times in a row, and registers it again.
  */
 export function refreshPush() {
   // Signed out of this tab under the page: asked again once signed in (a check in the background never asks to sign in).
@@ -143,22 +157,37 @@ export function refreshPush() {
 }
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && refreshPush());
 
+/** Where an alert opens: its request, in the view it is in. */
+export const requestHash = (conversationId, view) => (conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox");
+
+const alertTag = (conversationId) => (conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test");
+/** Whether a notification's `data` is of the alert `event` of this person's. */
+const sameAlert = (d, event) => !!event && d?.event === event && d.who === ownerId();
+/** Whether this alert is on screen already as a notification: the worker showed it while no console tab was in front. */
+export async function onScreen(event, conversationId) {
+  try {
+    const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
+    return ((await reg?.getNotifications({ tag: alertTag(conversationId) })) ?? []).some((n) => sameAlert(n.data, event));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
  * same request shows once whichever comes first (the same `event` still on screen is left out, as the worker does; so
- * are several messages in a row within 20 s); else as a notification of this page. A click opens the request. Never with
+ * are several messages in a row to the same person within 20 s); else as a notification of this page. A click opens the request. Never with
  * what anyone wrote: `title` and `body` are fixed words and a site's name.
  */
 export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request", event = "" } = {}) {
-  const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
-  const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
+  const tag = alertTag(conversationId);
+  const hash = requestHash(conversationId, view);
   try {
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
       const who = ownerId();
-      const same = ({ data: d }) => event && d?.event === event && d.who === who;
-      const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
-      const shown = (await reg.getNotifications({ tag })).some((n) => same(n) || recent(n));
+      const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && (!d.who || d.who === who) && Date.now() - (d.at ?? 0) < 20_000;
+      const shown = (await reg.getNotifications({ tag })).some((n) => sameAlert(n.data, event) || recent(n));
       if (!shown) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), event, who } });
       return true;
     }
@@ -220,15 +249,18 @@ function forgetOldNotification() {
  * Once signed in (each page load): another person's subscription held by this browser is dropped; this person's alerts,
  * when on here, are registered with this sign-in (a new one each day).
  */
-export async function resumeAlerts() {
-  if (!me) return;
-  let owner = null;
-  try {
-    owner = localStorage.getItem(OWNER);
-  } catch {}
-  if (owner && owner !== ownerId()) await dropSubscription();
-  forgetOldNotification();
-  if (alertsOn()) await connectPush();
+export function resumeAlerts() {
+  if (!me) return Promise.resolve();
+  const run = (async () => {
+    let owner = null;
+    try {
+      owner = localStorage.getItem(OWNER);
+    } catch {}
+    if (owner && owner !== ownerId()) await dropSubscription();
+    forgetOldNotification();
+    if (alertsOn()) await connectPush();
+  })().finally(() => resuming === run && (resuming = null));
+  return (resuming = run);
 }
 
 /** Signing out: this browser keeps no subscription, so nobody signing in after gets this person's alerts. */
@@ -256,7 +288,7 @@ export async function testAlert() {
     if (r?.sent) return { ok: true, via: "push" };
     if (pushActive()) return { ok: false, reason: "push_failed" };
   }
-  return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this computer.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
+  return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this device.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
 }
 
 /**
@@ -264,7 +296,7 @@ export async function testAlert() {
  * 1.0.56, for whoever this browser's subscription carries): "mine" when that person is signed in here, "out" when nobody
  * is, "other" when someone else is.
  */
-function whose(who) {
+export function whose(who) {
   if (!me) return "out";
   let owner = who;
   try {
@@ -275,7 +307,7 @@ function whose(who) {
 }
 
 /** Opens an alert's request, from a click on it. One this tab shows already stays as it is, with the reply being written. */
-function openAlert(hash) {
+export function openAlert(hash) {
   const request = (at) => (at.startsWith("#/inbox?") ? new URLSearchParams(at.slice(8)).get("c") : null);
   if (!request(hash) || request(hash) !== request(location.hash)) location.hash = hash;
   else if (!signedInHere()) askToSignInAgain();
@@ -310,7 +342,7 @@ function blockedText() {
 }
 
 /**
- * The state and the buttons: «Turn on notifications on this computer» while off; while on, what reaches this computer,
+ * The state and the buttons: «Turn on notifications» while off; while on, what reaches this device,
  * a test and «Turn off». `onChange` after each change (the Inbox redraws its offer).
  */
 export function alertsPanel({ onChange = () => {} } = {}) {
@@ -320,8 +352,8 @@ export function alertsPanel({ onChange = () => {} } = {}) {
     const on = alertsOn();
     const blocked = blockedText();
     const status = on
-      ? h("p", {}, h("strong", { text: tx("Notifications are on for this computer.") }), " ", pushActive() ? tx("They come also with the console closed, while you stay signed in here.") : tx("They come while the console is open in a tab."))
-      : h("p", { class: "muted", text: tx("A notification on this computer when a request comes, or the person writes in a request you handle, also with the console closed. It never shows what anyone wrote.") });
+      ? h("p", {}, h("strong", { text: tx("Notifications are on for this device.") }), " ", pushActive() ? tx("They come also with the console closed, while you stay signed in here.") : tx("They come while the console is open in a tab."))
+      : h("p", { class: "muted", text: tx("A notification on this device when a request comes, or the person writes in a request you handle, also with the console closed. It never shows what anyone wrote.") });
     const buttons = on
       ? h(
           "div",
@@ -337,10 +369,10 @@ export function alertsPanel({ onChange = () => {} } = {}) {
               const r = await testAlert();
               note.textContent = r.ok
                 ? r.via === "push"
-                  ? tx("Test sent: it shows among this computer's notifications.")
-                  : tx("Test shown. Without push on this computer, alerts come only while the console is open in a tab.")
+                  ? tx("Test sent: it shows among this device's notifications.")
+                  : tx("Test shown. Without push on this device, alerts come only while the console is open in a tab.")
                 : r.reason === "push_failed"
-                  ? tx("The test did not reach this computer: the server could not hand it to the browser's notification service (its network may block it). Until that is solved, alerts come only while the console is open in a tab.")
+                  ? tx("The test did not reach this device: the server could not hand it to the browser's notification service (its network may block it). Until that is solved, alerts come only while the console is open in a tab.")
                   : tx("The test could not be shown. Check that this browser and the system allow notifications from this site.");
               b.disabled = false;
               void showDevice();
@@ -352,7 +384,7 @@ export function alertsPanel({ onChange = () => {} } = {}) {
             text: tx("Turn off"),
             onclick: async () => {
               await turnAlertsOff();
-              note.textContent = tx("Notifications are off for this computer.");
+              note.textContent = tx("Notifications are off for this device.");
               draw();
               onChange();
             },
@@ -365,7 +397,7 @@ export function alertsPanel({ onChange = () => {} } = {}) {
             class: "btn primary",
             type: "button",
             disabled: !notificationsSupported(),
-            text: tx("Turn on notifications on this computer"),
+            text: tx("Turn on notifications"),
             onclick: async (e) => {
               const b = e.currentTarget;
               b.disabled = true;
@@ -391,9 +423,9 @@ export function alertsPanel({ onChange = () => {} } = {}) {
     if (!s?.device) return;
     if (s.failures >= 3) {
       device.classList.add("warn");
-      device.textContent = tx("The last alerts did not reach this computer: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.");
+      device.textContent = tx("The last alerts did not reach this device: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.");
     } else if (s.lastSentAt) {
-      device.textContent = tx("Last alert sent to this computer: {0}", fmtDate(s.lastSentAt));
+      device.textContent = tx("Last alert sent to this device: {0}", fmtDate(s.lastSentAt));
     }
   };
   draw();

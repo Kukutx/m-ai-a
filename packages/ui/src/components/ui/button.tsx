@@ -5,13 +5,16 @@ import { Slot } from "radix-ui"
 
 // m-ai-a: relative touch-target: on a touch screen a finger also reaches it just outside its box, at the same look.
 const buttonVariants = cva(
-  "relative touch-target inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "relative touch-target inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 data-off:cursor-default data-off:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         // m-ai-a: the theme's fill (its gradient, or the flat primary when the theme has none) with its coloured shadow;
         // every point of it carries button-foreground at 4.5:1, under the pointer too (tokens' contrast test).
         default: "bg-primary bg-(image:--button-fill) text-button-foreground shadow-(--button-shadow) hover:bg-(image:--button-fill-hover)",
+        // m-ai-a: the main action without the gradient and its coloured shadow, as the classic console's main buttons (the
+        // sign-in pages, the same in both consoles).
+        flat: "bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover",
         // m-ai-a: solid in both schemes, its text readable on it and on its hover colour (the tokens' destructive pairs).
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive-hover focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
@@ -37,17 +40,19 @@ const buttonVariants = cva(
           "text-muted-foreground pointer-coarse:border hover:bg-destructive/12 hover:text-destructive focus-visible:bg-destructive/12 focus-visible:text-destructive",
       },
       size: {
-        default: "h-8.5 px-4 py-2 has-[>svg]:px-3",
+        // m-ai-a: on a touch screen a button with words is as tall as a finger needs (--target-touch); an icon keeps its
+        // look and answers over that much (touch-icon).
+        default: "h-8.5 pointer-coarse:min-h-(--target-touch) px-4 py-2 has-[>svg]:px-3",
         // m-ai-a: never below the smallest target (--target-min), even at a compact density.
-        xs: "h-6 min-h-(--target-min) gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1.5 rounded-md px-3 text-xs has-[>svg]:px-2.5",
-        lg: "h-10 px-6 has-[>svg]:px-4",
+        xs: "h-6 min-h-(--target-min) pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch) gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch) gap-1.5 rounded-md px-3 text-xs has-[>svg]:px-2.5",
+        lg: "h-10 pointer-coarse:min-h-(--target-touch) px-6 has-[>svg]:px-4",
         // m-ai-a: the sign-in pages' main actions (the designer's 52 px at the normal density).
-        xl: "h-13 rounded-xl px-6 text-base has-[>svg]:px-5",
-        icon: "size-8.5",
-        "icon-xs": "size-6 min-h-(--target-min) min-w-(--target-min) rounded-md [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-8",
-        "icon-lg": "size-10",
+        xl: "h-13 px-6 text-base has-[>svg]:px-5",
+        icon: "touch-icon size-8.5",
+        "icon-xs": "touch-icon size-6 min-h-(--target-min) min-w-(--target-min) rounded-md [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "touch-icon size-8",
+        "icon-lg": "touch-icon size-10",
         // m-ai-a: a row's icon: 2.25rem, and the whole --target-touch on a touch screen, drawn that large, so its
         // neighbours move aside instead of sharing their area with it.
         action: "size-9 pointer-coarse:size-(--target-touch) [&_svg:not([class*='size-'])]:size-4.5",
@@ -61,7 +66,7 @@ const buttonVariants = cva(
       // word instead of at the edge of a wide button. The icon's negative margins keep its line as tall as a line of
       // text, so the button is as tall with an icon or a spinner as without.
       wrap: {
-        true: "h-auto text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
+        true: "h-auto max-w-full text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
         false: "",
       },
     },

@@ -1,6 +1,7 @@
 // The console session in the browser's cookie (CONSOLE_PREVIEW, ADR 0008). The cookie is HttpOnly: this page never sees
 // its token, only the session's public id, which every request names. With the preview off nothing here is used: the
 // console signs in, stores and sends its own credential as before.
+import { fetchRead } from "./busy.js";
 
 /** "new": this browser opens the new console after signing in here (the new console's way back clears it). */
 export const CHOICE_KEY = "m-ai-a-console";
@@ -56,7 +57,7 @@ export async function requestAs(url, init, read) {
   let res = null;
   let data = null;
   try {
-    res = await fetch(url, { ...init, signal });
+    res = await ((init?.method ?? "GET") === "GET" ? fetchRead : fetch)(url, { ...init, signal });
     data = await read(res);
   } catch {
     // No answer, an answer that could not be read, or cancelled.
@@ -73,7 +74,7 @@ export const cookieSession = () => current;
 let methodsAtLoad = null;
 let methodsTaken = false;
 let probing = null;
-const fetchMethods = () => fetch("/auth/methods").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+const fetchMethods = () => fetchRead("/auth/methods").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
 /** GET /auth/methods as the page asked for it first: it says whether the preview is on, and the ways to sign in. */
 const firstMethods = () => (methodsAtLoad ??= fetchMethods());
 
@@ -108,10 +109,15 @@ export function useSession(session) {
   // it is read.
   if (current && !listening) {
     listening = true;
-    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkSession());
-    window.addEventListener("focus", checkSession);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && lookedAt());
+    window.addEventListener("focus", lookedAt);
   }
 }
+
+let away = () => {};
+/** What happens when a tab whose session ended is looked at again; auth.js sets it (the same person may be back in another tab). */
+export const onLookedAtWithoutSession = (handler) => (away = handler);
+const lookedAt = () => (current ? checkSession() : away());
 
 /** What happens when the keep-alive finds this tab's session ended; auth.js sets it (as for a refused request). */
 export const onSessionGone = (handler) => (gone = handler);
@@ -132,13 +138,18 @@ function checkSession() {
     .finally(() => (checking = null));
 }
 
+/** The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. */
+export async function browserSession() {
+  const res = await fetchRead("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
+  const data = res?.ok ? await res.json().catch(() => null) : null;
+  return data?.session ?? null;
+}
+
 /** Asks the server who the browser's session is, and runs on it if there is one. */
 export function probe() {
   probing = (async () => {
     if (!(await previewOn())) return null;
-    const res = await fetch("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
-    const data = res?.ok ? await res.json().catch(() => null) : null;
-    useSession(data?.session ?? null);
+    useSession(await browserSession());
     return current;
   })();
   return probing;

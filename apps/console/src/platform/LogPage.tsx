@@ -53,7 +53,7 @@ export function LogPage() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Label htmlFor={kindId}>{t("Kind of action")}</Label>
-          <NativeSelect id={kindId} value={search.action ?? ""} onChange={(e) => go({ action: (e.target.value || undefined) as LogKind | undefined })}>
+          <NativeSelect id={kindId} className="w-full sm:w-fit" value={search.action ?? ""} onChange={(e) => go({ action: (e.target.value || undefined) as LogKind | undefined })}>
             <NativeSelectOption value="">{t("Every action")}</NativeSelectOption>
             {LOG_KINDS.map((k) => (
               <NativeSelectOption key={k} value={k}>
@@ -114,6 +114,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
   const columns: Column<PlatformLogEntry>[] = [
     {
       head: t("What"),
+      glance: (e) => fullTime(lang, e.at),
       cell: (e) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-medium">{LOG_ACTION[e.action] ? t(LOG_ACTION[e.action]!) : <span className="font-mono text-sm">{e.action}</span>}</span>
@@ -126,7 +127,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
       stack: true,
       cell: (e) => (
         <div className="flex min-w-0 flex-col">
-          <span className="wrap-anywhere">{e.actor.name ?? t(ACTOR[e.actor.type])}</span>
+          <span className="break-words">{e.actor.name ?? t(ACTOR[e.actor.type])}</span>
           {e.actor.name ? <span className="text-sm text-muted-foreground">{t(ACTOR[e.actor.type])}</span> : null}
         </div>
       ),
@@ -138,7 +139,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
             stack: true,
             cell: (e: PlatformLogEntry) =>
               e.tenant ? (
-                <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: e.tenant.id, tab: "overview" }} className="wrap-anywhere text-primary underline-offset-4 hover:underline">
+                <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: e.tenant.id, tab: "overview" }} className="break-words text-primary underline-offset-4 hover:underline">
                   {e.tenant.name ?? e.tenant.id}
                 </Link>
               ) : (
@@ -149,12 +150,13 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
       : []),
     {
       head: t("Outcome"),
+      glance: true,
       cell: (e) => (e.status < 400 ? <Badge variant="success">{t("Done")}</Badge> : <Badge variant="attention">{t("Refused ({0})", e.status)}</Badge>),
     },
   ];
   return (
     <div className="flex flex-col gap-3">
-      <DataTable label={t("Platform log")} rows={rows} rowKey={(e) => e.id} columns={columns} />
+      <DataTable label={t("Platform log")} rows={rows} rowKey={(e) => e.id} columns={columns} fill />
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

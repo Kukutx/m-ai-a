@@ -68,7 +68,7 @@ export function Topics({ days }: { days: number }) {
             {t("Topics")}
           </CardTitle>
           {can("knowledge:write") ? (
-            <Button ref={start} type="button" disabled={busy || reports.isPending} onClick={() => analyze.mutate()}>
+            <Button ref={start} type="button" wrap disabled={busy || reports.isPending} onClick={() => analyze.mutate()}>
               {busy ? <Spinner aria-hidden="true" /> : null}
               {busy ? t("Analyzing…") : t("Analyze the last {0} days", days)}
             </Button>
@@ -193,10 +193,15 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
                   </div>
                 ),
               },
-              { head: t("Questions"), numeric: true, cell: ({ topic }) => f.num(topic.questions) },
+              { head: t("Questions"), numeric: true, glance: "label", cell: ({ topic }) => f.num(topic.questions) },
               {
                 head: t("Problems"),
                 stack: true,
+                glance: ({ topic }) => (
+                  <>
+                    {t("Problems")}: <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>
+                  </>
+                ),
                 cell: ({ topic }) => (
                   <div className={`flex flex-col items-start gap-1 ${SHARE.problems}`}>
                     <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>

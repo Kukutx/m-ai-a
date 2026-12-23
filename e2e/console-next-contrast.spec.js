@@ -5,7 +5,7 @@
 // is said another way: what is on or chosen, the shape of a button, of a bar and of a box over the page, the lines, words
 // and rings of a chart; read on the screen, with the console's own light or dark the same as the contrast theme's and the
 // opposite.
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -23,12 +23,7 @@ async function signIn(page, path) {
 
 async function openSignIn(page, path) {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
-  await expect(field).toBeVisible();
+  await expect(await nextKeyField(page)).toBeVisible();
 }
 
 /** The controls on the page outlined without the focus: each would look like the place of the keyboard. */
@@ -128,8 +123,8 @@ async function sidesShown(page, blank, control, undo, { ring = false, scroll = t
   );
 }
 
-/** A ring drawn inside a side menu's entry, 32 px tall, has its round corners inside too: about 26 px of each short side. */
-const WHOLE = 0.7;
+/** A ring drawn inside a side menu's entry, 26 px tall, has its round corners inside too: 18 px of each short side. */
+const WHOLE = 0.65;
 
 /** The ring of the focused control. The focus is taken away to compare, and Tab goes on from there. */
 const ringShown = async (page, blank) => sidesShown(page, blank, await page.evaluateHandle(() => document.activeElement), (el) => el.blur(), { ring: true });
@@ -552,6 +547,8 @@ test("a contrast theme: a tooltip and the box of a chart's day have an edge", as
   test.setTimeout(120_000);
   const blank = await reader(context);
   await signIn(page, "/console/gallery");
+  // A tooltip opens on the keyboard's focus only, not on one given back after a press.
+  await page.keyboard.press("Tab");
   const wrong = [];
   for await (const { panel, where } of panels(page))
     // Each opens on the keyboard's focus.

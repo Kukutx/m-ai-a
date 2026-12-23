@@ -215,6 +215,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-confirm{border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding:12px 14px;margin:4px 0 8px;background:var(--ga-surface-2)}
 .ga-confirm p{margin:0 0 4px;font-size:var(--ga-fs-xs);color:var(--ga-muted)}
 .ga-confirm b{display:block;margin-bottom:6px}
+.ga-confirm b+p{margin-bottom:8px;font-size:var(--ga-fs-sm);color:inherit}
 .ga-confirm dl{margin:0 0 10px;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:var(--ga-fs-sm)}
 .ga-confirm dt{color:var(--ga-muted)}
 .ga-confirm dd{margin:0;overflow-wrap:anywhere}
@@ -223,6 +224,8 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-handoff{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-inline-start:3px solid var(--ga-accent-ui,var(--ga-accent));background:var(--ga-surface-2);padding:10px 12px;border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--ga-radius-md);border-end-end-radius:var(--ga-radius-md);margin:6px 0;font-size:var(--ga-fs-sm)}
 /* The team's message keeps its own lines; a line in the visitor's language before it is small and grey, as notices are. */
 .ga-handoff>span{white-space:pre-line}
+/* The button to change a request's group (1.0.56): on the newest notice, while the request waits (its strip shows) or was not passed on. */
+@supports selector(:has(a)){.ga-panel:has(.ga-wait[hidden]) .ga-handoff:not(.ga-busy)>.ga-btn,.ga-msg:has(~.ga-msg .ga-handoff) .ga-handoff>.ga-btn{display:none}}
 .ga-handoff>.ga-handoff-lead{color:var(--ga-muted);font-size:var(--ga-fs-xs);margin-bottom:-4px}
 /* The office's contacts look the same wherever they show (a notice, the card while nobody can answer; 1.0.54): compact, the name in the link colour, small icons. */
 :is(.ga-handoff,.ga-contacts) a{max-width:100%;color:var(--ga-accent-link);overflow-wrap:anywhere}
@@ -250,7 +253,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* the groups to write to (1.0.55): their line, then one button each, name first and its marks under it, all starting at one
    edge; a long name without spaces breaks over lines inside the card */
 .ga-propose .ga-team-pick{margin-top:10px;color:var(--ga-fg);font-weight:600}
-.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ga-teams .ga-btn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;text-align:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .ga-teams .ga-btn>*{min-width:0;max-width:100%}
 .ga-teams .ga-btn small{font-size:var(--ga-fs-xs);opacity:.8}
 /* a list of rows to tap: 44 px and more on touch screens and phones, as the suggestions (1.0.55) */

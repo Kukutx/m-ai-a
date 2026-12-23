@@ -44,6 +44,9 @@ importers:
       '@m-ai-a/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@simplewebauthn/browser':
+        specifier: ^14.0.0
+        version: 14.0.0
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
@@ -184,6 +187,9 @@ importers:
       '@types/web-push':
         specifier: 3.6.4
         version: 3.6.4
+      esbuild:
+        specifier: ^0.28.0
+        version: 0.28.2
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4

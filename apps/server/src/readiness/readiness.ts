@@ -238,6 +238,7 @@ export async function contexts(
         webhooks: dataHooks,
         weeklyDigest,
       },
+      actions: tools(actions, a.action_ids).map((r) => ({ id: r.id, title: r.title, method: r.method, url: r.url, confirm: r.confirm })),
     });
     out.push({ w, a, ctx, confirmations: confirmationsFor(confirmations, w.id), revisions: revisionsFor(confirmations, w.id) });
   }
@@ -271,7 +272,8 @@ export interface ReadinessFilter {
 export async function widgetReadiness(d: ReadinessDeps, tenantId: string, filter: ReadinessFilter = {}): Promise<WidgetReadiness[]> {
   return (await contexts(d, tenantId, filter)).map(({ w, a, ctx, confirmations, revisions }) => {
     const items = evaluate(ctx, confirmations, undefined, revisions);
-    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev).length;
+    // What is for later (ReadinessItem.later) is not counted.
+    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev && !i.later).length;
     return {
       widgetId: w.id,
       widgetName: w.name,
@@ -334,6 +336,7 @@ function contextOf(
     suggested: { checks: Pick<Checks, "get">; items: readonly ItemCandidate[] };
     feed: ReadinessSuggestions["feed"];
     dataFlows: ReadinessDataFlows;
+    actions: NonNullable<ReadinessContext["actions"]>;
     channel?: ReadinessChannel | null;
     installation: ReadinessContext["installation"];
   },
@@ -391,6 +394,7 @@ function contextOf(
       ...(officialOn(a) ? { officialSources: true as const } : {}),
     },
     dataFlows: x.dataFlows,
+    actions: x.actions,
     template: def ? { id: def.id, ...(def.moderation !== undefined ? { moderation: def.moderation } : {}), ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}), ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}) } : null,
     tags: new Set(def?.tags ?? []),
     retentionDays: x.retention,
@@ -533,13 +537,15 @@ const WIDGET_TEXTS = [
 
 /**
  * The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in
- * visitors, the texts of the question at the first close only while visitors are asked.
+ * visitors, the texts of the question at the first close only while visitors are asked (the line on replacing the
+ * conversation kept before also after Keep in the menu, so while they can keep one).
  */
 export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
   const texts = widgetTextsOf(w);
   const t = w.theme;
   const f = w.features as Partial<WidgetRow["features"]> | undefined;
-  const asks = f?.storage === "session" && f.keep === true && f.keepAsk === true;
+  const keeps = f?.storage === "session" && f.keep === true;
+  const asks = keeps && f.keepAsk === true;
   const main: Record<(typeof WIDGET_TEXTS)[number], boolean> = {
     launcherLabel: filled(t.launcherLabel),
     teaser: filled(t.teaser),
@@ -555,7 +561,7 @@ export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
     keepAskText: asks && filled(t.keepAskText),
     keepAskYes: asks && filled(t.keepAskYes),
     keepAskNo: asks && filled(t.keepAskNo),
-    keepAskReplaces: asks && filled(t.keepAskReplaces),
+    keepAskReplaces: keeps && filled(t.keepAskReplaces),
   };
   return Object.fromEntries(
     Object.keys(texts)
@@ -628,7 +634,7 @@ export function confirmProblem(checkId: string): "unknown_check" | "not_confirma
 const keyOf = (def: CheckDef, widgetId: string) => (def.scope === "tenant" ? "" : widgetId);
 
 /**
- * Record that a person confirmed the open item, with the fingerprint and recipients of what it covers now
+ * Record that a person confirmed the item (open, or for later and outdated), with the fingerprint and recipients of what it covers now
  * (readinessItem), if the item's revision is still the one they were shown (ReadinessItem.revision). Null when
  * nothing was recorded: the widget was deleted, or a confirmation or withdrawal was recorded since (it is kept).
  */

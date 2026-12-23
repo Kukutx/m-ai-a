@@ -771,6 +771,16 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     );
   });
 
+  it("keeps a page that holds the glossary's term in its other number above a page named only by the alternative", async () => {
+    const t = await tenant([
+      { title: "Mensa", content: "Il modulo di iscrizione alla mensa si consegna a scuola." },
+      { title: "Ufficio refezione scolastica", content: "Il modulo di iscrizione si invia online." },
+    ]);
+    const q = "modulo iscrizione online mense";
+    expect((await t.save([group(["mense", "refezione scolastica"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, q)).map((x) => x.replace(/^\+/, ""))).toEqual(["Mensa", "Ufficio refezione scolastica"]);
+  });
+
   it("never lets a page named only by a broader term of the group go above the page holding the term asked, whatever words they share", async () => {
     const t = await tenant([
       {
@@ -824,7 +834,7 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     // The section matched first lacks the term; another section given with it holds it.
     const u = await tenant([
       page("Sportello al cittadino", ["## Orari\n\nOrari e telefono: orari del lunedì, orari del giovedì, orari estivi, orari festivi.", "## Anagrafe\n\nCertificati e residenza.", "## Dove\n\nPiazza del municipio 1."]),
-      { title: `Orari ${office}`, content: "Dal lunedì al venerdì, la mattina, nei giorni feriali scritti alla porta dell'ufficio e sul sito del comune. Telefono 0123 456." },
+      { title: office, content: "Orari: dal lunedì al venerdì, la mattina, nei giorni feriali scritti alla porta dell'ufficio e sul sito del comune. Telefono 0123 456." },
     ]);
     const before = await find(u.tenantId, "orari telefono anagrafe");
     expect(before[0]).toMatchObject({ title: "Sportello al cittadino", matched: { heading: "Sportello al cittadino › Orari" } });
@@ -834,7 +844,7 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     // Another section given with it names the office as the mover does: as many of the question's terms, it stays above.
     const v = await tenant([
       page("Sportello al cittadino", ["## Orari\n\nOrari: lunedì e giovedì. Orari estivi: solo il lunedì. Orari festivi: chiuso.", `## ${office}\n\nCertificati e residenza.`, "## Dove\n\nPiazza del municipio 1."]),
-      { title: `Orari ${office}`, content: "Dal lunedì al venerdì." },
+      { title: office, content: "Orari: dal lunedì al venerdì, la mattina, nei giorni feriali scritti alla porta dell'ufficio." },
     ]);
     expect((await find(v.tenantId, r))[0]).toMatchObject({ title: "Sportello al cittadino", matched: { heading: "Sportello al cittadino › Orari" } });
     expect((await v.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
@@ -842,13 +852,13 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     // The page given whole holds the term in another section and fewer of the question's words than the office's page:
     // the term keeps it above, and the office comes second.
     const w = await tenant([
-      page("Sportello al cittadino", ["## Orari\n\nOrari e telefono: orari del lunedì, orari del giovedì, orari estivi, telefono 0123 999.", "## Anagrafe\n\nCertificati e residenza.", "## Dove\n\nPiazza del municipio 1."]),
-      { title: `Orari ${office}`, content: "Dal lunedì al venerdì. Telefono 0123 456. Email: scrivere all'ufficio dal modulo del sito." },
+      page("Permessi comunali", ["## Sosta\n\nSosta riservata ai disabili: sosta per disabili in centro, sosta per disabili alla stazione.", "## Anagrafe\n\nCertificati e residenza.", "## Dove\n\nPiazza del municipio 1."]),
+      { title: office, content: "Permessi di sosta per disabili: si ritirano allo sportello, la mattina, nei giorni feriali scritti alla porta dell'ufficio. Telefono 0123 456." },
     ]);
-    const e = "orari telefono email anagrafe";
-    expect((await find(w.tenantId, e))[0]).toMatchObject({ title: "Sportello al cittadino", matched: { heading: "Sportello al cittadino › Orari" } });
+    const e = "permessi sosta disabili telefono anagrafe";
+    expect((await find(w.tenantId, e))[0]).toMatchObject({ title: "Permessi comunali", matched: { heading: "Permessi comunali › Sosta" } });
     expect((await w.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
-    expect(marked(await find(w.tenantId, e)).slice(0, 2)).toEqual(["Sportello al cittadino", `Orari ${office}`]);
+    expect(marked(await find(w.tenantId, e)).slice(0, 2)).toEqual(["Permessi comunali", office]);
   });
 
   it("moves nothing above a page that holds the glossary's term itself when the question has no other words", async () => {
@@ -919,14 +929,14 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(after.slice(1)).toEqual(before.filter((x) => x !== "Municipality office"));
     // The question's own word in a title: that page's place is the search's, and none goes above it by the glossary.
     const r = await tenant([
-      { title: "Library", content: "Opening hours, opening hours: nine to twelve. Opening hours in summer: nine to eleven." },
-      { title: "Registry at the municipality office", content: "Opening hours: Thursday." },
-      { title: "Municipality office", content: "Opening hours: Monday to Friday." },
+      { title: "Passport photo size", content: "The photo is recent and has a light background." },
+      { title: "Registry at the municipality office", content: "Bring your old passport to the desk on the ground floor, and a recent photo of the right size." },
+      { title: "Municipality office", content: "Appointments are on Monday morning. We check the size of the photo before we send the passport on." },
     ]);
-    const listed = marked(await find(r.tenantId, "registry opening hours"));
-    expect(listed.indexOf("Registry at the municipality office")).toBeGreaterThan(listed.indexOf("Library"));
+    const listed = marked(await find(r.tenantId, "registry passport photo size"));
+    expect(listed).toEqual(["Passport photo size", "Registry at the municipality office", "Municipality office"]);
     expect((await r.save([group(["registry", "municipality office"])])).status).toBe(200);
-    expect(marked(await find(r.tenantId, "registry opening hours"))).toEqual(listed);
+    expect(marked(await find(r.tenantId, "registry passport photo size"))).toEqual(listed);
     // One that lacks a word of the question («summer») stays where the search put it.
     const u = await tenant([
       { title: "Opening hours", content: "Opening hours, opening hours: nine to twelve." },

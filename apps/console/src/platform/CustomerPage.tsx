@@ -22,6 +22,7 @@ import { LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
 import { GrantsList } from "./GrantsPage";
+import { Half, Halves } from "./Halves";
 import { type Customer, ShareBar, StatusBadge, signals } from "./health";
 import { CeilingValue, LifecycleNotice, LifecycleSection, Recoveries } from "./lifecycle";
 import { LogList } from "./LogPage";
@@ -148,52 +149,56 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
   const list = signals(i18n, h);
   const tokens30 = c.usage.inputTokens + c.usage.outputTokens;
   return (
-    <div className="flex flex-col gap-6">
-      <ManagementCard customer={c} />
-      {list.length ? (
-        <Alert variant="warning">
-          <Info />
-          <AlertTitle>{t("Needs a look")}</AlertTitle>
-          <AlertDescription>
-            <ul className="flex flex-col gap-1">
-              {list.map((s) => (
-                <li key={s.text}>
-                  <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: c.id, tab: s.tab }} className="underline underline-offset-4">
-                    {s.text}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          <CircleCheck aria-hidden="true" className="size-4 text-success" />
-          {t("All in order: no site blocked, no source failing, every owner with two-step verification.")}
-        </p>
-      )}
-      <section aria-label={t("Figures")} className="@container/figures">
-        <div className="grid grid-cols-1 gap-4 @lg/figures:grid-cols-2 @4xl/figures:grid-cols-4">
-          <Figure title={t("Conversations, last 30 days")} value={f.num(c.usage.conversations)} />
-          <Figure title={t("Tokens, last 30 days")} value={compact(lang, tokens30)} detail={t("{0} in, {1} out", compact(lang, c.usage.inputTokens), compact(lang, c.usage.outputTokens))} />
-          <Figure title={t("Tokens today")} value={compact(lang, h.tokensToday)} detail={h.budgetUsedToday !== null ? t("Fullest site: {0} of its budget", f.share(h.budgetUsedToday, 1)) : t("No daily budget")} />
-          <Figure title={t("Waiting for a person")} value={f.num(h.handoffsWaiting)} detail={t("Visitors who asked for a person, now")} />
-        </div>
-      </section>
-      <FactList
-        label={t("Activity")}
-        facts={[
-          { name: t("Last conversation"), value: h.lastConversationAt ? <When iso={h.lastConversationAt} /> : t("None yet") },
-          { name: t("Last console sign-in"), value: h.lastSignInAt ? <When iso={h.lastSignInAt} /> : t("Nobody signed in yet") },
-          {
-            name: t("Sources"),
-            value: h.failingSources.count
-              ? `${counted(i18n, h.failingSources.count, msg("{0} source failing"), msg("{0} sources failing"))}${h.failingSources.since ? ` · ${t("since {0}", day(lang, h.failingSources.since))}` : ""}`
-              : t("None failing"),
-          },
-          { name: t("Figures computed"), value: <When iso={h.computedAt} /> },
-        ]}
-      />
+    <div className="flex flex-col gap-8">
+      <Halves>
+        <ManagementCard customer={c} />
+        {list.length ? (
+          <Alert variant="warning" className="content-start">
+            <Info />
+            <AlertTitle>{t("Needs a look")}</AlertTitle>
+            <AlertDescription>
+              <ul className="flex flex-col gap-1">
+                {list.map((s) => (
+                  <li key={s.text}>
+                    <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: c.id, tab: s.tab }} className="underline underline-offset-4">
+                      {s.text}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
+            {t("All in order: no site blocked, no source failing, every owner with two-step verification.")}
+          </p>
+        )}
+      </Halves>
+      <Halves>
+        <section aria-label={t("Figures")} className="@container/figures">
+          <div className="grid h-full grid-cols-1 gap-4 @lg/figures:grid-cols-2 @4xl/figures:grid-cols-4 wide-page:@4xl/figures:grid-cols-2">
+            <Figure title={t("Conversations, last 30 days")} value={f.num(c.usage.conversations)} />
+            <Figure title={t("Tokens, last 30 days")} value={compact(lang, tokens30)} detail={t("{0} in, {1} out", compact(lang, c.usage.inputTokens), compact(lang, c.usage.outputTokens))} />
+            <Figure title={t("Tokens today")} value={compact(lang, h.tokensToday)} detail={h.budgetUsedToday !== null ? t("Fullest site: {0} of its budget", f.share(h.budgetUsedToday, 1)) : t("No daily budget")} />
+            <Figure title={t("Waiting for a person")} value={f.num(h.handoffsWaiting)} detail={t("Visitors who asked for a person, now")} />
+          </div>
+        </section>
+        <FactList
+          label={t("Activity")}
+          facts={[
+            { name: t("Last conversation"), value: h.lastConversationAt ? <When iso={h.lastConversationAt} /> : t("None yet") },
+            { name: t("Last console sign-in"), value: h.lastSignInAt ? <When iso={h.lastSignInAt} /> : t("Nobody signed in yet") },
+            {
+              name: t("Sources"),
+              value: h.failingSources.count
+                ? `${counted(i18n, h.failingSources.count, msg("{0} source failing"), msg("{0} sources failing"))}${h.failingSources.since ? ` · ${t("since {0}", day(lang, h.failingSources.since))}` : ""}`
+                : t("None failing"),
+            },
+            { name: t("Figures computed"), value: <When iso={h.computedAt} /> },
+          ]}
+        />
+      </Halves>
     </div>
   );
 }
@@ -213,26 +218,34 @@ function PeopleTab({ customer: c }: { customer: Customer }) {
   const f = formats(lang);
   const h = c.health;
   if (!h) return <NoHealth />;
+  const whose = (
+    <p className="flex max-w-prose items-start gap-2 text-sm text-muted-foreground">
+      <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      {t("Names and addresses are the customer's: you see them only inside a support access an owner approved. An owner signing in through single sign-on gets two-step verification from the organisation's identity provider and is not counted here.")}
+    </p>
+  );
+  const recovery = can("platform:recovery");
   return (
-    <div className="flex flex-col gap-4">
-      <FactList
-        label={t("People")}
-        facts={[
-          { name: t("People who can sign in"), value: f.num(h.people.active) },
-          { name: t("Owners"), value: h.people.owners ? f.num(h.people.owners) : <Badge variant="attention">{t("No owner")}</Badge> },
-          {
-            name: t("Owners without two-step verification"),
-            value: h.people.ownersWithoutSecondFactor ? <Badge variant="attention">{f.num(h.people.ownersWithoutSecondFactor)}</Badge> : t("None"),
-          },
-          { name: t("Last console sign-in"), value: h.lastSignInAt ? <When iso={h.lastSignInAt} /> : t("Nobody signed in yet") },
-        ]}
-      />
-      <p className="flex max-w-prose items-start gap-2 text-sm text-muted-foreground">
-        <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        {t("Names and addresses are the customer's: you see them only inside a support access an owner approved. An owner signing in through single sign-on gets two-step verification from the organisation's identity provider and is not counted here.")}
-      </p>
-      {can("platform:recovery") ? <Recoveries customer={c} /> : null}
-    </div>
+    <Halves>
+      <Half>
+        <Section title={t("People")}>
+          <FactList
+            label={t("People")}
+            facts={[
+              { name: t("People who can sign in"), value: f.num(h.people.active) },
+              { name: t("Owners"), value: h.people.owners ? f.num(h.people.owners) : <Badge variant="attention">{t("No owner")}</Badge> },
+              {
+                name: t("Owners without two-step verification"),
+                value: h.people.ownersWithoutSecondFactor ? <Badge variant="attention">{f.num(h.people.ownersWithoutSecondFactor)}</Badge> : t("None"),
+              },
+              { name: t("Last console sign-in"), value: h.lastSignInAt ? <When iso={h.lastSignInAt} /> : t("Nobody signed in yet") },
+            ]}
+          />
+          {recovery ? whose : null}
+        </Section>
+      </Half>
+      <Half>{recovery ? <Recoveries customer={c} /> : whose}</Half>
+    </Halves>
   );
 }
 
@@ -247,13 +260,14 @@ function SitesTab({ customer: c }: { customer: Customer }) {
       head: t("Site"),
       cell: (s) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium wrap-anywhere">{s.name}</span>
+          <span className="font-medium break-words">{s.name}</span>
           <span className="text-sm text-muted-foreground">{s.kind === "channel" ? t("Messaging channel") : t("Website")}</span>
         </div>
       ),
     },
     {
       head: t("State"),
+      glance: true,
       cell: (s) => (s.paused ? <Badge variant="neutral">{t("Paused")}</Badge> : <Badge variant="success">{t("Running")}</Badge>),
     },
     { head: t("Readiness"), stack: true, cell: (s) => <Readiness site={s} /> },
@@ -277,7 +291,7 @@ function SitesTab({ customer: c }: { customer: Customer }) {
   ];
   return (
     <Section title={t("Sites")} description={t("Each site's readiness check, as the customer's own Overview shows it, and its tokens today against its daily budget.")}>
-      <DataTable label={t("Sites")} rows={sites} rowKey={(s) => s.id} columns={columns} />
+      <DataTable label={t("Sites")} rows={sites} rowKey={(s) => s.id} columns={columns} fill />
     </Section>
   );
 }
@@ -305,10 +319,12 @@ function UsageTab({ customer: c }: { customer: Customer }) {
   const f = formats(lang);
   const h: TenantHealth | undefined = c.health;
   const ceiling = c.dailyTokenCeiling;
-  const facts: Fact[] = [
+  const month: Fact[] = [
     { name: t("Conversations, last 30 days"), value: f.num(c.usage.conversations) },
     { name: t("Tokens in, last 30 days"), value: f.num(c.usage.inputTokens) },
     { name: t("Tokens out, last 30 days"), value: f.num(c.usage.outputTokens) },
+  ];
+  const today: Fact[] = [
     ...(h ? [{ name: t("Tokens today"), value: f.num(h.tokensToday) }] : []),
     {
       name: t("Daily ceiling for the whole organisation"),
@@ -317,7 +333,7 @@ function UsageTab({ customer: c }: { customer: Customer }) {
           customer={c}
           used={
             ceiling && h ? (
-              <span className="flex max-w-72 items-center gap-2 text-sm text-muted-foreground">
+              <span className="flex w-72 max-w-full items-center gap-2 text-sm text-muted-foreground">
                 <ShareBar share={h.tokensToday / ceiling} />
                 <span className="shrink-0">{t("{0} used today", f.share(h.tokensToday, ceiling))}</span>
               </span>
@@ -330,7 +346,14 @@ function UsageTab({ customer: c }: { customer: Customer }) {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <FactList label={t("Usage")} facts={facts} />
+      <Halves>
+        <Section title={t("Last 30 days")}>
+          <FactList label={t("Last 30 days")} facts={month} />
+        </Section>
+        <Section title={t("Today")}>
+          <FactList label={t("Today")} facts={today} />
+        </Section>
+      </Halves>
       <p className="max-w-prose text-sm text-muted-foreground">
         {t("Tokens count every answer, deleted conversations included, by UTC day. A cost estimate comes when the installation's models have prices.")}
       </p>
@@ -362,12 +385,18 @@ function SettingsTab({ customer: c }: { customer: Customer }) {
     { name: t("Last changed"), value: fullTime(lang, c.updatedAt) },
   ];
   return (
-    <div className="flex flex-col gap-8">
-      <FactList label={t("Settings")} facts={facts} />
-      <LifecycleSection customer={c} />
-      <Section title={t("Console sign-in")} description={t("The customer's sign-in rule, within the floor this installation sets for everyone.")}>
-        <SignInPolicyFacts tenantId={c.id} />
-      </Section>
-    </div>
+    <Halves>
+      <Half>
+        <Section title={t("Customer")}>
+          <FactList label={t("Customer")} facts={facts} />
+        </Section>
+        <LifecycleSection customer={c} />
+      </Half>
+      <Half>
+        <Section title={t("Console sign-in")} description={t("The customer's sign-in rule, within the floor this installation sets for everyone.")}>
+          <SignInPolicyFacts tenantId={c.id} />
+        </Section>
+      </Half>
+    </Halves>
   );
 }

@@ -690,7 +690,8 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     // What the «Yes» in the chat runs, once the question is checked (channelsExtras.test.ts).
     const channels = s.channels!;
     const chat = await channels["context"](thread as never);
-    await past("memories WHERE id = 'mem_limits_0001'", () => channels["eraseData"](chat!));
+    const yes = { id: "cin_limits_0001", kind: "choice", text: "yes", sent_at: new Date() } as never;
+    await past("memories WHERE id = 'mem_limits_0001'", () => channels["eraseData"](chat!, yes, { at: new Date(0).toISOString(), choices: [], old: false }, []));
     expect(await sql`SELECT id FROM channel_threads WHERE widget_id = ${widget.id}`).toEqual([{ id: stays }]);
     expect(await sql`SELECT 1 FROM memories WHERE id = 'mem_limits_0001'`).toHaveLength(0);
 

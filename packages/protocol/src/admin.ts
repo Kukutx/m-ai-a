@@ -522,6 +522,25 @@ export const TeamLabel = z.enum(["groups", "offices"]);
 export type TeamLabel = z.infer<typeof TeamLabel>;
 
 /**
+ * Who chooses a request's group (1.0.56): `visitor` (the default, and every organization's before 1.0.56), on the card that
+ * lists the groups; `auto`, the server, by the topics and the sentence of each group: the request goes to the group that
+ * clearly fits what the visitor wrote, they read which one and may change it while nobody has taken it. When no group fits
+ * clearly, or two do, the visitor is asked as with `visitor`.
+ */
+export const TeamChoice = z.enum(["visitor", "auto"]);
+export type TeamChoice = z.infer<typeof TeamChoice>;
+
+/** The most topics on one group (1.0.56), and the longest. */
+export const MAX_TEAM_TOPICS = 100;
+export const TEAM_TOPIC_MAX = 60;
+
+/** A group's topics: each on one line, one of each (any letter case, the first kept). */
+export const TeamTopics = z
+  .array(VisibleLine().min(1).max(TEAM_TOPIC_MAX))
+  .max(MAX_TEAM_TOPICS)
+  .transform((list) => list.filter((t, i) => list.findIndex((o) => o.toLowerCase() === t.toLowerCase()) === i));
+
+/**
  * A group's own hours (1.0.55): its week and its exceptions, as operator hours have them (same checks). What a request
  * outside them gets (`outsideHours`, `message`) stays the organization's. Null on the group: the organization's hours.
  */
@@ -556,6 +575,8 @@ export const Team = z.object({
   name: z.string(),
   /** One sentence on what it handles: the assistant proposes a group from it, and visitors never see it. */
   description: z.string(),
+  /** The topics it handles (1.0.56), as an administrator wrote them («identity card»): with `auto`, a request about one goes to it. */
+  topics: z.array(z.string()),
   hours: TeamHours.nullable(),
   contacts: TeamContacts.nullable(),
   /** Console users in it (those who may reply to visitors). */
@@ -564,24 +585,39 @@ export const Team = z.object({
   revision: z.number().int(),
   updatedAt: Timestamp,
   status: TeamStatus,
+  /**
+   * Only in the list (GET /v1/admin/teams, 1.0.56): the requests first sent to it in the list's `days`, by the visitor's
+   * choice or automatically, and how many of them `stayed`: moved neither by the visitor nor by a person.
+   */
+  requests: z.object({ sent: z.number().int(), stayed: z.number().int() }).optional(),
 });
 export type Team = z.infer<typeof Team>;
 
 /**
- * GET /v1/admin/teams: the word for groups and the groups, in their order; `people`, for those who may change groups,
- * who may be a member (the people of the organization who may reply to visitors, enabled), by the name the console shows.
+ * GET /v1/admin/teams: the word for groups, who chooses one (`choice`, 1.0.56) and the groups, in their order; `people`, for
+ * those who may change groups, who may be a member (the people of the organization who may reply to visitors, enabled), by
+ * the name the console shows; `days` (1.0.56): the days each group's `requests` are counted over (`?days=`, 30 by default).
  */
-export const TeamList = z.object({ label: TeamLabel, teams: z.array(Team), people: z.array(z.object({ id: Id, name: z.string() })).optional() });
+export const TeamList = z.object({
+  label: TeamLabel,
+  choice: TeamChoice,
+  days: z.number().int(),
+  teams: z.array(Team),
+  people: z.array(z.object({ id: Id, name: z.string() })).optional(),
+});
 export type TeamList = z.infer<typeof TeamList>;
 
 /**
  * POST /v1/admin/teams and PUT /v1/admin/teams/{id}: a group, whole. A name already used (any letter case) is refused
- * with 409 `team_name`; a member who cannot reply to visitors, or not of this organization, with 400 `team_member`.
+ * with 409 `team_name`; a member who cannot reply to visitors, or not of this organization, with 400 `team_member`; a
+ * topic that names no subject («information»), so no request could be told by it, with 400 `team_topic` (1.0.56).
  */
 export const TeamInput = z
   .object({
     name: VisibleLine().min(1).max(60),
     description: z.string().trim().max(200).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).default(""),
+    /** The topics it handles (1.0.56), none needed. Omitted on create: none; on update: unchanged. */
+    topics: TeamTopics.optional(),
     hours: TeamHours.nullable().default(null),
     /** All three empty is the same as null: the assistant's contacts. */
     contacts: TeamContacts.nullable().default(null),
@@ -590,8 +626,10 @@ export const TeamInput = z
   .extend(EditRevision);
 export type TeamInput = z.infer<typeof TeamInput>;
 
-/** PUT /v1/admin/team-settings: the word for groups. */
-export const TeamSettingsInput = z.object({ label: TeamLabel });
+/** PUT /v1/admin/team-settings: the word for groups and who chooses one (1.0.56); a field left out is unchanged, one is needed. */
+export const TeamSettingsInput = z
+  .object({ label: TeamLabel.optional(), choice: TeamChoice.optional() })
+  .refine((v) => v.label !== undefined || v.choice !== undefined, "give label or choice");
 export type TeamSettingsInput = z.infer<typeof TeamSettingsInput>;
 
 /** PUT /v1/admin/teams/order: the groups' ids, first to last (others keep their place after them). */
@@ -599,13 +637,14 @@ export const TeamOrder = z.object({ ids: z.array(Id).min(1).max(MAX_TEAMS) });
 
 /**
  * What happened to a request's group (1.0.55), oldest first: `proposed`, the assistant proposed `team` on a card;
- * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal;
- * `transferred`, a person (`actor`) moved it from `from` to `team` (null: the general queue) with `note`. Names are as
- * they were then.
+ * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal, or (1.0.56,
+ * with `from`) changed to it the group their request had gone to by itself; `assigned` (1.0.56), the request went to `team` by
+ * itself (`auto`), `note` being the topic that showed it, if one did; `transferred`, a person (`actor`) moved it from `from` to
+ * `team` (null: the general queue) with `note`. Names are as they were then.
  */
 export const TeamEvent = z.object({
   id: Id,
-  kind: z.enum(["proposed", "chosen", "transferred"]),
+  kind: z.enum(["proposed", "chosen", "assigned", "transferred"]),
   team: z.object({ id: Id, name: z.string() }).nullable(),
   from: z.object({ id: Id, name: z.string() }).nullable(),
   /** With `chosen`: the group proposed then, if any. */
@@ -1294,7 +1333,7 @@ export const PrivacyAckSettings = z.object({
   /**
    * What else waits for the acknowledgement (1.0.46), besides questions, requests for a person, messages to them and
    * uploads, which always do: `conversation` (starting one), `search` (POST /v1/search and the help center's search).
-   * Absent or empty = neither; the data protection officer decides. Not part of the version: visitors are not asked again.
+   * Absent or empty = neither. Not part of the version: visitors are not asked again.
    */
   alsoBefore: z
     .array(z.enum(PRIVACY_ACK_ALSO_BEFORE))
@@ -1605,7 +1644,8 @@ export const Widget = z.object({
     storage: WidgetStorage.optional(),
     /**
      * With `storage: "session"` (1.0.49): the chat's menu lets visitors keep the conversation on their device for
-     * `keepDays`, so it reopens after the browser is closed; only the conversations they chose. Absent = false.
+     * `keepDays`, so it reopens after the browser is closed; only the conversation they chose, one at a time, each under
+     * an anonymous id of its own. Absent = false.
      */
     keep: z.boolean().optional(),
     /** Absent = KEEP_DAYS_DEFAULT (7). */
@@ -2680,8 +2720,8 @@ export const ModelConnection = z.object({
   contextTokens: z.number().int().nullable(),
   enabled: z.boolean(),
   /**
-   * An outside service trusted with the data of `private` assistants: a contracted provider your
-   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
+   * An outside service trusted with the data of `private` assistants: a contracted provider that
+   * may receive them. Without it, a model outside this network cannot serve `private`. It holds for
    * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
    * the key saved then: a change that sends another key (a new one, or `null` to remove it) drops it too, unless it sets it again; the
    * key stored sent again changes nothing (1.0.55).
@@ -2768,7 +2808,8 @@ export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
  * out, no check, as before. Otherwise 409 `conflict` and nothing is saved:
  * - `expectedProvider` and `expectedBaseUrl` (as read; null for the provider's own API): where its calls go. Another
  *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
- *   never lands on a server it was not given for.
+ *   never lands on a server it was not given for. A change of `apiKey` that leaves them out is held to where the calls
+ *   went when the request arrived (1.0.56).
  * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
  *   `details: { reason: "key_changed" }`.
  * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
@@ -3027,15 +3068,15 @@ export const PushSubscriptionInput = z.object({
 });
 export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
 
-/** Alerts on this computer for the signed-in person (1.0.55). */
+/** Alerts on this device for the signed-in person (1.0.55). */
 export const MyAlerts = z.object({
   /** Whether the server sends alerts while the console is closed (Web Push); false: only while a console tab is open. */
   push: z.boolean(),
   /** The server's public key, for PushManager.subscribe; null without push. */
   publicKey: z.string().nullable(),
-  /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
+  /** Whether this sign-in has a device registered (this browser, as far as the server knows). */
   device: z.boolean(),
-  /** When the push service last accepted an alert for that computer; null: none yet, or none registered. */
+  /** When the push service last accepted an alert for that device; null: none yet, or none registered. */
   lastSentAt: Timestamp.nullable(),
   /** Alerts in a row its push service did not accept (unreachable from the server, or refused); 0 after one it accepts. */
   failures: z.number().int(),
@@ -3231,7 +3272,11 @@ export const ActionInput = z.object({
   method: ActionFields.method.default("POST"),
   url: ActionFields.url,
   headers: ActionFields.headers.default({}),
-  confirm: ActionFields.confirm.default(false),
+  /**
+   * Ask the visitor before each call. Left out, it follows the method (1.0.57): an action that writes (POST, PUT, PATCH,
+   * DELETE) asks, a GET does not. An administrator may still turn it off, such as for a POST that only reads.
+   */
+  confirm: ActionFields.confirm.optional(),
   requireUser: ActionFields.requireUser.default(false),
   timeoutMs: ActionFields.timeoutMs.default(10_000),
   enabled: ActionFields.enabled.default(true),
@@ -3544,13 +3589,19 @@ export const BRAND_LOGO_MAX_BYTES = 200 * 1024;
 /** One line of visible text (see VisibleLine). */
 const BrandText = (max: number) => VisibleLine().min(1).max(max);
 
+/** An e-mail address after `before`: one @, and a dot inside its host. Read in one pass, however long the text. */
+const isMailbox = (value: string, before: RegExp, name: RegExp): boolean => {
+  const [user, host, ...rest] = value.replace(before, "").split("@");
+  return !rest.length && name.test(user!) && host !== undefined && /^[^\s/?#]+$/.test(host) && /.\../.test(host);
+};
+
 /**
  * A contact that looks like a link must be safe to open: https:// or mailto: (or a bare e-mail address).
  * Any other text (an office, a phone extension) is kept as plain text.
  */
 export function isSafeContact(value: string): boolean {
   if (/\s/.test(value)) return true;
-  if (/^mailto:/i.test(value)) return /^mailto:[^\s@/?#]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value);
+  if (/^mailto:/i.test(value)) return isMailbox(value, /^mailto:/i, /^[^\s/?#]+$/);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^(javascript|vbscript|data|file|blob):/i.test(value)) return true;
   return /^https:\/\//i.test(value) && isWebUrl(value);
 }
@@ -3908,6 +3959,11 @@ export const TenantSettings = z.object({
       dailyTokenBudget: z.number().int().nullable(),
       /** The installation's mascot pictures for the `mascot` design (1.0.55); absent from older servers. */
       mascot: MascotPictures.optional(),
+      /**
+       * The floor of answers that only quote passages (QUOTES_MIN_RELEVANCE), used by assistants that set none (1.0.56);
+       * absent from older servers.
+       */
+      quotesMinRelevance: z.number().min(0).max(1).optional(),
     })
     .optional(),
   /** How the admin console looks: name, logo, accent colour, support contact. */
@@ -3946,7 +4002,7 @@ export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
 
 /** A security contact for security.txt (RFC 9116): an e-mail address (optionally `mailto:`) or an https:// page. */
 export const isSecurityContact = (value: string): boolean =>
-  /^(?:mailto:)?[^\s@/?#:]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
+  isMailbox(value, /^mailto:/i, /^[^\s/?#:]+$/) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
 
 /**
  * The vendor's identity and commitments, for the documents a data-protection officer or a tender asks for
@@ -4171,6 +4227,12 @@ export const Overview = z.object({
      * `kind`: a `channel` is paused while it is switched off (1.0.53; absent before: read it as `website`).
      */
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
+    /**
+     * A request for a person made now, within the operator hours, would be heard by nobody with the console closed
+     * (1.0.56): no alert on a device, no webhook, no e-mail. Always false outside the hours and while requests are off.
+     * Only for those who manage people, never through support access; absent for others and when the server sends no alerts.
+     */
+    nobodyAlerted: z.boolean().optional(),
   }),
 });
 export type Overview = z.infer<typeof Overview>;
@@ -4510,6 +4572,8 @@ export type OwnerAction = z.infer<typeof OwnerAction>;
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(320));
 
+/** The platform roles, from most to least privileged (platform.ts says what each may do). */
+export const PLATFORM_ROLES = ["platform_owner", "operations", "support", "billing", "viewer"] as const;
 export const ConsoleUser = z.object({
   id: Id,
   email: z.string(),
@@ -4538,6 +4602,17 @@ export const ConsoleUser = z.object({
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
+  /**
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a device
+   * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
+   * there arrived). Never through support access; absent when the server sends no alerts.
+   */
+  alertsOn: z.boolean().optional(),
+  /**
+   * Only for the platform organization's people (1.0.56): the platform role they hold, which `role` does not say (it is
+   * always `viewer` for them). Read-only here: `PATCH /v1/platform/operators/{id}` changes it.
+   */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */
@@ -4632,6 +4707,8 @@ export const Me = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   role: Role,
+  /** Only for an operator of the platform organization (1.0.56): their platform role; `role` is always `viewer` for them. */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
   permissions: z.array(Permission),
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
@@ -4658,8 +4735,11 @@ export const Me = z.object({
    * an installation with one organization), else null; absent from older servers.
    */
   brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional(), frame: ConsoleFrameShown.nullable().optional() }),
-  /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
-  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
+  /**
+   * The organization's groups of people who answer requests (1.0.55): the word the console uses for them, how many there
+   * are and how many of them the caller belongs to (`mine`, 1.0.56; none for an API key).
+   */
+  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int(), mine: z.number().int().optional() }).optional(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -4790,7 +4870,7 @@ export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
 /**
  * POST /auth/forgot-password. `console` (1.0.55): the console it was asked from; the link opens the new console only for
- * `new` while its preview is on, else the classic one.
+ * `new` where that one is served to the person (since 1.0.57 also to the provider's staff alone), else the classic one.
  */
 export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice, console: z.enum(["classic", "new"]).optional() });
 
@@ -5190,6 +5270,8 @@ export const RunTrace = z.object({
     startedMs: z.number().int(),
     durationMs: z.number().int().nullable(),
     isError: z.boolean().nullable(),
+    /** The step may have been done, but no clear answer came back (1.0.57); `isError` is true too. Absent otherwise. */
+    outcome: z.literal("unknown").optional(),
   })),
   handoff: z.boolean(),
   /** The run offered the visitor a person (the Yes/No card, 1.0.47) instead of handing over. Absent otherwise. */
@@ -5316,7 +5398,8 @@ export const ReadinessConfirmation = z.object({
   /**
    * True when what it confirmed has changed since (the notice's text, the privacy address, the models the
    * assistant uses…, as each check lists in docs/operations.md): the item is open again until a person confirms it
-   * again. Absent before 1.0.43.
+   * again; one for later (`later`) stays confirmed and can be confirmed again as it is now. A confirmation from before
+   * 1.0.43 does not say what it covered: true, except for one for later (1.0.57). Absent before 1.0.43.
    */
   outdated: z.boolean().optional(),
 });
@@ -5339,11 +5422,17 @@ export const ReadinessItem = z.object({
   params: z.record(z.string(), z.unknown()),
   /** Where it is fixed: a console page (`#/<page>`) and the item to open there, if any. */
   fix: z.object({ page: z.string(), id: z.string().nullable() }),
+  /**
+   * For later (1.0.57): nothing waits for it. Shown apart from the rest, never counted in `open`, and once confirmed it
+   * stays `confirmed` (`confirmation.outdated` still says when what it covered has changed since). Absent: an ordinary item.
+   */
+  later: z.boolean().optional(),
   /** The confirmation that holds (state `confirmed`), or one that no longer does (`outdated: true`, state `todo`); null otherwise. */
   confirmation: ReadinessConfirmation.nullable(),
   /**
-   * What a confirmation given now would cover, for an item a person can confirm now (open, manual or
-   * confirmable); null otherwise. Send it back with the confirmation: it then covers what was shown.
+   * What a confirmation given now would cover, for an item a person can confirm now (manual or confirmable, and open; one
+   * for later also while its confirmation is `outdated`, 1.0.57); null otherwise. Send it back with the confirmation: it
+   * then covers what was shown.
    */
   fingerprint: z.string().nullable(),
   /**
@@ -5364,7 +5453,7 @@ export const WidgetReadiness = z.object({
   /** No blocking item is open. */
   ready: z.boolean(),
   open: z.object({ blocking: z.number().int(), advice: z.number().int() }),
-  /** Open blocking items first, then open advice, then the rest; each group in the checks' order. */
+  /** Open blocking items first, then open advice, then the rest, then those for later; each group in the checks' order. */
   items: z.array(ReadinessItem),
   checkedAt: Timestamp,
 });

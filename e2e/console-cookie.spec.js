@@ -3,10 +3,13 @@
 // asks to confirm again), a copy of a tab whose sign-in moved goes on with the cookie, the remembered choice forwards a
 // new sign-in, and signing out clears the cookie. The page never holds the cookie's token. When someone else's session
 // is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before (the same
-// person whose sites changed, with something typed, is asked by the browser first); a late refusal
-// of a request sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session
-// ended asks again at the next refused request, and what was typed stays.
-import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+// person whose sites changed, with something typed, is asked by the browser first), and goes on by itself, with what was
+// typed, when it was refused before the same person signed in again elsewhere, but not over a password being typed or sent
+// there, and none of it ends up in the page; a late refusal of a request sent before the tab found that session ends
+// nothing. "Sign in again" closed with Esc after the session ended asks again at the next refused request, and what was
+// typed stays.
+import { randomUUID } from "node:crypto";
+import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, fromSources, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
 /** The waiting count the console reads in the background. */
@@ -51,7 +54,7 @@ async function tryNewConsole(page) {
  * names them by their address, which tells two of them apart.
  */
 async function editorWithPassword(request, baseURL) {
-  const email = `cookie-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+  const email = `cookie-${randomUUID()}@example.com`;
   const res = await admin(request, "POST", "/users", { email, role: "editor" });
   expect(res.status(), await res.text()).toBe(201);
   const link = await (await admin(request, "POST", `/users/${(await res.json()).id}/password-link`, { purpose: "invite", send: false })).json();
@@ -104,6 +107,7 @@ async function passwordSignIn(page, email) {
 }
 
 test("an admin key moves into the cookie; the classic console runs on it, and a new key asks for the key again", async ({ page, context }) => {
+  await fromSources(page);
   // What the page still waits for when the key is handed over is cancelled before: it would come back refused.
   // The order is the page's own (fetch as the page calls it), held over the move to the new console.
   const order = [];
@@ -134,6 +138,16 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
   await expect(title(page)).toHaveText(/Assistants/);
   await expect(page.locator(".login")).toHaveCount(0);
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+  // The way back to the new console is in the menu, beside Help, and no longer an offer in the account's menu.
+  const back = page.locator(".side").getByRole("button", { name: "New console" });
+  await expect(back).toHaveAttribute("title", "Back to the new console");
+  await page.locator("details.account summary").click();
+  await expect(page.getByRole("button", { name: "Try the new console" })).toBeHidden();
+  await page.locator("details.account summary").click();
+  await back.click();
+  await page.waitForURL(/\/console\//);
+  await page.goBack();
+  await expect(title(page)).toHaveText(/Assistants/);
   // A write that gives no way in.
   const made = await pageApi(page, "POST", "/assistants", { name: "Cookie assistant" });
   expect(made.name).toBe("Cookie assistant");
@@ -169,6 +183,7 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
 });
 
 test("a password sign-in moves into the cookie; a copy of its tab goes on there; the choice forwards the next sign-in", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   const email = await editorWithPassword(request, baseURL);
   await passwordSignIn(page, email);
   const token = await page.evaluate((k) => sessionStorage.getItem(k), KEY);
@@ -244,6 +259,7 @@ test("a tab on the cookie checks when looked at again: someone else's session re
 });
 
 test("the same person signed in again after their role or sites were lowered: an open tab is drawn afresh for them", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -282,11 +298,297 @@ test("the same person signed in again after their role or sites were lowered: an
   expect(await page.evaluate(() => window.__samePage === true)).toBe(true);
 });
 
+/** What a tab at "Sign in again" asks when it is looked at again: who the browser's session is; and then who that is now. */
+const SESSION = /\/auth\/console-session$/;
+const ME = /\/v1\/admin\/me$/;
+/** Holds what the page asks at `url` until `open()`; `asked()`: how many times it asked. */
+async function hold(page, url) {
+  let open = () => {};
+  const opened = new Promise((r) => (open = r));
+  let n = 0;
+  await page.route(url, async (route) => {
+    n++;
+    await opened;
+    await route.continue().catch(() => {});
+  });
+  return { open, asked: () => n };
+}
+
+/**
+ * A tab on the cookie with a new knowledge source's name typed (`draft`, in the field `name`), at "Sign in again"
+ * (`again`): its session ended, and it was refused before anyone signed in again (`end()` does the same another time).
+ */
+async function refusedInTheGap({ page, context, request, baseURL }) {
+  await fromSources(page);
+  allowConsoleError(page, /status of (401|409|429|503) .*\/v1\/admin\//);
+  await english(page);
+  await steadyCount(page);
+  // How many times the page asked who the browser's session is, and how many answers it has done with.
+  await page.addInitScript(() => {
+    window.__asked = window.__heard = 0;
+    const fetchNow = window.fetch;
+    window.fetch = async (url, init) => {
+      if (!String(url).endsWith("/auth/console-session")) return fetchNow(url, init);
+      window.__asked++;
+      const res = await fetchNow(url, init);
+      const read = res.json.bind(res);
+      res.json = async () => {
+        const data = await read();
+        setTimeout(() => window.__heard++);
+        return data;
+      };
+      return res;
+    };
+  });
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  await page.goto("/admin/#/knowledge");
+  await expect(title(page)).toHaveText(/Knowledge/);
+  const draft = `Kept over the gap ${Date.now()}`;
+  const form = await typedSource(page, draft);
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  const end = async () => {
+    // Asked again only once the dialog of the time before has left the page, with the next frame after it closed.
+    await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
+    await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE carrier = 'cookie' AND user_id = (SELECT id FROM console_users WHERE email = ${email})`, preview.database);
+    await pageApi(page, "GET", "/me").catch(() => {});
+    await expect(again).toBeVisible();
+  };
+  await end();
+  const heard = () => page.evaluate(() => window.__heard);
+  return {
+    email,
+    draft,
+    form,
+    name: form.locator('input[name="name"]'),
+    again,
+    password: again.locator('input[autocomplete="current-password"]'),
+    end,
+    heard,
+    /** The tab is looked at again, and has done with the answer. */
+    async lookedAt() {
+      const before = await heard();
+      await lookAgain(page);
+      await expect.poll(heard).toBeGreaterThan(before);
+    },
+    /** Whose session of the browser this tab runs on, if any. */
+    runsOn: () => page.evaluate(() => import("/admin/lib/session.js").then((s) => s.cookieSession()?.actor.email ?? null)),
+    ownKey: () => page.evaluate((k) => !!sessionStorage.getItem(k), KEY),
+  };
+}
+
+test("a tab refused between the end of its session and a new sign-in elsewhere goes on by itself for the same person only", async ({ page, context, request, baseURL }) => {
+  const { email, draft, form, name, again, heard, lookedAt, runsOn } = await refusedInTheGap({ page, context, request, baseURL });
+  const keepsAsking = async () => {
+    await expect(again).toBeVisible();
+    expect(await runsOn()).toBeNull();
+    await expect(named(page)).toHaveText(email);
+  };
+  // Nobody is signed in: looked at again, it keeps asking the person, and the server once however often it is told.
+  await lookedAt();
+  await keepsAsking();
+  const before = await heard();
+  const asked = await page.evaluate(() => {
+    const before = window.__asked;
+    for (let i = 0; i < 20; i++) {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+    return window.__asked - before;
+  });
+  expect(asked).toBe(1);
+  await expect.poll(heard).toBe(before + 1);
+
+  // Someone else signs in in this browser: the tab never runs on their session, and keeps asking with the draft behind.
+  await cookieOf(context, baseURL, await editorWithPassword(request, baseURL));
+  await lookedAt();
+  await keepsAsking();
+
+  // The same address in another organization, or invited anew in this one, is not the person of this page either.
+  await cookieOf(context, baseURL, email);
+  for (const change of [(s) => (s.tenantId = "ten_other"), (s) => (s.actor.id = "usr_other")]) {
+    await page.route(SESSION, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      change(json.session);
+      await route.fulfill({ response, json });
+    });
+    await lookedAt();
+    await keepsAsking();
+    await page.unroute(SESSION);
+  }
+
+  // The same person signed in again in another tab: looked at again, this one goes on where it was, and Add works.
+  await lookAgain(page);
+  await expect(again).toHaveCount(0);
+  expect(await runsOn()).toBe(email);
+  await expect(name).toHaveValue(draft);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect.poll(() => sourcesNamed(draft)).toBe(1);
+  await expect(named(page)).toHaveText(email);
+});
+
+test("the browser's session is told late to a tab whose person signed in there meanwhile: the tab stays on that sign-in", async ({ page, context, request, baseURL }) => {
+  const { email, draft, name, again, password, heard, runsOn, ownKey } = await refusedInTheGap({ page, context, request, baseURL });
+  await cookieOf(context, baseURL, email);
+  const session = await hold(page, SESSION);
+  await lookAgain(page);
+  await expect.poll(session.asked).toBe(1);
+  await password.fill(PW);
+  await password.press("Enter");
+  await expect(again).toHaveCount(0);
+  session.open();
+  await expect.poll(heard).toBe(1);
+  expect([await runsOn(), await ownKey()]).toEqual([null, true]);
+  await expect(name).toHaveValue(draft);
+});
+
+test("the browser's session is told late to a tab that went to the sign-in page meanwhile: it stays there", async ({ page, context, request, baseURL }) => {
+  const { email, again, heard, runsOn } = await refusedInTheGap({ page, context, request, baseURL });
+  await cookieOf(context, baseURL, email);
+  const session = await hold(page, SESSION);
+  await lookAgain(page);
+  await expect.poll(session.asked).toBe(1);
+  await again.getByRole("button", { name: "Go to the sign-in page" }).click();
+  await expect(page.locator(".login")).toBeVisible();
+  session.open();
+  await expect.poll(heard).toBe(1);
+  expect(await runsOn()).toBeNull();
+  await expect(page.locator(".login")).toBeVisible();
+});
+
+test("a password being typed in \"Sign in again\" is not cut short: the tab goes on by itself only once nothing is typed there", async ({ page, context, request, baseURL }) => {
+  const { email, draft, name, again, password, heard, runsOn } = await refusedInTheGap({ page, context, request, baseURL });
+  await cookieOf(context, baseURL, email);
+  // The click into the field is what the tab is looked at again for: the answer comes while the person types.
+  const session = await hold(page, SESSION);
+  await lookAgain(page);
+  await expect.poll(session.asked).toBe(1);
+  await password.click();
+  await page.keyboard.type("a quiet ");
+  session.open();
+  await expect.poll(heard).toBe(1);
+  await page.keyboard.type("bookshelf");
+  await expect(password).toHaveValue("a quiet bookshelf");
+  await expect(name).toHaveValue(draft);
+  expect(await runsOn()).toBeNull();
+
+  await password.press("ControlOrMeta+a");
+  await password.press("Delete");
+  await lookAgain(page);
+  await expect(again).toHaveCount(0);
+  await expect(name).toHaveValue(draft);
+});
+
+test("a password filled in by itself in \"Sign in again\" does not keep the tab from going on; one being sent does", async ({ page, context, request, baseURL }) => {
+  const { email, draft, name, again, password, end, heard, runsOn, ownKey } = await refusedInTheGap({ page, context, request, baseURL });
+  /** As a password manager's extension does: from a script, not from the person's keyboard. */
+  const filledIn = () =>
+    password.evaluate((el, value) => {
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }, PW);
+  await filledIn();
+  await cookieOf(context, baseURL, email);
+  await lookAgain(page);
+  await expect(again).toHaveCount(0);
+
+  // The browser's own: its events are as the person's, and it marks the field.
+  await end();
+  await password.click();
+  await page.keyboard.type(PW);
+  await password.evaluate((el) => {
+    el.matches = (what) => what === ":autofill" || HTMLInputElement.prototype.matches.call(el, what);
+  });
+  await cookieOf(context, baseURL, email);
+  await lookAgain(page);
+  await expect(again).toHaveCount(0);
+  await expect(name).toHaveValue(draft);
+
+  // Sent while the tab asks: its answer is waited for, and signs this tab in on its own.
+  await end();
+  await cookieOf(context, baseURL, email);
+  const [session, sent] = [await hold(page, SESSION), await hold(page, /\/auth\/password$/)];
+  const before = await heard();
+  await lookAgain(page);
+  await expect.poll(session.asked).toBe(1);
+  await filledIn();
+  await again.getByRole("button", { name: "Sign in", exact: true }).first().click();
+  await expect.poll(sent.asked).toBe(1);
+  session.open();
+  await expect.poll(heard).toBe(before + 1);
+  await expect(again).toBeVisible();
+  expect(await runsOn()).toBeNull();
+  sent.open();
+  await expect(again).toHaveCount(0);
+  expect([await runsOn(), await ownKey()]).toEqual([null, true]);
+  await expect(name).toHaveValue(draft);
+});
+
+test("a tab that goes on by itself while its person starts typing the password writes none of it into the page", async ({ page, context, request, baseURL }) => {
+  const { email, draft, name, again, password } = await refusedInTheGap({ page, context, request, baseURL });
+  await cookieOf(context, baseURL, email);
+  const who = await hold(page, ME);
+  await password.click();
+  await lookAgain(page);
+  await expect.poll(who.asked).toBe(1);
+  // Nothing is typed or sent there any more: the tab is going on.
+  await page.keyboard.type("a quiet ");
+  await expect(password).toHaveValue("");
+  who.open();
+  await expect(again).toHaveCount(0);
+  await expect(page.locator("dialog[open] .top h2")).toBeFocused();
+  await page.keyboard.type("bookshelf");
+  await expect(name).toHaveValue(draft);
+});
+
+test("\"Sign in again\" closed by the person while the tab goes on: they go on writing where they were", async ({ page, context, request, baseURL }) => {
+  const { email, draft, name, again, runsOn } = await refusedInTheGap({ page, context, request, baseURL });
+  await cookieOf(context, baseURL, email);
+  const who = await hold(page, ME);
+  await lookAgain(page);
+  await expect.poll(who.asked).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+  await name.click();
+  await page.keyboard.press("End");
+  const told = page.locator("[aria-live]").filter({ hasText: "Signed in again. You can save now." });
+  who.open();
+  await expect(told).not.toHaveCount(0);
+  await page.keyboard.type(", and more");
+  await expect(name).toHaveValue(`${draft}, and more`);
+  expect(await runsOn()).toBe(email);
+});
+
+test("a tab that cannot be told who the person is now asks again when next looked at", async ({ page, context, request, baseURL }) => {
+  const { email, draft, name, again, password, runsOn } = await refusedInTheGap({ page, context, request, baseURL });
+  await cookieOf(context, baseURL, email);
+  await password.click();
+  // Too many requests, then a server that says it is busy.
+  for (const [status, code] of [[429, "rate_limited"], [503, "unavailable"]]) {
+    let failed = 0;
+    await page.route(ME, (route) => (failed++, route.fulfill({ status, json: { error: { code, message: "Not now" } } })));
+    await lookAgain(page);
+    await expect.poll(() => failed).toBe(1);
+    await expect.poll(runsOn).toBeNull();
+    // The person can sign in there as before.
+    await expect(again).toBeVisible();
+    await expect(password).toBeFocused();
+    await expect(again.locator(".dlg-body")).toHaveJSProperty("inert", false);
+    await page.unroute(ME);
+  }
+  await lookAgain(page);
+  await expect(again).toHaveCount(0);
+  expect(await runsOn()).toBe(email);
+  await expect(name).toHaveValue(draft);
+});
+
 /**
  * An editor with `scope` (null: every site) types a new knowledge source's name in a tab on the cookie; elsewhere their
  * sites become `next` and they sign in again; the tab is looked at again. Returns the browser's prompts and the field.
  */
 async function sitesChangedWhileTyping({ page, context, request, baseURL }, scope, next, leave) {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -351,6 +653,7 @@ async function typedSource(page, name) {
 const sourcesNamed = async (name) => (await withTestDatabase((sql) => sql`SELECT count(*)::int AS n FROM knowledge_sources WHERE name = ${name}`, preview.database))[0].n;
 
 test("a tab's own sign-in ends while someone else of the organization is in the cookie: what was typed there is not kept for them", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   const p1 = await editorWithPassword(request, baseURL);
   const p2 = await editorWithPassword(request, baseURL);
@@ -384,6 +687,7 @@ test("a tab's own sign-in ends while someone else of the organization is in the 
 });
 
 test("the same person's save sent on their new session while the page asks who they are now still answers after Stay", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -465,6 +769,7 @@ test("a tab whose key ended and that finds someone else of the organization in t
 });
 
 test("a request sent between the ended key and the session found in the cookie, refused late, ends nothing", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const mine = await freshKey(request);
   await keySignIn(page, mine.key);
@@ -515,6 +820,7 @@ test("a request sent between the ended key and the session found in the cookie, 
 });
 
 test("on the cookie, Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const mine = await freshKey(request);
   await keySignIn(page, mine.key);

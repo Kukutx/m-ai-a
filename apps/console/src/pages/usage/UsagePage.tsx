@@ -213,9 +213,10 @@ function Budgets({ budgets, f }: { budgets: CapacityBudget[]; f: Formats }) {
   const limited = budgets.filter((b): b is CapacityBudget & { budget: number } => b.budget !== null);
   const columns: Column<CapacityBudget & { budget: number }>[] = [
     { head: t("Widget"), cell: (b) => <span className="font-medium">{b.widgetName}</span> },
-    { head: t("Used today"), numeric: true, cell: (b) => t("{0} of {1} ({2})", f.num(b.usedToday), f.num(b.budget), f.share(b.usedToday, b.budget)) },
+    { head: t("Used today"), numeric: true, glance: "label", cell: (b) => t("{0} of {1} ({2})", f.num(b.usedToday), f.num(b.budget), f.share(b.usedToday, b.budget)) },
     {
       head: t("At this pace"),
+      glance: (b) => (b.usedUp ? <span className="font-medium text-destructive">{t("Used up until {0}", f.when(b.resetsAt))}</span> : null),
       cell: (b) =>
         b.usedUp ? (
           <span className="font-medium text-destructive">{t("Used up until {0}", f.when(b.resetsAt))}</span>
@@ -258,7 +259,7 @@ function WhoAnswered({ report, days, f }: { report: CapacityReport; days: Period
       ),
     },
     { head: t("Kind"), cell: (d) => <Badge variant="outline">{t(KIND[d.kind])}</Badge> },
-    { head: t("Answers"), numeric: true, cell: (d) => f.num(d.answers) },
+    { head: t("Answers"), numeric: true, glance: "label", cell: (d) => f.num(d.answers) },
     {
       head: t("Failed over"),
       numeric: true,
@@ -365,7 +366,7 @@ export function ExportDialog({ days }: { days: Period }) {
               {BUCKETS.map(([value, label]) => {
                 const off = value === "hour" && !hourly;
                 return (
-                  <div key={value} className="group flex items-center gap-2" data-disabled={off || undefined}>
+                  <div key={value} className="group touch-option flex items-center gap-2" data-disabled={off || undefined}>
                     <RadioGroupItem id={`${id}-bucket-${value}`} value={value} disabled={off} aria-describedby={off ? `${id}-hourly` : undefined} />
                     <Label htmlFor={`${id}-bucket-${value}`} variant="option">
                       {t(label)}
@@ -380,7 +381,7 @@ export function ExportDialog({ days }: { days: Period }) {
             <FieldLegend variant="label">{t("Split by")}</FieldLegend>
             <RadioGroup value={by} onValueChange={(v) => setBy(v as UsageGroup)}>
               {GROUPS.map(([value, label]) => (
-                <div key={value} className="flex items-center gap-2">
+                <div key={value} className="touch-option flex items-center gap-2">
                   <RadioGroupItem id={`${id}-by-${value}`} value={value} />
                   <Label htmlFor={`${id}-by-${value}`} variant="option">
                     {t(label)}

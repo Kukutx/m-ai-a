@@ -55,7 +55,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@m-ai-a/ui/components/t
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { PortalContainer } from "@m-ai-a/ui/lib/portal";
 import { currentThemeName, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { AlertCircle, ArrowLeft, Bold, Bot, FileText, Inbox, LayoutGrid, Pencil, Plus, RefreshCw, Settings, SquareMousePointer, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Bold, Bot, Inbox, LayoutGrid, Plus, Settings, SquareMousePointer } from "lucide-react";
 import { useSession } from "../session/session";
 import { AppShell } from "../shell/AppShell";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -155,7 +155,7 @@ function GalleryPage() {
                 <FieldLabel id="gallery-theme">{t("Console theme")}</FieldLabel>
                 <RadioGroup aria-labelledby="gallery-theme" value={theme} onValueChange={(v) => chooseTheme(v as ThemeName)}>
                   {THEME_NAMES.map((n) => (
-                    <div key={n} className="flex items-center gap-2">
+                    <div key={n} className="touch-option flex items-center gap-2">
                       <RadioGroupItem id={`gallery-theme-${n}`} value={n} />
                       <Label htmlFor={`gallery-theme-${n}`} variant="option">
                         {n}
@@ -182,7 +182,7 @@ function GalleryPage() {
                 <FieldLabel id="gallery-density">{t("Density")}</FieldLabel>
                 <RadioGroup aria-labelledby="gallery-density" value={density} onValueChange={(v) => setDensity(v as keyof typeof DENSITY)}>
                   {(["compact", "normal", "roomy"] as const).map((d) => (
-                    <div key={d} className="flex items-center gap-2">
+                    <div key={d} className="touch-option flex items-center gap-2">
                       <RadioGroupItem id={`gallery-density-${d}`} value={d} />
                       <Label htmlFor={`gallery-density-${d}`} variant="option">
                         {t(DENSITY_LABEL[d])} ({DENSITY[d] ?? THEMES[theme].spacing})
@@ -195,7 +195,7 @@ function GalleryPage() {
                 <FieldLabel id="gallery-radius">{t("Corner radius")}</FieldLabel>
                 <RadioGroup aria-labelledby="gallery-radius" value={radius} onValueChange={setRadius}>
                   {RADII.map((r) => (
-                    <div key={r} className="flex items-center gap-2">
+                    <div key={r} className="touch-option flex items-center gap-2">
                       <RadioGroupItem id={`gallery-radius-${r}`} value={r} />
                       <Label htmlFor={`gallery-radius-${r}`} variant="option">
                         {r}
@@ -315,18 +315,21 @@ function Components({ scheme }: { scheme: Scheme }) {
           <Button size="sm">sm</Button>
           <Button>default</Button>
           <Button size="lg">lg</Button>
-          <Button size="icon-xs" aria-label={t("Add")}>
-            <Plus aria-hidden="true" />
-          </Button>
-          <Button size="icon-sm" aria-label={t("Add")}>
-            <Plus aria-hidden="true" />
-          </Button>
-          <Button size="icon" aria-label={t("Add")}>
-            <Plus aria-hidden="true" />
-          </Button>
-          <Button size="icon-lg" aria-label={t("Add")}>
-            <Plus aria-hidden="true" />
-          </Button>
+          {/* The room each keeps for a finger on a touch screen (touch-icon). */}
+          <span className="flex items-center gap-5">
+            <Button size="icon-xs" aria-label={t("Add")}>
+              <Plus aria-hidden="true" />
+            </Button>
+            <Button size="icon-sm" aria-label={t("Add")}>
+              <Plus aria-hidden="true" />
+            </Button>
+            <Button size="icon" aria-label={t("Add")}>
+              <Plus aria-hidden="true" />
+            </Button>
+            <Button size="icon-lg" aria-label={t("Add")}>
+              <Plus aria-hidden="true" />
+            </Button>
+          </span>
           <Button>
             <Plus aria-hidden="true" />
             {t("Add")}
@@ -401,19 +404,19 @@ function Components({ scheme }: { scheme: Scheme }) {
       </Group>
       <Group title="Checkbox · Switch · RadioGroup · Label option">
         <Row>
-          <div className="flex items-center gap-2">
+          <div className="touch-option flex items-center gap-2">
             <Checkbox id={id("check")} checked={checked} onCheckedChange={(v) => setChecked(v === true)} />
             <Label htmlFor={id("check")} variant="option">
               {t("Show password")}
             </Label>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="touch-option flex items-center gap-2">
             <Checkbox id={id("check-off")} />
             <Label htmlFor={id("check-off")} variant="option">
               unchecked
             </Label>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="touch-option flex items-center gap-2">
             <Checkbox id={id("check-disabled")} disabled />
             <Label htmlFor={id("check-disabled")} variant="option">
               disabled
@@ -426,7 +429,7 @@ function Components({ scheme }: { scheme: Scheme }) {
             ["switch-off", false, false],
             ["switch-disabled", true, true],
           ] as const).map(([s, on, disabled]) => (
-            <div key={s} className="flex items-center gap-2">
+            <div key={s} className="touch-option flex items-center gap-2">
               <Switch id={id(s)} defaultChecked={on} disabled={disabled} />
               <Label htmlFor={id(s)} variant="option">
                 {s.slice(7)}
@@ -436,7 +439,7 @@ function Components({ scheme }: { scheme: Scheme }) {
         </Row>
         <RadioGroup defaultValue="a" aria-label="RadioGroup">
           {(["a", "b"] as const).map((v) => (
-            <div key={v} className="flex items-center gap-2">
+            <div key={v} className="touch-option flex items-center gap-2">
               <RadioGroupItem id={id(`radio-${v}`)} value={v} />
               <Label htmlFor={id(`radio-${v}`)} variant="option">
                 {v === "a" ? t("Every visitor") : t("Signed-in visitors only")}
@@ -701,17 +704,17 @@ function GalleryRowActions() {
   const [done, setDone] = React.useState(false);
   return (
     <RowActions>
-      <RowAction icon={RefreshCw} name={t("Sync")} busy={busy} onClick={() => setBusy(!busy)} />
-      <RowAction icon={FileText} name={t("Documents")} />
-      <RowAction icon={Plus} name={t("Add")} done={done ? t("Done") : null} onClick={() => setDone(true)} />
-      <RowAction icon={Trash2} name={t("Delete")} danger />
+      <RowAction action="sync" name={t("Sync")} busy={busy} onClick={() => setBusy(!busy)} />
+      <RowAction action="documents" name={t("Documents")} />
+      <RowAction action="edit" name={t("Edit")} done={done ? t("Done") : null} onClick={() => setDone(true)} />
+      <RowAction action="delete" name={t("Delete")} danger />
       <RowMenu
         label={t("More actions for {0}", "RowMenu")}
         actions={[
-          { id: "sync", icon: RefreshCw, name: t("Sync"), disabled: busy, onSelect: () => setBusy(true) },
-          { id: "documents", icon: FileText, name: t("Documents"), onSelect: () => undefined },
-          { id: "edit", icon: Pencil, name: t("Edit"), onSelect: () => undefined },
-          { id: "delete", icon: Trash2, name: t("Delete"), danger: true, onSelect: () => undefined },
+          { id: "sync", action: "sync", name: t("Sync"), off: busy ? t("A sync is already under way") : null, onSelect: () => setBusy(true) },
+          { id: "documents", action: "documents", name: t("Documents"), onSelect: () => undefined },
+          { id: "edit", action: "edit", name: t("Edit"), onSelect: () => undefined },
+          { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => undefined },
         ]}
       />
     </RowActions>

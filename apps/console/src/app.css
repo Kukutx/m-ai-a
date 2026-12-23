@@ -2,6 +2,8 @@
 @import "@m-ai-a/ui/styles.css";
 /* The installation's frame (shell/Frame.tsx): one stylesheet for both consoles; nothing applies while it is off. */
 @import "@m-ai-a/tokens/frame.css";
+/* The sign-in pages' places and measures, the same as the classic console's. */
+@import "./signin/signin.css";
 @source "./";
 
 /* A row of tiles (shell/TileGrid.tsx): each tile --cols to its row (the fuller rows first), so no row ends in an empty
@@ -41,6 +43,13 @@
   [data-slot="card-content"],
   [data-slot="card-footer"] {
     padding-inline: 0.75rem;
+  }
+}
+
+/* tiny-row: a row of a list too narrow for its name beside its actions (a small phone with large text), AroundEnd.tsx. */
+@custom-variant tiny-row {
+  @container row (width < 8rem) {
+    @slot;
   }
 }
 

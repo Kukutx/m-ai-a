@@ -11,6 +11,7 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 import { AlertCircle, TriangleAlert } from "lucide-react";
 import { formats } from "../../format";
 import { api } from "../../session/api";
@@ -155,7 +156,7 @@ function Vendor({ view }: { view: VendorSettingsView }) {
   const { t, plural, lang } = useI18n();
   const v = view.vendor;
   const unset = t("Not set");
-  const date = (iso: string) => new Date(iso).toLocaleString(lang, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const date = (iso: string) => dateWithTime(lang, iso);
   const country = (code: string) => {
     let name = code;
     try {
@@ -196,7 +197,7 @@ function Keys({ keys }: { keys: ApiKey[] }) {
   const { t, lang } = useI18n();
   const { state } = useSession();
   const me = state.status === "signed-in" ? state.me : null;
-  const date = (iso: string) => new Date(iso).toLocaleString(lang, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const date = (iso: string) => dateWithTime(lang, iso);
   const columns: Column<ApiKey>[] = [
     {
       head: t("Name"),
@@ -226,7 +227,7 @@ function Keys({ keys }: { keys: ApiKey[] }) {
         </>
       ),
     },
-    { head: t("Last used"), cell: (k) => (k.lastUsedAt ? date(k.lastUsedAt) : t("never")) },
+    { head: t("Last used"), glance: "label", cell: (k) => (k.lastUsedAt ? date(k.lastUsedAt) : t("never")) },
   ];
   return (
     <Section title={t("API keys")}>

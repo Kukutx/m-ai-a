@@ -46,18 +46,18 @@ async function expectScreenOk(page) {
 
 const TEXTS = {
   it: {
-    signIn: "Accedi", setUp: "Configura l'app di autenticazione",
-    code: "Codice di verifica", confirm: "Conferma e continua", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
-    next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica",
+    signIn: "Accedi", setUp: "App di autenticazione",
+    code: "Codice di verifica", appCode: "Inserisci il codice di 6 cifre mostrato dall'app", confirm: "Conferma", saved: "Li ho salvati", codes: "Codici di recupero",
+    next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica e accedi",
     usedOne: "Hai usato un codice di recupero", widgets: "Widget", openMenu: "Apri il menu", signOut: "Esci",
-    classic: "Questa pagina è ancora nella console classica", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
+    opensClassic: "Si apre nella console classica", pages: "Pagine", showPassword: "Mostra password",
   },
   en: {
-    signIn: "Sign in", setUp: "Set up the authenticator app",
-    code: "Verification code", confirm: "Confirm and continue", saved: "I have saved the recovery codes", codes: "Recovery codes",
-    next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify",
+    signIn: "Sign in", setUp: "Authenticator app",
+    code: "Verification code", appCode: "Enter the 6-digit code it shows", confirm: "Confirm", saved: "I have saved them", codes: "Recovery codes",
+    next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify and sign in",
     usedOne: "You used a recovery code", widgets: "Widgets", openMenu: "Open the menu", signOut: "Sign out",
-    classic: "This page is still in the classic console", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
+    opensClassic: "Opens in the classic console", pages: "Pages", showPassword: "Show password",
   },
 };
 
@@ -90,7 +90,7 @@ for (const size of SIZES) {
       if (size.name === "laptop") {
         // The browser's Back from "Forgot password?" returns to the sign-in, not off the console.
         await page.getByRole("button", { name: "Forgot password?" }).click();
-        await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Forgot password?", level: 1 })).toBeVisible();
         await page.goBack();
         await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
         await expect(page).toHaveURL(/\/console\/widgets$/);
@@ -99,10 +99,12 @@ for (const size of SIZES) {
       await page.getByLabel("Password", { exact: true }).fill(PW);
       // Keyboard focus on a main button is a solid line in the ring colour, not only shadcn's faint ring.
       // The password can be shown, as in the classic console.
-      await page.getByLabel(T.showPassword).check();
+      const show = page.getByRole("button", { name: T.showPassword });
+      await show.click();
+      await expect(show).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "text");
       const submit = page.getByRole("button", { name: T.signIn, exact: true });
-      await page.getByLabel(T.showPassword).press("Tab");
+      await show.press("Tab");
       if (!(await submit.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab"); // past "Forgot password?"
       await expect(submit).toBeFocused();
       // The width eases in from the browser's default (transition-all), so it is read once settled.
@@ -115,7 +117,7 @@ for (const size of SIZES) {
       await expectScreenOk(page);
       const key = (await page.locator("code").first().textContent()) ?? "";
       expect(key.replace(/\s/g, "")).toMatch(/^[A-Z2-7]{16,}$/);
-      await page.getByLabel(T.code).fill(codeOf(key));
+      await page.getByLabel(T.appCode).fill(codeOf(key));
       // Sent with the button, as in the classic console: nothing goes by itself at the sixth digit.
       await page.getByRole("button", { name: T.confirm }).click();
 
@@ -136,8 +138,8 @@ for (const size of SIZES) {
       await expect(page.getByText(widgets[0].name, { exact: true }).filter({ visible: true })).toHaveCount(1);
       await expectScreenOk(page);
 
-      // A page not built yet (while one is left) sends to the classic console. On a phone the menu is a drawer that
-      // closes on a choice.
+      // A page not built yet (while one is left) opens in the classic console, in a new tab as long as this console keeps
+      // its sign-in in its page. On a phone the menu is a drawer that closes on a choice.
       const pages = consolePages();
       expect(pages.map((p) => p.id)).toContain("widgets");
       const classic = pages.find((p) => !p.built && p.id !== "account");
@@ -145,11 +147,13 @@ for (const size of SIZES) {
       else await expect(page.getByRole("navigation", { name: T.pages }).getByRole("link", { name: T.widgets })).toHaveAttribute("aria-current", "page");
       if (size.name === "phone") await expectScreenOk(page);
       if (classic) {
-        await page.getByRole("navigation", { name: T.pages }).locator(`a[href="/console/${classic.id}"]`).click();
+        const entry = page.getByRole("navigation", { name: T.pages }).locator(`a[href="/admin/#/${classic.id}"]`);
+        await expect(entry).toHaveAttribute("title", T.opensClassic);
+        const [tab] = await Promise.all([page.waitForEvent("popup"), entry.click()]);
+        await expect(tab).toHaveURL(new RegExp(`/admin/#/${classic.id}$`));
+        await tab.close();
         await expect(page.getByRole("dialog")).toBeHidden();
-        await expect(page.getByText(T.classic)).toBeVisible();
-        await expect(page.getByRole("link", { name: T.openClassic })).toHaveAttribute("href", `/admin/#/${classic.id}`);
-        await expect(page).toHaveURL(new RegExp(`/console/${classic.id}$`));
+        await expect(page).toHaveURL(/\/console\/widgets$/);
       }
 
       // A new page load forgets the interim credential: signed out.

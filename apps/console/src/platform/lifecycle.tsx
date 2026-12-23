@@ -13,23 +13,23 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
-import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { ACTION_ICONS, RowAction, type ActionName } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { CalendarX, CirclePause, CirclePlay, KeyRound, Pencil, Trash2, Undo2 } from "lucide-react";
+import { CalendarX, CirclePause, KeyRound } from "lucide-react";
 import { formats } from "../format";
 import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
+import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import { type Customer, SUSPENSION_REASON, StatusBadge } from "./health";
-import { CODE_HEADER, CodeInput } from "./management";
 import { usePlatformCan } from "./platformSession";
 import { day, fullTime } from "./words";
 
@@ -56,17 +56,22 @@ const REFUSALS: Record<string, string> = {
   not_open: msg("This recovery is no longer open: reload the page."),
 };
 
-/** A refused step: its own sentence when there is one, else the console's usual notice. */
+/** A refused step, brought into view: its own sentence when there is one, else the console's usual notice. */
 function StepError({ error }: { error: unknown }) {
   const { t } = useI18n();
   const own = error instanceof ApiError && error.reason ? REFUSALS[error.reason] : undefined;
-  if (!own) return <ErrorNotice error={error} />;
   return (
-    <Alert variant="destructive">
-      <AlertDescription>
-        <p role="alert">{t(own)}</p>
-      </AlertDescription>
-    </Alert>
+    <div ref={showProblem}>
+      {own ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>{t(own)}</p>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <ErrorNotice error={error} />
+      )}
+    </div>
   );
 }
 
@@ -114,13 +119,14 @@ const STEP_LABEL: Record<Step, string> = {
   undelete: msg("Cancel the deletion"),
 };
 
+const STEP_ACTION: Record<Step, ActionName> = { suspend: "pause", reactivate: "power", delete: "delete", undelete: "restore" };
+
 function StepButton({ step, onClick, size }: { step: Step; onClick: () => void; size?: "sm" }) {
   const { t } = useI18n();
-  const icon =
-    step === "suspend" ? <CirclePause aria-hidden="true" /> : step === "reactivate" ? <CirclePlay aria-hidden="true" /> : step === "delete" ? <Trash2 aria-hidden="true" /> : <Undo2 aria-hidden="true" />;
+  const Icon = ACTION_ICONS[STEP_ACTION[step]];
   return (
-    <Button variant={step === "reactivate" || step === "undelete" ? "default" : step === "delete" ? "destructive" : "outline"} size={size} onClick={onClick}>
-      {icon}
+    <Button wrap variant={step === "reactivate" || step === "undelete" ? "default" : step === "delete" ? "destructive" : "outline"} size={size} onClick={onClick}>
+      <Icon aria-hidden="true" />
       {t(STEP_LABEL[step])}
     </Button>
   );
@@ -188,7 +194,7 @@ export function LifecycleSection({ customer: c }: { customer: Customer }) {
             name: t("Deletion"),
             value: (
               <span className="flex flex-col gap-1">
-                <Badge variant="attention">{t("Deleted on {0}", fullTime(lang, c.deletion.scheduledFor))}</Badge>
+                <Badge wrap variant="attention">{t("Deleted on {0}", fullTime(lang, c.deletion.scheduledFor))}</Badge>
                 <span className="text-sm text-muted-foreground">{t("Asked by {0} on {1}: {2}", c.deletion.requestedBy, day(lang, c.deletion.requestedAt), c.deletion.reason)}</span>
               </span>
             ),
@@ -243,7 +249,9 @@ function StepFrame({
     <Dialog open onOpenChange={(o) => o || onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>
+            <span className="wrap-anywhere hyphens-auto">{title}</span>
+          </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form
@@ -260,7 +268,7 @@ function StepFrame({
           <Button variant="outline" onClick={onClose}>
             {t("Cancel")}
           </Button>
-          <Button type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={!ready || pending}>
+          <Button wrap type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={!ready || pending}>
             {pending ? <Spinner aria-hidden="true" /> : null}
             {submit}
           </Button>
@@ -282,13 +290,24 @@ function useStep<T>(fn: () => Promise<T>, onClose: () => void) {
   });
 }
 
+/** The same for a step confirmed with the operator's code: the code goes in its header. */
+function useCodeStep<T>(send: (headers: Readonly<Record<string, string>>) => Promise<T>, onClose: () => void) {
+  const refresh = useRefresh();
+  return useCodeCall({
+    send,
+    onSuccess: () => {
+      refresh();
+      onClose();
+    },
+  });
+}
+
 export function SuspendDialog({ customer: c, onClose }: { customer: Customer; onClose: () => void }) {
   const { t } = useI18n();
   const [category, setCategory] = React.useState<SuspensionCategory>("non_payment");
   const [text, setText] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const save = useStep(
-    () => api<Customer>(path(c), { method: "PATCH", body: { status: "suspended", suspensionReason: { category, text: text.trim() } }, headers: { [CODE_HEADER]: code } }),
+  const save = useCodeStep(
+    (headers) => api<Customer>(path(c), { method: "PATCH", body: { status: "suspended", suspensionReason: { category, text: text.trim() } }, headers }),
     onClose,
   );
   return (
@@ -298,24 +317,24 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
       description={t("Its sites stop answering at once, answers in progress end, its people cannot sign in and its keys stop working. Its data is kept, and you can reactivate it at any time.")}
       onClose={onClose}
       submit={t("Suspend")}
-      ready={code.length === 6}
+      ready={save.complete}
       pending={save.isPending}
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <RadioGroup value={category} onValueChange={(v) => setCategory(v as SuspensionCategory)} aria-label={t("Reason")}>
         {SUSPENSION_CATEGORIES.map((v) => (
-          <div key={v} className="flex items-center gap-3">
+          <div key={v} className="touch-option flex items-center gap-3">
             <RadioGroupItem id={`suspend-${v}`} value={v} />
-            <Label htmlFor={`suspend-${v}`}>{t(SUSPENSION_REASON[v])}</Label>
+            <FieldLabel variant="option" htmlFor={`suspend-${v}`}>{t(SUSPENSION_REASON[v])}</FieldLabel>
           </div>
         ))}
       </RadioGroup>
       <Field>
-        <Label htmlFor="suspend-text">{t("Note")}</Label>
+        <FieldLabel htmlFor="suspend-text">{t("Note")}</FieldLabel>
         <Textarea id="suspend-text" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} aria-describedby="suspend-text-hint" />
         <FieldDescription id="suspend-text-hint">{t("Optional: the ticket, the contract, what was agreed. The customer reads it in its audit log.")}</FieldDescription>
       </Field>
-      <CodeInput id="suspend-code" value={code} onChange={setCode} />
+      <CodeInput id="suspend-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );
@@ -344,13 +363,12 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
   const { t } = useI18n();
   const [name, setName] = React.useState("");
   const [reason, setReason] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const save = useStep(
-    () => api<void>(path(c), { method: "DELETE", body: { confirmName: name, reason: reason.trim() }, headers: { [CODE_HEADER]: code } }),
+  const save = useCodeStep(
+    (headers) => api<void>(path(c), { method: "DELETE", body: { confirmName: name, reason: reason.trim() }, headers }),
     onClose,
   );
   // Exactly the name, as the server checks it: no trimming, no case folding.
-  const ready = name === c.name && reason.trim().length > 0 && code.length === 6;
+  const ready = name === c.name && reason.trim().length > 0 && save.complete;
   return (
     <StepFrame
       id="delete-form"
@@ -361,19 +379,21 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
       ready={ready}
       pending={save.isPending}
       destructive
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <Field>
-        <Label htmlFor="delete-name">{t("Type the customer's name to confirm")}</Label>
+        <FieldLabel htmlFor="delete-name">
+          {t("Type the customer's name to confirm")}
+        </FieldLabel>
         <Input id="delete-name" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} aria-describedby="delete-name-hint" />
         <FieldDescription id="delete-name-hint">{t("The customer's name: {0}", c.name)}</FieldDescription>
       </Field>
       <Field>
-        <Label htmlFor="delete-reason">{t("Reason")}</Label>
+        <FieldLabel htmlFor="delete-reason">{t("Reason")}</FieldLabel>
         <Textarea id="delete-reason" rows={2} maxLength={1000} required value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="delete-reason-hint" />
         <FieldDescription id="delete-reason-hint">{t("Kept with the deletion and written in the platform log.")}</FieldDescription>
       </Field>
-      <CodeInput id="delete-code" value={code} onChange={setCode} />
+      <CodeInput id="delete-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );
@@ -409,21 +429,13 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
   const [open, setOpen] = React.useState(false);
   const ceiling = c.dailyTokenCeiling;
   return (
-    <span className="flex flex-col items-start gap-2">
-      {ceiling ? (
-        <span className="flex flex-col gap-1">
-          <span>{t("{0} tokens a day", formats(lang).num(ceiling))}</span>
-          {used}
-        </span>
-      ) : (
-        <span>{t("None: each site's own daily budget applies")}</span>
-      )}
-      {can("platform:limits.write") ? (
-        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-          <Pencil aria-hidden="true" />
-          {t("Change")}
-        </Button>
-      ) : null}
+    <span className="flex w-max max-w-full items-center gap-1">
+      <span className="flex min-w-0 flex-col gap-1">
+        <span>{ceiling ? t("{0} tokens a day", formats(lang).num(ceiling)) : t("None: each site's own daily budget applies")}</span>
+        {ceiling ? used : null}
+      </span>
+      {/* Beside both lines: beside the first alone, a finger's square would cover the second. */}
+      {can("platform:limits.write") ? <RowAction action="edit" name={t("Change")} className="-my-2 shrink-0" onClick={() => setOpen(true)} /> : null}
       {open ? <CeilingDialog customer={c} onClose={() => setOpen(false)} /> : null}
     </span>
   );
@@ -448,22 +460,22 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
       onSubmit={() => save.mutate()}
     >
       <RadioGroup value={limited ? "on" : "off"} onValueChange={(v) => setLimited(v === "on")} aria-label={t("Daily ceiling for the whole organisation")}>
-        <div className="flex items-center gap-3">
+        <div className="touch-option flex items-center gap-3">
           <RadioGroupItem id="ceiling-off" value="off" />
-          <Label htmlFor="ceiling-off">{t("None: each site's own daily budget applies")}</Label>
+          <FieldLabel variant="option" htmlFor="ceiling-off">{t("None: each site's own daily budget applies")}</FieldLabel>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="touch-option flex items-center gap-3">
           <RadioGroupItem id="ceiling-on" value="on" />
-          <Label htmlFor="ceiling-on">{t("A ceiling for the whole organisation")}</Label>
+          <FieldLabel variant="option" htmlFor="ceiling-on">{t("A ceiling for the whole organisation")}</FieldLabel>
         </div>
       </RadioGroup>
       {limited ? (
         <Field>
-          <Label htmlFor="ceiling-value">{t("Tokens a day")}</Label>
+          <FieldLabel htmlFor="ceiling-value">{t("Tokens a day")}</FieldLabel>
           <Input
             id="ceiling-value"
             inputMode="numeric"
-            className="w-48"
+            className="w-48 max-w-full"
             value={value}
             onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0, 10))}
             aria-describedby="ceiling-value-hint"
@@ -487,8 +499,8 @@ const RECOVERY_STATUS: Record<RecoveryStatus, string> = {
 /** A recovery's state as a badge, with when its link goes while it waits. */
 function RecoveryBadge({ r }: { r: Recovery }) {
   const { t, lang } = useI18n();
-  if (r.status === "waiting") return <Badge variant="warning">{t(RECOVERY_STATUS.waiting, r.sendAfter ? fullTime(lang, r.sendAfter) : "")}</Badge>;
-  return <Badge variant={r.status === "sent" ? "success" : r.status === "awaiting_approval" ? "warning" : "neutral"}>{t(RECOVERY_STATUS[r.status])}</Badge>;
+  if (r.status === "waiting") return <Badge wrap variant="warning">{t(RECOVERY_STATUS.waiting, r.sendAfter ? fullTime(lang, r.sendAfter) : "")}</Badge>;
+  return <Badge wrap variant={r.status === "sent" ? "success" : r.status === "awaiting_approval" ? "warning" : "neutral"}>{t(RECOVERY_STATUS[r.status])}</Badge>;
 }
 
 /**
@@ -537,11 +549,11 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
               {r.status === "waiting" || r.status === "awaiting_approval" ? (
                 <div className="flex flex-wrap gap-2">
                   {r.status === "awaiting_approval" ? (
-                    <Button size="sm" onClick={() => setApproving(r)}>
+                    <Button wrap size="sm" onClick={() => setApproving(r)}>
                       {t("Approve")}
                     </Button>
                   ) : null}
-                  <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
+                  <Button wrap size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
                     {t("Cancel the recovery")}
                   </Button>
                 </div>
@@ -555,7 +567,7 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
       {cancel.error ? <StepError error={cancel.error} /> : null}
       {!open && c.status === "active" ? (
         <div>
-          <Button variant="outline" onClick={() => setStarting(true)}>
+          <Button wrap variant="outline" onClick={() => setStarting(true)}>
             <KeyRound aria-hidden="true" />
             {t("Start a recovery")}
           </Button>
@@ -574,17 +586,16 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
   const [written, setWritten] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [ticket, setTicket] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const save = useStep(
-    () =>
+  const save = useCodeStep(
+    (headers) =>
       api<Recovery>(path(c, "/recoveries"), {
         method: "POST",
         body: { email: email.trim(), reason: reason.trim(), ticket: ticket.trim(), ...(fresh ? { newAddress: { writtenRequest: written.trim() } } : {}) },
-        headers: { [CODE_HEADER]: code },
+        headers,
       }),
     onClose,
   );
-  const ready = /^\S+@\S+\.\S+$/.test(email.trim()) && reason.trim().length > 0 && ticket.trim().length > 0 && (!fresh || written.trim().length > 0) && code.length === 6;
+  const ready = /^\S+@\S+\.\S+$/.test(email.trim()) && reason.trim().length > 0 && ticket.trim().length > 0 && (!fresh || written.trim().length > 0) && save.complete;
   return (
     <StepFrame
       id="recovery-form"
@@ -594,44 +605,45 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
       submit={t("Start the recovery")}
       ready={ready}
       pending={save.isPending}
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <Field>
-        <Label htmlFor="recovery-email">{t("E-mail address")}</Label>
+        <FieldLabel htmlFor="recovery-email">{t("E-mail address")}</FieldLabel>
         <Input id="recovery-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} aria-describedby="recovery-email-hint" />
         <FieldDescription id="recovery-email-hint">
           {fresh ? t("An address not yet in the organisation: it becomes an owner once a second operator approves.") : t("An owner on record of the organisation.")}
         </FieldDescription>
       </Field>
-      <div className="flex items-start gap-3">
+      <div className="touch-option flex items-start gap-3">
         <Checkbox id="recovery-new" checked={fresh} onCheckedChange={(v) => setFresh(v === true)} className="mt-0.5" />
-        <Label htmlFor="recovery-new">{t("A new address, asked for in writing by the organisation")}</Label>
+        <FieldLabel variant="option" htmlFor="recovery-new">
+          {t("A new address, asked for in writing by the organisation")}
+        </FieldLabel>
       </div>
       {fresh ? (
         <Field>
-          <Label htmlFor="recovery-written">{t("Where the written request is kept")}</Label>
+          <FieldLabel htmlFor="recovery-written">{t("Where the written request is kept")}</FieldLabel>
           <Input id="recovery-written" maxLength={500} value={written} onChange={(e) => setWritten(e.target.value)} aria-describedby="recovery-written-hint" />
           <FieldDescription id="recovery-written-hint">{t("A protocol number or a document reference.")}</FieldDescription>
         </Field>
       ) : null}
       <Field>
-        <Label htmlFor="recovery-reason">{t("Reason")}</Label>
+        <FieldLabel htmlFor="recovery-reason">{t("Reason")}</FieldLabel>
         <Textarea id="recovery-reason" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
       <Field>
-        <Label htmlFor="recovery-ticket">{t("Ticket")}</Label>
+        <FieldLabel htmlFor="recovery-ticket">{t("Ticket")}</FieldLabel>
         <Input id="recovery-ticket" maxLength={200} value={ticket} onChange={(e) => setTicket(e.target.value)} />
       </Field>
-      <CodeInput id="recovery-code" value={code} onChange={setCode} />
+      <CodeInput id="recovery-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );
 }
 
-function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Recovery; onClose: () => void }) {
+export function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Recovery; onClose: () => void }) {
   const { t } = useI18n();
-  const [code, setCode] = React.useState("");
-  const save = useStep(() => api<Recovery>(`/v1/platform/recoveries/${encodeURIComponent(r.id)}/approve`, { method: "POST", headers: { [CODE_HEADER]: code } }), onClose);
+  const save = useCodeStep((headers) => api<Recovery>(`/v1/platform/recoveries/${encodeURIComponent(r.id)}/approve`, { method: "POST", headers }), onClose);
   return (
     <StepFrame
       id="approve-form"
@@ -639,12 +651,12 @@ function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Recovery; o
       description={t("Only an operator other than the one who started it approves. The wait starts now; then the address becomes an owner and gets its link.")}
       onClose={onClose}
       submit={t("Approve")}
-      ready={code.length === 6}
+      ready={save.complete}
       pending={save.isPending}
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <p className="text-sm text-muted-foreground wrap-anywhere">{t("Written request: {0}", r.writtenRequest ?? "")}</p>
-      <CodeInput id="approve-code" value={code} onChange={setCode} />
+      <CodeInput id="approve-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );

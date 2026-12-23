@@ -10,6 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { baseLanguage, marksOutput, PRIVACY_ACK_TEXTS, type AnswerLanguages, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
+import { writes } from "../actions/actions.js";
 import { FEED_KEEP_DAYS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { saysAi } from "./aiNotice.js";
 
@@ -226,6 +227,8 @@ export interface ReadinessContext {
   };
   /** Where visitors' data goes besides the conversation itself (the data-protection review covers it). */
   dataFlows: ReadinessDataFlows;
+  /** The assistant's actions that are on, with whether each asks the visitor first (1.0.57). */
+  actions?: { id: string; title: string; method: string; url: string; confirm: boolean }[];
   /** The template the assistant was created from, if it still exists. */
   template: { id: string; moderation?: boolean; promptInjection?: boolean; redactPii?: boolean } | null;
   /** Audience and sector tags that apply (the template's). */
@@ -291,6 +294,11 @@ export interface CheckDef {
   tags?: string[];
   /** Decided by a person: no evaluate, open until confirmed. */
   manual?: boolean;
+  /**
+   * For later (ReadinessItem.later, 1.0.57), while it says so: listed apart, never counted as open, and a confirmation
+   * holds whatever changes after it (`outdated` still says that something it covered has changed).
+   */
+  later?: () => boolean;
   /** An open result an admin may accept as intended. */
   confirmable?: boolean;
   /**
@@ -314,6 +322,13 @@ export interface CheckDef {
   applies?: (ctx: ReadinessContext) => boolean;
   evaluate?: (ctx: ReadinessContext) => CheckResult;
 }
+
+/** The assistant's actions that may write (any method but GET), and those of them that run without asking the visitor. */
+const writeActions = (ctx: ReadinessContext) => (ctx.actions ?? []).filter((x) => writes(x.method));
+const unaskedActions = (ctx: ReadinessContext) => writeActions(ctx).filter((x) => !x.confirm);
+/** Its actions that ask the visitor first: a channel cannot show the question, so there they are never performed. */
+const askingActions = (ctx: ReadinessContext) => (ctx.actions ?? []).filter((x) => x.confirm);
+const named = (actions: { id: string; title: string; method: string }[]) => ({ actions: actions.map(({ id, title, method }) => ({ id, title, method })) });
 
 const ok = (reason: string | null = null, params: Record<string, unknown> = {}): CheckResult => ({ state: "ok", reason, params });
 const todo = (reason: string, params: Record<string, unknown> = {}, extra: Partial<CheckResult> = {}): CheckResult => ({ state: "todo", reason, params, ...extra });
@@ -415,8 +430,9 @@ const byLines = (lines: LanguageLine[], done: Record<string, unknown>): CheckRes
 
 /**
  * What the data-protection officer's review covers (privacy_review): the settings that change how visitors'
- * personal data is processed. A change to any of them opens the item again; anything else (texts, tone, sources,
- * the look, a save that changes nothing) keeps the confirmation.
+ * personal data is processed. A change to any of them makes the confirmation outdated, and opens the item again where
+ * the installation makes it blocking (READINESS_PRIVACY_REVIEW=block); anything else (texts, tone, sources, the look,
+ * a save that changes nothing) does neither.
  */
 export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessContext) => unknown>> = {
   /** The assistant whose processing was reviewed. */
@@ -632,6 +648,37 @@ export const CHECKS: CheckDef[] = [
       return todo("nobody");
     },
   },
+  // 1.0.57: an action that may write asks the visitor before each call by default (decision rule 9). One turned off
+  // is listed, as advice; a POST that only reads may stay so, and an admin accepts the list as it is (what it calls
+  // included). Not on a channel, which has the item after this one.
+  {
+    id: "actions_confirm",
+    severity: "advice",
+    page: "actions",
+    confirmable: true,
+    covers: (ctx) => unaskedActions(ctx).map((x) => `${x.id}:${x.method}:${x.url}`),
+    fixId: (ctx) => unaskedActions(ctx)[0]?.id ?? null,
+    applies: (ctx) => ctx.widget.kind !== "channel" && writeActions(ctx).length > 0,
+    evaluate: (ctx) => {
+      const open = unaskedActions(ctx);
+      return open.length ? todo("not_asking", named(open)) : ok();
+    },
+  },
+  // 1.0.57: a channel shows texts only, so an action that asks first is never performed there, and since a new action
+  // that writes asks unless told otherwise, somebody must hear of it. Advice: the step may be meant for the website.
+  {
+    id: "actions_channel",
+    severity: "advice",
+    page: "actions",
+    confirmable: true,
+    covers: (ctx) => askingActions(ctx).map((x) => x.id),
+    fixId: (ctx) => askingActions(ctx)[0]?.id ?? null,
+    applies: (ctx) => ctx.widget.kind === "channel" && (ctx.actions?.length ?? 0) > 0,
+    evaluate: (ctx) => {
+      const open = askingActions(ctx);
+      return open.length ? todo("cannot_ask", named(open)) : ok();
+    },
+  },
   // 1.0.45: a paused widget answers nobody. A warning while it lasts, gone on resume; nobody confirms it.
   {
     id: "paused",
@@ -834,13 +881,14 @@ export const CHECKS: CheckDef[] = [
     page: "settings",
     evaluate: (ctx) => (!ctx.installation.securityContact ? todo("not_set") : !ctx.installation.publicHttps ? todo("not_https") : ok()),
   },
-  // D13 item 7: the data-protection officer has reviewed what this site does with visitors' data. A person decides,
-  // for the settings in PRIVACY_REVIEW_COVERS. Advice unless the installation makes it blocking (1.0.55,
-  // READINESS_PRIVACY_REVIEW=block): whether going live waits for it is the data-protection officer's or a manager's call.
+  // D13 item 7: a note of who reviewed what this site does with visitors' data (PRIVACY_REVIEW_COVERS), for the
+  // documents of the contract. For later (1.0.57): no feature waits for it, and it is asked once. An installation that
+  // wants it before going live makes it blocking (1.0.55, READINESS_PRIVACY_REVIEW=block): then it opens again on a change.
   {
     id: "privacy_review",
     severity: "advice",
     severityNow: () => (privacyReviewMode === "block" ? "blocking" : "advice"),
+    later: () => privacyReviewMode !== "block",
     manual: true,
     scope: "widget",
     page: "widgets",
@@ -877,7 +925,7 @@ export function applies(def: CheckDef, ctx: ReadinessContext): boolean {
  */
 export type StoredConfirmation = Omit<ReadinessConfirmation, "outdated"> & { fingerprint: string | null; recipients?: string[] | null };
 
-/** READINESS_PRIVACY_REVIEW (1.0.55): `block` makes the privacy review a blocking item; `advice` (the default) does not. */
+/** READINESS_PRIVACY_REVIEW (1.0.55): `block` makes the privacy review a blocking item; `advice` (the default) leaves it for later. */
 let privacyReviewMode: "block" | "advice" = "advice";
 
 /** Sets READINESS_PRIVACY_REVIEW for this process (services start-up). */
@@ -913,12 +961,19 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
   const current = byPerson && r.state === "todo" ? fingerprint(def, ctx, r.reason ?? null) : null;
   // A confirmation counts while the item is open for what it covered (or fewer recipients); once that changed it is outdated.
   const stored = current ? (confirmations.get(def.id) ?? null) : null;
-  const holds = !!stored && (stored.fingerprint === current || fewerRecipients(def, ctx, r.reason ?? null, stored));
-  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated: !holds } : null;
+  const same = !!stored && (stored.fingerprint === current || fewerRecipients(def, ctx, r.reason ?? null, stored));
+  // An item for later is asked once: its confirmation holds, says when what it covered has changed since, and can then
+  // be given again in place. One from before 1.0.43 does not say what it covered: no change is claimed for it, while an
+  // ordinary item is open again once.
+  const later = def.later?.() === true;
+  const holds = !!stored && (same || later);
+  const outdated = !!stored && !same && (!later || stored.fingerprint !== null);
+  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated } : null;
   const item: ReadinessItem = {
     id: def.id,
     severity: r.severity ?? def.severityNow?.() ?? def.severity,
     state: holds ? "confirmed" : r.state,
+    ...(later ? { later } : {}),
     manual: def.manual === true,
     confirmable: def.confirmable === true && r.state === "todo",
     tags: def.tags?.filter((t) => ctx.tags.has(t)) ?? [],
@@ -927,15 +982,15 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
     // A channel widget is set up under Channels, not Widgets.
     fix: { page: def.page === "widgets" && ctx.widget.kind === "channel" ? "channels" : def.page, id: r.fixId !== undefined ? r.fixId : (def.fixId?.(ctx) ?? null) },
     confirmation,
-    fingerprint: holds ? null : current,
+    fingerprint: holds && !outdated ? null : current,
     revision: revisions.get(def.id) ?? 0,
   };
   return { item, fingerprint: current, recipients: current && def.recipients ? [...def.recipients.of(ctx)].sort() : null };
 }
 
-/** The items of the checks that apply, open blocking first, then open advice, then the rest. */
+/** The items of the checks that apply, open blocking first, then open advice, then the rest, then those for later. */
 export function evaluate(ctx: ReadinessContext, confirmations: Confirmations, checks: CheckDef[] = CHECKS, revisions: Revisions = new Map()): ReadinessItem[] {
   const items = checks.filter((def) => applies(def, ctx)).map((def) => assess(def, ctx, confirmations, revisions).item);
-  const rank = (i: ReadinessItem) => (i.state !== "todo" ? 2 : i.severity === "blocking" ? 0 : 1);
+  const rank = (i: ReadinessItem) => (i.later ? 3 : i.state !== "todo" ? 2 : i.severity === "blocking" ? 0 : 1);
   return items.map((item, n) => ({ item, n })).sort((a, b) => rank(a.item) - rank(b.item) || a.n - b.n).map((x) => x.item);
 }

@@ -1,17 +1,20 @@
 import type { ClientToolDef, HandoffResult, OrganizationSector, RunEvent } from "@m-ai-a/protocol";
-import { callAction, type ActionRow } from "../actions/actions.js";
+import { callAction, writes, type ActionRow } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { cut } from "../mcp/approval.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
 import { answerInPhrase, type AnswerIn } from "./answerIn.js";
 import { digestOf } from "./inputs.js";
+import { unknownOutcome } from "./outcome.js";
 import { SOURCE_PAGE_TOOL } from "./pageTools.js";
 
 /** Result content handed back to the model. */
 export interface ToolOutput {
   content: string;
   isError: boolean;
+  /** Sent, but no clear answer came back: it may have been done (runs/outcome.ts). */
+  unknown?: true;
 }
 
 export interface RunTool {
@@ -21,6 +24,11 @@ export interface RunTool {
   kind: "builtin" | "action" | "client" | "mcp";
   /** Ask the visitor before running. */
   confirm: boolean;
+  /**
+   * It only reads, so a call that failed may be made again: an action with GET, or an MCP tool its server marks read-only
+   * that a person let run without asking. Its failure is never an unknown outcome.
+   */
+  reads?: boolean;
   /** Where it comes from and at which revision, for an action or an MCP server: saved again, it is another version. */
   source?: string;
   /**
@@ -179,29 +187,41 @@ export const proposeToolDefGeneral: ToolDef = {
   ]),
 };
 
+/** How many of a group's topics the model reads (1.0.56): the first ones, in the administrator's order. */
+const TOPICS_TOLD = 10;
+
+/** The model's answer when no group clearly handles the request, or when it cannot tell (1.0.56): then the visitor is asked. */
+export const NO_TEAM = "None of them";
+
 /**
  * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. With groups
- * (1.0.55, asking first only) it may name the group that handles the request, from each group's sentence: the card then
- * proposes it, and the visitor chooses. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
+ * (1.0.55, asking first or, 1.0.56, when a request finds its group by itself) it names the group that handles the request,
+ * from each group's sentence and topics, or NO_TEAM. It never decides alone (teamFit.ts): only when the visitor's own words
+ * show the same group does the card propose it, or the request go there. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
  */
-export function handoffToolFor(confirm: boolean, groups: { name: string; description: string }[] = [], sector?: OrganizationSector): ToolDef {
+export function handoffToolFor(confirm: boolean, groups: { name: string; description: string; topics?: string[] }[] = [], sector?: OrganizationSector): ToolDef {
   const general = sector === "general";
-  if (!confirm) return general ? handoffToolDefGeneral : handoffToolDef;
-  const propose = general ? proposeToolDefGeneral : proposeToolDef;
-  if (!groups.length) return propose;
-  const list = groups.map((g) => (g.description.trim() ? `${g.name}: ${g.description.trim()}` : g.name)).join("; ");
+  const def = confirm ? (general ? proposeToolDefGeneral : proposeToolDef) : general ? handoffToolDefGeneral : handoffToolDef;
+  if (!groups.length) return def;
+  const list = groups
+    .map((g) => {
+      const what = [g.description.trim(), g.topics?.length ? `(${g.topics.slice(0, TOPICS_TOLD).join(", ")})` : ""].filter(Boolean).join(" ");
+      return what ? `${g.name}: ${what}` : g.name;
+    })
+    .join("; ");
   return {
-    ...propose,
+    ...def,
     parameters: {
       type: "object",
       properties: {
         reason: REASON,
         team: {
           type: "string",
-          enum: groups.map((g) => g.name),
-          description: `The group of the team that handles what the user needs, only when one clearly fits; leave it out when unsure. The groups: ${list}.`,
+          enum: [...groups.map((g) => g.name), NO_TEAM],
+          description: `The group of the team that handles what the user needs, only when one clearly fits; "${NO_TEAM}" when unsure. The groups: ${list}.`,
         },
       },
+      // A model that leaves the group out is not refused: the visitor is asked.
       required: ["reason"],
       additionalProperties: false,
     },
@@ -287,6 +307,9 @@ export function handoffEventData(r: HandoffResult): Extract<RunEvent, { type: "h
     ...(r.opensAt !== undefined ? { opensAt: r.opensAt } : {}),
     // A group request's own contacts (1.0.55), as the visitor's own request answers: shown at the end of its wait.
     ...(r.contacts ? { contacts: r.contacts } : {}),
+    // Gone to a group by itself (1.0.56): which, and the card to change it.
+    ...(r.team ? { team: r.team } : {}),
+    ...(r.change ? { change: r.change } : {}),
   };
 }
 
@@ -299,6 +322,7 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], cu
     title: a.title,
     kind: "action",
     confirm: a.confirm,
+    reads: !writes(a.method),
     source: `action/${a.id}@${revision}`,
     ...(sql
       ? {
@@ -312,6 +336,7 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], cu
       : {}),
     run: async (input) => {
       const r = await callAction(a, input, o);
+      if (r.unknown) return { content: unknownOutcome(r.output), isError: true, unknown: true };
       return { content: r.output || (r.isError ? "error" : "(no content)"), isError: r.isError };
     },
   };

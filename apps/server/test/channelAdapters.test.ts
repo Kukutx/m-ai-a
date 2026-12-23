@@ -120,6 +120,7 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       return { status: 200, body: { messaging_product: "whatsapp", contacts: [{ input: c.body?.to, wa_id: c.body?.to }], messages: [{ id: `wamid.out${++messageId}` }] } };
     }
     if (c.method === "GET" && c.path.startsWith("/v24.0/106540352242922")) return { status: 200, body: { display_phone_number: "15550783881", verified_name: "Example Office", id: "106540352242922" } };
+    if (c.method === "POST" && /\/v24\.0\/(310000000000001|me)\/messages$/.test(c.path)) return { status: 200, body: { recipient_id: (c.body?.recipient as { id: string }).id, message_id: `m_out${++messageId}` } };
     return { status: 400, body: { error: { message: "Unsupported request", type: "GraphMethodException", code: 100 } } };
   });
 
@@ -318,6 +319,51 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       }
     });
 
+    it("keeps a person's data when they press Yes after a No: a press has no time of its own", async () => {
+      const chat = 7070;
+      const words = messages("it").channel.more;
+      const settings = (dataCommands: boolean) => admin("PUT", `/widgets/${widgetId}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}`, dataCommands } }, 200);
+      const mine = () => sends().filter((c) => c.body?.chat_id === String(chat));
+      /** What the bot has said once there are `n` messages, and no pass is at work. */
+      const said = async (n: number) => {
+        await waitFor(() => mine().length >= n, 10_000, `${n} messages`);
+        await s.channels!.idle();
+        return mine().map((c) => String(c.body!.text));
+      };
+      /** A press on the question's Yes, as Telegram sends it: the only date in it is the question's. */
+      const pressYes = (question: Call) => {
+        const rows = (question.body!.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard;
+        const from = { id: chat, is_bot: false, first_name: "Ada" };
+        const data = rows.flat().find((b) => b.text === words.eraseYes)!.callback_data;
+        return update({ update_id: ++nextUpdate, callback_query: { id: String(nextUpdate), from, message: { message_id: nextUpdate, chat: { id: chat, type: "private" }, date: Math.floor(Date.now() / 1000) }, chat_instance: "1", data } });
+      };
+      await settings(true);
+      try {
+        await update(text(chat, "Quando apre l'ufficio?"));
+        await said(1);
+        await update(text(chat, "cancella i miei dati"));
+        await said(2);
+        await update(text(chat, "No"));
+        expect((await said(3)).slice(2)).toEqual([words.eraseKept]);
+        // The No may have been typed after the press that arrives now.
+        expect((await pressYes(mine()[1]!)).status).toBe(200);
+        expect((await said(5)).slice(2)).toEqual([words.eraseKept, words.eraseKept, words.eraseConfirm]);
+        expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widgetId} AND address = ${String(chat)}`).toHaveLength(1);
+        // Asked again, then /start: its suggested questions came after the question, so the Yes is an old one.
+        await update(text(chat, "/start"));
+        expect((await said(6))[5]).toBe("Ciao! Come posso aiutarti?");
+        await pressYes(mine()[4]!);
+        expect((await said(8)).slice(6)).toEqual([words.eraseKept, words.eraseConfirm]);
+        expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widgetId} AND address = ${String(chat)}`).toHaveLength(1);
+        // The last message is the question, with its buttons: its Yes erases.
+        await pressYes(mine()[7]!);
+        expect((await said(9)).at(-1)).toBe(words.erased);
+        expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widgetId} AND address = ${String(chat)}`).toHaveLength(0);
+      } finally {
+        await settings(false);
+      }
+    });
+
     it("makes a new webhook secret when the Bot API address moves, so the old one no longer passes", async () => {
       const other = provider((c) =>
         c.path.endsWith("/getMe") ? { status: 200, body: { ok: true, result: { id: 7000000002, is_bot: true, username: "other_bot" } } } : { status: 200, body: { ok: true, result: true } },
@@ -351,12 +397,14 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
     });
 
     it("keeps the test message's number out of the audit log, and takes its own address off Telegram when deleted", async () => {
-      expect(await admin("POST", `/widgets/${widgetId}/channel/test`, { to: "8888", text: "Test from the console" }, 200)).toMatchObject({ ok: true });
-      expect(sends().at(-1)!.body).toMatchObject({ chat_id: "8888" });
+      // Long enough not to come up by chance in the entry's ids.
+      const to = "8888012345678";
+      expect(await admin("POST", `/widgets/${widgetId}/channel/test`, { to, text: "Test from the console" }, 200)).toMatchObject({ ok: true });
+      expect(sends().at(-1)!.body).toMatchObject({ chat_id: to });
       const audit = await admin("GET", "/audit-log?action=channels", undefined, 200);
       const entry = audit.items.find((e: { action: string }) => e.action === "channels.test");
       expect(entry.changes).toEqual({ to: "[redacted]", text: "Test from the console" });
-      expect(JSON.stringify(entry)).not.toContain("8888");
+      expect(JSON.stringify(entry)).not.toContain(to);
       // The bot's address is this channel's again (the test before set the same bot to another channel).
       await admin("POST", `/widgets/${widgetId}/channel/register`, undefined, 200);
       const mine = `https://assistant.example.com/v1/channels/${widgetId}/webhook`;
@@ -787,6 +835,105 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       expect(sends().length).toBe(before);
     });
   });
+
+  /** Meta's channels, one person on each: what they send in one call, and what they are sent, with the options under it. */
+  interface MetaChannel {
+    settings: Record<string, string>;
+    secrets: Record<string, string>;
+    body(from: string, items: { text?: string; pick?: string; at: number }[]): unknown;
+    read(body: Record<string, unknown>): { to: string | undefined; text: string | undefined; options: { id: string; label: string }[] };
+  }
+  /** Messenger and Instagram: options as quick replies, which go with the next message. */
+  const messaging = (file: string, account: string, settings: Record<string, string>, secrets: Record<string, string>): MetaChannel => ({
+    settings,
+    secrets,
+    body(from, items) {
+      const p = fixture(file) as { entry: { messaging: Record<string, unknown>[] }[] };
+      p.entry[0]!.messaging = items.map((x) => ({
+        sender: { id: from },
+        recipient: { id: account },
+        timestamp: x.at,
+        message: { mid: `m_erase${++messageId}`, text: x.text ?? "Option", ...(x.pick ? { quick_reply: { payload: x.pick } } : {}) },
+      }));
+      return p;
+    },
+    read(body) {
+      const m = body.message as { text: string; quick_replies?: { title: string; payload: string }[] } | undefined;
+      return { to: (body.recipient as { id: string } | undefined)?.id, text: m?.text, options: (m?.quick_replies ?? []).map((x) => ({ id: x.payload, label: x.title })) };
+    },
+  });
+  const metaChannels: Record<string, MetaChannel> = {
+    messenger: messaging("messenger-text.json", "310000000000001", { pageId: "310000000000001" }, { pageAccessToken: "PAGE-erase-token" }),
+    instagram: messaging("instagram-text.json", "17840000000000001", { accountId: "17840000000000001" }, { accessToken: "IG-erase-token" }),
+    whatsapp: {
+      settings: { phoneNumberId: "106540352242922" },
+      secrets: { accessToken: "EAAG-erase-token" },
+      body(from, items) {
+        const p = fixture("whatsapp-text.json") as { entry: { changes: { value: { contacts: { wa_id: string }[]; messages: Record<string, unknown>[] } }[] }[] };
+        const v = p.entry[0]!.changes[0]!.value;
+        v.contacts[0]!.wa_id = from;
+        v.messages = items.map((x) => ({
+          from,
+          id: `wamid.erase${++messageId}`,
+          timestamp: String(Math.floor(x.at / 1000)),
+          ...(x.pick ? { type: "interactive", interactive: { type: "button_reply", button_reply: { id: x.pick, title: "Option" } } } : { type: "text", text: { body: x.text } }),
+        }));
+        return p;
+      },
+      read(body) {
+        const i = body.interactive as { body: { text: string }; action: { buttons: { reply: { id: string; title: string } }[] } } | undefined;
+        return { to: body.to as string | undefined, text: i?.body.text ?? (body.text as { body: string } | undefined)?.body, options: (i?.action.buttons ?? []).map((x) => ({ id: x.reply.id, label: x.reply.title })) };
+      },
+    },
+  };
+
+  it.each(["messenger", "instagram", "whatsapp"])("%s: after a Yes that erased nothing, the question is the last message again, with its options", async (id) => {
+    const channel = metaChannels[id]!;
+    const words = T.more;
+    const a = await admin("POST", "/assistants", { name: "Help", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null }, followUps: false, queryRewrite: false }, 201);
+    const w = (await admin("POST", "/widgets", { kind: "channel", assistantId: a.id, name: `Erase on ${id}`, defaultLocale: "en" }, 201)).widget.id as string;
+    await admin("PUT", `/widgets/${w}/channel`, { provider: id, settings: { ...channel.settings, apiBaseUrl: `http://127.0.0.1:${GRAPH_PORT}`, dataCommands: true }, secrets: { ...channel.secrets, appSecret: "erase-app-secret" } }, 200);
+    await admin("POST", `/widgets/${w}/resume`, undefined, 200);
+    const person = "16505557001";
+    const since = graphApi.calls.length;
+    const start = Date.now() - 60_000;
+    /** What they send, `at` seconds after the first message, by Meta's clock. */
+    const send = async (...items: { text?: string; pick?: string; at: number }[]) => {
+      const raw = JSON.stringify(channel.body(person, items.map((x) => ({ ...x, at: start + x.at * 1000 }))));
+      const signature = `sha256=${createHmac("sha256", "erase-app-secret").update(raw).digest("hex")}`;
+      expect((await req("POST", `/v1/channels/${w}/webhook`, { raw, headers: { "x-hub-signature-256": signature } })).status).toBe(200);
+    };
+    /** What they have been sent once there are `n` messages, and no pass is at work. */
+    const said = async (n: number) => {
+      const mine = () => graphApi.calls.slice(since).filter((c) => c.method === "POST" && c.body).map((c) => channel.read(c.body!)).filter((x) => x.to === person && x.text);
+      await waitFor(() => mine().length >= n, 15_000, `${n} messages`);
+      await s.channels!.idle();
+      return mine();
+    };
+    const chats = () => sql`SELECT 1 FROM channel_threads WHERE widget_id = ${w} AND address = ${person}`;
+    const plain = (text: string) => ({ to: person, text, options: [] });
+    const question = { to: person, text: words.eraseConfirm, options: [words.eraseYes, words.eraseNo].map((label) => ({ id: expect.any(String), label })) };
+    await send({ text: "When is the office open?", at: 0 });
+    await said(1);
+    await send({ text: "delete my data", at: 5 });
+    const first = (await said(2))[1]!;
+    expect(first).toEqual(question);
+    // The offer of a person has labels too long for buttons here: a list, which a number answers.
+    await send({ pick: first.options[0]!.id, at: 10 }, { text: "I want to talk to a person", at: 15 });
+    const [kept, offer, again] = (await said(5)).slice(2);
+    expect([kept, again]).toEqual([plain(words.eraseKept), question]);
+    expect(offer).toEqual(plain(expect.stringContaining(`1. ${messages("en").handoffCard.yes}`)));
+    await send({ text: "1", at: 20 });
+    expect((await said(6))[5]!.text).toContain("A person will write to you here.");
+    // The request came after the question: its Yes is an old one.
+    await send({ pick: again!.options[0]!.id, at: 25 });
+    const asked = (await said(8)).slice(6);
+    expect(asked).toEqual([plain(words.eraseKept), question]);
+    expect(await chats()).toHaveLength(1);
+    await send({ pick: asked[1]!.options[0]!.id, at: 30 });
+    expect((await said(9)).slice(8)).toEqual([plain(words.erased)]);
+    expect(await chats()).toHaveLength(0);
+  }, 90_000);
 
   it("in production takes only https:// addresses of the provider's own host or of hosts the operator listed, and calls no other", async () => {
     const server = (extra: Record<string, string> = {}) => createApp(createServices(loadConfig({ ...ENV, NODE_ENV: "production", ...extra }), { sql, log: createLogger("silent"), models: s.models }));

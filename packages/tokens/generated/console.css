@@ -4,14 +4,16 @@
   --focus-offset: 2px;
   --focus-halo: 3px;
   --target-min: 1.5rem;
-  --target-touch: 2.75rem;
+  --target-touch: max(44px, 2.25rem);
   --float-tooltip: 66%;
   --float-menu: 80%;
   --float-edge: 45%;
   --float-enter: 120ms;
-  --sidebar-width: 16rem;
+  --sidebar-width: 15.5rem;
   --sidebar-width-icon: 3rem;
   --sidebar-width-mobile: 18rem;
+  --sidebar-text: 0.8125rem;
+  --sidebar-leading: 1.1375rem;
   --radius: 0.625rem;
   --pill-radius: 9999rem;
   --control-border: 1.5px;
@@ -98,6 +100,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
   --popover-muted: #53686b;
@@ -172,6 +177,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
   --popover-muted: #9ab0b2;
@@ -285,6 +293,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
   --popover-muted: #546576;
@@ -360,6 +371,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
   --popover-muted: #a1a1a1;
@@ -480,5 +494,7 @@
 
 /* side-menu: wide enough for the menu beside the page (consoleShape.sidebar.breakpoint); below it, a drawer. */
 @custom-variant side-menu (@media (width >= 64rem));
+/* short-menu: the menu beside the page in a short window (consoleShape.sidebar.short): closer rows. */
+@custom-variant short-menu (@media (width >= 64rem) and (height <= 51.25rem));
 /* wide-page: a screen wide enough for the page's wider content (consoleShape.page.wideFrom). */
 @custom-variant wide-page (@media (width >= 100rem));

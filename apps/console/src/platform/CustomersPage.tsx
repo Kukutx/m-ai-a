@@ -23,8 +23,9 @@ import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
+import { FilterBar, type SelectFilter } from "../sites";
 import { type Customer, ShareBar, StatusBadge, signals } from "./health";
-import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, ManagementBadge } from "./management";
+import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
 import type { CustomerManagement, CustomersSearch, CustomerStatus } from "./search";
 import { ago, compact, counted, fullTime } from "./words";
@@ -63,71 +64,62 @@ export function CustomersPage() {
   const rows = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const filtered = Boolean(search.q || search.status || search.management);
   const view = search.view ?? "board";
+  const filters: SelectFilter[] = [
+    {
+      key: "status",
+      label: t("State"),
+      value: search.status ?? "",
+      options: [
+        ["", t("All")],
+        ["active", t("Active")],
+        ["suspended", t("Suspended")],
+      ],
+      onChange: (v) => go({ status: v ? (v as CustomerStatus) : undefined }),
+      chip: (text) => `${t("State")}: ${text}`,
+    },
+    {
+      key: "management",
+      label: t("Management"),
+      value: search.management ?? "",
+      options: [["", t("All")], ...MANAGEMENT_ORDER.map((m) => [m, t(MANAGEMENT[m])] as const)],
+      onChange: (v) => go({ management: v ? (v as CustomerManagement) : undefined }),
+      chip: (text) => `${t("Management")}: ${text}`,
+    },
+  ];
 
   return (
     <>
       <PlatformHeading
         title={t("Customers")}
-        description={t("Every organisation you serve: its state, its activity and what needs a look. Figures only: no conversations, visitors or people's addresses.")}
+        description={t("Every organisation you serve: its state, its activity and what needs a look.")}
+        more={t("Figures only: no conversations, visitors or people's addresses.")}
+        // It changes how the page shows them, not which: beside the title, apart from the filters.
+        actions={<ViewSwitch view={view} onView={(v) => go({ view: v })} />}
+        phoneActions={false}
       />
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <SearchBox value={search.q ?? ""} onSearch={(q) => go({ q: q || undefined })} />
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={search.status ?? "all"}
-            onValueChange={(v) => v && go({ status: v === "all" ? undefined : (v as CustomerStatus) })}
-            aria-label={t("State")}
-          >
-            <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
-            <ToggleGroupItem value="active">{t("Active")}</ToggleGroupItem>
-            <ToggleGroupItem value="suspended">{t("Suspended")}</ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={search.management ?? "all"}
-            onValueChange={(v) => v && go({ management: v === "all" ? undefined : (v as CustomerManagement) })}
-            aria-label={t("Management")}
-            className="flex-wrap"
-          >
-            {/* As wide as its words (not equal thirds), so that on a narrow screen the choices wrap whole. */}
-            <ToggleGroupItem value="all" className="flex-auto">
-              {t("All")}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="managed" className="flex-auto">
-              {t(MANAGEMENT.managed)}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="status_only" className="flex-auto">
-              {t(MANAGEMENT.status_only)}
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={view}
-            onValueChange={(v) => v && go({ view: v === "board" ? undefined : "list" })}
-            aria-label={t("View")}
-          >
-            <ToggleGroupItem value="board">
-              <Columns2 aria-hidden="true" />
-              {t("Cards")}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="list">
-              <List aria-hidden="true" />
-              {t("List")}
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            {list.isPlaceholderData ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Updating…")}
-              </>
-            ) : null}
+        <FilterBar
+          lead={<SearchBox value={search.q ?? ""} busy={list.isPlaceholderData} onSearch={(q) => go({ q: q || undefined })} />}
+          filters={filters}
+          loading={false}
+          named
+          // On a phone here, folded with them: under the title it would push the first customer down.
+          shown={{
+            key: "view",
+            label: t("View"),
+            value: view,
+            options: [
+              ["board", t("Cards")],
+              ["list", t("List")],
+            ],
+            onChange: (v) => go({ view: v === "list" ? "list" : undefined }),
+          }}
+        >
+          {/* Read out only: seen, it is the sign that turns in the search field, so the list under it never moves. */}
+          <p className="sr-only" role="status">
+            {list.isPlaceholderData ? t("Updating…") : null}
           </p>
-        </div>
+        </FilterBar>
 
         {list.isPending ? (
           <div className="flex flex-col gap-2" role="status" aria-label={t("Loading")}>
@@ -151,7 +143,7 @@ export function CustomersPage() {
           </Empty>
         ) : (
           <>
-            {view === "board" ? <CustomerBoard rows={rows} only={search.management} /> : <CustomerTable rows={rows} />}
+            {view === "board" ? <CustomerBoard rows={rows} /> : <CustomerTable rows={rows} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {list.hasNextPage
@@ -172,6 +164,23 @@ export function CustomersPage() {
   );
 }
 
+/** The customers as cards or as a list; cards, the usual view, are left out of the address. */
+function ViewSwitch({ view, onView }: { view: "board" | "list"; onView: (view: CustomersSearch["view"]) => void }) {
+  const { t } = useI18n();
+  return (
+    <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => v && onView(v === "board" ? undefined : "list")} aria-label={t("View")}>
+      <ToggleGroupItem value="board">
+        <Columns2 aria-hidden="true" />
+        {t("Cards")}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="list">
+        <List aria-hidden="true" />
+        {t("List")}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
 const clean = (s: CustomersSearch): CustomersSearch => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "")) as CustomersSearch;
 
 function CustomerTable({ rows }: { rows: readonly Customer[] }) {
@@ -181,11 +190,12 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     {
       head: t("Customer"),
       cell: (c) => (
-        <div className="flex min-w-0 flex-col gap-1">
+        // The name's longest word holds the column open: a name wraps between words, never inside one.
+        <div className="flex min-w-0 flex-col gap-1 @4xl/rows:min-w-32">
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: c.id, tab: "overview" }}
-            className="font-medium wrap-anywhere text-primary underline-offset-4 hover:underline"
+            className="font-medium break-words text-primary underline-offset-4 hover:underline"
           >
             {c.name}
           </Link>
@@ -193,12 +203,20 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
         </div>
       ),
     },
-    { head: t("State"), cell: (c) => <StatusBadge customer={c} /> },
-    { head: t("Management"), cell: (c) => <ManagementBadge value={c.management} /> },
+    {
+      head: t("State and management"),
+      glance: (c) => <StatusBadge customer={c} />,
+      cell: (c) => (
+        <div className="flex flex-col items-start gap-1.5">
+          <StatusBadge customer={c} stacked />
+          <ManagementBadge value={c.management} />
+        </div>
+      ),
+    },
     {
       head: t("Last activity"),
-      stack: true,
-      cell: (c) => (c.health ? <Activity h={c.health} /> : "—"),
+      glance: (c) => (c.health?.lastConversationAt ? t("Last conversation {0}", ago(lang, c.health.lastConversationAt)) : null),
+      cell: (c) => (c.health ? <Activity h={c.health} titled /> : "—"),
     },
     {
       head: t("Last 30 days"),
@@ -218,20 +236,23 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     {
       head: t("Needs a look"),
       stack: true,
-      cell: (c) => (c.health ? <Signals h={c.health} customerId={c.id} /> : "—"),
+      line: true,
+      glance: (c) => (c.health && signals(i18n, c.health).length ? <SignalLines h={c.health} customerId={c.id} /> : null),
+      cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
     },
   ];
-  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} wide />;
+  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} fill />;
 }
 
 /**
  * The customers as cards, in a column for each way we look after them (those we manage first), as a board: each card
- * its state, what needs a look, its activity and today's use. On a narrow screen the columns follow each other.
+ * its state, what needs a look, its activity and today's use. On a narrow screen the columns follow each other. A column
+ * no customer is in is not drawn, and the other takes the whole width, its cards from the left.
  */
-function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: CustomerManagement | undefined }) {
+function CustomerBoard({ rows }: { rows: readonly Customer[] }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const groups = boardColumns(rows, only);
+  const groups = boardColumns(rows);
   return (
     <div className={`grid grid-cols-1 gap-4 ${groups.length > 1 ? "lg:grid-cols-2" : ""}`}>
       {groups.map(({ management: m, items }) => (
@@ -245,17 +266,14 @@ function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: Custom
             </h2>
             <p className="text-sm text-muted-foreground">{t(MANAGEMENT_HINT[m])}</p>
           </header>
-          {items.length ? (
-            <ul className="grid grid-cols-1 gap-3 @2xl/column:grid-cols-2">
-              {items.map((c) => (
-                <li key={c.id} className="min-w-0">
-                  <CustomerCard customer={c} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="px-1 pb-2 text-sm text-muted-foreground">{m === "managed" ? t("No customer has entrusted us its management yet.") : t("Every customer here is managed by us.")}</p>
-          )}
+          {/* As many cards side by side as the column holds at a width their words need. */}
+          <ul className="grid grid-cols-1 gap-3 @2xl/column:grid-cols-2 @5xl/column:grid-cols-3 @7xl/column:grid-cols-4">
+            {items.map((c) => (
+              <li key={c.id} className="min-w-0">
+                <CustomerCard customer={c} />
+              </li>
+            ))}
+          </ul>
         </section>
       ))}
     </div>
@@ -316,15 +334,29 @@ function Labels({ customer }: { customer: Customer }) {
   );
 }
 
-function Activity({ h }: { h: TenantHealth }) {
+/**
+ * The last conversation and the last console sign-in, a line each. `titled`, under a heading that already says "Last
+ * activity": in few words, the whole sentence read out by a screen reader and shown with the time under the mouse.
+ */
+function Activity({ h, titled = false }: { h: TenantHealth; titled?: boolean }) {
   const { t, lang } = useI18n();
+  const conversation = h.lastConversationAt && ago(lang, h.lastConversationAt);
+  const signIn = h.lastSignInAt && ago(lang, h.lastSignInAt);
+  const line = (whole: string, short: string, iso: string | null) => {
+    const time = iso && fullTime(lang, iso);
+    if (!titled) return <span title={time ?? undefined}>{whole}</span>;
+    return (
+      <span title={time ? `${whole} · ${time}` : whole}>
+        <span aria-hidden="true">{short}</span>
+        <span className="sr-only">{whole}</span>
+      </span>
+    );
+  };
   return (
     <div className="flex flex-col">
-      <span title={h.lastConversationAt ? fullTime(lang, h.lastConversationAt) : undefined}>
-        {h.lastConversationAt ? t("Last conversation {0}", ago(lang, h.lastConversationAt)) : t("No conversations")}
-      </span>
-      <span className="text-sm text-muted-foreground" title={h.lastSignInAt ? fullTime(lang, h.lastSignInAt) : undefined}>
-        {h.lastSignInAt ? t("Last console sign-in {0}", ago(lang, h.lastSignInAt)) : t("Nobody signed in yet")}
+      {line(conversation ? t("Last conversation {0}", conversation) : t("No conversations"), conversation || t("None yet"), h.lastConversationAt)}
+      <span className="text-sm text-muted-foreground">
+        {line(signIn ? t("Last console sign-in {0}", signIn) : t("Nobody signed in yet"), signIn ? t("sign-in: {0}", signIn) : t("sign-in: never"), h.lastSignInAt)}
       </span>
     </div>
   );
@@ -335,7 +367,7 @@ function Today({ h }: { h: TenantHealth }) {
   const { t, lang } = useI18n();
   const f = formats(lang);
   return (
-    <div className="flex min-w-32 flex-col gap-1">
+    <div className="flex min-w-24 flex-col gap-1">
       <span>{t("{0} tokens", compact(lang, h.tokensToday))}</span>
       {h.budgetUsedToday !== null ? (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -361,26 +393,7 @@ function AllInOrder() {
   );
 }
 
-function Signals({ h, customerId }: { h: TenantHealth; customerId: string }) {
-  const i18n = useI18n();
-  const list = signals(i18n, h);
-  if (!list.length) return <AllInOrder />;
-  return (
-    <ul className="flex flex-wrap gap-1.5">
-      {list.map((s) => (
-        <li key={s.text}>
-          <Badge variant={s.tone} asChild>
-            <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: customerId, tab: s.tab }}>
-              {s.text}
-            </Link>
-          </Badge>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The same signals on a card, one per line: a long one wraps on a narrow screen instead of leaving the card. */
+/** What needs a look, one per line, each leading to the tab that shows it: a long one wraps where there is no room. */
 function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string }) {
   const i18n = useI18n();
   const list = signals(i18n, h);
@@ -393,7 +406,7 @@ function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string })
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: customerId, tab: s.tab }}
-            className="min-w-0 font-medium wrap-anywhere underline-offset-4 hover:underline"
+            className="min-w-0 font-medium break-words underline-offset-4 hover:underline"
           >
             {s.text}
           </Link>
@@ -403,8 +416,8 @@ function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string })
   );
 }
 
-/** The name to look for, sent after a pause in typing or on Enter. */
-function SearchBox({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
+/** The name to look for, sent after a pause in typing or on Enter. `busy`: customers are being looked for (its icon turns). */
+function SearchBox({ value, busy, onSearch }: { value: string; busy: boolean; onSearch: (q: string) => void }) {
   const { t } = useI18n();
   const [text, setText] = React.useState(value);
   const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -415,7 +428,10 @@ function SearchBox({ value, onSearch }: { value: string; onSearch: (q: string) =
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    <InputGroup icon={<Search />} className="w-full sm:w-72">
+    // On a phone the filter button stands beside it, or with large text under it: by the room there is, not by the
+    // number the button may show, so choosing a filter moves nothing. Where the two filters do not fit beside it, it has
+    // a row of its own.
+    <InputGroup icon={busy ? <Spinner aria-hidden="true" /> : <Search />} className="min-w-0 grow-8 basis-full @3xs/filters:basis-0 @lg/filters:basis-full @2xl/filters:basis-40 @4xl/filters:max-w-3xl">
       <Input
         type="search"
         value={text}

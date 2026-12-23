@@ -23,6 +23,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
+import { RowAction, RowMenu } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
@@ -34,9 +35,9 @@ import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
-import { DELETE_WORD } from "../../../shell/IconTip";
+import { ListRow } from "../../../shell/ListRow";
 import { useUnsavedGuard } from "../../../shell/unsaved";
-import { dateTime, isOne, listOf } from "../../../words";
+import { dateTime, isOne, listOf, shortQuestion } from "../../../words";
 import { FORM_STACK, HelpLine } from "../../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
 import { useKnowledgeRights } from "../rights";
@@ -284,38 +285,48 @@ function AnswerList({
           {shown.map((a) => {
             const [main = "", ...more] = a.question.split("\n");
             return (
-              <li key={a.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex min-w-0 flex-col gap-1">
+              <ListRow
+                key={a.id}
+                className="px-3 py-3"
+                name={
                   <div className="flex flex-wrap items-center gap-2">
                     {/* A visitor's words, maybe: a long one (an address) breaks anywhere, within the window. */}
-                    <span className="line-clamp-2 min-w-0 font-medium wrap-anywhere text-heading" dir="auto">
+                    <span className="line-clamp-3 min-w-0 font-medium wrap-anywhere @sm/row:line-clamp-2 text-heading" dir="auto">
                       {main}
                     </span>
                     {a.questionFromVisitor ? <Badge variant="warning">{t("A visitor's words")}</Badge> : null}
                   </div>
-                  {more.length ? (
-                    <span className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
-                      {t("Also asked as: {0}", more.join(" · "))}
-                    </span>
-                  ) : null}
-                  <span className="line-clamp-2 text-sm wrap-anywhere" dir="auto">
-                    {a.answer}
-                  </span>
-                  <span className="text-sm text-muted-foreground">
-                    {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}
-                  </span>
-                </div>
-                {write ? (
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button variant="outline" size="sm" data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)}>
-                      {t("Edit")}
-                    </Button>
-                    <Button variant="outline" size="sm" aria-label={t("Delete the answer to {0}", main)} className={DELETE_WORD} onClick={() => setDeleting(a)}>
-                      {t("Delete")}
-                    </Button>
-                  </div>
+                }
+                actions={
+                  write ? (
+                    <>
+                      <RowAction action="edit" name={t("Edit")} data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)} />
+                      <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete the answer to {0}", main)} onClick={() => setDeleting(a)} />
+                      <RowMenu
+                        touchOnly
+                        label={t("More actions for {0}", shortQuestion(main))}
+                        actions={[
+                          { id: "edit", action: "edit", name: t("Edit"), onSelect: () => onEdit(a) },
+                          { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => setDeleting(a) },
+                        ]}
+                      />
+                    </>
+                  ) : null
+                }
+              >
+                {more.length ? (
+                  <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+                    {t("Also asked as: {0}", more.join(" · "))}
+                  </p>
                 ) : null}
-              </li>
+                {/* Beside the actions if it fits there, else as wide as the row: its two lines never show less of it. */}
+                <p className="line-clamp-2 w-max max-w-full text-sm wrap-anywhere" dir="auto">
+                  {a.answer}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}
+                </p>
+              </ListRow>
             );
           })}
         </ul>

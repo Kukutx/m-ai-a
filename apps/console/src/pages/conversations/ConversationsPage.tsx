@@ -12,7 +12,6 @@ import type { AdminConversation } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@m-ai-a/ui/components/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@m-ai-a/ui/components/empty";
 import { FieldDescription, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
@@ -20,10 +19,12 @@ import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Label } from "@m-ai-a/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { RowMenu } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { cn } from "@m-ai-a/ui/lib/utils";
+import { Download, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
 import { cleanSearch, type PageSearch } from "../../period";
@@ -32,10 +33,9 @@ import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
-import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
-import { dateTime, maskedText, sentences } from "../../words";
+import { dateTime, maskedText, sentences, shortTime } from "../../words";
 import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, requestState, visitorKind } from "./conversationText";
 import { Transcript } from "./Transcript";
 
@@ -130,23 +130,50 @@ export function ConversationsPage() {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
               {/* A visitor's words: cut to its lines, whole on hover; a long one (an address) breaks anywhere, so it
-                  never sets the table's width. */}
-              <span dir="auto" className="line-clamp-3 wrap-anywhere sm:line-clamp-2">
+                  never sets the table's width. On a phone a row is three lines at most: the title, the site, and when
+                  with how a request for a person stands; a line cut ends where the room does, not at its last whole
+                  word, so titles that start alike differ as far as they can. */}
+              <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1 @max-lg/rows:break-all">
                 {c.title ? maskedText(t, c.title) : t("(untitled)")}
               </span>
             </Button>
-            <RequestBadge conversation={c} />
+            <RequestBadge conversation={c} className="@max-lg/rows:hidden" />
           </div>
-          <p className="truncate text-sm text-muted-foreground" dir="ltr" title={c.subjectId}>
+          <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>
             {visitorKind(t, c) ? `${visitorKind(t, c)} · ` : null}
             <span className="font-mono">{c.subjectId}</span>
           </p>
         </div>
       ),
     },
-    { head: t("Site"), stack: true, cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span> },
-    { head: t("Messages"), numeric: true, cell: (c) => f.num(c.messageCount) },
-    { head: t("Last activity"), cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
+    {
+      head: t("Site"),
+      stack: true,
+      wide: true,
+      glance: (c) => (
+        <>
+          <span className="sr-only">{t("Site")}: </span>
+          <span dir="auto" className="line-clamp-1 break-all">
+            {sources.siteName.get(c.widgetId) || fromText(sources, c) || "—"}
+          </span>
+        </>
+      ),
+      cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span>,
+    },
+    { head: t("Messages"), numeric: true, wide: true, cell: (c) => f.num(c.messageCount) },
+    {
+      head: t("Last activity"),
+      wide: true,
+      // A long state (who handles it) gives way to the time, on one line.
+      glance: (c) => (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <RequestBadge conversation={c} className="max-w-fit min-w-0 grow basis-36" />
+          <span className="sr-only">{t("Last activity")}: </span>
+          {shortTime(lang, c.updatedAt)}
+        </span>
+      ),
+      cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span>,
+    },
     // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
     // conversation is not deleted by a click meant for it (as the Knowledge page's sources).
     ...(can("conversations:delete")
@@ -154,29 +181,15 @@ export function ConversationsPage() {
           {
             head: t("Actions"),
             corner: true,
-            cell: (c: AdminConversation) => {
-              const more = t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"));
-              return (
-                // In the table the dots, not the button's box, start under the column's heading, on a touch screen too:
-                // no button stands before them there.
-                <DropdownMenu>
-                  <IconTip name={more}>
-                    <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={`${TOUCH_ICON} @4xl/rows:-ms-2 pointer-coarse:@4xl/rows:-ms-2`}>
-                        <Ellipsis aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                  </IconTip>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setReading(c)}>{t("Open")}</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(c)}>
-                      {t("Delete")}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              );
-            },
+            cell: (c: AdminConversation) => (
+              <RowMenu
+                label={t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"))}
+                actions={[
+                  { id: "open", action: "open", name: t("Open"), onSelect: () => setReading(c) },
+                  { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => setDeleting(c) },
+                ]}
+              />
+            ),
           },
         ]
       : []),
@@ -199,7 +212,7 @@ export function ConversationsPage() {
           loading={sources.loading}
         >
           {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
-              «Clear filters» answers a finger in a 2.75rem band at the same look, so the line keeps a step clear of the
+              «Clear filters» answers a finger over --target-touch at the same look, so the line keeps a step clear of the
               fields above it (the toolbar's rows are 1rem apart on a phone; a little more on a tablet). */}
           <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
             <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
@@ -222,7 +235,7 @@ export function ConversationsPage() {
                 type="button"
                 variant="link"
                 size="inline"
-                // On a touch screen 2.75rem tall (a finger's target), the negative margins giving the line its height
+                // On a touch screen as tall as a finger's target, the negative margins giving the line its height
                 // back: the text stays where it was, in line with what is shown.
                 className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
                 onClick={() => {
@@ -247,7 +260,7 @@ export function ConversationsPage() {
         ) : (
           <>
             {shown.length ? (
-              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} wide fill />
+              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} fill />
             ) : (
               <Empty variant="outline">
                 <EmptyHeader>
@@ -287,12 +300,12 @@ export function ConversationsPage() {
 }
 
 /** A request for a person beside the title: how it stands. A long name of who handles it is cut, whole on hover. */
-function RequestBadge({ conversation }: { conversation: AdminConversation }) {
+function RequestBadge({ conversation, className }: { conversation: AdminConversation; className?: string }) {
   const { t } = useI18n();
   const request = requestState(t, conversation);
   if (!request) return null;
   return (
-    <Badge variant={request.tone} className="max-w-full" title={request.text}>
+    <Badge variant={request.tone} className={cn("max-w-full", className)} title={request.text}>
       <span dir="auto" className="truncate">
         {request.text}
       </span>
@@ -442,7 +455,7 @@ export function ExportDialog({ listed }: { listed: number }) {
           {t("Export")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent size="reader">
         <DialogHeader>
           <DialogTitle>{t("Export")}</DialogTitle>
           <DialogDescription>{t("The file has every site and assistant you can see, even when the list is filtered by site, assistant or search.")}</DialogDescription>
@@ -463,7 +476,7 @@ export function ExportDialog({ listed }: { listed: number }) {
             <FieldLegend variant="label">{t("Format")}</FieldLegend>
             <RadioGroup value={format} onValueChange={(v) => setFormat(v as "csv" | "ndjson")}>
               {FORMATS.map(([value, label, about]) => (
-                <div key={value} className="flex items-start gap-2">
+                <div key={value} className="touch-option flex items-start gap-2">
                   <RadioGroupItem id={`${id}-${value}`} value={value} aria-describedby={`${id}-${value}-about`} className="mt-0.5" />
                   <div className="flex flex-col gap-0.5">
                     <Label htmlFor={`${id}-${value}`} variant="option">

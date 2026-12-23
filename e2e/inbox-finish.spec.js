@@ -302,8 +302,8 @@ test("on a phone a request whose only cut part is its title offers «Mostra tutt
   }
 });
 
-test("on a short tablet screen at larger text the reply box stays whole in sight, and «Altri canali» opens within the screen", async ({ page }) => {
-  // More channels than the bar shows (8), so «Altri canali» is there.
+test("on a short tablet screen at larger text the reply box stays whole in sight, and the panel of views opens within the screen", async ({ page }) => {
+  // More channels than the panel shows (8), so «Altri canali» is there.
   const extra = [];
   for (let i = 1; i <= 4; i++) extra.push((await (await page.request.post("/v1/admin/widgets", { headers: headers(), data: { name: `Rifiniture extra ${i}`, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" } })).json()).widget);
   const w = made.widgets[1];
@@ -321,25 +321,24 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
     expect(await inSight(".ib-input"), "the reply box").toBe(true);
     expect(await inSight(".ib-tools button[type=submit]"), "«Invia»").toBe(true);
     expect(await shown.locator(".ib-thread").evaluate((e) => e.getBoundingClientRect().height), "room for the messages").toBeGreaterThan(120);
-    // Who asks and where from have the column's whole width, «Mostra tutto» beside the wait under them.
-    expect(await shown.locator(".ib-head-info").evaluate((i) => Math.abs(i.querySelector(".ib-head-meta").getBoundingClientRect().width - i.clientWidth + parseFloat(getComputedStyle(i).paddingLeft) + parseFloat(getComputedStyle(i).paddingRight)) <= 2), "the whole width").toBe(true);
-    // The list of the other channels opens under its button, whole and on top.
-    const more = shown.locator(".ib-more > summary");
-    await more.scrollIntoViewIfNeeded();
-    await more.click();
-    const list = shown.locator(".ib-more > .ib-views");
-    await expect(list).toBeVisible();
-    expect(await list.evaluate((l) => {
+    // The wait has the line, «Mostra tutto» at its end opens who asks and where from on the column's whole width.
+    await shown.getByRole("button", { name: "Mostra tutto" }).click();
+    expect(await shown.locator(".ib-head-info").evaluate((i) => Math.abs(i.querySelector(".ib-head-meta").getBoundingClientRect().width - i.clientWidth) <= 2), "the whole width").toBe(true);
+    // The views open under the list's title, whole and on top; «Altri canali» opens in its place there, its foot in sight.
+    await shown.locator(".ib-views-btn").click();
+    const panel = shown.locator(".ib-rail");
+    const more = panel.locator(".ib-more");
+    await more.locator("summary").click();
+    await expect(more.locator(".ib-site").first()).toBeVisible();
+    expect(await panel.evaluate((l) => {
       const b = l.getBoundingClientRect();
-      const top = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2));
-      return b.top >= 0 && b.right <= innerWidth && b.height > 30 && l.contains(top);
-    }), "the list whole and on top").toBe(true);
-    // Under its button, ending where the button ends (or short of the screen's edge).
-    expect(await shown.locator(".ib-more").evaluate((d) => {
-      const s = d.querySelector("summary").getBoundingClientRect();
-      const b = d.querySelector(":scope > .ib-views").getBoundingClientRect();
-      return Math.abs(b.top - s.bottom) <= 4 && Math.abs(b.right - Math.min(s.right, innerWidth - 8)) <= 2;
-    }), "under its button").toBe(true);
+      const foot = l.querySelector(".ib-rail-foot > :last-child").getBoundingClientRect();
+      return {
+        within: b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
+        foot: foot.bottom <= b.bottom,
+        onTop: l.contains(document.elementFromPoint(foot.left + 20, foot.top + foot.height / 2)),
+      };
+    }), "the panel whole and on top").toEqual({ within: true, foot: true, onTop: true });
   } finally {
     await drop([cid]);
     for (const x of extra) await page.request.delete(`/v1/admin/widgets/${x.id}`, { headers: headers() });

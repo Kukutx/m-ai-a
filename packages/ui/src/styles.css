@@ -26,16 +26,57 @@
    the header, the same phone at 200 % text (960 px) and a short window do not. */
 @custom-variant roomy (@media (min-height: 30rem));
 
-/* touch-target: on a touch screen a button also answers a finger just outside it, by half of gap-1: the smallest gap
-   the kit and the pages put between two controls, so the areas of two neighbours never meet (e2e touch check). It
-   looks the same. Its box must be positioned (relative). Rows and segments are taller there instead (min-h of
-   --target-touch: menus, tabs, the side menu). */
+/* What a finger presses answers over --target-touch or more (44 px at 100 % text), and never where a neighbour does
+   (e2e touch check). A control with words, a field, a row and a segment are that tall on a touch screen (min-h).
+   touch-target: a button also answers just outside its box, by half of gap-1: the smallest gap between two controls.
+   touch-icon, with it: a small one without words keeps its look and answers over the whole size, centred on it, so its
+   neighbours keep that much room. Both need a positioned box (relative) and look the same. */
 @utility touch-target {
   @media (pointer: coarse) {
     &::after {
       content: "";
       position: absolute;
-      inset: calc(var(--spacing) * -0.5);
+      inset: var(--touch-reach, calc(var(--spacing) * -0.5));
+    }
+  }
+}
+@utility touch-icon {
+  --touch-reach: min(calc((100% - var(--target-touch)) / 2), calc(var(--spacing) * -0.5));
+}
+
+/* hovers: a mouse or a trackpad, which can rest on an icon to read its name, on a screen wider than a phone. The pointer
+   counts too: some phones say that they hover. */
+@custom-variant hovers (@media (width >= 40rem) and (hover: hover) and (pointer: fine));
+
+/* row-actions: where nothing hovers (a touch screen of any size) or the screen is a phone's, no icon says its name. A row
+   whose menu names its actions in words keeps outside it only the first one clear alone (action-icons.ts). */
+@utility row-actions {
+  @media (width < 40rem), (hover: none), (pointer: coarse) {
+    &:has(> [data-row-menu]) > :is([data-row-action=""], [data-row-action="clear"] ~ [data-row-action="clear"]) {
+      display: none;
+    }
+  }
+}
+
+/* touch-option: the row of a tick box, a radio or a switch and what stands beside it, two children. On a touch screen
+   it is as tall as a finger needs, a single line in its middle, and answers all over: its label covers it. A link or a
+   button in it keeps its own press. ([class]: over the row's own display.) */
+@utility touch-option {
+  @media (pointer: coarse) {
+    &[class] {
+      position: relative;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-content: center;
+      min-height: var(--target-touch);
+    }
+    & label::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    & :is(a, button) {
+      position: relative;
     }
   }
 }
@@ -79,20 +120,86 @@
     backdrop-filter: none;
   }
 }
+/* The gap between a tooltip and its button (--float-gap, tooltip.tsx) is the tooltip's too: the pointer crosses it. */
 @utility float-tooltip {
   --float-share: var(--float-tooltip);
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  &[data-side="top"]::before {
+    bottom: calc(var(--float-gap) * -1);
+  }
+  &[data-side="bottom"]::before {
+    top: calc(var(--float-gap) * -1);
+  }
+  &[data-side="left"]::before {
+    right: calc(var(--float-gap) * -1);
+  }
+  &[data-side="right"]::before {
+    left: calc(var(--float-gap) * -1);
+  }
 }
 
-/* float-in: it comes in from a little lower, and is gone at once; still for people who ask for less motion. */
+/* float-in: it comes in from a little lower, and is gone at once; still for people who ask for less motion. No movement
+   once closed: Radix would keep what closes in its first moment until that ended, and a press there would be lost. */
 @utility float-in {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: float-in var(--float-enter) ease-out;
+  &:not([data-state="closed"]) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: float-in var(--float-enter) ease-out;
+    }
   }
 }
 @keyframes float-in {
   from {
     opacity: 0;
     translate: 0 calc(var(--spacing) * 0.5);
+  }
+}
+
+/* menu-column: the side menu's column, as tall as the page (sidebar.tsx). In it the menu is at least as tall as the window
+   with the frame's band in sight (--cf-top, frame.css), or as the column, and its foot is never higher than the window's
+   bottom. One taller than the window (data-moves) is never lower than with its top at the window's either, and goes from
+   one edge to the other with the page. --menu-h its height, --menu-at where it rests in the column: lib/moving-menu.ts.
+   The place kept above it adds nothing to the column's height, so to the page's. As the classic console's .side-col
+   (look.css). */
+@utility menu-column {
+  flex-direction: column;
+  overflow-anchor: none;
+  &::before {
+    content: "";
+    flex: none;
+    height: max(0rem, min(var(--menu-at, 0rem), 100% - var(--menu-h, 0rem)));
+  }
+  & > * {
+    flex: none;
+    position: sticky;
+    top: calc(100svh - var(--menu-h, 100svh));
+    min-height: min(100svh - var(--cf-top, 0rem), 100%);
+  }
+  &[data-moves] > * {
+    bottom: calc(100svh - var(--menu-h));
+  }
+}
+
+/* quiet-scrollbar: the menu drawer's own: thin, and in sight under the pointer or while the focus is inside (sidebar.tsx). */
+@utility quiet-scrollbar {
+  @media (pointer: fine) {
+    &::-webkit-scrollbar {
+      width: calc(var(--spacing) * 1.5);
+    }
+    &::-webkit-scrollbar-thumb {
+      border-radius: var(--radius-pill);
+      background: transparent;
+    }
+    &:is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+      background: var(--input);
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-width: thin;
   }
 }
 

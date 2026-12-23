@@ -66,7 +66,7 @@ const fieldVariants = cva(
       orientation: {
         vertical: ["flex-col [&>*]:w-full [&>.sr-only]:w-auto"],
         horizontal: [
-          "flex-row items-center",
+          "flex-row items-center touch-option",
           "[&>[data-slot=field-label]]:flex-auto",
           "has-[>[data-slot=field-content]]:items-start has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
         ],
@@ -276,7 +276,7 @@ function FieldHelp({ className, label, ...props }: Omit<React.ComponentProps<"bu
       aria-label={label}
       title={label}
       className={cn(
-        "touch-target relative inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-input bg-field align-middle text-xs leading-none font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-expanded:border-primary aria-expanded:bg-accent aria-expanded:text-primary",
+        "touch-target touch-icon relative inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-input bg-field align-middle text-xs leading-none font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-expanded:border-primary aria-expanded:bg-accent aria-expanded:text-primary",
         className
       )}
       {...props}

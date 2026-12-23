@@ -22,6 +22,7 @@ import { ErrorNotice, LoadError, errorWords } from "../shell/ErrorNotice";
 import { FactList } from "../shell/FactList";
 import { Section } from "../shell/Section";
 import { useUnsavedGuard } from "../shell/unsaved";
+import { Half, Halves } from "./Halves";
 import { PlatformHeading } from "./PlatformHeading";
 import { usePlatformCan } from "./platformSession";
 import { SignInFloorFacts } from "./SignInPolicy";
@@ -33,13 +34,17 @@ export function PlatformSettingsPage() {
   return (
     <>
       <PlatformHeading title={t("Provider settings")} description={t("Who supplies and hosts the service, the sign-in floor under every customer, and the keys scripts use.")} />
-      <div className="flex flex-col gap-10">
-        <VendorSection editable={can("platform:vendor.write")} />
-        <Section title={t("Console sign-in: the floor")} description={t("No customer's rule can be weaker than this. Each customer's own rule is on its page, Settings.")}>
-          <SignInFloorFacts />
-        </Section>
-        {can("platform:keys.manage") ? <KeysSection /> : null}
-      </div>
+      <Halves>
+        <Half>
+          <VendorSection editable={can("platform:vendor.write")} />
+        </Half>
+        <Half>
+          <Section title={t("Console sign-in: the floor")} description={t("No customer's rule can be weaker than this. Each customer's own rule is on its page, Settings.")}>
+            <SignInFloorFacts />
+          </Section>
+          {can("platform:keys.manage") ? <KeysSection /> : null}
+        </Half>
+      </Halves>
     </>
   );
 }
@@ -265,7 +270,7 @@ function KeysSection() {
       head: t("Name"),
       cell: (k) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium wrap-anywhere">{k.name}</span>
+          <span className="font-medium break-words">{k.name}</span>
           <span className="font-mono text-xs text-muted-foreground">{k.prefix}…</span>
         </div>
       ),
@@ -273,6 +278,7 @@ function KeysSection() {
     { head: t("Role"), cell: (k) => t(PLATFORM_ROLE[k.role]) },
     {
       head: t("Ends"),
+      glance: "label",
       cell: (k) =>
         k.revokedAt ? <Badge variant="neutral">{t("Revoked")}</Badge> : Date.parse(k.expiresAt) < Date.now() ? <Badge variant="neutral">{t("Expired")}</Badge> : day(lang, k.expiresAt),
     },
@@ -289,7 +295,7 @@ function KeysSection() {
           <LoadError title={t("The platform keys could not be loaded")} error={q.error} retry={() => void q.refetch()} />
         )
       ) : q.data.items.length ? (
-        <DataTable label={t("Platform keys")} rows={q.data.items} rowKey={(k) => k.id} columns={columns} />
+        <DataTable label={t("Platform keys")} rows={q.data.items} rowKey={(k) => k.id} columns={columns} fill />
       ) : (
         <p className="text-sm text-muted-foreground">{t("No platform keys yet.")}</p>
       )}

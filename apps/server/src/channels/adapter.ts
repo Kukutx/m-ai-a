@@ -60,7 +60,7 @@ export interface InboundMessage {
   name: string | null;
   kind: InboundKind;
   text: string | null;
-  /** When the person sent it, by the provider's clock. */
+  /** When the person sent it, by the provider's clock; when it arrived for a press the provider gives no time (`pressesUntimed`). */
   sentAt: Date;
   /** The language of the person's app, when the provider says it (Telegram's language_code): as a browser's language. */
   locale?: string | null | undefined;
@@ -132,8 +132,6 @@ export interface ChannelAdapter {
   readonly local?: boolean;
   readonly fields: readonly ChannelField[];
   capabilities(conn: Pick<Connection, "settings">): ChannelCapabilities;
-  /** Fields required only with some settings (an app secret with the signature check, say). */
-  requiredFor?(settings: Connection["settings"]): string[];
   /** A first handshake the provider makes with GET (a verify token echoed back); null = not this adapter's. */
   handshake?(req: InboundRequest, conn: Connection): { status: number; body: string } | null;
   /** True only when the call really comes from the provider. Runs before anything is stored. */
@@ -160,6 +158,8 @@ export interface ChannelAdapter {
   typing?(conn: Connection, address: string, signal: AbortSignal, replyTo?: string | null): Promise<void>;
   /** How often the sign is shown again while the answer is written (ms; default 4,500: Telegram shows it for 5 s). */
   readonly typingRepeatMs?: number;
+  /** The provider gives a pressed option no time of its own (Telegram): its `sentAt` is when it arrived (1.0.56). */
+  readonly pressesUntimed?: boolean;
   /** Take the buttons off a message once the person pressed one, so old options cannot be pressed again (1.0.55). */
   clearChoices?(conn: Connection, address: string, messageId: string, signal: AbortSignal): Promise<void>;
   /**
@@ -221,3 +221,18 @@ export const CHANNEL_FIELDS: readonly ChannelField[] = [
 
 /** Retryable HTTP statuses of a provider: limited, or failing for now. */
 export const retryableStatus = (status: number) => status === 408 || status === 425 || status === 429 || status >= 500;
+
+/**
+ * The fields required only with some settings: those whose `neededWith` holds (an app secret with the signature check),
+ * a setting left empty counting as its default. The console reads the same fields (views/channels.js).
+ */
+export function requiredFor(adapter: Pick<ChannelAdapter, "fields">, settings: Connection["settings"]): string[] {
+  const valueOf = (name: string) => {
+    const v = settings[name];
+    const value = v === null || v === undefined || (typeof v === "string" && v.trim() === "") ? (adapter.fields.find((f) => f.name === name)?.default ?? null) : v;
+    return value === null || value === undefined ? "" : String(value).trim();
+  };
+  return adapter.fields
+    .filter((f) => f.neededWith && (f.neededWith.value === undefined ? valueOf(f.neededWith.field) !== "" : valueOf(f.neededWith.field) === f.neededWith.value))
+    .map((f) => f.name);
+}

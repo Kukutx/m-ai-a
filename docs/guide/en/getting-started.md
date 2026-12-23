@@ -54,7 +54,7 @@ Everyone signs in with a personal account: with e-mail and password (owners and 
 
 ## Signing in to the console
 
-1. Open the console address in your browser, for example `https://assistant.example.com/admin/` (technical support gives you the real one).
+1. Open the console address in your browser, for example `https://assistant.example.com/admin/` (technical support gives you the real one). It needs an up-to-date browser: Chrome or Edge 117, Firefox 128, Safari 17 or later; with an older one the sign-in page says so. The chat on the site also works in less recent browsers.
 2. Type your **E-mail** and **Password** and press **Sign in**. If you use two-step verification (owners and admins must; others can turn it on in **My account**), enter the **Code from your authenticator app**, or press **Use a passkey**; with your phone lost, **Use a recovery code**. The first time, use the link to set your password that you received by e-mail or from your administrator.
 3. If your organization uses single sign-on, press **Sign in with single sign-on** and use your usual work account.
 4. The admin key is under **Other ways to sign in** → **Admin key** → **Sign in with key**. On a new installation, while no account has a password yet and there is no single sign-on, the page shows the key first: sign in with it, then invite yourself as **Owner** under **Team and sign-in**.
@@ -73,7 +73,7 @@ Work through these in order. The **Getting started** card on the **Overview** pa
 4. **Wait for the site to be read.** In **Build → Knowledge** the source moves from "queued" to "updating" to "up to date", with the number of documents read. It takes a few minutes.
 5. **Try it.** **Deploy → Widgets → Try** opens a sample page with your chat. Ask ten questions your visitors really ask and check that the sources are the right pages.
 6. **Check the assistant's texts.** In **Build → Assistants → Edit**: the **Name** (visitors see it as the chat title), the **Greeting**, the **Suggested questions**, the **Disclaimer** (the line that tells visitors answers come from AI) and **Human handoff**.
-7. **Settle privacy before going live.** Set how long conversations are kept (**Settings → Delete conversations after (days)**; an **Owner** sets it), add the link to your privacy notice (**Widgets → Edit → Privacy notice**) and go through the [privacy guide](privacy-and-data.md) with your data protection officer.
+7. **Settle privacy before going live.** Set how long conversations are kept (**Settings → Delete conversations after (days)**; an **Owner** sets it), add the link to your privacy notice (**Widgets → Edit → Privacy notice**) and say in the notice how the assistant works: see [what to write](privacy-and-data.md#what-to-write-in-your-privacy-notice).
 8. **Invite your colleagues.** **Administration → Team and sign-in → Invite**: each person gets a link to set their password (by e-mail, or for you to hand over), or signs in with single sign-on if it is set up. Give each person the smallest role they need.
 9. **Write a quality test.** **Build → Quality tests → New test set**, with 10 to 20 real questions. Run it after every change.
 10. **Add the chat to the site.** Give your web team the code and the [website integration guide](website-integration.md). Start on a test site.

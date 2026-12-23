@@ -5,6 +5,7 @@ import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js"
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
+import { filterField } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
@@ -67,7 +68,7 @@ export async function conversations(main) {
   const table = h("tbody");
   const more = h("button", { class: "btn", type: "button", text: tx("Load more"), hidden: true });
   let cursor = null;
-  /** Conversations on screen, each with its table row (a deleted one's row is no longer connected). */
+  /** Conversations in the list, each with its table row (a deleted one's row is no longer in the table). */
   const loaded = [];
   // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
   // the period filters what is loaded.
@@ -75,24 +76,26 @@ export async function conversations(main) {
   const src = await sources();
   const go = (change) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: f.q, ...change })) if (v) p.set(k, v);
+    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: search.value.trim(), ...change })) if (v) p.set(k, v);
     location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
   };
-  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "aria-label": tx("Search titles and people") });
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people") });
   let typing;
   search.addEventListener("input", () => {
     clearTimeout(typing);
-    typing = setTimeout(() => go({ q: search.value.trim() }), 500);
+    // Not once this page has gone: who went elsewhere meanwhile is not brought back.
+    typing = setTimeout(() => search.isConnected && go({}), 500);
   });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({ q: search.value.trim() })));
-  const period = h("select", { "aria-label": tx("Last activity"), onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
+  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({})));
+  const period = h("select", { onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });
   const empty = h("tr", {}, emptyCell);
   const filter = () => {
     const days = Number(period.value);
     const since = days === 1 ? new Date().setHours(0, 0, 0, 0) : days ? Date.now() - days * DAY : 0;
-    const rows = loaded.filter((x) => x.row.isConnected);
+    // In the table, not «in the page»: the first rows are counted before the page is drawn.
+    const rows = loaded.filter((x) => table.contains(x.row));
     let shown = 0;
     for (const { c, row } of rows) {
       row.hidden = !(!since || Date.parse(c.updatedAt) >= since);
@@ -102,7 +105,7 @@ export async function conversations(main) {
     emptyCell.textContent = rows.length || f.query ? tx("No conversation matches.") : tx("No conversations yet.");
     status.textContent = !days
       ? ""
-      : `${tx("{0} of {1} loaded conversations.", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
+      : `${tx("Conversations shown: {0} of {1}", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
   };
   const row = (c) =>
     h(
@@ -118,8 +121,13 @@ export async function conversations(main) {
       h(
         "td",
         { "data-label": tx("Conversation") },
-        h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
-        c.handoffRequestedAt ? [" ", h("span", { class: endedText(c) || c.mode !== "human" ? endedBadge(c) : "badge", text: requestText(c) })] : null,
+        // The request's state stands on the title's first line, or under a title that takes the whole width.
+        h(
+          "div",
+          { class: "cv-title" },
+          h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
+          c.handoffRequestedAt ? [" ", h("span", { class: endedText(c) || c.mode !== "human" ? endedBadge(c) : "badge", text: requestText(c) })] : null,
+        ),
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
         c.channel
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
@@ -137,6 +145,7 @@ export async function conversations(main) {
         canDelete
           ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
               {
+                glyph: "trash",
                 label: tx("Delete"),
                 danger: true,
                 run: (more) => {
@@ -180,8 +189,14 @@ export async function conversations(main) {
     "div",
     { class: "cv-filters", id: "cv-filters" },
     ...sourceSelects(src, f, go, { channels: true }),
-    period,
-    f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
+    filterField(tx("Last activity"), period),
+    // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
+    h(
+      "button",
+      { class: `btn ghost cv-clear${f.query ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) },
+      h("span", { class: "cv-clear-x", "aria-hidden": "true", text: "×" }),
+      h("span", { class: "cv-clear-text", text: tx("Clear filters") }),
+    ),
   );
   const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
   const filtersButton = h("button", {
@@ -199,14 +214,15 @@ export async function conversations(main) {
   filtersLabel();
   period.addEventListener("change", filtersLabel);
   const canExport = allowed("conversations:export");
+  // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
+  await load();
   main.append(
     h(
       "div",
-      { class: "row toolbar cv-toolbar", style: "margin-bottom:12px" },
-      search,
+      { class: "row toolbar filters cv-toolbar", style: "margin-bottom:12px" },
+      filterField(tx("Search titles and people"), search, { short: true }),
       filtersButton,
       filtersBox,
-      status,
       canExport
         ? [
             h("span", { class: "cv-gap", style: "flex:1" }),
@@ -243,10 +259,10 @@ export async function conversations(main) {
       "div",
       { class: "card" },
       h("table", { class: "stacked fit cv-list", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
-      more,
+      // How many of the loaded ones the period shows, beside the button that loads more: over the list it pushed it down.
+      h("div", { class: "cv-foot" }, more, status),
     ),
   );
-  await load();
 }
 
 async function transcript(c) {
@@ -408,7 +424,7 @@ export async function runTraces(conversationId, questions = false) {
 }
 
 export function traceButton(t) {
-  return t ? h("button", { class: "btn small", style: "margin-left:8px;padding:2px 8px", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
+  return t ? h("button", { class: "btn small", style: "margin-left:8px", type: "button", text: tx("Details"), onclick: () => traceDialog(t) }) : null;
 }
 
 const ms = (n) => (n === null || n === undefined ? "—" : fmtDuration(n));
@@ -494,7 +510,7 @@ function traceDialog(t) {
                     h("td", { class: "small", "data-label": tx("Kind"), text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
                     h("td", { class: "small", "data-label": tx("Started"), text: `+${ms(x.startedMs)}` }),
                     h("td", { class: "small", "data-label": tx("Took"), text: ms(x.durationMs) }),
-                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
+                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : x.outcome === "unknown" ? [h("span", { class: "badge", text: tx("outcome not known") }), h("div", { class: "muted small", text: tx("It may have been done: check in the other system before repeating it.") })] : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
                   ),
                 ),
               ),

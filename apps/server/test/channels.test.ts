@@ -15,7 +15,7 @@ import { ChannelService } from "../src/channels/core.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, insertAdminKey, insertMessage } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
@@ -817,6 +817,125 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("a request finds its group by itself: the card names it, the message says who has it and offers to change it, by number; unclear, the groups are asked (1.0.56)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "By topic",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("By topic desk", {}, a.id);
+    const group = (name: string, topics: string[]) => admin("POST", "/teams", { name, topics, memberIds: [] }, 201);
+    const tax = await group("Tax", ["property tax", "tax bill"]);
+    const registry = await group("Registry", ["birth certificate"]);
+    await admin("PUT", "/team-settings", { choice: "auto" }, 200);
+    const teamOf = async (from: string) => (await sql`SELECT team_id FROM conversations WHERE id = ${(await threadOf(from, w.id))!.conversation_id!}`)[0]!.team_id;
+    try {
+      await play([msg("+390191", "When is my tax bill due?")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390191", w.id).length === 1, 10_000, "answer");
+      await play([msg("+390191", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const card = (await waitFor(() => sentTo("+390191", w.id).length === 2 && sentTo("+390191", w.id), 10_000, "card"))[1];
+      expect(card).toContain("Handled by: Tax.");
+      expect(card).not.toContain("Registry");
+      // Another group before anyone is told: an option of the same message, whose answer lists them all by number.
+      expect(optionsOf("+390191", w.id).map((c) => c.label)).toEqual([EN.handoffCard.yes, EN.handoffCard.no, EN.teamAuto.change]);
+      await pickOption("+390191", EN.handoffCard.yes, w);
+      const sent = await waitFor(() => sentTo("+390191", w.id).length === 3 && sentTo("+390191", w.id), 10_000, "request");
+      expect(sent[2]).toContain("Handled by: Tax. A person will write to you here.");
+      expect(await teamOf("+390191")).toBe(tax.id);
+      // Changed: the other group and the general queue, by number; the request moves.
+      expect(optionsOf("+390191", w.id).map((c) => c.label)).toContain(EN.teamAuto.change);
+      await pickOption("+390191", EN.teamAuto.change, w);
+      const list = (await waitFor(() => sentTo("+390191", w.id).length === 4 && sentTo("+390191", w.id), 10_000, "groups"))[3];
+      expect(list).toContain(`1. Registry\n2. ${EN.teamCard.any}\n\n${T.chooseNumber}`);
+      expect(list).not.toContain("Tax");
+      await play([msg("+390191", "1")], { widget: w.id, secret: w.secret });
+      const moved = (await waitFor(() => sentTo("+390191", w.id).length === 5 && sentTo("+390191", w.id), 10_000, "moved"))[4];
+      expect(moved).toContain(T.moved.replace("{team}", "Registry"));
+      expect(await teamOf("+390191")).toBe(registry.id);
+
+      // Once a person has it, the option is still in the chat and changes nothing: no list, and the request stays theirs.
+      const id = (await threadOf("+390191", w.id))!.conversation_id!;
+      const option = optionsOf("+390191", w.id).find((c) => c.label === EN.teamAuto.change)!;
+      await admin("POST", `/conversations/${id}/assign`, { displayName: "Marco" }, 200);
+      const joined = (await waitFor(() => sentTo("+390191", w.id).length === 6 && sentTo("+390191", w.id), 10_000, "joined"))[5];
+      expect(joined).toBe(T.joined.replace("{name}", "Marco"));
+      await play([msg("+390191", option.id, { kind: "choice" })], { widget: w.id, secret: w.secret });
+      await sleep(600);
+      expect(sentTo("+390191", w.id)).toHaveLength(6);
+      expect(await teamOf("+390191")).toBe(registry.id);
+
+      // Not the group the card names: the list, before the request is made; the number makes it.
+      await play([msg("+390194", "When is my tax bill due?")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390194", w.id).length === 1, 10_000, "answer");
+      await play([msg("+390194", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => optionsOf("+390194", w.id).some((c) => c.label === EN.teamAuto.change), 10_000, "card");
+      await pickOption("+390194", EN.teamAuto.change, w);
+      const every = (await waitFor(() => sentTo("+390194", w.id).length === 3 && sentTo("+390194", w.id), 10_000, "every group"))[2];
+      expect(every).toContain(`1. Tax\n2. Registry\n3. ${EN.teamCard.any}`);
+      expect((await sql`SELECT handoff_at FROM conversations WHERE id = ${(await threadOf("+390194", w.id))!.conversation_id!}`)[0]!.handoff_at).toBeNull();
+      await play([msg("+390194", "2")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390194", w.id).length === 4, 10_000, "asked");
+      expect(await teamOf("+390194")).toBe(registry.id);
+
+      // Nothing to go by: the numbered groups, none marked.
+      await play([msg("+390192", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [ask] = await waitFor(() => sentTo("+390192", w.id).length === 1 && sentTo("+390192", w.id), 10_000, "groups asked");
+      expect(ask).toContain(`1. Tax\n2. Registry\n3. ${EN.teamCard.any}`);
+      expect(ask).not.toContain(EN.teamCard.suggested);
+    } finally {
+      await admin("PUT", "/team-settings", { choice: "visitor" }, 200);
+      for (const t of [tax, registry]) await admin("DELETE", `/teams/${t.id}`, undefined, 204);
+    }
+  }, 60_000);
+
+  it("a request that went to a closed group by itself: who it is for, its contacts, leaving it there or choosing another group (1.0.56)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "By topic, closed",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, confirm: false },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("By topic closed desk", {}, a.id, { features: { contactForm: true } });
+    const day = [{ from: "00:00", to: "24:00" }];
+    const always = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: always, outsideHours: "contact" } }, 200);
+    const closed = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }] };
+    const tax = await admin("POST", "/teams", { name: "Tax", topics: ["tax bill"], hours: closed, contacts: { url: null, phone: "+1 555 0199", email: null }, memberIds: [] }, 201);
+    const registry = await admin("POST", "/teams", { name: "Registry", topics: ["birth certificate"], memberIds: [] }, 201);
+    await admin("PUT", "/team-settings", { choice: "auto" }, 200);
+    try {
+      await play([msg("+390193", "When is my tax bill due?")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390193", w.id).length === 1, 10_000, "answer");
+      await play([msg("+390193", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const told = (await waitFor(() => sentTo("+390193", w.id).length === 2 && sentTo("+390193", w.id), 10_000, "closed"))[1];
+      expect(told).toContain("Handled by: Tax.");
+      expect(told).toContain("Phone: +1 555 0199");
+      expect(optionsOf("+390193", w.id).map((c) => c.label)).toEqual([T.leaveRequest, EN.teamAuto.change]);
+      const conv = (await threadOf("+390193", w.id))!.conversation_id!;
+      expect((await sql`SELECT handoff_at, team_id FROM conversations WHERE id = ${conv}`)[0]).toEqual({ handoff_at: null, team_id: null });
+      await pickOption("+390193", T.leaveRequest, w);
+      await waitFor(() => sentTo("+390193", w.id).length === 3, 10_000, "left");
+      expect((await sql`SELECT team_id FROM conversations WHERE id = ${conv}`)[0]!.team_id).toBe(tax.id);
+    } finally {
+      await admin("PUT", "/team-settings", { choice: "visitor" }, 200);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      for (const t of [tax, registry]) await admin("DELETE", `/teams/${t.id}`, undefined, 204);
+    }
+  });
+
   it("the line of a move kept for the person's next message says what is true when it goes out, once, and is left out once they no longer wait (1.0.56)", async () => {
     const day = [{ from: "00:00", to: "24:00" }];
     const week = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
@@ -846,6 +965,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await pickOption(from, EN.handoffCard.yes, w);
       await waitFor(() => label(EN.handoffCard.cancel), 10_000, "asked");
       const t = (await threadOf(from, w.id))!;
+      // No pass still has the chat with the time before this.
+      await s.channels!.idle();
       await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
       return { from, w, thread: t.id, conv: t.conversation_id!, before: sentTo(from, w.id).length };
     };
@@ -1379,6 +1500,136 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     // Starting a second process and stopping it in the middle takes a while on a slow machine.
   }, 45_000);
 
+  /** An answer being written in the conversation of `address`, by a server lost a minute ago; `ended` (SQL): only its run was ended, then, as servers before 1.0.57 could leave it. */
+  const lostAnswer = async (address: string, ended: "now()" | "now() - interval '2 minutes'" | null) => {
+    const conversationId = (await threadOf(address))!.conversation_id!;
+    const id = `run_lost_${address.slice(1)}`;
+    const m = { tenantId, conversationId, runId: id };
+    const question = await insertMessage(sql, { tenantId, conversationId, role: "user", content: "Which papers do I need?", status: "complete" });
+    const answer = await insertMessage(sql, { ...m, role: "assistant", content: "", status: "streaming" });
+    await sql`
+      INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, assistant_message_id, status, model_alias, assistant_version, heartbeat_at, finished_at)
+      VALUES (${id}, ${tenantId}, ${conversationId}, ${widgetId}, ${question.id}, ${answer.id}, ${ended ? "failed" : "running"}, 'standard', 1, now() - interval '1 minute', ${ended ? sql.unsafe(ended) : null})`;
+    return answer.id;
+  };
+
+  it("an answer whose end the database refused once is ended with its run at the next try, and the answers after it arrive", async () => {
+    await play([msg("+390097", "Hello?")]);
+    await waitFor(() => sentTo("+390097").length === 1);
+    const id = await lostAnswer("+390097", null);
+    await sql.unsafe(`
+      CREATE SEQUENCE refusals;
+      CREATE FUNCTION refuse_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('refusals') = 1 THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER refusal BEFORE UPDATE OF status ON messages FOR EACH ROW WHEN (NEW.status = 'failed') EXECUTE FUNCTION refuse_once();`);
+    try {
+      expect(await s.executor.reapStale()).toBe(0);
+      expect(await s.executor.reapStale()).toBe(1);
+    } finally {
+      await sql.unsafe("DROP TRIGGER refusal ON messages; DROP FUNCTION refuse_once; DROP SEQUENCE refusals;");
+    }
+    expect((await sql`SELECT status FROM messages WHERE id = ${id}`)[0]!.status).toBe("failed");
+    await play([msg("+390097", "And on Sunday?")]);
+    await waitFor(() => sentTo("+390097").length === 3, 10_000, "the next answer");
+    expect(sentTo("+390097").slice(1)).toEqual([EN.failed.executor_lost, "Answer to: And on Sunday?"]);
+  });
+
+  it("an answer left as being written although its run ended (before 1.0.57) counts as failed: the answers after it arrive", async () => {
+    await play([msg("+390098", "Hello?")]);
+    await waitFor(() => sentTo("+390098").length === 1);
+    await lostAnswer("+390098", "now() - interval '2 minutes'");
+    await play([msg("+390098", "And on Sunday?")]);
+    await waitFor(() => sentTo("+390098").length === 3, 10_000, "the next answer");
+    expect(sentTo("+390098").slice(1)).toEqual([T.failed, "Answer to: And on Sunday?"]);
+  });
+
+  /** A channel whose assistant books with an action that does not ask; its first answer waits for `gate` after the booking. */
+  const bookingDesk = async (name: string, path: string, gate: Promise<void>) => {
+    const action = await admin("POST", "/actions", { name: `book_${path}`, title: "Book", description: "Book a slot", method: "POST", url: `${actionBase}/${path}`, confirm: false }, 201);
+    const a = await admin("POST", "/assistants", { name, actionIds: [action.id], followUps: false, queryRewrite: false }, 201);
+    const w = await channelWidget(name, {}, a.id);
+    model.handler = async function* (r) {
+      if (r.messages.at(-1)?.role !== "tool") return yield { type: "tool_call", call: { id: "b1", name: `book_${path}`, input: {} } };
+      await gate;
+      yield { type: "text", text: "Booked." };
+    };
+    return { w, booked: () => actionCalls.filter((c) => c.startsWith(`/${path} `)).length };
+  };
+
+  it("the same words sent again before the first answer arrived do their action once", async () => {
+    let release!: () => void;
+    const { w, booked } = await bookingDesk("Impatient", "twice", new Promise<void>((ok) => (release = ok)));
+    try {
+      const to = { widget: w.id, secret: w.secret };
+      await play([msg("+390091", "Book a slot")], to);
+      await waitFor(() => booked() === 1, 10_000, "the booking");
+      // Nothing was said yet: the person writes it again.
+      await play([msg("+390091", "Book a slot")], to);
+      await sleep(600);
+      expect(sentTo("+390091", w.id)).toEqual([]);
+      release();
+      await waitFor(() => sentTo("+390091", w.id).length === 2, 10_000, "both answers");
+      expect(booked()).toBe(1);
+      // Now they have read it.
+      await waitFor(async () => !(await sql`SELECT 1 FROM channel_outbound WHERE widget_id = ${w.id} AND state <> 'sent'`).length, 10_000, "the sent answers");
+      // Days later too: what was sent is remembered as long as the conversation, whatever the clean-up deletes.
+      await sql`UPDATE channel_outbound SET created_at = created_at - interval '10 days', sent_at = sent_at - interval '10 days' WHERE widget_id = ${w.id}`;
+      await sql`UPDATE channel_inbound SET created_at = created_at - interval '10 days' WHERE widget_id = ${w.id}`;
+      await purgeExpired(sql, 30);
+      await s.channels!.expireKept();
+      expect(await sql`SELECT 1 FROM channel_inbound WHERE widget_id = ${w.id}`).toHaveLength(0);
+      await play([msg("+390091", "Book a slot")], to);
+      await waitFor(() => sentTo("+390091", w.id).length === 3, 10_000, "the third answer");
+      expect(booked()).toBe(2);
+    } finally {
+      release();
+      model.handler = null;
+    }
+  });
+
+  it("the same words sent again after an answer that could not be delivered do their action once", async () => {
+    const { w, booked } = await bookingDesk("Undelivered", "undelivered", Promise.resolve());
+    try {
+      const to = { widget: w.id, secret: w.secret };
+      simulatorLog.failNext(w.id, { ok: false, retry: false, error: "HTTP 400" });
+      await play([msg("+390092", "Book a slot")], to);
+      await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE widget_id = ${w.id} AND state = 'failed'`).length, 10_000, "the failed send");
+      expect(sentTo("+390092", w.id)).toEqual([]);
+      await play([msg("+390092", "Book a slot")], to);
+      await waitFor(() => sentTo("+390092", w.id).length === 1, 10_000, "the second answer");
+      expect(booked()).toBe(1);
+    } finally {
+      model.handler = null;
+    }
+  });
+
+  it("a message written before the answer went out, but delivered after it by the provider, does not do the action again", async () => {
+    const { w, booked } = await bookingDesk("Late delivery", "late", Promise.resolve());
+    try {
+      const to = { widget: w.id, secret: w.secret };
+      const sentAt = new Date(Date.now() - 5000).toISOString();
+      await play([msg("+390094", "Book a slot", { sentAt })], to);
+      await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE widget_id = ${w.id} AND state = 'sent'`).length, 10_000, "the sent answer");
+      await play([msg("+390094", "Book a slot", { sentAt })], to);
+      await waitFor(() => sentTo("+390094", w.id).length === 2, 10_000, "the second answer");
+      expect(booked()).toBe(1);
+    } finally {
+      model.handler = null;
+    }
+  });
+
+  it("an answer written a moment after its run ended (a server of 1.0.56) arrives, without a failure before it", async () => {
+    await play([msg("+390093", "Hello?")]);
+    await waitFor(() => sentTo("+390093").length === 1);
+    const id = await lostAnswer("+390093", "now()");
+    await play([msg("+390093", "And on Sunday?")]);
+    await sleep(1500);
+    expect(sentTo("+390093")).toHaveLength(1);
+    await sql`UPDATE messages SET status = 'complete', content = 'An identity card.' WHERE id = ${id}`;
+    await play([msg("+390093", "And on Monday?")]);
+    await waitFor(() => sentTo("+390093").includes("Answer to: And on Monday?"), 10_000, "the last answer");
+    expect(sentTo("+390093").slice(1)).toEqual(["An identity card.", "Answer to: And on Sunday?", "Answer to: And on Monday?"]);
+  });
+
   it("sends a text that waited across a restart, and tries a failed send again", async () => {
     simulatorLog.failNext(widgetId, { ok: false, retry: true, error: "HTTP 503" }, { ok: false, retry: true, error: "HTTP 503" });
     await play([msg("+390015", "Retry me")]);
@@ -1408,12 +1659,13 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     other.channels!.start({ timing: { quietMs: 250, batchMaxMs: 1200 } });
     model.requests = [];
     await Promise.all([play([msg("+390016", "Part one")]), play([msg("+390016", "part two")], { app: otherApp })]);
-    await waitFor(() => sentTo("+390016").length === 1);
+    // Asked as one question, or as two when the second message arrives after the moment of quiet: each part once.
+    const asked = () => model.requests.flatMap((r) => r.question.split("\n")).sort();
+    await waitFor(() => asked().length >= 2 && sentTo("+390016").length === model.requests.length);
     await sleep(600);
     expect(await sql`SELECT 1 FROM channel_threads WHERE address = '+390016'`).toHaveLength(1);
     expect(await sql`SELECT 1 FROM conversations WHERE subject_id = (SELECT 'channel:' || id FROM channel_threads WHERE address = '+390016')`).toHaveLength(1);
-    expect(model.requests).toHaveLength(1);
-    expect(model.requests[0]!.question.split("\n").sort()).toEqual(["Part one", "part two"]);
+    expect(asked()).toEqual(["Part one", "part two"]);
     await other.channels!.stop();
     await other.executor.shutdown(100);
   });
@@ -1497,7 +1749,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
   it("never offers an action for signed-in users, declines one needing a confirmation, and never passes the number on", async () => {
     const signedIn = await admin("POST", "/actions", { name: "my_documents", title: "My documents", description: "List the user's documents", url: `${actionBase}/docs`, requireUser: true }, 201);
     const confirm = await admin("POST", "/actions", { name: "book_slot", title: "Book", description: "Book a slot", url: `${actionBase}/book`, confirm: true }, 201);
-    const open = await admin("POST", "/actions", { name: "office_status", title: "Status", description: "Office status", url: `${actionBase}/status` }, 201);
+    const open = await admin("POST", "/actions", { name: "office_status", title: "Status", description: "Office status", url: `${actionBase}/status`, confirm: false }, 201);
     const hook = await admin("POST", "/webhooks", { url: `${actionBase}/hook`, events: ["conversation.created", "message.completed", "handoff.requested", "message.received"] }, 201);
     expect(hook.webhook.id).toBeTruthy();
     const a = await admin("POST", "/assistants", { name: "Actions", actionIds: [signedIn.id, confirm.id, open.id], followUps: false, queryRewrite: false }, 201);

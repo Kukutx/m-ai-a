@@ -4,7 +4,8 @@
 // after the text it explains; no hint that repeats its control's placeholder. And the model dialog's defaults: the
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
-import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openCards, openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -62,6 +63,7 @@ async function goTo(page, view) {
   await page.goto(`/admin/#/${view}`);
   await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+  if (id === "settings") await openCards(page);
 }
 
 /** The page on screen, its forms included. */
@@ -118,7 +120,7 @@ test.describe("the form pattern", () => {
       try {
         await signIn(page);
         await goTo(page, "models");
-        for (const open of [() => page.getByRole("button", { name: "Connect a model" }).click(), () => page.locator("main tr", { hasText: `Forms ${width}` }).getByRole("button", { name: "Edit" }).click()]) {
+        for (const open of [() => page.getByRole("button", { name: "Connect a model" }).click(), async () => (await openRow(page.locator("main tr", { hasText: `Forms ${width}` }))).getByRole("button", { name: "Edit" }).click()]) {
           await open();
           const dialog = page.locator("dialog[open]");
           await expectFolded(dialog);
@@ -170,7 +172,12 @@ test.describe("the form pattern", () => {
     await expect(dialog.getByLabel("API key")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Test the connection" })).toBeVisible();
     // Claude processes the data outside the EU: said where it is seen, not only as a value under Advanced settings.
-    await expect(dialog.locator(".fm-note")).toContainText("Processes the data outside the EU");
+    // A fact, in a hint's grey and size: never the amber of something wrong (docs/console-texts.md, rule 15).
+    const outside = dialog.locator(".fm-note");
+    await expect(outside).toContainText("Processes the data outside the EU");
+    await expect(outside).not.toHaveClass(/\b(notice|warn)\b/);
+    const look = (el) => el.evaluate((x) => [getComputedStyle(x).color, getComputedStyle(x).fontSize]);
+    expect(await look(outside)).toEqual(await look(dialog.locator(".hint:visible").first()));
     await expect(dialog.getByLabel("Name", { exact: true })).toBeHidden();
 
     await unfold(dialog);
@@ -1189,6 +1196,7 @@ test.describe("the form pattern", () => {
   });
   for (const width of WIDTHS) {
     test(`every other dialog and form of the console at ${width} px`, async ({ page }) => {
+      await fromSources(page);
       test.setTimeout(180_000);
       await atWidth(page, width);
       const axe = width === 1366;
@@ -1243,13 +1251,16 @@ test.describe("the form pattern", () => {
           await goTo(page, view);
           await holds(shownPage(page), view);
         }
-        // On a wide screen a card lays its fields out in columns: two fields side by side take two of them, each as
-        // wide as the field alone before them (not half the card each).
+        // On a wide screen the single sign-on card has its texts on one side and its form across the rest: the field alone on
+        // its line starts where the first of two side by side starts, and ends where the second ends.
         if (width >= 1600) {
           await goTo(page, "team");
-          const widths = [];
-          for (const name of ["Issuer URL", "Client id"]) widths.push((await shownPage(page).getByLabel(name, { exact: true }).boundingBox()).width);
-          expect(Math.abs(widths[1] - widths[0]), `single sign-on fields ${widths.join(" / ")} px`).toBeLessThanOrEqual(2);
+          const [issuer, client, secret] = await Promise.all(["Issuer URL", "Client id", "Client secret (optional)"].map((name) => shownPage(page).getByLabel(name, { exact: true }).evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return { left: box.left, right: box.right };
+          })));
+          expect(Math.abs(client.left - issuer.left), `single sign-on: the fields start at ${issuer.left} / ${client.left} px`).toBeLessThanOrEqual(2);
+          expect(Math.abs(secret.right - issuer.right), `single sign-on: the fields end at ${issuer.right} / ${secret.right} px`).toBeLessThanOrEqual(2);
         }
         // The week's hours, their time zone and the message outside them show once hours are chosen.
         await goTo(page, "hours");
@@ -1268,6 +1279,7 @@ test.describe("the form pattern", () => {
 
   for (const width of WIDTHS) {
     test(`Knowledge's dialogs and the verified answers' at ${width} px`, async ({ page }) => {
+      await fromSources(page);
       test.setTimeout(150_000);
       await atWidth(page, width);
       const axe = width === 1366;
@@ -1312,6 +1324,7 @@ test.describe("the form pattern", () => {
           await goTo(page, "knowledge");
           const row = shownPage(page).locator("tr", { hasText: name });
           await expect(row, `the row of ${name}`).toBeVisible();
+          await openRow(row);
           const direct = row.getByRole("button", { name: button, exact: true });
           if (await direct.count()) await direct.click();
           else {

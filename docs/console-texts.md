@@ -65,6 +65,14 @@ Each rule has an example from the console, before and after.
 14. **A value is typed in the unit people use**, and stored as the API needs it.
     «Timeout (ms): da 1.000 a 30.000» → «Tempo massimo (secondi): da 1 a 30» (kept in milliseconds).
 
+15. **A switch says what it does and, where that is not obvious, where the data go: never whom to ask first.** At most
+    one reminder: «Ricordati di scriverlo nell'informativa privacy.» What to write there has one place, the guide's
+    [Che cosa scrivere nell'informativa](guide/it/privacy-e-dati.md#che-cosa-scrivere-nellinformativa). A fact is said
+    in the normal tone, not as a warning.
+    «Tratta i dati fuori dall'UE: verifica con il responsabile della protezione dei dati…» → «Tratta i dati fuori
+    dall'UE. Ricordati di scriverlo nell'informativa privacy.» (`apps/server/test/consolePrivacyWords.test.ts` checks
+    the catalogs of both consoles.)
+
 ## Glossary
 
 | Italiano | English | 中文 | Meaning |
@@ -79,7 +87,7 @@ Each rule has an example from the console, before and after.
 | Base di conoscenza, fonte, documento | Knowledge, source, document | 知识库、来源、文档 | what the assistant answers from |
 | Solo citazioni | Quotes only | 仅引用 | answers quoted from the knowledge, without a model |
 | tipo di modello: Standard, Veloce, Privato | model type: Standard, Fast, Private | 模型类型：标准、快速、私有 | which models an assistant uses (`standard`, `fast`, `private` in the API) |
-| autorizzato ai dati riservati | approved for confidential data | 获准处理机密数据 | an outside model the data protection officer approved; Private uses only these and the models on your network |
+| autorizzato ai dati riservati | approved for confidential data | 获准处理机密数据 | an outside model that may receive confidential data; Private uses only these and the models on your network |
 | Tutti, Chi ha effettuato l'accesso, gruppi | Everyone, Anyone signed in, groups | 所有人、已登录的用户、群组 | who may read some knowledge (`public`, `users`, the groups' names in the API) |
 | chiave API | API key | API 密钥 | |
 
@@ -96,7 +104,7 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   `helpLine(text, more, cls)` gives a line on a page or in a dialog with its «?»; `helpToggle` is the «?» alone, for
   a layout of its own. The editors in categories (`lib/sections.js`) still cut a hint that runs past one line,
   with «?» to read it, as a safety net: a hint written by these rules never needs it.
-- Dialogs: `modal(title, form)` has the × (named Close) at the top; `formActions(primaryButton)` ends the form with
+- Dialogs: `modal(title, form)` has the × (named Close) at the top; `formActions(primaryButton, { msg })` ends the form with
   «Annulla» and the primary button, bottom-right. `confirmAction(message, actionLabel, { details })` takes the
   message's question as the title and the rest as the line under it; with values, pass `ask(tx("template"), …values)`,
   so a value's own «?» or «. » (a page title, «Uff. Tributi») stays inside the title (`consoleAsk.test.ts` checks

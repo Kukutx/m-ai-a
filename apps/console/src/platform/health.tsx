@@ -7,6 +7,7 @@ import type { PlatformTenant, SuspensionCategory, TenantHealth } from "@m-ai-a/p
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { msg, useI18n, type I18n } from "@m-ai-a/ui/i18n";
 import type { CustomerTab } from "./search";
+import { day } from "./words";
 
 /** A customer: the tenant with its lifecycle, and its health when asked for. */
 export type Customer = PlatformTenant;
@@ -41,23 +42,42 @@ export function signals({ t, plural }: Pick<I18n, "t" | "plural">, h: TenantHeal
   return out;
 }
 
-/** Active or suspended, as a badge; a suspension's reason beside it when the server gives one. */
-export function StatusBadge({ customer }: { customer: Customer }) {
-  const { t } = useI18n();
+/** One under the other, from the left. */
+const STACKED = "flex flex-col items-start gap-1";
+
+/**
+ * Active, suspended or about to be deleted, as a badge; a suspension's reason in it when the server gives one. `stacked`,
+ * in a table's column: the badge says one word, and the reason or the deletion's day stands under it.
+ */
+export function StatusBadge({ customer, stacked = false }: { customer: Customer; stacked?: boolean }) {
+  const { t, lang } = useI18n();
   if (customer.deletion)
-    return (
-      <Badge variant="attention">
+    return stacked ? (
+      <span className={STACKED}>
+        <Badge variant="attention">
+          <BadgeDot />
+          {t("Deletion")}
+        </Badge>
+        <span className="text-sm text-muted-foreground">{day(lang, customer.deletion.scheduledFor)}</span>
+      </span>
+    ) : (
+      <Badge wrap variant="attention">
         <BadgeDot />
         {t("Deletion scheduled")}
       </Badge>
     );
-  if (customer.status === "suspended")
+  if (customer.status === "suspended") {
+    const reason = customer.suspensionReason ? t(SUSPENSION_REASON[customer.suspensionReason.category]) : null;
     return (
-      <Badge variant="neutral">
-        <BadgeDot />
-        {customer.suspensionReason ? `${t("Suspended")}: ${t(SUSPENSION_REASON[customer.suspensionReason.category])}` : t("Suspended")}
-      </Badge>
+      <span className={stacked ? STACKED : "contents"}>
+        <Badge wrap={!stacked} variant="neutral">
+          <BadgeDot />
+          {reason && !stacked ? `${t("Suspended")}: ${reason}` : t("Suspended")}
+        </Badge>
+        {reason && stacked ? <span className="text-sm text-muted-foreground">{reason}</span> : null}
+      </span>
     );
+  }
   return (
     <Badge variant="success">
       <BadgeDot />

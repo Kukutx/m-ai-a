@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { adminKeyForm, allowConsoleError, expect, expectAccessible, menuViews, openCategory, openPage, seed, signIn, signInAs, storeUnreadableSecret, test, title, withTestDatabase } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 test("refuses a wrong admin key and stays on the sign-in page", async ({ page }) => {
   await page.goto("/admin/");
@@ -31,6 +32,8 @@ for (const lang of ["en", "it", "zh"]) {
 
 for (const colorScheme of ["light", "dark"]) {
   test(`every page meets WCAG 2.1 AA (axe, ${colorScheme} theme)`, async ({ page }) => {
+    // It opens every page of the menu and runs axe on each: 34-36 s on the test machine with nothing else running.
+    test.slow();
     await page.emulateMedia({ colorScheme });
     await page.goto("/admin/");
     await expectAccessible(page);
@@ -160,6 +163,8 @@ const adminApi = (page, method, path, body) =>
   );
 
 test("writes an assistant's texts in another language, under a language bar, and keeps them", async ({ page }) => {
+  // Long by nature (two languages written, saved and read back, the editor opened twice): 30 s is short on a busy machine.
+  test.setTimeout(60_000);
   const it = { greeting: "Ciao! Chiedimi pure del prodotto.", message: "Ho inoltrato la tua richiesta a un operatore: ti risponderemo presto." };
   await signIn(page);
   await openPage(page, "assistants");
@@ -1724,6 +1729,8 @@ test("keeps lists readable when the window is not wide (Italian)", async ({ page
       await openPage(page, view);
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 });
+        // At a phone's width the rows are closed: measured open.
+        for (const row of await page.locator("section.page:not(.pending) table").first().locator("tbody>tr").all()) await openRow(row);
         const { rows, fits } = await page.locator("section.page:not(.pending) table").first().evaluate(measureList);
         expect(rows.length).toBeGreaterThan(0);
         for (const row of rows) {
@@ -1780,7 +1787,7 @@ test("names the model of an answer in words, keeps long values inside their card
   const name = page.locator(".side .who .name");
   await expect(name).toHaveText("Admin Example");
   await expect(page.locator(".side summary.who")).toHaveAttribute("title", /^Admin Example · admin-.*@example\.com\nAmministratore$/);
-  // Without a name, the e-mail: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  // Without a name, the e-mail: whole, on as many lines as it takes, and in the title.
   expect((await request.patch(`/v1/admin/users/${userId}`, { headers, data: { name: null } })).status()).toBe(200);
   await page.reload();
   await expect(title(page)).toBeVisible();
@@ -1788,8 +1795,11 @@ test("names the model of an answer in words, keeps long values inside their card
   await expect(name).toHaveText(/@example\.com$/);
   const email = (await name.textContent()) ?? "";
   expect(email).toMatch(/@example\.com$/);
-  const footer = await name.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), ellipsis: getComputedStyle(el).textOverflow }));
-  expect(footer).toEqual({ cut: true, lines: 1, ellipsis: "ellipsis" });
+  const footer = await name.evaluate((el) => {
+    const [r, card] = [el, el.closest(".who")].map((e) => e.getBoundingClientRect());
+    return { cut: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight, inside: r.left >= card.left && r.right <= card.right && r.bottom <= card.bottom };
+  });
+  expect(footer).toEqual({ cut: false, inside: true });
   expect(await page.locator(".side summary.who").getAttribute("title")).toBe(`${email}\nAmministratore`);
 
   const details = page.getByRole("dialog", { name: "Dettagli della risposta" });
@@ -1992,9 +2002,24 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     const review = panel.locator('[data-check="privacy_review"]');
     await expect(review).toContainText("Confirmed by");
     await expect(review).toContainText("DPO opinion of 3 December");
+    await expect(review.getByRole("button", { name: "Update the confirmation…" })).toHaveCount(0);
+    // A setting it covers changes: said under the confirmation, which is given again in place, from its own note.
+    expect((await page.request.patch(`/v1/admin/widgets/${widgetId}`, { headers: auth, data: { features: { voice: true } } })).status()).toBe(200);
+    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await row.getByRole("button", { name: "Embed", exact: true }).click();
+    await expect(review).toContainText("Something in the chat has changed since.");
+    await review.getByRole("button", { name: "Update the confirmation…" }).click();
+    const update = page.locator("dialog[open]").last();
+    await expect(update.getByLabel(/^Note/)).toHaveValue("DPO opinion of 3 December");
+    await update.getByLabel(/^Note/).fill("DPO opinion of 20 December");
+    await update.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(review).toContainText("Note: DPO opinion of 20 December");
+    await expect(review).not.toContainText("has changed since");
     await review.getByRole("button", { name: "Withdraw" }).click();
-    // Open again: advice by default (1.0.55; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»).
-    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("Advice");
+    // Open again: for later by default (1.0.57; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»), in a group
+    // of its own after the list.
+    await expect(panel.getByRole("group", { name: "When you sign the contract" }).locator('[data-check="privacy_review"]')).toContainText("For later");
+    await expect(panel.locator(".rd-list").first().locator('[data-check="privacy_review"]')).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close" }).first().click();
 
     // Saving a widget with something blocking open shows what is missing, with a link to the fix.
@@ -2113,7 +2138,7 @@ async function readyButTheNotice(page, name) {
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
   const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"], theme: { aiNotice: "always" } } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
-  // What a person decides (the DPO's review, advice by default since 1.0.55; quotes only while no model answers),
+  // What a person decides (the DPO's review, for later by default since 1.0.57; quotes only while no model answers),
   // confirmed as shown.
   for (const i of (await get(`/widgets/${widget.id}/readiness`)).items) {
     if (i.state !== "todo" || (i.severity !== "blocking" && i.id !== "privacy_review") || i.id === "ai_disclosure") continue;
@@ -2280,7 +2305,7 @@ test("wraps a long address in the readiness list instead of cutting it off", asy
   try {
     await signIn(page);
     await page.goto(`/admin/#/widgets?readiness=${widget.id}`);
-    const list = page.locator("dialog[open] section.readiness .rd-list");
+    const list = page.locator("dialog[open] section.readiness .rd-list").first();
     await expect(list).toContainText(url);
     expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await list.locator('[data-check="privacy_notice"]').scrollIntoViewIfNeeded();
@@ -2498,4 +2523,62 @@ test("an action's timeout left empty is asked for in the form, not refused in mi
   const timeout = page.getByRole("dialog", { name: "New action" }).getByRole("spinbutton", { name: "Timeout (seconds)" });
   await timeout.fill("");
   expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);
+});
+
+test("a new action that writes asks the visitor first: the box follows the method until it is touched", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "actions");
+  await page.getByRole("button", { name: "New action" }).click();
+  const dialog = page.getByRole("dialog", { name: "New action" });
+  const asks = dialog.getByLabel("Ask the visitor before each call");
+  const method = dialog.locator("select[name=method]");
+  await expect(method).toHaveValue("POST");
+  await expect(asks).toBeChecked();
+  await method.selectOption("GET");
+  await expect(asks).not.toBeChecked();
+  await method.selectOption("DELETE");
+  await expect(asks).toBeChecked();
+  // Turned off by hand (a POST that only reads): the method no longer changes it.
+  await asks.uncheck();
+  await method.selectOption("GET");
+  await method.selectOption("PUT");
+  await expect(asks).not.toBeChecked();
+});
+
+test("a saved action asks once it is changed from a read into a write; the box can be cleared, and a write keeps its setting", async ({ page }) => {
+  await signIn(page);
+  const action = { name: "read_order", title: "Read an order", description: "Reads an order.", method: "GET", url: "https://api.example.com/orders" };
+  await page.evaluate(
+    async ([a, key]) => {
+      for (const body of [a, { ...a, name: "search_orders", title: "Search the orders", method: "POST", confirm: false }]) {
+        const r = await fetch("/v1/admin/actions", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(await r.text());
+      }
+    },
+    [action, seed().adminKey],
+  );
+  await openPage(page, "actions");
+  const open = async (title) => {
+    await page.getByRole("row", { name: title }).getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${title}` });
+    return { asks: dialog.getByLabel("Ask the visitor before each call"), method: dialog.locator("select[name=method]"), dialog };
+  };
+  const read = await open("Read an order");
+  await expect(read.asks).not.toBeChecked();
+  await read.method.selectOption("POST");
+  await expect(read.asks).toBeChecked();
+  // Back to a read: its own setting again.
+  await read.method.selectOption("GET");
+  await expect(read.asks).not.toBeChecked();
+  await read.method.selectOption("PUT");
+  await read.asks.uncheck();
+  await read.method.selectOption("DELETE");
+  await expect(read.asks).not.toBeChecked();
+  await read.dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Leave without saving" }).click();
+  // A write that was set not to ask keeps that with any method.
+  const post = await open("Search the orders");
+  await expect(post.asks).not.toBeChecked();
+  await post.method.selectOption("PUT");
+  await expect(post.asks).not.toBeChecked();
 });

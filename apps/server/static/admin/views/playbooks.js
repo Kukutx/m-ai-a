@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, readOnly, savedMeanwhile, showError, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, follow } from "../lib/form.js";
@@ -66,18 +66,18 @@ export async function playbooks(main) {
               items.map((x) =>
                 h(
                   "tr",
-                  {},
-                  h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : h("span", { class: "badge", text: tx("disabled") })),
+                  { "data-id": x.id },
+                  h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : [" ", h("span", { class: "badge", text: tx("disabled") })]),
                   h("td", { class: "small", "data-label": tx("When to use") }, h("div", { class: "clamp", dir: "auto", title: x.description, text: x.description })),
-                  h("td", { class: "small muted", "data-label": tx("Steps"), text: stepCount(x.instructions) }),
+                  // «3 steps» on one line: the description beside it gives way first.
+                  h("td", { class: "small muted", style: "white-space:nowrap", "data-label": tx("Steps"), text: stepCount(x.instructions) }),
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", onclick: edit(x), text: canWrite ? tx("Edit") : tx("View") }),
+                    rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     canWrite
-                      ? h("button", {
-                          class: "btn danger",
-                          text: tx("Delete"),
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: (e) =>
                             busy(e.currentTarget, async () => {
                               if (!(await confirmAction(ask(tx("Delete playbook \"{0}\"? It is removed from every assistant."), x.title), tx("Delete")))) return;
@@ -156,10 +156,11 @@ function playbookForm(x, taken = new Set()) {
     field(tx("Steps"), f.instructions, tx("Conditions, what to ask, which actions to use, when to hand over to a person.")),
     check(f.enabled, tx("Playbook enabled")),
     advanced(field(tx("Code name"), f.name, tx("The name the assistant uses to open the playbook, made from the title. You rarely need to change it."))),
-    msg,
-    allowed("config:write") ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : "",
+    allowed("config:write") ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") }), { msg }) : msg,
   );
-  const saved = guardUnsaved(form);
+  // Who may only read sees the fields as they are, without typing in them or being asked about leaving (as in Actions).
+  const saved = allowed("config:write") ? guardUnsaved(form) : () => {};
+  if (!allowed("config:write")) readOnly(form);
   const dlg = modal(x ? x.title : tx("New playbook"), form, { wide: true });
 }
 

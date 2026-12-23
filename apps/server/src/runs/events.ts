@@ -202,10 +202,12 @@ export class RunEventBus {
   /**
    * Append after the run's last stored event: for the reaper, and for a run's final event after
    * a failed append. Retries when another writer took the same number. Returns the event's seq.
+   * `once`: not when the run has an event of this type already, also one another writer stores meanwhile.
    */
-  async appendNext<T extends RunEventType>(runId: string, type: T, data: RunEventData<T>): Promise<number> {
+  async appendNext<T extends RunEventType>(runId: string, type: T, data: RunEventData<T>, once = false): Promise<number> {
     for (let attempt = 1; ; attempt++) {
-      const [r] = await this.sql<{ max: number | null }[]>`SELECT max(seq) AS max FROM run_events WHERE run_id = ${runId}`;
+      const [r] = await this.sql<{ max: number | null; there: boolean | null }[]>`SELECT max(seq) AS max, bool_or(type = ${type}) AS there FROM run_events WHERE run_id = ${runId}`;
+      if (once && r?.there) return r.max!;
       const seq = (r?.max ?? 0) + 1;
       try {
         await this.append(runId, seq, type, data as never);

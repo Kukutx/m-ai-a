@@ -49,8 +49,8 @@ export function classicThemesCss(): string {
   ].join("\n");
 }
 
-/** The modules lib/brand.js needs, in the order they depend on each other. */
-const MODULES = ["roles", "color", "oklch", "fonts", "accent", "themes", "brand"];
+/** The modules lib/brand.js needs, in the order they depend on each other, and the menu's icons (lib/ui.js). */
+const MODULES = ["roles", "color", "oklch", "fonts", "accent", "themes", "brand", "icons"];
 
 export function classicTokensJs(): string {
   const parts = MODULES.map((m) => {

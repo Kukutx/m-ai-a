@@ -44,6 +44,33 @@ export class McpRpcError extends Error {
   }
 }
 
+/** A tool call that may have reached the server, with no clear answer: it may have run (runs/outcome.ts). */
+export class McpOutcomeUnknown extends Error {}
+
+/** Failures from before a call was sent (no connection made, a legacy session not renewed): not done, whatever they are. */
+const beforeTheCall = new WeakSet<Error>();
+
+/** JSON-RPC errors a server gives before it runs anything: the call was refused, not done. */
+const REFUSED_BEFORE_RUN = new Set<number>([
+  ERR.parse,
+  ERR.invalidRequest,
+  ERR.methodNotFound,
+  ERR.invalidParams,
+  ERR.headerMismatch,
+  ERR.missingClientCapability,
+  ERR.unsupportedVersion,
+]);
+
+/** Whether a tools/call that failed with `err` may have run on the server: a refusal (4xx, a redirect to send it again elsewhere, or an error it gives before running) says no. */
+export function callMayHaveRun(err: unknown): boolean {
+  if (err instanceof Error && beforeTheCall.has(err)) return false;
+  if (err instanceof McpRpcError) {
+    if ((err.httpStatus >= 400 && err.httpStatus < 500) || err.httpStatus === 307 || err.httpStatus === 308) return false;
+    return err.httpStatus >= 500 || !REFUSED_BEFORE_RUN.has(err.code);
+  }
+  return true;
+}
+
 interface Message {
   jsonrpc?: string;
   id?: string | number | null;
@@ -139,8 +166,15 @@ export class McpClient {
   }
 
   async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {
+    // Not connected: the call was not sent.
     await this.connect(signal);
-    const r = await this.request("tools/call", { name, arguments: args }, signal);
+    let r: Record<string, unknown>;
+    try {
+      r = await this.request("tools/call", { name, arguments: args }, signal);
+    } catch (err) {
+      if (callMayHaveRun(err)) throw new McpOutcomeUnknown((err as Error).message, { cause: err });
+      throw err;
+    }
     if (r.resultType === "input_required") {
       // Multi-round-trip requests (elicitation, sampling) need a person or a model on
       // the server's side of the loop; report it instead of hanging.
@@ -149,13 +183,19 @@ export class McpClient {
     return r as McpToolResult;
   }
 
-  /** Request with one transparent retry when a legacy session expired. */
+  /** Request with one transparent retry when a legacy session expired (the server answered 404: it ran nothing). */
   private async request(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     try {
       return await this.send(method, params, { signal });
     } catch (err) {
       if (this.era === "legacy" && this.sessionId && err instanceof McpRpcError && err.httpStatus === 404) {
-        await this.initializeLegacy(signal);
+        try {
+          await this.initializeLegacy(signal);
+        } catch (again) {
+          // The request itself was not sent again.
+          if (again instanceof Error) beforeTheCall.add(again);
+          throw again;
+        }
         return this.send(method, params, { signal });
       }
       throw err;
@@ -210,8 +250,10 @@ export class McpClient {
           }
         : params,
     };
+    let sent = false;
     const res = await safeFetch(this.conn.url, {
       allowPrivate: this.conn.allowPrivate,
+      onSent: () => (sent = true),
       method: "POST",
       headers: this.headers(method, params, version, modern),
       body: JSON.stringify(body),
@@ -221,6 +263,9 @@ export class McpClient {
       userAgent: `m-ai-a-mcp/${this.conn.clientVersion}`,
       stopWhen: (b) => b.includes(`"${id}"`) && parseSseMessages(b).some((m) => m.id === id),
       ...(o.signal ? { signal: o.signal } : {}),
+    }).catch((err: unknown) => {
+      if (!sent && err instanceof Error) beforeTheCall.add(err);
+      throw err;
     });
     if (o.legacyInit && res.headers["mcp-session-id"]) this.sessionId = res.headers["mcp-session-id"];
 

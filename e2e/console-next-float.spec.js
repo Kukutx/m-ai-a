@@ -2,24 +2,22 @@
 // e2e/preview.js), read on the screen in the kit's gallery: the page shows through it a little, evened out, and what is
 // written on it keeps 4.5:1 over anything behind it, in every theme, light and dark; it is solid for a person who asks
 // for less transparency, more contrast or a contrast theme. And how it comes and goes: at once on the keyboard's focus,
-// away with Escape, there while the pointer is on it, not again on the focus a closed menu gives back.
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+// away with Escape, there while the pointer is on it, not again on the focus a closed menu or panel gives back; and always the
+// name of the button under the pointer, however the pointer came to it.
+import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
 test.use({ viewport: { width: 1366, height: 768 } });
 
-async function openGallery(page) {
-  await page.goto("/console/gallery");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+async function enter(page, path, title) {
+  await page.goto(path);
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await page.locator('form:has(#signin-key) button[type="submit"]').click();
-  await expect(page.getByRole("heading", { level: 1, name: "Components" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
+const openGallery = (page) => enter(page, "/console/gallery", "Components");
 
 const panel = (page, scheme) => page.locator(`section[aria-labelledby="gallery-${scheme}"]`);
 const tooltip = (page) => page.locator('[data-slot="tooltip-content"]');
@@ -104,6 +102,12 @@ async function reader(context) {
 const read = (blank, png, inks = {}) => blank.evaluate(([png, inks]) => globalThis.read(png, inks), [png, inks]);
 const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 
+/** Where a name or a menu is once it has come in. */
+async function at(surface) {
+  await surface.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
+  return surface.boundingBox();
+}
+
 /** Opens one of the two; `close` leaves the page as it was. */
 async function open(page, kind, scheme) {
   await page.mouse.move(0, 0);
@@ -117,8 +121,6 @@ async function close(page) {
   await nothingBehind(page);
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
-  // Closed from the keyboard, the menu gives its button the focus back, which shows its name.
-  await page.evaluate(() => document.activeElement?.blur());
   await page.mouse.move(0, 0);
   await expect(tooltip(page)).toHaveCount(0);
 }
@@ -190,13 +192,101 @@ test("a row's name comes at once on the keyboard's focus, goes with Escape, and 
   await sync.hover();
   await expect(tooltip(page)).toHaveText(/^Sync/);
   // Over the button, 6 px from it.
-  const [button, name] = [await sync.boundingBox(), await tooltip(page).boundingBox()];
+  const [button, name] = [await sync.boundingBox(), await at(tooltip(page))];
   expect(Math.abs(button.y - (name.y + name.height) - 6)).toBeLessThan(1);
   await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2, { steps: 8 });
   await page.waitForTimeout(600);
   await expect(tooltip(page)).toHaveText(/^Sync/);
   await page.mouse.move(5, 5, { steps: 4 });
   await expect(tooltip(page)).toHaveCount(0);
+});
+
+/** The names shown 100 ms after the pointer has come to rest. */
+const namesShown = async (page) => {
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  return tooltip(page).allTextContents();
+};
+const middle = async (button) => {
+  const { x, y, width, height } = await button.boundingBox();
+  return [x + width / 2, y + height / 2];
+};
+
+test("the only name shown is that of the button under the pointer: in one jump, slowly, and back", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openGallery(page);
+  const stops = [
+    ["Documents", icon(page, "light", "Documents")],
+    ["Delete", icon(page, "light", "Delete")],
+    ["More actions", more(page, "light")],
+  ];
+  const [documents, bin, others] = stops;
+  await documents[1].hover();
+  await expect(tooltip(page)).toHaveText("Documents");
+  // In one jump, as a quick hand; and in a few steps.
+  for (const steps of [1, 5])
+    for (const [name, button] of [bin, documents, others, bin, others, documents]) {
+      await page.mouse.move(...(await middle(button)), { steps });
+      expect(await namesShown(page), `to ${name}, ${steps} steps`).toEqual([name]);
+      // The next comes at once however long the pointer has been on this one.
+      if (button === documents[1]) await page.waitForTimeout(600);
+    }
+  // Slowly, there and back: at every point the name of what is under the pointer, or none between two buttons.
+  const [from, y] = await middle(documents[1]);
+  const [to] = await middle(others[1]);
+  const wrong = [];
+  const path = Array.from({ length: Math.floor((to - from) / 4) + 1 }, (_, i) => from + i * 4);
+  for (const x of [...path, ...path.toReversed()]) {
+    await page.mouse.move(x, y);
+    const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? null, [x, y]);
+    const names = await namesShown(page);
+    const right = under === null ? [] : [under.startsWith("More actions") ? "More actions" : under];
+    if (JSON.stringify(names) !== JSON.stringify(right)) wrong.push(`${x - from} px: ${names} over ${under}`);
+  }
+  expect(wrong).toEqual([]);
+  // In one jump to a place with no button.
+  await page.mouse.move(5, 5);
+  expect(await namesShown(page)).toEqual([]);
+});
+
+test("Escape takes a name away under a still pointer, and it does not come back until the pointer has left", async ({ page }) => {
+  await openGallery(page);
+  const documents = icon(page, "light", "Documents");
+  await documents.scrollIntoViewIfNeeded();
+  const [x, y] = await middle(documents);
+  await page.mouse.move(x, y);
+  await expect(tooltip(page)).toHaveText("Documents");
+  await page.keyboard.press("Escape");
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.move(x + 2, y + 1);
+  await page.waitForTimeout(600);
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.move(5, 5);
+  await page.mouse.move(x, y);
+  await expect(tooltip(page)).toHaveText("Documents");
+});
+
+test("a button that was pressed keeps its name away until the pointer has left it", async ({ page }) => {
+  await openGallery(page);
+  const sync = icon(page, "light", "Sync");
+  await sync.scrollIntoViewIfNeeded();
+  const [x, y] = await middle(sync);
+  // Pressed as the name was about to show, and held.
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.up();
+  await page.mouse.move(x + 2, y + 1);
+  await page.waitForTimeout(700);
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.move(5, 5);
+  await page.mouse.move(x, y);
+  await expect(tooltip(page)).toHaveText("Sync");
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.move(x + 2, y + 1);
+  await page.waitForTimeout(700);
+  expect(await namesShown(page)).toEqual([]);
 });
 
 test("a menu closed with the pointer gives the focus back without the button's name over the page", async ({ page }) => {
@@ -224,7 +314,40 @@ test("a menu cut by the screen scrolls, and shows a shade only where more of it 
   await expect.poll(edges).toMatchObject({ above: false, below: true, size: "100% 0px, 100% 12px" });
   await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect.poll(edges).toMatchObject({ above: true, below: false, size: "100% 12px, 100% 0px" });
-  const [box, view] = [await menu(page).boundingBox(), page.viewportSize()];
+  const [box, view] = [await at(menu(page)), page.viewportSize()];
   expect(box.y).toBeGreaterThanOrEqual(7.5);
   expect(box.y + box.height).toBeLessThanOrEqual(view.height - 7.5);
+});
+
+test("Help and its panel's Close say their names as a row's button does; one Escape still closes the panel", async ({ page }) => {
+  // The bar at the top, and the panel beside the page.
+  await page.setViewportSize({ width: 820, height: 800 });
+  await enter(page, "/console/knowledge", "Knowledge");
+  const help = page.locator("header").getByRole("button", { name: "Help", exact: true });
+  const side = page.getByRole("complementary", { name: "Help" });
+  const shut = side.getByRole("button", { name: "Close", exact: true });
+  await help.hover();
+  await expect(tooltip(page)).toHaveText("Help");
+  for (const twice of ["title", "aria-describedby"]) await expect(help).not.toHaveAttribute(twice);
+  await help.click();
+  await expect(side.getByLabel("Your question")).toBeFocused();
+  await expect(tooltip(page)).toHaveCount(0);
+  await shut.hover();
+  await expect(tooltip(page)).toHaveText("Close");
+  for (const twice of ["title", "aria-describedby"]) await expect(shut).not.toHaveAttribute(twice);
+  await page.mouse.move(400, 500);
+  await expect(tooltip(page)).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(shut).toBeFocused();
+  await expect(tooltip(page)).toHaveText("Close");
+  await page.keyboard.press("Escape");
+  await expect(side).toBeHidden();
+  // The page gives the focus back: the name does not come over it, until the keyboard reaches the button again.
+  await expect(help).toBeFocused();
+  await page.waitForTimeout(600);
+  await expect(tooltip(page)).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(help).toBeFocused();
+  await expect(tooltip(page)).toHaveText("Help");
 });
