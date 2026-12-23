@@ -790,6 +790,8 @@ export const ClientToolDef = z.object({
 });
 export type ClientToolDef = z.infer<typeof ClientToolDef>;
 
+const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+
 export const CreateRunRequest = z
   .object({
     /** Empty only with `attachmentIds` (1.0.50): files sent alone, shown without words. */
@@ -800,16 +802,17 @@ export const CreateRunRequest = z
     /** Images and files uploaded with POST /v1/conversations/{id}/attachments, sent with this question. */
     attachmentIds: z.array(Id).max(ATTACHMENTS_PER_MESSAGE).optional(),
     /** Client-generated key; resubmitting the same key returns the same run. */
-    idempotencyKey: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]{8,64}$/)
-      .optional(),
+    idempotencyKey: IdempotencyKey.optional(),
   })
   .refine((v) => v.content.length > 0 || !!v.attachmentIds?.length, {
     path: ["content"],
     message: "a question, or files with attachmentIds",
   });
 export type CreateRunRequest = z.infer<typeof CreateRunRequest>;
+
+/** The question to stop, by the key it was sent with (1.0.58): for one whose answer (`run.id`) never reached the client. */
+export const StopRunRequest = z.object({ idempotencyKey: IdempotencyKey });
+export type StopRunRequest = z.infer<typeof StopRunRequest>;
 
 /** Search the assistant's knowledge without generating an answer (e.g. a help-center search box). */
 export const SearchRequest = z.object({
