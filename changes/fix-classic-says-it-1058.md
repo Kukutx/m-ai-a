@@ -14,6 +14,9 @@
   opens the results when a file was not read. When files were not read, or the upload failed, it stays until it is closed.
 - **Classic console: «Default» of a colour leaves nothing to save when nothing changed**, in the console's look and in the
   console frame, also after a colour picked and dropped.
+- **Classic console: a long e-mail address or organization name no longer widens the sign-in page on a phone**, in «Check
+  your e-mail», on the page of a set-password link and where the organization is chosen; nor do the password's rules
+  and fields with large text on a small one.
 
 ## Per i clienti
 
@@ -28,3 +31,4 @@
   100 MB alla volta, 20 MB ciascuno), la console lo dice subito sotto il campo. La finestra si può chiudere mentre i file
   vengono letti: un messaggio dice poi com'è andata, e resta finché non lo si chiude se qualche file non è stato letto.
 - **Pulsante «Predefinito» dei colori:** se non cambia nulla, non resta più l'avviso «Modifiche non salvate».
+- **Accesso dal telefono:** un indirizzo e-mail lungo non allarga più la pagina.
