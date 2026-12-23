@@ -203,10 +203,10 @@ const SECOND = 2.4
  */
 function SeriesMark({ tone }: { tone?: TrendSeries["tone"] }) {
   return (
-    <span aria-hidden="true" data-slot="series-mark" className="flex h-lh w-3.5 shrink-0 items-center">
+    <span aria-hidden="true" data-slot="series-mark" className="flex h-lh w-3 shrink-0 items-center">
       {tone ? (
         <span
-          className={cn("w-full [print-color-adjust:exact]", tone === "main" ? "h-2.5 rounded-xs bg-chart-1" : "h-(--second) rounded-full bg-chart-2")}
+          className={cn("w-full [print-color-adjust:exact]", tone === "main" ? "h-2 rounded-xs bg-chart-1" : "h-(--second) rounded-full bg-chart-2")}
           style={{ "--second": `${SECOND}px` } as React.CSSProperties}
         />
       ) : null}
@@ -420,7 +420,7 @@ function TrendChart({
             ref={boxRef}
             data-slot="trend-tip"
             aria-hidden="true"
-            className="pointer-events-none absolute top-(--top) left-(--at) z-10 w-max max-w-full rounded-lg float-surface px-3 py-2 text-xs"
+            className="pointer-events-none absolute top-(--top) left-(--at) z-10 w-max max-w-full rounded-lg float-surface px-2.5 py-2 text-xs"
             style={{ "--at": `${place?.x ?? 0}px`, "--top": `${place?.y ?? 0}px` } as React.CSSProperties}
           >
             <div className="font-semibold">{box.title}</div>

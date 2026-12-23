@@ -66,7 +66,7 @@ for (const [width, height, text] of [
           const { width, height } = box(drawn);
           const { backgroundColor, printColorAdjust } = getComputedStyle(drawn);
           if (backgroundColor === "rgba(0, 0, 0, 0)" || printColorAdjust !== "exact") return "not printed";
-          return Math.abs(height - thick) < 0.05 && width > 12 ? "line" : height > 9 && width > 12 ? "block" : `${width} by ${height}`;
+          return Math.abs(height - thick) < 0.05 && width >= 12 ? "line" : height >= 8 && width >= 12 ? "block" : `${width} by ${height}`;
         };
         for (const [name, rows, shapes] of [["the day's figures", day, "block line none"], ["the legend's names", [...card.querySelectorAll("[data-slot=trend-legend] li")], "block line"]])
           if (rows.map(shape).join(" ") !== shapes) out.push(`marks before ${name}: ${rows.map(shape).join(" ")}`);

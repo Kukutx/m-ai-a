@@ -244,11 +244,11 @@ describe("trend", () => {
     };
     const rows = [...chart.querySelectorAll('[data-slot="trend-tip"] > div')].slice(1);
     expect(rows.map((row) => [row.textContent, mark(row)])).toEqual([
-      ["Conversations: 8", "h-2.5 bg-chart-1"],
+      ["Conversations: 8", "h-2 bg-chart-1"],
       ["Handed over: 2", "h-(--second) bg-chart-2"],
       ["Resolved: 4", null],
     ]);
-    expect([...document.querySelectorAll('[data-slot="trend-legend"] li')].map(mark)).toEqual(["h-2.5 bg-chart-1", "h-(--second) bg-chart-2"]);
+    expect([...document.querySelectorAll('[data-slot="trend-legend"] li')].map(mark)).toEqual(["h-2 bg-chart-1", "h-(--second) bg-chart-2"]);
   });
 
   it("is one tab stop whose arrow keys, Home and End read the days", async () => {
