@@ -417,6 +417,49 @@ test("a person removed: the request in their hands stays open, as the question s
   }
 });
 
+test("Team: a new set-password link to hand over is asked first, as it ends the one the person has; one sent by e-mail is not", async ({ page, request }) => {
+  const tag = stamp();
+  const email = `invited-${tag}@example.com`;
+  const user = await api(request, "POST", "/users", { email, name: "Invited Example", role: "viewer" });
+  const works = async (url) => (await request.post("/auth/password-link/check", { data: { token: decodeURIComponent(url.split("token=")[1]) } })).ok();
+  const asks = [];
+  page.on("request", (r) => r.method() === "POST" && r.url().endsWith("/password-link") && asks.push(r.postDataJSON()));
+  try {
+    const before = (await api(request, "POST", `/users/${user.id}/password-link`, { purpose: "invite", send: false })).url;
+    expect(await works(before)).toBe(true);
+    // A server that cannot send e-mail.
+    await page.route("**/auth/methods", async (route) => {
+      const res = await route.fetch();
+      const methods = await res.json();
+      await route.fulfill({ response: res, json: { ...methods, password: { ...methods.password, forgotPassword: false } } });
+    });
+    await signIn(page);
+    await openPage(page, "team");
+    const button = shown(page).locator(`tr[data-user="${user.id}"]`).getByRole("button", { name: "New link", exact: true });
+    await button.click();
+    await expect(asked(page)).toHaveAccessibleName("A new link for Invited Example?");
+    await expect(asked(page).locator(".confirm > p").first()).toHaveText("Any link sent or given before stops working.");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    expect(asks).toEqual([]);
+    expect(await works(before)).toBe(true);
+    await button.click();
+    await asked(page).getByRole("button", { name: "New link", exact: true }).click();
+    const made = page.getByRole("dialog", { name: "Set-password link" }).locator("code");
+    await expect(made).toContainText("#/set-password?token=");
+    expect([await works(before), await works(await made.textContent())]).toEqual([false, true]);
+    expect(asks).toEqual([{ purpose: "invite", send: false }]);
+    // With e-mail the person gets the new one: nothing to ask.
+    await page.unroute("**/auth/methods");
+    await page.reload();
+    await shown(page).locator(`tr[data-user="${user.id}"]`).getByRole("button", { name: "Send set-password link", exact: true }).click();
+    await expect(page.locator(".toast-text")).toHaveText(`Link sent to ${email}.`);
+    expect(asks).toHaveLength(2);
+  } finally {
+    await api(request, "DELETE", `/users/${user.id}`);
+  }
+});
+
 test("Quick replies: up and down are icons with their word as a tip and the reply in their name", async ({ page, request }) => {
   const tag = stamp();
   const made = [];

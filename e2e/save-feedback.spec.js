@@ -888,7 +888,7 @@ test("a Team row shows one action and puts the others behind «⋯»", async ({ 
     const person = page.getByRole("row").filter({ hasText: email });
     // In its actions, the main one and «⋯», nothing else to read across (Details shows on a phone only). The role's
     // cell has a sites button too once there is more than one site.
-    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.getByRole("button", { name: /^(Send set-password link|New link)$/ })).toBeVisible();
     await expect(person.getByRole("cell").last().locator("button:visible")).toHaveCount(2);
     await person.getByRole("button", { name: "More actions for Row actions e2e" }).click();
     const menu = page.getByRole("menu");

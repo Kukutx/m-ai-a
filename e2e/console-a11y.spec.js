@@ -401,7 +401,7 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     // after Enable not to the set-password link that came back where Enable was, which a second Enter would send.
     await openPage(page, "team");
     const person = page.getByRole("row").filter({ hasText: email });
-    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.getByRole("button", { name: /^(Send set-password link|New link)$/ })).toBeVisible();
     // Disable is behind the row's «⋯» (Enable, the main action of a disabled person, is a button).
     await person.getByRole("button", { name: /^More actions for / }).click();
     await page.getByRole("menuitem", { name: "Disable" }).click();
@@ -410,7 +410,7 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     await expect(person).toBeFocused();
     await person.getByRole("button", { name: "Enable" }).focus();
     await page.keyboard.press("Enter");
-    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.getByRole("button", { name: /^(Send set-password link|New link)$/ })).toBeVisible();
     await expect(person).toBeFocused();
 
     // Knowledge: Sync is switched off while the sync runs (the list says so until the end of the test): the focus goes

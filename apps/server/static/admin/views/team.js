@@ -132,7 +132,18 @@ function scopeDialog(u, widgets) {
  * else their set-password link), the others behind «⋯», Remove last after a line (GitHub's and Linear's member lists).
  */
 function rowActions(u, { who, mail, passwords, signInReset }) {
-  const link = passwords && !u.disabled && signInReset ? { glyph: mail ? "mail" : u.password ? "key" : "copy", label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
+  const link = passwords && !u.disabled && signInReset
+    ? {
+        glyph: mail ? "mail" : u.password ? "key" : "refresh",
+        label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("New link"),
+        run: async () => {
+          // Handed over by hand, it ends the one the person may already have, and nothing tells them.
+          const text = ask(tx("A new link for {0}? Any link sent or given before stops working."), who);
+          if (!mail && !u.password && !(await confirmAction(text, tx("New link"), { danger: false }))) return;
+          await passwordLink(u, mail);
+        },
+      }
+    : null;
   const reset = u.secondFactors?.length && signInReset
     ? {
         glyph: "shield",
