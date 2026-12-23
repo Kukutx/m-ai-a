@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, withLongNames } from "./menu-place.js";
+import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, withLongNames } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
