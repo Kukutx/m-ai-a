@@ -12,6 +12,7 @@ buttons, small corners). An installation picks one; an organisation's colour goe
 |---|---|
 | [`packages/tokens/src/themes.ts`](../../packages/tokens/src/themes.ts) | `THEMES`: each theme's colours light and dark, its accent, its gradients (or `null`: flat), its tints, radius, density, control border, fonts, text sizes, label tracking and shadows. `themeColors()` works out the accent-based colours and makes each one that carries text readable; `themeShape()` gives the rest as CSS variables |
 | [`packages/tokens/src/console.ts`](../../packages/tokens/src/console.ts) | what every theme shares: the focus line, the smallest target, the side menu's widths, the letter spacing of codes; `consoleLight` / `consoleDark` / `consoleShape` are the default theme's values |
+| [`packages/tokens/src/float.ts`](../../packages/tokens/src/float.ts) | what floats over the page (a tooltip, a menu): how much the page shows through, the blur, the edge, the tooltip's wait, and the two colours that change there so that they read over anything |
 | [`packages/tokens/src/fonts.ts`](../../packages/tokens/src/fonts.ts), `packages/tokens/fonts/` | the brand's fonts (Poppins, Outfit), Latin subset in WOFF2 with their licence (`OFL.txt`), served with the console; never from Google's servers |
 | [`packages/tokens/src/brand.ts`](../../packages/tokens/src/brand.ts) | an organisation's colour in place of the accent, by the active theme's rules |
 | [`packages/tokens/src/contrast.ts`](../../packages/tokens/src/contrast.ts) | every pair of colours a component draws, measured in every theme and scheme, with nine organisation colours too |
@@ -188,6 +189,19 @@ organisation if it works with any accent; the contrast test runs every pair with
   button that is not plain text has a border, as have a tooltip and the box of a chart's day, a bar is a frame filled
   as far as its share goes, and a chart's second line is dashed, with its mark in the legend
   (`packages/ui/src/styles.css`, same test). A new control whose state is only a fill or a colour needs the same.
+- **What floats over the page** (a tooltip, a menu) is light: the panel's colour with the page showing through a little,
+  blurred and evened out, a thin edge and the theme's large shadow, the same in the classic console (`float-surface` in
+  `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
+  it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
+  blur and where the person asks for less transparency, more contrast or a contrast theme.
+- **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse; the same at
+  every text size, a finger does not grow with it, and never less than the control itself; on the sign-in pages it grows
+  as on the classic ones): a button with
+  words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
+  much: it is drawn as tall as the classic console's); an icon keeps its look and answers over
+  44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room; a tick box, a radio or a switch answers over
+  its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
+  pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
@@ -227,7 +241,7 @@ every other address leads there, to the page for the same matter where there is 
 at `/console/gallery/sign-in`.
 
 The components themselves are in `packages/ui/src/components/ui/` (button, input, field, card, alert, badge, table,
-dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, switch, avatar, breadcrumb,
+dialog, sheet, dropdown menu, row actions, sidebar, empty, skeleton, spinner, checkbox, radio group, switch, avatar, breadcrumb,
 tooltip, separator, toggle, toggle group). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
 
 ## Components and variants
@@ -236,7 +250,46 @@ The components are owned: their looks are variants (`cva`), and a page gives a c
 width, grid, alignment), never its look; the catalogue test fails on a page that sets a component's colour, padding,
 type, border, corner or shadow. A look a page needs becomes a variant here, and the gallery shows it.
 
+**A row's actions** (`row-actions.tsx`) are icons at every size of screen, in every list: `RowActions` holds them,
+`RowAction` is one (its name is the tooltip and the accessible name), `RowMenu` the «⋯» with every action of the row,
+each with its icon and its word. A page says which action its button is (`action="edit"`), and its icon comes from the
+one table of both consoles, `action-icons.ts`: one action one icon, one icon one action. A new action is a line there.
+One or two that people use most stay outside, and a delete is last and apart in the menu. Where nothing hovers to name
+an icon (a touch screen of any size, or one as narrow as a phone) only the first action whose icon is clear alone (edit,
+sync, upload, delete, see) stays outside the menu, which names them all. This holds for a row with one action too: every
+row with an icon that is not clear alone gives a `RowMenu`, `touchOnly` when it needs none where a pointer hovers. A
+laptop with a touch screen has a mouse first and keeps the icons, so a finger on it reads no names. An action that
+cannot be used now says why (`off`): it keeps its place and the focus, and the reason is under its name in the tooltip
+and in the menu, and describes the button to a screen reader. What is done leaves the menu: the row says it in words
+with a tick, all in one quiet look, which take the focus when the «⋯» goes too. The eye that opens what was saved
+stays at the end of its words, and two things done are two lines from one edge. In a table's cell the icons stand side by
+side. In a conversation the actions of a message stand at the end of its first line, as a row's: who wrote it and what
+became of it wrap beside them. A page's main action, a dialog's buttons and an action that acts at once on
+something important keep their words.
+
+**A button that is only an icon**, outside a row, is an `IconButton` (`icon-button.tsx`): its `name` is its tooltip and
+its accessible name, as a row's; the browser's own tooltip (`title`) is not used for it. Three are not: the menu's button
+in the bar at the top and the X of a dialog or a sheet have only the accessible name, and the «?» beside a field
+(`FieldHelp`) keeps the browser's tooltip. In a dialog a tooltip would take the first Escape for itself and the window
+would need a second.
+
+**A row with more than a name** (`apps/console/src/shell/ListRow.tsx`; a table's row on a phone when it has a menu): what
+else is said stands close under the name, however tall the actions beside them (`AroundEnd.tsx`). Its lines are shorter
+beside the actions and as wide as the row below them; a line that would wrap more for them, or show less, says
+`w-max max-w-full` and goes under them. From 24rem of the row's own width the actions stand beside all of it; under 8rem
+(320 px with the text at 200 %) they go under the text. Insights' three
+lists of questions share one row: the question across, then a line with the date, the count and the actions at its end; in
+a wide list the actions stand beside the question and take half of the row at most.
+
+**A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
+`dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
+Where the place can be narrower than the two together (a figure, a narrow row, a phone with the text at 200 %) the words
+go in a `MomentText` (`apps/console/src/shell/MomentText.tsx`), which parts them before the time and never inside the
+figures; elsewhere the element says `wrap-anywhere` or, in a row that wraps, `wrap-break-word`.
+
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
+- `Button`: `variant="action"`, `"action-danger"` and `size="action"` are a row's icon (`RowAction`, not used alone):
+  quiet, on the primary's tone at 12 % under the pointer, 36 px, and 44 px with an edge on a touch screen.
 - `Button`: the default is the theme's fill (its gradient, or flat) with its shadow, text in `button-foreground`;
   `outline` is the secondary button, outlined in the primary on the card. `variant="quiet"` (a secondary link:
   muted and underlined), `size="inline"` (a link-style button inside
@@ -277,7 +330,7 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Input`: the field surface, the theme's control border, the `placeholder` colour.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
-- Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox and tooltip-arrow radii, the
+- Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox radius, the
   text colour of destructive buttons and badges (`destructive-foreground`), the overlay behind dialogs (`overlay`),
   the round ends of badges and avatars (`rounded-pill`), the side menu's widths, pixel nudges (now steps of
   `spacing`), and the dialog's distance from the screen's edge and the menus' least width (steps of `spacing` too).
@@ -302,6 +355,15 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
+- `tooltip.tsx`: on the light floating surface, without an arrow (a blurred one shows its seam). One provider for the
+  page: the first tooltip waits 400 ms under the pointer, the neighbour's and the keyboard's come at once. It stays
+  while the pointer is on its button or on it, and goes at once anywhere else, with Escape and with a press, so the only
+  name shown is that of the button under the pointer. Where it covers something that can be pressed (a button of the row
+  above), that comes first: the tooltip goes, and that one's name and press count
+  (`e2e/console-next-float.spec.js`, `console-next-rows.spec.js`). A pressed button's name stays away until the pointer
+  has left it. The keyboard's stays through the scroll that shows its button, whatever comes under a pointer at rest. It
+  does not come up on a focus the page gives back: what a pointer, Escape, Enter or the space bar closed.
+- `dropdown-menu.tsx`: on the same surface; its list scrolls inside it, with a shade at the edge that hides more.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
   so in the gallery they take their side's theme.

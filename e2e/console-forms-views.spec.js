@@ -202,7 +202,7 @@ test("a new widget's allowed websites: this console's address, and a line that t
 // In English and in Italian, whose labels are longer (the row wrapped there first).
 const WORDS = {
   en: { more: /^More actions for/, test: "Try" },
-  it: { more: /^Altre azioni per/, test: "Prova" },
+  it: { more: /^Altre azioni per/, test: "Apri la prova" },
 };
 for (const [lang, words] of Object.entries(WORDS))
 test(`the widget list at 1366 px (${lang}): each row's actions on one line, the name without the technical id`, async ({ page, request }) => {

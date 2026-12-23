@@ -333,7 +333,7 @@ function UsageTab({ customer: c }: { customer: Customer }) {
           customer={c}
           used={
             ceiling && h ? (
-              <span className="flex max-w-72 items-center gap-2 text-sm text-muted-foreground">
+              <span className="flex w-72 max-w-full items-center gap-2 text-sm text-muted-foreground">
                 <ShareBar share={h.tokensToday / ceiling} />
                 <span className="shrink-0">{t("{0} used today", f.share(h.tokensToday, ceiling))}</span>
               </span>

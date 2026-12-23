@@ -46,6 +46,13 @@
   }
 }
 
+/* tiny-row: a row of a list too narrow for its name beside its actions (a small phone with large text), AroundEnd.tsx. */
+@custom-variant tiny-row {
+  @container row (width < 8rem) {
+    @slot;
+  }
+}
+
 /* narrow-figure: a figure where a long name («Soddisfazione», «dall'assistente») leaves no room beside it: two to a row
    on a phone with large text. What stands by the name elsewhere (a ring, a «?») goes where there is room. */
 @custom-variant narrow-figure {

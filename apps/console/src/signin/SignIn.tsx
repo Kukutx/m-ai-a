@@ -13,6 +13,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 import { AlertCircle } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useSession } from "../session/session";
@@ -215,7 +216,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       return (
         <Setup
           step={step}
-          due={step.dueAt ? dueText(step.dueAt, lang) : null}
+          due={step.dueAt ? dateWithTime(lang, step.dueAt) : null}
           onTotp={(setup) => setStep({ kind: "totp", pending: step.pending, setup, email: step.email })}
           onAnswer={(answer) => follow(answer, step.email)}
           onRestart={restart}
@@ -236,10 +237,6 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       return <CodesLeftStep left={step.left} onContinue={() => void enter(step.answer)} />;
   }
 }
-
-/** Until when the set-up may wait, to the minute, on one line (as the classic console writes a date). */
-const dueText = (iso: string, lang: string) =>
-  new Date(iso).toLocaleString(lang, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0");
 
 /**
  * Runs one request at a time for a form: busy state, the error message, and no double submit. An answer that comes

@@ -45,8 +45,8 @@ describe("sources in words", () => {
 
   it("says when a source was read as her screen does: today, yesterday, else the day", () => {
     const now = new Date(2026, 11, 15, 18, 0);
-    expect(shortWhen("en-GB", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("today, 09:44");
-    expect(shortWhen("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("ieri, 23:05");
+    expect(shortWhen("en-GB", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("today,\u00a009:44");
+    expect(shortWhen("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("ieri,\u00a023:05");
     expect(shortWhen("it", new Date(2026, 11, 11, 10, 0).toISOString(), now)).toBe("11/12/2026");
     expect(shortWhen("it", null, now)).toBe("—");
   });
