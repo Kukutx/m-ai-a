@@ -2697,6 +2697,49 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       }
     }, 60_000);
 
+    it("to a Yes typed after the line that a voice message or a photo is not read, each time that line goes (1.0.58)", async () => {
+      const buttons = await channelWidget("Typed after a voice message desk", { dataCommands: true });
+      const numbered = await channelWidget("Typed after a voice message desk, numbered", { dataCommands: true, buttons: 0 });
+      const question = expect.stringContaining(T.more.eraseConfirm);
+      for (const [w, address, kind, yes] of [
+        [buttons, "+391401", "audio", T.more.eraseYes],
+        [buttons, "+391402", "image", T.more.eraseYes],
+        [numbered, "+391403", "audio", "1"],
+        [numbered, "+391404", "image", T.more.eraseYes],
+      ] as const) {
+        await play(w, [msg(address, "delete my data")]);
+        expect(await lines(w, address, 1, 0), address).toEqual([question]);
+        const t = (await threadOf(w, address))!;
+        for (const time of ["the first", "the second"]) {
+          const from = sentTo(w, address).length;
+          await play(w, [msg(address, null, { kind })]);
+          expect(await lines(w, address, 1, from), `${address}, ${time}`).toEqual([T.unread[kind]]);
+          await play(w, [msg(address, yes)]);
+          expect(await lines(w, address, 3, from), `${address}, ${time}`).toEqual([T.unread[kind], T.more.eraseKept, question]);
+          await stillThere(t);
+        }
+        // A no after the line is their answer; a Yes typed right after the question erases.
+        const from = sentTo(w, address).length;
+        await play(w, [msg(address, null, { kind })]);
+        await lines(w, address, 1, from);
+        await play(w, [msg(address, "No thanks")]);
+        expect(await lines(w, address, 2, from), address).toEqual([T.unread[kind], T.more.eraseKept]);
+        expect(await owed(t)).toBe(0);
+        await play(w, [msg(address, "delete my data")]);
+        await lines(w, address, 3, from);
+        await stillThere(t);
+        // The option itself, pressed, erases also after the line.
+        const press = kind === "audio" ? optionsOf(w, address).find((c) => c.label === T.more.eraseYes) : undefined;
+        if (press) {
+          await play(w, [msg(address, null, { kind })]);
+          await lines(w, address, 4, from);
+        }
+        await play(w, [press ? msg(address, press.id, { kind: "choice" }) : msg(address, yes)]);
+        expect((await lines(w, address, press ? 5 : 4, from)).at(-1), address).toBe(T.more.erased);
+        expect([await conversationsOf(t.id), await erasuresOf(t.id)]).toEqual([0, 1]);
+      }
+    }, 90_000);
+
     it("not with the commands switched off, nor to a person silent for as long as a text is kept", async () => {
       const w = await channelWidget("Question given up desk", { dataCommands: true });
       const silent = await answering(w, "+391312", "Slow, then silent");
@@ -2810,16 +2853,16 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     }, 90_000);
   });
 
-  it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
+  it("answers the words sent with a photo, and says that the photo itself is not opened", async () => {
     const w = await channelWidget("Caption desk");
     await play(w, [msg("+391050", "Is this the right form?", { kind: "image" })]);
     await waitFor(() => sentTo(w, "+391050").length === 2, 10_000, "line and answer");
     expect(sentTo(w, "+391050")[0]).toBe(T.more.captionOnly);
     expect(sentTo(w, "+391050")[1]).toContain("Answer to: Is this the right form?");
-    // A photo with no words: the usual line, once per conversation for photos (already said).
+    // A photo with no words after the answer: the usual line, or nothing would answer it (1.0.58).
     await play(w, [msg("+391050", null, { kind: "image" })]);
-    await sleep(600);
-    expect(sentTo(w, "+391050")).toHaveLength(2);
+    await waitFor(() => sentTo(w, "+391050").length === 3, 10_000, "the usual line");
+    expect(sentTo(w, "+391050")[2]).toBe(T.unread.image);
   });
 
   it("passes a photo, with its words, to the person handling the chat, and says what can be sent when it cannot be taken", async () => {
@@ -2848,6 +2891,11 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await waitFor(() => sentTo(w, "+391060").length === 5, 10_000, "failed line");
     expect(sentTo(w, "+391060")[4]).toBe(T.more.mediaFailed);
     await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${t.conversation_id} AND content = 'And the second page'`).length === 1, 10_000, "words posted");
+
+    // That line is about one file: another right after it, which the provider gives no way to fetch, has its own (1.0.58).
+    await play(w, [msg("+391060", null, { kind: "file" })]);
+    await waitFor(() => sentTo(w, "+391060").length === 6, 10_000, "the line of the other file");
+    expect(sentTo(w, "+391060")[5]).toBe(T.unread.file);
 
     // Files to a person off: the photo is not fetched; its words still reach the person.
     const off = await channelWidget("No files desk");

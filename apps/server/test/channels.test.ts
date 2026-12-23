@@ -1401,13 +1401,201 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     expect((await sql`SELECT state FROM channel_inbound WHERE thread_id = ${t.id}`)[0]!.state).toBe("late");
   });
 
-  it("says once per conversation that a kind of message is not read", async () => {
-    await play([msg("+390009", null, { kind: "image" })]);
-    await play([msg("+390009", null, { kind: "video" })]);
-    await play([msg("+390009", null, { kind: "audio" })]);
-    await waitFor(() => sentTo("+390009").length === 2);
-    await sleep(400);
-    expect(sentTo("+390009")).toEqual([T.unread.image, T.unread.audio]);
+  describe("says that a kind of message is not read whenever silence would be the answer, once for what comes in a row (1.0.58)", () => {
+    const voice = (address: string) => msg(address, null, { kind: "audio" });
+    const photo = (address: string, caption: string | null = null) => msg(address, caption, { kind: "image" });
+    /** Once `n` messages of the chat that are not words are done with, and all it had to send went. */
+    const done = async (address: string, n: number, widget = widgetId) => {
+      await waitFor(
+        async () => (await sql`SELECT 1 FROM channel_inbound i JOIN channel_threads t ON t.id = i.thread_id WHERE t.widget_id = ${widget} AND t.address = ${address} AND i.kind <> 'text' AND i.state = 'told'`).length === n,
+        10_000,
+        `${n} messages of ${address} told`,
+      );
+      await s.channels!.idle();
+    };
+    const got = async (address: string, n: number, widget = widgetId) => {
+      await waitFor(() => sentTo(address, widget).length >= n, 10_000, `${n} texts to ${address}`);
+      await s.channels!.idle();
+      return sentTo(address, widget);
+    };
+    /** What was sent in the chat went out so many minutes earlier. */
+    const earlier = async (address: string, minutes: number, widget = widgetId) =>
+      sql`UPDATE channel_outbound SET sent_at = sent_at - make_interval(mins => ${minutes}) WHERE thread_id = ${(await threadOf(address, widget))!.id} AND state = 'sent'`;
+    const linesOf = async (address: string, widget = widgetId) =>
+      (await sql<{ state: string }[]>`SELECT state FROM channel_outbound WHERE thread_id = ${(await threadOf(address, widget))!.id} AND kind = 'unread' ORDER BY seq`).map((r) => r.state);
+
+    it("ten photos in a row get one line, with one for a voice message among them", async () => {
+      await play([photo("+390009")]);
+      await play([msg("+390009", null, { kind: "video" })]);
+      await play([voice("+390009")]);
+      await play([photo("+390009"), photo("+390009"), photo("+390009"), photo("+390009")]);
+      for (let i = 0; i < 4; i++) await play([photo("+390009")]);
+      await done("+390009", 11);
+      expect(sentTo("+390009")).toEqual([T.unread.image, T.unread.audio]);
+    });
+
+    it("also when two servers take them at once", async () => {
+      const other = createServices(cfg, { sql, log: createLogger("silent"), models: s.models });
+      await other.bus.listen();
+      const otherApp = createApp(other);
+      other.channels!.start({ timing: TIMING });
+      try {
+        await Promise.all([play([photo("+390860")]), play([photo("+390860")], { app: otherApp }), play([photo("+390860")]), play([photo("+390860")], { app: otherApp })]);
+        await done("+390860", 4);
+        await other.channels!.idle();
+        expect(sentTo("+390860")).toEqual([T.unread.image]);
+      } finally {
+        await other.channels!.stop();
+        await other.executor.shutdown(100);
+      }
+    });
+
+    it("a voice message is answered again after ten minutes, and the day after in the same conversation", async () => {
+      await play([voice("+390861")]);
+      expect(await got("+390861", 1)).toEqual([T.unread.audio]);
+      const { conversation_id } = (await threadOf("+390861"))!;
+      await earlier("+390861", 9);
+      await play([voice("+390861")]);
+      await done("+390861", 2);
+      expect(sentTo("+390861")).toEqual([T.unread.audio]);
+      await earlier("+390861", 2);
+      await play([voice("+390861")]);
+      expect(await got("+390861", 2)).toEqual([T.unread.audio, T.unread.audio]);
+      await earlier("+390861", 24 * 60);
+      await play([voice("+390861")]);
+      expect(await got("+390861", 3)).toEqual([T.unread.audio, T.unread.audio, T.unread.audio]);
+      expect((await threadOf("+390861"))!.conversation_id).toBe(conversation_id);
+    });
+
+    it("a voice message, a question and a voice message within a minute: both voice messages are answered", async () => {
+      model.handler = null;
+      await play([voice("+390862")]);
+      await got("+390862", 1);
+      await play([msg("+390862", "When do you open?")]);
+      await got("+390862", 2);
+      await play([voice("+390862")]);
+      const all = [T.unread.audio, expect.stringContaining("Answer to: When do you open?"), T.unread.audio];
+      expect(await got("+390862", 3)).toEqual(all);
+      // Another right after it is of the same burst.
+      await play([voice("+390862")]);
+      await done("+390862", 3);
+      expect(sentTo("+390862")).toEqual(all);
+    });
+
+    it("words sent with a photo are answered each time, and that the photo is not opened is said once; the photos next to it add no line", async () => {
+      model.handler = null;
+      await play([photo("+390863", "Is this the form?"), photo("+390863"), photo("+390863")]);
+      await got("+390863", 2);
+      await play([photo("+390863", "And this one?")]);
+      const both = [T.more.captionOnly, expect.stringContaining("Answer to: Is this the form?"), "Answer to: And this one?"];
+      expect(await got("+390863", 3)).toEqual(both);
+      // One without words, in a new exchange, has no other answer.
+      await play([photo("+390863")]);
+      expect(await got("+390863", 4)).toEqual([...both, T.unread.image]);
+    });
+
+    it("a line still waiting or kept is not said twice, and one that was not delivered is said again", async () => {
+      const w = await channelWidget("Line not gone desk");
+      const at = { widget: w.id, secret: w.secret };
+      // It could not go for now: also when it has waited for long.
+      simulatorLog.failNext(w.id, { ok: false, retry: true, error: "HTTP 503", retryAfterMs: 600_000 });
+      await play([voice("+390864")], at);
+      const { id } = (await waitFor(() => threadOf("+390864", w.id)))!;
+      await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${id} AND attempts = 1`).length === 1, 10_000, "tried");
+      await s.channels!.idle();
+      await sql`UPDATE channel_outbound SET created_at = created_at - interval '1 hour' WHERE thread_id = ${id}`;
+      await play([voice("+390864")], at);
+      await done("+390864", 2, w.id);
+      expect(await linesOf("+390864", w.id)).toEqual(["waiting"]);
+      await sql`UPDATE channel_outbound SET next_attempt_at = now() WHERE thread_id = ${id}`;
+      s.channels!.wake(id);
+      expect(await got("+390864", 1, w.id)).toEqual([T.unread.audio]);
+
+      // Kept for their next message, which comes the day after, in a new conversation.
+      simulatorLog.failNext(w.id, { ok: false, retry: false, windowClosed: true, error: "outside the window" });
+      await play([voice("+390865")], at);
+      const kept = (await waitFor(() => threadOf("+390865", w.id)))!;
+      await waitFor(async () => (await linesOf("+390865", w.id)).join() === "kept", 10_000, "kept");
+      await s.channels!.idle();
+      const first = (await threadOf("+390865", w.id))!.conversation_id;
+      await sql`UPDATE conversations SET created_at = created_at - interval '25 hours' WHERE id = ${first}`;
+      await play([voice("+390865")], at);
+      await done("+390865", 2, w.id);
+      expect(sentTo("+390865", w.id)).toEqual([T.unread.audio]);
+      expect(await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${kept.id} AND kind = 'unread'`).toHaveLength(1);
+      expect((await threadOf("+390865", w.id))!.conversation_id).not.toBe(first);
+
+      simulatorLog.failNext(w.id, { ok: false, retry: false, error: "HTTP 400" });
+      await play([voice("+390866")], at);
+      await waitFor(() => threadOf("+390866", w.id));
+      await waitFor(async () => (await linesOf("+390866", w.id)).join() === "failed", 10_000, "failed");
+      await play([voice("+390866")], at);
+      expect(await got("+390866", 1, w.id)).toEqual([T.unread.audio]);
+      expect(await linesOf("+390866", w.id)).toEqual(["failed", "sent"]);
+    });
+
+    it("while a person has the chat, after each reply of theirs; while the channel is off, once per conversation as before", async () => {
+      const w = await channelWidget("Person and voice desk");
+      const at = { widget: w.id, secret: w.secret };
+      await play([voice("+390867")], at);
+      await got("+390867", 1, w.id);
+      const conv = (await threadOf("+390867", w.id))!.conversation_id;
+      const reply = (content: string) => admin("POST", `/conversations/${conv}/reply`, { content, displayName: "Marco" }, 201);
+      await reply("Which form is it?");
+      await got("+390867", 3, w.id);
+      await play([voice("+390867")], at);
+      await got("+390867", 4, w.id);
+      // Switched off, the chats a person has go on.
+      await admin("POST", `/widgets/${w.id}/pause`, { mode: "notice" }, 200);
+      await reply("Please write it.");
+      await got("+390867", 5, w.id);
+      await play([voice("+390867")], at);
+      await got("+390867", 6, w.id);
+      await admin("POST", `/conversations/${conv}/release`, { resolve: true }, 200);
+      const all = [T.unread.audio, T.joined.replace("{name}", "Marco"), "Marco: Which form is it?", T.unread.audio, "Marco: Please write it.", T.unread.audio, T.closed];
+      expect(await got("+390867", 7, w.id)).toEqual(all);
+      // With the assistant again, and off.
+      await play([voice("+390867"), photo("+390867")], at);
+      await done("+390867", 5, w.id);
+      await earlier("+390867", 11, w.id);
+      await play([voice("+390867"), photo("+390867")], at);
+      await done("+390867", 7, w.id);
+      expect(sentTo("+390867", w.id)).toEqual([...all, T.unread.image]);
+    });
+
+    it("a line of a server before 1.0.58 counts for its kind while the message it answered is there", async () => {
+      await play([voice("+390868")]);
+      await got("+390868", 1);
+      const { id } = (await threadOf("+390868"))!;
+      await sql`UPDATE channel_outbound SET source = 'in:' || split_part(source, ':', 2) WHERE thread_id = ${id}`;
+      await play([voice("+390868"), photo("+390868")]);
+      await done("+390868", 3);
+      expect(sentTo("+390868")).toEqual([T.unread.audio, T.unread.image]);
+      await sql`DELETE FROM channel_inbound WHERE thread_id = ${id}`;
+      await play([voice("+390868")]);
+      expect(await got("+390868", 3)).toEqual([T.unread.audio, T.unread.image, T.unread.audio]);
+    });
+
+    it("what was asked before the line is still answered by a number: the privacy notice, the offer of a person", async () => {
+      model.handler = null;
+      const w = await channelWidget("Numbers and voice desk", { buttons: 0 }, assistantId, { theme: { privacyAck: { enabled: true } } });
+      const at = { widget: w.id, secret: w.secret };
+      await play([msg("+390869", "What are the opening hours?")], at);
+      expect((await got("+390869", 1, w.id))[0]).toContain(T.ackRequired);
+      await play([photo("+390869")], at);
+      expect((await got("+390869", 2, w.id))[1]).toBe(T.unread.image);
+      await play([msg("+390869", "1")], at);
+      expect((await got("+390869", 3, w.id))[2]).toBe("Answer to: What are the opening hours?");
+      await play([voice("+390869")], at);
+      await got("+390869", 4, w.id);
+      await play([msg("+390869", "I want to talk to a person")], at);
+      expect((await got("+390869", 5, w.id))[4]).toContain(`1. ${EN.handoffCard.yes}`);
+      await play([voice("+390869")], at);
+      expect((await got("+390869", 6, w.id))[5]).toBe(T.unread.audio);
+      await play([msg("+390869", "1")], at);
+      expect((await got("+390869", 7, w.id))[6]).toContain("A person will write to you here.");
+      expect(await sql`SELECT 1 FROM conversations WHERE id = ${(await threadOf("+390869", w.id))!.conversation_id} AND handoff_at IS NOT NULL`).toHaveLength(1);
+    });
   });
 
   it("splits a long answer between paragraphs and lists its sources under it", async () => {
