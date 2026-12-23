@@ -153,7 +153,7 @@ export class MessageView {
     this.els.clear();
     this.grown?.disconnect();
     this.news = [];
-    // Drawn anew, it goes from its top to its end: no scroll up.
+    // Drawn anew, it is at its top until it goes to its end: no scroll up.
     this.lastTop = 0;
     const passive = this.passiveOnly();
     for (const vm of this.d.chat.messages) body.appendChild(this.messageEl(vm));
@@ -163,7 +163,8 @@ export class MessageView {
       body.scrollTop = 0;
     } else {
       this.told();
-      this.scrollToEnd();
+      // At once: the smooth scrolling of one new message would run through the whole conversation.
+      this.scrollToEnd(true);
     }
   }
 
@@ -399,9 +400,11 @@ export class MessageView {
    * The end of the conversation; a card offering a person, or a notice with the office's contacts or the leave-a-contact
    * form, that is taller than the panel shows from its start.
    */
-  private scrollToEnd() {
+  private scrollToEnd(atOnce?: boolean) {
     const b = this.body;
-    b.scrollTop = Math.min(b.scrollHeight, this.cardTop());
+    const top = Math.min(b.scrollHeight, this.cardTop());
+    if (atOnce) scrollAt(b, top);
+    else b.scrollTop = top;
     this.ended();
     this.news = [];
   }
