@@ -533,8 +533,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-listpane>.ib-list{padding:0}
   .ib>.ib-pane{margin-inline:calc(-1*var(--main-pad-x));border-inline:0;border-radius:0;--ib-pad:max(var(--main-pad-x),calc((100cqi - 52rem) / 2))}
   .ib-list{overflow:visible}
-  /* Right under the console's bar, when nothing is said over it. */
-  .update-slot:empty+.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}
+  /* Right under the console's bar, when nothing stands between them (a notice in the page, or the one of a new version). */
+  .mobilebar+main>.update-slot:empty+.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}
   .ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
   .page.ib-page{display:block;height:auto;min-height:0}

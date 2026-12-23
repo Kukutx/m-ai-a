@@ -213,6 +213,8 @@ let openRow = null;
 let listRead = null;
 /** Whether the list has room for two lines of title in every row (evenRows): kept while the same list is drawn again. */
 let listTall = null;
+/** The list on screen, with the requests ticked in it: the same list drawn again, after one's own action say, keeps them. */
+let listNow = null;
 // Requests left out of a bulk «Resolve» because a colleague took them over during its question: named once above the list.
 let bulkSkipped = null;
 /** What has or last had the focus, and what had it just before. */
@@ -230,6 +232,7 @@ onIdentityChange(() => {
   focusNext = null;
   openRow = null;
   listRead = null;
+  listNow = null;
   paneNow = null;
   heldPlace = null;
 });
@@ -782,16 +785,18 @@ export async function inbox(main) {
   // On a touch screen, which has no pointer to show a row's tick box, the rows have none until «Select» asks for them
   // (inbox.css); then a tap anywhere on a row ticks it, and «×» ends it.
   let picking = false;
+  // Those ticked were just handled together: the page drawn with that starts with none.
+  let handled = false;
   const pickButton = pickable
     ? h("button", { class: "btn ghost ib-pick", type: "button", "aria-pressed": "false", "aria-label": tx("Select"), title: tx("Select"), onclick: () => (picking ? clearPicked() : pick(true)) }, icon("pick"), h("span", { text: tx("Select") }))
     : null;
-  const pick = (on) => {
+  const pick = (on, focus = on) => {
     picking = on;
     list.classList.toggle("picking", on);
     pickButton.setAttribute("aria-pressed", String(on));
     pickButton.classList.toggle("on", on);
     drawBulk();
-    if (on) list.querySelector(".ib-check")?.focus({ preventScroll: true });
+    if (focus) list.querySelector(".ib-check")?.focus({ preventScroll: true });
   };
   const bulkBar = h("div", { class: "ib-bulk", hidden: true });
   const drawBulk = () => {
@@ -814,6 +819,7 @@ export async function inbox(main) {
           }
         }
         selected.clear();
+        handled = true;
         checkWaitingNow();
         toast(done(ok));
         if (failed.length) showError(failed[0]);
@@ -821,6 +827,7 @@ export async function inbox(main) {
           await drawAgain();
         } finally {
           own.acts--;
+          handled = false;
           letGo(PRESS_AGAIN_MS);
         }
       });
@@ -1318,6 +1325,23 @@ export async function inbox(main) {
       to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
       if (to.value.trim() !== q) findSoon();
     });
+  // The same list with the same request open, or none any more: what is ticked in it by the time this page shows stays ticked,
+  // each with how it was handled when it was ticked; the open one, whose change is on screen, with how it is now.
+  const before = listNow?.key === listKey && listNow.list.isConnected && (!openId || openId === listNow.openId) ? listNow : null;
+  whenShown(box, () => {
+    const ticks = before?.ticks();
+    listNow = { key: listKey, list, openId, ticks: () => (handled ? null : { picking, selected }) };
+    if (!ticks || !pickable) return;
+    for (const [id, how] of ticks.selected) {
+      const row = nodes.get(id);
+      if (!row) continue;
+      selected.set(id, id === openId ? (conv ?? items.find((c) => c.id === id)).assignment : how);
+      row.classList.add("picked");
+      row.querySelector(".ib-check").checked = true;
+    }
+    if (ticks.picking && items.length) pick(true, false);
+    else drawBulk();
+  });
   // On a phone the page scrolls, not the list: back from a request, the list is where it was left, its row in sight.
   const phone = matchMedia("(max-width:900px)");
   const left = paneNow?.id;
@@ -1496,8 +1520,8 @@ export async function inbox(main) {
     }
     if (addressId() !== openId) return false;
     const active = document.activeElement;
-    // Nor with requests ticked, wherever the focus is.
-    if (!selected.size && (!active || active === document.body || active === main || !main.contains(active))) {
+    // Nor while choosing, or with requests ticked, wherever the focus is.
+    if (!picking && !selected.size && (!active || active === document.body || active === main || !main.contains(active))) {
       route();
       return true;
     }

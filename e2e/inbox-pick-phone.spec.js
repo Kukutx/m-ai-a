@@ -176,6 +176,49 @@ test("requests ticked beside an open one stay ticked when a colleague takes the 
   expect(new URL(page.url()).hash).toContain(`c=${a}`);
 });
 
+test("choosing goes on when a colleague takes the open request over before anything is ticked", async ({ page }) => {
+  const [a, b] = [await add("Certificato di residenza", 60), await add("Carta d'identità", 50), await add("Avviso TARI", 40)];
+  await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const shown = await inboxAt(page, "waiting", `site=${made.widget.id}&c=${a}`);
+  await shown.getByRole("button", { name: "Seleziona", exact: true }).tap();
+  await page.evaluate(() => document.activeElement.blur());
+  await api(page.request)("POST", `/conversations/${a}/assign`, { force: true, displayName: "Collega" });
+  await expect(shown.locator(".ib-stale")).toBeVisible({ timeout: 25_000 });
+  await expect(shown.locator(".ib-list")).toHaveClass(/picking/);
+  await shown.locator(`.ib-item[data-id="${b}"]`).tap({ position: { x: 60, y: 20 } });
+  await expect(shown.locator(".ib-bulk")).toContainText("Selezionate: 1");
+});
+
+test("what is ticked stays ticked when one's own action, or the way to the latest, draws the page again; what was handled together does not", async ({ page }) => {
+  test.setTimeout(90_000);
+  const [a, b, c] = [await add("Certificato di residenza", 60), await add("Carta d'identità", 50), await add("Avviso TARI", 40)];
+  await add("Iscrizione alla mensa", 30);
+  await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const shown = await inboxAt(page, "waiting", `site=${made.widget.id}&c=${a}`);
+  const bar = shown.locator(".ib-bulk");
+  const ticked = async () => {
+    await expect(bar).toContainText("Selezionate: 2");
+    for (const cid of [b, c]) await expect(shown.locator(`.ib-item.picked[data-id="${cid}"] .ib-check`)).toBeChecked();
+    await expect(shown.locator(".ib-item.picked")).toHaveCount(2);
+  };
+  await shown.getByRole("button", { name: "Seleziona", exact: true }).tap();
+  for (const cid of [b, c]) await shown.locator(`.ib-item[data-id="${cid}"]`).tap({ position: { x: 60, y: 20 } });
+  await ticked();
+  await shown.locator(".ib-head-top").getByRole("button", { name: "Prendi in carico" }).tap();
+  await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+  await ticked();
+  await api(page.request)("POST", `/conversations/${a}/assign`, { force: true, displayName: "Collega" });
+  await shown.locator(".ib-stale .btn").tap({ timeout: 25_000 });
+  await expect(shown.locator(".ib-stale")).toHaveCount(0);
+  await ticked();
+  await bar.getByRole("button", { name: "Prendi in carico" }).tap();
+  await expect(shown.locator(`.ib-item[data-id="${b}"]`)).toHaveCount(0);
+  await expect(bar).toBeHidden();
+  await expect(shown.locator(".ib-list")).not.toHaveClass(/picking/);
+});
+
 test("«Seleziona» takes no room from the name of the view, with a channel chosen, on every touch screen", async ({ page }) => {
   test.setTimeout(90_000);
   const mine = await add("Certificato di residenza", 3000);
@@ -230,7 +273,33 @@ test("an open request on a phone: right under the console's bar, everything at o
     expect(new Set(Object.values(at.left)).size, `${width} px: ${JSON.stringify(at)}`).toBe(1);
     expect([at.gap, at.wide], `${width} px`).toEqual([0, 0]);
   }
+  // Under the notice of a new version it keeps its distance.
+  await page.setViewportSize({ width: 390, height: 800 });
+  const notes = { version: "9.9.9", sections: [{ heading: "Correzioni", items: ["**Telefono.** Le tabelle stanno nello schermo."] }] };
+  await page.route("**/v1/admin/me/whats-new", (r) => r.fulfill({ json: { version: "9.9.9", current: notes, unseen: [notes] } }));
+  const shown = await inboxAt(page, "waiting", `site=${made.widget.id}&c=${a}`);
+  await expect(page.locator(".whats-new")).toBeVisible();
+  const [over, pane] = [await page.locator(".whats-new").boundingBox(), await shown.locator(".ib-pane").boundingBox()];
+  expect(pane.y - over.y - over.height).toBeGreaterThanOrEqual(12);
 });
+
+/** The saved replies the page reads: six, or one with a long title. */
+const REPLY = { body: "Buongiorno, il suo appuntamento è confermato per lunedì mattina.", language: null, personal: false };
+const REPLIES = Array.from({ length: 6 }, (_, i) => ({ ...REPLY, id: `srp_${i}`, title: `Risposta per i servizi demografici e lo sportello polifun 0${i + 1}` }));
+const LONG = { ...REPLY, id: "srp_l", title: "Documenti da portare allo sportello per il rinnovo della carta d'identità elettronica di un minore, con la delega di chi non può esserci" };
+/** Whether each part of the open list of quick replies is whole, in sight and with nothing over it. */
+const wholeIn = (shown, parts) =>
+  shown.locator(".qr-pop").evaluate(
+    (pop, parts) =>
+      parts.map((part) => {
+        const el = pop.querySelector(part);
+        const [r, list] = [el, el.closest(".qr-list") ?? pop].map((x) => x.getBoundingClientRect());
+        const points = [r.top + 2, (r.top + r.bottom) / 2, r.bottom - 2].flatMap((y) => [r.left + 16, r.right - 16].map((x) => document.elementFromPoint(x, y)));
+        return r.top >= list.top - 1 && r.bottom <= list.bottom + 1 && points.every((x) => x && el.contains(x));
+      }),
+    parts,
+  );
+const [FIRST, SECOND] = [".qr-item:nth-child(1)", ".qr-item:nth-child(2)"];
 
 for (const px of [16, 20]) {
   test(`on a low phone with the installation's frame and the text at ${px} px «Risposte rapide» shows its search and two replies, nothing over them`, async ({ page, request }) => {
@@ -240,7 +309,8 @@ for (const px of [16, 20]) {
       await withTestDatabase(async (sql) => {
         for (let k = 0; k < 8; k++) await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: a, role: k % 2 ? "assistant" : "user", content: `Messaggio ${k + 1} allo sportello, con una frase abbastanza lunga da andare a capo.`, status: "complete", created_at: new Date(Date.now() - 60_000 + k * 1000) })}`;
       });
-      await page.route("**/v1/admin/saved-replies*", (r) => r.fulfill({ json: Array.from({ length: 6 }, (_, i) => ({ id: `srp_${i}`, title: `Risposta per i servizi demografici e lo sportello polifun 0${i + 1}`, body: "Buongiorno, il suo appuntamento è confermato per lunedì mattina.", language: null, personal: false })) }));
+      let replies = REPLIES;
+      await page.route("**/v1/admin/saved-replies*", (r) => r.fulfill({ json: replies }));
       await signInAs(page, "agent", { lang: "it" });
       await page.setViewportSize({ width: 360, height: 640 });
       await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8125) } });
@@ -253,29 +323,60 @@ for (const px of [16, 20]) {
         if (end) await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
         await rapid.tap();
         await expect(shown.locator(".qr-item").nth(1)).toBeVisible();
-        const seen = await shown.locator(".qr-pop").evaluate((pop) => {
-          const whole = (el) => {
-            const [r, list] = [el, el.closest(".qr-list") ?? pop].map((x) => x.getBoundingClientRect());
-            const points = [r.top + 2, (r.top + r.bottom) / 2, r.bottom - 2].flatMap((y) => [r.left + 16, r.right - 16].map((x) => document.elementFromPoint(x, y)));
-            return r.top >= list.top - 1 && r.bottom <= list.bottom + 1 && points.every((x) => x && el.contains(x));
-          };
-          return [pop.querySelector(".qr-search"), ...[...pop.querySelectorAll(".qr-item")].slice(0, 2), pop.querySelector(".qr-foot a")].map(whole);
-        });
-        expect(seen, `the search, two replies and «Gestisci», ${end ? "at the page's end" : "at the newest message"}`).toEqual([true, true, true, true]);
+        expect(await wholeIn(shown, [".qr-search", FIRST, SECOND, ".qr-foot a"]), `the search, two replies and «Gestisci», ${end ? "at the page's end" : "at the newest message"}`).toEqual([true, true, true, true]);
         await rapid.tap();
         await expect(shown.locator(".qr-pop")).toBeHidden();
       }
       // The title is back in its place once the list is closed.
       expect(await shown.locator(".ib-main").evaluate((b) => ((r) => b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)))(b.getBoundingClientRect()))).toBe(true);
-      // Asked for with «/» in the reply box: the same room, without the search.
+      // Asked for with «/» in the reply box: the same room, without the search, and what one types stays in sight.
       await shown.locator(".ib-input").fill("/ris");
       await expect(shown.locator(".qr-item").nth(1)).toBeVisible();
       await expect(shown.locator(".qr-search")).toBeHidden();
+      expect(await wholeIn(shown, [FIRST, SECOND, ".qr-foot a"]), "with «/»: two replies and «Gestisci»").toEqual([true, true, true]);
+      expect(await shown.locator(".ib-input").evaluate((el) => ((r) => el === document.elementFromPoint(r.left + 20, r.top + 16))(el.getBoundingClientRect()))).toBe(true);
       await shown.locator(".qr-item").nth(1).tap();
       await expect(shown.locator(".ib-input")).toHaveValue(/^Buongiorno, il suo appuntamento/);
+      // The only reply there is, with a title of several lines.
+      await shown.locator(".ib-input").fill("");
+      replies = [LONG];
+      const again = await inboxAt(page, "waiting", `site=${made.widget.id}&c=${a}`);
+      await again.getByRole("button", { name: "Risposte rapide" }).tap();
+      await expect(again.locator(".qr-item")).toHaveCount(1);
+      expect(await wholeIn(again, [".qr-search", FIRST, ".qr-foot a"]), "the search, the only reply and «Gestisci»").toEqual([true, true, true]);
     } finally {
       await api(request)("PATCH", "/settings/console-frame", NO_FRAME);
     }
+  });
+}
+
+for (const px of [16, 20]) {
+  test(`on a phone held sideways, with the text at ${px} px, the quick replies leave their button and those beside it in reach`, async ({ page }) => {
+    const a = await add("Iscrizione alla mensa scolastica", 60);
+    await page.route("**/v1/admin/saved-replies*", (r) => r.fulfill({ json: REPLIES }));
+    await signInAs(page, "agent", { lang: "it" });
+    await page.setViewportSize({ width: 640, height: 360 });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8125) } });
+    const shown = await inboxAt(page, "waiting", `site=${made.widget.id}&c=${a}`);
+    await shown.locator(".ib-head-top").getByRole("button", { name: "Prendi in carico" }).tap();
+    await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+    const rapid = shown.getByRole("button", { name: "Risposte rapide" });
+    await rapid.tap();
+    await expect(shown.locator(".qr-item").first()).toBeVisible();
+    const seen = await shown.locator(".ib-composer").evaluate((form) => {
+      const box = (el) => el.getBoundingClientRect();
+      const hit = (el) => el.contains(document.elementFromPoint(box(el).left + box(el).width / 2, box(el).top + box(el).height / 2));
+      const pop = form.querySelector(".qr-pop");
+      const buttons = [...form.querySelectorAll(".ib-tools button")].filter((b) => b.offsetWidth);
+      return { reached: buttons.map(hit), search: hit(pop.querySelector(".qr-search")), down: getComputedStyle(pop).getPropertyValue("--qr-down"), pop: [box(pop).top, box(pop).bottom].map(Math.round), form: Math.round(box(form).top), room: pop.style.getPropertyValue("--qr-room"), limit: Math.round(innerHeight * 0.55) };
+    });
+    expect(seen.reached.length, JSON.stringify(seen)).toBeGreaterThanOrEqual(3);
+    expect([...seen.reached, seen.search], JSON.stringify(seen)).not.toContain(false);
+    // Moved down only where that gives it room.
+    if (seen.pop[1] - seen.pop[0] >= seen.limit - 1) expect(seen.down, JSON.stringify(seen)).toBe("0px");
+    console.log(px, JSON.stringify(seen));
+    await rapid.tap();
+    await expect(shown.locator(".qr-pop")).toBeHidden();
   });
 }
 
