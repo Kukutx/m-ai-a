@@ -7,6 +7,7 @@ import { filterField } from "../lib/filters.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
+import { setupCard } from "./setup.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
@@ -38,14 +39,14 @@ export async function overview(main) {
   const exportFrom = { from: ov.current.from, tz: shownZone };
   // A new installation asks its language and the organization's name first, once.
   const first = await firstRunCard();
-  const setup = allowed("config:read") ? await setupCard(models).catch(() => null) : null;
+  const setup = allowed("config:read") ? await setupCard().catch(() => null) : null;
   // A newer version of the product (owners and admins; nothing when there is none or it cannot be read).
   const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
   const [notReady, servers] = allowed("config:read")
     ? await Promise.all([
-        api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready), () => []),
+        api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready && !w.example), () => []),
         api("GET", "/mcp-servers").catch(() => []),
       ])
     : [[], []];
@@ -790,49 +791,3 @@ function usageDetails(usage, models, days, exportFrom) {
 
 /** A model of an alias in words: the quotes-only mode by its meaning, one connected here by its model, others by name and model. */
 const deploymentName = (d) => (d.model === "extractive" ? tx("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
-
-/** Getting started: what is still missing before visitors get good answers. Hidden once everything is done. */
-async function setupCard(models) {
-  const [sources, assistantsList, widgetsList, usage30] = await Promise.all([api("GET", "/sources"), api("GET", "/assistants"), api("GET", "/widgets"), api("GET", "/usage?days=30")]);
-  const realModel = models.some((m) => m.deployments.some((d) => d.available && d.model !== "extractive"));
-  const docs = sources.reduce((n, x) => n + (x.documentCount ?? 0), 0);
-  const local = (o) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
-  const liveWidget = widgetsList.some((w) => (w.allowedOrigins ?? []).some((o) => !local(o)));
-  const steps = [
-    [realModel, tx("Connect an AI model"), tx("Without a model the assistant answers only with quotes from your knowledge."), "models"],
-    [docs > 0, tx("Add your knowledge"), tx("A website (start page), a sitemap, files or documents pushed through the API."), "knowledge"],
-    [assistantsList.length > 0, tx("Set up an assistant"), tx("Greeting, suggested questions, tone and where to hand off when it cannot help."), "assistants"],
-    [liveWidget, tx("Allow your website"), tx("Add your site to a widget and paste the code into its pages."), "widgets"],
-    [usage30.runs > 0, tx("Get the first questions"), tx("Open your site and ask something, or use Try on the widget."), "widgets"],
-  ];
-  if (steps.every(([done]) => done)) return null;
-  return h(
-    "div",
-    { class: "card" },
-    h("h2", { text: tx("Getting started · {0} of {1} done", steps.filter(([d]) => d).length, steps.length) }),
-    (assistantsList.length && liveWidget) || !allowed("config:write")
-      ? null
-      : h(
-          "div",
-          { class: "row", style: "margin:4px 0 12px" },
-          // One Quick setup at a time, also on a double click during a slow read (see opener).
-          h("button", { class: "btn primary", type: "button", onclick: opener((e, signal) => quickStart(signal)), text: tx("Quick setup") }),
-          h("span", { class: "muted small", text: tx("Template, website and embed code in one step.") }),
-        ),
-    h(
-      "ol",
-      { class: "steps" },
-      steps.map(([done, title, hint, view]) =>
-        h(
-          "li",
-          { class: done ? "done" : "" },
-          h("span", { class: `badge ${done ? "ok" : "warn"}`, text: done ? tx("done") : tx("to do") }),
-          " ",
-          view && !done ? h("a", { href: `#/${view}`, text: title }) : h("strong", { text: title }),
-          done ? null : h("div", { class: "muted small", text: hint }),
-        ),
-      ),
-    ),
-  );
-}
-

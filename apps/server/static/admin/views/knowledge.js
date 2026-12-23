@@ -1,4 +1,5 @@
 import { allowed } from "../lib/auth.js";
+import { exampleMark } from "../lib/example.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
@@ -94,6 +95,7 @@ export async function knowledge(main) {
                     "td",
                     { "data-label": tx("Source") },
                     h("strong", { dir: "auto", text: s.name }),
+                    exampleMark(s),
                     h("div", { class: "muted small" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
                     s.syncIntervalHours ? h("div", { class: "muted small", text: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)) }) : null,
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,

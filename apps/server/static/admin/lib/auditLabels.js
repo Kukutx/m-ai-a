@@ -57,6 +57,8 @@ const NAMED = {
   "auth.key-session": tx("Console opened with an admin key"),
   "auth.console-handover": tx("Opened the new console"),
   "auth.console-handover-denied": tx("Opening the new console refused"),
+  "examples.delete": tx("Installation's examples deleted"),
+  "examples.keep": tx("Installation's examples kept"),
   "alerts.device-on": tx("Alerts turned on for a device"),
   "alerts.device-off": tx("Alerts turned off for a device"),
   "alerts.test-sent": tx("Test alert sent"),
