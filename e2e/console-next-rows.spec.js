@@ -3,7 +3,7 @@
 // for a screen reader, 36 px, and 44 px of its own for a finger, none of them a neighbour's. The menu says them in words;
 // where nothing hovers, whatever the width, only an icon clear alone is outside it.
 import { devices } from "@playwright/test";
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -42,10 +42,7 @@ async function open(page, request, baseURL, id) {
   });
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Accedi con la chiave di amministrazione" });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();

@@ -1,6 +1,8 @@
 // The provider console's menu per platform role, its addresses, the filters read from an address, what an operator is
 // asked to look at, the vendor details sent on save, the customers' board, and how a support session's token reaches
 // the tab opened for it.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { PLATFORM_ROLE_PERMISSIONS, PlatformPermission, PlatformRole, type TenantHealth } from "@m-ai-a/protocol";
 import { PLATFORM_GROUPS, platformPageOf } from "../src/shell/nav";
@@ -10,12 +12,26 @@ import { ApiError } from "../src/session/api";
 import { awaitToken, tokenFrom, type TokenHost } from "../src/platform/SupportEntry";
 import { customersSearch, grantsSearch, logSearch, LOG_KINDS } from "../src/platform/search";
 import { vendorPatch } from "../src/platform/SettingsPage";
-import { LOG_ACTION } from "../src/platform/words";
+import { LOG_ACTION, PLATFORM_ROLE } from "../src/platform/words";
 
 const menuOf = (role: PlatformRole) =>
   PLATFORM_GROUPS.flatMap((g) => g.pages)
     .filter((p) => PLATFORM_ROLE_PERMISSIONS[role].includes(p.perm))
     .map((p) => p.id);
+
+describe("the platform roles' names", () => {
+  it("are the ones the customers read in the classic console, in Italian too", () => {
+    const classic = join(import.meta.dirname, "../../server/static/admin");
+    const line = /export const platformRoleName = .*/.exec(readFileSync(join(classic, "lib/ui.js"), "utf8"))![0];
+    const there = [...line.matchAll(/(\w+): tx\("([^"]+)"\)/g)].map((m) => ({ role: m[1] as PlatformRole, name: m[2]! }));
+    expect(there.map((x) => x.role).sort()).toEqual([...PlatformRole.options].sort());
+    const italian = { classic: JSON.parse(readFileSync(join(classic, "i18n/it.json"), "utf8")), here: Object.assign({}, ...["shell", "platform"].map((f) => JSON.parse(readFileSync(join(import.meta.dirname, `../src/i18n/it/${f}.json`), "utf8")))) };
+    for (const { role, name } of there) {
+      expect(PLATFORM_ROLE[role]).toBe(name);
+      expect(italian.here[name]).toBe(italian.classic[name]);
+    }
+  });
+});
 
 describe("the provider console's menu", () => {
   it("shows each role the pages its permissions read, and nothing else", () => {
@@ -136,9 +152,10 @@ describe("the customers' board", () => {
     ]);
   });
 
-  it("shows one column under a filter, and empty columns as such", () => {
-    expect(boardColumns(rows, "managed")).toEqual([{ management: "managed", items: [rows[1]] }]);
-    expect(boardColumns([], undefined).map((c) => c.items)).toEqual([[], []]);
+  it("has no column without customers: all managed alike, one customer, a filter", () => {
+    expect(boardColumns([rows[1]!])).toEqual([{ management: "managed", items: [rows[1]] }]);
+    expect(boardColumns([rows[0]!, rows[2]!])).toEqual([{ management: "status_only", items: [rows[0], rows[2]] }]);
+    expect(boardColumns([])).toEqual([]);
   });
 });
 

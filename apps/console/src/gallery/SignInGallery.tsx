@@ -27,6 +27,7 @@ export const SCREENS = [
   "keyfirst",
   "code",
   "codewrong",
+  "codeended",
   "recovery",
   "setup2fa",
   "totp",
@@ -155,10 +156,11 @@ function Step({ screen, organisation, none }: { screen: Screen; organisation: st
                 ? { password: { enabled: false, forgotPassword: false }, sso: { enabled: false, tenantRequired: false }, keyFirst: true }
                 : METHODS
           }
-          ended={screen === "ended"}
+          notice={screen === "ended" ? t("Your session ended. Sign in again to go on.") : null}
           otherOpen={screen === "other"}
           email={screen === "error" ? EMAIL : ""}
           error={screen === "error" ? t("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.") : null}
+          wrongPassword={screen === "error"}
           onSubmit={none}
           onForgot={none}
           onSso={none}
@@ -167,14 +169,22 @@ function Step({ screen, organisation, none }: { screen: Screen; organisation: st
       );
     case "code":
     case "codewrong":
+    case "codeended":
     case "recovery":
       return (
         <SecondFactorStep
           email={EMAIL}
           methods={["totp", "recovery"]}
           mode={screen === "recovery" ? "recovery" : "totp"}
-          code={screen === "codewrong" ? "482913" : ""}
-          error={screen === "codewrong" ? t("The code is wrong. Check that the time on your phone is correct, then try again.") : null}
+          code={screen === "codewrong" || screen === "codeended" ? "482913" : ""}
+          error={
+            screen === "codewrong"
+              ? t("The code is wrong. Check that your phone's time is correct.")
+              : screen === "codeended"
+                ? t("Too many wrong codes. For your safety, sign in again from the start.")
+                : null
+          }
+          ended={screen === "codeended"}
           onSubmit={none}
           onMode={none}
           onRestart={none}

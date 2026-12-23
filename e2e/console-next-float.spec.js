@@ -4,7 +4,7 @@
 // for less transparency, more contrast or a contrast theme. And how it comes and goes: at once on the keyboard's focus,
 // away with Escape, there while the pointer is on it, not again on the focus a closed menu or panel gives back; and always the
 // name of the button under the pointer, however the pointer came to it.
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -12,11 +12,7 @@ test.use({ viewport: { width: 1366, height: 768 } });
 
 async function enter(page, path, title) {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await page.locator('form:has(#signin-key) button[type="submit"]').click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();

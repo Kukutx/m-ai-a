@@ -16,7 +16,7 @@
 import type { Services } from "../http/env.js";
 import { recordAudit } from "../lib/audit.js";
 import { LINK_SECONDS } from "../auth/limits.js";
-import { issueLink, linkUrl } from "../auth/links.js";
+import { issueLink, linkFor } from "../auth/links.js";
 import { secondFactors } from "../auth/console.js";
 import { setLocalPasswords } from "../auth/localPasswords.js";
 import { SecondFactors } from "../auth/secondFactor.js";
@@ -147,7 +147,7 @@ export async function consoleAccess(argv: string[], io: AccessIO, s: Services): 
     const link = await issueLink(s.sql, account.id, purpose, `system:${io.who}`.slice(0, 320));
     await audit(account, { email, purpose });
     io.print(`Set-password link for ${email} (works once, for ${Math.round(LINK_SECONDS[purpose] / 60)} minutes; a new link ends it):`);
-    io.print(linkUrl(s.cfg.PUBLIC_BASE_URL, link.token));
+    io.print(await linkFor(s.sql, s.cfg, { tenantId: tenant.id }, link.token));
     return 0;
   }
   if (command === "reset-second-factor") {

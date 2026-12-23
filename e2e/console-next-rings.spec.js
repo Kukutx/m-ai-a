@@ -1,7 +1,7 @@
 // Analisi's rings: small at the top right by the figure's name (as the classic tiles' icons), by its value in a tile too
 // narrow for a long word beside it (a phone with large text); never hidden and never over the name, whose words stay
 // whole; none on a share of 0, which reads as a radio button (pages/insights/InsightsPage.tsx).
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -10,10 +10,7 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 
 async function signIn(page) {
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();

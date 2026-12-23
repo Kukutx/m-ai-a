@@ -12,6 +12,9 @@ const buttonVariants = cva(
         // m-ai-a: the theme's fill (its gradient, or the flat primary when the theme has none) with its coloured shadow;
         // every point of it carries button-foreground at 4.5:1, under the pointer too (tokens' contrast test).
         default: "bg-primary bg-(image:--button-fill) text-button-foreground shadow-(--button-shadow) hover:bg-(image:--button-fill-hover)",
+        // m-ai-a: the main action without the gradient and its coloured shadow, as the classic console's main buttons (the
+        // sign-in pages, the same in both consoles).
+        flat: "bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover",
         // m-ai-a: solid in both schemes, its text readable on it and on its hover colour (the tokens' destructive pairs).
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive-hover focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
@@ -45,7 +48,7 @@ const buttonVariants = cva(
         sm: "h-7 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch) gap-1.5 rounded-md px-3 text-xs has-[>svg]:px-2.5",
         lg: "h-10 pointer-coarse:min-h-(--target-touch) px-6 has-[>svg]:px-4",
         // m-ai-a: the sign-in pages' main actions (the designer's 52 px at the normal density).
-        xl: "h-13 rounded-xl px-6 text-base has-[>svg]:px-5",
+        xl: "h-13 px-6 text-base has-[>svg]:px-5",
         icon: "touch-icon size-8.5",
         "icon-xs": "touch-icon size-6 min-h-(--target-min) min-w-(--target-min) rounded-md [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "touch-icon size-8",
@@ -63,7 +66,7 @@ const buttonVariants = cva(
       // word instead of at the edge of a wide button. The icon's negative margins keep its line as tall as a line of
       // text, so the button is as tall with an icon or a spinner as without.
       wrap: {
-        true: "h-auto text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
+        true: "h-auto max-w-full text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:-my-1 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
         false: "",
       },
     },

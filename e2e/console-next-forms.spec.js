@@ -5,7 +5,7 @@
 // window is filtered by the assistant the page is. On a phone with the text at 125 %, Conversations folds the site, the
 // assistant and the period under the icon button «Filtri» beside the search (its toolbar on tablets and phones:
 // e2e/console-next-filters.spec.js). The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -53,10 +53,7 @@ function setUp(request, origin) {
 async function signIn(page, lang = "en") {
   await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();

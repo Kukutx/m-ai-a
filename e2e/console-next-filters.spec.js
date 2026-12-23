@@ -10,7 +10,7 @@
 // nothing wider than the screen.
 // The rules without a browser: apps/console/test/console-filters.test.tsx.
 import { devices } from "@playwright/test";
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -41,10 +41,7 @@ function setUp(request, origin) {
 async function openConversations(page, lang) {
   await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();

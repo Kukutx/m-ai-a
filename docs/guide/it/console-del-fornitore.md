@@ -12,13 +12,15 @@ Indice: [Come si apre](#come-si-apre) · [Clienti](#clienti) · [La pagina di un
 ## Come si apre
 
 Accedi dalla solita pagina di accesso della console con il tuo account da operatore: la **Console del fornitore** si
-apre su **Clienti**. Se ti chiede prima di configurare un'app di autenticazione (una passkey da sola non basta: entrare nella console di un
-cliente e cambiarne la gestione ne chiedono il codice), fallo in **Il mio account** e poi torna. Il menu mostra solo le pagine che il tuo ruolo può aprire; in fondo al menu trovi il tuo nome, l'e-mail, il
-ruolo ed **Esci**.
+apre su **Clienti**. La prima volta apri il link dell'invito (vale 72 ore): scegli la password, configuri l'app di
+autenticazione, salvi i codici di recupero e arrivi su **Clienti**. L'app di autenticazione serve a tutti gli operatori
+(una passkey da sola non basta: entrare nella console di un cliente e cambiarne la gestione ne chiedono il codice); se
+non l'hai ancora, la configuri lì, subito dopo l'accesso. Il menu mostra solo le pagine che il tuo ruolo può aprire; in
+fondo al menu trovi il tuo nome e il tuo ruolo, con **Esci**.
 
 | Ruolo | Può |
 | --- | --- |
-| Proprietario della piattaforma | Tutto, compresi operatori, chiavi, impostazioni del fornitore ed eliminazione di un cliente |
+| Amministratore del fornitore | Tutto, compresi operatori, chiavi, impostazioni del fornitore ed eliminazione di un cliente |
 | Operazioni | Crea, etichetta e sospende i clienti; limiti, recupero e accesso di assistenza; legge il registro della piattaforma |
 | Assistenza | Legge i clienti e il loro stato; chiede e usa l'accesso di assistenza |
 | Fatturazione | Legge i clienti, i consumi e le esportazioni per la fatturazione |
@@ -28,8 +30,9 @@ ruolo ed **Esci**.
 
 Tutte le organizzazioni che servi, 50 alla volta (**Mostra altri** per le successive). Di norma le vedi come schede,
 in due colonne: **Gestito da noi** e **Solo stato** (vedi [Gestito da noi o solo stato](#gestito-da-noi-o-solo-stato));
-con **Elenco** le vedi in una tabella. Puoi cercare per nome, mostrare solo quelle attive o sospese e solo quelle
-gestite da noi o di cui vediamo solo lo stato. Ogni scheda, e ogni riga dell'elenco, riporta:
+con **Elenco**, accanto al titolo (su un telefono tra i filtri), le vedi in una tabella. Puoi cercare per nome,
+mostrare solo quelle attive o sospese e solo quelle gestite da noi o di cui vediamo solo lo stato. Ogni scheda, e ogni
+riga dell'elenco, riporta:
 
 - **Stato**: attivo, sospeso (con il motivo, se indicato) o eliminazione programmata.
 - **Ultima attività**: l'ultima conversazione e l'ultimo accesso alla console. Un cliente fermo da settimane su
@@ -67,7 +70,7 @@ Ogni pulsante compare solo se il tuo ruolo lo consente.
   registro attività) e scrivi il codice della tua app di autenticazione. I suoi siti smettono subito di rispondere, le
   sue persone non possono accedere, le sue chiavi smettono di funzionare. I dati vengono conservati. **Riattiva**
   annulla la sospensione.
-- **Programma l'eliminazione** (proprietari della piattaforma, solo per un cliente sospeso): scrivi esattamente il nome
+- **Programma l'eliminazione** (amministratori del fornitore, solo per un cliente sospeso): scrivi esattamente il nome
   del cliente, il motivo e il tuo codice. Il cliente viene eliminato definitivamente dopo almeno 7 giorni; fino ad
   allora **Annulla l'eliminazione** la ferma. I suoi proprietari ricevono un'e-mail in entrambi i casi.
 - **Tetto giornaliero** (Consumi, **Modifica**): token al giorno per tutta l'organizzazione. Oltre il tetto, fino alla
@@ -133,11 +136,11 @@ del cliente, dove il cliente la vede.
 ## Impostazioni del fornitore
 
 - **Dati del fornitore**: chi fornisce e gestisce il servizio. Li vedono tutti i clienti e compaiono nei documenti per
-  il responsabile della protezione dei dati o per una gara. Un proprietario della piattaforma li cambia con
+  il responsabile della protezione dei dati o per una gara. Un amministratore del fornitore li cambia con
   **Modifica**; ogni cliente vede la modifica nel proprio registro delle attività.
 - **Accesso alla console: il minimo**: le regole di accesso sotto le quali nessun cliente può scendere.
-- **Chiavi della piattaforma**: le chiavi usate dagli script per chiamare l'API della piattaforma (solo i proprietari
-  della piattaforma).
+- **Chiavi della piattaforma**: le chiavi usate dagli script per chiamare l'API della piattaforma (solo gli
+  amministratori del fornitore).
 
 ## Che cosa non vedi
 

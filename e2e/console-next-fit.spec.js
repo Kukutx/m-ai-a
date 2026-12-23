@@ -7,7 +7,7 @@
 // a wide screen (Polaris' IndexTable, GitHub); one of long titles (Conversations) takes the whole width, its spare room
 // shared among its columns on a very wide screen. On a tablet it is a table too, the columns that do not fit in a line
 // under the row (1.0.56).
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -16,10 +16,7 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 
 async function signIn(page) {
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();
@@ -272,6 +269,8 @@ const spread = (page) =>
           least,
           after: Math.round(card.getBoundingClientRect().width - table.getBoundingClientRect().width),
           share: table.getBoundingClientRect().width / card.parentElement.getBoundingClientRect().width,
+          // Its names are held wide: only where it does not fit as it comes.
+          held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0,
         };
       });
   });
@@ -293,6 +292,7 @@ for (const [width, height] of [
         seen++;
         if (t.gap > 400) wrong.push(`${id} «${t.name}»: ${t.gap} px between a name and its first value`);
         if (t.after > 2) wrong.push(`${id} «${t.name}»: ${t.after} px of empty card after the table`);
+        if (t.held) wrong.push(`${id} «${t.name}»: its names held wide, though it fits`);
       }
     }
     await openFromMenu(page, "conversations");

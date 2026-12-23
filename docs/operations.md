@@ -734,7 +734,9 @@ environments), fully isolated in every query. The provider's staff, the
 | `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
 
 **Operators (1.0.55).** Operators are the people of one reserved organization,
-the *platform organization* (made on first need, named «Platform operators»).
+the *platform organization* (made on first need, named «Platform operators»;
+until it is renamed, its people read the console's name in their invitations,
+e-mails and authenticator app).
 They sign in to the console like anyone else, with a second factor (an
 authenticator app or a passkey; without one the platform API refuses them),
 and each holds one platform role: `platform_owner`, `operations`, `support`,
@@ -749,12 +751,19 @@ curl -X POST "$PUBLIC_BASE_URL/v1/platform/operators" \
 
 They open the invitation (e-mailed, or `invitation.url` in the answer without
 e-mail), set a password and a second factor, and invite the others from then
-on; the token cannot invite once there is a platform owner. An address is an
+on; the token cannot invite once there is a provider administrator. An address is an
 operator's or a customer's person's, never both. Operators never reach a
 customer's `/v1/admin`: their own organization's console shows only My
 account, Team, Audit and Settings, and they act on customers through the
 platform API only. A new role, disabling or removing an operator ends their
 sessions at once.
+
+Every link made for an operator (the invitation, a new link or a reset sent by
+an administrator, the command line's `password-link`) opens the new console
+where it is served to them (`CONSOLE_PREVIEW` `platform` or `true`): the
+password, the authenticator app, the recovery codes, then their customers. A
+reset asked for on a sign-in page opens the console it was asked from. With
+`false` every link opens the classic console.
 
 **Platform keys** (`ga_platform_…`) are for automation: one role
 (`operations`, `billing` or `viewer`), 90 days by default (at most 365),

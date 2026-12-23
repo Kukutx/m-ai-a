@@ -4,7 +4,7 @@ import { msg, type I18n, type Lang } from "@m-ai-a/ui/i18n";
 import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 
 export const PLATFORM_ROLE: Record<PlatformRole, string> = {
-  platform_owner: msg("Platform owner"),
+  platform_owner: msg("Provider administrator"),
   operations: msg("Operations"),
   support: msg("Support"),
   billing: msg("Billing"),
