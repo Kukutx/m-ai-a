@@ -11,6 +11,9 @@
 #             merged into .env. It is read, never printed.
 # LOCAL_EMBEDDINGS=1  run a multilingual embedding model (bge-m3) on this server for semantic
 #             search, instead of an embeddings API. Free; needs about 1.3 GB of memory.
+# SEED_DEMO_GALLERY=true  add the example sites with the first setup: seven fictional organizations in
+#             English and seven in Italian, shown at /demo. Without it only the console and one trial
+#             assistant are set up; they can be added later (docker compose exec server node dist/cli/seed.js --demo-gallery).
 # VERSION     image version (default: latest release).
 # DIR         install directory (default: /opt/m-ai-a).
 #
@@ -184,7 +187,7 @@ grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env || pinversion
 
 say "First-run setup"
 if [ ! -f first-run.txt ]; then
-  (umask 077 && docker compose exec -T server node dist/cli/seed.js > first-run.txt)
+  (umask 077 && docker compose exec -T ${SEED_DEMO_GALLERY:+-e "SEED_DEMO_GALLERY=$SEED_DEMO_GALLERY"} server node dist/cli/seed.js > first-run.txt)
   cat first-run.txt
 else
   echo "Already set up. The first admin key is in $DIR/first-run.txt (root only)."

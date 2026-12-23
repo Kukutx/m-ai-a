@@ -7,6 +7,7 @@
 import type { InstallationInput, InstallationView } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { updateAssistant } from "../db/store.js";
+import { keepingExamples } from "../examples/marks.js";
 import { isLanguage, LANGUAGE_FILES, LANGUAGES, type Language } from "../i18n/languages/index.js";
 import { defaultLanguage, setDefaultLanguage } from "../i18n/messages.js";
 import { readInstanceSetting, tenantMayChangeInstance, writeInstanceSetting } from "./instanceSettings.js";
@@ -63,7 +64,11 @@ export async function setUpInstallation(sql: Sql, tenantId: string, input: Insta
     const saved = await writeInstanceSetting(tx, KEY, { language: to, setUp: true }, by);
     if (!saved) return false;
     await tx`UPDATE tenants SET name = ${input.organization}, updated_at = now() WHERE id = ${tenantId}`;
-    if (firstRun) for (const from of LANGUAGES) if (from !== to) await seedTextsIn(tx, tenantId, from, to, by.name);
+    // Written by the installation, not by a person: they stay its examples.
+    if (firstRun)
+      await keepingExamples(tx, tenantId, async () => {
+        for (const from of LANGUAGES) if (from !== to) await seedTextsIn(tx, tenantId, from, to, by.name);
+      });
     return true;
   });
   if (!done) return null;

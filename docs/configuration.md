@@ -433,10 +433,9 @@ Message contents, prompts and tool arguments are never recorded in spans.
 
 ```bash
 node dist/cli/migrate.js            # apply migrations (the server also does this on start)
-node dist/cli/seed.js               # first-run setup with demo data and the demo gallery
+node dist/cli/seed.js               # first-run setup with a trial assistant
 node dist/cli/seed.js --new-admin-key
-node dist/cli/seed.js --demo-gallery     # add (or refresh) one example site per assistant template; safe to repeat
-node dist/cli/seed.js --no-demo-gallery  # first-run setup without the demo gallery
+node dist/cli/seed.js --demo-gallery     # add (or refresh) one example site per assistant template too, on any run; safe to repeat
 node dist/cli/openapi.js > openapi.json
 node dist/cli/rotateSecrets.js [--dry-run]   # re-encrypt stored secrets with SECRET_KEY
 node dist/cli/consoleAccess.js <command> --tenant <id> [--email <e-mail>]   # let people back into a console (in a terminal; see operations.md)
@@ -450,16 +449,18 @@ which the operating system sets); each text can be replaced, as an option or an
 environment variable (the option wins).
 The demo knowledge stays English: it documents the product.
 
-The first run also adds the demo gallery: one fictional site per assistant
-template in each language, seven in English and seven in Italian (knowledge, assistant, widget and evaluation questions), which
+`--demo-gallery` (or `SEED_DEMO_GALLERY=true`) also adds the demo gallery, on the first run or on a server
+already seeded: one fictional site per assistant template in each language, seven in English and seven in Italian (knowledge, assistant, widget and evaluation questions), which
 `/demo` shows without parameters in the browser's language (Italian or English, else English); `?lang=it` or `?lang=en`
 chooses, and `/demo?site=online-store&lang=it` opens the Italian shop. On a server that has only the English sites,
 `--demo-gallery` adds the Italian ones and leaves the others as they are. Each
-gallery widget has a daily budget of 300,000 tokens. `--no-demo-gallery` or
-`SEED_DEMO_GALLERY=false` leaves it out; `--demo-gallery` (or
-`SEED_DEMO_GALLERY=true`) adds or refreshes it on any run, also on a server
-already seeded. If adding it fails on the first run, the setup is kept and the
-command says so: run `--demo-gallery` later.
+gallery widget has a daily budget of 300,000 tokens. Without either the gallery is not added (earlier versions
+added it with the first run); `--no-demo-gallery` turns the variable off for one run. If adding it fails on the first run,
+the setup is kept and the command says so: run `--demo-gallery` later.
+
+What `seed` creates is recorded as an example until somebody changes it: the console marks it «Example» in the lists,
+leaves it out of the first steps and of what is left to do, and offers to remove all of it in one go. An assistant whose
+texts were given with the options below is not an example.
 
 | Option | Variable | Default |
 |---|---|---|

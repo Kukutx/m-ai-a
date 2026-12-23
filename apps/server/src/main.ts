@@ -25,6 +25,7 @@ import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
 import { lifecycleRound } from "./platform/lifecycleJobs.js";
+import { markEarlierExamples } from "./examples/earlier.js";
 import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
@@ -42,6 +43,8 @@ if (applied.length) log.info({ applied }, "migrations applied");
 // The installation's language chosen in the console replaces DEFAULT_LANGUAGE; read again below, for another server's choice.
 const readLanguage = () => useInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE).catch((err: unknown) => log.warn({ err }, "the installation's language could not be read"));
 await readLanguage();
+// What an installation set up by an earlier version made by itself, recognised once (the seed records its own).
+await markEarlierExamples(sql).catch((err: unknown) => log.warn({ err }, "the installation's examples could not be recognised"));
 // Check of the vector extension (warns when filtered vector search may miss results).
 void vectorSupport(sql, log).catch((err: unknown) => log.warn({ err }, "could not read the pgvector version"));
 // A vector index that an earlier build left invalid, or never built, is not used by search: built again, in the background.
