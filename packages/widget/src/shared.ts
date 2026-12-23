@@ -1,6 +1,7 @@
 /**
  * Contract between the tiny loader and the lazily loaded app bundle. A page opened before an upgrade starts the new bundle
  * with its older loader (the server gives it, serveWidgetFiles): what an older loader passes and calls goes on working.
+ * While servers of two versions answer side by side, a new loader may start the former bundle too.
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 

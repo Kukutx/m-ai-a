@@ -68,19 +68,36 @@ describe("the theme for the consoles' pages", () => {
     expect(await next).toBe("m-ai-a");
   });
 
-  it("does not remember a read from before a change", async () => {
+  it("is the one just saved while the database does not answer, whatever a read from before the change says", async () => {
     const { reads, sql } = database();
     const old = theme.pageTheme(sql);
-    theme.forgetConsoleTheme();
-    const changed = theme.pageTheme(sql);
-    reads[1]!.answer("m-ai-a");
-    expect(await changed).toBe("m-ai-a");
-    reads[0]!.answer("institutional");
+    theme.forgetConsoleTheme("institutional");
+    const slow = async () => {
+      const page = theme.pageTheme(sql);
+      await vi.advanceTimersByTimeAsync(theme.THEME_WAIT_MS);
+      return page;
+    };
+    expect(await slow()).toBe("institutional");
+    reads[0]!.answer("m-ai-a");
     await old;
     await vi.advanceTimersByTimeAsync(10_000);
-    const slow = theme.pageTheme(sql);
-    await vi.advanceTimersByTimeAsync(theme.THEME_WAIT_MS);
-    expect(await slow).toBe("m-ai-a");
+    expect(await slow()).toBe("institutional");
+  });
+
+  it("is the newest answer when every read outlasts its ten seconds", async () => {
+    const { reads, sql } = database();
+    const slow = async () => {
+      const page = theme.pageTheme(sql);
+      await vi.advanceTimersByTimeAsync(10_000);
+      return page;
+    };
+    await slow();
+    await slow();
+    reads[0]!.answer("institutional");
+    expect(await slow()).toBe("institutional");
+    reads[2]!.answer("m-ai-a");
+    reads[1]!.answer("institutional");
+    expect(await slow()).toBe("m-ai-a");
   });
 
   it("leaves no timer behind", async () => {

@@ -63,6 +63,9 @@ export const consoleThemeView = (s: StoredConsoleTheme, editable: boolean, viewe
 const THEME_TTL_MS = 10_000;
 export const THEME_WAIT_MS = 1_000;
 let lastRead: string = DEFAULT_THEME;
+/** The reads begun, and the newest of them that lastRead is as recent as. */
+let reads = 0;
+let upTo = 0;
 let cached: { at: number; name: Promise<string> } | null = null;
 export async function pageTheme(sql: Tx, now = Date.now()): Promise<string> {
   if (!cached || now < cached.at || now - cached.at >= THEME_TTL_MS) cached = themeRead(sql, now);
@@ -79,10 +82,11 @@ export async function pageTheme(sql: Tx, now = Date.now()): Promise<string> {
 
 function themeRead(sql: Tx, at: number): { at: number; name: Promise<string> } {
   const entry: { at: number; name: Promise<string> } = { at, name: Promise.resolve(lastRead) };
+  const read = ++reads;
   entry.name = readConsoleTheme(sql).then(
     (t) => {
       // Not a read from before a change here (forgetConsoleTheme), nor one a later read has overtaken.
-      if (cached === entry) lastRead = t.name;
+      if (read > upTo) [upTo, lastRead] = [read, t.name];
       return t.name;
     },
     () => {
@@ -93,7 +97,8 @@ function themeRead(sql: Tx, at: number): { at: number; name: Promise<string> } {
   return entry;
 }
 
-/** After a change here: this instance's pages show it at once. */
-export function forgetConsoleTheme(): void {
+/** After a change here to `name`: this instance's pages show it at once, also while the database does not answer. */
+export function forgetConsoleTheme(name = lastRead): void {
   cached = null;
+  [upTo, lastRead] = [reads, name];
 }
