@@ -428,11 +428,17 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(w, [msg("+391010", "delete my data")]);
     await waitFor(() => sentTo(w, "+391010").length === before + 3, 10_000, "confirmation again");
     const yes = optionsOf(w, "+391010").find((c) => c.label === T.more.eraseYes)!;
+    // The open inboxes are told that the conversation is gone (runs/events.ts).
+    const gone: string[] = [];
+    const deaf = s.bus.onConversationsGone((g) => gone.push(g.id));
     await play(w, [msg("+391010", yes.id, { kind: "choice" })]);
     await waitFor(() => sentTo(w, "+391010").at(-1) === T.more.erased, 10_000, "erased line");
     await waitFor(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id}`).length === 0, 10_000, "thread gone");
     expect(await sql`SELECT 1 FROM conversations WHERE subject_id = ${`channel:${t.id}`}`).toHaveLength(0);
     expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id}`).toHaveLength(0);
+    await waitFor(() => gone.length > 0, 10_000, "the inboxes told");
+    deaf();
+    expect(gone).toEqual([t.conversation_id]);
     const [audit] = await sql<{ action: string; actor_name: string }[]>`SELECT action, actor_name FROM audit_log WHERE target_id = ${`channel:${t.id}`}`;
     expect(audit).toMatchObject({ action: "subjects.erase", actor_name: "channels" });
     expect(model.requests.length).toBe(asked);
