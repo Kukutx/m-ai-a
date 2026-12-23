@@ -332,9 +332,10 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (from) {
-      // The visitor's change (1.0.56): the same request, at its place, in the other group's queue.
+      // The visitor's change (1.0.56): the same request, at its place, in the other group's queue; as after a move by a
+      // person, not closed from a page read before (assignment_rev, 1.0.58).
       [row] = await tx<ConversationRow[]>`
-        UPDATE conversations SET team_id = ${group?.id ?? null}, handoff_notified_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, updated_at = now()
+        UPDATE conversations SET team_id = ${group?.id ?? null}, handoff_notified_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, assignment_rev = assignment_rev + 1, updated_at = now()
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.due || p.contact) {
