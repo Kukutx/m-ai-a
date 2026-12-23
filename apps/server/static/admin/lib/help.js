@@ -133,35 +133,32 @@ function pageLinks(pages = []) {
   );
 }
 
-/** Why there is no written answer. */
-function whyNot(r) {
-  if (r.reason === "other_role") return tx("Your role does not open this. Ask someone who is: {0}.", (r.pages[0]?.roles ?? []).map(roleName).join(", "));
-  return (
-    {
-      no_match: tx("The guide does not say anything about this. Try other words."),
-      no_model: tx("Here is what the guide says."),
-      timeout: tx("The written answer did not arrive in time. Here is what the guide says."),
-      not_in_guide: tx("The guide does not answer this. These parts are the closest."),
-      limit: tx("Today's written answers are used up. Here is what the guide says."),
-    }[r.reason] ?? tx("The written answer did not arrive. Here is what the guide says.")
-  );
+/** What kept a written answer from coming, when the organisation has a model for it; nothing else to say. */
+function whyNot(reason) {
+  if (reason === "timeout") return tx("The written answer did not arrive in time.");
+  if (reason === "limit") return tx("Today's written answers are used up.");
+  return reason === "failed" || reason === "empty" ? tx("The written answer did not arrive.") : "";
 }
+const said = (text) => (text ? h("p", { class: "help-why", text }) : null);
+const starterButtons = (questions) => questions.map((q) => h("button", { class: "btn help-starter", type: "button", onclick: () => void ask(q) }, q));
 
-/** What is under a question: the answer with its pages and its source, or the guide's own lines. */
+/** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
 function answered(r, md) {
-  const links = pageLinks(r.pages);
-  if (r.answer) return [h("div", { class: "help-text" }, answerNode(r.answer, md)), links, sources(r.sources, md)];
-  const why = h("p", { class: "help-why", text: whyNot(r) });
+  if (r.answer) return [h("div", { class: "help-text" }, answerNode(r.answer, md)), pageLinks(r.pages), sources(r.sources, md)];
+  if (r.other) return [h("div", { class: "help-first" }, h("h4", { text: r.other.name })), said(tx("Your role cannot do this. Ask someone who is: {0}.", r.other.roles.map(roleName).join(", ")))];
+  const why = said(whyNot(r.reason));
   // The support contact of Settings, where the guide has nothing to say.
-  const support = r.reason === "no_match" || r.reason === "not_in_guide" ? supportLine() : null;
-  if (r.reason === "other_role" || r.reason === "no_match") return [why, links, support];
-  if (r.reason === "not_in_guide") return [why, h("div", { class: "help-parts" }, r.more.slice(0, 3).map((p) => partNode(p, md))), links, support];
+  if (r.found === "nothing")
+    return [why, said(tx("This help explains how to use the console, and its guide has no answer to this question. You can start from here:")), h("div", { class: "help-starters" }, starterButtons(r.starters)), supportLine()];
+  if (r.found === "near") return [why, said(tx("The guide has no clear answer to this. You may be looking for one of these:")), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))), supportLine()];
   const [first, ...rest] = r.more;
+  const whole = first.lead === first.content;
+  const read = (whole ? rest : r.more).slice(0, 3);
   return [
     why,
-    first ? h("div", { class: "help-first" }, h("h3", { text: nameOf(first) }), partText(first, md)) : null,
-    links,
-    rest.length ? h("details", { class: "help-from" }, h("summary", { text: tx("Also in the guide") }), h("div", { class: "help-parts" }, rest.map((p) => partNode(p, md)))) : null,
+    h("div", { class: "help-first" }, h("h4", { text: nameOf(first) }), first.lead ? h("div", { class: "help-text" }, answerNode(first.lead, md)) : null),
+    pageLinks(r.pages),
+    read.length ? h("details", { class: "help-from", open: !first.lead }, h("summary", { text: tx("Read in the guide") }), h("div", { class: "help-parts" }, read.map((p) => partNode(p, md)))) : null,
   ];
 }
 
@@ -208,7 +205,7 @@ async function ask(question) {
   // A part being read stays open under the answer.
   const reading = body.querySelector(".help-early details[open]");
   body.replaceChildren(...nodes.filter(Boolean), ...(reading ? [reading] : []));
-  if (r) turns.push({ question, answer: (r.answer ?? r.more[0]?.excerpt ?? "").slice(0, 4000) });
+  if (r) turns.push({ question, answer: (r.answer ?? (r.found === "answer" ? r.more[0]?.lead : null) ?? "").slice(0, 4000) });
   announce(r?.answer ? tx("Answer ready") : (body.textContent ?? "").slice(0, 200));
 }
 
@@ -221,7 +218,7 @@ async function offer() {
   box.dataset.page = pageId ?? "";
   const list = await api("GET", `/help/starters?${new URLSearchParams({ lang: LANG, page: pageId ?? "" })}`).catch(() => null);
   if (box.dataset.page !== (pageId ?? "")) return;
-  box.replaceChildren(...(list?.questions ?? []).map((q) => h("button", { class: "btn help-starter", type: "button", onclick: () => void ask(q) }, q)));
+  box.replaceChildren(...starterButtons(list?.questions ?? []));
 }
 
 function newQuestion() {
