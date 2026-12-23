@@ -61,7 +61,7 @@ describe("answers", () => {
   it("names a failed connection and a gateway's own error by what happened", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await expect(api("/v1/admin/sources")).rejects.toMatchObject({ status: 0, code: "unreachable" });
-    for (const [status, code] of [[502, "unreachable"], [503, "unreachable"], [504, "timeout"], [500, "unknown"]] as const) {
+    for (const [status, code] of [[502, "unreachable"], [503, "busy"], [508, "busy"], [504, "timeout"], [500, "unknown"]] as const) {
       vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("<html>gateway</html>", { status, headers: { "Content-Type": "text/html" } }));
       await expect(api("/v1/admin/sources"), String(status)).rejects.toMatchObject({ status, code });
     }

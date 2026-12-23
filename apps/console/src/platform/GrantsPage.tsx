@@ -119,7 +119,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
       cell: (g) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           {showCustomer ? (
-            <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: g.tenantId, tab: "access" }} className="font-medium wrap-anywhere text-primary underline-offset-4 hover:underline">
+            <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: g.tenantId, tab: "access" }} className="font-medium break-words text-primary underline-offset-4 hover:underline">
               {g.tenantName ?? g.tenantId}
             </Link>
           ) : null}
@@ -127,7 +127,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
         </div>
       ),
     },
-    { head: t("Operator"), stack: true, cell: (g) => <span className="wrap-anywhere">{g.operator.name}</span> },
+    { head: t("Operator"), stack: true, cell: (g) => <span className="break-words">{g.operator.name}</span> },
     {
       head: t("Scope"),
       stack: true,
@@ -166,7 +166,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
   ];
   return (
     <div className="flex flex-col gap-3">
-      <DataTable label={t("Support access")} rows={rows} rowKey={(g) => g.id} columns={columns} />
+      <DataTable label={t("Support access")} rows={rows} rowKey={(g) => g.id} columns={columns} fill />
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

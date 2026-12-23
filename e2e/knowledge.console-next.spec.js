@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -40,9 +40,7 @@ async function sessionOf(request, role) {
 async function openKnowledge(page, { credential = key(), lang = "en" } = {}) {
   await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
   await page.goto("/console/knowledge");
-  const field = page.locator("#signin-key");
-  await expect(field.or(page.getByRole("button", { name: /admin key|chiave/i }))).toBeVisible();
-  if (!(await field.isVisible())) await page.getByRole("button", { name: /admin key|chiave/i }).click();
+  const field = await nextKeyField(page);
   await field.fill(credential);
   await field.press("Enter");
   // The sign-in page has its own heading: Knowledge's is the one once the sign-in has gone.

@@ -545,11 +545,13 @@ export async function inbox(main) {
   /** The page drawn again with what one's own action changed. */
   const drawAgain = async () => {
     own.changed = true;
+    let later = null;
     try {
-      await route();
+      later = await route();
     } finally {
-      // Still this page: it could not be drawn again, and says what changes as before.
-      own.changed = false;
+      // Still this page: it could not be drawn again, and says what changes as before. Under the question about leaving it
+      // is drawn once that is answered (admin.js).
+      void Promise.resolve(later?.drawn).finally(() => (own.changed = false));
     }
   };
   /** The address of a list: its view, what narrows it and the request open. */
@@ -1752,7 +1754,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const unseen = new Set();
   let shownMsgs = [];
   // The name alone would take a colleague of the same name for oneself: only what comes with one's own action.
-  const ours = (m) => (ctx.own.acts > 0 || ctx.own.changed || acted) && !!m.author && m.author.name === visitorName();
+  const ours = (m) => (wrote > 0 || ctx.own.acts > 0 || ctx.own.changed || acted) && !!m.author && m.author.name === visitorName();
   let acted = false;
   const msgOf = (mid) => thread.querySelector(`.ib-msg[data-id="${CSS.escape(mid)}"]`);
   const newButton = h("button", { class: "btn ib-newmsg", type: "button", hidden: true, onclick: () => toUnseen() });
@@ -2071,8 +2073,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       letGo(drawn ? PRESS_AGAIN_MS : 0);
     }
   };
-  // A reply of one's own, from its sending until it is drawn: the newest in sight, wherever the conversation was read.
-  let wrote = false;
+  // Replies of one's own, each from its sending until it is drawn: the newest in sight, wherever the conversation was read.
+  let wrote = 0;
+  /** Sent: until the read that begins now draws it, but no longer than a moment: a slow server holds no button. */
+  const drawSent = () => Promise.race([Promise.resolve(refresh()).catch(() => {}).finally(() => wrote--), new Promise((go) => setTimeout(go, 1000))]);
   /** Sent, on a request drawn again with what it changed: the page that takes this one's place opens at the reply too. */
   const redrawAtReply = () => {
     toNewest();
@@ -2419,7 +2423,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             }
             draftNote.replaceChildren();
             const routeAtSend = pane.closest(".page")?.dataset.route;
-            wrote = true;
+            wrote++;
             // A reply to a request nobody handles takes it over: one's own action too, until the page shows it.
             const takes = human ? 0 : 1;
             own.acts += takes;
@@ -2434,14 +2438,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 return redrawAtReply();
               }
               if (!human) return redrawAtReply();
-              // Sent: read with the other reads (an event's), and a read that fails does not give the sent text back.
-              await refresh();
-              wrote = false;
+              await drawSent();
               // Sent: the focus back in the reply box for the next one, unless the person moved it meanwhile.
               const active = document.activeElement;
               if (input.isConnected && (!active || active === document.body || form.contains(active))) input.focus({ preventScroll: true });
             } catch (err) {
-              wrote = false;
+              wrote--;
               // Give the text back to this conversation's composer, or the one that replaced it during a
               // refresh of the same route; if that conversation is no longer open, show it in the message.
               const composer = input.isConnected
@@ -2474,15 +2476,14 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             boxNow,
             // One's own reply, as one written in the box: in sight, and not counted as new.
             sending: async (send) => {
-              own.acts++;
+              wrote++;
               try {
                 const sent = await send();
-                wrote = true;
-                await Promise.resolve(refresh()).catch(() => {});
+                await drawSent();
                 return sent;
-              } finally {
-                wrote = false;
-                own.acts--;
+              } catch (err) {
+                wrote--;
+                throw err;
               }
             },
           }),
@@ -2604,25 +2605,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // their way (what became of them is not on the stream), and every 15 s otherwise, in case. Everything stops once the
   // page goes.
   let reading = null;
-  let readAgain = false;
-  const readAll = async () => {
-    do {
-      readAgain = false;
-      if (!pane.isConnected) return;
-      try {
-        await draw();
-      } catch {
-        // Read again at the next event or check.
-      }
-    } while (readAgain);
-  };
-  // One read at a time, in order: one asked during a read follows it (a newer answer never drawn over by an older one).
+  let following = null;
+  // One read at a time, in order: one asked during a read follows it (a newer answer never drawn over by an older one). Each
+  // resolves at its own end, however many are asked meanwhile. One that fails: again at the next event or check.
   refresh = () => {
-    if (reading) {
-      readAgain = true;
-      return reading;
-    }
-    return (reading = readAll().finally(() => (reading = null)));
+    if (reading) return (following ??= reading.then(() => ((following = null), refresh())));
+    const read = pane.isConnected ? draw().catch(() => {}) : Promise.resolve();
+    return (reading = read.finally(() => (reading = null)));
   };
   let mode = state?.mode;
   let timer = null;
