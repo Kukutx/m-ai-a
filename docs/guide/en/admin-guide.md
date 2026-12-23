@@ -17,7 +17,7 @@ Contents: [Before you start](#before-you-start) · [Overview](#overview) · [Ass
 
 What is on the page, from top to bottom:
 
-1. **Getting started** (only until the setup is complete): five steps marked "to do" or "done", and the **Quick setup** button until an assistant has a widget allowed on your site.
+1. **Getting started** (only until the setup is complete): eight steps marked "to do" or "done", and the **Quick setup** button until an assistant has a widget allowed on your site. Only what is your organization's counts: what the installation made to try the product is marked **Example** in the lists and becomes yours when you change it. An **Owner** can delete all the examples with **Delete the examples**, which shows the list first, or press **Keep them**.
 2. **Five key figures**, each a link to its details:
    - **Conversations**, with the number of questions;
    - **Resolved by the assistant**: the share of conversations with an answer that the assistant handled alone (nobody asked for a person, no answer rated not helpful, the last question got an answer);

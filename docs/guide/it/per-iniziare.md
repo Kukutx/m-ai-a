@@ -67,7 +67,7 @@ Su un computer puoi dare più spazio alla pagina. Trascina il bordo del menu per
 
 ## Primi passi dopo l'installazione
 
-Segui quest'ordine. Il riquadro **Primi passi** della pagina **Panoramica** segna da solo come completati i primi cinque.
+Segui quest'ordine. Il riquadro **Primi passi** della pagina **Panoramica** segna da solo ciò che è già fatto; gli esempi creati dall'installazione non contano.
 
 1. **Guarda la Panoramica.** Il riquadro **Primi passi** mostra che cosa manca ancora.
 2. **Collega un modello di IA.** **Configurazione → Modelli di IA → Collega un modello**. Ti serve una chiave API del fornitore del modello oppure l'indirizzo del vostro server di modelli, che ti fornisce l'assistenza tecnica. Fino ad allora le risposte saranno solo citazioni tratte dalle fonti. Vedi [Modelli di IA](guida-amministratori.md#modelli-di-ia).

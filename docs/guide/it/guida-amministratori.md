@@ -17,7 +17,7 @@ Indice: [Prima di cominciare](#prima-di-cominciare) · [Panoramica](#panoramica)
 
 Dall'alto verso il basso trovi:
 
-1. **Primi passi** (solo finché la configurazione non è completa): cinque passaggi contrassegnati «da fare» o «completato» e il pulsante **Configurazione rapida**, finché un assistente non ha un widget autorizzato sul tuo sito.
+1. **Primi passi** (solo finché la configurazione non è completa): otto passaggi contrassegnati «da fare» o «completato» e il pulsante **Configurazione rapida**, finché un assistente non ha un widget autorizzato sul tuo sito. Conta solo ciò che è della tua organizzazione: quello che l'installazione ha creato per provare il prodotto ha il contrassegno **Esempio** negli elenchi e diventa tuo quando lo modifichi. Il **Proprietario** può eliminare tutti gli esempi con **Elimina gli esempi**, che prima mostra l'elenco, oppure premere **Tienili**.
 2. **Cinque indicatori principali**, ognuno con il collegamento al dettaglio:
    - **Conversazioni**, con il numero di domande;
    - **Risolte dall'assistente**: la quota di conversazioni con almeno una risposta che l'assistente ha gestito da solo (nessuna richiesta di un operatore, nessuna risposta valutata non utile, l'ultima domanda ha avuto risposta);
