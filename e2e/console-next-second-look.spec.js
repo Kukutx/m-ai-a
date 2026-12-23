@@ -216,7 +216,7 @@ test.describe("on a phone", () => {
 
 test("an answer in a conversation reads as in the chat; what the visitor wrote and any markup stay text", async ({ page }) => {
   await open(page, "/console/conversations", LAPTOP);
-  await page.getByRole("button", { name: TITLE }).click();
+  await page.getByRole("button", { name: TITLE, exact: true }).click();
   const thread = page.getByRole("dialog", { name: TITLE });
   await expect(thread.locator("strong")).toHaveText("two papers");
   await expect(thread.locator("sup")).toHaveText("[1]");
@@ -247,14 +247,17 @@ test("an answer cut to its first lines is its words alone: a table and a block o
     expect(await cut.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThanOrEqual(2.1);
 });
 
-/** Where every item of the side menu is, but for the notice's own; «Help» by its start, since an icon beside it takes some of its end. */
+/**
+ * Where every item of the side menu is, but for the notice's own; «Help» by its start, since an icon beside it takes some of
+ * its end, and the account without the words the notice adds to it.
+ */
 const items = (page) =>
   page.locator('[data-slot="sidebar-container"]').evaluate((menu) =>
     [...menu.querySelectorAll("a, button")]
       .filter((el) => el.checkVisibility() && !el.matches("[data-slot=update-button]") && !el.closest("[data-update=row]"))
       .map((el) => {
         const r = el.getBoundingClientRect();
-        const name = el.getAttribute("aria-label") ?? el.textContent;
+        const name = (el.getAttribute("aria-label") ?? el.textContent).replace(/\s·\sNew version$/, "");
         return [name, r.x, r.y, r.height, ...(name === "Help" ? [] : [r.width])];
       }),
   );
@@ -265,40 +268,194 @@ for (const [name, size, text, form] of [
   ["with none, the text at 125 %", LAPTOP, 1.25, null],
   ["taller than the window", { width: 1526, height: 480 }, 1, "icon"],
 ])
-  test(`a newer version at the foot of the side menu ${name}: no item moves, open and folded`, async ({ page }) => {
+  test(`a newer version at the foot of the open side menu ${name}: no item moves`, async ({ page }) => {
     const server = await upgradable(page);
     await open(page, "/console/overview", size, text);
     const side = page.locator('[data-slot="sidebar-container"]');
-    const notice = side.getByRole("button", { name: /^New version/ });
+    const notice = side.locator("[data-slot=update-button], [data-update=row] button").first();
     const row = side.locator("[data-update=row]");
     const heading = page.getByRole("heading", { level: 1 });
-    for (const [i, folded] of [false, true].entries()) {
-      if (folded) await side.locator('[data-slot="sidebar-fold"]').click();
-      await heading.hover();
-      await settled(page, async () => {});
-      const before = [await items(page), await heading.boundingBox()];
-      expect(before[0].length).toBeGreaterThan(5);
-      server.version = `99.0.${i}`;
-      await server.later();
-      await expect(notice).toHaveCount(1);
-      if (!folded && form) await expect(row).toHaveCount(form === "row" ? 1 : 0);
-      // The menu's foot is in this window, and the notice with it; in a lower one, where it comes to when scrolled.
-      if (form === "row") await expect(notice).toBeInViewport({ ratio: 1 });
-      expect([await items(page), await heading.boundingBox()]).toEqual(before);
-      await notice.scrollIntoViewIfNeeded();
-      await expect(notice).toBeInViewport({ ratio: 1 });
-      if (folded || !(await row.count())) {
-        await notice.click();
-        await page.getByRole("dialog", { name: "An updated version of the console is available." }).getByRole("button", { name: "Later" }).click();
-      } else {
-        await expect(notice).toHaveAccessibleName("New version. An updated version of the console is available.");
-        expect((await new AxeBuilder({ page }).include('[data-slot="sidebar-footer"]').analyze()).violations).toEqual([]);
-        await side.getByRole("button", { name: "Later" }).click();
-      }
-      await expect(notice).toHaveCount(0);
-      await expect(page.locator("main#main")).toBeFocused();
+    await heading.hover();
+    await settled(page, async () => {});
+    const before = [await items(page), await heading.boundingBox()];
+    expect(before[0].length).toBeGreaterThan(5);
+    server.version = "99.0.0";
+    await server.later();
+    await expect(notice).toHaveCount(1);
+    if (form) await expect(row).toHaveCount(form === "row" ? 1 : 0);
+    // The menu's foot is in this window, and the notice with it; in a lower one, where it comes to when scrolled.
+    if (form === "row") await expect(notice).toBeInViewport({ ratio: 1 });
+    expect([await items(page), await heading.boundingBox()]).toEqual(before);
+    // The kit reads the footer's first list as the one of «Help».
+    await expect(side.locator('[data-slot="sidebar-footer"] [data-sidebar="menu"]').first().getByRole("button", { name: "Help" })).toHaveCount(1);
+    await notice.scrollIntoViewIfNeeded();
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    if (await row.count()) {
+      await expect(notice).toHaveAccessibleName("New version. An updated version of the console is available.");
+      expect((await new AxeBuilder({ page }).include('[data-slot="sidebar-footer"]').analyze()).violations).toEqual([]);
+      await side.getByRole("button", { name: "Later" }).click();
+    } else {
+      await notice.click();
+      await page.getByRole("dialog", { name: "An updated version of the console is available." }).getByRole("button", { name: "Later" }).click();
     }
+    await expect(notice).toHaveCount(0);
+    await expect(page.locator("main#main")).toBeFocused();
   });
+
+/** The menu folded, the pointer off it. */
+async function fold(page) {
+  await page.locator('[data-slot="sidebar-fold"]').click();
+  await page.getByRole("heading", { level: 1 }).hover();
+  await settled(page, async () => {});
+}
+const account = (page) => page.locator('[data-slot="sidebar-footer"] button[aria-haspopup="menu"]');
+const badge = (page) => page.locator('[data-slot="sidebar-container"] [data-slot="update-badge"]').filter({ visible: true });
+/** The person as a user who answers requests and is away for visitors. */
+async function asAway(page) {
+  await page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    if (!res.ok()) return route.fulfill({ response: res });
+    await route.fulfill({ response: res, json: { ...(await res.json()), type: "user", id: "usr_away", name: "Example Person", email: "person@example.org" } });
+  });
+  await page.route("**/v1/admin/me/presence", (route) => route.fulfill({ json: { answers: true, away: true } }));
+}
+
+for (const size of [LAPTOP, { width: 1280, height: 800 }])
+  test(`a newer version in the folded side menu, ${size.width} x ${size.height}: a badge on the account's picture, in the window, and nothing moves`, async ({ page }) => {
+    const server = await upgradable(page);
+    await open(page, "/console/overview", size);
+    await fold(page);
+    // With the page at its top, where the menu is at the window's.
+    const places = async () => {
+      await page.evaluate(() => scrollTo(0, 0));
+      await settled(page, async () => {});
+      return [await items(page), await account(page).locator("[data-slot=avatar]").boundingBox()];
+    };
+    const before = await places();
+    expect(before[0].length).toBeGreaterThan(5);
+    const name = await account(page).evaluate((el) => el.textContent);
+    server.version = "99.0.0";
+    await server.later();
+    await expect(badge(page)).toBeInViewport({ ratio: 1 });
+    expect(await places()).toEqual(before);
+    // No entry of its own, and one announcement.
+    await expect(page.locator('[data-slot="sidebar-container"]').locator("[data-slot=update-button], [data-update]")).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "An updated version of the console is available." })).toHaveCount(1);
+    expect(await account(page).evaluate((el) => el.textContent)).toBe(`${name} ·\u00a0New version`);
+    await expect(account(page)).toHaveAccessibleName(/· New version$/);
+    await account(page).hover();
+    await expect(page.getByRole("tooltip")).toContainText(/New version$/);
+    expect((await new AxeBuilder({ page }).include('[data-slot="sidebar-footer"]').analyze()).violations).toEqual([]);
+
+    // Opened while it is offered, the row or the icon has it, and the account's menu no entry; folded again, the badge.
+    await page.locator('[data-slot="sidebar-fold"]').click();
+    await page.getByRole("heading", { level: 1 }).hover();
+    await expect(badge(page)).toHaveCount(0);
+    const open_ = page.locator('[data-slot="sidebar-container"]').locator("[data-slot=update-button], [data-update=row] button").first();
+    await expect(open_).toHaveCount(1);
+    await account(page).click();
+    await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /New version/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await fold(page);
+    await expect(badge(page)).toHaveCount(1);
+    expect(await places()).toEqual(before);
+    await expect(badge(page)).toBeInViewport({ ratio: 1 });
+
+    // Put off in the open menu, it is gone here too.
+    await page.locator('[data-slot="sidebar-fold"]').click();
+    await page.getByRole("heading", { level: 1 }).hover();
+    if ((await open_.getAttribute("data-slot")) === "update-button") await open_.click();
+    await page.getByRole("button", { name: "Later" }).click();
+    await fold(page);
+    await expect(badge(page)).toHaveCount(0);
+    expect(await places()).toEqual(before);
+  });
+
+test("the account's menu, folded: its first entry reloads the console; one that comes while the menu is open waits for the next time", async ({ page }) => {
+  const server = await upgradable(page);
+  await open(page, "/console/overview", LAPTOP);
+  await fold(page);
+  // Comes while the menu is open: no entry moves.
+  await account(page).click();
+  const out = page.getByRole("menuitem", { name: "Sign out" });
+  await expect(out).toBeVisible();
+  await settled(page, async () => {});
+  const before = await out.boundingBox();
+  server.version = "99.0.0";
+  await server.later();
+  await expect(badge(page)).toHaveCount(1);
+  expect(await out.boundingBox()).toEqual(before);
+  const entry = page.getByRole("menuitem", { name: /^New version/ });
+  await expect(entry).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(account(page)).toBeFocused();
+
+  // With the keyboard: the first entry has the focus; Escape gives it back.
+  await page.keyboard.press("Enter");
+  await expect(entry).toBeFocused();
+  await expect(page.getByRole("menuitem").first()).toHaveAccessibleName("New version. An updated version of the console is available. Reload.");
+  expect((await new AxeBuilder({ page }).include("[role=menu]").analyze()).violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(entry).toHaveCount(0);
+  await expect(account(page)).toBeFocused();
+
+  // With text that is not saved the browser asks first, and staying keeps the page.
+  await page.evaluate(() => {
+    window.__sameDocument = true;
+    window.__ask = (e) => e.preventDefault();
+    addEventListener("beforeunload", window.__ask);
+  });
+  await account(page).click();
+  const asked = page.waitForEvent("dialog").then(async (dialog) => {
+    await dialog.dismiss();
+    return dialog.type();
+  });
+  await entry.click();
+  expect(await asked).toBe("beforeunload");
+  expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
+  // Closed before it asked, with the focus on the account's button.
+  await expect(entry).toHaveCount(0);
+  await expect(account(page)).toBeFocused();
+  await page.evaluate(() => removeEventListener("beforeunload", window.__ask));
+  await account(page).click();
+  await Promise.all([page.waitForEvent("load"), entry.click()]);
+  expect(await page.evaluate(() => window.__sameDocument)).toBeUndefined();
+});
+
+test("away and a newer version show on the folded account's picture together, one clear of the other", async ({ page }) => {
+  await asAway(page);
+  const server = await upgradable(page);
+  await open(page, "/console/overview", LAPTOP);
+  await fold(page);
+  server.version = "99.0.0";
+  await server.later();
+  await expect(badge(page)).toBeInViewport({ ratio: 1 });
+  const away = account(page).locator(".bg-warning");
+  await expect(away).toBeInViewport({ ratio: 1 });
+  const [mark, dot, picture] = [await badge(page).boundingBox(), await away.boundingBox(), await account(page).locator("[data-slot=avatar]").boundingBox()];
+  expect(mark.y + mark.height).toBeLessThan(dot.y);
+  // At the picture's upper end corner.
+  expect(mark.y).toBeLessThan(picture.y);
+  expect(mark.x + mark.width).toBeGreaterThan(picture.x + picture.width);
+  await expect(account(page)).toHaveAccessibleName(/Away.*· New version$/);
+});
+
+test("a newer version's row gives way to the icon in a window that gets lower, and comes back with the room", async ({ page }) => {
+  const server = await upgradable(page);
+  await open(page, "/console/overview", { width: 1526, height: 1200 });
+  await page.getByRole("heading", { level: 1 }).hover();
+  const side = page.locator('[data-slot="sidebar-container"]');
+  const row = side.locator("[data-update=row]");
+  server.version = "99.0.0";
+  await server.later();
+  await expect(row).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1526, height: 480 });
+  await expect(row).toHaveCount(0);
+  await expect(side.getByRole("button", { name: "New version", exact: true })).toHaveCount(1);
+  await page.setViewportSize({ width: 1526, height: 1200 });
+  await expect(row).toBeInViewport({ ratio: 1 });
+});
 
 test("a newer version that takes room from «Help» waits until the pointer has left the menu", async ({ page }) => {
   const server = await upgradable(page);

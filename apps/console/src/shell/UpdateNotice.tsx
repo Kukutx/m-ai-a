@@ -1,8 +1,9 @@
 /**
  * A newer console on the server (update.ts), said in the frame and not in the page, so nothing being read or pressed
  * moves (the classic console's too). Beside an open side menu: a row at its foot, «New version», which reloads, with × to
- * put it off for that version. In the menu folded to its icons, in the phone's bar, and at the foot of a menu with no
- * room to spare: an icon with a dot, which opens a small panel with the two choices. The sentence is read out once, from
+ * put it off for that version; at the foot of a menu with no room to spare, and in the phone's bar, an icon with a dot,
+ * which opens a small panel with the two choices. In the menu folded to its icons, where an entry more would stand out of
+ * the window or push the others: a badge on the account's picture, and the first entry of its menu. The sentence is read out once, from
  * a region that was there before it (UpdateSaid). It never reloads by itself; in the forms that guard what is typed
  * (unsaved.ts), the browser asks first. The sign-in has a line of its own (UpdateLine).
  */
@@ -10,6 +11,7 @@ import * as React from "react";
 import { Button } from "@m-ai-a/ui/components/button";
 import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@m-ai-a/ui/components/popover";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@m-ai-a/ui/components/dropdown-menu";
 import { SidebarFold, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@m-ai-a/ui/components/sidebar";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { RefreshCw, X } from "lucide-react";
@@ -104,14 +106,14 @@ export function UpdateInBar() {
   );
 }
 
-/** What the notice takes at the foot of the menu: a row, or, where that would push what stands there, an icon. */
+/** What the notice takes at the foot of the open menu: a row, or, where that would push what stands there, an icon. */
 type Room = "row" | "icon";
 
 /**
  * How the notice fits at the menu's foot: the row while the footer has room to spare above what stands in it (it rests at
  * the menu's end, so a row above it moves nothing), else the icon. Read as the notice comes and the menu changes size.
  */
-function useRoom(foot: React.RefObject<HTMLElement | null>, offered: boolean, open: boolean): Room {
+function useRoom(foot: React.RefObject<HTMLElement | null>, offered: boolean): Room {
   const [room, setRoom] = React.useState<Room>("icon");
   React.useLayoutEffect(() => {
     const footer = foot.current?.closest<HTMLElement>('[data-slot="sidebar-footer"]');
@@ -119,18 +121,37 @@ function useRoom(foot: React.RefObject<HTMLElement | null>, offered: boolean, op
     const read = () => {
       const style = getComputedStyle(footer);
       const gap = parseFloat(style.rowGap) || 0;
-      const others = [...footer.children].filter((el) => el.getAttribute("data-update") !== "row");
-      const taken = others.reduce((sum, el) => sum + el.getBoundingClientRect().height + gap, 0);
-      const inside = footer.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      const entry = footer.querySelector('[data-slot="sidebar-fold"]')?.getBoundingClientRect().height ?? 0;
-      setRoom(inside - taken >= entry ? "row" : "icon");
+      const tall = (el: Element | null) => el?.getBoundingClientRect().height ?? 0;
+      const taken = [...footer.children].reduce((sum, el) => sum + tall(el) + gap, -gap);
+      const blank = tall(footer) - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - taken;
+      // With the notice in it already, any blank left says it fits: it pushes something exactly when there is none.
+      const need = footer.querySelector(":scope > [data-update]") ? 0 : tall(footer.querySelector('[data-slot="sidebar-fold"]')) + gap;
+      setRoom(blank >= need + 1 ? "row" : "icon");
     };
     read();
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
     watch?.observe(footer);
     return () => watch?.disconnect();
-  }, [foot, offered, open]);
+  }, [foot, offered]);
   return room;
+}
+
+/** Whether the open menu is at rest: not while it unfolds, nor while its edge is pulled. */
+function useAtRest(foot: React.RefObject<HTMLElement | null>, open: boolean): boolean {
+  const [still, setStill] = React.useState(open);
+  React.useLayoutEffect(() => {
+    if (!open) return setStill(false);
+    const menu = foot.current?.closest<HTMLElement>('[data-slot="sidebar"]');
+    let here = true;
+    const rest = async () => {
+      if (menu?.closest("[data-pulling]")) await new Promise((done) => ["pointerup", "pointercancel"].forEach((e) => document.addEventListener(e, done, { once: true })));
+      await Promise.allSettled((menu?.getAnimations?.() ?? []).map((a) => a.finished));
+      if (here) setStill(true);
+    };
+    void rest();
+    return () => void (here = false);
+  }, [foot, open]);
+  return open && still;
 }
 
 /**
@@ -171,30 +192,62 @@ function useQuiet(foot: React.RefObject<HTMLElement | null>, waiting: boolean): 
 /**
  * The first entries at the menu's foot: `children`, the notice, and the button that folds the menu, which keeps its place.
  * All of it scrolls with the menu, and no entry moves as the notice comes: the row takes blank room, the icon takes some of
- * «Help»'s end or stands last. Nothing of the notice in the phone's drawer: the bar has it.
+ * «Help»'s end. Folded, the account's picture has the notice (useUpdateBadge); in the phone's drawer, the bar has it.
  */
 export function MenuFoot({ className, children }: { className: string; children?: React.ReactNode }) {
   const { open, isMobile } = useSidebar();
   const foot = React.useRef<HTMLUListElement>(null);
-  const offered = useUpdateOffered(true) && !isMobile;
-  const room = useRoom(foot, offered, open);
-  const full = room === "icon";
-  const icon = useQuiet(foot, offered && full);
+  const rest = useAtRest(foot, open);
+  const offered = useUpdateOffered(true) && rest && !isMobile;
+  const room = useRoom(foot, offered);
+  const icon = useQuiet(foot, offered && room === "icon");
   return (
     <>
-      {!offered ? null : open ? (
-        full ? null : <UpdateRow />
-      ) : full && !icon ? null : (
-        // Folded with no room to spare: after everything else, so nothing above it moves.
-        <SidebarMenu data-update="row" className={full ? "order-last" : undefined}>
-          <UpdateEntry />
-        </SidebarMenu>
-      )}
+      {offered && room === "row" ? <UpdateRow /> : null}
       <SidebarMenu ref={foot} className={className}>
         {children}
-        {open && icon ? <UpdateEntry /> : null}
+        {icon ? <UpdateEntry /> : null}
         <SidebarFold />
       </SidebarMenu>
+    </>
+  );
+}
+
+/** What the account's picture says of a newer version: only in the menu folded to its icons. */
+export function useUpdateBadge(): string | null {
+  const { t } = useI18n();
+  const { open, isMobile } = useSidebar();
+  return useUpdateOffered(true) && !open && !isMobile ? t("New version") : null;
+}
+
+/** The first entry of the account's menu while its picture has the badge; as it was when the menu opened, so none moves. */
+export function UpdateItem() {
+  const { t } = useI18n();
+  const badge = useUpdateBadge();
+  const [there] = React.useState(badge);
+  const chosen = React.useRef(false);
+  // Once the menu is closed and its button has the focus again, should the person stay for what is not saved: the menu gives
+  // it back in a timer of its own, set as this goes.
+  React.useEffect(
+    () => () => {
+      if (chosen.current) setTimeout(() => setTimeout(reload));
+    },
+    [],
+  );
+  if (!there) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        aria-label={`${there}. ${t("An updated version of the console is available.")} ${t("Reload")}.`}
+        onSelect={() => {
+          chosen.current = true;
+        }}
+      >
+        <RefreshCw className="text-primary" aria-hidden="true" />
+        {there}
+        <span className="ms-auto text-muted-foreground">{t("Reload")}</span>
+      </DropdownMenuItem>
     </>
   );
 }
@@ -210,7 +263,7 @@ function UpdateEntry() {
           data-slot="update-button"
           aria-label={name}
           tooltip={{ children: name, hidden: false }}
-          className="relative w-auto justify-center group-data-[collapsible=icon]:w-full pointer-coarse:min-w-(--target-touch)"
+          className="relative w-auto justify-center pointer-coarse:min-w-(--target-touch)"
         >
           {ICON}
         </SidebarMenuButton>
@@ -226,7 +279,8 @@ function UpdateRow() {
   const sentence = t("An updated version of the console is available.");
   return (
     <div ref={own} data-update="row" className="motion-safe:animate-in motion-safe:fade-in-0">
-      <SidebarMenu className="flex-row items-stretch">
+      {/* A list of its own, not the kit's: the first of those in the footer is «Help»'s. */}
+      <ul className="flex w-full min-w-0 items-stretch gap-px">
         <SidebarMenuItem className="min-w-0 grow">
           {/* Its name starts with the words in sight (WCAG 2.5.3) and goes on with the whole sentence. */}
           <SidebarMenuButton type="button" aria-label={`${t("New version")}. ${sentence}`} tooltip={{ children: sentence, hidden: false }} onClick={reload}>
@@ -241,7 +295,7 @@ function UpdateRow() {
             <X aria-hidden="true" />
           </SidebarMenuButton>
         </SidebarMenuItem>
-      </SidebarMenu>
+      </ul>
     </div>
   );
 }

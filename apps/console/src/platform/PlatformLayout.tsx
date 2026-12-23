@@ -51,7 +51,7 @@ import { AppShell } from "../shell/AppShell";
 import { MENU_KEPT, MenuPages } from "../shell/menu";
 import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
-import { MenuFoot, UpdateInBar, UpdateSaid } from "../shell/UpdateNotice";
+import { MenuFoot, UpdateInBar, UpdateItem, UpdateSaid, useUpdateBadge } from "../shell/UpdateNotice";
 import { BrandMark } from "../signin/AuthLayout";
 import { ACCOUNT_IN_CLASSIC } from "./account";
 import { PlatformProvider, usePlatformMe } from "./platformSession";
@@ -284,17 +284,19 @@ function OperatorMenu({ me, role }: { me: Me; role: PlatformRole | null }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const label = me.name?.trim() || (me.email ?? "");
   const account = React.useId();
+  const update = useUpdateBadge();
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <AccountCard name={label} role={role ? t(PLATFORM_ROLE[role]) : null} />
+            <AccountCard name={label} role={role ? t(PLATFORM_ROLE[role]) : null} notice={update} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
               <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
+            <UpdateItem />
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
               {/* Where it leads is said before the click: another console, with a sign-in of its own. */}

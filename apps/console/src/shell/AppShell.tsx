@@ -45,7 +45,7 @@ import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
 import { MENU_KEPT, MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
-import { MenuFoot, UpdateInBar, UpdateSaid } from "./UpdateNotice";
+import { MenuFoot, UpdateInBar, UpdateItem, UpdateSaid, useUpdateBadge } from "./UpdateNotice";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
 import { ACCOUNT_PAGE, GROUPS, currentPageId } from "./nav";
 
@@ -230,6 +230,7 @@ function AccountMenu({ me }: { me: Me }) {
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
   const away = useAway();
+  const update = useUpdateBadge();
   const key = me.type === "api_key";
   // A key shows its name, and that it is one beside its role, as in the classic console.
   const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
@@ -242,12 +243,13 @@ function AccountMenu({ me }: { me: Me }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <AccountCard name={label} role={role} state={away ? t("Away") : null} place={place} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
+            <AccountCard name={label} role={role} state={away ? t("Away") : null} place={place} notice={update} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
               <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
+            <UpdateItem />
             {/* A key has no account of its own, and support access opens no person's. */}
             {!key && me.type !== "support" ? (
               <>

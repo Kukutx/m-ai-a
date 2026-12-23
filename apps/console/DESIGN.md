@@ -233,6 +233,7 @@ organisation if it works with any accent; the contrast test runs every pair with
 | An operator without an authenticator app: the password again, the set-up, the recovery codes, then the customers | `src/platform/SecondFactorSetup.tsx` |
 | Recovery codes, shown once | `src/signin/RecoveryCodes.tsx` |
 | The frame of the console: side menu by category with the organisation's mark, a bar on phones that opens it as a sheet, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
+| A newer version of the console, said where nothing moves for it: a row at the foot of the open menu, or an icon beside "Help" with no room for the row; in the folded menu a badge on the account's picture and the first entry of its menu; on a phone an icon in the bar; on the sign-in a line | `src/shell/UpdateNotice.tsx`, the badge in `src/shell/AccountCard.tsx`, the sign-in's in `src/shell/UpdateLine.tsx` |
 | Page title, the line above it (its group in the menu), description | `src/shell/PageHeading.tsx` |
 | Widgets (read-only list; cards on phones, a table on computers) | `src/pages/widgets/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
