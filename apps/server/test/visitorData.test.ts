@@ -1,0 +1,178 @@
+/**
+ * What a visitor gave about themselves stays out of what the team saves from their conversation
+ * (knowledge/visitorData): a reply that repeats their e-mail, phone or tax code has them masked; the office's own
+ * contacts stay. The details are made up so that none can be anyone's: "+39 000…" (no Italian number starts with 00,
+ * the international prefix), a tax code born on day 00, addresses at example domains.
+ */
+import { describe, expect, it } from "vitest";
+import { compare, masked, MAX_COMPARED, MAX_SCANNED, visitorOf, type Visitor } from "../src/knowledge/visitorData.js";
+
+/** The texts of one check with what this visitor gave masked, nothing known as the organisation's own. */
+const all = (texts: string[], v: Visitor) => masked(compare(texts, v));
+const one = (text: string, v: Visitor) => {
+  const r = all([text], v);
+  return { text: r.texts[0], masked: r.masked };
+};
+const said = (...texts: string[]) => visitorOf(texts);
+
+const visitor = visitorOf(
+  ["Hello, my e-mail is luca.verdi@example.com and my number +39 000 000 0000.", "My tax code is RSSMRA80A00H501U, thanks."],
+  ["l.verdi@example.org", "+39 000 999 0000"],
+);
+
+describe("a reply's text without the visitor's personal data", () => {
+  it("masks the visitor's e-mail, phone and tax code echoed in the reply, however written", () => {
+    const r = one("We will write to Luca.Verdi@example.com and call 0039 000-000-0000 about RSSMRA80A00H501U; or +39 0009990000, or l.verdi@example.org.", visitor);
+    expect(r.text).toBe("We will write to [email] and call [phone] about [tax id]; or [phone], or [email].");
+    expect([...r.masked].sort()).toEqual(["email", "phone", "taxId"]);
+  });
+
+  it("keeps what the visitor did not give: the office's own phone and e-mail", () => {
+    const text = "Call the registry office on +39 000 111 2222 or write to anagrafe@comune.example.";
+    expect(one(text, visitor)).toEqual({ text, masked: [] });
+    expect(one(text, said("When is the office open?"))).toEqual({ text, masked: [] });
+  });
+
+  it("masks every detail of a question in a visitor's words, whoever's it is, and only there", () => {
+    const text = "Is +39 000 111 2222 the registry office?";
+    const r = masked(compare([text, text], said("Hello")), { fromVisitor: true });
+    expect(r).toEqual({ texts: ["Is [phone] the registry office?", text], masked: ["phone"], everyDetail: false });
+  });
+
+  it("does not break a longer word or number that holds a detail", () => {
+    for (const word of ["XRSSMRA80A00H501UY", "XRSSMRA80A00H501U", "RSSMRA80A00H501UY", "39000000000012", "mluca.verdi@example.com", "x.luca.verdi@example.com", "luca.verdi@example.com.au"]) {
+      expect(one(`Code ${word}.`, visitor), word).toEqual({ text: `Code ${word}.`, masked: [] });
+    }
+  });
+
+  it("masks the visitor's details in Markdown and glued to a label", () => {
+    const mobile = said("Call me on +39 000 000 0000.");
+    expect(one("We will call you on _+39 000 000 0000_ or *+39 0000000000*.", mobile).text).toBe("We will call you on _[phone]_ or *[phone]*.");
+    expect(one("Tel.+390000000000 / cell:+39-000-000-0000", mobile).text).toBe("Tel.[phone] / cell:[phone]");
+  });
+
+  it("masks a number the visitor gave as theirs where the masking takes it for a reference", () => {
+    // After "pratica" a bare number reads as a file number.
+    expect(one("Your file pratica 00000000 is open.", said("My cell 00000000, please."))).toEqual({ text: "Your file pratica [phone] is open.", masked: ["phone"] });
+    // A reference on both sides is one, and stays.
+    const file = "Your file pratica 00000000 is open.";
+    expect(one(file, said("About pratica 00000000"))).toEqual({ text: file, masked: [] });
+    // Beside a second number, only the visitor's.
+    expect(one("Tel. +39 000 000 7777/8", said("Call me: +39 000 000 7777"))).toEqual({ text: "Tel. [phone]/8", masked: ["phone"] });
+  });
+
+  it("takes a number with and without its +39 or 0039 for the same number", () => {
+    const [bare, plus, zeros] = ["000 000 5555", "+39 000 000 5555", "0039 000 000 5555"];
+    for (const [given, reply] of [[bare, plus], [bare, zeros], [plus, bare], [zeros, bare], [zeros, plus]]) {
+      expect(one(`Tel. ${reply}.`, said(`My phone number: ${given}`)).text, `${given} / ${reply}`).toBe("Tel. [phone].");
+    }
+  });
+
+  it("masks an IBAN and a VAT number the visitor gave, with other spaces", () => {
+    const v = said("IBAN IT60X0542811101000000123456, partita IVA 01234567897");
+    expect(one("Rimborso su IT60 X054 2811 1010 0000 0123 456, P.IVA 01234567897.", v)).toEqual({ text: "Rimborso su [iban], P.IVA [vat].", masked: ["iban", "vat"] });
+    const office = "Bonifico su IT60 X054 2811 1010 0000 0123 456.";
+    expect(one(office, said("A chi pago?"))).toEqual({ text: office, masked: [] });
+  });
+
+  it("takes an address with a +tag, or broken over two lines, for the same address", () => {
+    for (const as of ["luca.verdi+news@example.com", "luca.verdi@\nexample.com", "_luca.verdi@example.com_"]) {
+      expect(one("We write to luca.verdi@example.com.", said(`Write to ${as}`)).text, as).toBe("We write to [email].");
+    }
+  });
+
+  it("takes no date and no number under 6 digits for a phone number, as a contact's phone field may hold", () => {
+    const reply = "La TARI scade il 16/12/2026 (2026-12-16); vedi Art. 12345, CAP 12345, delibera 12/2026.";
+    for (const phone of ["16/12/2026", "2026-12-16", "16.12.26", "12345", "12/2026"]) expect(one(reply, visitorOf([], [phone])).text, phone).toBe(reply);
+    // A number written with dots in groups is still one.
+    expect(one("Tel. 0612345678", visitorOf([], ["06.1234.5678"])).text).toBe("Tel. [phone]");
+  });
+
+  it("reads at most MAX_SCANNED characters of what the visitor wrote or sent, quickly, the contacts always", () => {
+    const file = (i: number) => `${i} ${"Modulo di richiesta. ".repeat(2000)} late.detail@example.com ${"x ".repeat(9000)}`;
+    const many = Array.from({ length: 60 }, (_, i) => Array.from({ length: 306 }, (_, j) => `p${i}x${j}@example.com`).join(" "));
+    const started = performance.now();
+    const long = visitorOf(["My e-mail: first.detail@example.com", ...many, ...Array.from({ length: 120 }, (_, i) => file(i))], ["left.contact@example.org"]);
+    expect(one("first.detail@example.com, p59x305@example.com, left.contact@example.org, anagrafe@comune.example", long).text).toBe("[email], [email], [email], anagrafe@comune.example");
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(long.partial).toBe(true);
+    // Past the limit: not read, and said, so the dialog asks for a check by hand.
+    const after = visitorOf(["x".repeat(MAX_SCANNED), "late.detail@example.com"]);
+    expect([one("late.detail@example.com", after).masked, after.partial]).toEqual([[], true]);
+    // Exactly up to the limit, or less: read in full. The same text again (a page's attributes) counts once.
+    expect(visitorOf(["x".repeat(MAX_SCANNED)]).partial).toBe(false);
+    expect(visitorOf(["x".repeat(MAX_SCANNED), "x".repeat(MAX_SCANNED)]).partial).toBe(false);
+  });
+
+  it("masks a tax code or a card number whoever wrote it: the assistant also reads pictures, which are not kept", () => {
+    const none = said("Here is a photo of my card.");
+    expect(one("Il suo codice fiscale è RSSMRA80A00H501U; carta 4111 1111 1111 1111.", none)).toEqual({ text: "Il suo codice fiscale è [tax id]; carta [card].", masked: ["taxId", "card"] });
+    expect(one("Codice: ＲＳＳＭＲＡ８０Ａ００Ｈ５０１Ｕ.", none).text).toBe("Codice: [tax id].");
+  });
+
+  it("masks every detail when one check holds more than MAX_COMPARED: many guesses tell nothing", () => {
+    const d = said("Il mio numero: 0000004321, la mia mail anna.guess@example.org");
+    const none = said("Nessun dato");
+    const guesses = (n: number, as: (i: string) => string) => Array.from({ length: n }, (_, i) => as(String(4300 + i))).join(", ");
+    // Written where the masking takes them for references ("pratica …"), and as phone numbers and addresses.
+    for (const as of [(i: string) => `pratica 000000${i}`, (i: string) => `+39 000 000 ${i}`, (i: string) => `anna.g${i}@example.org`]) {
+      const many = [guesses(MAX_COMPARED, as), guesses(MAX_COMPARED, as)];
+      const r = all(many, d);
+      expect(r).toEqual(all(many, none));
+      expect(r.everyDetail).toBe(true);
+      expect(r.texts.join(" ")).not.toMatch(/\d{4}@|\d{6}/);
+    }
+    // The texts of a check count together.
+    const half = [guesses(MAX_COMPARED / 2 + 1, (i) => `pratica 000000${i}`), guesses(MAX_COMPARED / 2 + 1, (i) => `pratica 000000${i}`)];
+    expect(all(half, d)).toEqual(all(half, none));
+    // Up to MAX_COMPARED, only the visitor's: a reference stays, the office's phone too.
+    const few = all([guesses(MAX_COMPARED - 2, (i) => `pratica 000000${i}`), "Ufficio: +39 000 111 2222, mail anna.guess@example.org"], d);
+    expect(few.texts[0]).toBe(guesses(MAX_COMPARED - 2, (i) => (i === "4321" ? "pratica [phone]" : `pratica 000000${i}`)));
+    expect([few.texts[1], few.everyDetail]).toEqual(["Ufficio: +39 000 111 2222, mail [email]", false]);
+    // A date is no detail, also with many.
+    expect(all([`${guesses(MAX_COMPARED + 1, (i) => `+39 000 000 ${i}`)} il 16/12/2026`], none).texts[0]).toMatch(/\[phone\] il 16\/12\/2026$/);
+  });
+});
+
+// These also rest on what redactPii reads in such characters: run again when lib/pii.ts changes.
+describe("details in other characters", () => {
+  it("takes full-width and look-alike characters for the plain ones, both ways", () => {
+    const wide = said("Il mio numero: +39 ０００ ０００ ５５５５, e-mail luca．verdi＠example.com");
+    expect(one("La chiamiamo al +39 000 000 5555 e scriviamo a luca.verdi@example.com.", wide).text).toBe("La chiamiamo al [phone] e scriviamo a [email].");
+    const plain = said("Il mio numero: +39 000 000 6666, e-mail anna.rossi@example.net");
+    expect(one("La chiamiamo al +39 ０００ ０００ ６６６６ e scriviamo a anna．rossi＠example.net.", plain).text).toBe("La chiamiamo al [phone] e scriviamo a [email].");
+  });
+
+  it("reads the digits of every script as digits, both ways: phone numbers and cards", () => {
+    const scripts = { arabic: "+٣٩ ٠٠٠ ٠٠٠ ٥٥٥٥", persian: "+۳۹ ۰۰۰ ۰۰۰ ۵۵۵۵", devanagari: "+३९ ००० ००० ५५५५" };
+    for (const [script, number] of Object.entries(scripts)) {
+      expect(one("La richiameremo al +39 000 000 5555.", said(`رقمي ${number}`)).text, script).toBe("La richiameremo al [phone].");
+      expect(one(`رقمك ${number}.`, said("Il mio numero è +39 000 000 5555")).text, script).toBe("رقمك [phone].");
+    }
+    for (const card of ["٤١١١ ١١١١ ١١١١ ١١١١", "۴۱۱۱ ۱۱۱۱ ۱۱۱۱ ۱۱۱۱", "४१११ ११११ ११११ ११११"]) {
+      expect(one(`Carta ${card}.`, said("Ciao")), card).toEqual({ text: "Carta [card].", masked: ["card"] });
+    }
+    // The office's own number in another script stays, as in plain digits.
+    expect(one("Ufficio: +٣٩ ٠٠٠ ١١١ ٢٢٢٢.", said("Ciao")).masked).toEqual([]);
+    for (const number of ["③③③ ⓪⓪⓪ ④③②①", "𝟑𝟑𝟑 𝟎𝟎𝟎 𝟒𝟑𝟐𝟏"]) {
+      expect(one("La richiamiamo al 333 000 4321.", said(`numero ${number}`)).text, number).toBe("La richiamiamo al [phone].");
+    }
+  });
+
+  it("finds an e-mail address with invisible characters inside whole, both ways, and masks all of it", () => {
+    // Soft hyphen, zero-width space, non-joiner and joiner, word joiner, byte order mark; also between a word and the address.
+    for (const c of ["\u00AD", "\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF"]) {
+      const name = JSON.stringify(c);
+      const hidden = `anna.ver${c}di.rv@exam${c}ple.org`;
+      const d = said(`La mia mail: ${hidden}`);
+      expect(one("Scriveremo a anna.verdi.rv@example.org.", d).text, name).toBe("Scriveremo a [email].");
+      expect(one(`La mia mail: ${hidden}`, d).text, name).toBe("La mia mail: [email]");
+      const plain = said("La mia mail: anna.verdi.rv@example.org");
+      expect(one(`Scriveremo a ${hidden}.`, plain).text, name).toBe("Scriveremo a [email].");
+      expect(one(`Scriveremo a${c}anna.verdi.rv@example.org.`, plain).text, name).toBe("Scriveremo [email].");
+      expect(one("Scriveremo a anna.verdi.rv@example.org.", said(`Mail:${c}anna.verdi.rv@example.org`)).text, name).toBe("Scriveremo a [email].");
+    }
+    expect(one("Tel. +39 000\u200B000\u00AD5555.", said("numero +39 000 000 5555")).text).toBe("Tel. [phone].");
+    expect(one("Pratica 0000004321.", said("Il mio numero: 000\u200B0004321")).text).toBe("Pratica [phone].");
+  });
+});

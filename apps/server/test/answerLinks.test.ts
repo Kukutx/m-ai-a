@@ -294,13 +294,17 @@ describe.skipIf(!DB)("verified answers written for a gap or a reply (postgres)",
     const conv = await ask("Who cleans the zqvx square?");
     const reply = (await admin("GET", `/conversations/${conv}/messages`, undefined, 200)).items.find((m: { role: string }) => m.role === "assistant");
     const body = { question: "Who cleans the square?", answer: "The city crew, at dawn.", origin: { messageId: reply.id } };
-    // Only the check after the link reads the conversations (away for a moment): the save and its link do not.
-    await sql`ALTER TABLE conversations RENAME TO conversations_away`;
+    // The conversations are away from the moment the link is written (a save reads them before, to mask the visitor's
+    // details, and is refused without them): only the check after it fails.
+    await sql`CREATE FUNCTION conversations_go_away() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ALTER TABLE IF EXISTS conversations RENAME TO conversations_away; RETURN NULL; END $$`;
+    await sql`CREATE TRIGGER link_written AFTER INSERT ON verified_answer_links FOR EACH STATEMENT EXECUTE FUNCTION conversations_go_away()`;
     let res: Response;
     try {
       res = await req("PUT", `/v1/admin/sources/${ids.a}/answers`, { token: adminKey, body });
     } finally {
-      await sql`ALTER TABLE conversations_away RENAME TO conversations`;
+      await sql`DROP TRIGGER link_written ON verified_answer_links`;
+      await sql`DROP FUNCTION conversations_go_away()`;
+      await sql`ALTER TABLE IF EXISTS conversations_away RENAME TO conversations`;
     }
     const saved = await json(res, 200);
     // Linked, and nothing said of the reply: the console reads it again.

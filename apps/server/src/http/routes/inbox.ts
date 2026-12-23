@@ -327,6 +327,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const actor = c.get("actor");
+      // Recorded as sent, without its text, as a reply by e-mail is: it often repeats what the visitor wrote about themselves.
+      c.set("auditChanges", { characters: body.content.length });
       // Decided and stored on the locked row: a reply never lands after a hand-back it did not see.
       const { before, row, msg } = await locked(c, async (tx, conv) => {
         // A key's own label stored as the name by older releases: taken over again under the right name.

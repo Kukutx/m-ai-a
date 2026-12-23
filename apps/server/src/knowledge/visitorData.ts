@@ -1,0 +1,541 @@
+/**
+ * What a visitor gave about themselves, kept out of what the team saves from their conversation (a verified answer, a
+ * test case): a reply often repeats the visitor's e-mail address or phone number, and a verified answer is then given
+ * to everyone who asks something alike. The texts to save are compared with all the assistant could read about the
+ * visitor, whoever asks: what limits a person is which conversations they may open, never what is masked.
+ *
+ * - Masked: each detail of the texts (e-mail, phone, IBAN, VAT number) the visitor gave, however written: other spaces
+ *   and dashes, look-alike or invisible characters, the digits of any script, with or without +39.
+ * - Always masked: a tax code or a card number. No office publishes one about itself, and the assistant may have read it
+ *   in a picture or an action's result, which are not kept to compare with.
+ * - Kept: the organisation's own public details, also when the visitor wrote them (a town's form prints the office's
+ *   phone): see ownDetails.
+ *
+ * Names, postal addresses, dates of birth, document numbers and plates are not recognised, nor a number split over two
+ * messages: the dialogs say so. What counts as a detail is decided by redactPii (lib/pii.ts) alone; here details are
+ * only compared.
+ */
+import { ACCESS_PUBLIC, type PiiKind, type VisitorDataMasked } from "@m-ai-a/protocol";
+import { FILE_TEXT_MAX_CHARS } from "../attachments/attachments.js";
+import { seesSite, type Actor } from "../auth/permissions.js";
+import type { Sql } from "../db/pool.js";
+import { threadOfSubject } from "../db/store.js";
+import { PII_PLACEHOLDERS } from "../lib/pii.js";
+import type { RateLimiter } from "../lib/rateLimit.js";
+import { FORGET_TOOL, REMEMBER_TOOL } from "../memory/memories.js";
+import { PLAYBOOK_TOOL } from "../playbooks/playbooks.js";
+import { LAW_TOOL } from "../runs/lawArticles.js";
+import { OFFICIAL_TOOL } from "../runs/officialSearch.js";
+import { SOURCE_PAGE_TOOL } from "../runs/pageTools.js";
+import { HANDOFF_TOOL, SEARCH_TOOL } from "../runs/tools.js";
+import { piiSpans } from "./piiSpans.js";
+import { searchTokens } from "./tokenize.js";
+
+/**
+ * How much of what a visitor wrote or sent is compared, in characters: each file as a model reads it
+ * (FILE_TEXT_MAX_CHARS), and in all. Past it the check is `partial`, and the last files are the first left out.
+ */
+export const MAX_SCANNED = 500_000;
+/**
+ * How many details one check compares with the visitor's, in all its texts: with more, every one is masked, whoever
+ * gave it, so that many guesses sent at once tell nothing about which the visitor gave.
+ */
+export const MAX_COMPARED = 20;
+/**
+ * Checks per person per minute: a dialog asks when it opens and when its text changes. Each reads the whole
+ * conversation and tells which details the assistant knows of the visitor, as a save and each test case do.
+ */
+export const VISITOR_DATA_CHECKS_PER_MINUTE = 20;
+
+/** Counts `n` checks by `actorId` (a person or an API key), before anything is read; 429 past the limit. */
+export async function countVisitorDataChecks(limiter: RateLimiter, tenantId: string, actorId: string, n = 1): Promise<void> {
+  for (let i = 0; i < n; i++) await limiter.hit(`visitor-data:person:${tenantId}:${actorId}`, VISITOR_DATA_CHECKS_PER_MINUTE, 60);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Texts as they are compared.
+
+/** A text in plain characters, with where each one was in the text as written (null: at the same place). */
+interface Plain {
+  text: string;
+  at: { from: number[]; to: number[] } | null;
+  /** Where an invisible character was taken out: it may also have stood between a word and a detail. */
+  cuts: ReadonlySet<number>;
+}
+const NO_CUTS: ReadonlySet<number> = new Set();
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+const DASH = /[\u2010-\u2015\u2212]/g;
+const DIGIT = /^\p{Nd}$/u;
+/** The value of a digit of any script: each script keeps its ten digits in a row. */
+function digitValue(c: string): string {
+  const cp = c.codePointAt(0)!;
+  let n = 0;
+  while (n < 9 && DIGIT.test(String.fromCodePoint(cp - n - 1))) n++;
+  return String(n);
+}
+const PLAIN_CHARS = new Map<string, string>();
+/** A character in its plain form ("" for an invisible one): look-alike letters, digits and spaces, any dash, any script's digits. */
+function plainChar(c: string): string {
+  let v = PLAIN_CHARS.get(c);
+  if (v === undefined) {
+    v = INVISIBLE.test(c) ? "" : Array.from(c.normalize("NFKC"), (x) => (x > "\u007f" && DIGIT.test(x) ? digitValue(x) : x)).join("").replace(DASH, "-");
+    if (PLAIN_CHARS.size < 20_000) PLAIN_CHARS.set(c, v);
+  }
+  return v;
+}
+
+function plain(text: string): Plain {
+  // eslint-disable-next-line no-control-regex
+  if (/^[\u0000-\u007f]*$/.test(text)) return { text, at: null, cuts: NO_CUTS };
+  const out: string[] = [];
+  const from: number[] = [];
+  const to: number[] = [];
+  const cuts = new Set<number>();
+  let i = 0;
+  for (const c of text) {
+    const v = c <= "\u007f" ? c : plainChar(c);
+    if (v) out.push(v);
+    else cuts.add(from.length);
+    for (let k = 0; k < v.length; k++) {
+      from.push(i);
+      to.push(i + c.length);
+    }
+    i += c.length;
+  }
+  return { text: out.join(""), at: { from, to }, cuts };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Details, compared by keys: two are the same when they share one.
+
+interface Span {
+  start: number;
+  end: number;
+  kind: PiiKind;
+}
+/** A detail of a text to save: its place in the plain text and the keys it is compared by. */
+interface Detail extends Span {
+  keys: string[];
+  /** Found by redactPii; else a number it takes for something else here, masked only when it is a detail where the visitor gave it. */
+  found: boolean;
+}
+/** The shortest number compared: shorter ones are years, articles, house numbers. */
+const MIN_DIGITS = 6;
+/** The longest: a card number, a phone number with its prefix. */
+const MAX_DIGITS = 20;
+
+/** A date written with digits only ("16/12/2026", "2026-12-16", "12/2026"), as a contact's phone field may hold. */
+function isDate(value: string): boolean {
+  if (/^(0?[1-9]|1[0-2])[./-](19|20)\d\d$/.test(value)) return true;
+  const m = /^(\d{1,4})[./ -](\d{1,2})[./ -](\d{1,4})$/.exec(value);
+  if (!m) return false;
+  const [a, b, c] = [m[1]!, m[2]!, m[3]!];
+  const year = (y: string) => y.length === 2 || (y.length === 4 && +y >= 1900 && +y <= 2100);
+  const day = (d: string) => +d >= 1 && +d <= 31;
+  const month = +b >= 1 && +b <= 12;
+  return a.length === 4 ? year(a) && month && c.length <= 2 && day(c) : a.length <= 2 && day(a) && month && year(c);
+}
+
+/** The keys of a number: its digits, also without "00", "39" or "0039" before them. A foreign number's national form is not matched to its international one. */
+function numberKeys(digits: string): string[] {
+  const forms = digits.startsWith("00") ? [digits, digits.slice(2)] : [digits];
+  for (const f of [...forms]) if (f.length >= 11 && f.startsWith("39")) forms.push(f.slice(2));
+  return forms.filter((f) => f.length >= MIN_DIGITS);
+}
+const digitsOf = (s: string) => s.replace(/\D/g, "");
+
+/** Whether a character is one of `re`: the plain ones from a list, as a long conversation holds many. */
+const oneOf = (re: RegExp) => {
+  const known = Array.from({ length: 128 }, (_, n) => re.test(String.fromCharCode(n)));
+  return (c: string) => known[c.charCodeAt(0)] ?? re.test(c);
+};
+const isNameChar = oneOf(/[\p{L}\p{N}._%+'&-]/u);
+const isDomainChar = oneOf(/[\p{L}\p{N}.-]/u);
+const isSpace = oneOf(/\s/);
+/**
+ * The e-mail address around the "@" at `at`, and its keys: lower case, without a "+tag", the spaces or line break beside
+ * the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also from or up to each of them.
+ */
+function emailAt(p: Plain, at: number): { start: number; end: number; keys: string[] } | null {
+  const t = p.text;
+  let nameEnd = at;
+  while (nameEnd > 0 && at - nameEnd < 4 && isSpace(t[nameEnd - 1]!)) nameEnd--;
+  let start = nameEnd;
+  while (start > 0 && nameEnd - start < 100 && isNameChar(t[start - 1]!)) start--;
+  let domain = at + 1;
+  while (domain < t.length && domain - at < 5 && isSpace(t[domain]!)) domain++;
+  let end = domain;
+  while (end < t.length && end - domain < 253 && isDomainChar(t[end]!)) end++;
+  while (end > domain && /[.-]/.test(t[end - 1]!)) end--;
+  const cuts = p.cuts.size ? [...p.cuts] : [];
+  const names = [start, ...cuts.filter((c) => c > start && c < nameEnd)].map((s) =>
+    t.slice(s, nameEnd).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
+  );
+  const domains = [end, ...cuts.filter((c) => c > domain && c < end)].map((e) => t.slice(domain, e).toLowerCase()).filter((d) => d.includes("."));
+  const keys = names.filter(Boolean).flatMap((n) => domains.map((d) => `${n}@${d}`));
+  return keys.length ? { start, end, keys: [...new Set(keys)] } : null;
+}
+/** Every e-mail address of a text, by its "@". */
+function* emailsIn(p: Plain): Generator<{ at: number; start: number; end: number; keys: string[] }> {
+  for (let at = p.text.indexOf("@"); at !== -1; at = p.text.indexOf("@", at + 1)) {
+    const e = emailAt(p, at);
+    if (e) yield { at, ...e };
+  }
+}
+
+interface Digits {
+  start: number;
+  end: number;
+}
+/** What may stand between the groups of digits of one number: at most three marks or spaces, no comma, colon or "|". */
+const BETWEEN = /^[^\p{L}\p{N},;:|@]{1,3}$/u;
+const mayJoin = (text: string, a: Digits, b: Digits): boolean => {
+  const gap = b.start - a.end;
+  return gap <= 3 && ((gap === 1 && " -./".includes(text[a.end]!)) || BETWEEN.test(text.slice(a.end, b.start)));
+};
+/** The groups of digits of a text outside `except` (in order), in rows that may hold a number. */
+function* digitRows(text: string, except: readonly Span[] = []): Generator<Digits[]> {
+  let row: Digits[] = [];
+  let k = 0;
+  for (const m of text.matchAll(/\d+/g)) {
+    const g = { start: m.index, end: m.index + m[0].length };
+    while (k < except.length && except[k]!.end <= g.start) k++;
+    if (k < except.length && except[k]!.start < g.end) continue;
+    if (row.length && !mayJoin(text, row.at(-1)!, g)) {
+      yield row;
+      row = [];
+    }
+    row.push(g);
+  }
+  if (row.length) yield row;
+}
+/** Every number whole groups of a row can make, but no date nor a part of one ("12/2026" of "16/12/2026"). */
+function* numbersIn(text: string, row: readonly Digits[]): Generator<{ start: number; end: number; digits: string }> {
+  if (row.at(-1)!.end - row[0]!.start < MIN_DIGITS) return;
+  /** Whether a date starts at a group. */
+  const dated = row.map((g, i) => i + 2 < row.length && row[i + 2]!.end - g.start <= 10 && isDate(text.slice(g.start, row[i + 2]!.end)));
+  const dates = dated.includes(true);
+  for (let i = 0; i < row.length; i++) {
+    let digits = "";
+    for (let j = i; j < row.length; j++) {
+      digits += text.slice(row[j]!.start, row[j]!.end);
+      if (digits.length > MAX_DIGITS) break;
+      if (digits.length < MIN_DIGITS) continue;
+      const [start, end] = [row[i]!.start, row[j]!.end];
+      if (isDate(text.slice(start, end))) continue;
+      if (dates && dated.some((d, k) => d && i <= k + 2 && k <= j && (i > k || j < k + 2))) continue;
+      yield { start, end, digits };
+    }
+  }
+}
+const isNumber = (s: Span) => s.kind === "phone" || s.kind === "vat";
+/** The kinds only a person gives: masked whoever wrote them. */
+const NEVER_OWN: ReadonlySet<PiiKind> = new Set<PiiKind>(["taxId", "card"]);
+
+/** A text to save, with its details. */
+interface Read {
+  written: string;
+  plain: Plain;
+  /** What redactPii masks. */
+  spans: Span[];
+  details: Detail[];
+  /** Every detail and every other number of six or more digits: what is masked when there are too many to compare. */
+  every: Span[];
+  count: number;
+}
+
+function read(written: string): Read {
+  const p = plain(written);
+  const t = p.text;
+  const spans = piiSpans(t);
+  const numbers = spans.filter(isNumber);
+  const others = spans.filter((s) => !isNumber(s));
+  const details: Detail[] = [];
+  const every: Span[] = [...spans];
+  let count = spans.length;
+  for (const s of others) {
+    if (s.kind === "iban") details.push({ ...s, found: true, keys: [t.slice(s.start, s.end).replace(/[^\p{L}\p{N}]/gu, "").toUpperCase()] });
+  }
+  for (const e of emailsIn(p)) {
+    const span = spans.find((s) => s.start <= e.at && e.at < s.end);
+    if (span?.kind === "email") details.push({ ...span, found: true, keys: e.keys });
+    if (span) continue;
+    // An address the masking does not take for one.
+    const loose: Span = { start: e.start, end: e.end, kind: "email" };
+    details.push({ ...loose, found: true, keys: e.keys });
+    every.push(loose);
+    count++;
+  }
+  for (const row of digitRows(t, others)) {
+    for (const n of numbersIn(t, row)) {
+      const whole = numbers.find((s) => s.start <= n.start && n.end <= s.end && digitsOf(t.slice(s.start, s.end)) === n.digits);
+      // "+" or "(+" before a number goes with it.
+      const start = n.start - /\(?\+?$/.exec(t.slice(Math.max(0, n.start - 2), n.start))![0].length;
+      details.push({ ...(whole ?? { start, end: n.end, kind: "phone" as const }), found: !!whole, keys: numberKeys(n.digits) });
+    }
+  }
+  for (const row of digitRows(t, spans)) {
+    const [start, end] = [row[0]!.start, row.at(-1)!.end];
+    const n = digitsOf(t.slice(start, end)).length;
+    if (n < MIN_DIGITS || isDate(t.slice(start, end))) continue;
+    every.push({ start, end, kind: "phone" });
+    // A long row holds more than one guess.
+    count += Math.max(1, Math.floor(n / 12));
+  }
+  return { written, plain: p, spans, details, every, count };
+}
+
+/** Whether redactPii takes the number at [start, end) for a detail there, and of which kind. */
+function kindThere(text: string, start: number, end: number, keys: readonly string[]): PiiKind | null {
+  const window = text.slice(Math.max(0, start - 120), end + 40);
+  const hit = piiSpans(window).find((s) => (isNumber(s) || s.kind === "card") && numberKeys(digitsOf(window.slice(s.start, s.end))).some((k) => keys.includes(k)));
+  return hit?.kind ?? null;
+}
+/** How many numbers of a check are looked at where they were given (kindThere). */
+const MAX_LOOKED_AT = 300;
+
+/**
+ * Which of `details` are in `texts`. `asDetail`: a number counts only where redactPii takes it for a detail there too,
+ * for every number (`all`) or for those it did not find in the text to save (`unfound`). Past MAX_LOOKED_AT a number is
+ * taken for the visitor's, never for the organisation's own.
+ */
+function givenIn(details: readonly Detail[], texts: readonly Plain[], asDetail: "all" | "unfound" | "no"): Set<Detail> {
+  const given = new Set<Detail>();
+  const numbers = new Map<string, Detail[]>();
+  const emails = new Map<string, Detail[]>();
+  const ibans: { d: Detail; re: RegExp }[] = [];
+  for (const d of details) {
+    if (d.kind === "iban") {
+      ibans.push({ d, re: new RegExp(`(?<![\\p{L}\\p{N}])${Array.from(d.keys[0]!).join("[^\\p{L}\\p{N}]{0,3}")}(?![\\p{L}\\p{N}])`, "iu") });
+      continue;
+    }
+    const by = d.kind === "email" ? emails : numbers;
+    for (const k of d.keys) by.set(k, [...(by.get(k) ?? []), d]);
+  }
+  let looked = 0;
+  const isGiven = (d: Detail, text: string, n: { start: number; end: number }): boolean => {
+    if (asDetail === "no" || (asDetail === "unfound" && d.found)) return true;
+    if (++looked > MAX_LOOKED_AT) return asDetail === "unfound";
+    const kind = kindThere(text, n.start, n.end, d.keys);
+    if (kind && !d.found) d.kind = kind;
+    return kind !== null;
+  };
+  for (const p of texts) {
+    if (emails.size) for (const e of emailsIn(p)) for (const k of e.keys) for (const d of emails.get(k) ?? []) given.add(d);
+    if (numbers.size) {
+      for (const row of digitRows(p.text)) {
+        for (const n of numbersIn(p.text, row)) {
+          for (const k of numberKeys(n.digits)) for (const d of numbers.get(k) ?? []) if (!given.has(d) && isGiven(d, p.text, n)) given.add(d);
+        }
+      }
+    }
+    for (const { d, re } of ibans) if (!given.has(d) && re.test(p.text)) given.add(d);
+  }
+  return given;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The visitor of a conversation, and what is saved without their details.
+
+/** What the assistant could read about a visitor. */
+export interface Visitor {
+  texts: Plain[];
+  /** The e-mail and phone they left for a person, their address on a messaging channel: details as they are. */
+  contacts: Plain[];
+  partial: boolean;
+  unchecked: VisitorDataMasked["unchecked"];
+}
+
+/** A visitor from what they wrote or sent, in order, at most MAX_SCANNED characters of it, and the contacts they left. */
+export function visitorOf(texts: readonly string[], contacts: readonly (string | null | undefined)[] = []): Visitor {
+  const v: Visitor = { texts: [], contacts: contacts.flatMap((c) => (c?.trim() ? [plain(c.trim())] : [])), partial: false, unchecked: [] };
+  let left = MAX_SCANNED;
+  // Each text once: a page's attributes come again with every question.
+  for (const text of new Set(texts)) {
+    if (!text) continue;
+    if (text.length > left) v.partial = true;
+    if (left <= 0) break;
+    v.texts.push(plain(text.slice(0, left)));
+    left -= text.length;
+  }
+  return v;
+}
+
+/** The texts of one check compared with a visitor: what of each they gave, before the organisation's own is left out. */
+interface Compared {
+  texts: { read: Read; given: Detail[] }[];
+  /** More than MAX_COMPARED details in all: every one is masked. */
+  everyDetail: boolean;
+}
+export function compare(texts: readonly string[], v: Visitor): Compared {
+  const reads = texts.map(read);
+  if (reads.reduce((n, r) => n + r.count, 0) > MAX_COMPARED) return { texts: reads.map((r) => ({ read: r, given: [] })), everyDetail: true };
+  const details = reads.flatMap((r) => r.details);
+  const given = new Set([...givenIn(details, v.contacts, "no"), ...givenIn(details, v.texts, "unfound")]);
+  return { texts: reads.map((r) => ({ read: r, given: r.details.filter((d) => given.has(d)) })), everyDetail: false };
+}
+
+/**
+ * The texts of a check with what the visitor gave masked, but not `own`, and the kinds masked. `fromVisitor`: the first
+ * text is a visitor's words, where every detail redactPii finds is masked too.
+ */
+export function masked(c: Compared, o: { own?: ReadonlySet<Detail>; fromVisitor?: boolean | undefined } = {}): Pick<VisitorDataMasked, "texts" | "masked" | "everyDetail"> {
+  const kinds = new Set<PiiKind>();
+  const texts = c.texts.map(({ read: r, given }, i) => {
+    const always = o.fromVisitor && i === 0 ? r.spans : r.spans.filter((s) => NEVER_OWN.has(s.kind));
+    // The longest first: a whole detail before a part of it.
+    const picks = (c.everyDetail ? r.every : [...always, ...given.filter((d) => !o.own?.has(d))]).toSorted((a, b) => b.end - b.start - (a.end - a.start));
+    const taken: Span[] = [];
+    for (const s of picks) if (!taken.some((x) => s.start < x.end && x.start < s.end)) taken.push(s);
+    const at = r.plain.at;
+    let out = "";
+    let last = 0;
+    for (const s of taken.sort((a, b) => a.start - b.start)) {
+      out += r.written.slice(last, at ? at.from[s.start]! : s.start) + PII_PLACEHOLDERS[s.kind];
+      last = at ? at.to[s.end - 1]! : s.end;
+      kinds.add(s.kind);
+    }
+    return out + r.written.slice(last);
+  });
+  return { texts, masked: [...kinds], everyDetail: c.everyDetail };
+}
+
+/** How many passages of the knowledge that may hold the details are read. */
+const MAX_OWN_PASSAGES = 500;
+/** The full-text query for a passage that may hold a detail: an address's words in a row; a number whole, or as a group of its first digits and one of its last. */
+function passageQuery(d: Detail): string {
+  const q = (w: string) => `'${w.replace(/'/g, "''")}'`;
+  if (d.kind === "email") return d.keys.map(searchTokens).filter((w) => w.length).map((w) => `(${w.map(q).join(" <-> ")})`).join(" | ");
+  return d.keys
+    .map((k) => {
+      const whole = d.kind === "iban" ? [k.toLowerCase()] : [k, `39${k}`, `0039${k}`];
+      const w = whole[0]!;
+      const firsts = Array.from({ length: w.length - 2 }, (_, i) => w.slice(0, i + 2));
+      const lasts = Array.from({ length: w.length - 3 }, (_, i) => w.slice(i + 1)).filter((x) => x.length >= 3);
+      return `(${whole.map(q).join(" | ")} | ((${firsts.map(q).join(" | ")}) & (${lasts.map(q).join(" | ")})))`;
+    })
+    .join(" | ");
+}
+
+/**
+ * Which of `details` are the organisation's own and public: a phone or e-mail among the contacts of its assistants or
+ * groups, or a detail in a passage anyone may read (`public`) of a source the assistant uses (pages, documents, API
+ * items; not verified answers, which a person may have written from a conversation, nor suggested questions).
+ */
+async function ownDetails(sql: Sql, tenantId: string, assistantId: string, details: readonly Detail[]): Promise<Set<Detail>> {
+  const asked = details.filter((d) => !NEVER_OWN.has(d.kind));
+  if (!asked.length) return new Set();
+  const contacts = await sql<{ value: string | null }[]>`
+    SELECT unnest(ARRAY[handoff->>'phone', handoff->>'email']) AS value FROM assistants WHERE tenant_id = ${tenantId}
+    UNION SELECT unnest(ARRAY[contacts->>'phone', contacts->>'email']) FROM teams WHERE tenant_id = ${tenantId} AND contacts IS NOT NULL`;
+  const own = givenIn(asked, contacts.flatMap((c) => (c.value ? [plain(c.value)] : [])), "no");
+  const query = asked.filter((d) => !own.has(d)).map(passageQuery).filter(Boolean).join(" | ");
+  if (!query) return own;
+  const passages = await sql<{ content: string }[]>`
+    SELECT c.content FROM chunks c JOIN knowledge_sources s ON s.id = c.source_id AND s.tenant_id = c.tenant_id
+    WHERE c.tenant_id = ${tenantId} AND ${ACCESS_PUBLIC} = ANY(c.access) AND s.type NOT IN ('answers', 'suggestions')
+      AND c.source_id IN (SELECT unnest(source_ids) FROM assistants WHERE tenant_id = ${tenantId} AND id = ${assistantId})
+      AND c.tsv @@ to_tsquery('simple', ${query})
+    LIMIT ${MAX_OWN_PASSAGES}`;
+  for (const d of givenIn(asked, passages.map((p) => plain(p.content)), "all")) own.add(d);
+  return own;
+}
+
+/** The tools whose results come from the knowledge, the team's settings, what is remembered or public official sites. */
+const BUILT_IN_TOOLS = [SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, OFFICIAL_TOOL, LAW_TOOL];
+
+/** The texts of a value a page sent (its context, what a page tool returned), however nested. */
+const textsOf = (v: unknown): string[] =>
+  typeof v === "string" ? [v] : typeof v === "number" ? [String(v)] : v && typeof v === "object" ? Object.values(v).flatMap(textsOf) : [];
+
+/**
+ * The visitor of a conversation, from all the assistant could read about them: the contact and message they left for a
+ * person, their address and name on a channel, the page they were on, what is remembered about them (on every site, as
+ * the assistant reads it), their messages and comments, what page tools returned, and their files, in that order and
+ * each oldest first. `unchecked` names what it read that is not kept: pictures, results of actions and MCP tools. Null
+ * when the conversation is not there, or is of a site the person does not work on.
+ */
+async function visitorIn(sql: Sql, tenantId: string, conversationId: string, actor: Pick<Actor, "widgetScope">): Promise<{ visitor: Visitor; assistantId: string } | null> {
+  const [conv] = await sql<
+    { widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; handoff_contact: { email?: string | null; phone?: string | null; message?: string | null } | null }[]
+  >`SELECT widget_id, assistant_id, subject_id, subject_kind, handoff_contact FROM conversations WHERE tenant_id = ${tenantId} AND id = ${conversationId}`;
+  if (!conv || !seesSite(actor, conv.widget_id)) return null;
+  const thread = threadOfSubject(conv.subject_id);
+  const [channel, pages, remembered, said, returned, files, [notKept]] = await Promise.all([
+    thread ? sql<{ address: string; display_name: string | null }[]>`SELECT address, display_name FROM channel_threads WHERE tenant_id = ${tenantId} AND id = ${thread}` : [],
+    sql<{ page: unknown }[]>`
+      SELECT context AS page FROM runs WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND context IS NOT NULL ORDER BY created_at, id`,
+    sql<{ content: string }[]>`SELECT content FROM memories WHERE tenant_id = ${tenantId} AND subject_id = ${conv.subject_id} ORDER BY created_at, id`,
+    sql<{ content: string }[]>`
+      SELECT CASE WHEN role = 'user' THEN content ELSE feedback_comment END AS content FROM messages
+      WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND (role = 'user' OR feedback_comment IS NOT NULL) ORDER BY created_at, id`,
+    sql<{ output: unknown }[]>`
+      SELECT i.data->'output' AS output FROM run_inputs i JOIN runs r ON r.id = i.run_id
+      WHERE r.tenant_id = ${tenantId} AND r.conversation_id = ${conversationId} ORDER BY i.created_at, i.call_id`,
+    // The files up to what is read in all; the others only count, to say the conversation was not read in full.
+    sql<{ name: string | null; text: string | null; files: number }[]>`
+      SELECT name, text, files FROM (
+        SELECT name, left(text, ${FILE_TEXT_MAX_CHARS}) AS text, created_at, id, (count(*) OVER ())::int AS files,
+          coalesce(sum(length(left(text, ${FILE_TEXT_MAX_CHARS}))) OVER (ORDER BY created_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS read_before
+        FROM attachments WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}) a
+      WHERE read_before < ${MAX_SCANNED} ORDER BY created_at, id`,
+    // Pictures, and the tools called other than the built-in ones and the page's in the same run (whose results are in
+    // run_inputs): a name is one tool within a run, an action of one run may share a page tool's name in another. A
+    // call the visitor declined returned nothing.
+    sql<{ images: boolean; actions: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM attachments WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND media_type LIKE 'image/%') AS images,
+        EXISTS (
+          SELECT 1 FROM messages m, jsonb_array_elements(m.tool_calls) t
+          WHERE m.tenant_id = ${tenantId} AND m.conversation_id = ${conversationId} AND jsonb_array_length(m.tool_calls) > 0
+            AND NOT (t->>'name' = ANY(${BUILT_IN_TOOLS}))
+            AND NOT coalesce((t->>'declined')::boolean, false)
+            AND NOT (coalesce(t->>'outcome', '') = 'not_done' AND NOT coalesce((t->>'isError')::boolean, false))
+            AND NOT EXISTS (
+              SELECT 1 FROM runs r JOIN run_events e ON e.run_id = r.id
+              WHERE r.tenant_id = ${tenantId} AND r.conversation_id = ${conversationId} AND r.assistant_message_id = m.id
+                AND e.type = 'tool.input_required' AND e.data->>'kind' = 'client' AND e.data->>'name' = t->>'name')) AS actions`,
+  ]);
+  const contact = conv.handoff_contact;
+  const visitor = visitorOf(
+    [
+      contact?.message ?? "",
+      ...channel.map((c) => c.display_name ?? ""),
+      // The host site's own id of a signed-in user may be their e-mail address.
+      conv.subject_kind === "user" && !thread ? conv.subject_id.replace(/^user:/, "") : "",
+      ...pages.flatMap((p) => textsOf(p.page)),
+      ...remembered.map((m) => m.content),
+      ...said.map((m) => m.content),
+      ...returned.flatMap((r) => textsOf(r.output)),
+      ...files.flatMap((f) => [f.name ?? "", f.text ?? ""]),
+    ],
+    [contact?.email, contact?.phone, ...channel.map((c) => c.address)],
+  );
+  if (files.length && files[0]!.files > files.length) visitor.partial = true;
+  if (notKept?.images) visitor.unchecked.push("images");
+  if (notKept?.actions) visitor.unchecked.push("actions");
+  return { visitor, assistantId: conv.assistant_id };
+}
+
+/** Masks the texts of one check; `fromVisitor`: the first is a visitor's words (see masked). */
+export type VisitorDataMasker = (texts: readonly string[], fromVisitor?: boolean) => Promise<VisitorDataMasked>;
+
+/**
+ * Masks what is saved from this conversation, which is read once for as many checks as asked; null when it is not there
+ * or the person may not see it. The caller counts its checks first (countVisitorDataChecks).
+ */
+export async function visitorDataMasker(sql: Sql, tenantId: string, conversationId: string, actor: Pick<Actor, "widgetScope">): Promise<VisitorDataMasker | null> {
+  const found = await visitorIn(sql, tenantId, conversationId, actor);
+  if (!found) return null;
+  const { visitor, assistantId } = found;
+  return async (texts, fromVisitor) => {
+    const c = compare(texts, visitor);
+    const own = await ownDetails(sql, tenantId, assistantId, c.texts.flatMap((t) => t.given));
+    return { ...masked(c, { own, fromVisitor }), partial: visitor.partial, unchecked: visitor.unchecked };
+  };
+}
+
+/** The conversation of an assistant reply, for a caller that names only the reply; null when there is none. */
+export async function conversationOfReply(sql: Sql, tenantId: string, messageId: string): Promise<string | null> {
+  const [m] = await sql<{ conversation_id: string }[]>`SELECT conversation_id FROM messages WHERE tenant_id = ${tenantId} AND id = ${messageId} AND role = 'assistant'`;
+  return m?.conversation_id ?? null;
+}

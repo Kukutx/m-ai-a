@@ -2,6 +2,7 @@
 import type { Context, Hono } from "hono";
 import {
   EvalCase,
+  type EvalCaseInput,
   EvalCaseList,
   EvalCasePatch,
   EvalCasesInput,
@@ -38,7 +39,9 @@ import {
 } from "../../evals/evals.js";
 import { enqueueJob } from "../../knowledge/jobs.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
+import { countVisitorDataChecks, visitorDataMasker, type VisitorDataMasker } from "../../knowledge/visitorData.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -100,13 +103,42 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/evals/{id}/cases", tag: T, summary: "Add cases (one or an import of up to 500)",
+      description:
+        "A case with `conversationId` (1.0.59) is saved without what that conversation's visitor gave about themselves, in all its texts, as a verified answer is, " +
+        "and once: the same question and expected answer already in the suite are returned. Each such case counts as one check of " +
+        "POST /v1/admin/conversations/{id}/without-visitor-data.",
       auth: "admin", body: EvalCasesInput, response: { status: 201, schema: EvalCaseList },
     },
     async (c, { body }) => {
       const suite = await suiteOr404(c);
-      // Questions copied from visitors are masked: roles that only read configuration see the cases.
-      const cases = body.cases.map(({ fromVisitor, ...k }) => (fromVisitor ? { ...k, question: redactPii(k.question) } : k));
-      return c.json({ items: (await addCases(sql, suite, cases)).map(toEvalCase) }, 201);
+      const actor = c.get("actor");
+      await countVisitorDataChecks(s.limiter, tid(c), actor.id, body.cases.filter((k) => k.conversationId).length);
+      const maskers = new Map<string, VisitorDataMasker>();
+      const cases: EvalCaseInput[] = [];
+      for (const { fromVisitor, conversationId, ...k } of body.cases) {
+        let x = k;
+        if (conversationId) {
+          const mask = maskers.get(conversationId) ?? (await visitorDataMasker(sql, tid(c), conversationId, actor));
+          if (!mask) throw notFound("conversation");
+          maskers.set(conversationId, mask);
+          // The texts of a case are one check.
+          const { texts } = await mask([k.question, k.expectedAnswer ?? "", ...k.mustInclude, ...k.mustNotInclude, ...k.history.map((m) => m.content)], fromVisitor);
+          const next = () => texts.shift()!;
+          x = {
+            ...k,
+            question: next(),
+            expectedAnswer: next() || null,
+            mustInclude: k.mustInclude.map(next),
+            mustNotInclude: k.mustNotInclude.map(next),
+            history: k.history.map((m) => ({ ...m, content: next() })),
+          };
+        }
+        // Questions copied from visitors are masked whole: roles that only read configuration see the cases.
+        cases.push(fromVisitor ? { ...x, question: redactPii(x.question) } : x);
+      }
+      const sent = body.cases.map(({ fromVisitor, conversationId }) => ({ ...(fromVisitor ? { fromVisitor } : {}), ...(conversationId ? { conversationId } : {}) }));
+      c.set("auditChanges", auditBody({ cases: cases.map((k, i) => ({ ...k, ...sent[i] })) }));
+      return c.json({ items: (await addCases(sql, suite, cases, sent.map((x) => !!x.conversationId))).map(toEvalCase) }, 201);
     });
 
   route(app, { method: "patch", path: "/v1/admin/evals/{id}/cases/{caseId}", tag: T, summary: "Update a case", auth: "admin", body: EvalCasePatch, response: { status: 200, schema: EvalCase } },

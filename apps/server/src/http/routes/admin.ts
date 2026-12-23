@@ -124,7 +124,9 @@ import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
+import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
+import { conversationOfReply, countVisitorDataChecks, visitorDataMasker } from "../../knowledge/visitorData.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
@@ -358,6 +360,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       // Copied from what a visitor wrote: masked, as a verified answer's question copied from Insights.
       const text = redactPii(body.text).trim();
+      c.set("auditChanges", auditBody({ ...body, text }));
       if (text.length > 120) throw badRequest("the question is longer than 120 characters once personal data is masked", { reason: "suggestion_too_long" });
       const a = await sql.begin(async (tx) => {
         const [locked] = await tx<AssistantRow[]>`SELECT * FROM assistants WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} FOR NO KEY UPDATE`;
@@ -909,14 +912,29 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       description:
         "A question (first line; further lines are other ways people ask it) and the answer the team checked. " +
         "Assistants that read this source follow it over other sources when it answers the visitor's question. Send `id` to replace an answer. " +
-        `With \`id\`: ${REVISION_CHECK} A save that changes nothing keeps the revision.`,
+        `With \`id\`: ${REVISION_CHECK} A save that changes nothing keeps the revision. ` +
+        "With `conversationId` (1.0.59), or the reply it corrects (`origin.messageId`), what that conversation's visitor gave about themselves is masked before " +
+        "saving, as POST /v1/admin/conversations/{id}/without-visitor-data shows and counted with it.",
       auth: "admin", body: VerifiedAnswerInput, response: { status: 200, schema: VerifiedAnswerSaved },
     },
     async (c, { body }) => {
       const src = await answersSource(c);
-      // A question copied from a visitor is masked: roles that only read configuration see answers.
-      const { fromVisitor, origin, ...input } = body;
-      const r = await saveAnswer(s.ingest, src, fromVisitor ? { ...input, question: redactPii(input.question), fromVisitor } : input, actorName(c));
+      const { fromVisitor, origin, conversationId, ...input } = body;
+      let { question, answer } = input;
+      const actor = c.get("actor");
+      // Written from a conversation: what its visitor gave about themselves is masked in the answer too, which is then
+      // given to everyone who asks something alike. A client that names only the reply it corrects: its conversation.
+      const conversation = conversationId ?? (origin?.messageId ? await conversationOfReply(sql, tid(c), origin.messageId) : null);
+      if (conversation) {
+        await countVisitorDataChecks(s.limiter, tid(c), actor.id);
+        const mask = await visitorDataMasker(sql, tid(c), conversation, actor);
+        if (mask) [question, answer] = (await mask([question, answer], fromVisitor)).texts as [string, string];
+        else if (conversationId) throw notFound("conversation");
+      }
+      // A question copied from a visitor is masked whole: roles that only read configuration see answers.
+      if (fromVisitor) question = redactPii(question);
+      c.set("auditChanges", auditBody({ ...body, question, answer }));
+      const r = await saveAnswer(s.ingest, src, { ...input, question, answer, ...(fromVisitor ? { fromVisitor } : {}) }, actorName(c));
       if (!r) throw notFound("answer");
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);

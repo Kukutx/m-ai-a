@@ -40,12 +40,16 @@ import {
   WebhookInput,
   WebhookPatch,
   AuditEventList,
+  VisitorDataInput,
+  VisitorDataMasked,
   type GuardrailKind,
 } from "@m-ai-a/protocol";
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
 import { liftStatementLimit } from "../../db/pool.js";
+import { countVisitorDataChecks, MAX_COMPARED, VISITOR_DATA_CHECKS_PER_MINUTE, visitorDataMasker } from "../../knowledge/visitorData.js";
+import { OFFICIAL_TOOL } from "../../runs/officialSearch.js";
 import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, ofSubject, proposalMark, retryDeletion, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
@@ -125,7 +129,7 @@ const ExportQuery = Days.extend({
   /** CSV only: `semicolon` for spreadsheets that expect `;` (Italian and many other languages). */
   separator: z.enum(["comma", "semicolon"]).default("comma"),
 });
-const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, LAW_TOOL]);
+const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, OFFICIAL_TOOL, LAW_TOOL]);
 
 const toKey = (r: KeyRow): ApiKey => ({
   id: r.id,
@@ -612,6 +616,26 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
+      method: "post", path: "/v1/admin/conversations/{id}/without-visitor-data", tag: A, summary: "Show what saving from a conversation masks",
+      description:
+        "Before a verified answer is saved from a conversation (1.0.59): its question and answer (`texts`, at most 2) as they would be saved, with the e-mail addresses, " +
+        "phone numbers, IBANs and VAT numbers the visitor gave (in messages and files, to be contacted, on the page, in what is remembered about them) masked as `[email]`, " +
+        "`[phone]`…, however written, and the kinds masked (`masked`). Tax codes and card numbers are masked whoever wrote them, and with `fromVisitor` every such detail of the first text (a question in a visitor's words). The organisation's own public details stay: " +
+        "the contacts of its assistants and groups, and what a source open to everyone says. Names, addresses, dates of birth and document numbers are not recognised. " +
+        `With more than ${MAX_COMPARED} details in the texts every one is masked, and every other number of six or more digits that is not a date (\`everyDetail\`). ` +
+        "`partial`: the conversation was too long to compare in full; `unchecked`: the assistant also read pictures, or results of actions and MCP tools, which are not kept to compare with. " +
+        `Nothing is saved. Needs \`knowledge:write\`; at most ${VISITOR_DATA_CHECKS_PER_MINUTE} a minute per person, counted with the verified answers and test cases saved from a conversation, ` +
+        "then 429 `rate_limited`.",
+      auth: "admin", body: VisitorDataInput, response: { status: 200, schema: VisitorDataMasked },
+    },
+    async (c, { body }) => {
+      await countVisitorDataChecks(s.limiter, tid(c), c.get("actor").id);
+      const mask = await visitorDataMasker(sql, tid(c), param(c, "id"), c.get("actor"));
+      if (!mask) throw notFound("conversation");
+      return c.json(await mask(body.texts, body.fromVisitor));
+    });
+
+  route(app, {
       method: "delete", path: "/v1/admin/subjects/{subjectId}", tag: A, summary: "Erase all data of one visitor or user",
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
@@ -900,11 +924,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           FROM runs r JOIN messages m ON m.id = r.user_message_id JOIN conversations cv ON cv.id = r.conversation_id
           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT ${GAPS_CHECKED}`,
-        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null; assistant_id: string }[]>`
+        !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null; assistant_id: string; answered: boolean; cited: boolean }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,
             (SELECT cv.assistant_id FROM conversations cv WHERE cv.id = a.conversation_id) AS assistant_id,
             (SELECT q.content FROM messages q WHERE q.conversation_id = a.conversation_id AND q.role = 'user'
-               AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
+               AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question,
+            -- The rule of a conversation's replies in the consoles (correction, correctButton).
+            (a.status = 'complete' AND a.author_name IS NULL AND a.run_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = a.id)
+              AND (btrim(a.content) <> '' OR NOT EXISTS (SELECT 1 FROM run_events e WHERE e.run_id = a.run_id AND e.type = 'handoff.requested'))) AS answered,
+            jsonb_array_length(a.citations) > 0 AS cited
           FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}${ofConv(sql`a.conversation_id`)}
           ORDER BY a.created_at DESC LIMIT 20`,
         () => sql<{ name: string; calls: string; errors: string }[]>`
@@ -982,6 +1011,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             answer: r.answer,
             comment: r.comment,
             createdAt: iso(r.created_at),
+            answered: r.answered,
+            cited: r.cited,
             ...(corrected ? { corrected: { sourceId: corrected.sourceId, answerId: corrected.answerId, at: corrected.at } } : {}),
           };
         }),

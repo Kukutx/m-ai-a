@@ -2396,6 +2396,12 @@ export const VerifiedAnswerInput = z.object({
    * Kept as a link to the answer; an id of another organisation or an unknown key links nothing. Not part of the answer.
    */
   origin: z.object({ messageId: Id.optional(), gapKey: z.string().regex(/^[0-9a-f]{1,64}$/).optional() }).optional(),
+  /**
+   * The conversation the answer is written from (1.0.59): the e-mail addresses, phone numbers and other personal data its
+   * visitor gave there are masked in the question and the answer before saving; the organisation's own public contacts
+   * stay (see VisitorDataMasked). Left out: the conversation of `origin.messageId`, when the caller may see it.
+   */
+  conversationId: Id.optional(),
 });
 export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
 
@@ -2407,6 +2413,29 @@ export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
  */
 export const VerifiedAnswerSaved = VerifiedAnswer.extend({ origin: z.object({ linked: z.boolean(), corrected: z.boolean().optional() }).optional() });
 export type VerifiedAnswerSaved = z.infer<typeof VerifiedAnswerSaved>;
+
+/**
+ * What is about to be saved from a visitor's conversation (1.0.59): the question and answer of a verified answer.
+ * `fromVisitor`, as on saving: the question is a visitor's words, so every personal detail in it is masked.
+ */
+export const VisitorDataInput = z.object({ texts: z.array(z.string().max(VERIFIED_ANSWER_MAX)).min(1).max(2), fromVisitor: z.boolean().optional() });
+/** A kind of personal data, as masked: e-mail address, tax code, IBAN, VAT number, card number, phone number. */
+export const PiiKind = z.enum(["email", "taxId", "iban", "vat", "card", "phone"]);
+export type PiiKind = z.infer<typeof PiiKind>;
+/**
+ * The texts, in order, as they would be saved: what the visitor gave about themselves masked ("[email]", "[phone]"…),
+ * with the kinds masked. `partial`: the conversation was too long to compare in full. `unchecked`: what the assistant
+ * read that is not kept to compare with: `images` the visitor sent, results of `actions` and MCP tools. `everyDetail`:
+ * the texts held so many details that every one was masked, whoever gave it.
+ */
+export const VisitorDataMasked = z.object({
+  texts: z.array(z.string()),
+  masked: z.array(PiiKind),
+  partial: z.boolean(),
+  unchecked: z.array(z.enum(["images", "actions"])),
+  everyDetail: z.boolean(),
+});
+export type VisitorDataMasked = z.infer<typeof VisitorDataMasked>;
 
 /**
  * A verified answer written for a question or a reply (1.0.55): the source and answer to open, and when it took
@@ -4127,9 +4156,24 @@ export const Insights = z.object({
   knowledgeGapsOpen: z.number().int().optional(),
   /**
    * Answers rated down, most recent first; `assistantId` (1.0.55), the assistant that answered; `corrected` (1.0.55): a
-   * verified answer saved for it since, read by that assistant (see AdminMessageList).
+   * verified answer saved for it since, read by that assistant (see AdminMessageList). From 1.0.59 what the rules of a
+   * conversation's replies need: `answered`, an answer the assistant wrote to the end (not a person's reply, a fixed line,
+   * a handoff alone or the offer of a person), so there is something to correct; `cited`, it cites the knowledge.
    */
-  downvoted: z.array(z.object({ conversationId: Id, messageId: Id, assistantId: Id.optional(), question: z.string(), answer: z.string(), comment: z.string().nullable(), createdAt: Timestamp, corrected: AnswerWritten.optional() })),
+  downvoted: z.array(
+    z.object({
+      conversationId: Id,
+      messageId: Id,
+      assistantId: Id.optional(),
+      question: z.string(),
+      answer: z.string(),
+      comment: z.string().nullable(),
+      createdAt: Timestamp,
+      corrected: AnswerWritten.optional(),
+      answered: z.boolean().optional(),
+      cited: z.boolean().optional(),
+    }),
+  ),
   tools: z.array(z.object({ name: z.string(), calls: z.number().int(), errors: z.number().int() })),
   /** Questions refused or answers replaced by guardrails, by rule. */
   guardrails: z.array(z.object({ kind: GuardrailKind, count: z.number().int() })),
@@ -5080,6 +5124,12 @@ export const EvalCaseInput = z.object({
   history: EvalCaseFields.history.default([]),
   /** The question was copied from what a visitor wrote: personal data in it is masked before saving. */
   fromVisitor: z.boolean().optional(),
+  /**
+   * The conversation the case comes from (1.0.59): what its visitor gave about themselves is masked in every text of the
+   * case (question, expected answer, phrases, history), as in a verified answer. The same case (question and expected
+   * answer) saved again is returned, not added twice.
+   */
+  conversationId: Id.optional(),
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 export const EvalCasePatch = z.object(EvalCaseFields).partial();
