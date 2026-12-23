@@ -63,4 +63,5 @@ What was considered for the session in the cookie, what holds, and the test that
 | It leaks through the address, the history, the referrer or a log | It is in none of the first three; and the name alone opens nothing | `consoleSupportTab`; `console-next-tabs.spec.js` |
 | The grant expires or is revoked, or support is turned off, while the tab is open | Read again on every request | `consoleSupportTab`, `supportAccess` |
 | The operator signs out, signs in again, is disabled or changes role while the tab is open | The support session goes with the operator's own | `consoleSupportTab`; `console-next-tabs.spec.js` |
+| A sign-in is left (*Change account*, back to the sign-in) before its last answer comes | The page ends the session that answer made: the browser is nobody's, as the page says | `apps/console/test/signin-steps.test.tsx` |
 | The cookie on plain http in production | No session is made there | `newConsoleSignIn` |

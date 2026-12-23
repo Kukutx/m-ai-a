@@ -351,6 +351,11 @@ describe("the set-up of two-step verification", () => {
   });
 });
 
+const SESSION = { id: "ses_01ARZ3NDEKTSV4RRFFQ69G5FAV", tenantId: "ten_1", actor: { type: "user", id: "usr_1", role: "owner" } };
+/** The sessions the page ended, by the name it gave. */
+const endedSessions = () =>
+  vi.mocked(fetch).mock.calls.filter(([path]) => path === "/v1/admin/logout").map(([, init]) => new Headers(init?.headers).get("x-m-ai-a-session"));
+
 describe("an answer that comes late", () => {
   const toCodeStep = async (answers: Record<string, Answer>) => {
     server({ "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp", "recovery"] }), ...answers });
@@ -381,6 +386,25 @@ describe("an answer that comes late", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("heading", { level: 1, name: "Set up two-step verification" })).toBeNull();
     expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("with the sign-in done after Change account: its session ends, and the page stays on the e-mail and password", async () => {
+    const slow = later();
+    await toCodeStep({ "/auth/second-factor": () => slow.answer, "/v1/admin/logout": () => json(undefined, 204) });
+    fireEvent.click(screen.getByRole("button", { name: "Change account" }));
+    await screen.findByLabelText("Password");
+    slow.send(json({ next: "done", session: SESSION }));
+    await waitFor(() => expect(endedSessions()).toEqual([SESSION.id]));
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("with the sign-in done once the page went on by itself ends no session: the browser's may be another tab's", async () => {
+    const slow = later();
+    await toCodeStep({ "/auth/second-factor": () => slow.answer });
+    cleanup();
+    slow.send(json({ next: "done", session: SESSION }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(endedSessions()).toEqual([]);
   });
 
   it("that accepts the app code still goes on after switching to a recovery code: the same sign-in, now done", async () => {
@@ -537,6 +561,23 @@ describe("a set-password link", () => {
     // Left: the page's memory forgets it too.
     fireEvent.click(screen.getByRole("button", { name: "Back to sign-in" }));
     expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+
+  it("left while the new password is saved: the session it makes ends, and the page stays on the sign-in", async () => {
+    history.replaceState(null, "", "/console/#/set-password?token=tok_left");
+    const slow = later();
+    server({ "/auth/password-link/check": () => json(LINK), "/auth/password-link": () => slow.answer, "/v1/admin/logout": () => json(undefined, 204) });
+    signIn();
+    await screen.findByRole("heading", { level: 1, name: "Choose a new password" });
+    const pw = "a long walk by the quiet river";
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: pw } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: pw } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the password" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign-in" }));
+    await screen.findByLabelText("Password");
+    slow.send(json({ next: "done", session: SESSION }));
+    await waitFor(() => expect(endedSessions()).toEqual([SESSION.id]));
+    expect(screen.getByLabelText("Password")).toBeTruthy();
   });
 
   it("a new link pasted in the tab after a refused one starts clean", async () => {

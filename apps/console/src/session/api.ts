@@ -142,19 +142,18 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   if (res.status === 403 && err.reason === CONSOLE_PLATFORM_ONLY) {
     if (sentFor !== null) {
       if (sentFor === current) current = null;
-      // Ends the session (the server lets this call through), even as the page leaves.
-      void fetch("/v1/admin/logout", {
-        method: "POST",
-        headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: sentFor.id },
-        credentials: "same-origin",
-        keepalive: true,
-      }).catch(() => undefined);
+      endSession(sentFor.id);
     }
     leave.to(CLASSIC_CONSOLE);
     // Nothing is drawn for a person this console is not for.
     return never();
   }
   throw err;
+}
+
+/** Ends the browser's session of this public id, even as the page leaves (the server lets this call through for whoever it does not serve). */
+export function endSession(id: string): void {
+  void fetch("/v1/admin/logout", { method: "POST", headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id }, credentials: "same-origin", keepalive: true }).catch(() => undefined);
 }
 
 export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {

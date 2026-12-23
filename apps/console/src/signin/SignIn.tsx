@@ -14,7 +14,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
-import { ApiError, api } from "../session/api";
+import { ApiError, api, endSession } from "../session/api";
 import { useSession } from "../session/session";
 import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
@@ -138,6 +138,17 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     return () => removeEventListener("popstate", onPop);
   }, []);
 
+  // Left before its answer came ("Change account", back to the sign-in): the session it made would stay in this browser
+  // under a page that asks who is signing in. Not once this page is gone: the browser's session then is another tab's.
+  const here = React.useRef(false);
+  React.useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  const drop = (answer: SignInAnswer) => {
+    if (here.current && answer.next === "done" && answer.session) endSession(answer.session.id);
+  };
+
   /** Where the server's answer leads; `email`: the account's, shown on the code step. */
   const follow = async (answer: SignInAnswer, email: string) => {
     if (answer.next === "second-factor") {
@@ -196,7 +207,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     case "forgot-sent":
       return <ForgotSentStep email={step.email} onResend={() => setStep({ kind: "forgot", email: step.email })} onBack={leaveForgot} />;
     case "second-factor":
-      return <SecondFactor step={step} onAnswer={(answer) => follow(answer, step.email)} onRestart={restart} onMode={(mode) => setStep({ ...step, mode })} />;
+      return <SecondFactor step={step} onAnswer={(answer) => follow(answer, step.email)} onLeft={drop} onRestart={restart} onMode={(mode) => setStep({ ...step, mode })} />;
     case "set-password":
       return (
         <SetPasswordLink
@@ -205,6 +216,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           token={step.token}
           forgotPassword={methods.data.password.forgotPassword}
           onAnswer={follow}
+          onLeft={drop}
           onLeave={(next) => {
             forgetLinkToken();
             setStep(next === "forgot" ? { kind: "forgot", email: "" } : { kind: "sign-in" });
@@ -413,11 +425,14 @@ function Forgot({ email, onSent, onBack }: { email: string; onSent: (email: stri
 function SecondFactor({
   step,
   onAnswer,
+  onLeft,
   onRestart,
   onMode,
 }: {
   step: Extract<Step, { kind: "second-factor" }>;
   onAnswer: (a: SignInAnswer) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInAnswer) => void;
   onRestart: (email?: string) => void;
   onMode: (mode: SecondFactorMode) => void;
 }) {
@@ -433,7 +448,8 @@ function SecondFactor({
     void run(
       async (live) => {
         const answer = await passkeySignIn(step.pending, signal);
-        if (live()) await onAnswer(answer);
+        if (!live()) return onLeft(answer);
+        await onAnswer(answer);
       },
       (err) => {
         const own = passkeyWords(err, t);
@@ -449,7 +465,8 @@ function SecondFactor({
         const answer = await api<SignInAnswer>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } });
         codeUsed(code);
         // "Change account" or "Back to sign-in" meanwhile: this sign-in is over, its answer goes nowhere.
-        if (live()) await onAnswer(answer);
+        if (!live()) return onLeft(answer);
+        await onAnswer(answer);
       },
       (err) => {
         if (!(step.mode === "recovery" && err instanceof ApiError && err.reason === "code_wrong")) return false;
@@ -530,11 +547,14 @@ function SetPasswordLink({
   token,
   forgotPassword,
   onAnswer,
+  onLeft,
   onLeave,
 }: {
   token: string;
   forgotPassword: boolean;
   onAnswer: (a: SignInAnswer, email: string) => Promise<void>;
+  /** The answer of a step that is no longer on the page. */
+  onLeft: (a: SignInAnswer) => void;
   /** Away from the link: to the sign-in, or to "Forgot password?" for a new link. */
   onLeave: (to?: "forgot") => void;
 }) {
@@ -577,7 +597,7 @@ function SetPasswordLink({
       async (live) => {
         const answer = await api<SignInAnswer>("/auth/password-link", { method: "POST", body: { token, password } });
         // Left meanwhile (another link, back to the sign-in): this answer is not for the screen now.
-        if (!live()) return;
+        if (!live()) return onLeft(answer);
         forgetLinkToken();
         // The code step names this link's account, not one typed earlier in this tab.
         await onAnswer(answer, link.email);
