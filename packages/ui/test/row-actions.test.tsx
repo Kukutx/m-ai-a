@@ -356,10 +356,10 @@ describe("a button that is only an icon, outside a row", () => {
     );
     focusShown(true);
     act(() => button("Send").focus());
+    expect(tip()).toBe("SendWrite a question first");
     fireEvent.click(button("Send"));
     expect(click).not.toHaveBeenCalled();
     expect(button("Send").getAttribute("aria-disabled")).toBe("true");
-    expect(tip()).toBe("SendWrite a question first");
   });
 
   it("does not send its form while it is off", () => {

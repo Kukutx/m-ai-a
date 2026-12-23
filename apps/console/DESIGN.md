@@ -255,14 +255,17 @@ One or two that people use most stay outside, and a delete is last and apart in 
 Where nothing hovers to name an icon (a touch screen of any size, or one as narrow as a phone) only the first action whose
 icon is clear alone (edit, sync, upload, delete, see) stays outside the menu, which names them all. This holds for a row
 with one action too: every row with an icon that is not clear alone gives a `RowMenu`, `touchOnly` when it needs none
-where a pointer hovers. An action that cannot be used now says why (`off`): it keeps its place and the focus, and its
-tooltip has the reason under the name. A page's main action, a dialog's buttons and an action that acts at once on
+where a pointer hovers. A laptop with a touch screen has a mouse first and keeps the icons, so a finger on it reads no
+names. An action that cannot be used now says why (`off`): it keeps its place and the focus, and the reason is under its
+name in the tooltip and in the menu, and describes the button to a screen reader. What is done leaves the menu: the row
+says it in words, which take the focus when the «⋯» goes too. A page's main action, a dialog's buttons and an action that acts at once on
 something important keep their words.
 
 **A button that is only an icon**, outside a row, is an `IconButton` (`icon-button.tsx`): its `name` is its tooltip and
-its accessible name, as a row's; the browser's own tooltip (`title`) is not used for it. Two have no tooltip, only the
-accessible name: the menu's button in the bar at the top, and the X of a dialog or a sheet, where a tooltip would take the
-first Escape for itself and the window would need a second.
+its accessible name, as a row's; the browser's own tooltip (`title`) is not used for it. Three are not: the menu's button
+in the bar at the top and the X of a dialog or a sheet have only the accessible name, and the «?» beside a field
+(`FieldHelp`) keeps the browser's tooltip. In a dialog a tooltip would take the first Escape for itself and the window
+would need a second.
 
 **A row with more than a name** (`apps/console/src/shell/ListRow.tsx`): the actions stand beside the name, and what else
 is said has the whole width under both; from 24rem of the row's own width they stand beside all of it. Insights' three

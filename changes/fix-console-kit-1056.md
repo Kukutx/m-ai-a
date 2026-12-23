@@ -6,7 +6,8 @@
   row, with its name under the pointer, on the keyboard's focus and for a screen reader; the rest is behind «⋯», each
   with its icon and its word, a delete last and apart. On a phone or a tablet, where nothing says an icon's name, only an
   icon that is clear alone (edit, sync, upload, delete, the eye of «Vedi la risposta») stays outside, one a row, and «⋯»
-  has every action in words. «Aggiorna ora» cannot be pressed while an update runs, and its tooltip says so. One
+  has every action in words. «Aggiorna ora» cannot be pressed while an update runs, and says so under the pointer, in the
+  menu and to a screen reader. What was just done is said in the row and is no longer in its menu. One
   action has one icon everywhere: adding to a test set is a list with a plus, no longer a flask, and reactivating a
   customer the power sign, no longer the triangle of «Test». The room this leaves stays empty. «Domande più frequenti» says in one line what its button does, a question already answered says so in words
   with a tick, and a page's main button, a window's buttons and «Approva» keep their words.
