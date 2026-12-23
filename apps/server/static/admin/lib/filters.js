@@ -13,7 +13,21 @@ export function filterField(name, control, { short = false } = {}) {
   return h("label", { class: short ? "filter filter-short" : "filter" }, h("span", { class: "filter-name", text: name }), control);
 }
 
-/** A panel of filters whose choice opens the page again: it is open there too, with the focus where it was. */
+/**
+ * The address of `page` with `change` in its filters, on top of the address now: that is ahead of the page on screen while
+ * the next one is read. `drawn`: every filter with its value here, for when the address is already another page's.
+ */
+export function filterAddress(page, drawn, change) {
+  const now = currentPage() === page ? new URLSearchParams(location.hash.split("?")[1] ?? "") : null;
+  const p = new URLSearchParams();
+  for (const [k, here] of Object.entries(drawn)) {
+    const v = change[k] ?? (now ? now.get(k) : here);
+    if (v) p.set(k, v);
+  }
+  return `#/${page}${p.size ? `?${p}` : ""}`;
+}
+
+/** A panel of filters whose choice opens the page again: it is as it was there too, with the focus where it was. */
 let chosen = null;
 let panels = 0;
 /** Another page meanwhile (the phone's Back): the panel is closed when the first one opens again. */
@@ -28,7 +42,9 @@ const elsewhere = () => {
  * (admin.css .filter-panel).
  *
  * `page`: the panel's name where a choice in it opens the page again; `count`: how many filters are on; `open`: open from
- * the start; `onShow(open)`: told of every change. `listen()` once the panel is in its page.
+ * the start; `onShow(open)`: told of every change. `listen()` once the panel is in its page; `stays()` when a choice
+ * changed the list where it is, so no page is drawn again; `cleared()` before the page is drawn again without filters: the
+ * focus goes to the first one, as the button pressed goes with them.
  */
 export function filterPanel(panel, { page = null, count = 0, open = false, onShow = null, cls = "" } = {}) {
   const inRow = panel.matches(".filter-panel");
@@ -93,24 +109,24 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
     el.addEventListener("keydown", (e) => (tabbed = e.key === "Tab"));
     el.addEventListener("focusout", leave);
   }
-  if (page)
-    panel.addEventListener("change", (e) => {
-      // A field marked `data-stays` changes the list where it is: no page is drawn again to open the panel on.
-      if (!isOpen() || e.target.dataset?.stays !== undefined) return;
-      chosen = { page, field: fields().indexOf(e.target), at: Date.now() };
-      addEventListener("hashchange", elsewhere);
-    }, true);
+  const choose = (field) => {
+    chosen = { page, field, open: isOpen(), at: Date.now() };
+    addEventListener("hashchange", elsewhere);
+  };
+  if (page) panel.addEventListener("change", (e) => isOpen() && choose(fields().indexOf(e.target)), true);
   return {
     button,
     show,
     setCount,
+    stays: () => (chosen = null),
+    cleared: () => choose(0),
     listen: () => {
       document.addEventListener("click", outside, true);
       document.addEventListener("mousedown", pressFrom, true);
       document.addEventListener("keydown", outside);
       const back = page && chosen?.page === page && Date.now() - chosen.at < 10_000 ? chosen : null;
       if (!back) return;
-      show(true);
+      if (back.open) show(true);
       whenShown(panel, () => {
         if (chosen !== back) return;
         chosen = null;

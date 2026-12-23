@@ -9,7 +9,7 @@ import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js"
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
 import { cardColumns } from "../lib/columns.js";
-import { besideTitle, filterPanel } from "../lib/filters.js";
+import { besideTitle, filterAddress, filterPanel } from "../lib/filters.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
@@ -17,9 +17,7 @@ export async function insights(main) {
   // One site or assistant (1.0.51), kept in the URL with the period.
   const f = urlFilters();
   const go = (change) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ days, site: f.site, assistant: f.assistant, ...change })) if (v) p.set(k, v);
-    location.hash = `#/insights?${p}`;
+    location.hash = filterAddress("insights", { days: String(days), site: f.site, assistant: f.assistant }, change);
   };
   const narrow = new URLSearchParams();
   if (f.site) narrow.set("widgetId", f.site);
@@ -47,7 +45,7 @@ export async function insights(main) {
     "div",
     { class: "filter-panel" },
     ...selects,
-    f.site || f.assistant ? h("button", { class: "btn ghost panel-clear", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "" }) }) : null,
+    f.site || f.assistant ? h("button", { class: "btn ghost panel-clear", type: "button", text: tx("Clear filters"), onclick: () => (filtersControl.cleared(), go({ site: "", assistant: "" })) }) : null,
   );
   const filtersControl = filterPanel(filtersBox, { page: "insights", count: [f.site, f.assistant].filter(Boolean).length });
   if (selects.length) besideTitle(main, filtersControl.button);

@@ -118,6 +118,8 @@ test("«Clear filters» in the panels of Insights and of the activity log, while
   await clear().click();
   await expect(shown(page)).not.toHaveAttribute("data-route", /site=/);
   await expect(filtersButton(page)).toHaveText("Filters");
+  await expect(panelOf(page), "still open").toBeVisible();
+  await expect(panelOf(page).locator("select").first()).toBeFocused();
 
   await open(page, "audit");
   await filtersButton(page).click();
@@ -169,6 +171,23 @@ test("Conversations: a channel chosen keeps the period, also after a reload; «C
     await expect(shown(page)).not.toHaveAttribute("data-route", /site=|days=/);
     await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
     await expect(period()).toHaveValue("");
+    await expect(panelOf(page), "still open").toBeVisible();
+    await expect(panelOf(page).getByLabel("Channel")).toBeFocused();
+    // With only a period on; on a wide screen too, where the filters are on the page's row.
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.reload();
+      await expect(period()).toBeAttached();
+      if (width < 600) await filtersButton(page).click();
+      await period().selectOption("7");
+      await expect(page).toHaveURL(/days=7/);
+      await clear().click();
+      await expect(period()).toHaveValue("");
+      await expect(panelOf(page).getByLabel("Channel"), `${width} px`).toBeFocused();
+    }
+    await phone(page);
+    await page.reload();
+    await expect(period()).toBeAttached();
     // A period chosen opens no panel on a later visit: it changed the list where it was.
     await filtersButton(page).click();
     await period().selectOption("1");
@@ -181,11 +200,126 @@ test("Conversations: a channel chosen keeps the period, also after a reload; «C
   }
 });
 
-test("operator hours: with larger text «+» stands at the end of the day's name, never alone on a line", async ({ page }) => {
+/** The answers of `url` wait until `release`; `asked(text)`: once one whose address holds `text` was asked for. */
+async function held(page, url) {
+  const seen = [];
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const wait = async (route) => {
+    seen.push(route.request().url());
+    await gate;
+    await route.fallback();
+  };
+  await page.route(url, wait);
+  return {
+    asked: (text) => expect.poll(() => seen.some((u) => u.includes(text)), `asked for ${text}`).toBe(true),
+    release: async () => (release(), await page.unroute(url, wait)),
+  };
+}
+
+test("filters chosen one after the other while the list is still being read are all kept, in the page and in its address", async ({ page }) => {
+  await phone(page);
+  await twoOfEach(page);
+  const waiting = await oneRequest();
+  const site = seed().widgetId;
+  const drawn = () => expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+  const params = () => page.evaluate(() => Object.fromEntries(new URLSearchParams(location.hash.split("?")[1] ?? "")));
+  const period = () => shown(page).getByLabel("Last activity");
+  const channel = () => panelOf(page).getByLabel("Channel");
+  const assistant = () => panelOf(page).getByLabel("Assistant", { exact: true });
+  const LIST = "**/v1/admin/conversations?*";
+  /** The page, new and without filters, with its panel open. */
+  const fresh = async (view) => {
+    await open(page, "overview");
+    await open(page, view);
+    await filtersButton(page).click();
+    await expect(panelOf(page)).toBeVisible();
+  };
+  try {
+    await signIn(page);
+    await test.step("a channel, then a period", async () => {
+      await fresh("conversations");
+      const list = await held(page, LIST);
+      await channel().selectOption(site);
+      await list.asked(site);
+      await period().selectOption("7");
+      await list.release();
+      await expect.poll(params).toEqual({ site, days: "7" });
+      await drawn();
+      await expect(period()).toHaveValue("7");
+      await expect(channel()).toHaveValue(site);
+      await expect(filtersButton(page)).toHaveText("Filters (2)");
+      await expect(panelOf(page), "still open").toBeVisible();
+      await page.reload();
+      await expect(channel()).toHaveValue(site);
+      await expect(period()).toHaveValue("7");
+    });
+    await test.step("words, then a period before they are searched", async () => {
+      await fresh("conversations");
+      await shown(page).getByRole("searchbox").fill("nothing like this");
+      await period().selectOption("7");
+      await expect.poll(params).toEqual({ q: "nothing like this", days: "7" });
+      await expect(shown(page).locator(".cv-list")).toContainText("No conversation matches.");
+      await drawn();
+      await expect(shown(page).locator(".cv-list .cell-btn")).toHaveCount(0);
+      await expect(shown(page).getByRole("searchbox")).toHaveValue("nothing like this");
+      await expect(period()).toHaveValue("7");
+    });
+    await test.step("a period, a channel, then an assistant", async () => {
+      await fresh("conversations");
+      await period().selectOption("30");
+      const list = await held(page, LIST);
+      await channel().selectOption(site);
+      await list.asked(site);
+      await assistant().selectOption({ index: 1 });
+      const one = await assistant().inputValue();
+      await list.release();
+      await expect.poll(params).toEqual({ site, assistant: one, days: "30" });
+      await drawn();
+      await expect(channel()).toHaveValue(site);
+      await expect(assistant()).toHaveValue(one);
+      await expect(period()).toHaveValue("30");
+    });
+    await test.step("words, then «Clear filters» before they are searched", async () => {
+      await fresh("conversations");
+      await period().selectOption("7");
+      await shown(page).getByRole("searchbox").fill("nothing like this");
+      const list = await held(page, LIST);
+      await panelOf(page).getByRole("button", { name: "Clear filters" }).click();
+      await list.asked("limit=50");
+      await channel().selectOption(site);
+      await list.release();
+      await expect.poll(params).toEqual({ site });
+      await drawn();
+      await expect(shown(page).getByRole("searchbox")).toHaveValue("");
+      await expect(channel()).toHaveValue(site);
+      await expect(period()).toHaveValue("");
+    });
+    for (const [view, url] of [["insights", "**/v1/admin/insights?*"], ["inbox", LIST]])
+      await test.step(`${view}: a channel, then an assistant`, async () => {
+        await fresh(view);
+        const list = await held(page, url);
+        await channel().selectOption(site);
+        await list.asked(site);
+        await assistant().selectOption({ index: 1 });
+        const one = await assistant().inputValue();
+        await list.release();
+        await expect.poll(params).toMatchObject({ site, assistant: one });
+        await drawn();
+        await expect(channel()).toHaveValue(site);
+        await expect(assistant()).toHaveValue(one);
+        await expect(filtersButton(page)).toHaveText("Filters (2)");
+      });
+  } finally {
+    await waiting.remove();
+  }
+});
+
+test("operator hours: with larger text «+» stands at the end of the day's name, never alone on a line, and covers nothing", async ({ page }) => {
   await phone(page);
   const before = await (await page.request.get("/v1/admin/operator-hours", { headers: headers() })).json();
   const day = [{ from: "09:00", to: "13:00" }];
-  const res = await page.request.put("/v1/admin/operator-hours", { headers: headers(), data: { hours: { timeZone: "Europe/Rome", weekly: { mon: day, tue: [...day, { from: "14:00", to: "17:00" }], wed: day, thu: day, fri: day, sat: [], sun: [] }, exceptions: [], outsideHours: "contact", message: null } } });
+  const res = await page.request.put("/v1/admin/operator-hours", { headers: headers(), data: { hours: { timeZone: "Europe/Rome", weekly: { mon: day, tue: [...day, { from: "14:00", to: "17:00" }], wed: day, thu: day, fri: day, sat: [], sun: [] }, exceptions: [{ date: "2030-12-24", yearly: true, ranges: day, note: "" }], outsideHours: "contact", message: null } } });
   expect(res.status(), await res.text()).toBe(200);
   try {
     await signIn(page, { lang: "it" });
@@ -193,7 +327,7 @@ test("operator hours: with larger text «+» stands at the end of the day's name
     /** Each day: whether «+» shares its line with the day's name, and whether with the last time. */
     const days = () =>
       shown(page)
-        .locator(".hours-day")
+        .locator(".hours-day:not(.hours-special)")
         .evaluateAll((all) =>
           all.map((d) => {
             const mid = (el) => (el ? el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 : null);
@@ -206,6 +340,29 @@ test("operator hours: with larger text «+» stands at the end of the day's name
     await expect.poll(days).toEqual(Array(7).fill("times"));
     await textSize(page, 20);
     await expect.poll(days).toEqual(Array(7).fill("name"));
+    /** The controls and the days' names that a «+» stands on, and the special days whose «+» is over their times. */
+    const wrong = () =>
+      shown(page).locator(".hours-schedule").evaluate((schedule) => {
+        const words = [...schedule.querySelectorAll(".hours-day>strong")].map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return { name: el.textContent, box: range.getBoundingClientRect() };
+        });
+        const controls = [...schedule.querySelectorAll("button,select,input,label")].filter((el) => el.checkVisibility()).map((el) => ({ el, name: el.getAttribute("aria-label") ?? el.textContent, box: el.getBoundingClientRect() }));
+        return [...schedule.querySelectorAll(".hours-ranges>.row-act")].flatMap((add) => {
+          const a = add.getBoundingClientRect();
+          const on = [...controls, ...words].filter(({ el, box: b }) => el !== add && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1);
+          const early = add.closest(".hours-special") && a.top < add.parentElement.getBoundingClientRect().top - 1;
+          return [...on.map(({ name }) => `${add.getAttribute("aria-label")} on ${name}`), ...(early ? [`${add.getAttribute("aria-label")} over its times`] : [])];
+        });
+      });
+    for (const [width, size] of [[360, 16], [360, 20], [360, 28], [360, 32], [390, 20], [390, 32], [412, 32]]) {
+      await page.setViewportSize({ width, height: 800 });
+      await textSize(page, size);
+      await expect.poll(wrong, `${width} px, text at ${size} px`).toEqual([]);
+    }
+    await phone(page);
+    await textSize(page, 20);
     await shown(page).getByRole("button", { name: /Lunedì/ }).last().click();
     await expect(shown(page).locator(".hours-day").first().locator(".hours-range")).toHaveCount(2);
   } finally {

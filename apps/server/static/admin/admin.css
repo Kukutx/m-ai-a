@@ -1154,11 +1154,13 @@ select.hours-time{width:calc(5ch + 48px);flex:none}
 .hours-special>.hours-remove{grid-area:remove;justify-self:start}
 @container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}.hours-range select.hours-time{width:calc(5ch + 30px);padding-inline:2px 0}}
 /* Where a day's times, their × and «+» have not the room for one line (a phone with larger text), «+» stands at the end of
-   the day's name, rather than alone on a line of its own. Measured in em: the text's size is what takes the room. */
+   the day's name, rather than alone on a line of its own. Measured in em: the text's size is what takes the room. The
+   name's line is as tall as «+», which grows with the text. A special day keeps «+» with its times: beside its date it
+   would read as one more day. */
 @container (max-width:17.5em){
-  .hours-day{position:relative}
-  .hours-day>strong{display:flex;align-items:center;min-height:44px;padding-inline-end:52px}
-  .hours-day>.hours-ranges>.row-act{position:absolute;top:8px;inset-inline-end:0}
+  .hours-day:not(.hours-special){position:relative;--row-action-h:max(44px,2.25rem)}
+  .hours-day:not(.hours-special)>strong{display:flex;align-items:center;min-height:var(--row-action-h);padding-inline-end:calc(var(--row-action-h) + 8px)}
+  .hours-day:not(.hours-special)>.hours-ranges>.row-act{position:absolute;top:8px;inset-inline-end:0}
 }
 @container (min-width:64rem){.hours-special{grid-template-columns:11rem minmax(0,1fr) minmax(10rem,16rem) auto;grid-template-areas:"date hours note remove" "yearly hours . ."}}
 @container (max-width:520px){.hours-special{grid-template-areas:"date" "yearly" "hours" "note" "remove"}}

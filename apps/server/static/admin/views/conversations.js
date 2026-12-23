@@ -5,7 +5,7 @@ import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js"
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
-import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
+import { besideTitle, filterAddress, filterField, filterPanel } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
@@ -76,26 +76,33 @@ export async function conversations(main) {
   // The period is in the URL too (1.0.59), so another filter, which draws the page again, keeps it.
   const days = PERIODS().some(([v]) => v === f.params.get("days")) ? f.params.get("days") : "";
   const src = await sources();
-  const address = (change) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: search.value.trim(), days: period.value, ...change })) if (v) p.set(k, v);
-    return `#/conversations${p.size ? `?${p}` : ""}`;
-  };
+  const address = (change) => filterAddress("conversations", { site: f.site, assistant: f.assistant, q: "", days: period.value }, { q: search.value.trim(), ...change });
   const go = (change) => {
+    // What is typed goes with it.
+    clearTimeout(typing);
     location.hash = address(change);
   };
   const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people") });
   let typing;
   search.addEventListener("input", () => {
     clearTimeout(typing);
-    // Not once this page has gone: who went elsewhere meanwhile is not brought back.
-    typing = setTimeout(() => search.isConnected && go({}), 500);
+    // Who went to another page meanwhile is not brought back; a list drawn again meanwhile still gets the words.
+    typing = setTimeout(() => location.hash.startsWith("#/conversations") && go({}), 500);
   });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({})));
-  // A period filters what is loaded: nothing is read again, so the address follows without a new page.
+  search.addEventListener("keydown", (e) => e.key === "Enter" && go({}));
+  // A period filters what is loaded: nothing is read again, so the address follows without a new page. Not while another
+  // list is being read or words wait to be searched: then the page drawn next has them all.
+  const choosePeriod = () => {
+    const page = main.closest(".page");
+    if (page.dataset.route !== location.hash || page.parentElement.querySelector(":scope>.pending") || search.value.trim() !== f.q) return go({ days: period.value });
+    filtersControl.stays();
+    history.replaceState(history.state, "", address({ days: period.value }));
+    page.dataset.route = location.hash;
+    filter();
+  };
   const period = h(
     "select",
-    { "data-stays": "", onchange: () => (history.replaceState(history.state, "", address({})), filter()) },
+    { onchange: choosePeriod },
     PERIODS().map(([v, t]) => h("option", { value: v, text: t, selected: v === days })),
   );
   const status = h("span", { class: "small muted", "aria-live": "polite" });
@@ -204,7 +211,7 @@ export async function conversations(main) {
     // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
     h(
       "button",
-      { class: `btn ghost cv-clear${f.query || days ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "", days: "" }) },
+      { class: `btn ghost cv-clear${f.query || days ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => ((search.value = ""), filtersControl.cleared(), go({ site: "", assistant: "", days: "" })) },
       h("span", { class: "cv-clear-x", "aria-hidden": "true", text: "×" }),
       h("span", { class: "cv-clear-text", text: tx("Clear filters") }),
     ),
