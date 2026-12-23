@@ -1,0 +1,38 @@
+### Changed
+
+- **A newer version of the console is offered in the console's frame.** On a computer a row over **Help** in the side menu:
+  a press reloads the page, asking first about unsaved changes, and its × puts it off for that version. In the menu folded
+  to its icons, in a menu without room for one more row, and on a phone (in the bar at the top) it is an icon with a dot,
+  which opens a small panel with **Reload** and **Later**. It was a line at the top of the page, and pushed down what one was
+  reading or about to press.
+- **Conversations has one Export on a computer too**, as Overview and the phone have: a button whose menu names the two
+  formats, CSV and NDJSON, for the last 30 days.
+- **After a save, widgets and assistants say «Saved at 21:45»**, an assistant with its version, without repeating the name:
+  one line on a phone.
+
+### Fixes
+
+- **Whoever signs in at the provider's console by mistake is told where they are.** With `CONSOLE_PREVIEW=platform` a
+  customer's person was sent to the classic sign-in page, empty and without a word. It now says «This is your organization's
+  console: sign in here.», the same for a key, a password and a code. Who may enter where does not change.
+- **A save is said once.** The message at the bottom covered the readiness check that opens after a widget or an assistant is
+  saved, which itself begins with «Saved». It shows only where no such window opens.
+- **A long name shows from its start** when a widget, an assistant or any other window opens on its name. What one types still
+  goes on at its end.
+- **In a conversation's window on a phone the visitor's code stays whole**, on as many lines as it needs, and **Details** beside
+  an answer is a word, as in the Inbox.
+
+## Per i clienti
+
+### Modifiche
+
+- **La nuova versione della console si annuncia nel menu, senza spostare la pagina.** Sul computer è una riga sopra **Aiuto**:
+  un clic ricarica la pagina, la × rimanda. Sul telefono è un'icona nella barra in alto, che apre **Ricarica** e **Più tardi**.
+- **In Conversazioni c'è un solo pulsante Esporta**, come in Panoramica: i formati CSV e NDJSON sono nel suo menu.
+
+### Correzioni
+
+- **Dopo un salvataggio il messaggio in basso non copre più l'elenco di ciò che manca** per pubblicare un widget o un assistente.
+- **I nomi lunghi si leggono dall'inizio** quando apri un widget o un assistente.
+- **Sul telefono il codice del visitatore si legge per intero** nella finestra di una conversazione.
+- **Se accedi alla console sbagliata, la pagina di accesso ti dice dove sei** e che puoi accedere lì.

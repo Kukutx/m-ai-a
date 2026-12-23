@@ -81,7 +81,8 @@ test("the offer moves nothing: a row where the menu has room over «Help», else
   await expect(icon).toBeHidden();
   await row.getByRole("button", { name: "Later" }).click();
 
-  // A window as tall as the menu's own content: no room for a row.
+  // A window as tall as the menu's own content (whose rows are closer in a low window): no room for a row.
+  await page.setViewportSize({ width: 1366, height: 800 });
   const needs = await page.locator(".side").evaluate((menu) => Math.ceil(menu.getBoundingClientRect().height - menu.querySelector(".side-foot").getBoundingClientRect().height + [...menu.querySelectorAll(".side-foot>*")].reduce((sum, el) => sum + el.getBoundingClientRect().height, 0)));
   await page.setViewportSize({ width: 1366, height: needs + 4 });
   await offerMovesNothing(page, () => offer("99.0.1"), icon);
