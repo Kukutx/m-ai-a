@@ -2,7 +2,7 @@
 // without it; on, a band above the box, the box on the picture as wide as the page less its gutters, a footer after it,
 // on a computer; on a phone with the text at 125 % the bar at the top is the band, with no picture and no box. Never on
 // the sign-in page. The frame's look is @m-ai-a/tokens/frame.css, the classic console's too.
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 import { barStates } from "./frame-bar.js";
 
@@ -37,10 +37,7 @@ async function setFrame(request, data) {
 
 async function signIn(page) {
   await page.goto(`${origin}/console/overview`);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await expect(field).toBeHidden();
@@ -115,7 +112,7 @@ test("off, the console is as without the frame; on, a band, the box on the pictu
   // Signing out: the sign-in page has no frame.
   await page.getByRole("button", { name: KEY_ACCOUNT }).click();
   await page.getByRole("menuitem", { name: SIGN_OUT }).click();
-  await expect(page.locator("#signin-key").or(page.getByRole("button", { name: /admin key|chiave di amministrazione/i })).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^(Sign in|Accedi)$/ })).toBeVisible();
   await expect(html).not.toHaveAttribute("data-console-frame");
   await expect(page.locator(".cf-band, .cf-foot, .cf-box")).toHaveCount(0);
 });

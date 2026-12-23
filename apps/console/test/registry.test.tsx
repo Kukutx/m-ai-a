@@ -163,17 +163,18 @@ describe("a page downloaded when opened", () => {
     expect(download).toHaveBeenCalledOnce();
   });
 
-  it("says under its title that it could not be downloaded, with a way to reload, trying only once", async () => {
+  it("says under its title that it could not be downloaded, with a way to reload, after a second try", async () => {
     const download = vi.spyOn(PAGES.get("widgets")!, "load").mockRejectedValue(new TypeError("Failed to fetch dynamically imported module: /console/assets/WidgetsPage-x.js"));
     const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     open(widgets);
-    expect(await screen.findByText("This page could not be loaded")).toBeTruthy();
+    // The second try comes a second after the first.
+    expect(await screen.findByText("This page could not be loaded", {}, { timeout: 5_000 })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Widgets");
     expect(screen.getByRole("alert").textContent).toContain("Reload the page to try again.");
     fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
     expect(reload).toHaveBeenCalledOnce();
-    expect(download).toHaveBeenCalledOnce();
+    expect(download).toHaveBeenCalledTimes(2);
   });
 
   it("leaves a fault of the page itself to the router, not taken for a failed download", async () => {
@@ -192,7 +193,8 @@ describe("a page downloaded when opened", () => {
     await waitFor(() => expect(download).toHaveBeenCalledOnce());
     await new Promise((r) => setTimeout(r, 0));
     open(widgets);
-    expect(await screen.findByRole("heading", { name: "Widgets, downloaded" })).toBeTruthy();
+    // The second try comes a second after the first.
+    expect(await screen.findByRole("heading", { name: "Widgets, downloaded" }, { timeout: 5_000 })).toBeTruthy();
     expect(download).toHaveBeenCalledTimes(2);
   });
 

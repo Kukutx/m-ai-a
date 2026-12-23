@@ -6,7 +6,7 @@
 // make a row a screen tall. Nothing moves by itself, nor beside a control that is pressed.
 // The rules without a browser: apps/console/test/conversations-insights.test.tsx.
 import { devices } from "@playwright/test";
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -90,10 +90,7 @@ async function filled(page, { rated = 3 } = {}) {
 async function openInsights(page) {
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();

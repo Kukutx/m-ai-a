@@ -3,6 +3,7 @@
 // clean, "Forgot password?" asks for a link to this console, a set-password link opens its own step and leaves the
 // address bar, each step puts focus on its heading, and the page says what the console is once, with no label pill,
 // step picture or greeting beside the mascot.
+import { startAuthentication, WebAuthnAbortService } from "@simplewebauthn/browser";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,9 +16,11 @@ import { SessionProvider } from "../src/session/session";
 import { AuthLayout, SignInPreview, type SignInLook } from "../src/signin/AuthLayout";
 import { SignIn } from "../src/signin/SignIn";
 
+vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: vi.fn(), WebAuthnAbortService: { cancelCeremony: vi.fn() } }));
+
 const METHODS: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false };
 const json = (body: unknown, status = 200) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const refused = (status: number, reason: string) => json({ error: { code: "x", message: "x", details: { reason } } }, status);
+const refused = (status: number, reason: string, details = {}) => json({ error: { code: "x", message: "x", details: { reason, ...details } } }, status);
 
 type Answer = (body: Record<string, unknown>) => Response | Promise<Response>;
 /** An answer the test sends when it chooses (a slow connection). */
@@ -43,9 +46,9 @@ function server(answers: Record<string, Answer>) {
   return calls;
 }
 
-const signIn = () =>
+const signIn = (lang: "en" | "it" = "en") =>
   render(
-    <I18nProvider initial="en" catalogs={CATALOGS}>
+    <I18nProvider initial={lang} catalogs={CATALOGS}>
       <ThemeProvider>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <SessionProvider>
@@ -55,6 +58,9 @@ const signIn = () =>
       </ThemeProvider>
     </I18nProvider>,
   );
+
+/** The lines read with a field, in their order. */
+const described = (el: HTMLElement) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent);
 
 const passwordSignIn = async (email = "sam@example.com") => {
   fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: email } });
@@ -71,6 +77,60 @@ afterEach(() => {
   history.replaceState(null, "", "/console/");
 });
 
+describe("a refused password", () => {
+  it("marks its field, with the focus, until it is typed in again; a server that does not answer marks nothing", async () => {
+    let answer: () => Response = () => refused(401, "sign_in_failed");
+    server({ "/auth/password": () => answer() });
+    signIn();
+    await passwordSignIn();
+    const password = screen.getByLabelText("Password");
+    expect((await screen.findByRole("alert")).textContent).toContain("E-mail or password is wrong");
+    await waitFor(() => expect(document.activeElement).toBe(password));
+    expect(password.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(password, { target: { value: "another quiet bookshelf" } });
+    expect(password.getAttribute("aria-invalid")).toBeNull();
+    // In the classic console's words.
+    answer = () => json({ error: { code: "busy", message: "x", details: { reason: "password_queue" } } }, 503);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/^The server is busy\. Try again in a moment\./));
+    expect(password.getAttribute("aria-invalid")).toBeNull();
+    answer = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The server cannot be reached. Check the connection and try again."));
+  });
+});
+
+describe("a field left empty", () => {
+  it.each([
+    ["en", "Fill in this field.", "Enter an e-mail address, such as name@example.com.", "Password", "Sign in"],
+    ["it", "Compila questo campo.", "Inserisci un indirizzo e-mail, ad esempio nome@example.com.", "Password", "Accedi"],
+  ] as const)("is said under it in the page's language (%s), the first one with the focus, and nothing is sent", async (lang, empty, address, passwordName, submit) => {
+    const calls = server({ "/auth/password": () => refused(401, "sign_in_failed") });
+    signIn(lang);
+    const email = await screen.findByLabelText("E-mail");
+    const password = screen.getByLabelText(passwordName);
+    password.focus();
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    expect([described(email), described(password)]).toEqual([[empty], [empty]]);
+    expect([email, password].map((f) => f.getAttribute("aria-invalid"))).toEqual(["true", "true"]);
+    expect(document.activeElement).toBe(email);
+    // Typed in: its mark goes, the other one's stays.
+    fireEvent.input(email, { target: { value: "sam" } });
+    expect([described(email), described(password)]).toEqual([[], [empty]]);
+    expect(email.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.input(password, { target: { value: "a quiet bookshelf in the corner" } });
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    expect([described(email), described(password)]).toEqual([[address], []]);
+    expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
+    fireEvent.input(email, { target: { value: "sam@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    await screen.findByRole("alert");
+    expect(calls.filter((c) => c.path === "/auth/password")).toHaveLength(1);
+  });
+});
+
 describe("the code step", () => {
   it("names the account with a way back to another, and starts the recovery code clean after a wrong app code", async () => {
     server({
@@ -82,13 +142,13 @@ describe("the code step", () => {
     const code = await screen.findByLabelText("Verification code");
     expect(screen.getByText("sam@example.com")).toBeTruthy();
     fireEvent.change(code, { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    await screen.findByText(/Check that the time on your phone is correct/);
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    await screen.findByText(/Check that your phone's time is correct/);
     expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
     const recovery = await screen.findByLabelText("Recovery code");
-    expect(screen.queryByText(/Check that the time on your phone is correct/)).toBeNull();
+    expect(screen.queryByText(/Check that your phone's time is correct/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(recovery.getAttribute("aria-invalid")).toBeNull();
     // And back: the app's way is clean too.
@@ -101,13 +161,189 @@ describe("the code step", () => {
   });
 });
 
+describe("a password for more than one organization", () => {
+  it.each([
+    ["to choose", { organizations: [{ id: "ten_1", name: "Northwind" }, { id: "ten_2", name: "Fabrikam" }] }, () => screen.getByRole("radio", { name: "Northwind" })],
+    ["to write", {}, () => screen.getByLabelText("Organization id")],
+  ])("puts the focus on the organization %s, however late it is drawn", async (_, details, field) => {
+    server({ "/auth/password": () => refused(409, "tenant_required", details) });
+    // The next frame comes before the choice: nothing to focus yet.
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    signIn();
+    await passwordSignIn();
+    await screen.findByText(/work in more than one organization/);
+    expect(document.activeElement).toBe(field());
+  });
+});
+
+describe("a passkey", () => {
+  /** A browser with passkeys, its prompt answered by `prompt`. */
+  const browser = (prompt: () => Promise<unknown>) => {
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("PublicKeyCredential", class {});
+    return vi.mocked(startAuthentication).mockReset().mockImplementation(prompt as never);
+  };
+  const refusedPrompt = (name: string) => () => Promise.reject(Object.assign(new Error("x"), { name }));
+  const codeStep = async (methods: string[], answers: Record<string, Answer> = {}) => {
+    const calls = server({
+      "/auth/password": () => json({ next: "second-factor", pending: "p1", methods }),
+      "/auth/passkey/options": () => json({ challenge: "c1", allowCredentials: [{ id: "k1", type: "public-key" }] }),
+      ...answers,
+    });
+    signIn();
+    await passwordSignIn();
+    await screen.findByRole("heading", { name: "Two-step verification" });
+    return calls;
+  };
+  const button = (name: string) => screen.queryByRole("button", { name });
+
+  it("is the first way for an account without an authenticator app, with the focus, and signs in", async () => {
+    const prompt = browser(() => Promise.resolve({ id: "k1", response: {} }));
+    const calls = await codeStep(["passkey", "recovery"], { "/auth/passkey": () => json({ next: "done", token: "t1", recoveryCodes: ["AAAA-BBBB-CCCC"] }) });
+    expect(screen.getByText("Confirm with your passkey to finish signing in.")).toBeTruthy();
+    expect([screen.queryByLabelText("Recovery code"), screen.queryByLabelText("Verification code")]).toEqual([null, null]);
+    expect(document.activeElement).toBe(button("Use a passkey"));
+    fireEvent.click(button("Use a passkey")!);
+    // The answer goes on as after a code (here, recovery codes to save).
+    await screen.findByText("AAAA-BBBB-CCCC");
+    expect(prompt.mock.calls[0]![0].optionsJSON).toMatchObject({ challenge: "c1" });
+    expect(calls.filter((c) => c.path.startsWith("/auth/passkey"))).toEqual([
+      { path: "/auth/passkey/options", body: { pending: "p1" } },
+      { path: "/auth/passkey", body: { pending: "p1", response: { id: "k1", response: {} } } },
+    ]);
+  });
+
+  it("stands under the authenticator app's code, and leaves room for a recovery code", async () => {
+    browser(() => new Promise(() => undefined));
+    await codeStep(["totp", "passkey", "recovery"]);
+    expect(document.activeElement).toBe(screen.getByLabelText("Verification code"));
+    expect([button("Use a passkey"), button("Use a recovery code")].map(Boolean)).toEqual([true, true]);
+    fireEvent.click(button("Use a recovery code")!);
+    expect(await screen.findByLabelText("Recovery code")).toBeTruthy();
+    expect(button("Use a passkey")).not.toBeNull();
+  });
+
+  it.each([
+    ["in a browser without passkeys", ["passkey", "recovery"], () => undefined],
+    ["for an account without one", ["totp", "recovery"], () => browser(() => Promise.resolve({}))],
+  ])("is not offered %s", async (_, methods, ready) => {
+    ready();
+    await codeStep(methods);
+    expect(button("Use a passkey")).toBeNull();
+    expect(screen.getByLabelText(methods.includes("totp") ? "Verification code" : "Recovery code")).toBeTruthy();
+  });
+
+  it.each([
+    ["closed by the person", refusedPrompt("NotAllowedError"), undefined, "The passkey was not used. Try again, or use another way."],
+    ["not accepted", () => Promise.resolve({}), () => refused(401, "code_wrong", { left: 3 }), "The passkey was not accepted. Try again, or use another way."],
+    ["not accepted, one try left", () => Promise.resolve({}), () => refused(401, "code_wrong", { left: 1 }), "Last try: if the next code is wrong too, you will have to start the sign-in again.The passkey was not accepted. Try again, or use another way."],
+  ])("%s: says so, marks no field, and has the focus again", async (_, prompt, answer, words) => {
+    browser(prompt);
+    await codeStep(["totp", "passkey"], answer ? { "/auth/passkey": answer } : {});
+    fireEvent.click(button("Use a passkey")!);
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(button("Use a passkey")));
+  });
+
+  it("leaves with the browser's prompt when a recovery code is chosen instead, before it comes and while it is open", async () => {
+    const options = later();
+    let closed!: (e: Error) => void;
+    const prompt = browser(() => new Promise((_, no) => (closed = no)));
+    const cancel = vi.mocked(WebAuthnAbortService.cancelCeremony).mockReset().mockImplementation(() => closed(Object.assign(new Error("x"), { name: "AbortError" })));
+    await codeStep(["passkey", "recovery"], { "/auth/passkey/options": () => options.answer });
+    // Before the prompt: it does not come afterwards.
+    fireEvent.click(button("Use a passkey")!);
+    fireEvent.click(button("Use a recovery code")!);
+    const recovery = await screen.findByLabelText("Recovery code");
+    options.send(json({ challenge: "c1" }));
+    await waitFor(() => expect(button("Use a passkey")).toHaveProperty("disabled", false));
+    expect(prompt).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(recovery);
+    // While it is open: it is closed with the step.
+    fireEvent.click(button("Use a passkey")!);
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    fireEvent.click(button("Change account")!);
+    expect(await screen.findByLabelText("E-mail")).toBeTruthy();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a sign-in that is over", () => {
+  const TOTP = { secret: "ABCD EFGH IJKL MNOP", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml;base64,PHN2Zy8+" };
+  /** The step keeps its message and offers one thing: the way back, focused, to the sign-in with the address in it. */
+  const onlyWayBack = async (words: RegExp) => {
+    expect((await screen.findByRole("alert")).textContent).toMatch(words);
+    const buttons = [...document.querySelectorAll<HTMLElement>(".signin-card button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["Back to sign-in"]);
+    expect(document.activeElement).toBe(buttons[0]);
+    for (const field of document.querySelectorAll<HTMLInputElement>(".signin-card input")) expect(field.disabled).toBe(true);
+    fireEvent.click(buttons[0]!);
+    expect(((await screen.findByLabelText("E-mail")) as HTMLInputElement).value).toBe("sam@example.com");
+    expect(screen.queryByRole("alert")).toBeNull();
+  };
+
+  it("after too many wrong codes, which the last try says first", async () => {
+    let tries = 0;
+    server({
+      "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp", "recovery"] }),
+      "/auth/second-factor": () => (tries++ ? refused(410, "too_many_codes") : refused(401, "code_wrong", { left: 1 })),
+    });
+    signIn();
+    await passwordSignIn();
+    const code = await screen.findByLabelText("Verification code");
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Last try: .*The code is wrong/);
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    await screen.findByText(/Too many wrong codes/);
+    expect(screen.getByText("sam@example.com")).toBeTruthy();
+    await onlyWayBack(/Too many wrong codes. For your safety, sign in again from the start/);
+  });
+
+  it("while two-step verification is set up", async () => {
+    let expired = true;
+    server({
+      "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2026-12-29T10:00:00Z" }),
+      "/auth/setup/totp": () => (expired ? refused(410, "pending_expired") : json(TOTP)),
+      "/auth/setup/totp/confirm": () => refused(409, "factor_added"),
+    });
+    signIn();
+    await passwordSignIn();
+    fireEvent.click(await screen.findByRole("button", { name: "Authenticator app" }));
+    await onlyWayBack(/This sign-in has expired/);
+
+    expired = false;
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Authenticator app" }));
+    fireEvent.change(await screen.findByLabelText("Enter the 6-digit code it shows"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await onlyWayBack(/two-step verification was set up meanwhile/);
+    // The key of a set-up that is over is of no use.
+    expect(screen.queryByText(TOTP.secret)).toBeNull();
+  });
+});
+
+describe("the set-up of two-step verification", () => {
+  it("says why it is asked again, what the app does, and until when it can wait", async () => {
+    server({ "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true }) });
+    signIn();
+    await passwordSignIn();
+    expect((await screen.findByText("Your two-step verification was reset: set it up again.")).closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText("An app on your phone that shows a new 6-digit code every 30 seconds.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Later \(due by 12\/29\/2026/ })).toBeTruthy();
+  });
+});
+
 describe("an answer that comes late", () => {
   const toCodeStep = async (answers: Record<string, Answer>) => {
     server({ "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp", "recovery"] }), ...answers });
     signIn();
     await passwordSignIn();
     fireEvent.change(await screen.findByLabelText("Verification code"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
   };
 
   it("for an app code does not put its error on the recovery code chosen meanwhile", async () => {
@@ -116,8 +352,8 @@ describe("an answer that comes late", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
     const recovery = await screen.findByLabelText("Recovery code");
     slow.send(refused(401, "code_wrong"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Verify" }).hasAttribute("disabled")).toBe(false));
-    expect(screen.queryByText(/Check that the time on your phone is correct/)).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Verify and sign in" }).hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByText(/Check that your phone's time is correct/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(recovery.getAttribute("aria-invalid")).toBeNull();
   });
@@ -151,12 +387,84 @@ describe("focus", () => {
     });
     signIn();
     await passwordSignIn();
-    const setUp = await screen.findByRole("button", { name: "Set up the authenticator app" });
+    const setUp = await screen.findByRole("button", { name: "Authenticator app" });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Set up two-step verification" })));
     setUp.focus();
     fireEvent.click(setUp);
-    const heading = await screen.findByRole("heading", { level: 1, name: "Set up the authenticator app" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "Authenticator app" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+});
+
+describe("the first step", () => {
+  it("has the admin key folded under the other ways, its line read with its field, and says there when it is refused", async () => {
+    const calls = server({ "/v1/admin/me": () => refused(401, "unauthorized") });
+    signIn();
+    const key = await screen.findByLabelText("Admin key");
+    const fold = key.closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(described(key)).toEqual(["Your administrator gives you the key. It is not kept in this browser."]);
+    fold.open = true;
+    const calledBefore = calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with key" }));
+    expect((await screen.findByText("Enter the admin key.")).closest("details")).toBe(fold);
+    expect(document.activeElement).toBe(key);
+    expect(calls).toHaveLength(calledBefore);
+    fireEvent.change(key, { target: { value: "ga_admin_wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with key" }));
+    const alert = await screen.findByText("This key is wrong or has been revoked. Check it, or ask your administrator for a new one.");
+    expect(fold.contains(alert)).toBe(true);
+    // Between the field and the button, as in the classic console.
+    expect(alert.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(alert.compareDocumentPosition(screen.getByRole("button", { name: "Sign in with key" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fold.open).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(key));
+    expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
+  });
+
+  it("offers the organizations one password opens, to choose by name", async () => {
+    let first = true;
+    const calls = server({
+      "/auth/password": () => {
+        if (!first) return json({ next: "second-factor", pending: "p1", methods: ["totp"] });
+        first = false;
+        return json({ error: { code: "x", message: "x", details: { reason: "tenant_required", organizations: [{ id: "ten_1", name: "Example" }, { id: "ten_2", name: "Example Two" }] } } }, 409);
+      },
+    });
+    signIn();
+    await passwordSignIn();
+    const two = await screen.findByRole("radio", { name: "Example Two" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Example" })));
+    fireEvent.click(two);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByLabelText("Verification code");
+    expect(calls.filter((c) => c.path === "/auth/password").map((c) => c.body.tenant)).toEqual([undefined, "ten_2"]);
+  });
+
+  it("asks an older server's organization once, with the field's own line, and goes to that field", async () => {
+    server({ "/auth/password": () => refused(400, "tenant_required") });
+    signIn();
+    await passwordSignIn();
+    const org = await screen.findByLabelText("Organization id");
+    expect(described(org)).toEqual(["Ask your administrator."]);
+    expect(screen.getByText("This e-mail and password work in more than one organization: enter the organization id.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(org));
+  });
+
+  it("has the address again after Back to sign-in, and none after Change account", async () => {
+    server({ "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp"] }) });
+    signIn();
+    await passwordSignIn();
+    await screen.findByLabelText("Verification code");
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign-in" }));
+    expect(((await screen.findByLabelText("E-mail")) as HTMLInputElement).value).toBe("sam@example.com");
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByLabelText("Verification code");
+    fireEvent.click(screen.getByRole("button", { name: "Change account" }));
+    expect(((await screen.findByLabelText("E-mail")) as HTMLInputElement).value).toBe("");
   });
 });
 
@@ -242,7 +550,7 @@ describe("a set-password link", () => {
     signIn();
     await screen.findByRole("heading", { level: 1, name: "This link no longer works" });
     fireEvent.click(screen.getByRole("button", { name: "Ask for a new link" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Set a new password" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Forgot password?" })).toBeTruthy();
     expect(sessionStorage.length).toBe(0);
   });
 
@@ -298,5 +606,33 @@ describe("the page around the steps", () => {
     for (const text of ["Welcome!", "Welcome back!", "One more step"]) expect(screen.queryByText(text)).toBeNull();
     expect(document.querySelector('[data-slot="badge"]')).toBeNull();
     expect(document.querySelector('[data-slot="icon-tile"]')).toBeNull();
+  });
+
+  it("puts the installation's background in the panel beside the form, with or without a picture, never on the page", () => {
+    const BACK = "/immagini/sfondo.png";
+    const page = () => document.querySelector(".signin-page")!;
+    show(look({ background: BACK, mascot: MASCOT }));
+    expect(page().querySelector(".signin-panel img")?.getAttribute("src")).toBe(MASCOT);
+    expect((page() as HTMLElement).style.getPropertyValue("--signin-background")).toContain(BACK);
+    expect([...page().classList].filter((c) => c.includes("bg-"))).toEqual([]);
+    cleanup();
+    show(look({ background: BACK }));
+    expect(page().querySelector(".signin-panel")).toBeTruthy();
+    cleanup();
+    // Neither: no empty panel.
+    show(look({}));
+    expect(page().querySelector(".signin-panel")).toBeNull();
+    expect(page().hasAttribute("data-panel")).toBe(false);
+  });
+
+  it("goes without a picture that does not load: its background stays, or the panel goes", () => {
+    show(look({ background: "/immagini/sfondo.png", mascot: MASCOT }));
+    fireEvent.error(document.querySelector(".signin-panel img")!);
+    expect(document.querySelector(".signin-panel")).toBeTruthy();
+    expect(document.querySelector(".signin-panel img")).toBeNull();
+    cleanup();
+    show(look({ mascot: MASCOT }));
+    fireEvent.error(document.querySelector(".signin-panel img")!);
+    expect(document.querySelector(".signin-panel")).toBeNull();
   });
 });

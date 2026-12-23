@@ -152,10 +152,14 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       // As the session check answers once the cached widget is gone: the visitor is not told why.
       if (now.suspended) throw unauthorized("session is no longer valid");
       if (now.paused_at) throw widgetPaused();
-      // A run whose answer is complete only adds suggestions now: it does not hold the conversation.
+      // A run whose answer is complete only adds suggestions now: it does not hold the conversation. One stopped through
+      // another server holds it while a call of it that writes is under way (its journal, executor.ts): what became of
+      // that call is not known yet, and the next answer would make it again.
       const active = await tx`
-        SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
-          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
+        SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND (
+          (r.status IN ('queued', 'running') AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete'))
+          OR (r.status = 'cancelled' AND r.finished_at IS NULL
+            AND EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND jsonb_path_exists(m.tool_calls, '$[*].callId')))) LIMIT 1`;
       if (active.length) {
         throw conflictBecause("an answer is already being generated in this conversation", "run_active");
       }
@@ -205,7 +209,9 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       widgetId: widget.id,
       conversationId: conv.id,
       // Files sent without words: the message stays empty (the visitor wrote nothing), the model is asked about them.
-      userMessage: created.userMessage.content ? created.userMessage : { ...created.userMessage, content: messages(p.locale ?? widget.default_locale).filesOnly },
+      ...(created.userMessage.content
+        ? { userMessage: created.userMessage }
+        : { userMessage: { ...created.userMessage, content: messages(p.locale ?? widget.default_locale).filesOnly }, filesOnly: true }),
       assistant,
       access: p.access,
       subject: p.subject,

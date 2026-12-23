@@ -863,6 +863,7 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
     { class: "ga-confirm", role: "group", "aria-label": t.approvalNeeded },
     h("p", { text: t.approvalNeeded }),
     h("b", { text: c.title }),
+    c.note ? h("p", { text: c.note }) : null,
     dl.childElementCount ? dl : null,
     h("div", { class: "ga-confirm-row" }, allow, deny),
   );

@@ -250,6 +250,24 @@ describe("client streams", () => {
     }
   });
 
+  it("an answer whose stream cannot be had, seven times, ends as an error here, although it is complete on the server (1.0.57)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const fetchMock = vi.fn(async (url: string) => {
+        if (new URL(url).pathname === "/v1/sessions") return new Response(JSON.stringify(session), { status: 200 });
+        throw new TypeError("Failed to fetch");
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const c = new Client("https://a.example", "wgt_1", "it");
+      const ended = expect(c.streamRun("run_1", () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "network" });
+      await vi.advanceTimersByTimeAsync(120_000);
+      await ended;
+      expect(calls(fetchMock, "/events")).toBe(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("network drops, before the stream opens or while it is read, are retried as before: they are not read faults (1.0.55)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

@@ -76,7 +76,12 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
       head: t("Result"),
       glance: true,
       cell: (x) =>
-        x.isError === null ? <Badge variant="warning">{t("no result")}</Badge> : x.isError ? <Badge variant="destructive">{t("failed")}</Badge> : <Badge variant="success">{t("ok")}</Badge>,
+        x.isError === null ? <Badge variant="warning">{t("no result")}</Badge> : x.outcome === "unknown" ? (
+          <>
+            <Badge variant="outline">{t("outcome not known")}</Badge>
+            <span className="block text-xs text-muted-foreground">{t("It may have been done: check in the other system before repeating it.")}</span>
+          </>
+        ) : x.isError ? <Badge variant="destructive">{t("failed")}</Badge> : <Badge variant="success">{t("ok")}</Badge>,
     },
   ];
 
