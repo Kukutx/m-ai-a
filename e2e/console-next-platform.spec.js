@@ -1102,7 +1102,7 @@ test.describe("the provider console's customers", () => {
       const { root } = await cdp.send("DOM.getDocument");
       const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: "main" });
       const { nodes } = await cdp.send("Accessibility.queryAXTree", { nodeId, role: "button" });
-      const named = nodes.map((n) => n.name?.value ?? "").filter((name) => name.includes("example.org"));
+      const named = nodes.map((n) => n.name?.value ?? "").filter((name) => name.includes("@"));
       if (width === 390) expect(named.length, "buttons named by an address").toBeGreaterThan(0);
       for (const name of named) expect(emails.some((email) => name.includes(email)), name).toBe(true);
     });
