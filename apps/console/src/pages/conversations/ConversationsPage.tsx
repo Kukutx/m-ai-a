@@ -203,7 +203,7 @@ export function ConversationsPage() {
       <PageHeading
         title={t("Conversations")}
         description={t("What visitors and your assistants said, with the details of each answer.")}
-        actions={can("conversations:export") ? <ExportDialog listed={days} /> : null}
+        aside={can("conversations:export") ? <ExportDialog listed={days} /> : null}
       />
       <div className="flex flex-col gap-4">
         {/* The search takes the first row on a tablet, the filters sharing the second; the period alone (one site, one
@@ -457,10 +457,7 @@ export function ExportDialog({ listed }: { listed: number }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">
-          <Download aria-hidden="true" />
-          {t("Export")}
-        </Button>
+        <HeadingAction icon={Download} name={t("Export")} />
       </DialogTrigger>
       <DialogContent size="reader">
         <DialogHeader>

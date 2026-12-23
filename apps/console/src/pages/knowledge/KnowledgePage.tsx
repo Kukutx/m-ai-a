@@ -26,7 +26,7 @@ import { useQueryKey } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { MomentText } from "../../shell/MomentText";
-import { PageHeading } from "../../shell/PageHeading";
+import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { LongText } from "../../shell/LongText";
 import { actionName, dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
@@ -81,22 +81,15 @@ export function KnowledgePage() {
       <PageHeading
         title={t("Knowledge")}
         description={t("What your assistants answer from: websites, files, APIs and the answers your team checked.")}
+        aside={assistants.data?.length && !support ? <HeadingAction icon={Search} name={t("Test search")} onClick={(e) => show({ kind: "search" }, e.currentTarget)} /> : null}
         actions={
-          <>
-            {/* Their words wrap where the screen is narrower than one (a phone at 200 % text): never wider than the page. */}
-            {assistants.data?.length && !support ? (
-              <Button variant="outline" wrap className="max-w-full" onClick={(e) => show({ kind: "search" }, e.currentTarget)}>
-                <Search aria-hidden="true" />
-                {t("Test search")}
-              </Button>
-            ) : null}
-            {rights.edit ? (
-              <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
-                <Plus aria-hidden="true" />
-                {t("Add knowledge")}
-              </Button>
-            ) : null}
-          </>
+          rights.edit ? (
+            // Its words wrap where the screen is narrower than they are (a phone at 200 % text): never wider than the page.
+            <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
+              <Plus aria-hidden="true" />
+              {t("Add knowledge")}
+            </Button>
+          ) : null
         }
       />
       {sources.isPending ? (

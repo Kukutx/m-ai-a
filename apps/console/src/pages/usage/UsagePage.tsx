@@ -25,7 +25,7 @@ import { api, download } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
-import { PageHeading } from "../../shell/PageHeading";
+import { HeadingAction, PageHeading } from "../../shell/PageHeading";
 import { PeriodRow } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { TileGrid } from "../../shell/TileGrid";
@@ -68,7 +68,7 @@ export function UsagePage() {
       <PageHeading
         title={t("Usage")}
         description={t("What your assistants used: answers, tokens, speed, daily budgets and estimated cost.")}
-        actions={<ExportDialog days={days} />}
+        aside={<ExportDialog days={days} aside />}
       />
       <div className="flex flex-col gap-8">
         <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />
@@ -270,8 +270,8 @@ function Storage({ storage: st, f }: { storage: CapacityReport["storage"]; f: Fo
   );
 }
 
-/** The period's figures as a CSV file, one row per hour, day or month, split as chosen. */
-export function ExportDialog({ days }: { days: Period }) {
+/** The period's figures as a CSV file, one row per hour, day or month, split as chosen. `aside`: beside the title (PageHeading). */
+export function ExportDialog({ days, aside = false }: { days: Period; aside?: boolean }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = React.useState(false);
   const [bucket, setBucket] = React.useState<UsageBucket>("day");
@@ -312,10 +312,14 @@ export function ExportDialog({ days }: { days: Period }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">
-          <Download aria-hidden="true" />
-          {t("Export")}
-        </Button>
+        {aside ? (
+          <HeadingAction icon={Download} name={t("Export")} />
+        ) : (
+          <Button variant="outline">
+            <Download aria-hidden="true" />
+            {t("Export")}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent size="reader">
         <DialogHeader>

@@ -4,15 +4,34 @@
  */
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
+import { Button } from "@m-ai-a/ui/components/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@m-ai-a/ui/components/tooltip";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import type { LucideIcon } from "lucide-react";
 import { brandName } from "../brand";
 import { useSessionIfAny } from "../session/session";
 import { currentPageId, findPage } from "./nav";
 
+/** An action beside a page's title that is not its main one: with its words, and on a phone an icon with them as its tip. */
+export function HeadingAction({ icon: Icon, name, ...props }: { icon: LucideIcon; name: string } & Omit<React.ComponentProps<typeof Button>, "name" | "children" | "variant" | "className">) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" variant="outline" aria-label={name} className="max-sm:size-9 max-sm:pointer-coarse:size-(--target-touch)" {...props}>
+          <Icon aria-hidden="true" />
+          <span className="max-sm:hidden">{name}</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent className="sm:hidden">{name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** A page has been shown since the console loaded: the next one came by a navigation. */
 let shown = false;
 
-export function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+/** `aside`: actions that are not the page's main one (HeadingAction): on a phone icons beside the title, wider before `actions`. */
+export function PageHeading({ title, description, actions, aside }: { title: string; description?: string; actions?: React.ReactNode; aside?: React.ReactNode }) {
   const { t } = useI18n();
   const ref = React.useRef<HTMLHeadingElement>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -29,18 +48,25 @@ export function PageHeading({ title, description, actions }: { title: string; de
     if (shown) ref.current?.focus({ preventScroll: true });
     shown = true;
   }, [pathname]);
+  // The title keeps clear of the icon beside it.
+  const room = aside ? "max-sm:pe-14" : "";
   return (
     // The actions sit beside the title while the title keeps at least 20rem; with less room they go under it, as on a
     // phone. The page's own width decides, not the screen's, so the room the side menu takes counts.
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="relative mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="flex min-w-0 grow basis-80 flex-col gap-1">
-        <p className="text-2xs font-semibold tracking-label text-primary uppercase">{group ? t(group) : t("Admin console")}</p>
-        <h1 ref={ref} tabIndex={-1} className="font-heading text-2xl font-bold text-heading outline-none">
+        <p className={`text-2xs font-semibold tracking-label text-primary uppercase ${room}`}>{group ? t(group) : t("Admin console")}</p>
+        <h1 ref={ref} tabIndex={-1} className={`font-heading text-2xl font-bold text-heading outline-none ${room}`}>
           {title}
         </h1>
         {description ? <p className="mt-1 max-w-prose text-muted-foreground">{description}</p> : null}
       </div>
-      {actions ? <div className="flex max-w-full shrink-0 flex-wrap gap-2">{actions}</div> : null}
+      {actions || aside ? (
+        <div className="flex max-w-full shrink-0 flex-wrap gap-2 max-sm:contents">
+          {aside ? <div className="flex flex-wrap gap-2 empty:hidden max-sm:absolute max-sm:end-0 max-sm:top-0">{aside}</div> : null}
+          {actions ? <div className="flex max-w-full flex-wrap gap-2 empty:hidden">{actions}</div> : null}
+        </div>
+      ) : null}
     </div>
   );
 }
