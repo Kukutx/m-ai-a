@@ -94,8 +94,7 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     const key = await keyFor(only);
     expect(await me(key)).toMatchObject({ tenantNameFromSetup: true });
     expect(await me(key, platformApp)).toMatchObject({ tenantNameFromSetup: true });
-    // Beside the provider's own organization and other customers, one of them given the same name later.
-    await ensurePlatformOrganization(sql);
+    // Beside other customers, one of them given the same name later.
     await createTenant(sql, "Comune");
     const later = await keyFor(await createTenant(sql, FIRST_RUN_ORGANIZATION));
     expect(await me(key)).toMatchObject({ tenantNameFromSetup: true });
@@ -136,5 +135,13 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     expect(await organizationForPeople(sql, platform)).toBe("Servizi digitali");
     expect(await organizationForPeople(sql, { id: customer, name: PLATFORM_ORGANIZATION_NAME })).toBe(PLATFORM_ORGANIZATION_NAME);
     expect(await organizationForPeople(sql, { ...platform, name: "Fornitore di esempio" })).toBe("Fornitore di esempio");
+    // Set up before 1.0.55 and with the provider's organization since: the first customer is named the same way too.
+    await sql`DELETE FROM instance_settings WHERE key = 'first-run-organization'`;
+    await sql`DELETE FROM tenants WHERE kind = 'customer'`;
+    const first = { id: await createTenant(sql, FIRST_RUN_ORGANIZATION), name: FIRST_RUN_ORGANIZATION };
+    const second = { id: await createTenant(sql, "Comune"), name: "Comune" };
+    expect(await organizationForPeople(sql, first)).toBe("Servizi digitali");
+    expect(await organizationForPeople(sql, second)).toBe("Comune");
+    expect(await me(await keyFor(first.id), platformApp)).toMatchObject({ tenantName: "Default", tenantNameFromSetup: true });
   });
 });
