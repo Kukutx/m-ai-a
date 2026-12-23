@@ -125,6 +125,17 @@ describe("a password being typed at the sign-in", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.B.name);
   });
 
+  it("an address alone does not keep the page from going on: nothing of it is a secret, and nothing typed next would be either", async () => {
+    const b = browser((path) => (path === "/auth/methods" ? json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false }) : null));
+    open();
+    const email = await screen.findByLabelText<HTMLInputElement>("E-mail");
+    fireEvent(email, new InputEvent("beforeinput", { bubbles: true, cancelable: true }));
+    fireEvent.change(email, { target: { value: "anna@a.example" } });
+    b.signIn("B");
+    await said("in");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.B.name);
+  });
+
   it("filled in by itself does not keep the page from going on", async () => {
     const b = browser((path) => (path === "/auth/methods" ? json({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false }) : null));
     open();

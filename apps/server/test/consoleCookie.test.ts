@@ -719,6 +719,19 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       expect((await admin(m.cookie, m.sid, "GET", "/me")).status).toBe(401);
     });
 
+    it("a sign out asked again in the background ends the session it names and says nothing about the browser's cookie", async () => {
+      const m = await minted("viewer");
+      const r = await admin(m.cookie, m.sid, "POST", "/logout", { h: { "x-m-ai-a-keep-cookie": "1" } });
+      expect([r.status, r.headers.get("set-cookie")]).toEqual([204, null]);
+      expect(await rowOf(m.cookie)).toBeUndefined();
+      expect((await admin(m.cookie, m.sid, "GET", "/me")).status).toBe(401);
+      // Somebody else signed in meanwhile: their session is not the one named, and nothing of it ends.
+      const next = await minted("viewer");
+      const late = await admin(next.cookie, m.sid, "POST", "/logout", { h: { "x-m-ai-a-keep-cookie": "1" } });
+      expect([late.status, late.headers.get("set-cookie")]).toEqual([409, null]);
+      expect((await admin(next.cookie, next.sid, "GET", "/me")).status).toBe(200);
+    });
+
     it("a key's session signs out without touching the key", async () => {
       const r = await keySignIn(t.adminKey);
       const token = cookieOf(r)!;

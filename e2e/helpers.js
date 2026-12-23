@@ -6,6 +6,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
 import { preview } from "./preview.js";
 
+/** The text of the page as it is printed, or saved as a PDF. */
+export async function printed(page) {
+  const { extractText, getDocumentProxy } = await import(pathToFileURL(createRequire(join(import.meta.dirname, "..", "apps", "server", "package.json")).resolve("unpdf")).href);
+  return (await extractText(await getDocumentProxy(new Uint8Array(await page.pdf())), { mergePages: true })).text;
+}
+
 /** What e2e/start-server.mjs seeded: the admin key and the demo widget (of the preview server with "preview"). */
 export const seed = (state) => JSON.parse(readFileSync(join(import.meta.dirname, state ? `.seed-${state}.json` : ".seed.json"), "utf8"));
 const adminKey = () => seed().adminKey;

@@ -72,6 +72,16 @@ onIdentityChange(() => (checking = null));
 /** The session this tab runs on (ConsoleSessionInfo), or null when it runs on its own credential or is signed out. */
 export const cookieSession = () => current;
 
+/** How long a request about who is signed in may take: with no answer by then the server counts as busy. */
+const ANSWER_MS = 15_000;
+export class NoAnswer extends Error {}
+/** `answer`, or NoAnswer once it has taken too long. */
+export function inTime(answer) {
+  let timer;
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new NoAnswer("no answer in time")), ANSWER_MS)));
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
 let methodsAtLoad = null;
 let methodsTaken = false;
 let probing = null;
@@ -79,11 +89,17 @@ const fetchMethods = () => fetchRead("/auth/methods").then((r) => (r.ok ? r.json
 /** GET /auth/methods as the page asked for it first: it says whether the preview is on, and the ways to sign in. */
 const firstMethods = () => (methodsAtLoad ??= fetchMethods());
 
-/** Whether the server offers the new console (CONSOLE_PREVIEW); asked once per page. */
-export function previewOn() {
-  preview ??= firstMethods().then((m) => m?.consolePreview === true, () => false);
-  return preview;
-}
+/** Whether the server offers the new console (CONSOLE_PREVIEW): asked until it says, then known for as long as the page is open. */
+const askPreview = () =>
+  (preview ??= inTime(firstMethods()).then(
+    (m) => m?.consolePreview === true,
+    (err) => {
+      preview = methodsAtLoad = null;
+      throw err;
+    },
+  ));
+/** The same, false without an answer. */
+export const previewOn = () => askPreview().catch(() => false);
 
 /**
  * The ways to sign in, for the sign-in page. The first time, the answer the page already asked for, once the browser's
@@ -98,6 +114,7 @@ export function signInMethods() {
 /** Runs this tab on the session, or (null) no longer. */
 export function useSession(session) {
   current = session ?? null;
+  if (current) watchLooks();
   try {
     if (current) sessionStorage.setItem(ON_COOKIE, "1");
     else sessionStorage.removeItem(ON_COOKIE);
@@ -106,13 +123,26 @@ export function useSession(session) {
   // after the last console page closed, not while someone reads or types.
   clearInterval(timer);
   timer = current ? setInterval(checkSession, 4 * 60_000) : null;
-  // A tab looked at again asks at once: one left open while its session ended or changed in another tab clears before
-  // it is read. A tab that never ran on the cookie has nothing to ask.
-  if (current && !listening) {
-    listening = true;
-    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && lookedAt());
-    window.addEventListener("focus", lookedAt);
+}
+
+/** Whether this tab ran on the browser's session before the page was loaded. */
+export function wasOnCookie() {
+  try {
+    return sessionStorage.getItem(ON_COOKIE) === "1";
+  } catch {
+    return false;
   }
+}
+
+/**
+ * A tab looked at again asks at once: one left open while its session ended or changed in another tab clears before it is
+ * read. A tab that never ran on the cookie has nothing to ask, unless the server did not say whether there is a session.
+ */
+export function watchLooks() {
+  if (listening) return;
+  listening = true;
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && lookedAt());
+  window.addEventListener("focus", lookedAt);
 }
 
 let away = () => {};
@@ -145,23 +175,29 @@ function checkSession() {
 
 /**
  * The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. Where
- * the new console is not served to everyone this console has nothing to do with that session, and nothing is asked.
+ * the new console is not served to everyone this console has nothing to do with that session, and nothing is asked. It
+ * rejects when the server does not say (busy, or out of reach).
  */
-export async function browserSession() {
-  if (!(await previewOn())) return null;
-  const res = await fetchRead("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
-  const data = res?.ok ? await res.json().catch(() => null) : null;
-  return data?.session ?? null;
+export async function askSession() {
+  if (!(await askPreview())) return null;
+  const ask = async () => {
+    const res = await fetchRead("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } });
+    if (res.ok) return (await res.json()).session ?? null;
+    if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
+    return null;
+  };
+  return inTime(ask());
 }
+/** The same, null without an answer. */
+export const browserSession = () => askSession().catch(() => null);
+
+/** The first question of a page who the browser's session is: the ways to sign in wait for it (signInMethods). */
+export const firstSession = () => (probing = askSession());
 
 /** Asks the server who the browser's session is, and runs on it if there is one. */
-export function probe() {
-  probing = (async () => {
-    if (!(await previewOn())) return null;
-    useSession(await browserSession());
-    return current;
-  })();
-  return probing;
+export async function probe() {
+  useSession(await browserSession());
+  return current;
 }
 
 /** The headers of a request on the cookie: from the console's page, naming its session. */

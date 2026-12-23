@@ -111,6 +111,7 @@
   "You used a recovery code": "Hai usato un codice di recupero",
   "Your organization does not allow passwords: sign in with single sign-on, or ask an owner.": "La tua organizzazione non consente le password: accedi con il single sign-on oppure chiedi a un proprietario.",
   "Your session ended. Sign in again to go on: what you typed is kept.": "La sessione è terminata. Accedi di nuovo per continuare: quello che hai scritto resta.",
+  "Your session ended. Sign in again by {0} to go on: what you typed is kept until then.": "La sessione è terminata. Accedi di nuovo entro le {0} per continuare: quello che hai scritto resta fino ad allora.",
   "Your session ended. Sign in again to go on.": "La sessione è terminata. Accedi di nuovo per continuare.",
   "Set your password": "Imposta la password",
   "You have access to the console. Choose the password for your first sign-in.": "Hai accesso alla console. Scegli la password per il primo accesso.",

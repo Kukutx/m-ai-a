@@ -5,6 +5,7 @@ import { brandName, currentBrand, signInTexts } from "./brand.js";
 import { fetchRead } from "./busy.js";
 import { tx } from "./i18n.js";
 import { render } from "./nav.js";
+import { inTime } from "./session.js";
 import { ApiError, KEY, announce, authHeaders, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar. */
@@ -23,10 +24,10 @@ async function authPost(path, body) {
   return data;
 }
 
-/** Whose this credential is, asked with it before the tab takes it. */
+/** Whose this credential is, asked with it before the tab takes it. No answer in time is that of a server out of reach. */
 async function whoseIs(credential) {
-  const res = await fetch("/v1/admin/me", { headers: authHeaders(credential) }).catch(unreachable);
-  const data = await res.json().catch(() => null);
+  const res = await inTime(fetch("/v1/admin/me", { headers: authHeaders(credential) })).catch(unreachable);
+  const data = await inTime(res.json()).catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data);
   return data ?? unreachable();
 }
@@ -35,6 +36,10 @@ const passing = (err) => err instanceof ApiError && (err.status === 0 || err.sta
 /** The waits before whose it is is asked again; the last one goes on for a right sign-in, which waits this long. */
 const WAITS_MS = [600, 1500, 3000];
 const PATIENCE_MS = 120_000;
+/** The page says that it waits by now, also while the first request is still without an answer. */
+const SAID_MS = 5000;
+/** A refusal of the sign-in itself; everything else (a busy server, one out of reach, a proxy's error) says nothing about it. */
+export const refusedSignIn = (err) => err instanceof ApiError && (err.status === 401 || err.status === 403);
 
 /** The tab goes on with this session. */
 function takeSession(token) {
@@ -43,7 +48,7 @@ function takeSession(token) {
 }
 
 /** Ends on the server a session this tab does not go on with (an admin key is none). */
-function endSession(credential) {
+export function endSession(credential) {
   if (!credential?.startsWith("ga_cs_")) return;
   void fetch("/v1/admin/logout", { method: "POST", headers: authHeaders(credential), keepalive: true }).catch(() => {});
 }
@@ -98,6 +103,13 @@ export async function fromCard(from, send, failed) {
     };
     const events = waiting ? ["pagehide", "pageshow"] : [];
     for (const type of events) window.addEventListener(type, reload);
+    let said = !waiting;
+    const say = () => {
+      if (said || !here()) return;
+      said = true;
+      ({ card, failed } = waiting());
+    };
+    const slow = setTimeout(say, SAID_MS);
     try {
       for (let i = 0; ; i++) {
         goOn();
@@ -107,13 +119,15 @@ export async function fromCard(from, send, failed) {
         });
         goOn();
         if (who) return who;
-        if (waiting && i === 2) ({ card, failed } = waiting());
+        if (i === 2) say();
         await new Promise((r) => setTimeout(r, WAITS_MS[i] ?? WAITS_MS.at(-1)));
       }
     } catch (err) {
       endSession(credential);
-      throw err;
+      // The person typed all of it right: said as the end of this sign-in, not as an error of theirs.
+      throw waiting && refusedSignIn(err) ? Object.assign(err, { signInOver: true }) : err;
     } finally {
+      clearTimeout(slow);
       for (const type of events) window.removeEventListener(type, reload);
     }
   };
@@ -222,7 +236,7 @@ const RULES = () => ({
   common: tx("This password is too common: choose another one."),
 });
 const failure = (err) => {
-  const text = passkeyCancelText(err) ?? signInErrorText(err);
+  const text = passkeyCancelText(err) ?? signInErrorText(err) ?? (err.signInOver ? tx("This sign-in has expired. Start again.") : null);
   return text ? lastTry(err, text) : errorNotice(err);
 };
 
@@ -500,15 +514,37 @@ const PAGE = {
   },
 };
 
+/** What a page says while a busy server keeps a sign-in waiting. */
+const WAITS = () => tx("The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.");
+// Busy: a page that waits is a sign-in under way (signingIn, auth.js).
+const waitingLine = () => h("div", { class: "loading" }, h("span", { class: "spinner", style: "flex:none", "aria-busy": "true" }), WAITS());
+
+/**
+ * The console opened by someone signed in while the server does not say who they are (whoIsHere, auth.js): the page asks
+ * by itself, and says so. `leave`: Back to sign-in. Returns the card, gone once something else is shown; the one on screen
+ * already stays, with this way back.
+ */
+export function waitForServer(leave) {
+  leaveWait = leave;
+  if (waitCard?.isConnected) return waitCard;
+  signInBrand();
+  waitCard = showStep({ title: tx("Sign in"), back: backLink(() => leaveWait()) }, waitingLine());
+  // Read out: the text came with the page, and the focus is on its heading.
+  announce(WAITS());
+  return waitCard;
+}
+let waitCard = null;
+let leaveWait = null;
+
 /**
  * A right sign-in while the server does not say whose it is: the page asks again by itself (fromCard), and says so on a
  * step of its own, because what was typed on the one before is used up.
  */
 function waitingView(flow) {
   const back = backTo(flow);
-  // Busy: «Sign in again» that waits is a sign-in under way (signingInAgain, auth.js).
-  const body = h("div", {}, h("div", { class: "loading", role: "status" }, h("span", { class: "spinner", style: "flex:none", "aria-busy": "true" }), tx("The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.")));
+  const body = h("div", {}, waitingLine());
   flow.show({ title: tx("Sign in"), back }, body);
+  announce(WAITS());
   return {
     card: back,
     failed: (err) => {

@@ -112,6 +112,7 @@ export function browser(answers: Answers = () => null): Browser {
       if (path === "/v1/admin/session/keep-alive") return new Response(null, { status: 204 });
       if (path === "/v1/admin/logout") {
         if (inside) b.support = null;
+        else if (headers["X-M-AI-A-Keep-Cookie"] === "1") b.over.add(live.id);
         else b.cookie = null;
         return new Response(null, { status: 204 });
       }

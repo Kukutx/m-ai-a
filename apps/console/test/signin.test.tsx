@@ -42,11 +42,15 @@ describe("signing in again", () => {
       <div id="toasts" inert></div><div id="overlay"></div>`;
     const $ = (id: string) => document.getElementById(id)!;
     const inert = () => Array.from(document.querySelectorAll("[inert]"), (el) => el.id || el.tagName).sort();
+    const covered = () => Array.from(document.querySelectorAll("[data-covered]"), (el) => el.id || el.tagName).sort();
     const giveBack = inertOthers($("content"));
     expect(inert()).toEqual(["menu", "overlay", "toasts", "under"]);
-    expect($("content").closest("[inert]")).toBeNull();
+    // The same ones are on no sheet (app.css), also what was out of reach before.
+    expect(covered()).toEqual(inert());
+    expect($("content").closest("[inert], [data-covered]")).toBeNull();
     giveBack?.();
     expect(inert()).toEqual(["toasts"]);
+    expect(covered()).toEqual([]);
     document.body.innerHTML = "";
   });
 
@@ -106,6 +110,7 @@ describe("signing in again", () => {
     await settled();
     expect($("sheet").hasAttribute("inert")).toBe(true);
     expect($("beside").hasAttribute("inert")).toBe(true);
+    expect([$("sheet"), $("beside")].every((el) => el.hasAttribute("data-covered"))).toBe(true);
     expect($("guard").hasAttribute("inert")).toBe(false);
     expect($("layer").hasAttribute("aria-hidden")).toBe(false);
     expect($("content").closest("[inert]")).toBeNull();

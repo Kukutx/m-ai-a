@@ -712,6 +712,8 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
 .recovery-codes label.check{display:flex;align-items:center;gap:.625rem;min-height:2.75rem;font-weight:400;margin:.5rem 0 .25rem}
 .recovery-codes label.check input{width:1.125rem;height:1.125rem;margin:0;flex:none}
 @media print{.login-foot,.login-intro,.login-mascot,.recovery-codes .row,.recovery-codes label.check,.recovery-codes .btn{display:none}}
+/* Under «Sign in again» the page is on no sheet and in no PDF. */
+@media print{body:has(>dialog.sign-in-again[open])>:not(dialog.sign-in-again){display:none!important}}
 /* Settings: console look */
 .logo-field{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap}
 .brand-form .hint{font-weight:400;color:var(--muted);font-size:.75rem;margin:0}

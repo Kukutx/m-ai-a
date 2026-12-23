@@ -11,6 +11,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { isSupportId } from "../session/api";
 import { useSession } from "../session/session";
+import { inertOthers } from "../signin/SignInAgain";
 import { SUPPORT_READY, SUPPORT_SESSION } from "./management";
 
 /** The support session's name in a message, when it comes from `opener` on this console's origin; otherwise null. */
@@ -108,7 +109,7 @@ export function SupportEnded() {
   const { state } = useSession();
   return (
     <Dialog open>
-      <DialogContent showCloseButton={false} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
+      <DialogContent ref={inertOthers} showCloseButton={false} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{t("The support session has ended")}</DialogTitle>
           <DialogDescription>

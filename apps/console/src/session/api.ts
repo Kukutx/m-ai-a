@@ -12,6 +12,8 @@ import type { ConsoleSessionInfo } from "@m-ai-a/protocol";
 export const CONSOLE_HEADER = "X-M-AI-A-Console";
 /** The public id of the session this tab is on (protocol CONSOLE_SESSION_HEADER). */
 export const SESSION_HEADER = "X-M-AI-A-Session";
+/** A sign-out whose answer leaves the browser's cookie alone (protocol CONSOLE_KEEP_COOKIE_HEADER). */
+export const KEEP_COOKIE_HEADER = "X-M-AI-A-Keep-Cookie";
 
 /** One sign-in as this tab knows it. A new sign-in is a new object; the same person's session replaced in another tab changes its id. */
 let current: { id: string } | null = null;
@@ -45,8 +47,11 @@ export class ApiError extends Error {
 
 /** What the session module does when a request learns that this tab's session is over, or that the browser is on another one. */
 export interface SessionWatch {
-  /** Refused as unauthenticated: the session ended. Called once. */
-  ended: () => void;
+  /**
+   * Refused as unauthenticated: the session ended. Called once. `between`: a support session's request came without a live
+   * operator's session; the operator may be signing in again, and the browser not have the new cookie yet.
+   */
+  ended: (between: boolean) => void;
   /**
    * Signed in again in another tab: true when it is the same person, who goes on with that session here; false when it is
    * someone else, and this tab starts over with them; "kept" when it is someone else and something is typed here: the
@@ -87,8 +92,8 @@ const sessionOver = () => new ApiError(401, "session_ended", "session_ended", un
 /** The answer of a call whose page is going away: it never comes, so nothing is drawn after it. */
 const never = () => new Promise<never>(() => undefined);
 
-/** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
-async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
+/** One request, refused or not: the response when the server agreed, else an ApiError with its code. `again`: sent a second time. */
+async function request(path: string, opts: CallOptions, accept: string, again = false): Promise<Response> {
   // The sign-in this request is sent for: a refusal ends that sign-in only, never one made since.
   const sentFor = opts.session !== undefined ? { id: opts.session } : path.startsWith("/v1/") ? current : null;
   const named = sentFor?.id;
@@ -134,8 +139,11 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
         return request(path, opts, accept);
       }
       if (!replaced) {
+        const between = isSupportId(named) && err.reason === "session_ended";
+        // Refused before the server did anything: once more, on the cookie the browser may have by now.
+        if (between && !again) return request(path, opts, accept, true);
         current = null;
-        watch?.ended();
+        watch?.ended(between);
       }
     }
   } else if (sentFor !== null && opts.session === undefined && err.reason === "session_changed") throw sessionOver(); // another request found it first
@@ -181,24 +189,29 @@ export function wasLeft(id: string | null): boolean {
   if (left.length && !now) keepLeft([]);
   return now;
 }
-/** Asks the server to end it. False: no answer, or one that ended nothing. Settled: ended, over already (401), or no longer this browser's (409). */
-export async function endLeft(id: string): Promise<boolean> {
-  const res = await fetch("/v1/admin/logout", { method: "POST", headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id }, credentials: "same-origin", keepalive: true }).catch(() => null);
+/**
+ * Asks the server to end it: "ended" (or over already, 401), "gone" when it is no longer this browser's (409), or false
+ * without an answer that settles it. `repeated`: asked again in the background; the cookie then stays as it is (it opens
+ * nothing any more), since a late answer that cleared it would take the session of whoever signed in meanwhile.
+ */
+export async function endLeft(id: string, repeated = false): Promise<"ended" | "gone" | false> {
+  const headers = { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id, ...(repeated ? { [KEEP_COOKIE_HEADER]: "1" } : {}) };
+  const res = await fetch("/v1/admin/logout", { method: "POST", headers, credentials: "same-origin", keepalive: true }).catch(() => null);
   if (!res || !(res.ok || [401, 404, 409].includes(res.status))) return false;
   keepLeft(leftIds().filter((other) => other !== id));
-  return true;
+  return res.ok || res.status === 401 ? "ended" : "gone";
 }
 
 /** Ends the browser's session of this public id, even as the page leaves (the server lets this call through for whoever it does not serve); asked again until the server answers. */
 export function endSession(id: string): void {
   leaveSession(id);
   let wait = 2_000;
-  const ask = async () => {
-    if (await endLeft(id)) return;
+  const ask = async (repeated = false) => {
+    if (await endLeft(id, repeated)) return;
     const again = () => {
       clearTimeout(timer);
       removeEventListener("online", again);
-      void ask();
+      void ask(true);
     };
     const timer = setTimeout(again, wait);
     wait = Math.min(wait * 2, 60_000);

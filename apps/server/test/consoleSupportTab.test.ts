@@ -223,6 +223,31 @@ for (const preview of ["true", "platform"] as const) {
       expect(await t.sql`SELECT 1 FROM support_sessions WHERE id = ${x.name}`).toHaveLength(0);
     });
 
+    it("a customer's console being opened while the operator signs in again: the sign-in waits for it, and it moves too", async () => {
+      const x = await inside();
+      const OPENING = "sps_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+      let go = () => {};
+      const gate = new Promise<void>((r) => (go = r));
+      let inserted = () => {};
+      const isIn = new Promise<void>((r) => (inserted = r));
+      const opening = t.sql.begin(async (tx) => {
+        await tx`INSERT INTO support_sessions (id, token_hash, grant_id, tenant_id, operator_id, operator_session, expires_at, idle_minutes, ip, user_agent)
+          SELECT ${OPENING}, decode(md5(random()::text) || md5(random()::text), 'hex'), grant_id, tenant_id, operator_id, operator_session, expires_at, idle_minutes, ip, user_agent
+          FROM support_sessions WHERE id = ${x.name}`;
+        inserted();
+        await gate;
+      });
+      await isIn;
+      const signingIn = c.signIn(x.op, x.op.tab.cookie);
+      const first = await Promise.race([signingIn.then(() => "signed in"), new Promise((r) => setTimeout(r, 1000, "waits"))]);
+      go();
+      await opening;
+      const again = await signingIn;
+      const seen = [first];
+      for (const id of [x.name, OPENING]) seen.push((await c.admin({ cookie: again.cookie, id }, "GET", "/me")).status);
+      expect(seen).toEqual(["waits", 200, 200]);
+    });
+
     it("the new sign-in keeps what is its own: its factor and its end, and the customer's tab ends no later", async () => {
       const x = await inside();
       const of = async (id: string) => (await t.sql<{ factor: string | null; method: string; expires_at: Date }[]>`SELECT factor, method, expires_at FROM console_sessions WHERE public_id = ${id}`)[0]!;

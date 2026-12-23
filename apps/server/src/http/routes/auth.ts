@@ -12,7 +12,7 @@ import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
-import { ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
+import { CONSOLE_KEEP_COOKIE_HEADER, ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
 import {
   createLoginCode,
   createUser,
@@ -385,13 +385,14 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session",
       description:
         "A session in the browser's cookie (the new console) ends in every tab and its cookie is cleared; from a tab inside a customer's console, only that " +
-        "support session ends. An admin key in Authorization is not affected.",
+        "support session ends. An admin key in Authorization is not affected. With the header `x-m-ai-a-keep-cookie: 1` (1.0.59) the session ends and " +
+        "the answer leaves the browser's cookie alone: for a sign-out asked again in the background, while someone else may have signed in.",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {
       const token = c.get("consoleToken");
       if (token) await endSession(sql, token);
-      if (c.get("cookieSession")) clearSessionCookie(c, cfg);
+      if (c.get("cookieSession") && c.req.header(CONSOLE_KEEP_COOKIE_HEADER) !== "1") clearSessionCookie(c, cfg);
       return c.body(null, 204);
     });
 

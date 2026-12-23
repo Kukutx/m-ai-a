@@ -144,7 +144,8 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
 
   const typed = React.useRef<ReturnType<typeof watchTyping> | null>(null);
   React.useEffect(() => {
-    const watch = (typed.current = watchTyping());
+    // What must not go on into the page that would take its place; an address or an organization alone may.
+    const watch = (typed.current = watchTyping((field) => field.type !== "email" && field.name !== "tenant"));
     return watch.stop;
   }, []);
   const { hold } = session;
@@ -211,6 +212,11 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     }
   };
 
+  const keptNotice =
+    session.keptUntil === null
+      ? t("Your session ended. Sign in again to go on: what you typed is kept.")
+      : t("Your session ended. Sign in again by {0} to go on: what you typed is kept until then.", dateWithTime(lang, new Date(session.keptUntil).toISOString(), { hour: "2-digit", minute: "2-digit" }));
+
   if (methods.isPending) {
     return (
       <AuthLayout title={t("Sign in")}>
@@ -241,7 +247,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
         <FirstStep
           methods={methods.data}
           email={step.email}
-          notice={kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : null}
+          notice={kept ? keptNotice : ended ? t("Your session ended. Sign in again to go on.") : null}
           losesTyped={kept && typedHere()}
           onAnswer={follow}
           onLeft={drop}

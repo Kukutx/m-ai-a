@@ -10,12 +10,26 @@
 ### Fixes
 
 - **New console: signing out in one tab no longer drops what was typed in another.** That tab is covered by the sign-in:
-  the same person signs in there and goes on, anyone else starts afresh and sees nothing of it. Recovery codes that were
-  not saved yet stay the same way. A tab with nothing typed leaves its page at once, as before.
+  the same person signs in there and goes on, anyone else starts afresh and sees nothing of it, also on paper: printed or
+  saved as a PDF, the page is the sign-in alone. The page waits as long as an idle session (`CONSOLE_IDLE_MINUTES`, or an
+  hour when that is `0`) and says until when; then the tab drops it. A session that ended by itself keeps waiting, as
+  before. Recovery codes that were not saved yet, and a file chosen in a dialog, count as typed. A tab with nothing typed
+  leaves its page at once, as before.
+- **Both consoles: under «Sign in again» the page is not printed.**
+- **Classic console: opened while the server is busy, it stays signed in.** It says that the server is not answering yet
+  and goes on by itself, with *Back to sign-in* beside it; before, the tab lost its sign-in. A server that takes the
+  request and never answers counts as busy too.
+- **Classic console: a sign-in that is refused after the right password** says «This sign-in has expired. Start again.»
+  instead of «error 401», and the text of the page that waits is read out by screen readers.
+- **Provider console: a customer's tab is not lost in the moment between two sign-ins of the same operator.** What it asks
+  then is asked again, or the tab waits and goes on by itself.
 - **New console: a password or a code being typed at the sign-in is not cut short** when someone signs in in another tab.
+  Once it is emptied and the tab is looked at again, it goes on with them; an address alone does not hold it.
   So it is on the classic console's sign-in page.
 - **A sign-out that does not reach the server is not taken for one.** The classic console says that the browser is still
-  signed in, as the new one does; the new console ends that session as soon as it is opened again.
+  signed in, as the new one does; the new console ends that session as soon as it is opened again, and its other tabs hear
+  of it. A sign-out repeated in the background no longer touches the cookie of whoever signed in meanwhile
+  (`x-m-ai-a-keep-cookie` on `POST /v1/admin/logout`).
 - **Provider console: the app set up in another tab.** The first tab goes on to the customers by itself, and no longer
   calls the right password wrong.
 - **New console: after signing in again over a page, the tab has the page's title and colours again.**
@@ -28,6 +42,9 @@
 ### Correzioni
 
 - **Se esci in una scheda, quello che stavi scrivendo in un'altra non va perso**: la scheda chiede di accedere di nuovo e
-  poi riprende da dove eri. Chi accede con un altro account non ne vede nulla.
+  poi riprende da dove eri. Chi accede con un altro account non ne vede nulla, e chi stampa la pagina ottiene solo
+  l'accesso. La scheda dice fino a che ora aspetta.
+- **Se il server è occupato quando apri la console, non devi accedere di nuovo**: la pagina lo dice e continua da sola
+  appena risponde.
 - **La password che stai digitando non viene interrotta** quando qualcuno accede in un'altra scheda.
 - **Se l'uscita non arriva al server, la console lo dice**, invece di mostrare la pagina di accesso come se fossi uscito.

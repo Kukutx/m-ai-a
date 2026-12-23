@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test, title, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, printed, seed, test, title, withTestDatabase } from "./helpers.js";
 import { platform, preview } from "./preview.js";
 
 const PW = "a quiet bookshelf in the corner";
@@ -208,6 +208,28 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
       await page.reload();
       await expect(theirs(page, next)).toBeVisible();
     });
+
+  test("someone signs in in another tab: a password being typed is not cut short, and its tab goes on once it is emptied and looked at; an address alone holds nothing", async ({ page, context, request, baseURL }) => {
+    const who = await person(request, baseURL, { name: "Ada Neri", role: "editor" });
+    const [address, tab] = [await context.newPage(), await context.newPage()];
+    for (const p of [page, address, tab]) await p.goto("/console/");
+    await signInField(address).click();
+    await address.keyboard.type("bea.costa@example.com");
+    const password = page.getByLabel("Password", { exact: true });
+    await page.bringToFront();
+    await password.click();
+    await page.keyboard.type("a quiet book");
+    await signIn(tab, who);
+    for (const p of [tab, address]) await expect(theirs(p, who)).toBeVisible();
+    const looked = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await looked();
+    await page.waitForTimeout(500);
+    await expect(password).toHaveValue("a quiet book");
+    await password.press("ControlOrMeta+a");
+    await password.press("Delete");
+    await looked();
+    await expect(theirs(page, who)).toBeVisible();
+  });
 });
 
 test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
@@ -576,6 +598,11 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     const dialog = page.getByRole("dialog", { name: "Edit the vendor details" });
     const typed = `Example Provider, typed ${Date.now()}`;
     await dialog.getByLabel("Legal name").fill(typed);
+    // More than one sheet of it.
+    await page.evaluate(() => {
+      for (let i = 1; i < 90; i++) document.querySelector("main").append(Object.assign(document.createElement("p"), { textContent: `Row ${i} of a long page` }));
+    });
+    expect(await printed(page)).toContain("Row 80 of a long page");
     const second = await context.newPage();
     await second.goto("/console/platform");
     await expect(customers(second)).toBeVisible();
@@ -593,6 +620,11 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     // Once it has faded in.
     await expect.poll(() => over.evaluate((el) => { const c = getComputedStyle(el); return [c.opacity, /rgba?\([^)]*, 0(\.\d+)?\)|transparent/.test(c.backgroundColor)]; })).toEqual(["1", false]);
     await expect(dialog).toHaveCount(0);
+    // Nor on paper, nor in a PDF: the sign-in alone.
+    const sheet = await printed(page);
+    expect(sheet).toContain("Sign in");
+    for (const theirs of [typed, "Row 1 of", "Row 80 of", "Edit the vendor details"]) expect(sheet).not.toContain(theirs);
+    await expect(over.getByText(/Sign in again by .+ to go on: what you typed is kept until then\./).last()).toBeVisible();
     for (let i = 0; i < 12; i++) {
       await page.keyboard.press("Tab");
       expect(await page.evaluate(() => { const at = document.activeElement; return at === document.body || !!at.closest('[role="dialog"]')?.querySelector("#signin-email"); })).toBe(true);
@@ -609,6 +641,8 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     expect(await page.title()).toBe(before);
     expect(await accent()).toEqual(look);
 
+    expect(await printed(page)).toContain("Row 80 of a long page");
+
     // Again, and this time someone else signs in over it: they start afresh, with nothing of it.
     allowConsoleError(page, /status of (401|409) /);
     await signOut(second);
@@ -623,6 +657,59 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(page.getByRole("button", { name: /Rosa Bruni/ }).first()).toBeVisible();
     expect(await page.content()).not.toContain(typed);
     expect(await page.locator("input").evaluateAll((all) => all.map((i) => i.value))).not.toContain(typed);
+  });
+
+  test("what a sign-out in another tab covered goes after a while: nothing of it is left in the tab", async ({ page, context, request }) => {
+    await operator(page, request);
+    allowConsoleError(page, /status of 404 .*\/v1\/platform\/sign-in-policy\/floor/);
+    await page.clock.install();
+    await page.goto("/console/platform/settings");
+    await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+    const typed = `Example Provider, typed ${Date.now()}`;
+    await page.getByRole("dialog", { name: "Edit the vendor details" }).getByLabel("Legal name").fill(typed);
+    const second = await context.newPage();
+    await second.goto("/console/platform");
+    await expect(customers(second)).toBeVisible();
+    await signOut(second);
+    const over = page.getByRole("dialog", { name: "Sign in again" });
+    await expect(over).toBeVisible();
+    const there = () => page.locator("input").evaluateAll((all, text) => all.some((i) => i.value === text), typed);
+    // As long as a session waits for its person (CONSOLE_IDLE_MINUTES: an hour).
+    await page.clock.fastForward("50:00");
+    await expect(over).toBeVisible();
+    expect(await there()).toBe(true);
+    await page.clock.fastForward("11:00");
+    await expect(over).toHaveCount(0);
+    await expect(signInField(page)).toBeVisible();
+    expect(await there()).toBe(false);
+    expect(await page.content()).not.toContain("Edit the vendor details");
+  });
+
+  test("the same operator signs in again in another tab, and the customer's tab asks something before that sign-in is the browser's: it waits, and goes on with what was typed", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    const customer = await managed(request, "Meadow Clinic");
+    const tab = await enter(page, op, customer);
+    const { dialog, name, url } = await addKnowledge(tab);
+    const draft = `Typed between two sign-ins ${Date.now()}`;
+    await url.fill("https://www.example.invalid/typed/");
+    await name.fill(draft);
+    const again = await context.newPage();
+    for (const p of [page, tab]) allowConsoleError(p, /status of (401|409) /);
+    const answer = await answerOnItsWay(again, "/auth/console-session/handover");
+    await classicSignIn(again, op);
+    await answer.answered;
+    // The server is on the new sign-in, the browser still has the cookie of the one before.
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    const over = tab.getByRole("dialog", { name: "The support session has ended" });
+    await expect(over).toBeVisible();
+    await answer.arrive();
+    await expect(customers(again)).toBeVisible();
+    await expect(over).toHaveCount(0);
+    await expect(name).toHaveValue(draft);
+    await expect(banner(tab)).toContainText("Support access to Meadow Clinic");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    const saved = () => withTestDatabase((sql) => sql`SELECT tenant_id FROM knowledge_sources WHERE name = ${draft}`, platform.database);
+    await expect.poll(saved).toEqual([{ tenant_id: customer.id }]);
   });
 
   const ACCOUNT = "/admin/#/account";
