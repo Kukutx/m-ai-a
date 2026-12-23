@@ -173,10 +173,14 @@ export function normalizeUrl(href: string, base?: string): string | null {
 /** The folder a crawl stays in: the start URL's directory on its origin. */
 export function crawlScope(start: string): { origin: string; prefix: string } {
   const u = new URL(start);
-  return { origin: u.origin, prefix: u.pathname.endsWith("/") ? u.pathname : u.pathname.replace(/[^/]*$/, "") };
+  return { origin: u.origin, prefix: u.pathname.slice(0, u.pathname.lastIndexOf("/") + 1) };
 }
 
+/** The longest address a crawl follows, as long as a source's own may be (HttpUrl): a longer link is no page. */
+export const ADDRESS_MAX_CHARS = 2048;
+
 export function inScope(url: string, scope: { origin: string; prefix: string }): boolean {
+  if (url.length > ADDRESS_MAX_CHARS) return false;
   const u = new URL(url);
   return u.origin === scope.origin && u.pathname.startsWith(scope.prefix) && !ASSET.test(u.pathname);
 }

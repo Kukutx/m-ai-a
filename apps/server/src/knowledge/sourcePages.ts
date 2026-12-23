@@ -5,7 +5,7 @@
 import type { KnowledgeDocumentText, SourceFolders, SourcePage, SourcePageFilter } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { iso } from "../lib/time.js";
-import { hasFolders, holdsStart, inFolder, type LeftOutBy } from "./leftOut.js";
+import { countInFolders, hasFolders, holdsStart, inFolder, type LeftOutBy, withoutEndSlashes } from "./leftOut.js";
 import type { PagesCited } from "./pagesCited.js";
 
 /** Characters of one page's text given at once: a long manual is read from its beginning. */
@@ -41,7 +41,8 @@ export function sectionsOfPage(rows: readonly { heading: string | null; content:
 
 /** Whether a text links to exactly this address: not to a page below it, nor to one whose address starts the same. */
 export function linksTo(text: string, url: string): boolean {
-  const base = url.replace(/\/+$/, "");
+  const base = withoutEndSlashes(url);
+  if (!base) return false;
   for (let at = text.indexOf(base); at >= 0; at = text.indexOf(base, at + 1)) {
     const rest = text.slice(at + base.length, at + base.length + 200);
     // What ends an address in a text: its end, a space, a bracket, a quote, or the point at the end of a sentence.
@@ -52,10 +53,10 @@ export function linksTo(text: string, url: string): boolean {
 
 /** Verified answers of the organization that link to a page: they are the organization's own words and stay in use without it. */
 async function verifiedAnswersTo(sql: Sql, tenantId: string, url: string | null): Promise<number> {
-  if (!url) return 0;
-  const base = url.replace(/\/+$/, "");
+  const base = withoutEndSlashes(url ?? "");
+  if (!base) return 0;
   const rows = await sql<{ answer: string }[]>`SELECT answer FROM verified_answers WHERE tenant_id = ${tenantId} AND position(${base} IN answer) > 0 LIMIT 1000`;
-  return rows.filter((r) => linksTo(r.answer, url)).length;
+  return rows.filter((r) => linksTo(r.answer, base)).length;
 }
 
 /** One page's text and state. Null: the source has no such document. Who may see the source is the caller's check. */
@@ -207,16 +208,11 @@ export async function foldersOf(sql: Sql, tenantId: string, source: { id: string
   if (!hasFolders(source.type)) return { leftOut: [], sections: [] };
   const docs = await sql<{ address: string }[]>`SELECT coalesce(url, external_id) AS address FROM documents WHERE tenant_id = ${tenantId} AND source_id = ${source.id}`;
   const marks = await sql<{ address: string }[]>`SELECT coalesce(url, external_id) AS address FROM left_out_pages WHERE tenant_id = ${tenantId} AND source_id = ${source.id}`;
-  const folders = source.left_out_folders ?? [];
+  const folders = [...(source.left_out_folders ?? [])].sort((a, b) => (a < b ? -1 : 1));
   const out = inFolder(folders);
+  const [pages, oneByOne] = [docs, marks].map((rows) => countInFolders(folders, rows.map((r) => r.address)));
   return {
-    leftOut: [...folders]
-      .sort((a, b) => (a < b ? -1 : 1))
-      .map((folder) => {
-        const inIt = inFolder([folder]);
-        const count = (rows: { address: string }[]) => rows.filter((r) => inIt(r.address) !== null).length;
-        return { folder, pages: count(docs), oneByOne: count(marks) };
-      }),
+    leftOut: folders.map((folder, i) => ({ folder, pages: pages![i]!, oneByOne: oneByOne![i]! })),
     sections: sectionsOfSite(docs.map((d) => d.address).filter((a) => out(a) === null)).filter((s) => !holdsStart(s.folder, source)),
   };
 }

@@ -42,6 +42,13 @@ const decoded = (path: string): string => {
 /** A path as folders are compared: decoded, in lower case, without doubled slashes, always ending with one. */
 const pathKey = (path: string): string => `${decoded(path).normalize("NFC").toLowerCase()}/`.replace(/\/{2,}/g, "/");
 
+/** An address or a path without the slashes it ends with. */
+export function withoutEndSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
+
 const pathOf = (address: string): string | null => {
   try {
     const u = new URL(address);
@@ -61,6 +68,15 @@ export function inFolder(folders: readonly string[]): (address: string | null) =
     const key = pathKey(path);
     return keys.find((f) => key.startsWith(f.key))?.folder ?? null;
   };
+}
+
+/** How many of these addresses each of the folders holds. */
+export function countInFolders(folders: readonly string[], addresses: readonly string[]): number[] {
+  const paths = addresses.map(pathOf).filter((p) => p !== null).map(pathKey);
+  return folders.map((f) => {
+    const key = pathKey(f);
+    return paths.filter((p) => p.startsWith(key)).length;
+  });
 }
 
 const hostKey = (host: string): string => host.toLowerCase().replace(/^www\./, "");
@@ -533,7 +549,7 @@ function addressKey(address: string): string | null {
   if (!plain) return null;
   const u = new URL(plain);
   dropParams(u, /^utm_/i);
-  return `${hostKey(u.host)}${decoded(u.pathname).normalize("NFC").replace(/\/+$/, "")}${u.search}`;
+  return `${hostKey(u.host)}${withoutEndSlashes(decoded(u.pathname).normalize("NFC"))}${u.search}`;
 }
 
 /**

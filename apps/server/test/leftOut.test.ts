@@ -117,6 +117,10 @@ describe("a page's text as a person reads it", () => {
     const url = "https://x.example/tari";
     for (const t of [`Vedi ${url}.`, `[Tari](${url})`, `[Tari](${url}/)`, `${url}#rate`, url]) expect(linksTo(t, url), t).toBe(true);
     for (const t of [`${url}-2024`, `${url}/rate`, `${url}?id=2`, "https://x.example/tar"]) expect(linksTo(t, url), t).toBe(false);
+    expect(linksTo("https://x.example/", "/")).toBe(false);
+    const since = performance.now();
+    expect(linksTo("x", `https://x.example/${"/".repeat(200_000)}x`)).toBe(false);
+    expect(performance.now() - since).toBeLessThan(1000);
   });
 });
 

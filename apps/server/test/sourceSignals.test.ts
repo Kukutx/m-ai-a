@@ -6,7 +6,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fetchRobots, parseRobots, ROBOTS_MAX_BYTES, robotsAllows } from "../src/knowledge/crawl.js";
+import { ADDRESS_MAX_CHARS, crawlScope, fetchRobots, inScope, parseRobots, ROBOTS_MAX_BYTES, robotsAllows } from "../src/knowledge/crawl.js";
 import { needsJavaScript } from "../src/knowledge/pageSignals.js";
 import { FetchBlockedError, safeFetch } from "../src/knowledge/safeFetch.js";
 
@@ -86,5 +86,27 @@ describe("a page that shows its content only with JavaScript", () => {
     expect(needsJavaScript(shell("<noscript><img src=/pixel.gif></noscript>"))).toBe(false);
     // The element holds something: not empty.
     expect(needsJavaScript(shell('<div id="root"><p>Orari</p></div>'))).toBe(false);
+    // A long <noscript> is the page itself for who has no scripts; one that never ends says nothing.
+    expect(needsJavaScript(shell(`<noscript>${"Orari e uffici. ".repeat(200)}JavaScript</noscript>`))).toBe(false);
+    expect(needsJavaScript(shell("<noscript>JavaScript"))).toBe(false);
+  });
+});
+
+describe("the addresses of a crawl", () => {
+  it("stay in the folder of the start page, told in linear time", () => {
+    expect(crawlScope("https://x.example/it/guida/pagina.html").prefix).toBe("/it/guida/");
+    expect(crawlScope("https://x.example/it/guida/").prefix).toBe("/it/guida/");
+    expect(crawlScope("https://x.example").prefix).toBe("/");
+    const long = "a".repeat(200_000);
+    const since = performance.now();
+    expect(crawlScope(`https://x.example/${long}/x`).prefix).toBe(`/${long}/`);
+    expect(performance.now() - since).toBeLessThan(1000);
+  });
+
+  it("are no longer than a source's own may be", () => {
+    const scope = crawlScope("https://x.example/");
+    const of = (length: number) => "https://x.example/".padEnd(length, "a");
+    expect(inScope(of(ADDRESS_MAX_CHARS), scope)).toBe(true);
+    expect(inScope(of(ADDRESS_MAX_CHARS + 1), scope)).toBe(false);
   });
 });
