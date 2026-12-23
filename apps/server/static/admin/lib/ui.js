@@ -1524,7 +1524,12 @@ const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=rese
  */
 function focusStart(dlg) {
   const first = [...dlg.querySelector(".dlg-body").querySelectorAll(EDITABLE)].find((el) => el.getClientRects().length > 0);
-  if (first) return first.focus();
+  if (first) {
+    first.focus();
+    // The cursor waits after the text there is, for whoever goes on typing; a long one still shows from its start.
+    first.scrollLeft = 0;
+    return;
+  }
   const title = dlg.querySelector(".top h2");
   title.tabIndex = -1;
   title.focus();
