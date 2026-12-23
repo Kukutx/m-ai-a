@@ -53,7 +53,9 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   };
   // A press that begins in the panel (a name selected with the mouse) is no click outside it, wherever it ends.
   let pressedIn = false;
-  const pressFrom = (e) => (pressedIn = panel.contains(e.target));
+  // Whether the focus is being moved by Tab: a press anywhere ends that.
+  let tabbed = false;
+  const pressFrom = (e) => ((tabbed = false), (pressedIn = panel.contains(e.target)));
   const outside = (e) => {
     if (!panel.isConnected) {
       document.removeEventListener("click", outside, true);
@@ -79,8 +81,7 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   if (open !== isOpen()) show(open);
   const fields = () => [...panel.querySelectorAll("select,input")];
   // Tab past the panel closes it: left open, it would hide the rows that have the focus. Only the keyboard's own move: a
-  // choice that draws the page again, a list or a date picker of the browser and a press take the focus to no other field.
-  let tabbed = false;
+  // choice that draws the page again, and a list or a date picker of the browser, take the focus to no other element.
   const leave = (e) => {
     const to = e.relatedTarget;
     if (tabbed && to && isOpen() && !panel.contains(to) && to !== button && !to.closest("dialog")) {
@@ -90,12 +91,12 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   };
   for (const el of [panel, button]) {
     el.addEventListener("keydown", (e) => (tabbed = e.key === "Tab"));
-    el.addEventListener("pointerdown", () => (tabbed = false));
     el.addEventListener("focusout", leave);
   }
   if (page)
     panel.addEventListener("change", (e) => {
-      if (!isOpen()) return;
+      // A field marked `data-stays` changes the list where it is: no page is drawn again to open the panel on.
+      if (!isOpen() || e.target.dataset?.stays !== undefined) return;
       chosen = { page, field: fields().indexOf(e.target), at: Date.now() };
       addEventListener("hashchange", elsewhere);
     }, true);

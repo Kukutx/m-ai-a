@@ -64,6 +64,32 @@ test("Tab past the last filter closes the panel over the list; a move inside it,
       await expect(panel, `${view}: the focus has left`).toBeHidden();
       await expect(filtersButton(page)).toHaveAttribute("aria-expanded", "false");
     }
+    // A tap after a Tab is still a tap outside: it closes the panel and opens nothing under the finger.
+    await open(page, "conversations");
+    await filtersButton(page).click();
+    const stack = await Promise.all([oneRequest(), oneRequest(), oneRequest(), oneRequest()]);
+    try {
+      await page.reload();
+      await filtersButton(page).click();
+      await panelOf(page).locator("select").first().focus();
+      await page.keyboard.press("Tab");
+      const below = (await panelOf(page).boundingBox()).y + (await panelOf(page).boundingBox()).height + 20;
+      const titles = shown(page).locator(".cv-list .cell-btn");
+      let tapped = false;
+      for (const title of await titles.all()) {
+        const box = await title.boundingBox();
+        if (box.y < below || box.y + box.height > 800) continue;
+        await page.mouse.click(box.x + 10, box.y + box.height / 2);
+        tapped = true;
+        break;
+      }
+      expect(tapped, "a row in sight under the panel").toBe(true);
+      await expect(panelOf(page)).toBeHidden();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    } finally {
+      for (const one of stack) await one.remove();
+    }
+
     // A choice that draws the page again leaves the panel open.
     await open(page, "insights");
     await filtersButton(page).click();

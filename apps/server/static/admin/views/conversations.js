@@ -95,7 +95,7 @@ export async function conversations(main) {
   // A period filters what is loaded: nothing is read again, so the address follows without a new page.
   const period = h(
     "select",
-    { onchange: () => (history.replaceState(history.state, "", address({})), filter()) },
+    { "data-stays": "", onchange: () => (history.replaceState(history.state, "", address({})), filter()) },
     PERIODS().map(([v, t]) => h("option", { value: v, text: t, selected: v === days })),
   );
   const status = h("span", { class: "small muted", "aria-live": "polite" });
