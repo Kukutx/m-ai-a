@@ -1,7 +1,7 @@
 // The new console's side menu made narrower, wider and folded to its icons (preview at /console/, 1.0.57), as the classic
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
-import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
 import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, textAt, withLongNames, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
@@ -21,10 +21,7 @@ async function signIn(page, choice) {
     await page.evaluate(([k, v]) => localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)), [KEPT, choice]);
     await page.reload();
   }
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await expect(field).toBeHidden();
