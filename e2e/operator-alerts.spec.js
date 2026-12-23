@@ -772,6 +772,8 @@ async function waits(page, count) {
   await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now(), handoff_asked_at = now() WHERE id IN ${sql(all.map((v) => v.id))}`);
   return all;
 }
+/** The tab's own list stays as it is: it reads it again by itself meanwhile, and would say the requests that `waits` made. */
+const listStays = (page) => page.route(/\/v1\/admin\/conversations\?handoff=waiting/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
 /** Another person signs in in this page, with the alerts on here. */
 const signsIn = (page, { id, token }) =>
   page.evaluate(
@@ -785,6 +787,7 @@ const signsIn = (page, { id, token }) =>
 
 test("signed out with an alert's message on screen, it goes at once, also with the pointer on it, and does not come back for the next person", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const next = await anotherPerson(page, "agent");
   const [v] = await waits(page, 1);
   const toast = page.locator(".toast-host");
@@ -801,6 +804,7 @@ test("signed out with an alert's message on screen, it goes at once, also with t
 
 test("an alert is its person's: one said to them is not counted for the next, and one handed over when they had just left is neither said nor remembered", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const [second, third] = [await anotherPerson(page, "agent"), await anotherPerson(page, "agent")];
   const [a, b, c] = await waits(page, 3);
   const said = await messages(page);
@@ -821,6 +825,7 @@ test("an alert is its person's: one said to them is not counted for the next, an
 
 test("the focus on an alert's button stays in the message when another alert comes, and goes back to the field the person was in once it is closed", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const [a, b] = await waits(page, 2);
   const toast = page.locator(".toast-host");
   const field = page.locator('section.page:not(.pending) input[name="publicName"]');
@@ -844,6 +849,7 @@ test("the focus on an alert's button stays in the message when another alert com
 
 test("a save's message takes an alert's place only for a while: the alert is shown again after it, until the person closes it", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const [v] = await waits(page, 1);
   const said = await messages(page);
   const toast = page.locator(".toast-host");
@@ -867,6 +873,7 @@ test("a save's message takes an alert's place only for a while: the alert is sho
 
 test("an alert that comes while a save's message is shown waits until it is gone, and is read out then; only the newest waits", async ({ page, context, baseURL }) => {
   const { askedAgain } = await ready(page, context, baseURL);
+  await listStays(page);
   const chimes = await countChimes(page);
   const [a, b] = await waits(page, 2);
   const toast = page.locator(".toast-host");
