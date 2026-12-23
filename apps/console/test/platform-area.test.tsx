@@ -158,6 +158,20 @@ describe("asking again who is calling, with a page open", () => {
     expect(page.isConnected).toBe(true);
   });
 
+  it("keeps a customer's page, with what is open on it, until the customer is gone", async () => {
+    const customer = { id: "ten_1", name: "Example Org", externalId: null, status: "active", metadata: {}, createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T09:00:00.000Z", suspendedAt: null, usage: { conversations: 0, inputTokens: 0, outputTokens: 0 }, suspensionReason: null, deletion: null, dailyTokenCeiling: null, management: "status_only" };
+    server["GET /v1/platform/tenants/ten_1"] = customer;
+    await open("/console/platform/customers/ten_1/settings");
+    const page = await heading("Example Org");
+    const again = () => act(() => client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", "customer", "ten_1"] }));
+    server["GET /v1/platform/tenants/ten_1"] = refusal(503);
+    await again();
+    expect(page.isConnected).toBe(true);
+    server["GET /v1/platform/tenants/ten_1"] = refusal(404);
+    await again();
+    await heading("Customer not found");
+  });
+
   it("says it could not be opened when nothing was ever read", async () => {
     server["GET /v1/platform/me"] = refusal(503);
     await open("/console/platform");
