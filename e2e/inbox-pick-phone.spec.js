@@ -361,22 +361,25 @@ for (const px of [16, 20]) {
     await shown.locator(".ib-head-top").getByRole("button", { name: "Prendi in carico" }).tap();
     await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
     const rapid = shown.getByRole("button", { name: "Risposte rapide" });
-    await rapid.tap();
-    await expect(shown.locator(".qr-item").first()).toBeVisible();
-    const seen = await shown.locator(".ib-composer").evaluate((form) => {
-      const box = (el) => el.getBoundingClientRect();
-      const hit = (el) => el.contains(document.elementFromPoint(box(el).left + box(el).width / 2, box(el).top + box(el).height / 2));
-      const pop = form.querySelector(".qr-pop");
-      const buttons = [...form.querySelectorAll(".ib-tools button")].filter((b) => b.offsetWidth);
-      return { reached: buttons.map(hit), search: hit(pop.querySelector(".qr-search")), down: getComputedStyle(pop).getPropertyValue("--qr-down"), pop: [box(pop).top, box(pop).bottom].map(Math.round), form: Math.round(box(form).top), room: pop.style.getPropertyValue("--qr-room"), limit: Math.round(innerHeight * 0.55) };
-    });
-    expect(seen.reached.length, JSON.stringify(seen)).toBeGreaterThanOrEqual(3);
-    expect([...seen.reached, seen.search], JSON.stringify(seen)).not.toContain(false);
-    // Moved down only where that gives it room.
-    if (seen.pop[1] - seen.pop[0] >= seen.limit - 1) expect(seen.down, JSON.stringify(seen)).toBe("0px");
-    console.log(px, JSON.stringify(seen));
-    await rapid.tap();
-    await expect(shown.locator(".qr-pop")).toBeHidden();
+    // With nothing written, and with a reply begun, whose box is taller.
+    for (const text of ["", "Buongiorno,"]) {
+      await shown.locator(".ib-input").fill(text);
+      await rapid.tap();
+      await expect(shown.locator(".qr-item").first()).toBeVisible();
+      const seen = await shown.locator(".ib-composer").evaluate((form) => {
+        const box = (el) => el.getBoundingClientRect();
+        const hit = (el) => el.contains(document.elementFromPoint(box(el).left + box(el).width / 2, box(el).top + box(el).height / 2));
+        const pop = form.querySelector(".qr-pop");
+        const buttons = [...form.querySelectorAll(".ib-tools button")].filter((b) => b.offsetWidth);
+        return { reached: buttons.map(hit), search: hit(pop.querySelector(".qr-search")), down: pop.style.getPropertyValue("--qr-down"), height: Math.round(box(pop).height), limit: Math.round(innerHeight * 0.55) };
+      });
+      expect(seen.reached.length, JSON.stringify(seen)).toBeGreaterThanOrEqual(3);
+      expect([...seen.reached, seen.search], JSON.stringify(seen)).not.toContain(false);
+      // Moved down only where that gives it room.
+      if (!text) expect([seen.height, seen.down], JSON.stringify(seen)).toEqual([seen.limit, "0px"]);
+      await rapid.tap();
+      await expect(shown.locator(".qr-pop")).toBeHidden();
+    }
   });
 }
 
