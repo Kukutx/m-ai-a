@@ -105,6 +105,22 @@ function OperatorArea({ me, children }: { me: Me; children: React.ReactNode }) {
     queryFn: ({ signal }) => api<PlatformMe>("/v1/platform/me", { signal }),
     staleTime: 60_000,
   });
+  const err = platform.error instanceof ApiError ? platform.error : null;
+  // The set-up shows a key and codes that cannot be shown twice. Once open it stays until its own end, whatever this
+  // query does meanwhile (it asks again when the connection comes back); each opening, by its refusal, starts clean.
+  const [setUp, setSetUp] = React.useState<number | null>(null);
+  if (setUp === null && err?.reason === "second_factor_required") setSetUp(platform.errorUpdatedAt);
+  if (setUp !== null)
+    return (
+      <SecondFactorSetup
+        key={setUp}
+        me={me}
+        onDone={async () => {
+          await platform.refetch();
+          setSetUp(null);
+        }}
+      />
+    );
   if (platform.isPending)
     return (
       <div className="flex min-h-svh items-center justify-center" role="status" aria-label={t("Loading")}>
@@ -112,8 +128,6 @@ function OperatorArea({ me, children }: { me: Me; children: React.ReactNode }) {
       </div>
     );
   if (platform.isError) {
-    const err = platform.error instanceof ApiError ? platform.error : null;
-    if (err?.reason === "second_factor_required") return <SecondFactorSetup me={me} onDone={() => platform.refetch()} />;
     // The platform API off (404), or refused: nothing here to open, and a way on.
     const off = err !== null && err.status >= 400 && err.status < 500 && err.status !== 429;
     return (
