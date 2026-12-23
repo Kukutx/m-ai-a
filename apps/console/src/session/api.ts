@@ -196,7 +196,7 @@ export function wasLeft(id: string | null): "now" | "over" | false {
   keepLeft([]);
   return id === null && "over";
 }
-/** The server's own refusal, not a page in the place of its answer (a proxy's, a firewall's): it names its error. */
+/** Of a 401, 403 or 404: the server's own refusal, which names its error, and not a page in the place of its answer (a proxy's, a firewall's). */
 export const saidByServer = (err: ApiError): boolean => err.code !== UNNAMED;
 /**
  * Asks the server to end it: "ended" (204, or over already: 401), "gone" when it names another one, in this browser by

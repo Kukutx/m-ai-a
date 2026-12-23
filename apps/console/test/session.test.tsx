@@ -658,7 +658,8 @@ describe("signing out", () => {
     b.offline = false;
     const next = await open();
     expect(next.session.state).toEqual({ status: "signed-out", ended: false });
-    expect([b.cookie, b.calls.at(-1)?.path, b.calls.at(-1)?.session]).toEqual([null, "/v1/admin/logout", id]);
+    // Asked by the page itself: a late answer leaves the cookie of whoever signed in meanwhile alone.
+    expect([b.over.has(id), b.calls.at(-1)?.path, b.calls.at(-1)?.session, b.calls.at(-1)?.headers[KEEP]]).toEqual([true, "/v1/admin/logout", id, "1"]);
     next.close();
     // Someone who signs in after that is not taken for them.
     b.signIn("B");
@@ -680,7 +681,7 @@ describe("signing out", () => {
     busy = false;
     await act(() => next.session.retry());
     expect(next.session.state).toEqual({ status: "signed-out", ended: false });
-    expect(b.cookie).toBeNull();
+    expect(b.over.has(b.cookie!.id)).toBe(true);
   });
 
   it.each([200, 401, 403, 404, 409])("a page with %s in the place of its answer is no sign-out: this tab and the next say so, the others are told nothing, until the server says it", async (status) => {
@@ -704,7 +705,7 @@ describe("signing out", () => {
     await act(() => next.session.retry());
     await settle();
     for (const t of [next, other]) expect(t.session.state).toEqual({ status: "signed-out", ended: false });
-    expect([b.cookie, localStorage.length]).toEqual([null, 0]);
+    expect([b.over.has(id), localStorage.length]).toEqual([true, 0]);
   });
 
   it("that reached the server and whose answer was lost: the tab opened next learns that it is over, and tells the others", async () => {
@@ -755,7 +756,7 @@ describe("signing out", () => {
     localStorage.setItem(LEFT, JSON.stringify([id]));
     const next = await open();
     await settle();
-    expect(b.cookie).toBeNull();
+    expect(b.over.has(id)).toBe(true);
     for (const tab of [other, next]) expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
     other.close();
     next.close();
@@ -858,7 +859,7 @@ describe("a tab inside a customer's console", () => {
     expect(again.session.state).toEqual({ status: "signed-in", me: INSIDE });
     await act(() => again.api.api("/v1/admin/sources"));
     // Every call names the support session: none is made as the operator.
-    expect(b.calls.slice(before).map((c) => c.session)).toEqual([SUPPORT, SUPPORT]);
+    expect(b.calls.slice(before).filter((c) => c.path.startsWith("/v1/")).map((c) => c.session)).toEqual([SUPPORT, SUPPORT]);
   });
 
   it("is not kept alive: it ends without use, as the customer was told", async () => {
@@ -973,7 +974,11 @@ describe("a tab inside a customer's console", () => {
   it("covered because the operator's session expired or was ended elsewhere, it waits as long as every covered page, then nothing of it stays", async () => {
     at("/console/assistenza");
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const { b, tab } = await inside(30);
+    const { b, tab: entered } = await inside(30);
+    // Also once the page is loaded again.
+    entered.close();
+    at("/console/");
+    const tab = await open();
     between(b);
     await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
     await settle();

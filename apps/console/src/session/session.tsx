@@ -270,7 +270,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       if (left === "over") others.current?.postMessage("out");
       if (left === "now") {
         // Left before, and the server was not told: ended now, never opened for whoever is here.
-        const over = await endLeft(session!.id);
+        const over = await endLeft(session!.id, true);
         // The tabs still open on it hear of it as of any sign-out.
         if (over === "ended") others.current?.postMessage("out");
         missed.current = false;
@@ -320,8 +320,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       const inside = await take(name, 0, () => outs.current === heard);
       // The operator signed out in another tab meanwhile: it ended with their session.
       if (outs.current !== heard) throw new ApiError(401, "unauthorized", undefined, undefined, "signed out");
-      // After a reload it is kept already, with the sign-in it was entered from.
-      if (!inside || supportTab.name() === name) return;
+      if (!inside) return;
       supportTab.keep(name);
       const from = await browserSession();
       if (from && supportTab.name() === name) enteredFrom(from);
