@@ -953,6 +953,31 @@ describe.skipIf(!DB)("accepting a shorter api list", () => {
     expect(await outcomeRows(id)).toEqual([["sources.shorter-list-applied", { accepted: 2, items: 2, lastComplete: 6, removed: 4 }]]);
     expect((await jobsOf(id)).at(-1)).toEqual({ status: "succeeded", attempts: 2, payload: { sourceId: id } });
 
+    // Held by a sync that has ended its read and only has to let go (the source is queued): the yes waits, however
+    // often, without using up its attempts, and is applied.
+    const ending = await create("Lease about to end", items(...range(6)));
+    list = items(1, 2);
+    await sync(ending);
+    await sql`INSERT INTO source_sync_leases (source_id, holder, expires_at) VALUES (${ending}, 'another', now() + interval '5 minutes')`;
+    await admin("POST", `/sources/${ending}/sync`, await accepting(ending), 202);
+    for (let i = 1; i <= 5; i++) {
+      await sql`UPDATE jobs SET run_after = now() WHERE type = 'ingest_source' AND status = 'queued'`;
+      expect(await runOnce()).toBe(true);
+      expect((await jobsOf(ending)).at(-1)).toMatchObject({ status: "queued", attempts: i, payload: { acceptShorterList: { items: 2 } } });
+    }
+    expect(await outcomeRows(ending)).toEqual([]);
+    expect(await docs(ending)).toHaveLength(6);
+    await sql`DELETE FROM source_sync_leases WHERE source_id = ${ending}`;
+    // Its first attempt now: when the API does not answer that one time, the next applies it.
+    await sql`UPDATE jobs SET run_after = now() WHERE type = 'ingest_source' AND status = 'queued'`;
+    failPage = 1;
+    await runOnce();
+    failPage = null;
+    expect(await outcomeRows(ending)).toEqual([]);
+    await runJobs({ retries: true });
+    expect(await docs(ending)).toEqual(["1", "2"]);
+    expect(await outcomeRows(ending)).toEqual([["sources.shorter-list-applied", { accepted: 2, items: 2, lastComplete: 6, removed: 4 }]]);
+
     // Held by another sync through every attempt: not applied, recorded once after the last one.
     const held = await create("Lease held", items(...range(6)));
     list = items(1, 2);

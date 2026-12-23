@@ -1,6 +1,6 @@
 /**
  * Pages and folders of a source left out of the answers (1.0.59), for good: a mark on a page holds through every sync,
- * also when the page goes and comes back or moves to a new address, and a folder is no longer read.
+ * also when the page goes and comes back, moves to a new address or is found by another source, and a folder is no longer read.
  *
  * The passages of a document left out carry an empty access list. Every search asks for passages whose list shares a tag
  * with the caller's (`access && …`), so none returns them, whoever asks: one rule for the search by words and by meaning,
@@ -8,9 +8,10 @@
  * the search of official websites (leftOutAddresses) and the earlier answers given back to the model (answersCitingLeftOut).
  *
  * Whatever writes access lists settles them here or skips the documents left out (updateSource). Locks are taken in one
- * order everywhere: the source's row (all of them by id when there are several), then documents, then passages.
+ * order everywhere: the turn of the organization's marks (marksInTurn), the source's row (all of them by id when there
+ * are several), then documents, then passages.
  */
-import type { Actor } from "../auth/permissions.js";
+import { type Actor, can } from "../auth/permissions.js";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { recordAudit, redactAddresses } from "../lib/audit.js";
 import { sha256Hex } from "../lib/crypto.js";
@@ -59,6 +60,38 @@ const pathOf = (address: string): string | null => {
   }
 };
 
+const hostKey = (host: string): string => host.toLowerCase().replace(/^www\./, "");
+
+/** File names that stand for their folder: the page at `/fees/index.html` is the one at `/fees/`. */
+const FOLDER_PAGES = ["index.html", "index.htm", "index.php", "index.asp", "index.aspx", "index.jsp", "default.html", "default.htm", "default.asp", "default.aspx"];
+const FOLDER_PAGE = new RegExp(`/(?:${FOLDER_PAGES.map((n) => n.replace(".", "\\.")).join("|")})$`, "i");
+
+/**
+ * An address as pages are compared, however it is written: no scheme, `www.`, fragment, tracking, folder page or last
+ * slash; its path decoded. Its letter case is kept, for whoever compares it. Another query is another page (`?id=55` on
+ * many portals, `?lang=en`). Null for what is no address of a page.
+ */
+export function pageAddress(address: string | null): string | null {
+  const plain = address === null ? null : normalizeUrl(address);
+  if (!plain) return null;
+  const u = new URL(plain);
+  dropParams(u, /^utm_/i);
+  return `${hostKey(u.host)}${withoutEndSlashes(decoded(u.pathname).normalize("NFC").replace(FOLDER_PAGE, "/"))}${u.search}`;
+}
+
+/** The ways an address can be stored, in lower case, to find the documents it may be; pageAddress says which it is. */
+function spellings(url: string): string[] {
+  const out = new Set([url.toLowerCase()]);
+  for (const form of addressForms(url) ?? []) {
+    const parts = /^https?:\/\/(?:www\.)?([^?]*)(\?.*)?$/.exec(form.toLowerCase());
+    if (!parts) continue;
+    const path = withoutEndSlashes(parts[1]!.replace(FOLDER_PAGE, "/"));
+    for (const site of ["https://", "https://www.", "http://", "http://www."])
+      for (const end of ["", "/", ...FOLDER_PAGES.map((n) => `/${n}`)]) out.add(`${site}${path}${end}${parts[2] ?? ""}`);
+  }
+  return [...out];
+}
+
 /** The folder of `folders` an address is in, as stored, or null. `/news/` holds `/news` and `/news/a`, never `/newsletter`. */
 export function inFolder(folders: readonly string[]): (address: string | null) => string | null {
   if (!folders.length) return () => null;
@@ -79,8 +112,6 @@ export function countInFolders(folders: readonly string[], addresses: readonly s
     return paths.filter((p) => p.startsWith(key)).length;
   });
 }
-
-const hostKey = (host: string): string => host.toLowerCase().replace(/^www\./, "");
 
 /** Why a folder typed in cannot be left out, as a code for clients to word. */
 export type FolderProblem = "not_a_folder" | "is_a_page" | "other_site" | "whole_site" | "holds_start" | "too_long";
@@ -222,32 +253,80 @@ export async function leftOutNow(tx: Tx, source: { id: string; left_out_folders:
 
 /** Keeps what a page left out says now, so it is still recognised when it moves later. */
 export async function refreshMark(tx: Tx, sourceId: string, externalId: string, page: { title: string; url: string | null; fingerprint: string }): Promise<void> {
-  await tx`UPDATE left_out_pages SET title = ${page.title}, url = ${page.url}, fingerprint = ${page.fingerprint} WHERE source_id = ${sourceId} AND external_id = ${externalId}`;
+  await tx`
+    UPDATE left_out_pages SET title = ${page.title}, url = ${page.url}, address = ${pageAddress(page.url)}, fingerprint = ${page.fingerprint}
+    WHERE source_id = ${sourceId} AND external_id = ${externalId}`;
+}
+
+/** Sources read page by page: an address of theirs is one page. An API or a person may give many documents one address. */
+const readsPages = (type: string): boolean => type === "website" || type === "sitemap" || type === "url";
+
+/**
+ * Has whoever stores a document for the first time and whoever leaves a page out (`alone`) take turns within the
+ * organization: the one that comes second sees what the first wrote, whatever their sources. Taken before any row.
+ */
+export async function marksInTurn(tx: Tx, tenantId: string, alone: boolean): Promise<void> {
+  const key = `left-out:${tenantId}`;
+  await (alone ? tx`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))` : tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`);
+}
+
+/** A document stored for the first time, as it is compared with the pages left out. */
+interface NewDocument {
+  externalId: string;
+  title: string;
+  url: string | null;
+  fingerprint: string;
 }
 
 /**
- * A document a crawl stores for the first time, when it is a page left out that is now at another address: it says the
- * same under the same title, or the address `visited` of a page left out leads to it and the title is the same. The mark
- * then holds for the new address too, with an entry in the audit log. A copy that was already there when the page was
- * left out is no new document, and stays in use; so does the page a removed one is sent to (the home page: another title).
+ * The page left out of this source that a document read from it for the first time is, now at another address: at that
+ * address written otherwise (pageAddress; in another letter case under the same title), saying the same under the same
+ * title, or where the address `visited` of the page left out leads, the title being the same. A copy that was already
+ * there when the page was left out is no new document, and stays in use; so does the page a removed one is sent to (the
+ * home page: another title).
  */
-export async function followMoved(
-  tx: Tx,
-  source: { id: string; tenant_id: string },
-  doc: { externalId: string; title: string; url: string | null; fingerprint: string },
-  visited: string,
-): Promise<boolean> {
-  const [from] = await tx<{ external_id: string; url: string | null; created_by: string | null }[]>`
-    SELECT external_id, url, created_by FROM left_out_pages
-    WHERE source_id = ${source.id} AND external_id <> ${doc.externalId}
+async function movedPage(tx: Tx, sourceId: string, doc: NewDocument, visited: string): Promise<{ external_id: string; created_by: string | null } | null> {
+  const address = pageAddress(doc.url);
+  const title = doc.title.trim();
+  const [from] = await tx<{ external_id: string; created_by: string | null }[]>`
+    SELECT external_id, created_by FROM left_out_pages
+    WHERE source_id = ${sourceId} AND external_id <> ${doc.externalId}
       AND (fingerprint = ${doc.fingerprint}
-        OR (btrim(title) = ${doc.title.trim()} AND external_id IN (
-          SELECT ${visited}::text UNION ALL SELECT v.external_id FROM page_validators v WHERE v.source_id = ${source.id} AND v.url = ${visited})))
-    ORDER BY created_at, external_id LIMIT 1`;
-  if (!from) return false;
+        OR (md5(lower(address)) = md5(lower(${address}::text)) AND (address = ${address}::text OR btrim(title) = ${title}))
+        OR (btrim(title) = ${title} AND external_id IN (
+          SELECT ${visited}::text UNION ALL SELECT v.external_id FROM page_validators v WHERE v.source_id = ${sourceId} AND v.url = ${visited})))
+    ORDER BY (lower(address) = lower(${address}::text)) DESC NULLS LAST, created_at, external_id LIMIT 1`;
+  return from ?? null;
+}
+
+/** Whether another source of the organization leaves out the page at this address. Only where the address is one document's, there and here. */
+async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument): Promise<boolean> {
+  const address = pageAddress(doc.url);
+  if (address === null || !hasPages(source.type)) return false;
+  const [found] = await tx`
+    SELECT 1 FROM left_out_pages m JOIN knowledge_sources s ON s.id = m.source_id
+    WHERE m.tenant_id = ${source.tenant_id} AND m.source_id <> ${source.id}
+      AND md5(lower(m.address)) = md5(lower(${address}::text)) AND (m.address = ${address}::text OR btrim(m.title) = ${doc.title.trim()})
+      AND (s.type IN ('website', 'sitemap', 'url') OR NOT EXISTS (
+        SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.url = m.url AND d.external_id <> m.external_id
+        UNION ALL SELECT 1 FROM left_out_pages n WHERE n.source_id = m.source_id AND n.url = m.url AND n.external_id <> m.external_id))
+    LIMIT 1`;
+  if (!found) return false;
+  return readsPages(source.type) || !(await tx`SELECT 1 FROM documents WHERE source_id = ${source.id} AND url = ${doc.url} AND external_id <> ${doc.externalId} LIMIT 1`).length;
+}
+
+/**
+ * A document stored for the first time that is a page left out: of this source, now at another address (`visited`: the
+ * address a crawl asked for), or of another source of the organization (`shared`: the list it comes from gives its address
+ * to other documents too, so it names none). It gets a mark of its own, with an entry in the audit log; the other source
+ * is not named, for not everybody may see it. The caller has taken its turn (marksInTurn).
+ */
+export async function followMark(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument, how: { visited?: string | undefined; shared?: boolean | undefined }): Promise<boolean> {
+  const from = how.visited === undefined ? null : await movedPage(tx, source.id, doc, how.visited);
+  if (!from && (how.shared || !(await outElsewhere(tx, source, doc)))) return false;
   const added = await tx`
-    INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, fingerprint, moved_from, created_by)
-    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${doc.title}, ${doc.url}, ${doc.fingerprint}, ${from.external_id}, ${from.created_by})
+    INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, moved_from, other_source, created_by)
+    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${doc.title}, ${doc.url}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${from?.external_id ?? null}, ${!from}, ${from?.created_by ?? null})
     ON CONFLICT (source_id, external_id) DO NOTHING RETURNING external_id`;
   if (added.length) {
     await recordAudit(tx, {
@@ -255,7 +334,7 @@ export async function followMoved(
       actor_type: "system",
       actor_id: null,
       actor_name: null,
-      action: "sources.leave-out-moved",
+      action: from ? "sources.leave-out-moved" : "sources.leave-out-elsewhere",
       method: "POST",
       route: "/v1/admin/sources/{id}/left-out",
       target_type: "sources",
@@ -265,7 +344,7 @@ export async function followMoved(
       user_agent: null,
       request_id: null,
       trace_id: null,
-      changes: { title: doc.title.slice(0, 200), page: shown(doc.externalId), movedFrom: shown(from.external_id) },
+      changes: { title: doc.title.slice(0, 200), page: shown(doc.externalId), ...(from ? { movedFrom: shown(from.external_id) } : {}) },
     });
   }
   return true;
@@ -293,8 +372,8 @@ export interface PageLeftOut {
   changed: boolean;
 }
 
-/** Who asks, as far as sources go: support, and the sites a person is limited to (their widgets). */
-export type SourceCaller = Pick<Actor, "type" | "widgetScope">;
+/** Who asks, as far as sources go: support, whether they may change sources, and the sites a person is limited to (their widgets). */
+export type SourceCaller = Pick<Actor, "type" | "widgetScope" | "permissions">;
 
 /** What a caller may do with one source. */
 export interface SourceRights {
@@ -307,15 +386,16 @@ export interface SourceRights {
 }
 
 /**
- * The rights of a caller on these sources of the organization: every one for who works on every site. Support works on
- * the sources every visitor may read, never on one kept for some (as its search test is closed to it). For a person
+ * The rights of a caller on these sources of the organization: every one for who changes knowledge on every site. Support
+ * works on the sources every visitor may read, never on one kept for some (as its search test is closed to it), and who
+ * may only look reads the pages of those too: whole texts are for who works on the source. For a person
  * limited to some sites, an assistant is of their sites when they work on every site it is on: one that is on another
  * site too, or on none (reached by MCP or the API), answers people outside them. Whatever touches or names a source
  * beside the one asked for asks here too.
  */
 export async function sourceRights(sql: Tx, tenantId: string, ids: readonly string[], who: SourceCaller): Promise<Map<string, SourceRights>> {
-  const support = who.type === "support";
-  if (!who.widgetScope && !support) return new Map(ids.map((id) => [id, { read: true, edit: true, theirs: true }]));
+  const openOnly = who.type === "support" || !can(who, "knowledge:write");
+  if (!who.widgetScope && !openOnly) return new Map(ids.map((id) => [id, { read: true, edit: true, theirs: true }]));
   const scope = who.widgetScope ?? [];
   const rows = await sql<{ id: string; open: boolean; mine: number; other: number }[]>`
     SELECT s.id, 'public' = ANY(s.access) AS open,
@@ -329,7 +409,7 @@ export async function sourceRights(sql: Tx, tenantId: string, ids: readonly stri
     GROUP BY s.id, s.access`;
   return new Map(
     rows.map((r) => {
-      const shown = r.open || !support;
+      const shown = r.open || !openOnly;
       if (!who.widgetScope) return [r.id, { read: shown, edit: shown, theirs: shown }];
       return [r.id, { read: shown && (r.mine > 0 || (r.other === 0 && r.open)), edit: shown && r.other === 0, theirs: shown && r.mine > 0 }];
     }),
@@ -351,25 +431,33 @@ async function pageOf(tx: Tx, tenantId: string, sourceId: string, ref: PageRef, 
 }
 
 /**
- * The same page in the organization's other sources, among those the caller may edit (`who`): the document at the
- * same address, where that address is one document's (an API may give all its items the address of one page).
+ * The same page in the organization's other sources, among those the caller may edit (`who`): the documents and marks at
+ * the same address, however it is written (pageAddress; in another letter case under the same title), where that address
+ * is one document's (an API may give all its items the address of one page).
  */
-async function sameAddress(tx: Tx, tenantId: string, sourceId: string, url: string | null, who: SourceCaller): Promise<{ source_id: string; external_id: string }[]> {
-  const forms = url ? addressForms(url) : null;
-  if (!forms?.length) return [];
-  const rows = await tx<{ source_id: string; external_id: string }[]>`
-    SELECT source_id, min(external_id) AS external_id FROM (
-      SELECT d.source_id, d.external_id FROM documents d JOIN knowledge_sources s ON s.id = d.source_id
-      WHERE d.tenant_id = ${tenantId} AND d.source_id <> ${sourceId} AND d.url = ANY(${forms}) AND s.type NOT IN ('answers', 'suggestions')
-      UNION SELECT m.source_id, m.external_id FROM left_out_pages m
-      WHERE m.tenant_id = ${tenantId} AND m.source_id <> ${sourceId} AND m.url = ANY(${forms})) x
-    GROUP BY source_id HAVING count(*) = 1`;
-  if (!rows.length) return [];
-  const rights = await sourceRights(tx, tenantId, rows.map((r) => r.source_id), who);
-  return rows.filter((r) => {
-    const may = rights.get(r.source_id);
-    return !!may?.edit && may.theirs;
-  });
+async function sameAddress(tx: Tx, tenantId: string, sourceId: string, page: { title: string; url: string | null }, who: SourceCaller): Promise<{ source_id: string; external_id: string }[]> {
+  const address = pageAddress(page.url);
+  if (address === null) return [];
+  const rows = await tx<{ source_id: string; external_id: string; title: string; url: string | null; type: string }[]>`
+    SELECT x.*, s.type FROM (
+      SELECT source_id, external_id, title, url FROM documents WHERE tenant_id = ${tenantId} AND lower(url) = ANY(${spellings(page.url!)})
+      UNION ALL SELECT source_id, external_id, title, url FROM left_out_pages WHERE tenant_id = ${tenantId} AND md5(lower(address)) = md5(lower(${address}::text))) x
+    JOIN knowledge_sources s ON s.id = x.source_id
+    WHERE s.type NOT IN ('answers', 'suggestions') ORDER BY 1, 2`;
+  const found = new Map<string, { type: string; ids: Set<string> }>();
+  for (const r of rows) {
+    const other = pageAddress(r.url);
+    if (other !== address && (other?.toLowerCase() !== address.toLowerCase() || r.title.trim() !== page.title.trim())) continue;
+    const at = found.get(r.source_id) ?? { type: r.type, ids: new Set() };
+    found.set(r.source_id, { type: r.type, ids: at.ids.add(r.external_id) });
+  }
+  const names = (at: { type: string; ids: Set<string> } | undefined) => !!at && (readsPages(at.type) || at.ids.size === 1);
+  // Its own source gives the address to other documents too: it is not this page's.
+  if (found.has(sourceId) && !names(found.get(sourceId))) return [];
+  const others = [...found.keys()].filter((id) => id !== sourceId && names(found.get(id)));
+  if (!others.length) return [];
+  const rights = await sourceRights(tx, tenantId, others, who);
+  return others.filter((id) => rights.get(id)?.edit && rights.get(id)!.theirs).flatMap((id) => [...found.get(id)!.ids].map((external_id) => ({ source_id: id, external_id })));
 }
 
 interface PageChange {
@@ -380,14 +468,14 @@ interface PageChange {
   who: SourceCaller;
 }
 
-/** The sources a page changes in, held, each with the page's id there; the one asked for is among them unless it is gone. */
+/** The sources a page changes in, held, each with the page's ids there; the one asked for is among them unless it is gone. */
 async function holdPage(tx: Tx, c: PageChange, marks: boolean): Promise<{ page: { external_id: string; title: string; url: string | null }; at: { source: HeldSource; externalId: string }[] } | null> {
+  await marksInTurn(tx, c.tenantId, true);
   const page = await pageOf(tx, c.tenantId, c.sourceId, c.page, marks);
   if (!page) return null;
-  const others = await sameAddress(tx, c.tenantId, c.sourceId, page.url, c.who);
-  const ids = new Map([[c.sourceId, page.external_id], ...others.map((o) => [o.source_id, o.external_id] as const)]);
-  const held = await holdSources(tx, c.tenantId, [...ids.keys()]);
-  const at = held.map((source) => ({ source, externalId: ids.get(source.id)! }));
+  const all = [{ source_id: c.sourceId, external_id: page.external_id }, ...(await sameAddress(tx, c.tenantId, c.sourceId, page, c.who))];
+  const held = await holdSources(tx, c.tenantId, [...new Set(all.map((x) => x.source_id))]);
+  const at = held.flatMap((source) => all.filter((x) => x.source_id === source.id).map((x) => ({ source, externalId: x.external_id })));
   return at.some((x) => x.source.id === c.sourceId) ? { page, at } : null;
 }
 
@@ -407,8 +495,8 @@ export async function leaveOutPage(sql: Sql, c: PageChange & { by: string | null
       const passages = doc ? await tx<{ content: string }[]>`SELECT content FROM chunks WHERE document_id = ${doc.id} ORDER BY ord` : [];
       const print = doc && passages.length ? pageFingerprint({ title: doc.title, eventStart: doc.event_start, eventEnd: doc.event_end }, passages) : null;
       const added = await tx`
-        INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, fingerprint, created_by)
-        VALUES (${source.id}, ${externalId}, ${c.tenantId}, ${doc?.title ?? held.page.title}, ${doc?.url ?? held.page.url}, ${print}, ${c.by})
+        INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, created_by)
+        VALUES (${source.id}, ${externalId}, ${c.tenantId}, ${doc?.title ?? held.page.title}, ${doc?.url ?? held.page.url}, ${pageAddress(doc?.url ?? held.page.url)}, ${print}, ${c.by})
         ON CONFLICT (source_id, external_id) DO NOTHING RETURNING external_id`;
       await settle(tx, source, [externalId]);
       if (added.length) changed.push(source.id);
@@ -473,12 +561,13 @@ export interface FolderLeftOut {
 /** Why a folder was not left out: how it is written, or what the source would be without it. */
 export type FolderRefusal = { problem: FolderProblem | "too_many" | "nothing_left" };
 
-/** The sites a source reads: its own address, and those of the pages it holds. */
+/** The sites a source reads: its own address, those of the pages it holds, and those it held when a folder was left out (its pages are gone since). */
 async function sitesOf(tx: Tx, source: { id: string; url: string | null }): Promise<string[]> {
-  const rows = await tx<{ host: string }[]>`
-    SELECT DISTINCT substring(url FROM '^https?://([^/?#]+)') AS host FROM documents WHERE source_id = ${source.id} AND url IS NOT NULL LIMIT 100`;
+  const rows = await tx<{ host: string | null }[]>`
+    SELECT DISTINCT substring(url FROM '^https?://([^/?#]+)') AS host FROM documents WHERE source_id = ${source.id} AND url IS NOT NULL
+    UNION SELECT unnest(left_out_hosts) FROM knowledge_sources WHERE id = ${source.id} LIMIT 100`;
   const own = source.url ? [new URL(source.url).host] : [];
-  return [...own, ...rows.map((r) => r.host).filter(Boolean)];
+  return [...new Set([...own, ...rows.map((r) => r.host).filter((host) => host !== null)])];
 }
 
 /** The pages of a source in one folder, and how many are out by their own mark. */
@@ -495,7 +584,8 @@ export async function leaveOutFolder(sql: Sql, tenantId: string, sourceId: strin
   return sql.begin(async (tx) => {
     const [source] = await holdSources(tx, tenantId, [sourceId]);
     if (!source) return null;
-    const read = parseFolder(raw, await sitesOf(tx, source));
+    const sites = await sitesOf(tx, source);
+    const read = parseFolder(raw, sites);
     if ("problem" in read) return read;
     if (holdsStart(read.folder, source)) return { problem: "holds_start" as const };
     const stored = source.left_out_folders.find((f) => pathKey(f) === pathKey(read.folder));
@@ -505,7 +595,7 @@ export async function leaveOutFolder(sql: Sql, tenantId: string, sourceId: strin
       const out = inFolder(folders);
       const docs = await tx<{ url: string | null; external_id: string }[]>`SELECT url, external_id FROM documents WHERE source_id = ${sourceId}`;
       if (docs.length && docs.every((d) => out(d.url ?? d.external_id) !== null)) return { problem: "nothing_left" as const };
-      await tx`UPDATE knowledge_sources SET left_out_folders = ${folders} WHERE id = ${sourceId}`;
+      await tx`UPDATE knowledge_sources SET left_out_folders = ${folders}, left_out_hosts = ${sites} WHERE id = ${sourceId}`;
       source.left_out_folders = folders;
     }
     await settle(tx, source);
@@ -558,15 +648,6 @@ export async function putBackMeanwhile(tx: Tx, sourceId: string, skipped: readon
 
 // ------------------------------------------------------------------ the ways to an answer without an access list
 
-/** An address as pages are compared across sites' spellings: no scheme, `www.`, fragment, tracking or last slash; path decoded. */
-function addressKey(address: string): string | null {
-  const plain = normalizeUrl(address);
-  if (!plain) return null;
-  const u = new URL(plain);
-  dropParams(u, /^utm_/i);
-  return `${hostKey(u.host)}${withoutEndSlashes(decoded(u.pathname).normalize("NFC"))}${u.search}`;
-}
-
 /**
  * Whether an address is a page, or in a folder, that one of these sources leaves out; null when they leave nothing out.
  * For addresses that come without a document: pages found on official websites, and pages cited whose document is gone.
@@ -574,15 +655,18 @@ function addressKey(address: string): string | null {
 export async function leftOutAddresses(sql: Tx, tenantId: string, sourceIds: readonly string[]): Promise<((address: string) => boolean) | null> {
   if (!sourceIds.length) return null;
   const pages = await sql<{ external_id: string; url: string | null }[]>`SELECT external_id, url FROM left_out_pages WHERE tenant_id = ${tenantId} AND source_id = ANY(${[...sourceIds]})`;
-  const sources = await sql<{ url: string | null; left_out_folders: string[] }[]>`
-    SELECT url, left_out_folders FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ANY(${[...sourceIds]}) AND left_out_folders <> '{}'`;
+  const sources = await sql<{ id: string; url: string | null; left_out_folders: string[] }[]>`
+    SELECT id, url, left_out_folders FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ANY(${[...sourceIds]}) AND left_out_folders <> '{}'`;
   if (!pages.length && !sources.length) return null;
-  const out = new Set(pages.flatMap((p) => [p.external_id, p.url ?? ""].map(addressKey).filter((k) => k !== null)));
-  const folders = sources.map((s) => ({ host: s.url ? hostKey(new URL(s.url).host) : "", in: inFolder(s.left_out_folders) }));
+  // No title to tell two pages by here: an address in another letter case is the same page.
+  const keyOf = (address: string | null) => pageAddress(address)?.toLowerCase() ?? null;
+  const out = new Set(pages.flatMap((p) => [p.external_id, p.url].map(keyOf).filter((k) => k !== null)));
+  const folders: { hosts: Set<string>; in: (address: string) => string | null }[] = [];
+  for (const s of sources) folders.push({ hosts: new Set((await sitesOf(sql, s)).map(hostKey)), in: inFolder(s.left_out_folders) });
   return (address) => {
-    const key = addressKey(address);
+    const key = keyOf(address);
     if (key === null) return false;
-    return out.has(key) || folders.some((f) => key.split(/[/?]/)[0] === f.host && f.in(address) !== null);
+    return out.has(key) || folders.some((f) => f.hosts.has(key.split(/[/?]/)[0]!) && f.in(address) !== null);
   };
 }
 

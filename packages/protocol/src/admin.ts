@@ -2028,6 +2028,8 @@ export const ShorterList = z.object({
   toRemove: z.number().int(),
   /** Titles of a few of them (at most 5, numbers in them in order: "n. 4" before "n. 10"). */
   titles: z.array(z.string()),
+  /** `website`: how many of them are outside the start address, which a person changed; left out when none is (1.0.59). */
+  outside: z.number().int().optional(),
   /**
    * What lists them: an API (`api`), a sitemap (`sitemap`), an llms.txt index (`llms_txt`) or, from 1.0.59, a website's own
    * pages (`website`); clients word the list with it.
@@ -2281,9 +2283,10 @@ export type KnowledgeSourcePatch = z.infer<typeof KnowledgeSourcePatch>;
 /**
  * A source as saved by a patch (1.0.59). `reread`: the address or a setting a read uses changed, so the source is read
  * again: `queued`, at once; `after_current`, when the read running now ends (it began with the old settings). Null when
- * nothing a read uses changed.
+ * nothing a read uses changed. `outside`: documents of a website outside its new address; they stay in use until they are
+ * found again, or somebody accepts the list the next read offers (`shorterList`).
  */
-export const KnowledgeSourceSaved = KnowledgeSource.extend({ reread: z.enum(["queued", "after_current"]).nullable() });
+export const KnowledgeSourceSaved = KnowledgeSource.extend({ reread: z.enum(["queued", "after_current"]).nullable(), outside: z.number().int() });
 export type KnowledgeSourceSaved = z.infer<typeof KnowledgeSourceSaved>;
 
 /**
@@ -2360,6 +2363,8 @@ export const FileUploadResult = z.object({
       documentId: z.string().nullable(),
       title: z.string().nullable(),
       changed: z.boolean(),
+      /** The file was read, but no answer uses it: it was left out earlier, by its name (see LeaveOutInput). Null, or left out, when answers use it (1.0.59). */
+      leftOut: z.enum(["page", "folder"]).nullable().optional(),
       /** A message for people, when the file was not added. */
       error: z.string().nullable(),
       /** Why the file was not added; null when it was. */
@@ -2600,6 +2605,10 @@ export const KnowledgeDocument = z.object({
 });
 export type KnowledgeDocument = z.infer<typeof KnowledgeDocument>;
 
+/** A document pushed to a source: its id, whether its content changed, and why no answer uses it (1.0.59, as KnowledgeDocument.leftOut). */
+export const KnowledgeDocumentSaved = z.object({ id: Id, changed: z.boolean(), leftOut: z.enum(["page", "folder"]).nullable() });
+export type KnowledgeDocumentSaved = z.infer<typeof KnowledgeDocumentSaved>;
+
 /**
  * What the assistant has read of one page (1.0.59): its text as stored, in the order of the page, one entry per section.
  * Plain text: links keep their words without the address, and nothing of the page's HTML is there.
@@ -2616,6 +2625,8 @@ export const KnowledgeDocumentText = KnowledgeDocument.extend({
   folder: z.string().nullable(),
   /** The address it was left out under, when it moved to this one since. */
   movedFrom: z.string().nullable(),
+  /** Left out by itself when it was stored: another source of the organization leaves out the page at its address. */
+  otherSource: z.boolean(),
   /** Verified answers whose text links to this page: they stay in use when the page is left out. */
   verifiedAnswers: z.number().int(),
   /** The caller may leave it out and put it back. */
@@ -2680,6 +2691,8 @@ export const SourcePage = z.object({
   folder: z.string().nullable(),
   /** The address it was left out under, when it moved to this one since. */
   movedFrom: z.string().nullable(),
+  /** Left out by itself when it was stored: another source of the organization leaves out the page at its address. */
+  otherSource: z.boolean(),
   /** Answers of the period (the list's `cited`) that cite it. Null when none was asked, or the source no longer holds it. */
   citedBy: z.number().int().nullable(),
   lastCitedAt: Timestamp.nullable(),

@@ -334,7 +334,7 @@ Requests from a channel show the channel (for example **Telegram**) and, to thos
 | **Uploaded documents** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
 | **Verified answers** | Questions with the answer your team wrote | When you save |
 
-The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part** or **list to accept** in amber when the last sync kept what it could not read or a much shorter list waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed**, with the reason and what to do; the server's own words are under **Technical details**), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
+The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part**, **list to accept** or **to confirm** in amber when the last sync kept what it could not read, or when a much shorter list or a changed address waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed**, with the reason and what to do; the server's own words are under **Technical details**), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
 
 ### Add a website
 
@@ -349,13 +349,13 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 
 While no assistant uses it, the row of the source says **No assistant uses it** in amber. **Choose the assistant** beside it puts that right; the same list is in **Assistants → Edit → Knowledge sources**.
 
-When you later correct the address or the number of pages with **Edit**, the source is read again by itself: “Saved. The source is being read again.” If it is being updated already, the new read starts at the end. Until then the answers use the pages read before, and these stay when the new address cannot be read. Changing only the name, the description or who can read it reads nothing again.
+When you later correct the address or the number of pages with **Edit**, the source is read again by itself: “Saved. The source is being read again.” If it is being updated already, the new read starts at the end. Until then the answers use the pages read before, and these stay when the new address cannot be read. When the new address of a website leaves some documents outside, for example because it covers one folder only, the message says how many: they stay in use, and after the read the status is **to confirm**. If the address is right, press **Confirm the removal**: you see how many documents are removed and the first titles. If it is wrong, correct it with **Edit**: nothing is lost. Changing only the name, the description or who can read it reads nothing again.
 
 ### Upload files
 
 1. **Add knowledge**, type **Uploaded documents**, choose the assistant that should use it, **Add**. The upload opens by itself.
 2. Choose the files, **Upload**. Each file shows "saved", "unchanged" or an error. To add more later, **Upload files** on the row of the source.
-3. A file with the same name replaces the earlier version. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
+3. A file with the same name replaces the earlier version. When you had taken that document out of the answers with **Do not use**, the new file stays out too: the list marks it **saved, not used**, and **Use again**, beside it, puts it back. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
 
 ### Check what was read
 
@@ -376,14 +376,15 @@ Only the assistant's finished answers to visitors count: not previews, tests or 
 
 A source also reads pages that are of no use or that confuse: news of years ago, rules since replaced, test pages. Under **Documents** you can take them out of the answers.
 
-- **Do not use**, beside a document: the answers stop using it at once, also in conversations already open, in the widget's search and in the help center. It holds for good: after every sync, when the page's text changes, and when the page moves to another address of the same site with the same title and text. When the same page is in other sources you may change, it is taken out of those too, and the message says which.
+- **Do not use**, beside a document: the answers stop using it at once, also in conversations already open, in the widget's search and in the help center. It holds for good: after every sync, when the page's text changes, and when the page moves to another address of the same site with the same title and text. When the same page is in other sources you may change, it is taken out of those too, and the message says which. It stays out of the sources you add later too: their list says **The page at this address is not used in another source either.**
+- An address that differs after the "?" is another page: when you take out `…/waste-tax`, its Italian version `…/waste-tax?lang=it` stays in use. If the answers do not need it, choose **Do not use** for that one too.
 - **Use again** puts it back in the answers, at once and with its latest text: a page not used **stays up to date, but is not used in the answers**.
 - **Do not use a folder** (website and sitemap sources) holds for every page under a path, such as `/news/2019/`: choose one of the site's folders or type its address. Its pages leave the answers at once, are no longer read, and the next sync removes them from the list; they do not count against **Max pages**. Pages reached **only** from there are not found any more either: when you need one, add it as a source of type **Single page**. **Use again** puts the folder back, and a sync reads it at once.
 - A page you took out by itself stays out also when its folder is used again. While a folder is not used, its pages cannot be put back one by one: put back the folder.
 
 **Not using is not erasing.** The text of a page not used stays in the system and shows under **Documents**. When a page really has to go, for example because it holds personal data, have it taken off the site and then **delete** it under **Documents**. Answers already given stay in the visitors' conversations, but the assistant no longer goes back to them when they cited that page. A verified answer that links to the page stays in use: **Read** says how many there are. The **Audit log** says who took out or put back what.
 
-People who work only on some sites can take pages out only of the sources used by no assistant outside those sites.
+People who work only on some sites can take pages out only of the sources used by no assistant outside those sites. The roles **Agent**, **Analyst** and **Viewer** read the documents of the sources **Everyone** can read, not those of the others.
 
 ### Who can read it
 
@@ -410,7 +411,9 @@ When the list really is shorter now (for example data that must be removed by la
 
 A **Sitemap or llms.txt** source protects its pages the same way: when the file suddenly lists less than half of the pages it listed at its last complete sync (a site that sends a cut list looks the same), nothing is deleted, the status reads **list to accept**, the line under it says how many pages it lists now and how many before, and **Overview** shows it under **Health and forecast**. When the site really has fewer pages now, **Accept the shorter list** works as for an API source (above).
 
-A **website** keeps its pages too until someone confirms, when it suddenly has less than half of them or its start page no longer leads to any other: this happens while the site is under maintenance, while it shows a notice such as “checking your browser”, or when **Edit** was given the address of another, much smaller site. Open the site: if it is back to normal, press **Sync**; if it really has fewer pages now, press **Accept the shorter list**. Pages the site itself says are gone, and the pages or folders you chose not to use, do not count.
+A **website** keeps its pages too until someone confirms, when it suddenly has less than half of them or its start page no longer leads to any other: this happens while the site is under maintenance, or while it shows a notice such as “checking your browser”. Open the site: if it is back to normal, press **Sync**; if it really has fewer pages now, press **Accept the shorter list**. Pages the site itself says are gone, and the pages or folders you chose not to use, do not count.
+
+The same holds when you change the address of a website with **Edit** and some documents are outside it: the status is **to confirm**, and the line under it says how many they are. Press **Confirm the removal** only if the new address is right. When the site only changed its name and its pages are at the same paths, there is nothing to confirm.
 
 A sync that could not read all of a source deletes nothing either, except the pages it found taken off the site (they answered that they no longer exist, or now ask for a sign-in): those are deleted as in any sync, so a page withdrawn by law does not wait for a complete read. Then the line under **Status** first says how many such pages were deleted, and the reasons below say that nothing else was. The status reads **updated in part**, the line says why the read was partial and what to do, and **Overview** shows it under **Health and forecast**:
 

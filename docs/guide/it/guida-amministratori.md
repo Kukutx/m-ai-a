@@ -334,7 +334,7 @@ Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per c
 | **Documenti caricati** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
 | **Risposte verificate** | Domande con la risposta scritta dalla redazione | Quando salvi |
 
-L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte** o **elenco da accettare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere o un elenco molto più corto attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito**, con il motivo e che cosa fare; le parole del server sono in **Dettagli tecnici**), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
+L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte**, **elenco da accettare** o **da confermare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere, o quando un elenco molto più corto o un indirizzo cambiato attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito**, con il motivo e che cosa fare; le parole del server sono in **Dettagli tecnici**), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
 
 ### Aggiungere un sito web
 
@@ -349,13 +349,13 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 
 Finché nessun assistente la usa, la riga della fonte dice in arancione **Nessun assistente la usa**. **Scegli l'assistente**, lì accanto, rimedia subito; lo stesso elenco è in **Assistenti → Modifica → Fonti**.
 
-Se poi correggi l'indirizzo o il numero di pagine con **Modifica**, la rilettura parte da sola: «Salvato. Rilettura in corso.» Se la fonte si sta già aggiornando, parte alla fine. Fino ad allora le risposte usano le pagine lette prima, e se il nuovo indirizzo non si può leggere restano quelle. Cambiare solo il nome, la descrizione o chi può leggerla non fa rileggere nulla.
+Se poi correggi l'indirizzo o il numero di pagine con **Modifica**, la rilettura parte da sola: «Salvato. Rilettura in corso.» Se la fonte si sta già aggiornando, parte alla fine. Fino ad allora le risposte usano le pagine lette prima, e se il nuovo indirizzo non si può leggere restano quelle. Se con il nuovo indirizzo di un sito alcuni documenti restano fuori, ad esempio perché l'indirizzo comprende solo una cartella, il messaggio dice quanti: restano in uso, e dopo la lettura lo stato è **da confermare**. Se l'indirizzo è giusto, premi **Conferma l'eliminazione**: vedi quanti documenti vengono eliminati e i primi titoli. Se è sbagliato, correggilo con **Modifica**: non si perde nulla. Cambiare solo il nome, la descrizione o chi può leggerla non fa rileggere nulla.
 
 ### Caricare file
 
 1. **Aggiungi una fonte**, tipo **Documenti caricati**, scegli l'assistente che deve usarla e premi **Aggiungi**. Si apre subito il caricamento.
 2. Scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore. Per aggiungerne altri in seguito, premi **Carica file** sulla riga della fonte.
-3. Un file con lo stesso nome sostituisce la versione precedente. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
+3. Un file con lo stesso nome sostituisce la versione precedente. Se avevi tolto dalle risposte quel documento con **Non usare**, ne resta fuori anche il nuovo file: l'elenco lo segna **salvato, non usato**, e **Usa di nuovo**, lì accanto, lo rimette. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
 
 ### Controllare che cosa è stato letto
 
@@ -376,14 +376,15 @@ Contano solo le risposte complete dell'assistente ai visitatori: non le anteprim
 
 Una fonte legge anche pagine che non servono o che confondono: notizie di anni fa, un regolamento superato, pagine di prova. In **Documenti** puoi toglierle dalle risposte.
 
-- **Non usare**, accanto a un documento: le risposte smettono subito di usarlo, anche nelle conversazioni già aperte, nella ricerca del widget e nel centro assistenza. Vale per sempre: anche dopo ogni aggiornamento, quando il testo della pagina cambia, e quando la pagina passa a un altro indirizzo dello stesso sito con lo stesso titolo e lo stesso testo. Se la stessa pagina è in altre fonti che puoi modificare, viene tolta anche da quelle, e il messaggio dice quali.
+- **Non usare**, accanto a un documento: le risposte smettono subito di usarlo, anche nelle conversazioni già aperte, nella ricerca del widget e nel centro assistenza. Vale per sempre: anche dopo ogni aggiornamento, quando il testo della pagina cambia, e quando la pagina passa a un altro indirizzo dello stesso sito con lo stesso titolo e lo stesso testo. Se la stessa pagina è in altre fonti che puoi modificare, viene tolta anche da quelle, e il messaggio dice quali. Resta fuori anche dalle fonti che aggiungi in seguito: il suo elenco dice **La pagina a questo indirizzo non è usata nemmeno in un'altra fonte.**
+- Un indirizzo che cambia dopo il «?» è un'altra pagina: se togli `…/tari`, la versione inglese `…/tari?lang=en` resta in uso. Se non serve alle risposte, scegli **Non usare** anche per quella.
 - **Usa di nuovo** la rimette nelle risposte, subito e con il testo più recente: una pagina non usata **resta aggiornata, ma non è usata nelle risposte**.
 - **Non usare una cartella** (fonti sito web e sitemap) vale per tutte le pagine che stanno sotto un percorso, ad esempio `/notizie/2019/`: scegli tra le cartelle del sito o scrivi l'indirizzo. Le sue pagine escono subito dalle risposte, non vengono più lette e il prossimo aggiornamento le toglie dall'elenco; non contano nel **Numero massimo di pagine**. Non si trovano più nemmeno le pagine raggiungibili **solo** da lì: se ne serve una, aggiungila come fonte **Pagina singola**. **Usa di nuovo** la rimette, e un aggiornamento la rilegge subito.
 - Una pagina che hai tolto da sola resta fuori anche quando la sua cartella torna in uso. Finché una cartella non è usata, le sue pagine non si possono rimettere una per una: va rimessa la cartella.
 
 **Non usare non è cancellare.** Il testo di una pagina non usata resta nel sistema e si vede in **Documenti**. Se una pagina va tolta davvero, per esempio perché contiene dati personali, falla togliere dal sito e poi **eliminala** in **Documenti**. Le risposte già date restano nelle conversazioni dei visitatori, ma l'assistente non le riprende più se citavano quella pagina. Una risposta verificata che rimanda alla pagina resta in uso: **Leggi** dice quante sono. Il **Registro delle attività** dice chi ha tolto o rimesso che cosa.
 
-Chi lavora solo su alcuni siti può togliere pagine soltanto dalle fonti usate esclusivamente dagli assistenti di quei siti.
+Chi lavora solo su alcuni siti può togliere pagine soltanto dalle fonti usate esclusivamente dagli assistenti di quei siti. Chi ha il ruolo **Operatore**, **Analista** o **Visualizzatore** legge i documenti delle fonti che possono leggere **Tutti**, non quelli delle altre.
 
 ### Chi può leggerla
 
@@ -410,7 +411,9 @@ Quando l'elenco è davvero più corto (per esempio dati da eliminare per legge a
 
 Una fonte **Sitemap o llms.txt** protegge le sue pagine allo stesso modo: se il file elenca all'improvviso meno della metà delle pagine dell'ultimo aggiornamento completo (un sito che invia un elenco troncato appare uguale), non viene eliminato nulla, lo stato è **elenco da accettare**, la riga sotto dice quante pagine elenca ora e quante prima, e la **Panoramica** lo mostra in **Stato e previsioni**. Se il sito ha davvero meno pagine, **Accetta l'elenco più corto** funziona come per le fonti API (sopra).
 
-Anche un **sito web** tiene le sue pagine finché qualcuno conferma, quando all'improvviso ne ha meno della metà o la pagina di partenza non porta più a nessun'altra: succede quando il sito è in manutenzione, quando per un po' mostra un avviso come «stiamo controllando il tuo browser», o quando in **Modifica** è stato scritto l'indirizzo di un altro sito, molto più piccolo. Apri il sito: se è tornato normale, premi **Aggiorna ora**; se ha davvero meno pagine, premi **Accetta l'elenco più corto**. Le pagine che il sito dichiara tolte, e quelle o le cartelle che hai scelto di non usare, non contano.
+Anche un **sito web** tiene le sue pagine finché qualcuno conferma, quando all'improvviso ne ha meno della metà o la pagina di partenza non porta più a nessun'altra: succede quando il sito è in manutenzione, o quando per un po' mostra un avviso come «stiamo controllando il tuo browser». Apri il sito: se è tornato normale, premi **Aggiorna ora**; se ha davvero meno pagine, premi **Accetta l'elenco più corto**. Le pagine che il sito dichiara tolte, e quelle o le cartelle che hai scelto di non usare, non contano.
+
+Lo stesso vale quando in **Modifica** cambi l'indirizzo di un sito e alcuni documenti ne restano fuori: lo stato è **da confermare**, e la riga sotto dice quanti sono. Premi **Conferma l'eliminazione** solo se il nuovo indirizzo è giusto. Se il sito ha soltanto cambiato nome e le pagine sono agli stessi percorsi, non serve confermare nulla.
 
 Anche un aggiornamento che non è riuscito a leggere tutta la fonte non elimina nulla, tranne le pagine che ha trovato tolte dal sito (hanno risposto che non esistono più, o ora chiedono l'accesso): quelle vengono eliminate come in ogni aggiornamento, così una pagina ritirata per legge non aspetta una lettura completa. In quel caso la riga sotto lo **Stato** dice prima quante pagine sono state eliminate, e i motivi sotto dicono che non è stato eliminato nient'altro. Lo stato è **aggiornata in parte**, la riga sotto dice perché la lettura è stata parziale e cosa fare, e la **Panoramica** lo mostra in **Stato e previsioni**:
 

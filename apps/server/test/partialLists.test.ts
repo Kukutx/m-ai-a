@@ -79,6 +79,32 @@ describe("crawl order", () => {
     ).rejects.toThrow("lease lost");
     expect(visits).toBe(3);
   });
+
+  it("leaves the server its turn while it sorts the links of a page", async () => {
+    // A site whose rules take a moment for each address: 400 of them, about 800 ms in one go.
+    let sorted = 0;
+    const turnsAt = new Set<number>();
+    const beat = setInterval(() => turnsAt.add(sorted), 5);
+    try {
+      await crawl(
+        ["https://x.example/w/"],
+        {
+          maxPages: 100,
+          accept: () => {
+            sorted++;
+            for (const from = performance.now(); performance.now() - from < 2; );
+            return true;
+          },
+        },
+        async (url) => (url.endsWith("/w/") ? Array.from({ length: 400 }, (_, i) => `/w/p${i}`) : []),
+      );
+    } finally {
+      clearInterval(beat);
+    }
+    expect(sorted).toBeGreaterThanOrEqual(400);
+    // Other work had its turn many times between the first link and the last.
+    expect([...turnsAt].filter((n) => n > 1 && n < 400).length).toBeGreaterThan(5);
+  });
 });
 
 /** What the test site lists and answers now. */

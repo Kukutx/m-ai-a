@@ -2,7 +2,7 @@
  * The pages of a knowledge source (1.0.59): reading what the assistant has read of one, leaving pages and folders out of
  * the answers and putting them back. Reading needs `config:read`, changing `knowledge:write` (auth/permissions.ts). A
  * person limited to some sites reads the sources their sites answer from, and changes only those no other site uses;
- * support works on those every visitor may read (knowledge/leftOut.ts, sourceRights).
+ * who may only look, and support, see the sources every visitor may read (knowledge/leftOut.ts, sourceRights).
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -100,7 +100,8 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
         "By title, `limit` at a time. `show` lists all of them, those answers use, or those left out: these include pages the source no longer holds, " +
         "whose mark stays until they are put back. With `days` each says how many answers of that period cite it and when the last did (`cited` gives the time really counted), " +
         `and \`show\` also lists those cited, the most cited first, or those of the pages in use that were never cited (${CITED_DAYS} days when not given). ` +
-        "Only the assistants' finished answers to visitors count, each once; for a person limited to some sites, only those given there. 404 for a person limited to some sites when no assistant of theirs answers from the source.",
+        "Only the assistants' finished answers to visitors count, each once; for a person limited to some sites, only those given there. 404 for a person limited to some sites when no assistant of theirs answers from the source, " +
+        "and, for a role that may not change sources and for a support session, when not every visitor may read it.",
       auth: "admin", query: PagesQuery, response: { status: 200, schema: SourcePageList },
     },
     async (c, { query }) => {
@@ -113,8 +114,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/admin/sources/{id}/documents/{docId}", tag: A, summary: "Read what the assistant has read of a page",
       description:
-        "The page's text as stored, by section, in plain text: links keep their words, nothing of the page's HTML is there. 404 as for the list of pages. " +
-        "For a support session, only the pages of sources every visitor may read.",
+        "The page's text as stored, by section, in plain text: links keep their words, nothing of the page's HTML is there. 404 as for the list of pages.",
       auth: "admin", response: { status: 200, schema: KnowledgeDocumentText },
     },
     async (c) => {
@@ -126,7 +126,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/sources/{id}/folders", tag: A, summary: "List the folders of a source's site",
-      description: "Of `website` and `sitemap` sources: the folders left out, and the largest ones its pages are in, to choose from. Empty for other sources.",
+      description: "Of `website` and `sitemap` sources: the folders left out, and the largest ones its pages are in, to choose from. Empty for other sources. 404 as for the list of pages.",
       auth: "admin", response: { status: 200, schema: SourceFolders },
     },
     async (c) => {
@@ -140,7 +140,8 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
         "For good, through every sync, and at once: no answer, search, list, help page or MCP call uses it from the moment this returns, in conversations already open too " +
         "(an earlier answer that cited it stays in the visitor's chat, but is not given back to the model). " +
         "A page is still read by the syncs, so its text is current when it is put back; it is not erased (DELETE the document for that). When it moves to another address of the " +
-        "source with the same title and text, it stays out. The same address in the organization's other sources is left out there too, where the caller may change them: `alsoIn` names them. " +
+        "source with the same title and text, it stays out. The same address, however it is written, in the organization's other sources is left out there too, where the caller may change them: " +
+        "`alsoIn` names them. A source that reads it for the first time later leaves it out by itself (`otherSource` in the list; `sources.leave-out-elsewhere` in the audit log). " +
         "A folder (`website` and `sitemap` sources; its path or its address) is no longer read: its pages are out at once and are removed by the next sync, and count neither against the page " +
         "limit nor as lost for the shorter-list protection. 400 with `details.reason`: `not_a_folder`, `is_a_page`, `other_site`, `whole_site`, `holds_start`, `nothing_left`, `too_long`, " +
         "`too_many`, `no_folders`, `no_pages`. 403 `site_scope` for a person limited to some sites when an assistant outside them uses the source. Sending it again changes nothing. " +

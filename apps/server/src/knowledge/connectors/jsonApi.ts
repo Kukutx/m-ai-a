@@ -771,7 +771,8 @@ async function fillUnchanged(
 export async function syncApi(
   apiUrl: string,
   cfg: ApiReadConfig,
-  o: ApiReadOptions & { store: (doc: DocumentPayload) => Promise<void>; warn?: (msg: string, err: unknown) => void },
+  /** `store`: with whether the list gives the item's address to other items too (it then names none of them). */
+  o: ApiReadOptions & { store: (doc: DocumentPayload, shared: boolean) => Promise<void>; warn?: (msg: string, err: unknown) => void },
 ): Promise<ApiSyncResult> {
   let read = await readAll(apiUrl, cfg, o);
   if (read.pageError === null && read.pages.length && read.pages.every((p) => p.notModified)) {
@@ -817,7 +818,9 @@ export async function syncApi(
   out.distinct = new Set([...used, ...out.failed]).size;
   // Most items without text look like a renamed body field, not items that lost theirs.
   if (mostWithoutText(out.noBody.length, used.size)) throw new ApiNoText(noTextMessage(out.noBody.length, used.size, cfg), out.noBody.length, used.size);
-  for (const doc of ready) await o.store(doc);
+  const at = new Map<string | null, number>();
+  for (const doc of ready) at.set(doc.url, (at.get(doc.url) ?? 0) + 1);
+  for (const doc of ready) await o.store(doc, at.get(doc.url)! > 1);
   return out;
 }
 
