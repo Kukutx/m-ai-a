@@ -24,16 +24,15 @@ import { SupportLine } from "./SupportLine";
 
 export const HelpIcon = menuIcon("help");
 
-/** Why there is no written answer, in words (`other_role` names the roles). */
-const WHY: Record<Exclude<HelpNoAnswer, "other_role">, string> = {
-  no_match: msg("The guide does not say anything about this. Try other words."),
-  no_model: msg("Here is what the guide says."),
-  timeout: msg("The written answer did not arrive in time. Here is what the guide says."),
-  not_in_guide: msg("The guide does not answer this. These parts are the closest."),
-  limit: msg("Today's written answers are used up. Here is what the guide says."),
-  failed: msg("The written answer did not arrive. Here is what the guide says."),
-  empty: msg("The written answer did not arrive. Here is what the guide says."),
+/** What kept a written answer from coming, when the organisation has a model for it. */
+const WHY: Partial<Record<HelpNoAnswer, string>> = {
+  timeout: msg("The written answer did not arrive in time."),
+  limit: msg("Today's written answers are used up."),
+  failed: msg("The written answer did not arrive."),
+  empty: msg("The written answer did not arrive."),
 };
+const NOTHING = msg("This help explains how to use the console, and its guide has no answer to this question. You can start from here:");
+const NEAR = msg("The guide has no clear answer to this. You may be looking for one of these:");
 
 /** The guide's parts show under the question when the written answer takes longer than this: ms. */
 const SLOW = 4000;
@@ -109,10 +108,10 @@ function Parts({ parts }: { parts: readonly HelpGuidePart[] }) {
 }
 
 /** One line that opens on the parts. */
-function More({ label, parts }: { label: string; parts: readonly HelpGuidePart[] }) {
+function More({ label, parts, open }: { label: string; parts: readonly HelpGuidePart[]; open?: boolean }) {
   if (!parts.length) return null;
   return (
-    <details className="text-xs text-muted-foreground">
+    <details open={open} className="text-xs text-muted-foreground">
       <summary className={`py-1 ${DISCLOSE}`}>{label}</summary>
       <div className="pt-1.5">
         <Parts parts={parts} />
@@ -158,7 +157,23 @@ interface Turn {
   error?: unknown;
 }
 
-function Answer({ turn: { answer, early, error, page } }: { turn: Turn }) {
+/** Questions to start from. */
+function Starters({ questions, onAsk }: { questions: readonly string[]; onAsk: (question: string) => void }) {
+  return (
+    <div className="grid gap-2">
+      {questions.map((q) => (
+        <Button key={q} type="button" variant="outline" wrap className="min-h-(--target-touch) justify-start text-start" onClick={() => onAsk(q)}>
+          {q}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+const Said = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>;
+
+/** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
+function Answer({ turn: { answer, early, error, page }, onAsk }: { turn: Turn; onAsk: (question: string) => void }) {
   const { t } = useI18n();
   const { state } = useSession();
   if (error) return <ErrorNotice error={error} />;
@@ -181,24 +196,43 @@ function Answer({ turn: { answer, early, error, page } }: { turn: Turn }) {
         <More label={t("From the guide: {0}", answer.sources.map(nameOf).join(", "))} parts={answer.sources} />
       </>
     );
-  const reason = answer.reason ?? "failed";
-  const support = state.status === "signed-in" ? state.me.brand.supportContact : null;
+  if (answer.other)
+    return (
+      <>
+        <h4 className="text-sm font-semibold">{answer.other.name}</h4>
+        <Said>{t("Your role cannot do this. Ask someone who is: {0}.", answer.other.roles.map((r) => t(ROLE_NAMES[r])).join(", "))}</Said>
+      </>
+    );
+  const why = answer.reason && WHY[answer.reason] ? <Said>{t(WHY[answer.reason]!)}</Said> : null;
+  const support = <SupportLine contact={state.status === "signed-in" ? state.me.brand.supportContact : null} />;
   const [first, ...rest] = answer.more;
+  if (answer.found === "nothing" || !first)
+    return (
+      <>
+        {why}
+        <Said>{t(NOTHING)}</Said>
+        <Starters questions={answer.starters} onAsk={onAsk} />
+        {support}
+      </>
+    );
+  if (answer.found === "near")
+    return (
+      <>
+        {why}
+        <Said>{t(NEAR)}</Said>
+        <Parts parts={answer.more} />
+        {support}
+      </>
+    );
   return (
     <>
-      <p className="text-sm text-muted-foreground">
-        {reason === "other_role" ? t("Your role does not open this. Ask someone who is: {0}.", (answer.pages[0]?.roles ?? []).map((r) => t(ROLE_NAMES[r])).join(", ")) : t(WHY[reason])}
-      </p>
-      {reason === "not_in_guide" ? <Parts parts={answer.more.slice(0, 3)} /> : null}
-      {first && reason !== "not_in_guide" && reason !== "other_role" ? (
-        <div className="grid gap-2">
-          <h4 className="text-sm font-semibold">{nameOf(first)}</h4>
-          <PartText part={first} />
-        </div>
-      ) : null}
+      {why}
+      <div className="grid gap-2">
+        <h4 className="text-sm font-semibold">{nameOf(first)}</h4>
+        {first.lead ? <Guide text={first.lead} /> : null}
+      </div>
       {links}
-      {reason === "not_in_guide" || reason === "other_role" ? null : <More label={t("Also in the guide")} parts={rest} />}
-      {reason === "no_match" || reason === "not_in_guide" ? <SupportLine contact={support} /> : null}
+      <More label={t("Read in the guide")} parts={(first.lead === first.content ? rest : answer.more).slice(0, 3)} open={!first.lead} />
     </>
   );
 }
@@ -288,7 +322,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
     const history: HelpTurn[] = turns
       .filter((x) => x.answer)
       .slice(-TURNS)
-      .map((x) => ({ question: x.question, answer: (x.answer!.answer ?? x.answer!.more[0]?.excerpt ?? "").slice(0, 4000) }));
+      .map((x) => ({ question: x.question, answer: (x.answer!.answer ?? (x.answer!.found === "answer" ? x.answer!.more[0]?.lead : null) ?? "").slice(0, 4000) }));
     setTurns((all) => [...all, { id: turnId, question, page: here, early: [] }]);
     setSaid(t("Looking in the guide…"));
     // All in the body, never in the address: proxies keep addresses in their logs.
@@ -303,7 +337,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
     try {
       const answer = await api<HelpAnswer>("/v1/admin/help/ask", { method: "POST", body: { question, history, ...where }, signal });
       change({ answer });
-      if (!signal.aborted) setSaid(answer.answer ? t("Answer ready") : answer.reason && answer.reason !== "other_role" ? t(WHY[answer.reason]) : t("Answer ready"));
+      if (!signal.aborted) setSaid(answer.found === "nothing" && !answer.other ? t(NOTHING) : answer.found === "near" ? t(NEAR) : t("Answer ready"));
     } catch (error) {
       change({ error });
     } finally {
@@ -356,13 +390,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
         {fresh ? (
           <div className="grid gap-3">
             <p className="text-sm text-muted-foreground">{t("How to use the console, from the guide of this version. Write it in your own words, or start here:")}</p>
-            <div className="grid gap-2">
-              {starters.map((q) => (
-                <Button key={q} type="button" variant="outline" wrap className="min-h-(--target-touch) justify-start text-start" onClick={() => void ask(q)}>
-                  {q}
-                </Button>
-              ))}
-            </div>
+            <Starters questions={starters} onAsk={(q) => void ask(q)} />
           </div>
         ) : null}
         <div role="log" aria-live="off" aria-label={t("Questions and answers")} className="grid min-h-full gap-5 empty:hidden">
@@ -372,7 +400,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
               <h3 className="text-sm font-semibold wrap-anywhere" dir="auto">
                 {turn.question}
               </h3>
-              <Answer turn={turn} />
+              <Answer turn={turn} onAsk={(q) => void ask(q)} />
             </section>
           ))}
         </div>
