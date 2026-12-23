@@ -6,7 +6,10 @@
  * language added, markUnsaved) stays a change until saved. A service's secret is a field password managers do not fill
  * with the person's sign-in. The console's ui.js runs on happy-dom, in English.
  */
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The sign-in's file leads to every page; the widget editor reads the widget's own bundle, which no test builds.
+vi.mock("../static/admin/views/widgets.js", () => ({ widgets: () => {}, choice: () => null, disclosure: () => null, secretBox: () => null }));
 
 let ui: any;
 
