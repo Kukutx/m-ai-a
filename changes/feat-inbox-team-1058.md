@@ -23,7 +23,7 @@
 
 ### Prima di aggiornare
 
-- **Il registro delle attività annota che una risposta è stata inviata e quanto era lunga, non più il testo.** Lo stesso vale per la nota di un trasferimento e per le correzioni scritte da una conversazione. Il testo si legge nella conversazione. Le voci già registrate ne conservano l'inizio finché non scadono (400 giorni, salvo diversa impostazione); quello delle risposte e delle note di trasferimento sparisce prima, entro un'ora da quando la conversazione viene eliminata, anche per le conversazioni eliminate in passato.
+- **Il registro delle attività annota che una risposta è stata inviata e quanto era lunga, non più il testo.** Lo stesso vale per la nota di un trasferimento e per le correzioni scritte da una conversazione. Il testo si legge nella conversazione. Le voci già registrate ne conservano l'inizio finché non scadono (400 giorni, salvo diversa impostazione); quello delle risposte e delle note di trasferimento sparisce prima, di norma entro un'ora da quando la conversazione viene eliminata. Per le conversazioni eliminate prima dell'aggiornamento se ne puliscono fino a 10.000 all'ora: con molte voci ci vuole qualche ora in più.
 
 ### Correzioni
 

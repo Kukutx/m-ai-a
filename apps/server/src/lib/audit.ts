@@ -141,7 +141,8 @@ export function withoutWords(body: object, fields: readonly string[]): Record<st
 const HOLDS_WORDS = `action IN ('conversations.reply', 'conversations.transfer') AND jsonb_typeof(changes) = 'object'
   AND (changes ->> 'content' <> '${REDACTED}' OR changes ->> 'note' <> '${REDACTED}')`;
 const withoutThem = (sql: Tx) =>
-  sql`changes || CASE WHEN changes ? 'content' THEN ${sql.json({ content: REDACTED })}::jsonb ELSE ${sql.json({ note: REDACTED })}::jsonb END`;
+  sql`changes || CASE WHEN changes ->> 'content' IS NULL THEN '{}' ELSE ${sql.json({ content: REDACTED })}::jsonb END
+    || CASE WHEN changes ->> 'note' IS NULL THEN '{}' ELSE ${sql.json({ note: REDACTED })}::jsonb END`;
 
 /** The words of these conversations go when the person's data is erased. Every entry stays: who, when and that it was sent. */
 export async function eraseWords(sql: Tx, tenantId: string, conversationIds: string[]): Promise<void> {
