@@ -5,7 +5,7 @@ import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
-import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onIdentityChange, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, writing } from "./ui.js";
 
 export let me = null;
@@ -378,6 +378,8 @@ onSessionEnd(ended);
 // The keep-alive found the browser's console session ended: as a refused request.
 onSessionGone(() => ended(null));
 let looking = false;
+/** Puts a tab back as it was before it went on by itself, while it asks who the person is now (backAgain). */
+let giveBack = null;
 /**
  * A tab whose session ended is looked at again: the same person may have signed in again in another tab meanwhile, after
  * this one was refused. It goes on with that session by itself, with what was open and typed. Someone else's session, or
@@ -397,16 +399,26 @@ async function backAgain() {
   const body = dlg?.querySelector(".dlg-body");
   const at = document.activeElement;
   if (body) body.inert = true;
-  try {
-    await resumed(before, () => dlg && closeUnasked(dlg));
-  } catch {
-    // Not told (too many requests, a busy server): the tab is as it was, and asks again when next looked at.
+  giveBack = () => {
+    giveBack = null;
     if (cookieSession()?.id === session.id) useSession(null);
     if (!body) return;
     body.inert = false;
     if (body.contains(at) && !dlg.querySelector(".top").contains(document.activeElement)) at.focus();
+  };
+  try {
+    await resumed(before, () => {
+      giveBack = null;
+      if (dlg) closeUnasked(dlg);
+    });
+  } catch {
+    // Not told (too many requests, a busy server): the tab asks again when next looked at.
+    giveBack?.();
   }
 }
+// Someone else's session took the place of theirs before the answer, which then never comes (the page reloads, or stays
+// if the person wants it to).
+onIdentityChange(() => giveBack?.());
 /**
  * Whether the person is signing in in "Sign in again": they typed something there, or what they sent is being answered.
  * A password filled in by the browser or a password manager is there before they did anything: it does not count.
@@ -467,6 +479,7 @@ async function resumed(before, close = () => {}, quiet = false) {
       return;
     }
     // Someone else, another organization, or nothing typed: start afresh (signedIn forgets what was on screen first).
+    close();
     for (const d of document.querySelectorAll("dialog[open]")) d.close();
     // Not drawn for them after all: the sign-in page, not the page of the one before.
     return signedIn().catch((err) => toSignInPage(errorText(err)));
