@@ -140,8 +140,9 @@ test("the topics' table gives the article to write its room and breaks no word; 
   expect(await broken()).toEqual([]);
   await larger.evaluate((style) => style.remove());
 
-  // On a phone the filters under the period are one as wide as the other.
+  // On a phone the filters behind «Filters» are one as wide as the other.
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("section.page:not(.pending)").getByRole("button", { name: /^Filters/ }).click();
   const widths = await page.locator("section.page:not(.pending) .source-filters select").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().width)));
   expect(widths.length).toBeGreaterThan(0);
   for (const w of widths) expect(w).toBeGreaterThan(330);
