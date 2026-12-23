@@ -10,6 +10,7 @@
  * Whatever writes access lists settles them here or skips the documents left out (updateSource). Locks are taken in one
  * order everywhere: the source's row (all of them by id when there are several), then documents, then passages.
  */
+import type { Actor } from "../auth/permissions.js";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { recordAudit, redactAddresses } from "../lib/audit.js";
 import { sha256Hex } from "../lib/crypto.js";
@@ -292,22 +293,30 @@ export interface PageLeftOut {
   changed: boolean;
 }
 
-/** What a person limited to some sites (`scope`, their widgets) may do with one source; anybody else may do both. */
+/** Who asks, as far as sources go: support, and the sites a person is limited to (their widgets). */
+export type SourceCaller = Pick<Actor, "type" | "widgetScope">;
+
+/** What a caller may do with one source. */
 export interface SourceRights {
-  /** Read its pages: an assistant of one of their sites answers from it, or no assistant does and it is public. */
+  /** Read its pages. For a person limited to some sites: an assistant of one of them answers from it, or no assistant does and it is public. */
   read: boolean;
-  /** Change what it answers with: only assistants of their sites use it, or none does. */
+  /** Change what it answers with. For a person limited to some sites: only assistants of them use it, or none does. */
   edit: boolean;
-  /** An assistant of their sites uses it. */
+  /** It is among those a change made elsewhere may reach. For a person limited to some sites: an assistant of them uses it. */
   theirs: boolean;
 }
 
 /**
- * The rights of a caller on these sources of the organization. An assistant is of their sites when they work on every
- * site it is on: one that is on another site too, or on none (reached by MCP or the API), answers people outside them.
+ * The rights of a caller on these sources of the organization: every one for who works on every site. Support works on
+ * the sources every visitor may read, never on one kept for some (as its search test is closed to it). For a person
+ * limited to some sites, an assistant is of their sites when they work on every site it is on: one that is on another
+ * site too, or on none (reached by MCP or the API), answers people outside them. Whatever touches or names a source
+ * beside the one asked for asks here too.
  */
-export async function sourceRights(sql: Tx, tenantId: string, ids: readonly string[], scope: readonly string[] | null | undefined): Promise<Map<string, SourceRights>> {
-  if (!scope) return new Map(ids.map((id) => [id, { read: true, edit: true, theirs: true }]));
+export async function sourceRights(sql: Tx, tenantId: string, ids: readonly string[], who: SourceCaller): Promise<Map<string, SourceRights>> {
+  const support = who.type === "support";
+  if (!who.widgetScope && !support) return new Map(ids.map((id) => [id, { read: true, edit: true, theirs: true }]));
+  const scope = who.widgetScope ?? [];
   const rows = await sql<{ id: string; open: boolean; mine: number; other: number }[]>`
     SELECT s.id, 'public' = ANY(s.access) AS open,
       count(a.id) FILTER (WHERE a.on_mine)::int AS mine, count(a.id) FILTER (WHERE NOT a.on_mine OR a.on_other)::int AS other
@@ -318,7 +327,13 @@ export async function sourceRights(sql: Tx, tenantId: string, ids: readonly stri
       FROM assistants x WHERE x.tenant_id = s.tenant_id AND s.id = ANY(x.source_ids)) a ON true
     WHERE s.tenant_id = ${tenantId} AND s.id = ANY(${[...ids]})
     GROUP BY s.id, s.access`;
-  return new Map(rows.map((r) => [r.id, { read: r.mine > 0 || (r.other === 0 && r.open), edit: r.other === 0, theirs: r.mine > 0 }]));
+  return new Map(
+    rows.map((r) => {
+      const shown = r.open || !support;
+      if (!who.widgetScope) return [r.id, { read: shown, edit: shown, theirs: shown }];
+      return [r.id, { read: shown && (r.mine > 0 || (r.other === 0 && r.open)), edit: shown && r.other === 0, theirs: shown && r.mine > 0 }];
+    }),
+  );
 }
 
 /** One page of a source: by its document, or by its external id. */
@@ -336,10 +351,10 @@ async function pageOf(tx: Tx, tenantId: string, sourceId: string, ref: PageRef, 
 }
 
 /**
- * The same page in the organization's other sources, among those the caller may edit (`scope`): the document at the
+ * The same page in the organization's other sources, among those the caller may edit (`who`): the document at the
  * same address, where that address is one document's (an API may give all its items the address of one page).
  */
-async function sameAddress(tx: Tx, tenantId: string, sourceId: string, url: string | null, scope: PageChange["scope"]): Promise<{ source_id: string; external_id: string }[]> {
+async function sameAddress(tx: Tx, tenantId: string, sourceId: string, url: string | null, who: SourceCaller): Promise<{ source_id: string; external_id: string }[]> {
   const forms = url ? addressForms(url) : null;
   if (!forms?.length) return [];
   const rows = await tx<{ source_id: string; external_id: string }[]>`
@@ -350,7 +365,7 @@ async function sameAddress(tx: Tx, tenantId: string, sourceId: string, url: stri
       WHERE m.tenant_id = ${tenantId} AND m.source_id <> ${sourceId} AND m.url = ANY(${forms})) x
     GROUP BY source_id HAVING count(*) = 1`;
   if (!rows.length) return [];
-  const rights = await sourceRights(tx, tenantId, rows.map((r) => r.source_id), scope);
+  const rights = await sourceRights(tx, tenantId, rows.map((r) => r.source_id), who);
   return rows.filter((r) => {
     const may = rights.get(r.source_id);
     return !!may?.edit && may.theirs;
@@ -361,15 +376,15 @@ interface PageChange {
   tenantId: string;
   sourceId: string;
   page: PageRef;
-  /** The sites a person is limited to: the same address changes only in sources of theirs, and no other is named. */
-  scope: readonly string[] | null | undefined;
+  /** The same address changes only in the sources this caller may change, and no other is named. */
+  who: SourceCaller;
 }
 
 /** The sources a page changes in, held, each with the page's id there; the one asked for is among them unless it is gone. */
 async function holdPage(tx: Tx, c: PageChange, marks: boolean): Promise<{ page: { external_id: string; title: string; url: string | null }; at: { source: HeldSource; externalId: string }[] } | null> {
   const page = await pageOf(tx, c.tenantId, c.sourceId, c.page, marks);
   if (!page) return null;
-  const others = await sameAddress(tx, c.tenantId, c.sourceId, page.url, c.scope);
+  const others = await sameAddress(tx, c.tenantId, c.sourceId, page.url, c.who);
   const ids = new Map([[c.sourceId, page.external_id], ...others.map((o) => [o.source_id, o.external_id] as const)]);
   const held = await holdSources(tx, c.tenantId, [...ids.keys()]);
   const at = held.map((source) => ({ source, externalId: ids.get(source.id)! }));

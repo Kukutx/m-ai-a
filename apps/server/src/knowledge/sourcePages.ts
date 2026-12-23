@@ -5,7 +5,7 @@
 import type { KnowledgeDocumentText, SourceFolders, SourcePage, SourcePageFilter } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { iso } from "../lib/time.js";
-import { countInFolders, hasFolders, holdsStart, inFolder, type LeftOutBy, withoutEndSlashes } from "./leftOut.js";
+import { countInFolders, hasFolders, holdsStart, inFolder, type LeftOutBy, type SourceCaller, sourceRights, withoutEndSlashes } from "./leftOut.js";
 import type { PagesCited } from "./pagesCited.js";
 
 /** Characters of one page's text given at once: a long manual is read from its beginning. */
@@ -51,20 +51,28 @@ export function linksTo(text: string, url: string): boolean {
   return false;
 }
 
-/** Verified answers of the organization that link to a page: they are the organization's own words and stay in use without it. */
-async function verifiedAnswersTo(sql: Sql, tenantId: string, url: string | null): Promise<number> {
+/**
+ * Verified answers that link to a page, in the sources the caller may read: they are the organization's own words and
+ * stay in use without it.
+ */
+async function verifiedAnswersTo(sql: Sql, tenantId: string, url: string | null, who: SourceCaller): Promise<number> {
   const base = withoutEndSlashes(url ?? "");
   if (!base) return 0;
-  const rows = await sql<{ answer: string }[]>`SELECT answer FROM verified_answers WHERE tenant_id = ${tenantId} AND position(${base} IN answer) > 0 LIMIT 1000`;
-  return rows.filter((r) => linksTo(r.answer, base)).length;
+  const rows = await sql<{ source_id: string; answer: string }[]>`
+    SELECT source_id, answer FROM verified_answers WHERE tenant_id = ${tenantId} AND position(${base} IN answer) > 0 LIMIT 1000`;
+  const linking = rows.filter((r) => linksTo(r.answer, base));
+  if (!linking.length) return 0;
+  const rights = await sourceRights(sql, tenantId, [...new Set(linking.map((r) => r.source_id))], who);
+  return linking.filter((r) => rights.get(r.source_id)?.read).length;
 }
 
-/** One page's text and state. Null: the source has no such document. Who may see the source is the caller's check. */
+/** One page's text and state, for `who` asks. Null: the source has no such document. Whether they may see the source is the caller's check. */
 export async function pageText(
   sql: Sql,
   tenantId: string,
   source: { id: string; left_out_folders?: string[] },
   documentId: string,
+  who: SourceCaller,
 ): Promise<Omit<KnowledgeDocumentText, "canChange"> | null> {
   const [d] = await sql<
     { id: string; external_id: string; title: string; url: string | null; updated_at: Date; published_at: string | null; modified_at: string | null; left_out: LeftOutBy | null; moved_from: string | null }[]
@@ -88,7 +96,7 @@ export async function pageText(
     modifiedAt: d.modified_at,
     folder: d.left_out === "folder" ? inFolder(source.left_out_folders ?? [])(d.url ?? d.external_id) : null,
     movedFrom: d.moved_from,
-    verifiedAnswers: await verifiedAnswersTo(sql, tenantId, d.url),
+    verifiedAnswers: await verifiedAnswersTo(sql, tenantId, d.url, who),
   };
 }
 

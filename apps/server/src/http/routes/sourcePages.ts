@@ -1,7 +1,8 @@
 /**
  * The pages of a knowledge source (1.0.59): reading what the assistant has read of one, leaving pages and folders out of
  * the answers and putting them back. Reading needs `config:read`, changing `knowledge:write` (auth/permissions.ts). A
- * person limited to some sites reads the sources their sites answer from, and changes only those no other site uses.
+ * person limited to some sites reads the sources their sites answer from, and changes only those no other site uses;
+ * support works on those every visitor may read (knowledge/leftOut.ts, sourceRights).
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -69,9 +70,8 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
   const readable = async (c: Context<AppEnv>): Promise<{ src: SourceRow; edit: boolean; canChange: boolean }> => {
     const src = await getSource(sql, tid(c), param(c, "id"));
     const actor = c.get("actor");
-    const rights = src && (await sourceRights(sql, tid(c), [src.id], actor.widgetScope)).get(src.id);
-    // Support reads what every visitor may read, never what a source keeps for some (as its search test is closed to it).
-    if (!src || !rights?.read || (actor.type === "support" && !src.access.includes("public"))) throw notFound("source");
+    const rights = src && (await sourceRights(sql, tid(c), [src.id], actor)).get(src.id);
+    if (!src || !rights?.read) throw notFound("source");
     const canChange = hasPages(src.type) && rights.edit && can(actor, "knowledge:write") && (actor.allows?.("POST", LEFT_OUT) ?? true);
     return { src, edit: rights.edit, canChange };
   };
@@ -119,7 +119,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c) => {
       const { src, canChange } = await readable(c);
-      const page = await pageText(sql, tid(c), src, param(c, "docId"));
+      const page = await pageText(sql, tid(c), src, param(c, "docId"), c.get("actor"));
       if (!page) throw notFound("document");
       return c.json({ ...page, canChange });
     });
@@ -160,7 +160,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
       }
       const actor = c.get("actor");
       const by = actor.type === "user" ? (actor.email ?? actor.name) : actor.name;
-      const r = await leaveOutPage(sql, { tenantId: tid(c), sourceId: src.id, page: pageRef(body), scope: actor.widgetScope, by });
+      const r = await leaveOutPage(sql, { tenantId: tid(c), sourceId: src.id, page: pageRef(body), who: actor, by });
       if (!r) throw notFound("document");
       return pageChanged(c, src, r);
     });
@@ -187,7 +187,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
         }
         return c.json({ kind: "folder" as const, folder: r.folder, pages: r.pages, oneByOne: r.oneByOne });
       }
-      const r = await putBackPage(sql, { tenantId: tid(c), sourceId: src.id, page: pageRef(query), scope: c.get("actor").widgetScope });
+      const r = await putBackPage(sql, { tenantId: tid(c), sourceId: src.id, page: pageRef(query), who: c.get("actor") });
       if (!r) throw notFound("document");
       return pageChanged(c, src, r);
     });
