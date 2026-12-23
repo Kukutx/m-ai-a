@@ -2743,6 +2743,11 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       }
       expect(await lines(w, "+391318", 0)).toEqual([]);
       expect(await owed(closed.t)).toBe(1);
+      // Another look at the chat keeps what comes after that line, and not the question still to come.
+      s.channels!.wake(closed.t.id);
+      await s.channels!.idle();
+      expect(await lines(w, "+391318", 0)).toEqual([]);
+      expect(await owed(closed.t)).toBe(1);
       await play(w, [msg("+391318", "Hello again")]);
       expect(await lines(w, "+391318", 1)).toEqual([T.more.eraseKept]);
       go2();
@@ -2773,7 +2778,13 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
     it("and is not answered by a Yes typed before they wrote something else and delivered late", async () => {
       const w = await channelWidget("Late yes desk", { dataCommands: true });
-      const { t, yes } = await askToErase(w, "+391317");
+      /** Asked days ago, by the provider's times: only what they write from here on can come after the late Yes. */
+      const askedBefore = async (address: string) => {
+        const asked = await askToErase(w, address);
+        await sql`UPDATE channel_inbound SET sent_at = sent_at - interval '3 days' WHERE thread_id = ${asked.t.id}`;
+        return asked;
+      };
+      const { t, yes } = await askedBefore("+391317");
       const now = Date.now();
       await play(w, [press("+391317", yes, ago(30, now)), msg("+391317", "One question first", ago(20, now))]);
       expect(await lines(w, "+391317", 3)).toEqual([T.more.eraseKept, "Answer to: One question first", T.more.eraseConfirm]);
@@ -2789,7 +2800,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       const hour = 3600;
       for (const [i, [first, wrote, typed]] of ([[2 * hour + 10, 2 * hour - 10, 2 * hour], [23 * hour + 10, 23 * hour - 10, 23 * hour], [30, 20, 20], [-580, -600, -590]] as const).entries()) {
         const address = `+39139${i}`;
-        const late = await askToErase(w, address);
+        const late = await askedBefore(address);
         const from = Date.now();
         await play(w, [press(address, late.yes, ago(first, from)), msg(address, "One question first", ago(wrote, from))]);
         expect(await lines(w, address, 3), address).toEqual([T.more.eraseKept, "Answer to: One question first", T.more.eraseConfirm]);
