@@ -166,7 +166,7 @@ test("the console switches it on, with a text per language", async ({ page, requ
     const saved = await (await request.get(`/v1/admin/widgets/${widget.id}`, { headers })).json();
     expect(saved.theme.privacyAck).toEqual({ enabled: true, texts: { en: "I have read the [privacy notice] and the [terms of use](https://www.example.org/terms)." }, reaskDays: 180 });
 
-    // What else waits for it (1.0.46): off until the data protection officer decides, then saved as ticked.
+    // What else waits for it (1.0.46): off by default, then saved as ticked.
     await page.locator("tr", { hasText: "Privacy test" }).getByRole("button", { name: "Edit" }).click();
     await openCategory(page, "Texts for visitors");
     const also = dialog.getByRole("group", { name: "Also ask before" });

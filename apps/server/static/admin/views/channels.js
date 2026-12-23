@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, unmarkField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
@@ -452,8 +452,19 @@ export async function channels(main) {
                       { class: "row" },
                       // What only some channels have comes first, so the rest keeps one column down the list.
                       write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
-                      // Switch on, the row's main action, keeps its word.
-                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
+                      // Switch on, the row's main action, keeps its word. With fields to fill in, it opens the window at the
+                      // first of them, marked, as the window's own button does.
+                      write && c
+                        ? switchButton(w, c, adapterOf(c.provider), {
+                            done: () => route(),
+                            inRow: true,
+                            beforeOn: async () => {
+                              if (!c.missing?.length) return true;
+                              await edit(w, "missing")();
+                              return false;
+                            },
+                          })
+                        : null,
                       // The sliders of Settings: the wrench is MCP servers' «Tools».
                       rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
                       write && isOwner()
@@ -586,10 +597,17 @@ export function settingRows(adapter, c, write) {
   const savedMarks = new Map();
   // Generated values shown on request, hidden again after a save (it may make them anew).
   const generated = [];
+  // For each address field: the saved secrets that saving clears, as the address stands now (see moved), and what it
+  // takes again from a save's answer.
+  const clearing = [];
+  const resaved = [];
+  // Fields needed only with another setting's value: [field, control, its label's name, label].
+  const depends = [];
   const row = (f) => {
     const [label, help] = fieldText(f, adapter.id);
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
-    const value = c?.settings?.[f.name] ?? f.default;
+    // Saved empty while required (now or by these settings): an empty box, as the server counts it, not the default.
+    const value = c?.settings && c.settings[f.name] === null && (f.required || c.missing?.includes(f.name)) ? null : (c?.settings?.[f.name] ?? f.default);
     let input;
     let savedMark = null;
     if (f.kind === "secret") {
@@ -624,13 +642,27 @@ export function settingRows(adapter, c, write) {
     // An address moved to another origin: the saved secrets sent there are cleared on saving unless typed again (said here first).
     const moved = f.kind === "url" && write ? h("p", { class: "small warn", style: "margin:0", "aria-live": "polite", hidden: true }) : null;
     if (moved) {
-      const saved = originOf(String(value ?? ""));
-      const cleared = adapter.fields.filter((x) => x.kind === "secret" && c?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
-      input.addEventListener("input", () => {
-        const now = originOf(input.value.trim() || String(f.default ?? ""));
-        moved.hidden = !cleared.length || now === saved;
-        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x, adapter.id)[0]).join(", "));
+      // As the server reads them: the address saved (its default when saved empty) and the saved secrets sent there,
+      // taken again from each save's answer (markSaved), so a later save is judged against what it replaces.
+      let saved = "";
+      let cleared = [];
+      const fromSaved = (conn) => {
+        saved = originOf(String(conn?.settings?.[f.name] ?? f.default ?? ""));
+        cleared = adapter.fields.filter((x) => x.kind === "secret" && conn?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
+      };
+      fromSaved(c);
+      const movedNow = () => originOf(input.value.trim() || String(f.default ?? "")) !== saved;
+      const say = () => {
+        moved.hidden = !cleared.length || !movedNow();
+        moved.textContent = moved.hidden ? "" : tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x, adapter.id)[0]).join(", "));
+      };
+      // Read by the window: a secret cleared on saving is not counted as there.
+      clearing.push(() => (movedNow() ? cleared.map((x) => x.name) : []));
+      resaved.push((conn) => {
+        fromSaved(conn);
+        say();
       });
+      input.addEventListener("input", say);
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
     // One flat list: a list inside it would be printed as text (a link as its address).
@@ -640,6 +672,9 @@ export function settingRows(adapter, c, write) {
     if (f.kind === "secret" && f.required && !f.onlyWith) input.required = !c?.secrets?.[f.name];
     const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
+    // Needed by another setting's value: named as required or optional as that setting stands (see needs), in the
+    // name of the label (form.js field()).
+    if (f.neededWith && shown.fmParts?.name) depends.push([f, input, shown.fmParts.name, label]);
     return [shown, moved];
   };
   // A field used only with one choice of another (a header for one way of checking calls) shows only with it.
@@ -666,18 +701,31 @@ export function settingRows(adapter, c, write) {
       if (saved) input.required = false;
       input.setAttribute("placeholder", saved ? "••••••••" : "");
     }
+    for (const f of resaved) f(conn);
   };
-  return { rows, inputs, markSaved };
+  /** The saved secrets that saving the form as it stands would clear (an address moved to another origin). */
+  const clearedNow = () => clearing.flatMap((f) => f());
+  /** Names each field needed only with another setting's value as required or optional, by `needed` (its names now). */
+  const needs = (needed) => {
+    for (const [f, input, name, label] of depends) {
+      const now = needed.includes(f.name);
+      name.textContent = now ? label : optionalText(f, label);
+      if (now) input.setAttribute("aria-required", "true");
+      else input.removeAttribute("aria-required");
+    }
+  };
+  return { rows, inputs, markSaved, clearedNow, needs };
 }
 
 /**
  * The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state.
- * `at`: "readiness" opens it at its readiness check (below the settings).
+ * `at`: "readiness" opens it at its readiness check (below the settings); "missing" at the first field still to fill
+ * in before switching on.
  */
 function connectionForm(w, c, assistants, adapters, at = null) {
   const write = allowed("config:write");
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
-  const { rows, inputs, markSaved } = settingRows(adapter, c, write);
+  const { rows, inputs, markSaved, clearedNow, needs } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
   const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
@@ -710,6 +758,9 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   // The settings as last saved, to tell values typed since (a check or test tries what the form shows, saved or not).
   const settingsNow = () => JSON.stringify(values().settings);
   let savedSettings = settingsNow();
+  let savedSecrets = c?.secrets ?? {};
+  // Secrets the server could not read: each is to be entered again, saved or not.
+  let unreadable = !!c?.secretsUnreadable;
   // The widget's revision this form started from: a save over a newer one is asked about first (see savedMeanwhile).
   const base = { revision: w.revision };
   /** Saves the form; null when someone else saved the widget meanwhile and the person chose not to save over it. */
@@ -725,6 +776,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     // Saved secrets are not typed again: their boxes say they are saved.
     for (const [f, input] of inputs) if (f.kind === "secret") input.value = "";
     markSaved(saved);
+    savedSecrets = saved.secrets ?? {};
+    unreadable = !!saved.secretsUnreadable;
     savedSettings = settingsNow();
     clean();
     return saved;
@@ -739,38 +792,66 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       return false;
     }
   };
+  const fieldOf = (n) => adapter.fields.find((f) => f.name === n);
+  // What the server makes itself (a verify token) is never to type: it is not named, and it is made again on saving.
+  const typed = (missing) => missing.filter((n) => fieldOf(n)?.kind !== "generated");
   /** What is still to fill in before switching on, by the fields' labels. */
-  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
-  const missingLine = h("p", { class: "small bad", style: "margin:0", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
+  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(fieldOf(n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
+  const missingLine = h("p", { class: "small bad", id: `missing-${w.id}`, style: "margin:0", hidden: !typed(c?.missing ?? []).length, text: typed(c?.missing ?? []).length ? missingText(typed(c.missing)) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
   // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
   const badge = h("span", {}, stateBadge(c));
-  // The fields still to fill in as last saved: «Switch on» becomes the main action once each of them holds something.
-  let missingNow = c?.missing ?? [];
   const filled = (n) => {
-    const input = [...inputs].find(([f]) => f.name === n)?.[1];
-    return !!input && (input.type === "checkbox" ? input.checked : input.value.trim() !== "");
+    const entry = [...inputs].find(([f]) => f.name === n);
+    if (!entry) return false;
+    const [f, input] = entry;
+    // A saved secret's empty box keeps it, unless the server cannot read it or saving clears it (an address moved).
+    if (f.kind === "secret" && !input.value.trim()) return !!savedSecrets[n] && !unreadable && !clearedNow().includes(n);
+    return input.type === "checkbox" ? input.checked : input.value.trim() !== "";
   };
-  const beforeOn = async () => {
-    out.replaceChildren();
-    const saved = await saveFirst();
-    if (!saved) return false;
-    badge.replaceChildren(stateBadge(saved));
-    missingNow = saved.missing;
-    switchOn?.classList.toggle("primary", !saved.missing.length);
-    missingLine.hidden = !saved.missing.length;
-    if (!saved.missing.length) return true;
-    missingLine.textContent = missingText(saved.missing);
-    // Each field still empty is marked where it is, as a server's error about a field is.
-    for (const [f, input] of inputs) if (saved.missing.includes(f.name)) markField(input, tx("Required to switch the channel on."));
-    const first = [...inputs].find(([f]) => saved.missing.includes(f.name))?.[1];
+  /** A setting as the form holds it now, its default when empty (as the server reads it). */
+  const settingNow = (name) => {
+    const entry = [...inputs].find(([f]) => f.name === name);
+    const v = entry ? (entry[1].type === "checkbox" ? String(entry[1].checked) : entry[1].value.trim()) : "";
+    return v || String(fieldOf(name)?.default ?? "").trim();
+  };
+  // Every field required now, as the server counts them (requiredFor in the server's channels/adapter.ts): those the
+  // provider always needs, and those a setting needs as the form holds it (an app secret with the signature check, a
+  // template's language with a template). What the server makes itself is never to type.
+  const requiredNow = () =>
+    adapter.fields
+      .filter((f) => f.kind !== "generated" && f.kind !== "readonly")
+      .filter((f) => f.required || (f.neededWith && (f.neededWith.value === undefined ? settingNow(f.neededWith.field) !== "" : settingNow(f.neededWith.field) === f.neededWith.value)))
+      .map((f) => f.name);
+  // The fields showMissing marked: unmarked as soon as they are no longer missing (see follow).
+  const marked = new Set();
+  /** Each field still to fill in marked where it is, as a server's error about a field is, and the first one shown. */
+  const showMissing = (all) => {
+    const missing = typed(all);
+    missingLine.hidden = !missing.length;
+    missingLine.textContent = missing.length ? missingText(missing) : "";
+    if (!missing.length) return;
+    for (const [f, input] of inputs)
+      if (missing.includes(f.name)) {
+        markField(input, tx("Required to switch the channel on."));
+        marked.add(f.name);
+      }
+    const first = [...inputs].find(([f]) => missing.includes(f.name))?.[1];
     if (first) {
       const fold = first.closest("details");
       if (fold) fold.open = true;
       first.focus();
       first.scrollIntoView({ block: "center" });
     }
-    return false;
+  };
+  const beforeOn = async () => {
+    out.replaceChildren();
+    const saved = await saveFirst();
+    if (!saved) return false;
+    badge.replaceChildren(stateBadge(saved));
+    switchOn?.classList.toggle("primary", !saved.missing.length);
+    showMissing(saved.missing);
+    return !saved.missing.length;
   };
   // The State box's buttons wrap their words within it on a phone with larger text, instead of passing its edge.
   const fits = "white-space:normal;max-width:100%;text-align:start";
@@ -836,6 +917,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       })
     : null;
   const switchOn = c && write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null;
+  // The line of what is missing is read with the button it explains (not a live region: it changes as one types).
+  if (switchOn && !c.enabled) switchOn.setAttribute("aria-describedby", missingLine.id);
   const state = c
     ? h(
         "fieldset",
@@ -909,9 +992,36 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
-  // Off with fields to fill in: «Switch on» turns primary as they are typed (it saves first), quiet again if one is emptied.
-  if (switchOn && !c.enabled && !c.secretsUnreadable) form.addEventListener("input", () => switchOn.classList.toggle("primary", missingNow.every(filled)));
+  // A field needed by another setting is named required or optional as that setting stands. Off, also: «Switch on»
+  // turns primary as the required fields are typed (it saves first), quiet again if one is emptied; the line above names
+  // what is still missing now, and goes when nothing is; a field marked as missing loses its mark once it is no longer.
+  // Secrets the server cannot read count as missing until entered again. Once at opening too: what the server makes
+  // itself (a simulator's secret it could not read) is never to type, so a channel lacking only that is ready.
+  if (write) {
+    const off = switchOn && !c.enabled;
+    const follow = () => {
+      const required = requiredNow();
+      needs(required);
+      if (!off) return;
+      const missing = required.filter((n) => !filled(n));
+      switchOn.classList.toggle("primary", !missing.length);
+      missingLine.hidden = !missing.length;
+      // Empty when nothing is missing: the button still points at it (aria-describedby).
+      missingLine.textContent = missing.length ? missingText(missing) : "";
+      for (const n of [...marked])
+        if (!missing.includes(n)) {
+          const input = [...inputs].find(([f]) => f.name === n)?.[1];
+          if (input) unmarkField(input);
+          marked.delete(n);
+        }
+    };
+    form.addEventListener("input", follow);
+    form.addEventListener("change", follow);
+    follow();
+  }
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
+  // Opened by a row's «Switch on» with fields to fill in: the first of them, marked, as the window's own button shows it.
+  if (at === "missing" && write) showMissing(c?.missing ?? []);
   if (at === "readiness") {
     // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
     // dialog's height, so the heading reaches the top at once and stays there when they are listed. What loaded
