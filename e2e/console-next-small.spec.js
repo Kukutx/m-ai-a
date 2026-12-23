@@ -35,6 +35,14 @@ async function open(page, path, { width, height, text }) {
   });
 }
 
+/** A row's details, where the screen has no room for them beside its name. */
+async function unfold(page, name) {
+  const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: name }).filter({ visible: true }).first();
+  await expect(row).toBeVisible();
+  const folded = row.locator("button[aria-labelledby][aria-expanded=false]");
+  if (await folded.count()) await folded.click();
+}
+
 /** The Overview of a period with many conversations, and a source without a name of its own that failed. */
 const busyOverview = (page) =>
   page.route(/\/v1\/admin\/overview\?/, async (route) => {
@@ -171,6 +179,27 @@ test("390 × 844, text at 125 %: the export of the figures and the widgets not r
   }
 });
 
+test("844 × 390, text at 125 %: a window opens at its start, its title in sight", async ({ page }) => {
+  await open(page, "/console/overview", { width: 844, height: 390, text: 1.25 });
+  for (const [path, opener, title] of [
+    ["overview", "Esporta", "Esporta"],
+    ["overview", /widget non pront/, "Widget non pronti"],
+    ["knowledge", /^Accetta l'elenco/, "Conferma l'operazione"],
+  ]) {
+    await page.evaluate((to) => history.pushState({}, "", to), `/console/${path}`);
+    if (path === "knowledge") await unfold(page, "Sito del Comune");
+    await page.locator("main").getByRole("button", { name: opener }).filter({ visible: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: title });
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+    const seen = await dialog.evaluate((d) => ({ from: d.scrollTop, title: d.querySelector("[data-slot=dialog-title]").getBoundingClientRect().top > d.getBoundingClientRect().top }));
+    expect(seen, title).toEqual({ from: 0, title: true });
+    expect(await dialog.evaluate((d) => d.contains(document.activeElement)), `${title}: the focus is in it`).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 test("390 × 844, text at 125 %: with nothing to check in Overview, the words that do not fit beside «tutto a posto» go under it", async ({ page }) => {
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const res = await route.fetch();
@@ -197,9 +226,7 @@ for (const [width, height] of [
 ])
   test(`${width} × ${height}, text at 125 %: a file's long name goes on under itself in the window that asks before removing it`, async ({ page }) => {
     await open(page, "/console/knowledge", { width, height, text: 1.25 });
-    const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: "Sito del Comune" }).filter({ visible: true }).first();
-    const folded = row.locator("button[aria-labelledby][aria-expanded=false]");
-    if (await folded.count()) await folded.click();
+    await unfold(page, "Sito del Comune");
     await page.getByRole("button", { name: /^Accetta l'elenco più corto/ }).filter({ visible: true }).first().click();
     const dialog = page.getByRole("dialog", { name: "Conferma l'operazione" });
     await expect(dialog.getByRole("listitem").filter({ hasText: FILE })).toBeVisible();

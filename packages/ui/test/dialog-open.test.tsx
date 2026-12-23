@@ -185,6 +185,62 @@ describe("on a touch screen, a dialog that opens", () => {
   });
 });
 
+describe("a dialog taller than its screen", () => {
+  // No layout here: the focus scrolls the dialog as a browser does, and each box is where a phone held sideways has it.
+  const low = (where: { top: number; bottom: number }) => {
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+      focus.call(this);
+      const box = this.closest<HTMLElement>('[role="dialog"]');
+      if (box && this.dataset.slot !== "dialog-title") box.scrollTop = 120;
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const { top, bottom } = this.getAttribute("role") === "dialog" ? { top: 20, bottom: 370 } : where;
+      return { top, bottom, height: bottom - top, y: top, left: 0, right: 0, x: 0, width: 0, toJSON: () => null };
+    });
+  };
+  const opens = (props?: Partial<React.ComponentProps<typeof DialogContent>>) =>
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined} {...props}>
+          <DialogTitle>Export</DialogTitle>
+          <select aria-label="One row per" />
+          <DialogFooter>
+            <button type="button" id="cancel">
+              Cancel
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>,
+    );
+
+  it("opens at its start: the title takes the focus from a field below the screen", async () => {
+    low({ top: 380, bottom: 420 });
+    opens();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Export" })));
+    expect(screen.getByRole("dialog").scrollTop).toBe(0);
+  });
+
+  it("leaves the focus on a field in sight from the start", async () => {
+    low({ top: 140, bottom: 180 });
+    opens();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "One row per" })));
+    expect(screen.getByRole("dialog").scrollTop).toBe(0);
+  });
+
+  it("opens at its start too where the page puts the focus itself, on a button of the footer that stays in view", async () => {
+    low({ top: 310, bottom: 350 });
+    opens({
+      onOpenAutoFocus: (e) => {
+        e.preventDefault();
+        document.getElementById("cancel")!.focus();
+      },
+    });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" })));
+    expect(screen.getByRole("dialog").scrollTop).toBe(0);
+  });
+});
+
 describe("a dialog opened on a list", () => {
   it("focuses its title, not the list's filter (no keyboard over the list on a phone)", async () => {
     render(

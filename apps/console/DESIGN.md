@@ -352,6 +352,9 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
   dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
   keep it after the form and link its submit button with `form="…"`.
+- A window opens at its start, its name in sight (`lib/open-focus.ts`): on a low screen the focus that its first field
+  would take goes to the title when the field is further down. Only a window opened to type (`autoFocus`) opens on the
+  field.
 - On a phone every window with a form or a list takes the whole screen (`DialogContent size="reader"`); only a
   confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.

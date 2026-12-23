@@ -20,6 +20,8 @@
   buttons on one line, and the list in sight under them.
 - **The new console (preview): in the provider's operators an operator's two kinds of verification are read whole** on a
   phone held sideways with large text, and the roles under the list are no longer pushed down when the list arrives.
+- **The new console (preview): a window opens at its start, its title in sight,** on a phone held sideways too. The export,
+  the widgets not ready and the question before a source loses documents opened further down, without their name.
 - **The new console (preview): a tick or a label no longer stands in the middle of several lines of words.** For a customer
   in order the tick is on the first line; in Overview, with nothing to check, the words go under «all good».
 - **The new console (preview): «Advanced settings» and «Model types» answer a finger over 44 px** on a touch screen.
@@ -30,7 +32,6 @@
 
 - **Nuova console (anteprima): in Base di conoscenza i quattro numeri in alto stanno su una riga sola** sullo schermo di un
   portatile. Su un telefono con il testo ingrandito stanno uno sotto l'altro, ognuno con la sua icona accanto.
-
 - **Nuova console (anteprima): sul telefono le finestre con un modulo o un elenco occupano tutto lo schermo:** anche
   «Esporta» in Panoramica e in Consumi, e l'elenco dei widget non pronti.
 
