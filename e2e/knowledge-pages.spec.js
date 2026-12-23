@@ -80,19 +80,24 @@ test("a document is left out, found among those not used, and used again", async
     await expect(dialog.getByText("5 documents · 1 not used")).toBeVisible();
     const said = dialog.locator(".toast-text");
     await expect(said).toHaveText("The answers no longer use it. Its text stays up to date.");
-    // The notice covers no button of the last row once the list is at its end, on a phone too.
-    for (const [width, height] of [[1366, 480], [390, 560]]) {
-      const was = page.viewportSize();
+    // The notice covers no button of the last row once the list is at its end, on a phone and with a larger text too.
+    const was = page.viewportSize();
+    const cdp = await page.context().newCDPSession(page);
+    const textSize = (px) => cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
+    for (const [width, height, px] of [[1366, 480, 16], [390, 560, 16], [360, 640, 20]]) {
       await page.setViewportSize({ width, height });
-      const free = await dialog.evaluate((el) => {
-        const body = el.querySelector(".dlg-body");
-        body.scrollTop = body.scrollHeight;
-        const row = [...el.querySelectorAll("tbody tr")].at(-1).getBoundingClientRect();
-        return el.querySelector(".toast-host").getBoundingClientRect().top - row.bottom;
-      });
-      expect(free, `room between the last row and the notice at ${width}`).toBeGreaterThanOrEqual(0);
-      await page.setViewportSize(was);
+      await textSize(px);
+      const room = () =>
+        dialog.evaluate((el) => {
+          const body = el.querySelector(".dlg-body");
+          body.scrollTop = body.scrollHeight;
+          const shown = [...el.querySelectorAll("tbody tr")].map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
+          return el.querySelector(".toast-host").getBoundingClientRect().top - shown.at(-1).bottom;
+        });
+      await expect.poll(room, { message: `room between the last row and the notice at ${width}, text ${px} px` }).toBeGreaterThanOrEqual(0);
     }
+    await textSize(16);
+    await page.setViewportSize(was);
     expect(await now()).toMatchObject({ documentCount: 5, leftOutPages: 1 });
     await dialog.getByRole("button", { name: "Undo" }).click();
     await expect(fees.getByText("not used", { exact: true })).toHaveCount(0);
