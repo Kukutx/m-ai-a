@@ -70,7 +70,7 @@ export async function sourcePagesDialog(s) {
   let folders = s.leftOutFolders?.length ?? 0;
   let asked = 0;
 
-  const search = h("input", { type: "search", placeholder: tx("Search titles and addresses"), maxlength: 200 });
+  const search = h("input", { type: "search", placeholder: tx("Title or address"), maxlength: 200 });
   const show = h("select", {}, h("option", { value: "all", text: tx("All") }), h("option", { value: "used", text: tx("In use") }), h("option", { value: "left_out", text: tx("Not used") }), h("option", { value: "cited", text: tx("Cited, the most cited first") }), h("option", { value: "never_cited", text: tx("Never cited") }));
   const period = h("select", {}, PERIODS().map(([value, text]) => h("option", { value, text, selected: value === PERIOD })));
   const foldersBtn = h("button", { class: "btn", type: "button", hidden: true, onclick: safely(() => openFolders()) });

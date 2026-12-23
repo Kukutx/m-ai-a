@@ -2,6 +2,7 @@
 // A small site of this test is read by a source; everything is done as a person does it, by mouse and by keyboard.
 import { createServer } from "node:http";
 import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { goTo, openRow, pressInRow } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const words = "The office answers by phone every morning and by appointment in the afternoon.";
@@ -144,10 +145,8 @@ test("on a phone the choices over the documents are behind «Filters», which cl
   await withSite(request, async (source) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
-    await openPage(page, "knowledge");
-    const row = page.locator("section.page:not(.pending) tr", { hasText: source.name });
-    await row.locator("button.row-head").click();
-    await row.getByRole("button", { name: "Documents", exact: true }).click();
+    await goTo(page, "knowledge");
+    await pressInRow(await openRow(page.locator("section.page:not(.pending) tr", { hasText: source.name })), source.name, "Documents");
     const dialog = page.getByRole("dialog", { name: `${source.name} · documents` });
     const button = dialog.getByRole("button", { name: /^Filters/ });
     const show = dialog.getByLabel("Show", { exact: true });

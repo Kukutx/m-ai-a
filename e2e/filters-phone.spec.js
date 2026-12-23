@@ -132,6 +132,8 @@ test("each filter's name over its field, every field as wide as the list, nothin
       await page.setViewportSize({ width: 390, height: 844 });
       const dialog = page.locator("dialog[open]");
       if (await dialog.count()) {
+        // The first Escape closes the panel of filters, the next one the window.
+        if (open) await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(dialog).toHaveCount(0);
       }

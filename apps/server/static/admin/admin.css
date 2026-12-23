@@ -321,6 +321,7 @@ label.check.parts > code{overflow-wrap:anywhere}
 /* Under a status: a line that says what it means, and its action (a refused list, a read in part). A variable with a default, for the tokens to come. */
 .status-line{margin-top:var(--space-xs,.375rem)}
 .status-line>div+div{margin-top:var(--space-xs,.375rem)}
+.status-line>.badge+div{margin-top:4px}
 .badge{display:inline-block;padding:1px 8px;border-radius:var(--radius-pill);font-size:.75rem;font-weight:500;background:var(--code);color:var(--muted);white-space:nowrap}
 /* Two in a row never touch; a box that spaces its parts itself (a flex row) does so without this. */
 :is(td,li,p,h1,h2,h3,.chain-name)>.badge:has(+.badge){margin-inline-end:6px}
@@ -1329,10 +1330,10 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 /* A source's documents (views/sourcePages.js): the list, a document's text and the folders of its site in one dialog. */
 .sp-top{margin-bottom:var(--space-2)}
-.sp-filters{min-width:0}
 .sp-filters input[type=search]{min-width:min(320px,100%)}
+@media (min-width:761px){.sp-filters{display:contents}}
 /* «Filters» is as wide as the list; its panel, over it, needs room in a window with a short list. */
-@media (max-width:760px){.sp-filters{flex:1 1 100%}.sp-addr a{display:block;padding:3px 0}}
+@media (max-width:760px){.sp-filters{flex:1 1 100%;min-width:0}.sp-addr a{display:block;padding:3px 0}tr.row-fold .sp-state>.badge{display:none}}
 @media (max-width:600px){.sp:has(.filter-panel.open){min-height:18rem}}
 .sp-count{margin:0 0 var(--space-2)}
 .sp-title{overflow-wrap:anywhere;font-weight:600}
