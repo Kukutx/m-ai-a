@@ -2715,8 +2715,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const measureWhy = () => {
     const open = lines.classList.contains("open");
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
-    // The same with no room for the reason beside it.
-    waitPart?.classList.toggle("alone", !open && !!reasonPart && (reasonPart.offsetTop > waitPart.offsetTop || reasonPart.clientWidth < 24));
+    // The same with no room for the reason beside it. Where they run on over some lines, the wait's last one counts.
+    const waitEnd = [...(waitPart?.getClientRects() ?? [])].at(-1);
+    const why = reasonPart?.getClientRects()[0];
+    waitPart?.classList.toggle("alone", !open && !!waitEnd && !!why && (why.top > waitEnd.top + 2 || reasonPart.getBoundingClientRect().width < 24));
     // In a narrow conversation some parts show only with it (inbox.css), never what one can do.
     const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-head-meta")].some((el) => getComputedStyle(el).display === "none");
     whyAll.hidden = !open && !folded && ![heading, lines, person, fromPart, waitPart, reasonPart].some(cut);

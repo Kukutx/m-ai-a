@@ -134,7 +134,8 @@ test("a request with one button has it beside its title, both whole with the fac
   test.setTimeout(90_000);
   await signInAs(page, "admin", { lang: "it" });
   const ago = new Date(Date.now() - 3600_000);
-  const cid = await add("Come richiedo la palestra comunale?", 240, { handoff_wait_ended_at: ago, handoff_resolved_at: ago });
+  const cid = await add("Come richiedo la palestra comunale?", 240, { handoff_wait_ended_at: ago, handoff_resolved_at: ago, handoff_reason: "Chiede i costi" });
+  const beside = [];
   for (const frame of [false, true]) {
     await api(request)("PATCH", "/settings/console-frame", frame ? FRAME : NO_FRAME);
     for (const width of [1509, 1366, 1100, 950]) {
@@ -149,8 +150,16 @@ test("a request with one button has it beside its title, both whole with the fac
       expect(button.y, `${what}: the button is beside the title`).toBeLessThan(heading.y + heading.height);
       expect(button.x, what).toBeGreaterThan(heading.x + heading.width - 1);
       expect(pane.x + pane.width - button.x - button.width, `${what}: at the end of the line`).toBeLessThan(24);
+      // How it ended, then why: a «·» between them on a line they share, none left at the end of a line.
+      const facts = await head.locator(".ib-head-why").evaluate((el) => {
+        const [ended, why] = [".ib-head-wait", ".ib-head-reason"].map((s) => el.querySelector(s));
+        return { sameLine: Math.abs(why.getClientRects()[0].top - [...ended.getClientRects()].at(-1).top) < 3, dot: getComputedStyle(ended, "::after").visibility === "visible" };
+      });
+      expect(facts.dot, `${what}: the «·» before the reason`).toBe(facts.sameLine);
+      beside.push(facts.sameLine);
     }
   }
+  expect(beside, "the reason beside how it ended, somewhere").toContain(true);
 });
 
 test("«Invia» ends the row of the reply box, beside its other buttons, at every width; what the row says gives way", async ({ page }) => {
