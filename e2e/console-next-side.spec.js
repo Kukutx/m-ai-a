@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, textAt, withLongNames, wordsRoom } from "./menu-place.js";
+import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -311,6 +311,16 @@ for (const long of [false, true]) {
       await button(page).click();
       expect(await width(page)).toBe(USUAL);
     }
+  });
+}
+
+for (const lang of ["it", "en", "zh"]) {
+  test(`at the smallest width every name is on one line: ${lang}`, async ({ page, request }) => {
+    await setFrame(request, false);
+    await page.addInitScript(([k, l]) => localStorage.setItem(k, l), [APP.lang, lang]);
+    await signIn(page, { width: 200 });
+    expect(await width(page)).toBe(NARROW);
+    expect((await menuRows(page, APP)).broken).toEqual([]);
   });
 }
 

@@ -372,6 +372,7 @@ test("at the smallest width, in every language, no word of the menu breaks, and 
       return found;
     });
     expect(broken, lang).toEqual([]);
+    expect((await menuRows(page, CLASSIC)).broken, `${lang}: every name on one line`).toEqual([]);
   }
 });
 
