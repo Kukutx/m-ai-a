@@ -196,10 +196,22 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   // At the top, whatever is open above it.
   const log = panel.getByRole("log");
   await expect.poll(async () => Math.round((await answer.boundingBox()).y - (await log.locator("..").boundingBox()).y)).toBeLessThanOrEqual(24);
-  await expect(answer).toContainText("nella sua guida non c'è una risposta a questa domanda");
+  await expect(answer).toContainText("Non l'ho trovato nella guida.");
   await expect(answer.getByRole("button")).toHaveCount(3);
+  // All the topics are one click away from there; one chosen gives its steps, under its name said once.
+  await answer.locator("summary").filter({ hasText: "Tutti gli argomenti" }).click();
+  await expectAccessible(page, { include: "#help-panel" });
+  await answer.getByRole("button", { name: "Creare un ufficio", exact: true }).click();
+  await expect(panel.locator("[data-turn]")).toHaveCount(3);
+  await expect(answer.getByRole("heading")).toHaveText(["Creare un ufficio"]);
+  await expect(answer.locator("ol > li").filter({ visible: true })).not.toHaveCount(0);
   await panel.getByRole("button", { name: "Nuova domanda" }).click();
   await expect(panel.locator("[data-turn]")).toHaveCount(0);
+  // From the start the button pressed goes away with the others: the focus goes on from the question.
+  await panel.locator("summary").filter({ hasText: "Tutti gli argomenti" }).click();
+  await panel.getByRole("button", { name: "Cambiare la tua password", exact: true }).press("Enter");
+  await expect(answer.getByRole("heading", { level: 3 })).toBeFocused();
+  await panel.getByRole("button", { name: "Nuova domanda" }).click();
   // Escape closes it and gives the focus back to the entry.
   await question.press("Escape");
   await expect(panel).toBeHidden();

@@ -1,4 +1,5 @@
 {
+  "All topics": "Tutti gli argomenti",
   "Answer ready": "Risposta pronta",
   "Ask": "Chiedi",
   "Ask how to do something": "Chiedi come si fa qualcosa",
@@ -8,6 +9,7 @@
   "How to use the console, from the guide of this version. Write it in your own words, or start here:": "Come si usa la console, dalla guida di questa versione. Scrivi con parole tue, oppure parti da qui:",
   "Looking in the guide…": "Cerco nella guida…",
   "New question": "Nuova domanda",
+  "Not found in the guide. You can start from here, or look through all topics:": "Non l'ho trovato nella guida. Puoi partire da qui oppure guardare tutti gli argomenti:",
   "Questions and answers": "Domande e risposte",
   "Read in the guide": "Leggi nella guida",
   "Show the whole part": "Mostra tutta la parte",
@@ -15,7 +17,6 @@
   "The guide has no clear answer to this. You may be looking for one of these:": "Nella guida non c'è una risposta certa a questa domanda. Forse cerchi una di queste cose:",
   "The written answer did not arrive in time.": "La risposta scritta non è arrivata in tempo.",
   "The written answer did not arrive.": "La risposta scritta non è arrivata.",
-  "This help explains how to use the console, and its guide has no answer to this question. You can start from here:": "Questo Aiuto spiega come si usa la console e nella sua guida non c'è una risposta a questa domanda. Puoi ripartire da qui:",
   "Today's written answers are used up.": "Le risposte scritte di oggi sono finite.",
   "Your question": "La tua domanda",
   "Your role cannot do this. Ask someone with the role {0}.": "Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo {0}."

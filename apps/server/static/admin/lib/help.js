@@ -18,7 +18,6 @@ const NEW_ICON = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6h.01";
 /** The page open, for the question's context: its title and its id. */
 const pageOpen = () => ({ page: document.querySelector("#page-title")?.textContent?.trim().slice(0, 120) || null, pageId: currentPage().slice(0, 40) || null });
 
-/** Text of a part's place in the guide: «Guida per gli amministratori › Base di conoscenza › Caricare file». */
 /** Where a part is, under its name. */
 const placeOf = (part) => [part.guide, ...part.path].slice(0, -1).join(" › ");
 const nameOf = (part) => part.path.at(-1) ?? part.guide;
@@ -39,6 +38,8 @@ let panel = null;
 let opener = null;
 /** The conversation: what was asked and answered, oldest first. */
 let turns = [];
+/** All that this person's role can do, by the guide's headings (help/topics.ts on the server). */
+let topics = [];
 /** The conversation open: ended by «New question» and by a sign-out, which drop the answers still on their way. */
 let talk = new AbortController();
 /** The console's pages (lib/pages.js), given by admin.js: imported here they would come round to this file. */
@@ -97,6 +98,7 @@ function endTalk() {
 export function resetHelp() {
   news = null;
   endTalk();
+  topics = [];
   opener = null;
   if (!panel) return;
   panel.hidden = true;
@@ -145,23 +147,34 @@ function whyNot(reason) {
   return reason === "failed" || reason === "empty" ? tx("The written answer did not arrive.") : "";
 }
 const said = (text) => (text ? h("p", { class: "help-why", text }) : null);
+/** The guide's topics, closed: for whoever would rather look for one than ask. */
+const topicList = (heading) =>
+  topics.length
+    ? h(
+        "details",
+        { class: "small help-topics" },
+        h("summary", { text: tx("All topics") }),
+        topics.flatMap((g) => [h(heading, { text: g.name }), h("ul", {}, g.topics.map((name) => h("li", {}, h("button", { class: "btn ghost help-topic", type: "button", onclick: () => void ask(name) }, name))))]),
+      )
+    : null;
 const starterButtons = (questions) => questions.map((q) => h("button", { class: "btn help-starter", type: "button", onclick: () => void ask(q) }, q));
 
 /** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
-function answered(r, md) {
+function answered(r, md, question) {
   if (r.answer) return [h("div", { class: "help-text" }, answerNode(r.answer, md)), pageLinks(r.pages), sources(r.sources, md)];
   if (r.other) return [h("div", { class: "help-first" }, h("h4", { text: r.other.name })), said(tx("Your role cannot do this. Ask someone with the role {0}.", new Intl.ListFormat(LANG, { type: "disjunction" }).format(r.other.roles.map(roleName))))];
   const why = said(whyNot(r.reason));
   // The support contact of Settings, where the guide has nothing to say.
   if (r.found === "nothing")
-    return [why, said(tx("This help explains how to use the console, and its guide has no answer to this question. You can start from here:")), h("div", { class: "help-starters" }, starterButtons(r.starters)), supportLine()];
-  if (r.found === "near") return [why, said(tx("The guide has no clear answer to this. You may be looking for one of these:")), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))), supportLine()];
+    return [why, said(tx("Not found in the guide. You can start from here, or look through all topics:")), h("div", { class: "help-starters" }, starterButtons(r.starters)), topicList("h4"), supportLine()];
+  if (r.found === "near") return [why, said(tx("The guide has no clear answer to this. You may be looking for one of these:")), h("div", { class: "help-parts" }, r.more.map((p) => partNode(p, md))), topicList("h4"), supportLine()];
   const [first, ...rest] = r.more;
   const whole = first.lead === first.content;
   const read = (whole ? rest : r.more).slice(0, 3);
   return [
     why,
-    h("div", { class: "help-first" }, h("h4", { text: nameOf(first) }), first.lead ? h("div", { class: "help-text" }, answerNode(first.lead, md)) : null),
+    // A topic chosen from the list is its own heading.
+    h("div", { class: "help-first" }, nameOf(first) === question ? null : h("h4", { text: nameOf(first) }), first.lead ? h("div", { class: "help-text" }, answerNode(first.lead, md)) : null),
     pageLinks(r.pages),
     read.length ? h("details", { class: "help-from", open: !first.lead }, h("summary", { text: tx("Read in the guide") }), h("div", { class: "help-parts" }, read.map((p) => partNode(p, md)))) : null,
   ];
@@ -178,10 +191,15 @@ async function ask(question) {
   const out = panel.querySelector(".help-thread");
   const status = h("p", { class: "loading help-waiting" }, h("span", { class: "spinner" }), h("span", { text: tx("Looking in the guide…") }));
   const body = h("div", { class: "help-answer" }, status);
-  const turn = h("section", { class: "help-turn" }, h("h3", { class: "help-question", dir: "auto", text: question }), body);
-  panel.querySelector(".help-start").hidden = true;
+  const title = h("h3", { class: "help-question", tabindex: "-1", dir: "auto", text: question });
+  const turn = h("section", { class: "help-turn" }, title, body);
+  const start = panel.querySelector(".help-start");
+  // The button pressed goes away with the others: the keyboard goes on from the question.
+  const pressed = start.contains(document.activeElement);
+  start.hidden = true;
   panel.querySelector(".help-new").hidden = false;
   out.append(turn);
+  if (pressed) title.focus({ preventScroll: true });
   toTop(turn);
   announce(tx("Looking in the guide…"));
   const where = { lang: LANG, ...pageOpen() };
@@ -200,7 +218,7 @@ async function ask(question) {
   try {
     const [answer, md] = await Promise.all([api("POST", "/help/ask", { question, history, ...where }), loadMarkdown()]);
     r = answer;
-    nodes = answered(r, md);
+    nodes = answered(r, md, question);
   } catch (err) {
     nodes = [notice(errorText(err), true)];
   } finally {
@@ -222,8 +240,12 @@ async function offer() {
   if (box.dataset.page === pageId) return;
   box.dataset.page = pageId ?? "";
   const list = await api("GET", `/help/starters?${new URLSearchParams({ lang: LANG, page: pageId ?? "" })}`).catch(() => null);
-  if (box.dataset.page !== (pageId ?? "")) return;
+  if (box.dataset.page !== (pageId ?? "") || !box.isConnected) return;
+  if (list) topics = list.topics;
   box.replaceChildren(...starterButtons(list?.questions ?? []));
+  const all = panel?.querySelector(".help-start>.help-topics");
+  // The same on every page: not closed again under whoever is reading it.
+  if (!all) box.after(topicList("h3") ?? "");
 }
 
 function newQuestion() {

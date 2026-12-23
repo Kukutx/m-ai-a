@@ -20,11 +20,18 @@
 .help-out{container-type:size;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-4);overflow-wrap:anywhere;font-size:.875rem;line-height:1.55}
 .help-start>p{margin:0 0 var(--space-3);color:var(--muted)}
 .help-starters{display:grid;gap:8px}
+.help-start>.help-topics,.help-answer>.help-topics{margin:0}
+.help-start>.help-topics{margin-top:var(--space-4)}
+.help-topics>summary{padding-block:10px;font-weight:600}
+.help-topics :is(h3,h4){margin:var(--space-3) 0 4px;font-size:.75rem;font-weight:600;color:var(--muted)}
+.help-topics ul{display:grid;margin:0;padding:0;list-style:none}
+.help-topic{justify-content:flex-start;width:100%;min-height:2.25rem;padding-inline:8px;text-align:start;white-space:normal;font-weight:400}
+@media (pointer:coarse){.help-topic{min-height:2.75rem}}
 .help-starter{justify-content:flex-start;width:100%;min-height:2.75rem;text-align:start;white-space:normal;font-weight:500;color:var(--accent)}
 .help-turn+.help-turn{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--border)}
 /* Room under the last question, so it can stand at the top while its answer comes. */
 .help-turn:last-child{min-height:100cqh}
-.help-question{margin:0 0 var(--space-3);font-size:.9375rem;font-weight:600;line-height:1.4}
+.help-question{outline:none;margin:0 0 var(--space-3);font-size:.9375rem;font-weight:600;line-height:1.4}
 .help-answer{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
 .help-answer>p{margin:0}
 .help-waiting{padding:0;justify-content:flex-start}

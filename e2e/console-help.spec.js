@@ -64,13 +64,36 @@ test("Help says when the guide has no answer, and where to start again", async (
   // A subject of the organisation's own, which the guide only names in an example.
   await ask(page, "quando scade la tari?");
   const answer = page.locator(".help-panel .help-turn").last();
-  await expect(answer.locator(".help-why")).toHaveText("Questo Aiuto spiega come si usa la console e nella sua guida non c'è una risposta a questa domanda. Puoi ripartire da qui:");
-  await expect(answer.locator("details")).toHaveCount(0);
+  await expect(answer.locator(".help-why")).toHaveText("Non l'ho trovato nella guida. Puoi partire da qui oppure guardare tutti gli argomenti:");
+  await expect(answer.locator(".help-part")).toHaveCount(0);
   await expect(answer.locator(".help-starter")).toHaveCount(3);
   await answer.locator(".help-starter").first().click();
   await expect(page.locator(".help-panel .help-turn")).toHaveCount(2);
   await expect(page.locator(".help-panel .help-waiting")).toHaveCount(0);
   await expect(answer.locator(".help-first")).toBeVisible();
+});
+
+test("Help has all its topics one click away, and each gives its steps", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  await page.locator(".side .help-open").click();
+  const panel = page.locator("aside.help-panel");
+  const topics = panel.locator(".help-start .help-topics");
+  await expect(topics.locator(".help-topic").first()).toBeHidden();
+  await topics.locator("> summary").click();
+  await expect(topics.getByRole("button", { name: "Rispondere a una richiesta" })).toBeVisible();
+  // Only what this person's role does.
+  await expect(topics.getByRole("button", { name: "Aggiungere un collega" })).toHaveCount(0);
+  await expectAccessible(page, { include: "aside.help-panel" });
+  await topics.getByRole("button", { name: "Cambiare la tua password" }).press("Enter");
+  const answer = panel.locator(".help-turn").last();
+  await expect(answer.locator(".help-question")).toHaveText("Cambiare la tua password");
+  await expect(answer.locator(".help-question")).toBeFocused();
+  await expect(answer.locator(".help-first ol > li")).not.toHaveCount(0);
+  await expect(answer.locator(".help-first h4")).toHaveCount(0);
+  await atTheTop(answer, panel.locator(".help-out"));
+  // Escape still closes the panel from there.
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
 });
 
 test("Help says who does what this person's role cannot, with no button to a page that refuses them", async ({ page }) => {

@@ -23,6 +23,8 @@ const PART = { id: "en/guide#add-a-website", guide: "Admin guide", path: ["Knowl
 const STEPS = { id: "en/how-to#add-a-colleague", guide: "How to", path: ["People and access", "Add a colleague"], content: "They get an invitation.\n\n1. Press **Invite**.\n2. Pick the role.", excerpt: "They get an invitation.\n\n1. Press **Invite**.\n2. Pick the role.", lead: "They get an invitation.\n\n1. Press **Invite**.\n2. Pick the role." };
 /** An answer as the server gives it, without a model's text unless said. */
 const reply = (more: Record<string, unknown>) => ({ answer: null, reason: null, found: "answer", sources: [], more: [], pages: [], other: null, starters: [], ...more });
+/** What this person's role can do, by the guide's headings. */
+const TOPICS = [{ name: "Answering people", topics: ["Reply to a request", "Finish a request"] }, { name: "People and access", topics: ["Add a colleague"] }];
 /** The console's pages, as admin.js gives them. */
 const VIEWS = { widgets: { title: "Widgets" }, knowledge: { title: "Knowledge" }, team: { title: "Team" } };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -86,7 +88,7 @@ beforeEach(() => {
   sent = [];
   requests = [];
   phone = false;
-  auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] }, "/help/starters": { questions: ["How do I add a website?", "What is this page for?"] } };
+  auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] }, "/help/starters": { questions: ["How do I add a website?", "What is this page for?"], topics: TOPICS } };
   location.hash = "#/widgets";
   document.body.replaceChildren();
   drawShell();
@@ -328,17 +330,85 @@ describe("the Help panel for the keyboard and screen readers", () => {
   it("not sure, offers a few parts, closed; with nothing in the guide says so and gives the questions to start from", async () => {
     await askAndAnswer("How do I change the color?", reply({ reason: "no_model", found: "near", more: [STEPS, PART] }));
     expect(last().querySelector(".help-why")!.textContent).toBe("The guide has no clear answer to this. You may be looking for one of these:");
-    expect([...last().querySelectorAll("details")].map((d) => (d as HTMLDetailsElement).open)).toEqual([false, false]);
+    expect([...last().querySelectorAll(".help-part")].map((d) => (d as HTMLDetailsElement).open)).toEqual([false, false]);
+    expect((last().querySelector(".help-topics") as HTMLDetailsElement).open).toBe(false);
     expect(last().querySelector(".help-first")).toBeNull();
 
     await askAndAnswer("When is the waste tax due?", reply({ reason: "no_match", found: "nothing", starters: ["How do I add a website?", "What is this page for?"] }));
-    expect(last().querySelector(".help-why")!.textContent).toContain("its guide has no answer to this question");
-    expect(last().querySelector("details")).toBeNull();
+    expect(last().querySelector(".help-why")!.textContent).toBe("Not found in the guide. You can start from here, or look through all topics:");
+    expect(last().querySelector(".help-part")).toBeNull();
+    expect([...last().querySelectorAll(".help-topics h4")].map((h) => h.textContent)).toEqual(["Answering people", "People and access"]);
     const starters = [...last().querySelectorAll<HTMLButtonElement>(".help-starter")];
     expect(starters.map((b) => b.textContent)).toEqual(["How do I add a website?", "What is this page for?"]);
     sent = [];
     starters[0]!.click();
     expect((await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent")).body).toMatchObject({ question: "How do I add a website?" });
+  });
+});
+
+describe("all the topics", () => {
+  it("are one click away before anything is asked, by their headings, and one chosen is asked by its name", async () => {
+    help.mountHelp(VIEWS);
+    $(".side .help-open")!.click();
+    const list = await until(() => $(".help-start .help-topics") as HTMLDetailsElement | null, "the topics");
+    expect(list.open).toBe(false);
+    expect(list.querySelector("summary")!.textContent).toBe("All topics");
+    expect([...list.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Answering people", "People and access"]);
+    const topics = [...list.querySelectorAll<HTMLButtonElement>("li .help-topic")];
+    expect(topics.map((b) => b.textContent)).toEqual(["Reply to a request", "Finish a request", "Add a colleague"]);
+    // Another page open beside it: the list stays as it is, open where it was.
+    list.open = true;
+    location.hash = "#/knowledge";
+    window.dispatchEvent(new Event("hashchange"));
+    await settle();
+    expect($(".help-start .help-topics")).toBe(list);
+    expect(document.querySelectorAll(".help-topics")).toHaveLength(1);
+
+    sent = [];
+    topics[2]!.focus();
+    topics[2]!.click();
+    const ask = await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent");
+    expect(ask.body).toMatchObject({ question: "Add a colleague" });
+    // The button went away with the start: the focus is on the question, not lost.
+    expect(document.activeElement).toBe($(".help-question"));
+    ask.answer(200, reply({ more: [STEPS] }));
+    await until(() => !$(".help-panel .help-waiting"), "the answer drawn");
+    // Its name is said once, as the question.
+    expect($(".help-first h4")).toBeNull();
+    expect($(".help-first")!.textContent).toContain("They get an invitation.");
+  });
+
+  it("are not offered when there are none", async () => {
+    auto = { ...auto, "/help/starters": { questions: [], topics: [] } };
+    help.mountHelp(VIEWS);
+    $(".side .help-open")!.click();
+    await settle();
+    expect($(".help-topics")).toBeNull();
+    await askAndAnswer("When is the waste tax due?", reply({ reason: "no_match", found: "nothing" }));
+    expect($(".help-topics")).toBeNull();
+  });
+
+  it("go with the person, also when they come after the sign-out", async () => {
+    const { "/help/starters": theirs, ...rest } = auto;
+    for (const late of [false, true]) {
+      auto = late ? rest : { ...rest, "/help/starters": theirs };
+      drawShell();
+      help.mountHelp(VIEWS);
+      $(".side .help-open")!.click();
+      const first = late ? await until(() => sent.find((r) => r.url.includes("/help/starters")), "the list asked for") : null;
+      if (!late) await until(() => $(".help-topics"), "the topics");
+      session.changeIdentity();
+      // The next person, whose own list does not come.
+      auto = rest;
+      drawShell();
+      help.mountHelp(VIEWS);
+      $(".side .help-open")!.click();
+      first?.answer(200, theirs);
+      await settle();
+      await askAndAnswer("When is the waste tax due?", reply({ reason: "no_match", found: "nothing" }));
+      expect($(".help-topics"), late ? "after" : "before").toBeNull();
+      session.changeIdentity();
+    }
   });
 });
 

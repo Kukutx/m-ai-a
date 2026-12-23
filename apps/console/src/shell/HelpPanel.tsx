@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
-import type { HelpAnswer, HelpGuidePart, HelpNoAnswer, HelpPageLink, HelpSearchResult, HelpStarters, HelpTurn } from "@m-ai-a/protocol";
+import type { HelpAnswer, HelpGuidePart, HelpNoAnswer, HelpPageLink, HelpSearchResult, HelpStarters, HelpTopics, HelpTurn } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -31,7 +31,7 @@ const WHY: Partial<Record<HelpNoAnswer, string>> = {
   failed: msg("The written answer did not arrive."),
   empty: msg("The written answer did not arrive."),
 };
-const NOTHING = msg("This help explains how to use the console, and its guide has no answer to this question. You can start from here:");
+const NOTHING = msg("Not found in the guide. You can start from here, or look through all topics:");
 const NEAR = msg("The guide has no clear answer to this. You may be looking for one of these:");
 
 /** The guide's parts show under the question when the written answer takes longer than this: ms. */
@@ -170,10 +170,35 @@ function Starters({ questions, onAsk }: { questions: readonly string[]; onAsk: (
   );
 }
 
+/** All that this person's role can do, by the guide's headings, closed: for whoever would rather look for one than ask. */
+function Topics({ groups, heading: Heading, onAsk }: { groups: readonly HelpTopics[]; heading: "h3" | "h4"; onAsk: (question: string) => void }) {
+  const { t } = useI18n();
+  if (!groups.length) return null;
+  return (
+    <details>
+      <summary className={`min-h-(--target-touch) content-center text-sm font-semibold ${DISCLOSE}`}>{t("All topics")}</summary>
+      {groups.map((g) => (
+        <React.Fragment key={g.name}>
+          <Heading className="mt-3 mb-1 text-xs font-semibold text-muted-foreground">{g.name}</Heading>
+          <ul className="grid">
+            {g.topics.map((name) => (
+              <li key={name}>
+                <Button type="button" variant="ghost" size="sm" wrap className="w-full justify-start text-start" onClick={() => onAsk(name)}>
+                  <span className="font-normal">{name}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </React.Fragment>
+      ))}
+    </details>
+  );
+}
+
 const Said = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>;
 
 /** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
-function Answer({ turn: { answer, early, error, page }, onAsk }: { turn: Turn; onAsk: (question: string) => void }) {
+function Answer({ turn: { question, answer, early, error, page }, topics, onAsk }: { turn: Turn; topics: readonly HelpTopics[]; onAsk: (question: string) => void }) {
   const { t, lang } = useI18n();
   const { state } = useSession();
   if (error) return <ErrorNotice error={error} />;
@@ -212,6 +237,7 @@ function Answer({ turn: { answer, early, error, page }, onAsk }: { turn: Turn; o
         {why}
         <Said>{t(NOTHING)}</Said>
         <Starters questions={answer.starters} onAsk={onAsk} />
+        <Topics groups={topics} heading="h4" onAsk={onAsk} />
         {support}
       </>
     );
@@ -221,6 +247,7 @@ function Answer({ turn: { answer, early, error, page }, onAsk }: { turn: Turn; o
         {why}
         <Said>{t(NEAR)}</Said>
         <Parts parts={answer.more} />
+        <Topics groups={topics} heading="h4" onAsk={onAsk} />
         {support}
       </>
     );
@@ -228,7 +255,8 @@ function Answer({ turn: { answer, early, error, page }, onAsk }: { turn: Turn; o
     <>
       {why}
       <div className="grid gap-2">
-        <h4 className="text-sm font-semibold">{nameOf(first)}</h4>
+        {/* A topic chosen from the list is its own heading. */}
+        {nameOf(first) === question ? null : <h4 className="text-sm font-semibold">{nameOf(first)}</h4>}
         {first.lead ? <Guide text={first.lead} /> : null}
       </div>
       {links}
@@ -295,24 +323,27 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
   }, [open]);
 
   // The questions to start from on the page open (help/starters.ts on the server).
-  const [starters, setStarters] = React.useState<readonly string[]>([]);
+  const [{ questions: starters, topics }, setStarters] = React.useState<HelpStarters>({ questions: [], topics: [] });
   const fresh = turns.length === 0;
   React.useEffect(() => {
     if (!open || !fresh) return;
     const stop = new AbortController();
     api<HelpStarters>(`/v1/admin/help/starters?${new URLSearchParams({ lang, page: here })}`, { signal: stop.signal }).then(
-      ({ questions }) => setStarters(questions),
-      () => stop.signal.aborted || setStarters([]),
+      setStarters,
+      () => stop.signal.aborted || setStarters((had) => ({ ...had, questions: [] })),
     );
     return () => stop.abort();
   }, [open, fresh, lang, here]);
 
-  // A question goes to the top of the conversation, so its answer grows under it and nothing moves while it is read.
+  // A question goes to the top of the conversation, so its answer grows under it and nothing moves while it is read. When the
+  // button pressed went away with the others, the keyboard goes on from the question.
   const last = turns.at(-1)?.id;
   React.useLayoutEffect(() => {
     const box = out.current;
     const turn = box?.querySelector("[data-turn]:last-child");
-    if (box && turn) box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
+    if (!box || !turn) return;
+    if (document.activeElement === document.body) turn.querySelector("h3")?.focus({ preventScroll: true });
+    box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
   }, [last]);
 
   async function ask(question: string) {
@@ -391,16 +422,17 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
           <div className="grid gap-3">
             <p className="text-sm text-muted-foreground">{t("How to use the console, from the guide of this version. Write it in your own words, or start here:")}</p>
             <Starters questions={starters} onAsk={(q) => void ask(q)} />
+            <Topics groups={topics} heading="h3" onAsk={(q) => void ask(q)} />
           </div>
         ) : null}
         <div role="log" aria-live="off" aria-label={t("Questions and answers")} className="grid gap-5 empty:hidden">
           {turns.map((turn) => (
             // The last one takes the height there is, so its question can stand at the top while the answer comes.
             <section key={turn.id} data-turn="" className="grid content-start gap-3 not-first:border-t not-first:pt-4 last:min-h-[100cqh]">
-              <h3 className="text-sm font-semibold wrap-anywhere" dir="auto">
+              <h3 tabIndex={-1} className="text-sm font-semibold wrap-anywhere outline-none" dir="auto">
                 {turn.question}
               </h3>
-              <Answer turn={turn} onAsk={(q) => void ask(q)} />
+              <Answer turn={turn} topics={topics} onAsk={(q) => void ask(q)} />
             </section>
           ))}
         </div>
