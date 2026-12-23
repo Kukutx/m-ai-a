@@ -11,7 +11,6 @@
  * Visitors never see an API key's label (see operatorName).
  */
 import type { Context, Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, Colleague, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput, type Conversation, type ConversationEvent } from "@m-ai-a/protocol";
 import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
@@ -33,6 +32,7 @@ import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/error
 import { streamIds } from "../../lib/streamIds.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { eventStream } from "../eventStream.js";
 import { streamAccess, writeGate } from "../streamAccess.js";
 
 const COUNT = "(SELECT count(*) FROM messages m WHERE m.conversation_id = conversations.id) AS message_count, " +
@@ -221,7 +221,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         const late = lateEvents();
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
-        return streamSSE(c, async (stream) => {
+        return eventStream(c, FOLLOW_MAX_MS, async (stream) => {
           let wake: (() => void) | null = null;
           let dirty = false;
           const unsubscribe = s.bus.onConversation(conv.id, () => {

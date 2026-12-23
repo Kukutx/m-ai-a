@@ -80,6 +80,9 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "m
   "GET /widget/*": "product file",
   "GET /demo": "product file",
   "GET /demo/demo.js": "product file",
+  // A fixed page typed with a final slash: 308 to the address without it (notFoundPage.test.ts).
+  "GET /demo/": "redirect",
+  "GET /security/": "redirect",
   "GET /demo/sites.json": "json",
   "GET /openapi.json": "json",
   // How to report a vulnerability (1.0.55): a page the server writes, with no script and its own rule (frame-ancestors

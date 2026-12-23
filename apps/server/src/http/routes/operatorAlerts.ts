@@ -6,7 +6,6 @@
  * out, or the sign-in ending, ends its alerts; opening the console there again registers it again.
  */
 import type { Context, Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
@@ -18,6 +17,7 @@ import { streamIds } from "../../lib/streamIds.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { route } from "../define.js";
+import { eventStream } from "../eventStream.js";
 import { streamAccess, writeGate } from "../streamAccess.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -181,7 +181,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
         c.header("X-Stream-Rights", ids.rights(tenantId, actor.role, scope));
-        return streamSSE(c, async (stream) => {
+        return eventStream(c, STREAM_MAX_MS, async (stream) => {
           let wake: (() => void) | null = null;
           let dirty = false;
           const unsubscribe = s.bus.onAnyConversation(() => {

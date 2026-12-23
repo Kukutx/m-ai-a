@@ -115,7 +115,7 @@ export default {
         eraseNo: "否，保留",
         eraseKept: "未删除任何内容。",
         erased: "已完成：您在此聊天中的对话和联系方式已删除。如需重新开始，请再次发消息。",
-        captionOnly: "我暂时还打不开附件，我会回答您随附的文字。",
+        captionOnly: "我暂时还打不开附件和语音消息，我会回答您写的内容。",
         menu: "选项",
         privateOnly: "关于您的数据，请在私聊中给我发消息。",
       },

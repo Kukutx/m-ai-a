@@ -2289,8 +2289,8 @@ export type SuggestionFeedTestResult = z.infer<typeof SuggestionFeedTestResult>;
 /** Largest file uploaded to a knowledge source. */
 export const KNOWLEDGE_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
-/** Why a file was not added (1.0.42): stable codes for clients. */
-export const FileUploadCode = z.enum(["file_type", "file_empty", "file_unreadable", "file_too_large"]);
+/** Why a file was not added (1.0.42): stable codes for clients. `busy` (1.0.58): the server, not the file; try again. */
+export const FileUploadCode = z.enum(["file_type", "file_empty", "file_unreadable", "file_too_large", "busy"]);
 export type FileUploadCode = z.infer<typeof FileUploadCode>;
 
 /** Result of uploading files to a source (one entry per file). */

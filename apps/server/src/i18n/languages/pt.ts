@@ -120,7 +120,7 @@ export default {
         eraseNo: "Não, manter",
         eraseKept: "Nada foi apagado.",
         erased: "Feito: as suas conversas neste chat e o seu contacto foram apagados. Para começar do zero, escreva de novo.",
-        captionOnly: "Ainda não consigo abrir anexos: respondo ao texto que você escreveu com ele.",
+        captionOnly: "Ainda não consigo abrir anexos nem mensagens de voz: respondo ao que você escreveu.",
         menu: "Opções",
         privateOnly: "Para seus dados, escreva para mim em um chat privado.",
       },
