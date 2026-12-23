@@ -10,6 +10,9 @@
   is shown.
 - **A message to a person that got no answer from the server is looked for before it is given back.** If the server has it,
   it stays sent; otherwise its text is back in the box. It is never sent again by itself.
+- **What a person of the office writes arrives also after the connection went silent.** The widget opens the conversation's
+  stream again after 45 seconds without a sign from the server (it gives one every 15), at once when the page is shown
+  again after a silence, and as soon as the browser is back online; what was written meanwhile comes too.
 
 ## Per i clienti
 
@@ -20,3 +23,5 @@
   resta visibile e non viene mai registrata due volte.
 - **«Interrompi la risposta» funziona subito, anche mentre la domanda sta partendo.** Si può scrivere subito la domanda successiva, e
   la risposta a quella interrotta non compare più tardi.
+- **La risposta dell'ufficio arriva anche se la connessione si è interrotta senza segnali.** La chat se ne accorge entro 45
+  secondi, o appena si torna sulla pagina, e mostra anche quello che è stato scritto nel frattempo.

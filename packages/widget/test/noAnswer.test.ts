@@ -6,7 +6,7 @@ import type { Conversation, Message, RunEvent } from "@m-ai-a/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, SLOW_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { ARRIVED_MS } from "../src/chat/human.js";
-import { AGAIN_MS, ANSWER_MS, Client } from "../src/client.js";
+import { AGAIN_MS, ANSWER_MS, Client, SHOWN_SILENCE_MS } from "../src/client.js";
 import { STRINGS } from "../src/i18n/index.js";
 
 const T = STRINGS.en;
@@ -269,6 +269,43 @@ describe("a request without an answer", () => {
     await after(60_000);
     expect(server.asked("/events", "GET")).toHaveLength(2);
     abort.abort();
+  });
+
+  it("shown again after a silence, the page opens the stream at once; one that just spoke stays", async () => {
+    for (const [silent, asked] of [[SHOWN_SILENCE_MS + 1000, 2], [SHOWN_SILENCE_MS - 5000, 1]] as const) {
+      const c = newClient();
+      await c.canStart();
+      const abort = new AbortController();
+      void c.followConversation("conv_1", () => {}, abort.signal);
+      await after(silent);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await after(2000);
+      expect(server.asked("/events", "GET"), `${silent} ms`).toHaveLength(asked);
+      abort.abort();
+      server.seen = [];
+    }
+  });
+
+  it("offline, the stream of a conversation is given up at once, and opened as soon as the browser is back", async () => {
+    let online = true;
+    vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+    const c = newClient();
+    await c.canStart();
+    const abort = new AbortController();
+    void c.followConversation("conv_1", () => {}, abort.signal);
+    await after(1000);
+    online = false;
+    server.fate = () => "lost";
+    window.dispatchEvent(new Event("offline"));
+    await after(20_000);
+    expect(server.asked("/events", "GET")).toHaveLength(1); // nothing asked for while there is no network
+    online = true;
+    server.fate = () => undefined;
+    window.dispatchEvent(new Event("online"));
+    await after(1000);
+    expect(server.asked("/events", "GET")).toHaveLength(2);
+    abort.abort();
+    vi.restoreAllMocks();
   });
 });
 

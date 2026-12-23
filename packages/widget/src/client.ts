@@ -36,8 +36,10 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** A stream with nothing for this long (not even a keepalive) is taken as broken and reopened. */
-const STREAM_SILENCE_MS = 45_000;
+/** A stream with nothing for this long (not even a keepalive, which the server sends every 15 s) is taken as broken and reopened. */
+export const STREAM_SILENCE_MS = 45_000;
+/** The same as the page is shown again (a phone's timers stand still while it sleeps): one keepalive missed is enough. */
+export const SHOWN_SILENCE_MS = 20_000;
 
 /**
  * The longest a request waits for its answer. A living server says something before: it refuses as busy after 10 s without
@@ -79,6 +81,30 @@ function watched(outer: AbortSignal | undefined, ms: number, more?: () => number
   outer?.addEventListener("abort", stop, { once: true });
   w.alive();
   return w;
+}
+
+/**
+ * One attempt at a stream: ended also when it stays silent, when the page is shown again after a silence, or when the
+ * browser goes offline (a stalled connection may never fail by itself); the caller opens it again.
+ */
+function watchedStream(outer: AbortSignal) {
+  const w = watched(outer, STREAM_SILENCE_MS);
+  let heard = Date.now();
+  const shown = () => document.visibilityState === "visible" && Date.now() - heard > SHOWN_SILENCE_MS && w.stop();
+  window.addEventListener("offline", w.stop);
+  document.addEventListener("visibilitychange", shown);
+  const { alive, end } = w;
+  return Object.assign(w, {
+    alive() {
+      heard = Date.now();
+      alive();
+    },
+    end() {
+      end();
+      window.removeEventListener("offline", w.stop);
+      document.removeEventListener("visibilitychange", shown);
+    },
+  });
 }
 
 /**
@@ -1358,10 +1384,7 @@ export class Client {
       if (v !== lost) onConnection?.((lost = v));
     };
     while (!signal.aborted) {
-      // One attempt: also ended when the stream stays silent (the server sends a keepalive every 15 s), or when
-      // the browser goes offline (a stalled connection may never fail by itself): it resumes once back online.
-      const w = watched(signal, STREAM_SILENCE_MS);
-      window.addEventListener("offline", w.stop);
+      const w = watchedStream(signal);
       let read = false;
       const alive = () => {
         w.alive();
@@ -1420,7 +1443,6 @@ export class Client {
         await pause(Math.min(8000, 400 * 2 ** attempt), signal);
       } finally {
         w.end();
-        window.removeEventListener("offline", w.stop);
       }
     }
   }
@@ -1444,8 +1466,8 @@ export class Client {
     // As in streamRun: reset only by an event read, so a stream that cannot be read ends as an error (1.0.55).
     let faults = 0;
     while (!signal.aborted) {
-      // Silent (the server sends a keepalive every 15 s): opened again from the last position, as streamRun.
-      const w = watched(signal, STREAM_SILENCE_MS);
+      // Opened again from the last position, so what a person wrote on a dead connection comes too.
+      const w = watchedStream(signal);
       try {
         const session = await this.ensureSession();
         w.alive();
@@ -1476,6 +1498,11 @@ export class Client {
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) throw err;
         if (readFault(err) && ++faults >= READ_FAULTS) throw unreadable();
         attempt++;
+        if (offline()) {
+          // As streamRun: opened again as soon as the browser is back online.
+          await backOnline(signal);
+          attempt = 0;
+        }
       } finally {
         w.end();
       }
