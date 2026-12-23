@@ -2984,6 +2984,8 @@
 "{0} new messages ↓": "{0} nuovi messaggi ↓",
 "{0} new message": "{0} nuovo messaggio",
 "{0} new messages": "{0} nuovi messaggi",
+"{0} new requests": "{0} nuove richieste",
+"{0} requests to look at": "{0} richieste da vedere",
 "handled by {0}": "in carico a {0}",
 "handled by someone on the team": "in carico a un operatore",
 "Not resolved, a colleague took them over meanwhile: {0}.": "Non risolte, nel frattempo le ha prese in carico un collega: {0}.",

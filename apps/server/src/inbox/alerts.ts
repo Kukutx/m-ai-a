@@ -468,8 +468,16 @@ export function reachOf(key: Buffer, stored: string, keys: PushKeys): { to: Brow
   return pair ? { to: { endpoint: s.endpoint, keys: s.keys }, keys: { ...pair, subject: keys.subject } } : "kept";
 }
 
-/** Failed sends in a row after which a computer is forgotten (it turns alerts on again by opening the console). */
+/** Failed sends in a row after which a computer refused for its own sake is forgotten (it registers again by opening the console). */
 const MAX_FAILURES = 10;
+/**
+ * How far the failures that are not a computer's own count: this server without a way out, a push service that is down or
+ * overloaded. Enough for the console to say that alerts do not reach the computer (alerts.js), never to forget it: its
+ * registration ends with its sign-in anyway.
+ */
+const MAX_OUTAGE_FAILURES = 3;
+/** A refusal of this very computer: the push service answered, and not for lack of time (408) or for too much at once (429). */
+const refusesIt = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429;
 /** One failure is counted for a computer in this time, whatever the alerts and their tries: many at once are one outage. */
 const FAILURE_GAP_MS = 60_000;
 /** A visitor writing several messages in a row: one alert per request and computer in this time. */
@@ -565,9 +573,10 @@ interface Part {
 /**
  * Sends one notification to each device and keeps the list right: a sent one notes the time; a computer the push
  * service no longer knows (404, 410) or that refuses this server's pair (401, 403: the pair changed) is forgotten;
- * other failures count, one in FAILURE_GAP_MS at most, and the computer is forgotten after MAX_FAILURES in a row; a
- * service that takes no more for now (429, or 503 with Retry-After) counts for none, and one refused twice for the same
- * alert (tryAgain) for one. One this server cannot reach for now (reachOf) is kept. Returns how many were sent.
+ * other failures count, one in FAILURE_GAP_MS at most, and the computer is forgotten after MAX_FAILURES in a row when it
+ * is refused itself (refusesIt); no answer, or a fault of the push service, counts up to MAX_OUTAGE_FAILURES and forgets
+ * none. A service that takes no more for now (429, or 503 with Retry-After) counts for none, and one refused twice for
+ * the same alert (tryAgain) for one. One this server cannot reach for now (reachOf) is kept. Returns how many were sent.
  * `still`: the devices that may still get it, read again before each batch of SEND_BATCH (a person's access, sign-in
  * or registration changed while slow push services were answering); the others are skipped.
  * The push services are sent to side by side, by host: a computer's address decides only which others wait with it. One
@@ -632,8 +641,10 @@ export async function pushToDevices(
       else if ([401, 403, 404, 410].includes(status)) await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
       else if (!restNow && !(status === 503 && job && onlyOf(job)) && (state.failed.get(d.id) ?? 0) + FAILURE_GAP_MS < Date.now()) {
         state.failed.set(d.id, Date.now());
-        await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
-        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
+        if (refusesIt(status)) {
+          await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
+          await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
+        } else await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id} AND failures < ${MAX_OUTAGE_FAILURES}`;
       }
     } catch (err) {
       log.warn({ err }, "the result of an operator alert could not be noted");

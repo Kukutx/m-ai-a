@@ -148,7 +148,7 @@ function connectPush() {
 
 /**
  * Checks again, at most every 5 minutes (when the tab goes to the background), that the server still has this
- * computer: it forgets one its push service refused or could not reach many times in a row, and registers it again.
+ * computer: it forgets one its push service refused many times in a row, and registers it again.
  */
 export function refreshPush() {
   // Signed out of this tab under the page: asked again once signed in (a check in the background never asks to sign in).
@@ -157,21 +157,24 @@ export function refreshPush() {
 }
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && refreshPush());
 
+/** Where an alert opens: its request, in the view it is in. */
+export const requestHash = (conversationId, view) => (conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox");
+
 /**
  * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
  * same request shows once whichever comes first (the same `event` still on screen is left out, as the worker does; so
- * are several messages in a row within 20 s); else as a notification of this page. A click opens the request. Never with
+ * are several messages in a row to the same person within 20 s); else as a notification of this page. A click opens the request. Never with
  * what anyone wrote: `title` and `body` are fixed words and a site's name.
  */
 export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request", event = "" } = {}) {
   const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
-  const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
+  const hash = requestHash(conversationId, view);
   try {
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
       const who = ownerId();
       const same = ({ data: d }) => event && d?.event === event && d.who === who;
-      const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
+      const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && (!d.who || d.who === who) && Date.now() - (d.at ?? 0) < 20_000;
       const shown = (await reg.getNotifications({ tag })).some((n) => same(n) || recent(n));
       if (!shown) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), event, who } });
       return true;
@@ -281,7 +284,7 @@ export async function testAlert() {
  * 1.0.56, for whoever this browser's subscription carries): "mine" when that person is signed in here, "out" when nobody
  * is, "other" when someone else is.
  */
-function whose(who) {
+export function whose(who) {
   if (!me) return "out";
   let owner = who;
   try {
@@ -292,7 +295,7 @@ function whose(who) {
 }
 
 /** Opens an alert's request, from a click on it. One this tab shows already stays as it is, with the reply being written. */
-function openAlert(hash) {
+export function openAlert(hash) {
   const request = (at) => (at.startsWith("#/inbox?") ? new URLSearchParams(at.slice(8)).get("c") : null);
   if (!request(hash) || request(hash) !== request(location.hash)) location.hash = hash;
   else if (!signedInHere()) askToSignInAgain();

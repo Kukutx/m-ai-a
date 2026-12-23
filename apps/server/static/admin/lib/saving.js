@@ -14,8 +14,13 @@ export const clock = (d = new Date()) => d.toLocaleTimeString(LANG, { hour: "2-d
 const TOAST_MS = 5000;
 const TOAST_ACTION_MS = 9000;
 
-/** The bars with a form's Save and what they say of it: on a page, in a dialog, in a dialog with sections. */
-const BARS = ".save-bar, .form-actions, .sf-foot";
+/**
+ * What the toast never covers: the bars with a form's Save and what they say of it (on a page, in a dialog, in a dialog
+ * with sections), and the reply box of an open request with its Send.
+ */
+const BARS = ".save-bar, .form-actions, .sf-foot, .ib-composer";
+/** The quick replies open over the reply box: not covered while there is room elsewhere. */
+const PICKER = ".qr-pop";
 /** Room (px) between a bar and the toast above it. */
 const ABOVE_BAR = 12;
 
@@ -121,18 +126,24 @@ function watchBars() {
 }
 /**
  * The toast covers no bar (BARS): where it would, it goes to the lowest place over none, its own (admin.css) or above a
- * bar. It moves for nothing else.
+ * bar; in an open request, one that leaves its newest message and its head in sight too, where there is one. It moves for
+ * nothing else.
  */
 function keepOffBars() {
   const over = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-  const bars = [...(host.parentNode?.querySelectorAll(BARS) ?? [])].filter((el) => !el.closest(".pending")).map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+  const shown = (what) => [...(host.parentNode?.querySelectorAll(what) ?? [])].filter((el) => !el.closest(".pending"));
+  const boxes = (els) => els.map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+  const [bars, picker] = [boxes(shown(BARS)), boxes(shown(PICKER))];
   const now = host.getBoundingClientRect();
-  if (!bars.some((b) => over(now, b))) return;
+  if (![...bars, ...picker].some((b) => over(now, b))) return;
   host.style.removeProperty("bottom");
   const own = host.getBoundingClientRect();
-  const places = [own.bottom, ...bars.map((b) => b.top - ABOVE_BAR).filter((y) => y < own.bottom)].sort((a, b) => b - a);
-  const free = places.find((y) => y >= own.height && !bars.some((b) => over({ left: own.left, right: own.right, top: y - own.height, bottom: y }, b)));
-  hold(own.bottom - (free ?? own.bottom));
+  const lowest = (clear) =>
+    [own.bottom, ...clear.map((b) => b.top - ABOVE_BAR).filter((y) => y < own.bottom)]
+      .sort((a, b) => b - a)
+      .find((y) => y >= own.height && !clear.some((b) => over({ left: own.left, right: own.right, top: y - own.height, bottom: y }, b)));
+  const request = boxes([...shown(".ib-thread .ib-msg").slice(-1), ...shown(".ib-head")]);
+  hold(own.bottom - (lowest([...bars, ...picker, ...request]) ?? lowest([...bars, ...picker]) ?? lowest(bars) ?? own.bottom));
 }
 function later(ms) {
   clearTimeout(hideTimer);

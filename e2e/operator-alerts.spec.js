@@ -2,7 +2,8 @@
 // console in a tab in the background, the page shows «New request», or «New message in a request» for one the person
 // handles, with the channel's name and nothing the person wrote: also where push is registered, so an alert never
 // depends on the push service alone, and with the tag the worker's push uses, so the two make one notification. The
-// worker shows a push unless its person's own console tab is in front. A test says whether it reached the computer. A
+// worker shows a push unless its person's own console tab is in front: that tab says it, once, in a short message with a
+// button, on any page but the Inbox, whose lists show what is new. A test says whether it reached the computer. A
 // click goes to the open tab of the person the alert is for, and leaves a reply being written to that very request
 // alone. When the sign-in ends, «Sign in again» never cuts into what is being written, closed with Esc it stays closed
 // until the person asks for something, and signing in again opens what they asked for and resumes the live updates and
@@ -324,14 +325,15 @@ async function onlyOneAlerted(page, context, baseURL) {
   const id = await signInAs(page, "admin");
   await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
   const hold = { registered: false, register: null, reads: 0 };
+  // Tried again when the server just closed the connection kept from the request before.
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
-    const [response, nobodyAlerted] = [await route.fetch(), !hold.registered];
+    const [response, nobodyAlerted] = [await route.fetch({ maxRetries: 2 }), !hold.registered];
     const o = await response.json();
     await route.fulfill({ response, json: { ...o, attention: { ...o.attention, nobodyAlerted } } });
     hold.reads++;
   });
   await page.route(/\/v1\/admin\/users$/, async (route) => {
-    const [response, alertsOn] = [await route.fetch(), hold.registered];
+    const [response, alertsOn] = [await route.fetch({ maxRetries: 2 }), hold.registered];
     await route.fulfill({ response, json: (await response.json()).map((u) => (u.id === id ? { ...u, alertsOn } : u)) });
   });
   await page.route("**/v1/admin/me/alerts/device", (route) => {
@@ -339,7 +341,7 @@ async function onlyOneAlerted(page, context, baseURL) {
     hold.register = async (works) => {
       hold.register = null;
       if (!works) return route.fulfill({ status: 503, json: { error: { code: "busy", message: "busy" } } });
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRetries: 2 });
       hold.registered = response.ok();
       return route.fulfill({ response });
     };
@@ -433,9 +435,23 @@ test("a message in a request the person handles shows «New message in a request
   // In front, the Inbox itself says it: no notification.
   await clearNotifications(page);
   await page.evaluate(() => window.__background(false));
+  const said = await messages(page);
   expect(await writes(page, v, "Ancora una domanda")).toBe(201);
   await page.waitForTimeout(2500);
   expect(await notifications(page)).toEqual([]);
+  expect(await said()).toEqual([]);
+
+  // On another page, a short message says it, once for several in a row; its button opens the request.
+  await page.goto("/admin/#/overview");
+  await expect(title(page)).toHaveText("Overview");
+  expect(await writes(page, v, SECRET)).toBe(201);
+  await expect.poll(said, { timeout: 10_000 }).toEqual([`New message in a request: ${site}`]);
+  expect(await writes(page, v, "E un'altra cosa")).toBe(201);
+  await page.waitForTimeout(2500);
+  expect(await said()).toEqual([`New message in a request: ${site}`]);
+  expect(await notifications(page)).toEqual([]);
+  await page.locator(".toast-action").click();
+  await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=mine&c=${v.id}$`));
 });
 
 test("a tab in the background shows no notification of a message the person reads in another tab", async ({ page, context, baseURL }) => {
@@ -598,6 +614,156 @@ test("a push sounds while someone else's console tab is in front, though that on
   expect(await notifications(page)).toEqual([]);
 });
 
+/** What the console's short messages say from now on, in order: `said()`. */
+async function messages(page) {
+  await page.evaluate(() => {
+    window.__said = [];
+    window.__saying ??= new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n.nodeType === 1 && n.classList.contains("toast")) window.__said.push(n.querySelector(".toast-text").textContent);
+    }).observe(document.documentElement, { subtree: true, childList: true }) ?? true;
+  });
+  return () => page.evaluate(() => window.__said);
+}
+/** The console's sound turned on, with a count of the times it plays: `chimes()`. */
+async function countChimes(page) {
+  await page.evaluate(() => {
+    localStorage.setItem("m-ai-a-admin-inbox-alerts", JSON.stringify({ sound: true }));
+    window.__notes = 0;
+    const make = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      window.__notes++;
+      return make.call(this);
+    };
+  });
+  return () => page.evaluate(() => window.__notes / 2);
+}
+const waitingCount = (page) => page.locator('.nav [data-view="inbox"] .nav-count span').first();
+
+test("with the console in front on another page, new requests are said in one short message with their number; not in the Inbox, nor with the alerts off", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  await prepare(page);
+  await signInAs(page, "agent");
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  const said = await messages(page);
+  const count = async () => Number((await waitingCount(page).textContent({ timeout: 500 }).catch(() => "0")).replace(/\D/g, ""));
+  const asks = async () => {
+    const v = await visitor(page);
+    expect(await asksForPerson(page, v)).toBe(200);
+    return v;
+  };
+  // Alerts off, as they are until turned on: the number in the menu alone.
+  await page.waitForTimeout(1500);
+  let n = await count();
+  await asks();
+  await expect.poll(count, { timeout: 15_000 }).toBe(n + 1);
+  await page.waitForTimeout(1000);
+  expect(await said()).toEqual([]);
+
+  // On, and in the Inbox: its list shows it.
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  n = await count();
+  await asks();
+  await expect.poll(count, { timeout: 15_000 }).toBe(n + 1);
+  await page.waitForTimeout(1000);
+  expect(await said()).toEqual([]);
+
+  // On another page, writing in a field: said, with the focus left where it is.
+  const site = await siteName(page);
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  await page.evaluate(() => {
+    document.body.append(Object.assign(document.createElement("input"), { id: "writing" }));
+    document.getElementById("writing").focus();
+  });
+  const one = await asks();
+  await expect.poll(said, { timeout: 15_000 }).toEqual([`New request: ${site}`]);
+  expect(await page.evaluate(() => document.activeElement.id)).toBe("writing");
+  expect(await notifications(page)).toEqual([]);
+  // Two more at once: one message for the three, which opens the list.
+  await Promise.all([asks(), asks()]);
+  await expect(page.locator(".toast-text")).toHaveText("3 new requests", { timeout: 8000 });
+  await page.locator(".toast-action").click();
+  await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+  await expect(page.locator(".toast-host")).toBeHidden();
+  // One alone opens its request.
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  const last = await asks();
+  expect(last.id).not.toBe(one.id);
+  await expect(page.locator(".toast-text")).toHaveText(`New request: ${site}`, { timeout: 15_000 });
+  await page.locator(".toast-action").click();
+  await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${last.id}$`));
+});
+
+test("an alert about a request already in the list, with the person's own tab in front, is said there once, in the push's words and with the sound; what the tab said itself is not said again", async ({ page, context, request, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  allowConsoleError(page, /favicon/);
+  const push = await pushes(page, context, baseURL);
+  await prepare(page);
+  const anna = await signInAs(page, "agent");
+  const site = await siteName(page);
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  await page.waitForTimeout(1500);
+  const said = await messages(page);
+  const chimes = await countChimes(page);
+  const v = await visitor(page);
+  expect(await asksForPerson(page, v)).toBe(200);
+  const alert = await named(request, v.id, anna);
+  await push(alert);
+  await page.waitForTimeout(4000);
+  expect([await said(), await chimes()]).toEqual([[`New request: ${site}`], 1]);
+  // The same, tried again by the server six minutes later.
+  await page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 6 * 60_000;
+  });
+  await push(alert);
+  await page.waitForTimeout(3000);
+  expect([await said(), await chimes()]).toEqual([[`New request: ${site}`], 1]);
+
+  // The reminder to the administrators, or the request asked again: the tab's list does not change for it.
+  const reminder = { ...alert, event: `reminder:${v.id}:team_1:x`, title: "Request still waiting" };
+  await push(reminder);
+  await expect.poll(said, { timeout: 8000 }).toEqual([`New request: ${site}`, "Request still waiting: Test site"]);
+  expect(await chimes()).toBe(2);
+  await push(reminder);
+  await page.waitForTimeout(3000);
+  expect([(await said()).length, await chimes(), await notifications(page)]).toEqual([2, 2, []]);
+  await page.locator(".toast-action").click();
+  await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${v.id}$`));
+
+  // The tab goes to the background before it says it: a notification, as from there.
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  await push({ ...alert, event: `${alert.event}+`, title: "New request" });
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.getRegistration("/admin/alerts/").then((reg) => !!reg.active))).toBe(true);
+  await page.waitForTimeout(700);
+  await page.evaluate(() => window.__background(true));
+  await expect.poll(() => onScreen(page), { timeout: 8000 }).toEqual([{ tag: `m-ai-a-${v.id}`, silent: false, renotify: true, event: `${alert.event}+`, who: alert.who }]);
+});
+
+test("a tab in the background shows a message to its person, though one to someone else is on screen for the same request since a few seconds", async ({ page, context, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  await prepare(page);
+  await signInAs(page, "agent");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  const show = (event) => page.evaluate((event) => import("/admin/lib/alerts.js").then((a) => a.showAlert("New message in a request", { conversationId: "cnv_shared", view: "mine", kind: "message", event })), event);
+  const events = async () => (await onScreen(page)).map((n) => n.event);
+  await show("message:msg_1");
+  await show("message:msg_2");
+  expect(await events()).toEqual(["message:msg_1"]);
+  await page.evaluate(async (scope) => {
+    const reg = await navigator.serviceWorker.getRegistration(scope);
+    await reg.showNotification("New message in a request", { tag: "m-ai-a-cnv_shared", data: { conversationId: "cnv_shared", kind: "message", at: Date.now(), event: "message:msg_3", who: "ten_1:someone_else" } });
+  }, SCOPE);
+  await expect.poll(events).toEqual(["message:msg_3"]);
+  await show("message:msg_4");
+  await expect.poll(events).toEqual(["message:msg_4"]);
+});
+
 test("a click on a notification goes to the tab of the person it is for, not to the one in front where someone else is", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["notifications"], { origin: baseURL });
   await prepare(page);
@@ -685,6 +851,51 @@ async function takenOver(page) {
   await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Resolve");
   return { v, hash, shown, reply: shown.locator(".ib-input") };
 }
+
+/** Where the console's short message stands: whether it covers the reply box, the newest message or the head of the request open. */
+const covers = (page) =>
+  page.evaluate(() => {
+    const t = document.querySelector(".toast-host").getBoundingClientRect();
+    const open = document.querySelector("main > section.page:not(.pending)");
+    const over = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+    };
+    return { reply: over(open.querySelector(".ib-composer")), newest: over([...open.querySelectorAll(".ib-thread .ib-msg")].at(-1)), head: over(open.querySelector(".ib-head")) };
+  });
+
+test("in the Inbox, an alert handed to the tab stands clear of the reply box, so Send is pressed where it is, and of the newest message", async ({ page, context, request, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  allowConsoleError(page, /favicon/);
+  test.setTimeout(90_000);
+  const push = await pushes(page, context, baseURL);
+  await prepare(page);
+  const anna = await signInAs(page, "agent");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  const { v: mine, shown, reply } = await takenOver(page);
+  for (let i = 1; i <= 6; i++) expect(await writes(page, mine, `Una domanda abbastanza lunga da riempire la finestra con le altre, numero ${i}.`)).toBe(201);
+  await expect(shown.locator(".ib-thread .ib-msg.visitor")).toHaveCount(6, { timeout: 10_000 });
+  const other = await visitor(page);
+  await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${other.id}`);
+  const alert = await named(request, other.id, anna);
+  const toast = page.locator(".toast-host");
+  for (const [width, height] of [[1366, 768], [1920, 1080], [390, 700]]) {
+    await page.setViewportSize({ width, height });
+    const text = `Risposta scritta a ${width}`;
+    await reply.fill(text);
+    await push({ ...alert, event: `${alert.event}+${width}` });
+    await expect(toast).toBeVisible({ timeout: 8000 });
+    expect(await covers(page), `${width}x${height}`).toEqual({ reply: false, newest: false, head: false });
+    // Pressed where it stands, as a hand does.
+    const send = await shown.locator(".ib-composer").getByRole("button", { name: "Send", exact: true }).boundingBox();
+    await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
+    await expect(shown.locator(".ib-thread .ib-msg.person", { hasText: text })).toHaveCount(1);
+    await expect(reply).toHaveValue("");
+    await expect(toast).toBeVisible();
+    await toast.getByRole("button", { name: "Close" }).click();
+    await expect(toast).toBeHidden();
+  }
+});
 
 test("the sign-in ending while a reply is being written does not cut into it: «Sign in again» waits for a pause, and takes none of it", async ({ page }) => {
   await fromSources(page);

@@ -1,16 +1,17 @@
 // ------------------------------------------------------------------ requests waiting for a person
 // Their number in the tab title and on the Inbox menu item, for whoever can read conversations, at once through the
 // inbox's stream (1.0.55; checked every 25 s besides). For people who answer: a sound when turned on in this browser,
-// and a notification when they turned alerts on for this computer (alerts.js) and the tab is not in front, for a new
-// request and for a visitor's message in a request they handle; never with what the visitor wrote. The page shows it
-// even where the browser's worker shows the same by push, with the same tag (one notification), so an alert never
-// depends on the push service alone. Open tabs share one check: the last answer is kept in localStorage, and a tab
-// asks the server only when it is old.
-import { alertsOn, answers, showAlert } from "./alerts.js";
+// and, when they turned alerts on for this computer (alerts.js), a notification while the tab is not in front, or a short
+// message in it while it is, on any page but the Inbox: for a new request and for a visitor's message in a request they
+// handle; never with what the visitor wrote. The page shows it even where the browser's worker shows the same by push,
+// with the same tag (one notification), so an alert never depends on the push service alone. Open tabs share one check:
+// the last answer is kept in localStorage, and a tab asks the server only when it is old.
+import { alertsOn, answers, openAlert, requestHash, showAlert, whose } from "./alerts.js";
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
 import { followEvents } from "./follow.js";
 import { plural, tx } from "./i18n.js";
+import { toast } from "./saving.js";
 import { onIdentityChange } from "./session.js";
 import { announce, api, fmtNumber, h, signedInHere, srOnly } from "./ui.js";
 
@@ -98,12 +99,14 @@ const siteName = async (widgetId) => {
   return (await siteNames).get(widgetId) ?? "";
 };
 
-/** Each alert once in this browser: the open tabs follow the same stream. */
+/** How long an alert said here is remembered: the push of the same one comes within ten minutes (inbox/alerts.ts), or not at all. */
+const ALERTED_MS = 15 * 60_000;
+/** Each alert once in this browser: the open tabs follow the same stream, and its push may be handed to one of them. */
 const ALERTED = () => `m-ai-a-admin-alerted:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
 function firstToAlert(key) {
   try {
     const now = Date.now();
-    const seen = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(ALERTED()) ?? "{}")).filter(([, at]) => now - at < 60_000));
+    const seen = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(ALERTED()) ?? "{}")).filter(([, at]) => now - at < ALERTED_MS));
     if (seen[key]) return false;
     seen[key] = now;
     localStorage.setItem(ALERTED(), JSON.stringify(seen));
@@ -112,9 +115,11 @@ function firstToAlert(key) {
 }
 
 const inFront = () => document.visibilityState === "visible" && document.hasFocus();
+/** The Inbox is open here: its lists show what comes. */
+const onInbox = () => location.hash.startsWith("#/inbox");
 /** This tab shows the request, in view (also beside another window that has the focus). */
 const showing = (conversationId) =>
-  document.visibilityState === "visible" && location.hash.startsWith("#/inbox") && new URLSearchParams(location.hash.split("?")[1] ?? "").get("c") === conversationId;
+  document.visibilityState === "visible" && onInbox() && new URLSearchParams(location.hash.split("?")[1] ?? "").get("c") === conversationId;
 
 // The tabs of this person tell each other which one is in front: an alert is said by the tab in front, or by one that
 // shows its request, never as a notification from a tab in the background while the person reads it in another.
@@ -127,7 +132,7 @@ function hearFronts() {
     const a = data?.ask;
     if (!a || !(inFront() || showing(a.conversationId))) return;
     fronts.postMessage({ mine: a.key });
-    void alertHere(a.kind, a.conversationId, a.widgetId, a.key, true);
+    void alertHere(a, true);
   });
 }
 /** Asks the other tabs whether one is in front or shows the request; that one says it (answers `mine`). */
@@ -147,25 +152,74 @@ function saidElsewhere(alert) {
   });
 }
 
+/** Alerts that come within this time make one message, with their number. */
+const TOGETHER_MS = 10_000;
+/** A visitor writing several messages in a row: one message of the console in this time, as one notification. */
+const MESSAGE_QUIET_MS = 20_000;
+/** What the console's own message said last, by request. */
+const saidHere = new Map();
+/**
+ * An alert in the tab in front: the console's short message (saving.js toast, which screen readers hear), with a button
+ * that opens the request; several together are one message with their number, that opens the list. `isNew`: a request
+ * new to the list.
+ */
+function sayHere({ kind, conversationId, isNew, text }) {
+  const now = Date.now();
+  for (const [id, x] of saidHere) if (now - x.at > MESSAGE_QUIET_MS) saidHere.delete(id);
+  if (kind === "message" && saidHere.get(conversationId)?.kind === "message") return;
+  saidHere.set(conversationId, { at: now, kind, isNew });
+  const together = [...saidHere.values()].filter((x) => now - x.at < TOGETHER_MS);
+  const n = together.length;
+  const view = together.every((x) => x.kind === "message") ? "mine" : "waiting";
+  toast(n === 1 ? text : together.every((x) => x.isNew) ? tx("{0} new requests", fmtNumber(n)) : tx("{0} requests to look at", fmtNumber(n)), {
+    tone: "info",
+    action: {
+      label: tx("Open"),
+      run: () => {
+        saidHere.clear();
+        openAlert(n === 1 ? requestHash(conversationId, view) : `#/inbox?tab=${view}`);
+      },
+    },
+  });
+}
+
 /**
  * Says that a request came (`request`) or that a visitor wrote in one the person handles (`message`): the sound when on;
- * a notification when alerts are on here and no tab of this person is in front or shows the request; words for a screen
- * reader in the tab in front. No visitor text: notifications can show on a locked or shared screen. `key`: what it is
- * about, as the server's push names it (inbox/alerts.ts, `event`). `asked`: another tab handed it to this one, in front.
+ * and, when alerts are on here, a notification while no tab of this person is in front or shows the request, or the
+ * console's own message (sayHere) in the tab in front, but not in the Inbox, whose lists show it. Words for a screen
+ * reader in the tab in front either way. No visitor text: notifications can show on a locked or shared screen. `key`:
+ * what it is about, as the server's push names it (inbox/alerts.ts, `event`). `words`: the push's own, for one its worker
+ * handed over (`handed`): it is said in the Inbox too, whose lists do not change for it. `counted`: only for the number,
+ * in the tab in front. `asked`: another tab, or the worker, handed it to this one, in front.
  */
-async function alertHere(kind, conversationId, widgetId, key, asked = false) {
+async function alertHere(alert, asked = false) {
+  const { kind, conversationId, widgetId, key, words = null, counted = false } = alert;
   if (!answers()) return;
-  if (!asked && !inFront() && !showing(conversationId) && (await saidElsewhere({ kind, conversationId, widgetId, key }))) return;
+  if (!asked && !inFront() && !showing(conversationId) && (await saidElsewhere(alert))) return;
+  if (counted && !inFront()) return;
   if (!firstToAlert(key)) return;
-  if (alertSettings().sound) chime();
-  const title = kind === "message" ? tx("New message in a request") : tx("New request");
-  const site = widgetId ? await siteName(widgetId) : "";
-  const front = inFront();
-  if (front || showing(conversationId) || !alertsOn()) {
-    if (front) announce([title, site].filter(Boolean).join(": "));
+  if (alertSettings().sound && !counted) chime();
+  const title = words?.title ?? (kind === "message" ? tx("New message in a request") : tx("New request"));
+  const site = words ? words.body : widgetId ? await siteName(widgetId) : "";
+  const text = [title, site].filter(Boolean).join(": ");
+  if (inFront()) {
+    if (alertsOn() && !showing(conversationId) && (words || !onInbox())) sayHere({ kind, conversationId, isNew: kind === "request" && !words, text });
+    else announce(text);
     return;
   }
+  if (counted || showing(conversationId) || !alertsOn()) return;
   await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind, event: key });
+}
+
+/** How long an alert handed over by the worker waits here: what this tab says by itself has been said by then. */
+const HANDED_MS = 2000;
+/**
+ * The push of an alert the worker (alerts/sw.js) left to this tab, in front: said here unless it was. By itself the tab
+ * says a message, and a request new to its list; not one asked again, a contact left on it, or the reminder to the
+ * administrators.
+ */
+function handed({ kind, conversationId, event, who, title, body }) {
+  setTimeout(() => whose(who) === "mine" && void alertHere({ kind, conversationId, key: event, words: { title, body } }, true), HANDED_MS);
 }
 
 /** A waiting request as alerts tell it apart (1.0.55): moved to another group, it is new to that group's people. */
@@ -181,8 +235,10 @@ export const freshRequests = (items, prev) => {
   return items.filter((c) => c.alertMe === true && !known.has(prev?.keys ? requestKey(c) : c.id));
 };
 
+/** Three notifications at most for those that come together; the tab in front says how many they are. */
 function announceNew(fresh) {
-  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${requestKey(c)}:${c.assignment ?? ""}:${c.handoffNotifiedAt ?? ""}`);
+  for (const [i, c] of fresh.slice(0, 50).entries())
+    void alertHere({ kind: "request", conversationId: c.id, widgetId: c.widgetId, key: `request:${requestKey(c)}:${c.assignment ?? ""}:${c.handoffNotifiedAt ?? ""}`, counted: i >= 3 });
 }
 
 let running = null;
@@ -237,7 +293,7 @@ let soon = null;
  * what it keeps by the others (`told`); a visitor's message to this person said at once.
  */
 function changed(e, told = false) {
-  if (e?.kind === "message" && e.conversationId) void alertHere("message", e.conversationId, e.widgetId, `message:${e.messageId ?? `${e.conversationId}:${e.id ?? Date.now()}`}`);
+  if (e?.kind === "message" && e.conversationId) void alertHere({ kind: "message", conversationId: e.conversationId, widgetId: e.widgetId, key: `message:${e.messageId ?? `${e.conversationId}:${e.id ?? Date.now()}`}` });
   clearTimeout(soon);
   soon = setTimeout(() => check(!told), told ? 1500 : 400);
 }
@@ -278,6 +334,7 @@ export function watchWaiting() {
     started = true;
     document.addEventListener("visibilitychange", () => !hidden() && check());
     window.addEventListener("focus", () => check());
+    navigator.serviceWorker?.addEventListener("message", (e) => e.data?.type === "m-ai-a-say" && watching() && handed(e.data.alert));
     // Another tab asked: show its answer here too.
     window.addEventListener("storage", (e) => e.key === sharedKey() && watching() && show(readShared()));
     // Browsers play sound only after a click or a key in the page: get ready at the first one.
@@ -315,4 +372,5 @@ onIdentityChange(() => {
   stopWaiting();
   running = null;
   siteNames = null;
+  saidHere.clear();
 });

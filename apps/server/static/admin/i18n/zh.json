@@ -2984,6 +2984,8 @@
 "{0} new messages ↓": "{0} 条新消息 ↓",
 "{0} new message": "{0} 条新消息",
 "{0} new messages": "{0} 条新消息",
+"{0} new requests": "{0} 条新请求",
+"{0} requests to look at": "{0} 条请求需要查看",
 "handled by {0}": "由 {0} 处理",
 "handled by someone on the team": "由工作人员处理",
 "Not resolved, a colleague took them over meanwhile: {0}.": "未解决，期间已由同事接手：{0}。",
