@@ -545,10 +545,55 @@ describe("an answer that comes late", () => {
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([p]) => p === "/v1/admin/me")).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Change account" }));
     await screen.findByLabelText("Password");
+    // At once, not when that answer comes: a new tab opens signed out.
+    expect(endedSessions()).toEqual([SESSION.id]);
     who.send(json({ tenantId: "ten_1", type: "user", id: "usr_1", role: "owner" }));
-    await waitFor(() => expect(endedSessions()).toEqual([SESSION.id]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(endedSessions()).toEqual([SESSION.id]);
     expect(sessionId()).toBeNull();
     expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("with the page that could not ask who the new session is, then Change account: that session ends", async () => {
+    await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION }), "/v1/admin/me": () => json({}, 500), "/v1/admin/logout": () => json(undefined, 204) });
+    await screen.findByRole("alert");
+    expect(endedSessions()).toEqual([]);
+    await press("Change account");
+    await screen.findByLabelText("Password");
+    expect(endedSessions()).toEqual([SESSION.id]);
+  });
+
+  const openLink = () => {
+    history.replaceState(null, "", "/console/#/set-password?token=tok_2");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  };
+  it.each([
+    ["the recovery codes", CODES],
+    ["how many recovery codes are left", { next: "done", session: SESSION, recoveryCodesLeft: 3 }],
+  ])("another link opened over %s ends the session they came with", async (_what, answer) => {
+    await toCodeStep({ "/auth/second-factor": () => json(answer), "/auth/password-link/check": () => json(LINK), "/v1/admin/logout": () => json(undefined, 204) });
+    await screen.findByRole("button", { name: "Continue" });
+    expect(endedSessions()).toEqual([]);
+    openLink();
+    await screen.findByLabelText("New password");
+    expect(endedSessions()).toEqual([SESSION.id]);
+    // And only once; the tab forgets the link too.
+    await press("Back to sign-in");
+    await screen.findByLabelText("Password");
+    expect(endedSessions()).toEqual([SESSION.id]);
+  });
+
+  it("the browser's Back over the recovery codes, from a link opened in the tab that asked for it, ends their session", async () => {
+    server({ "/auth/password-link/check": () => json(LINK), "/auth/password-link": () => json(CODES), "/v1/admin/logout": () => json(undefined, 204) });
+    signIn();
+    await press("Forgot password?");
+    await screen.findByRole("button", { name: "Send the link" });
+    openLink();
+    await newPassword();
+    await screen.findByRole("button", { name: "Continue" });
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByLabelText("Password");
+    expect(endedSessions()).toEqual([SESSION.id]);
   });
 
   it("over the page that says how many recovery codes are left, a session that is over leads back to the sign-in", async () => {

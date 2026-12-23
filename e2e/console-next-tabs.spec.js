@@ -22,6 +22,33 @@ const consoleCookie = async (context) => (await context.cookies()).find((c) => c
 /** Everything the page's own scripts can read of the browser's storage. */
 const readable = (page) => page.evaluate(() => [...Object.entries(localStorage), ...Object.entries(sessionStorage), ["cookie", document.cookie]].map((e) => e.join("=")).join(" "));
 const signInField = (page) => page.getByLabel("E-mail");
+/** The server has answered `path`; the browser gets that answer, with its cookie, only with `arrive()`. */
+async function answerOnItsWay(page, path) {
+  const context = page.context();
+  let arrive = () => {};
+  const gate = new Promise((r) => (arrive = r));
+  let over = () => {};
+  const done = new Promise((r) => (over = r));
+  let come = () => {};
+  const answered = new Promise((r) => (come = r));
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      // Asking from here puts the answer's cookie in the browser at once: its cookies are as before until it arrives.
+      const before = await context.cookies();
+      const response = await route.fetch();
+      await context.clearCookies();
+      await context.addCookies(before);
+      come();
+      await gate;
+      // A request the page has stopped takes no answer.
+      await route.fulfill({ response }).catch(() => {});
+      over();
+    },
+    { times: 1 },
+  );
+  return { answered, arrive: () => (arrive(), done) };
+}
 
 test.describe("a session of the browser, with an admin key", () => {
   test.beforeEach(() => clearSignInLimits(preview.database));
@@ -66,8 +93,8 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     return code(who.secret);
   };
   let made = 0;
-  /** A person of this console with a password; `app`: with the authenticator app too, else an owner still has to set it up. */
-  const person = async (request, baseURL, { name, role, app = false }) => {
+  /** A person of this console with a password; `app`: with the authenticator app too, else an owner still has to set it up; `invited`: only their link. */
+  const person = async (request, baseURL, { name, role, app = false, invited = false }) => {
     const email = `left-${Date.now()}-${++made}@example.com`;
     const post = async (path, data, headers = { origin: baseURL }) => {
       const res = await request.post(path, { headers, data });
@@ -77,6 +104,7 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     const admin = { authorization: `Bearer ${seed(preview.state).adminKey}` };
     const { id } = await post("/v1/admin/users", { email, role, name }, admin);
     const link = await post(`/v1/admin/users/${id}/password-link`, { purpose: "invite", send: false }, admin);
+    if (invited) return { email, name, link: new URL(link.url).hash };
     const { pending } = await post("/auth/password-link", { token: new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token"), password: PW });
     if (!app) return { email, name };
     const { secret } = await post("/auth/setup/totp", { pending });
@@ -90,33 +118,6 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   };
   const theirs = (page, who) => page.getByRole("button", { name: new RegExp(who.name) }).first();
-  /** The server has answered `path`; the browser gets that answer, with its cookie, only with `arrive()`. */
-  const answerOnItsWay = async (page, path) => {
-    const context = page.context();
-    let arrive = () => {};
-    const gate = new Promise((r) => (arrive = r));
-    let over = () => {};
-    const done = new Promise((r) => (over = r));
-    let come = () => {};
-    const answered = new Promise((r) => (come = r));
-    await page.route(
-      (url) => url.pathname === path,
-      async (route) => {
-        // Asking from here puts the answer's cookie in the browser at once: its cookies are as before until it arrives.
-        const before = await context.cookies();
-        const response = await route.fetch();
-        await context.clearCookies();
-        await context.addCookies(before);
-        come();
-        await gate;
-        // A request the page has stopped takes no answer.
-        await route.fulfill({ response }).catch(() => {});
-        over();
-      },
-      { times: 1 },
-    );
-    return { answered, arrive: () => (arrive(), done) };
-  };
   /** The page asks the server whose session the browser has, as when it is looked at again. */
   const lookedAt = async (page) => {
     const told = page.waitForResponse("**/v1/admin/session/keep-alive");
@@ -149,6 +150,38 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     await page.getByLabel("Verification code").fill(await freshCode(who));
     await page.getByRole("button", { name: "Verify and sign in" }).click();
     await expect(theirs(page, who)).toBeVisible();
+  });
+
+  test("Change account when the page could not ask who signed in, or a link opened over the recovery codes: their session ends, also for a reload", async ({ page, context, request, baseURL }) => {
+    const first = await person(request, baseURL, { name: "Ada Neri", role: "owner", app: true });
+    const next = await person(request, baseURL, { name: "Bea Costa", role: "owner" });
+    const invited = await person(request, baseURL, { name: "Carla Riva", role: "editor", invited: true });
+    allowConsoleError(page, /status of 500 .*\/v1\/admin\/me/);
+    await page.goto("/console/");
+    await page.route("**/v1/admin/me", (route) => route.fulfill({ status: 500, json: {} }));
+    await signIn(page, first);
+    await page.getByLabel("Verification code").fill(await freshCode(first));
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    expect(await consoleCookie(context)).toBeDefined();
+    await page.unroute("**/v1/admin/me");
+    await page.getByRole("button", { name: "Change account" }).click();
+    await expect.poll(() => consoleCookie(context)).toBeUndefined();
+    await page.reload();
+    await expect(signInField(page)).toBeVisible();
+
+    await signIn(page, next);
+    await page.getByRole("button", { name: "Authenticator app" }).click();
+    await page.getByLabel("Enter the 6-digit code it shows").fill(code(((await page.locator("code").first().textContent()) ?? "").replace(/\s/g, "")));
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Recovery codes" })).toBeVisible();
+    expect(await consoleCookie(context)).toBeDefined();
+    await page.evaluate((hash) => void (location.hash = hash), invited.link);
+    await expect(page.getByRole("heading", { name: "Activate your account" })).toBeVisible();
+    await expect.poll(() => consoleCookie(context)).toBeUndefined();
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    await page.reload();
+    await expect(signInField(page)).toBeVisible();
   });
 
   for (const where of ["this tab", "another tab"])
@@ -383,6 +416,30 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(title(page)).toHaveText("My account");
     await inClassicMenu(page).click();
     await expect(customers(page)).toBeVisible();
+  });
+
+  test("Sign out while the move to the customers is on its way: the tab stays signed out", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await classicSignIn(page, op, "/admin/#/account");
+    await expect(title(page)).toHaveText("My account");
+    // The sign-in has moved on the server by then: ending it there by its old name is refused.
+    allowConsoleError(page, /status of 401 .*\/v1\/admin\/logout/);
+    const answer = await answerOnItsWay(page, "/auth/console-session/handover");
+    await inClassicMenu(page).click();
+    await answer.answered;
+    await page.locator("details.account > summary").click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    const card = page.locator(".login form.signin-form");
+    await expect(card).toBeVisible();
+    await answer.arrive();
+    await page.waitForTimeout(500);
+    await expect(card).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/admin/");
+    expect(await consoleCookie(context)).toBeUndefined();
+    await page.reload();
+    await expect(card).toBeVisible();
   });
 
   /** As if they had come through the identity provider: a sign-in the hand-over does not take. */

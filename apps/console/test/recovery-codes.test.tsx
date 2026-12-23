@@ -131,6 +131,8 @@ describe("the recovery codes of a sign-in", () => {
     b.offline = true;
     await act(() => client.refetchQueries({ queryKey: ["auth", "methods"] }));
     expect(client.getQueryState(["auth", "methods"])?.status).toBe("error");
+    // The page hears of it a turn later.
+    await settle();
     expect(shown()).toEqual(CODES);
   });
 

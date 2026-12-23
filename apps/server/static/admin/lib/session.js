@@ -228,12 +228,15 @@ const STAYED_MS = 1000;
 
 /** Moves this tab's sign-in into the cookie: the credential stops working at once. Resolves to { ok, status, data } (status 0: no answer). */
 export async function handOver(credential) {
+  const signal = identitySignal();
   const res = await fetch("/auth/console-session/handover", {
     method: "POST",
     headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", [CONSOLE_HEADER]: "1" },
     body: "{}",
+    signal,
   }).catch(() => null);
   const data = await res?.json().catch(() => null);
+  if (signal.aborted) return NEVER;
   const ok = res?.ok === true && !!data?.session;
   if (ok) {
     useSession(data.session);
