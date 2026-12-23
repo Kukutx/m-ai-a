@@ -3,7 +3,7 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", edge: ".side-edge", fold: ".side .side-fold", column: ".side-col", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", edge: ".side-edge", fold: ".side .side-fold", column: ".side-col", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", menu: ".side .account-menu", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
   edge: '[data-slot="sidebar-edge"]',
@@ -15,6 +15,7 @@ export const APP = {
   icon: "svg:not(.lucide-arrow-up-right)",
   card: '[data-slot="sidebar-footer"] button[aria-haspopup]',
   help: '[data-slot="sidebar-footer"] button:not([aria-haspopup], [data-slot="sidebar-fold"])',
+  menu: '[role="menu"]',
   role: '[data-slot="sidebar-footer"] button[aria-haspopup] [dir="auto"] >> nth=0',
   lang: "m-ai-a-console-lang",
   box: ".cf-box",
@@ -90,13 +91,19 @@ export async function expectRowsStay(page, where, { label }) {
   await page.mouse.up();
 }
 
+/** Presses the button that folds the menu, as a person does who then goes on to something else: a press at once goes nowhere. */
+export async function pressFold(page, { fold }) {
+  await page.locator(fold).click();
+  await page.waitForTimeout(450);
+}
+
 /**
- * In a menu that fills the window the account's card goes, as the menu is folded and opened, by its button and pulled, from
- * its first place to its last and never past either, in every frame the browser draws; pulled narrower it stays where it
- * is; and it is as tall in both forms, so its picture never goes up or down at once. `speeds`: the pulls', in px at a time.
+ * The account's card and the picture in it go, as the menu is folded and opened, by its button and pulled, from their first
+ * place to their last and never past either, in every frame the browser draws; pulled narrower they stay where they are.
+ * `speeds`: the pulls', in px at a time. `rail`: how far down the window the picture's middle is on the rail, at most, with
+ * the page at its top. The same on a page that has moved, in its middle and at its end.
  */
-export async function expectCardGoesStraight(page, { card, fold, edge }, speeds = [24]) {
-  await page.evaluate(() => scrollTo(0, 0));
+export async function expectCardGoesStraight(page, { card, fold, edge }, { speeds = [24], rail }) {
   const press = () => page.evaluate((fold) => document.querySelector(fold).click(), fold);
   // `by` px at a time, each drawn before the next.
   const pull = (to, by) => async () => {
@@ -110,34 +117,90 @@ export async function expectCardGoesStraight(page, { card, fold, edge }, speeds 
     }
     await page.mouse.up();
   };
-  const tall = () => page.locator(card).evaluate((el) => el.getBoundingClientRect().height);
-  const opened = await tall();
-  const pulls = speeds.flatMap((by) => [[`pulled to the rail, ${by} px at a time`, pull(20, by), -1], [`pulled open, ${by} px at a time`, pull(400, by), 1]]);
-  for (const [way, act, goes] of [["folded", press, -1], ["opened", press, 1], ...pulls, ["pulled narrower", pull(225, 100), 0], ["pulled wider", pull(400, 100), 0]]) {
+  const pulls = speeds.flatMap((by) => [[`pulled to the rail, ${by} px at a time`, pull(20, by), "rail"], [`pulled open, ${by} px at a time`, pull(400, by), "open"]]);
+  const still = speeds.length > 1 ? [["pulled narrower", pull(225, 100)], ["pulled wider", pull(400, 100)]] : [];
+  const presses = [["folded", press, "rail"], ["opened", press, "open"]];
+  const ways = (share, where, all) => all.map(([way, ...rest]) => [share, `${way}${where}`, ...rest]);
+  const every = [...ways(0, "", [...presses, ...pulls, ...still]), ...ways(0.5, ", the page at its middle", presses), ...ways(1, ", the page at its end", [...presses, ...pulls.slice(-2)])];
+  for (const [share, way, act, to] of every) {
+    await page.evaluate((share) => scrollTo(0, share * (document.documentElement.scrollHeight - innerHeight)), share);
+    await page.waitForTimeout(100);
     await page.evaluate((card) => {
-      const [top, seen] = [() => document.querySelector(card).getBoundingClientRect().top, []];
-      window.cardTops = seen;
+      const seen = [];
+      const places = () => {
+        const [whole, picture] = [document.querySelector(card), document.querySelector(card).firstElementChild].map((el) => el.getBoundingClientRect());
+        return [whole.top, picture.top + picture.height / 2];
+      };
+      window.cardPlaces = seen;
       requestAnimationFrame(function step() {
-        if (window.cardTops !== seen) return;
+        if (window.cardPlaces !== seen) return;
         // Once the frame is drawn: what follows the menu's height is set between the layout and the paint.
         const drawn = new MessageChannel();
-        drawn.port1.onmessage = () => seen.push(top());
+        drawn.port1.onmessage = () => seen.push(places());
         drawn.port2.postMessage(0);
         requestAnimationFrame(step);
       });
-      seen.push(top());
+      seen.push(places());
     }, card);
     await act();
-    await page.waitForTimeout(400);
-    const tops = await page.evaluate(() => window.cardTops.splice(0));
-    await page.evaluate(() => (window.cardTops = null));
-    const [first, last] = [tops[0], tops.at(-1)];
-    const said = `${way}: ${tops.map((t) => Math.round(t * 10) / 10).join(" ")}`;
-    if (goes) expect((last - first) * goes, said).toBeGreaterThan(5);
-    else expect(last, said).toBeCloseTo(first, 0);
-    expect(Math.min(...tops), said).toBeGreaterThanOrEqual(Math.min(first, last) - 0.5);
-    expect(Math.max(...tops), said).toBeLessThanOrEqual(Math.max(first, last) + 0.5);
-    expect(await tall(), way).toBeCloseTo(opened, 1);
+    await page.waitForTimeout(300);
+    const places = await page.evaluate(() => window.cardPlaces.splice(0));
+    await page.evaluate(() => (window.cardPlaces = null));
+    for (const [i, part] of ["the card's top", "the picture's middle"].entries()) {
+      const at = places.map((p) => p[i]);
+      const [first, last] = [at[0], at.at(-1)];
+      const said = `${way}, ${part}: ${at.map((t) => Math.round(t * 10) / 10).join(" ")}`;
+      if (!to) expect(last, said).toBeCloseTo(first, 0);
+      expect(Math.min(...at), said).toBeGreaterThanOrEqual(Math.min(first, last) - 0.5);
+      expect(Math.max(...at), said).toBeLessThanOrEqual(Math.max(first, last) + 0.5);
+      if (to === "rail" && i && !share) expect(last, said).toBeLessThanOrEqual(rail + 0.5);
+    }
+  }
+}
+
+/** A double click on the button that folds the menu, and on the one that opens it, does that alone: what comes under the pointer is not pressed. */
+export async function expectOnePressOfTwo(page, where) {
+  const url = page.url();
+  const button = page.locator(where.fold);
+  for (const [does, open] of [["folds", "false"], ["opens", "true"]]) {
+    await button.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await button.boundingBox();
+    await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 40 });
+    await page.waitForTimeout(500);
+    await expect(button, does).toHaveAttribute("aria-expanded", open);
+    expect(page.url(), does).toBe(url);
+    await expect(page.locator(where.help), `${does}, Help`).not.toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(where.menu), `${does}, the account's menu`).toBeHidden();
+    expect(await page.evaluate(() => String(getSelection())), `${does}, no word selected`).toBe("");
+  }
+  // The keyboard's is never taken, and the button's next one works.
+  await button.click();
+  await page.keyboard.press("Enter");
+  await expect(button, "Enter at once").toHaveAttribute("aria-expanded", "true");
+  await page.waitForTimeout(450);
+  await button.click();
+  await expect(button, "a later press").toHaveAttribute("aria-expanded", "false");
+  await page.waitForTimeout(450);
+}
+
+/** The edge pulled and let go, or given up with Escape, leaves the focus where it was: the next keys neither draw a frame on it nor move it. */
+export async function expectNoFocusOnEdge(page, where) {
+  const wide = () => page.locator(where.column).evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  await page.locator(where.help).focus();
+  for (const end of ["let go", "Escape"]) {
+    const { x, width } = await page.locator(where.edge).boundingBox();
+    await page.mouse.move(x + width / 2, 300);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + 30, 300, { steps: 4 });
+    if (end === "Escape") await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    const before = await wide();
+    for (const key of ["ArrowLeft", "Shift"]) await page.keyboard.press(key);
+    await page.waitForTimeout(300);
+    expect(await wide(), `${end}: an arrow is not the edge's`).toBe(before);
+    await expect(page.locator(where.help), end).toBeFocused();
+    await expect(page.locator(`${where.edge} :focus`), end).toHaveCount(0);
   }
 }
 

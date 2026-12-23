@@ -4,8 +4,10 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { flushSync } from "react-dom"
 import { menuIcon } from "../../lib/menu-icon"
+import { footMoves } from "../../lib/menu-foot"
 import { keepMenu, menuFolded, watchMenuEdge } from "../../lib/menu-width"
 import { moveWithPage } from "../../lib/moving-menu"
+import { onlyOnce } from "../../lib/only-once"
 import { cn } from "../../lib/utils"
 import { kitText } from "../../i18n" // m-ai-a: the kit's few texts in the console's language
 import { Slot } from "radix-ui"
@@ -334,35 +336,21 @@ const UnfoldIcon = menuIcon("unfold")
 /** m-ai-a: the button that folds the menu to its icons and opens it again, as wide as a finger needs on a touch screen; nothing in the phone's drawer. */
 function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof SidebarMenuButton>, "tooltip" | "children">) {
   const { open, isMobile, toggleSidebar, menuId } = useSidebar()
-  // On the rail it may have a line of its own, where its list stands one under the other. That line comes, or goes, at once,
-  // while the groups' names go or come in a while: the room under the list makes up for it, and goes as they do
-  // (SidebarGroupLabel's time), so what is under the list goes straight to its new place.
-  const item = React.useRef<HTMLLIElement>(null)
-  const height = React.useRef(0)
-  React.useLayoutEffect(() => {
-    const list = item.current?.parentElement
-    if (!list) return
-    const now = list.getBoundingClientRect().height
-    const by = (height.current || now) - now
-    height.current = now
-    if (!by || matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    const move = { duration: 180, easing: "cubic-bezier(0, 0, 0.2, 1)" }
-    list.animate([{ marginBlockEnd: `${by + parseFloat(getComputedStyle(list).marginBlockEnd)}px` }, { marginBlockEnd: 0 }], move)
-    // What is under the list is still over that line.
-    if (by < 0) item.current!.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], move)
-  }, [open, isMobile])
   if (isMobile) return null
   const name = open ? kitText("Collapse the menu") : kitText("Expand the menu")
   const Icon = open ? FoldIcon : UnfoldIcon
   return (
-    <SidebarMenuItem ref={item}>
+    <SidebarMenuItem>
       <SidebarMenuButton
         type="button"
         aria-label={name}
         aria-expanded={open}
         aria-controls={menuId}
         tooltip={{ children: name, hidden: false }}
-        onClick={toggleSidebar}
+        onClick={(event) => {
+          if (event.detail) onlyOnce(event.timeStamp)
+          toggleSidebar()
+        }}
         {...props}
         data-slot="sidebar-fold"
         className={cn("w-auto group-data-[collapsible=icon]:w-full pointer-coarse:group-data-[state=expanded]:px-3.25", className)}
@@ -460,15 +448,36 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
+/** Takes the foot from one form of the menu to the other (lib/menu-foot.ts). A class: only one is told just before the page changes. */
+class FootMoves extends React.Component<{ state: string; foot: React.RefObject<HTMLDivElement | null> }> {
+  moves = footMoves()
+  override getSnapshotBeforeUpdate(was: { state: string }) {
+    const { state, foot } = this.props
+    return was.state !== state && foot.current ? this.moves(foot.current) : null
+  }
+  override componentDidUpdate(_was: unknown, _state: unknown, go: (() => void) | null) {
+    go?.()
+  }
+  override render() {
+    return null
+  }
+}
+
+function SidebarFooter({ className, children, ...props }: Omit<React.ComponentProps<"div">, "ref">) {
+  const { state, isMobile } = useSidebar()
+  const foot = React.useRef<HTMLDivElement>(null)
   return (
     // m-ai-a: after the pages; where there is room to spare it rests at the menu's foot.
     <div
+      ref={foot}
       data-slot="sidebar-footer"
       data-sidebar="footer"
       className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2", className)}
       {...props}
-    />
+    >
+      {children}
+      {isMobile ? null : <FootMoves state={state} foot={foot} />}
+    </div>
   )
 }
 
@@ -652,7 +661,7 @@ const sidebarMenuButtonVariants = cva(
         outline:
           "bg-background ring-1 ring-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
         // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console; on the rail its picture.
-        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent! group-data-[collapsible=icon]:shadow-none [&_[data-slot=avatar]]:ring-(--menu-hover) group-data-[collapsible=icon]:hover:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:data-[state=open]:[&_[data-slot=avatar]]:ring-5",
+        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent! group-data-[collapsible=icon]:shadow-none [&_[data-slot=avatar]]:ring-(--menu-hover) group-data-[collapsible=icon]:hover:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:data-[state=open]:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:[&>span:last-child]:h-0",
       },
       size: {
         default: "",
@@ -689,6 +698,7 @@ function SidebarMenuButton({
       data-slot="sidebar-menu-button"
       data-sidebar="menu-button"
       data-size={size}
+      data-variant={variant}
       data-active={isActive}
       className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
       {...props}

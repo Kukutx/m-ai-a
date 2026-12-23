@@ -7,6 +7,7 @@
 // Widths are kept in px at a text of 100 %; what is chosen over or under the usual width grows with the person's text, as in
 // the new console, which keeps the same choice (packages/ui/src/lib/menu-width.ts).
 import { tx } from "./i18n.js";
+import { atEnd } from "./menu.js";
 import { h, icon } from "./ui.js";
 
 const KEPT = "m-ai-a-admin-side";
@@ -15,6 +16,8 @@ const STEP = 10;
 /** Folding and opening by themselves, as look.css times them, and a little more than that. */
 const MOVE = { duration: 180, easing: "ease-out" };
 const MOVES = 200;
+/** How long after a press that folds or opens the menu the next one goes nowhere: ms. */
+const TWICE = 400;
 /** A press that moves less than this is no pull. */
 const STILL = 3;
 /** How far beyond the middle between the rail and the smallest width the edge folds the menu, and opens it: a hand at rest there changes nothing. */
@@ -58,6 +61,28 @@ const px = (name) => parseFloat(getComputedStyle(root).getPropertyValue(name));
 const chosen = (width, before) =>
   Math.abs(width - before) < 1 ? {} : { width: USUAL + Math.round(((width - px("--side-usual")) * REM) / parseFloat(getComputedStyle(root).fontSize)) };
 
+/**
+ * After a press at `since` that folds or opens the menu something else is under the pointer: the second press of a double
+ * click goes nowhere, wherever it lands, from its beginning to its end. The keyboard's presses (a click without a pointer)
+ * go on.
+ */
+function onlyOnce(since) {
+  const over = new AbortController();
+  let second = false;
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"])
+    addEventListener(
+      type,
+      (e) => {
+        if (type === "pointerdown") second = e.timeStamp - since < TWICE;
+        if (type === "pointerdown" && !second) return over.abort();
+        if (!second || (type === "click" && !e.detail)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      { capture: true, signal: over.signal },
+    );
+}
+
 /** What the menu drawn last does at a new window size, and its end. */
 let drawn = null;
 let life = null;
@@ -78,7 +103,7 @@ export function mountSide() {
   menu.id = "side-menu";
   const edge = h("div", { class: "side-edge" });
   const bar = h("div", { role: "separator", tabindex: "0", "aria-orientation": "vertical", "aria-label": tx("Menu width"), "aria-controls": menu.id });
-  const button = h("button", { class: "nav-item side-fold", type: "button", "aria-controls": menu.id, onclick: () => fold() });
+  const button = h("button", { class: "nav-item side-fold", type: "button", "aria-controls": menu.id, onclick: (e) => (e.detail && onlyOnce(e.timeStamp), fold()) });
   edge.append(bar);
   column.append(edge);
   menu.querySelector(".help-entry")?.append(button);
@@ -97,20 +122,37 @@ export function mountSide() {
     if (!rail) for (const el of menu.querySelectorAll(".who[data-tip],.help-entry>[data-tip]:not(.side-fold)")) (el.title = el.dataset.tip), delete el.dataset.tip;
   };
 
+  /** The menu's foot: the room over «Help», the height of its line, what is between it and the account's card, the card's height. */
+  const parts = () => {
+    const all = [menu.querySelector(".side-foot"), button.parentElement, menu.querySelector(".account>.who")];
+    if (!all.every(Boolean)) return null;
+    const [foot, line, card] = all.map((el) => el.getBoundingClientRect());
+    return { help: all[1], card: all[2], over: line.top - foot.top, line: line.height, gap: card.top - line.bottom, tall: card.height };
+  };
+  /** The foot's own, on the way to the form it has now. */
+  let moves = [];
   /**
-   * Changes the menu's form, and all that goes with it. The button gets a line of its own under «Help», or leaves it, at
-   * once, while the groups' names go or come in a while: the room under it makes up for that line, and goes as they do, so
-   * the account's card goes straight to its new place.
+   * Changes the menu's form, and all that goes with it, so that «Help» and the account's card go straight to their new
+   * places. The groups' names go or come in a while, and all the rest at once: the button gets a line of its own under
+   * «Help», or leaves it; the card is as tall as its words or, on the rail, as its picture; and there is more room over them
+   * in a menu that no longer fills the window. Each of these goes from what it was to what it will be as the names do.
    */
   const turn = (change) => {
-    const help = button.parentElement;
-    const was = help?.getBoundingClientRect().height;
+    const was = parts();
     change();
-    const by = help ? was - help.getBoundingClientRect().height : 0;
-    if (!by || calm.matches) return;
-    help.animate([{ marginBlockEnd: `${by + parseFloat(getComputedStyle(help).marginBlockEnd)}px` }, { marginBlockEnd: 0 }], MOVE);
-    // The card is still over that line.
-    if (by < 0) button.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], MOVE);
+    for (const m of moves) m.cancel();
+    moves = [];
+    const now = parts();
+    if (!was || !now || calm.matches) return;
+    const { over } = atEnd(menu, parts);
+    const base = parseFloat(getComputedStyle(now.help).marginBlockEnd);
+    const under = was.line + was.gap - now.line - now.gap;
+    if (under || over !== was.over)
+      moves.push(now.help.animate([{ marginBlock: `${was.over}px ${base + under}px` }, { marginBlock: `${over}px ${base}px` }], MOVE));
+    // (Cut where the card is: on the way its words are taller than it.)
+    if (was.tall !== now.tall) moves.push(now.card.animate([was, now].map(({ tall }) => ({ height: `${tall}px`, clipPath: "inset(-2px -8px)" })), MOVE));
+    // The card is still over the button's own line.
+    if (now.line > was.line) moves.push(button.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], MOVE));
   };
 
   let timer = 0;
@@ -127,15 +169,19 @@ export function mountSide() {
     clearTimeout(timer);
     // Before anything changes: the browser moves the edge from where it is once it is told to (look.css). `folds`: the menu
     // changes its form on the way (let go after a pull it has it already).
-    layout.dataset.resize = (root.dataset.side === "rail") === Boolean(kept.rail) ? "alone" : "alone folds";
-    turn(() => {
+    const same = (root.dataset.side === "rail") === Boolean(kept.rail);
+    layout.dataset.resize = same ? "alone" : "alone folds";
+    const go = () => {
       put();
       say();
       column.toggleAttribute("data-curtain", !kept.rail);
       column.style.setProperty("--side-in", `${px("--side-w")}px`);
       column.style.removeProperty("--side-words");
       layout.style.removeProperty("--side-w");
-    });
+    };
+    // (What a pull began goes on.)
+    if (same) go();
+    else turn(go);
     timer = setTimeout(rest, MOVES);
   };
   const fold = () => {
@@ -144,6 +190,8 @@ export function mountSide() {
   };
 
   // ---------------------------------------------------------------- pulled
+  // The pointer leaves the focus where it was: the next key is not the edge's.
+  edge.addEventListener("mousedown", (e) => e.preventDefault());
   edge.addEventListener("pointerdown", (e) => {
     if (e.button || !e.isPrimary) return;
     drop?.();
@@ -217,7 +265,8 @@ export function mountSide() {
       { capture: true, signal },
     );
   });
-  edge.addEventListener("dblclick", () => {
+  edge.addEventListener("dblclick", (e) => {
+    if (kept.rail) onlyOnce(e.timeStamp);
     choose({ width: undefined, rail: undefined });
     settle();
   });

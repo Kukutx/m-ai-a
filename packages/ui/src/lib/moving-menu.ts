@@ -3,15 +3,29 @@
  * rules): one taller than the window moves with the page, down until its foot is at the window's bottom, up until its first
  * entry is at the window's top, and there it stays. The browser holds it at both (position: sticky, `menu-column` in
  * styles.css); between the two it stays in its column. What is set here is never seen: where the page's next turn finds the
- * menu in its column (--menu-at), noted while it is held. The browser is ahead of this script, so while the page moves the
+ * menu in its column (--menu-at), noted while it is held. A menu that folds to its icons or opens (sidebar.tsx) goes
+ * straight from its place to the next. The browser is ahead of this script, so while the page moves the
  * place noted is short of the edge, by as much as the page is fast: a sudden turn holds the menu that much longer, and does
  * not make it jump. Once the page rests, it is exact.
  */
+
+import { atEnd } from "./menu-foot"
 
 /** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
 const REST = 200
 /** An entry the keyboard reached while the page moved is looked at again until this long after: ms. */
 const SETTLED = 350
+/** The menu has another form well before this: ms. */
+const TURNED = 400
+
+/** The menu on its way from one form to the other: from which height to which, and where its top is then in the window. */
+interface Way {
+  from: number
+  to: number
+  top: number
+  end: number
+  until: number
+}
 
 /** `menu` is alone in its column, but for its edge, which takes no room there. */
 export function moveWithPage(menu: HTMLElement): () => void {
@@ -25,14 +39,18 @@ export function moveWithPage(menu: HTMLElement): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
   let reached: Element | null = null
   let settled: ReturnType<typeof setTimeout> | undefined
+  /** Its height when last measured. */
+  let high = 0
+  let way: Way | null = null
 
-  const put = (at: number) => {
-    if (Math.abs(at - rest) < 0.5) return
+  const put = (at: number, least = 0.5) => {
+    if (Math.abs(at - rest) < least) return
     rest = at
     column.style.setProperty("--menu-at", `${at}px`)
   }
   /** Notes where the menu is in its column; `step` is the page's last move, 0 at rest. */
   const note = (step: number) => {
+    if (step) way = null
     // The page's speed, step by step; it fades over a few steps, as the browser may be some ahead when the page turns.
     pace = step && Math.max(Math.abs(step), 0.7 * pace)
     if (!moves) return put(0)
@@ -45,12 +63,40 @@ export function moveWithPage(menu: HTMLElement): () => void {
     if (step <= 0) at = Math.min(at, spare - c.top)
     put(Math.max(0, Math.min(at, c.height - height)))
   }
+  /**
+   * As the menu folds or opens its height changes frame by frame: its way from where it was to where it will be. Its entries
+   * stay where they are; where the page ends before the whole menu would, its foot stays at the window's bottom.
+   */
+  const turn = (height: number) => {
+    if (way && performance.now() > way.until) way = null
+    const c = column.getBoundingClientRect()
+    if (!way && high && Math.abs(height - high) > 0.01) {
+      const to = atEnd(menu, () => menu.getBoundingClientRect().height)
+      if (Math.abs(to - height) < 0.5) return
+      // Between its foot at the window's bottom and its top at the window's top, and never over its column.
+      const held = (tall: number, at: number) => {
+        const foot = window.innerHeight - tall
+        return Math.max(c.top, foot < 0 ? Math.min(0, Math.max(foot, at)) : foot)
+      }
+      const top = held(high, c.top + rest)
+      const stays = held(to, top)
+      way = { from: high, to, top, end: c.bottom < stays + to ? held(to, -Infinity) : stays, until: performance.now() + TURNED }
+    }
+    if (!way) return
+    const top = way.top + ((way.end - way.top) * (height - way.from)) / (way.to - way.from)
+    put(Math.max(0, Math.min(top - c.top, c.height - height)), 0)
+    // There, or back where it was.
+    if (Math.min(Math.abs(height - way.from), Math.abs(height - way.to)) < 0.05) way = null
+  }
   const measure = () => {
     const { height } = menu.getBoundingClientRect()
     moves = height > window.innerHeight + 0.5
     column.style.setProperty("--menu-h", `${height}px`)
-    column.toggleAttribute("data-moves", moves)
-    note(0)
+    turn(height)
+    high = height
+    // (On its way it may be lower than with its top at the window's, as a menu that fits is beside the frame.)
+    column.toggleAttribute("data-moves", moves && !way)
+    if (!way) note(0)
   }
 
   window.addEventListener(

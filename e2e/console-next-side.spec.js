@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, expectCardGoesStraight, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
+import { APP, expectCardGoesStraight, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectRowsStay, finger, fingerFaults, longPage, menuRows, pressFold, textAt, withLongNames, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -192,7 +192,7 @@ for (const frame of [true, false]) {
     const read = () =>
       page.locator(`${APP.entries}, ${APP.help}`).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { name: el.querySelector("span").textContent, height: Math.round(r.height), top: r.top, bottom: r.bottom, left: el.querySelector("svg:not(.lucide-arrow-up-right)").getBoundingClientRect().left }; }));
     const open = await read();
-    await button(page).click();
+    await pressFold(page, APP);
     await expect(button(page)).toBeFocused();
     expect(await width(page)).toBe(RAIL);
     const rail = await read();
@@ -234,7 +234,7 @@ for (const frame of [true, false]) {
     await page.locator(APP.help).click();
     await expect(page.locator(APP.help)).toHaveAttribute("aria-expanded", "true");
     await page.locator(APP.help).click();
-    await button(page).click();
+    await pressFold(page, APP);
     expect(await width(page)).toBe(USUAL);
     // Open, the entries say their names themselves.
     await page.locator(APP.entries).nth(2).hover();
@@ -253,7 +253,7 @@ for (const frame of [true, false]) {
     for (const [w, h, menus] of [[1024, 768, [WIDE, "rail"]], [1366, 768, [NARROW, WIDE, "rail"]], [2576, 1290, [WIDE, "rail"]]]) {
       await page.setViewportSize({ width: w, height: h });
       for (const menu of menus) {
-        if ((await button(page).getAttribute("aria-expanded")) === "false") await button(page).click();
+        if ((await button(page).getAttribute("aria-expanded")) === "false") await pressFold(page, APP);
         await edge(page).press({ [NARROW]: "Home", [WIDE]: "End", rail: "Enter" }[menu]);
         const hrefs = await page.locator(`${APP.entries}[href^="/console"]`).evaluateAll((els) => els.map((el) => el.getAttribute("href")));
         for (const href of hrefs) {
@@ -308,7 +308,7 @@ for (const long of [false, true]) {
       await page.setViewportSize({ width: w, height: h });
       expect(await width(page)).toBe(USUAL);
       await expectRowsStay(page, APP, { label: `${w}x${h}` });
-      await button(page).click();
+      await pressFold(page, APP);
       expect(await width(page)).toBe(USUAL);
     }
   });
@@ -345,22 +345,46 @@ test("a hand that trembles near the middle neither folds the menu nor opens it",
   await expectNoTrembling(page, APP);
 });
 
-test("folded or opened, by its button or pulled at any speed, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
-  test.setTimeout(60_000);
+/** How far down each window the picture's middle was on the rail before the card went straight there (1.0.57), with the usual names and with long ones. */
+const ON_RAIL = [
+  [[1526, 790], [757, 787.5]],
+  [[1366, 768], [750.4, 787.5]],
+  [[1280, 720], [750.4, 787.5]],
+];
+for (const [[w, h], places] of ON_RAIL)
+  test(`folded or opened, by its button or pulled at any speed, the menu takes the account's card straight to its place, and its picture is no lower than it was: ${w}x${h}`, async ({ page, request }) => {
+    test.setTimeout(60_000);
+    await setFrame(request, false);
+    await page.setViewportSize({ width: w, height: h });
+    // In Italian: the Inbox's name is as long as a narrow menu.
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    await width(page);
+    await expectCardGoesStraight(page, APP, { speeds: h === 790 ? [12, 24, 400] : [24], rail: places[0] });
+    // A name on two lines, and the organization under the role.
+    await withLongNames(page);
+    await page.reload();
+    await expect(page.locator(APP.card)).toContainText("Unione dei Comuni della Val Lunga");
+    await width(page);
+    await expectCardGoesStraight(page, APP, { rail: places[1] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expectCardGoesStraight(page, APP, { speeds: [], rail: places[1] });
+  });
+
+test("a double click on the button folds the menu, or opens it, and presses nothing else", async ({ page, request }) => {
   await setFrame(request, false);
   await page.setViewportSize({ width: 1526, height: 790 });
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
   await signIn(page);
   await width(page);
-  await expectCardGoesStraight(page, APP, [12, 24, 400]);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expectCardGoesStraight(page, APP);
-  // A name on two lines, and the organization under the role.
-  await withLongNames(page);
-  await page.emulateMedia({ reducedMotion: null });
-  await page.reload();
-  await expect(page.locator(APP.card)).toContainText("Unione dei Comuni della Val Lunga");
+  await expectOnePressOfTwo(page, APP);
+});
+
+test("after a pull with the pointer the next key is not the edge's", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
   await width(page);
-  await expectCardGoesStraight(page, APP);
+  await expectNoFocusOnEdge(page, APP);
 });
 
 test("Escape gives a pull up", async ({ page, request }) => {
@@ -376,7 +400,7 @@ test("Escape gives a pull up", async ({ page, request }) => {
     expect(await kept(page)).toBeNull();
     await expect(button(page)).toHaveAttribute("aria-expanded", "true");
   }
-  await button(page).click();
+  await pressFold(page, APP);
   expect(await width(page)).toBe(RAIL);
   await pull(page, 260, { hold: true });
   await page.keyboard.press("Escape");
@@ -415,7 +439,7 @@ test("folding takes about 180 ms, and none for a person who asked for less motio
 test("under 1024 px the menu is the phone's drawer, whatever was chosen; wider again it is the rail", async ({ page, request }) => {
   await setFrame(request, false);
   await signIn(page);
-  await button(page).click();
+  await pressFold(page, APP);
   expect(await width(page)).toBe(RAIL);
   await page.setViewportSize({ width: 1000, height: 768 });
   await expect(page.locator(COLUMN)).toHaveCount(0);

@@ -9,8 +9,15 @@
 
 - **Folding the side menu no longer makes the account card bounce (both consoles).** Where the menu is as tall as the
   window, the card went down as the fold button took its line under «Help», and then up as the groups' titles closed. It
-  now goes straight to its new place, folding and opening, with the button, the keyboard or a pull, slow or fast. On the
-  rail the card is as tall as in the open menu, so the picture in it no longer steps up or down.
+  now goes straight to its new place, folding and opening, with the button, the keyboard or a pull, slow or fast. Its
+  height changes on the way, with the menu's width, and on the rail the picture is where it was before.
+- **A double click on the button that folds the menu, or opens it, does that alone (both consoles).** The second press
+  landed on what had come under the pointer: on the Overview it opened the conversations. For 0.4 seconds after the first
+  one the pointer presses nothing else; the keyboard always does.
+- **The menu's edge does not keep the keyboard after a pull with the pointer (both consoles).** The next key drew a frame as
+  tall as the window, and an arrow meant for the page changed the menu's width. Who comes to the edge with Tab has both.
+- **Classic console, the hint «Help» no longer shows over the page while the menu folds.** After a press no hint shows until
+  the pointer has moved.
 - **Classic console, a menu pulled quickly under its usual width** no longer puts the Inbox's name on two lines for a moment,
   with everything under it going down and back.
 - **Classic console, the menu's edge with the keyboard:** an arrow pressed while the menu is still moving starts from the
@@ -30,3 +37,4 @@
   numero si leggono insieme.
 - **Menu laterale: riducendolo alle icone, o riaprendolo, il riquadro del tuo account va dritto al suo posto,** senza
   scendere e risalire.
+- **Menu laterale: un doppio clic sul pulsante che lo riduce non apre più un'altra pagina.**

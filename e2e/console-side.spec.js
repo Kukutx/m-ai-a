@@ -2,7 +2,7 @@
 // button and with the keyboard; kept in the browser and there before the first paint; the page beside it never scrolls
 // sideways, with the installation's frame on and off.
 import { expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectCardGoesStraight, expectNothingMoves, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
+import { CLASSIC, expectCardGoesStraight, expectNoFocusOnEdge, expectNothingMoves, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectRowsStay, finger, fingerFaults, longPage, menuRows, pressFold, textAt, withLongNames, wordsRoom } from "./menu-place.js";
 
 const KEPT = "m-ai-a-admin-side";
 const [USUAL, NARROW, WIDE, RAIL] = [248, 210, 320, 60];
@@ -158,15 +158,18 @@ for (const [lang, names] of Object.entries({ en: ["Collapse the menu", "Expand t
     await expect(act).toHaveAttribute("aria-expanded", "true");
     await act.click();
     expect(await width(page)).toBe(RAIL);
+    await page.waitForTimeout(400);
     const back = page.getByRole("button", { name: open, exact: true });
     await expect(back).toHaveAttribute("aria-expanded", "false");
     await expect(back).toBeFocused();
     await expect(bar).toHaveAttribute("aria-valuetext", collapsed);
     await back.click();
     expect(await width(page)).toBe(USUAL);
+    await page.waitForTimeout(400);
     // As wide as before it was folded.
     await pull(page, 300);
     await act.click();
+    await page.waitForTimeout(450);
     await back.click();
     expect(await width(page)).toBe(300);
   });
@@ -260,7 +263,7 @@ for (const frame of [true, false]) {
     const read = () =>
       page.locator(".side .nav .nav-item, .side .help-open").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { name: el.querySelector("span").textContent, height: Math.round(r.height * 4) / 4, top: r.top, bottom: r.bottom, icon: el.querySelector(".icon").getBoundingClientRect().height }; }));
     const open = await read();
-    await button(page).click();
+    await pressFold(page, CLASSIC);
     expect(await width(page)).toBe(RAIL);
     const rail = await read();
     expect(rail.map(({ name, height, icon }) => ({ name, height, icon }))).toEqual(open.map(({ name, height, icon }) => ({ name, height, icon })));
@@ -327,7 +330,7 @@ for (const frame of [true, false]) {
     await page.locator(".side .help-open").click();
     await expectAccessible(page, { include: ".side-col" });
     // Open again it says its names itself, and the card has the browser's own tip back.
-    await button(page).click();
+    await pressFold(page, CLASSIC);
     await width(page);
     await expect(card).toHaveAttribute("title", /^Admin Example · admin-/);
     await page.locator(".side .nav .nav-item").nth(2).hover();
@@ -437,7 +440,7 @@ for (const long of [false, true]) {
       await page.setViewportSize({ width: w, height: h });
       await expect(page.locator(".side .nav-count")).toBeVisible();
       await expectRowsStay(page, CLASSIC, { label: `${w}x${h}` });
-      await button(page).click();
+      await pressFold(page, CLASSIC);
       expect(await width(page)).toBe(USUAL);
     }
   });
@@ -557,23 +560,44 @@ test("a key pressed while the menu is still moving starts from the width chosen"
   }
 });
 
-test("folded or opened, by its button or pulled at any speed, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
-  test.setTimeout(60_000);
+/** How far down each window the picture's middle was on the rail before the card went straight there (1.0.57), with the usual names and with long ones. */
+const ON_RAIL = [
+  [[1526, 790], [763, 763]],
+  [[1366, 768], [741, 748.6]],
+  [[1280, 720], [711.7, 748.6]],
+];
+for (const [[w, h], places] of ON_RAIL)
+  test(`folded or opened, by its button or pulled at any speed, the menu takes the account's card straight to its place, and its picture is no lower than it was: ${w}x${h}`, async ({ page, request }) => {
+    test.setTimeout(60_000);
+    await setFrame(request, false);
+    await page.setViewportSize({ width: w, height: h });
+    // In Italian: the Inbox's name is as long as a narrow menu.
+    await signIn(page, { lang: "it" });
+    await width(page);
+    await expectCardGoesStraight(page, CLASSIC, { speeds: h === 790 ? [12, 24, 400] : [24], rail: places[0] });
+    // A name on two lines, and the organization under the role.
+    await withLongNames(page);
+    await page.reload();
+    await expect(page.locator(CLASSIC.card)).toContainText("Unione dei Comuni della Val Lunga");
+    await width(page);
+    await expectCardGoesStraight(page, CLASSIC, { rail: places[1] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expectCardGoesStraight(page, CLASSIC, { speeds: [], rail: places[1] });
+  });
+
+test("a double click on the button folds the menu, or opens it, and presses nothing else", async ({ page, request }) => {
   await setFrame(request, false);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  // In Italian: the Inbox's name is as long as a narrow menu.
+  await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page, { lang: "it" });
   await width(page);
-  await expectCardGoesStraight(page, CLASSIC, [12, 24, 400]);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expectCardGoesStraight(page, CLASSIC);
-  // A name on two lines, and the organization under the role.
-  await withLongNames(page);
-  await page.emulateMedia({ reducedMotion: null });
-  await page.reload();
-  await expect(page.locator(CLASSIC.card)).toContainText("Unione dei Comuni della Val Lunga");
+  await expectOnePressOfTwo(page, CLASSIC);
+});
+
+test("after a pull with the pointer the next key is not the edge's", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
   await width(page);
-  await expectCardGoesStraight(page, CLASSIC);
+  await expectNoFocusOnEdge(page, CLASSIC);
 });
 
 test("Escape gives a pull up, and the console drawn again under a held edge lets go of it", async ({ page, request }) => {
@@ -591,7 +615,7 @@ test("Escape gives a pull up, and the console drawn again under a held edge lets
     expect(await kept(page)).toBeNull();
     await expect(button(page)).toHaveAttribute("aria-expanded", "true");
   }
-  await button(page).click();
+  await pressFold(page, CLASSIC);
   expect(await width(page)).toBe(RAIL);
   await pull(page, 260, { hold: true });
   await page.keyboard.press("Escape");
@@ -611,13 +635,42 @@ test("Escape gives a pull up, and the console drawn again under a held edge lets
   expect(await kept(page)).toEqual({ rail: true });
 });
 
+test("the button's hint goes with the press, and no other shows while the menu folds under a pointer that rests", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page, { lang: "it" });
+  const tip = page.locator(".tip:popover-open");
+  for (const hint of ["Riduci il menu", "Espandi il menu"]) {
+    await page.mouse.move(700, 20);
+    await button(page).hover();
+    await expect(tip).toHaveText(hint);
+    await page.evaluate(() => {
+      const seen = (window.hints = new Set());
+      addEventListener("click", () => requestAnimationFrame(function look() {
+        const now = document.querySelector(".tip:popover-open");
+        if (now) seen.add(now.textContent);
+        if (window.hints === seen) requestAnimationFrame(look);
+      }), { once: true });
+    });
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+    expect(await page.evaluate(() => { const seen = [...window.hints]; window.hints = null; return seen; }), `after «${hint}»`).toEqual([]);
+  }
+  // The pointer moves: what is under it says its name, also when it was there before.
+  await pressFold(page, CLASSIC);
+  const help = await page.locator(CLASSIC.help).boundingBox();
+  await page.mouse.move(help.x + help.width / 2, help.y + help.height / 2);
+  await expect(tip).toHaveText("Aiuto");
+});
+
 test("two tabs: each keeps only what the person changes in it", async ({ page, request }) => {
   await setFrame(request, false);
   await signIn(page);
   const other = await page.context().newPage();
   await other.setViewportSize({ width: 1366, height: 768 });
   await signIn(other);
-  await button(other).click();
+  await pressFold(other, CLASSIC);
   expect(await width(other)).toBe(RAIL);
   await edge(page).press("ArrowRight");
   expect(await width(page), "open, as it was in this tab").toBe(USUAL + 10);
@@ -670,7 +723,7 @@ test("folding takes about 180 ms, and none for a person who asked for less motio
 test("under 901 px the menu is the phone's drawer, whatever was chosen; wider again it is the rail", async ({ page, request }) => {
   await setFrame(request, false);
   await signIn(page);
-  await button(page).click();
+  await pressFold(page, CLASSIC);
   expect(await width(page)).toBe(RAIL);
   await page.setViewportSize({ width: 900, height: 768 });
   await expect(page.locator(".side")).toBeHidden();

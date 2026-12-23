@@ -2,7 +2,8 @@
 // taller than the window moves with the page: down until its foot is at the window's bottom, up until its first entry is at
 // the window's top, and there it stays. The browser holds it at both (position: sticky, look.css); between the two it stays
 // in its column. What is set here is never seen: where the page's next turn finds the menu in its column (--side-at), noted
-// while it is held. The browser is ahead of this script, so while the page moves the place noted is short of the edge, by as
+// while it is held. A menu that folds to its icons or opens (side.js) goes straight from its place to the next. The browser
+// is ahead of this script, so while the page moves the place noted is short of the edge, by as
 // much as the page is fast: a sudden turn holds the menu that much longer, and does not make it jump. Once the page rests,
 // it is exact.
 // packages/ui/src/lib/moving-menu.ts is the new console's copy.
@@ -13,6 +14,8 @@ const REST = 200;
 const SETTLED = 350;
 /** The blank under the account card. */
 const BLANK = 8;
+/** The menu has another form well before this: ms. */
+const TURNED = 400;
 
 const drawer = (menu) => getComputedStyle(menu).position === "fixed";
 
@@ -28,6 +31,16 @@ export function showCurrent() {
   else if (at.bottom > box.bottom - shade) menu.scrollTop += at.bottom - box.bottom + shade;
 }
 
+/** What `read` finds once all that moves in `el` has come to its end. */
+export function atEnd(el, read) {
+  const all = el.getAnimations({ subtree: true }).map((a) => ({ a, at: a.currentTime, end: a.effect.getComputedTiming().endTime }));
+  const going = all.filter(({ at, end }) => at !== null && Number.isFinite(end));
+  for (const { a, end } of going) a.currentTime = end;
+  const found = read();
+  for (const { a, at } of going) a.currentTime = at;
+  return found;
+}
+
 let stop = null;
 /** Watches the menu just drawn. */
 export function mountMenu() {
@@ -39,14 +52,17 @@ export function mountMenu() {
   const on = (target, type, what) => target.addEventListener(type, what, { passive: true, signal: stop.signal });
   let [rest, last, pace, moves, timer] = [0, scrollY, 0, false, 0];
   let [reached, settled] = [null, 0];
+  /** Its height when last measured; and its way from one form to the other: heights, and where its top is in the window. */
+  let [high, way] = [0, null];
 
-  const put = (at) => {
-    if (Math.abs(at - rest) < 0.5) return;
+  const put = (at, least = 0.5) => {
+    if (Math.abs(at - rest) < least) return;
     rest = at;
     column.style.setProperty("--side-at", `${at}px`);
   };
   /** Notes where the menu is in its column; `step` is the page's last move, 0 at rest. */
   const note = (step) => {
+    if (step) way = null;
     // The page's speed, step by step; it fades over a few steps, as the browser may be some ahead when the page turns.
     pace = step && Math.max(Math.abs(step), 0.7 * pace);
     if (!moves) return put(0);
@@ -58,8 +74,35 @@ export function mountMenu() {
     put(Math.max(0, Math.min(at, c.height - height)));
   };
 
+  /**
+   * As the menu folds or opens its height changes frame by frame: its way from where it was to where it will be. Its entries
+   * stay where they are; where the page ends before the whole menu would, its foot stays at the window's bottom.
+   */
+  const turn = (height) => {
+    if (way && performance.now() > way.until) way = null;
+    const c = column.getBoundingClientRect();
+    if (!way && high && Math.abs(height - high) > 0.01) {
+      const to = atEnd(menu, () => menu.getBoundingClientRect().height);
+      if (Math.abs(to - height) < 0.5) return;
+      // Between its foot at the window's bottom and its top at the window's top, and never over its column.
+      const held = (tall, at) => {
+        const foot = innerHeight - tall;
+        return Math.max(c.top, foot < 0 ? Math.min(0, Math.max(foot, at)) : foot);
+      };
+      const top = held(high, c.top + rest);
+      const stays = held(to, top);
+      way = { from: high, to, top, end: c.bottom < stays + to ? held(to, -Infinity) : stays, until: performance.now() + TURNED };
+    }
+    if (!way) return;
+    const top = way.top + ((way.end - way.top) * (height - way.from)) / (way.to - way.from);
+    put(Math.max(0, Math.min(top - c.top, c.height - height)), 0);
+    // There, or back where it was.
+    if (Math.min(Math.abs(height - way.from), Math.abs(height - way.to)) < 0.05) way = null;
+  };
+
   const measure = () => {
     if (drawer(menu)) {
+      high = 0;
       moves = false;
       column.removeAttribute("data-moves");
       menu.toggleAttribute("data-more", menu.scrollTop + menu.clientHeight < menu.scrollHeight - BLANK - 1);
@@ -68,8 +111,11 @@ export function mountMenu() {
     const height = menu.getBoundingClientRect().height;
     moves = height > innerHeight + 0.5;
     column.style.setProperty("--side-h", `${height}px`);
-    column.toggleAttribute("data-moves", moves);
-    note(0);
+    turn(height);
+    high = height;
+    // (On its way it may be lower than with its top at the window's, as a menu that fits is beside the frame.)
+    column.toggleAttribute("data-moves", moves && !way);
+    if (!way) note(0);
   };
 
   on(window, "scroll", () => {

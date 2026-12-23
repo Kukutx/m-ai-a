@@ -56,8 +56,7 @@ export function AccountDetails({ name, email }: { name: string; email?: string |
 
 /**
  * The card as the button of the account's menu: inside `<DropdownMenuTrigger asChild>`. `icon`: instead of the initial. In
- * the menu folded to its icons it is the picture, with a dot for the person's state, and its words show beside it; it is as
- * tall as open, so the picture stays at its height.
+ * the menu folded to its icons it is the picture, with a dot for the person's state, and its words show beside it.
  */
 export function AccountCard({ name, role, state, place, icon, ...props }: Who & { icon?: React.ReactNode } & Omit<React.ComponentProps<typeof SidebarMenuButton>, "name" | "role">) {
   return (
