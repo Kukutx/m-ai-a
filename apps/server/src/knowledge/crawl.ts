@@ -114,22 +114,36 @@ export function robotsRuleMatches(rule: string, path: string): boolean {
   return anchored ? path.length - tail.length >= at && path.endsWith(tail) : path.indexOf(tail, at) >= 0;
 }
 
-/** Each site's rules once, the longest first and Allow before a Disallow of the same length. */
-const ORDERED = new WeakMap<Robots, { rule: string; allow: boolean }[]>();
-function orderedRules(robots: Robots): { rule: string; allow: boolean }[] {
-  let rules = ORDERED.get(robots);
-  if (!rules) {
+/** Each site's rules once, the longest first and Allow before a Disallow of the same length; `searched`: how many have a `*`. */
+interface OrderedRules {
+  rules: { rule: string; allow: boolean }[];
+  searched: number;
+}
+const ORDERED = new WeakMap<Robots, OrderedRules>();
+function orderedRules(robots: Robots): OrderedRules {
+  let ordered = ORDERED.get(robots);
+  if (!ordered) {
     const of = (list: string[], allow: boolean) => [...new Set(list)].map((rule) => ({ rule, allow }));
     // The sort keeps the order of rules of one length.
-    rules = [...of(robots.allow, true), ...of(robots.disallow, false)].sort((a, b) => b.rule.length - a.rule.length);
-    ORDERED.set(robots, rules);
+    const rules = [...of(robots.allow, true), ...of(robots.disallow, false)].sort((a, b) => b.rule.length - a.rule.length);
+    ordered = { rules, searched: rules.filter((r) => r.rule.includes("*")).length };
+    ORDERED.set(robots, ordered);
   }
-  return rules;
+  return ordered;
 }
+
+/**
+ * Characters read at most to match one address: each rule with a `*` may read all of it. Rules in their hundreds leave
+ * room for any address; past it (ten thousand such rules and an address of over 2,000 characters) the address counts as
+ * closed, since leaving a rule out may only forbid more.
+ */
+export const ROBOTS_MATCH_MAX_CHARS = 20_000_000;
 
 /** Longest matching rule wins; Allow wins a tie (RFC 9309). A path no rule matches is allowed. */
 export function robotsAllows(robots: Robots, pathAndQuery: string): boolean {
-  return orderedRules(robots).find((r) => robotsRuleMatches(r.rule, pathAndQuery))?.allow ?? true;
+  const { rules, searched } = orderedRules(robots);
+  if (searched * pathAndQuery.length > ROBOTS_MATCH_MAX_CHARS) return false;
+  return rules.find((r) => robotsRuleMatches(r.rule, pathAndQuery))?.allow ?? true;
 }
 
 /**
@@ -176,11 +190,7 @@ export function crawlScope(start: string): { origin: string; prefix: string } {
   return { origin: u.origin, prefix: u.pathname.slice(0, u.pathname.lastIndexOf("/") + 1) };
 }
 
-/** The longest address a crawl follows, as long as a source's own may be (HttpUrl): a longer link is no page. */
-export const ADDRESS_MAX_CHARS = 2048;
-
 export function inScope(url: string, scope: { origin: string; prefix: string }): boolean {
-  if (url.length > ADDRESS_MAX_CHARS) return false;
   const u = new URL(url);
   return u.origin === scope.origin && u.pathname.startsWith(scope.prefix) && !ASSET.test(u.pathname);
 }

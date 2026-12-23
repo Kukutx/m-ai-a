@@ -6,7 +6,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADDRESS_MAX_CHARS, crawlScope, fetchRobots, inScope, parseRobots, ROBOTS_MAX_BYTES, robotsAllows } from "../src/knowledge/crawl.js";
+import { crawlScope, fetchRobots, parseRobots, ROBOTS_MAX_BYTES, robotsAllows } from "../src/knowledge/crawl.js";
 import { needsJavaScript } from "../src/knowledge/pageSignals.js";
 import { FetchBlockedError, safeFetch } from "../src/knowledge/safeFetch.js";
 
@@ -117,10 +117,18 @@ describe("the addresses of a crawl", () => {
     expect(performance.now() - since).toBeLessThan(1000);
   });
 
-  it("are no longer than a source's own may be", () => {
-    const scope = crawlScope("https://x.example/");
-    const of = (length: number) => "https://x.example/".padEnd(length, "a");
-    expect(inScope(of(ADDRESS_MAX_CHARS), scope)).toBe(true);
-    expect(inScope(of(ADDRESS_MAX_CHARS + 1), scope)).toBe(false);
+  it("are matched with the rules of robots.txt in a bounded time, a long one too", () => {
+    const rules = (n: number) => parseRobots(`User-agent: *\n${Array.from({ length: n }, (_, i) => `Disallow: /*z${i}z`).join("\n")}`);
+    const long = `/cerca?${"filtro=a&".repeat(10_000)}`;
+    // The rules of an ordinary site: each address is read whole, whatever its length.
+    expect(robotsAllows(rules(200), long)).toBe(true);
+    expect(robotsAllows(rules(200), `${long}z7z`)).toBe(false);
+    expect(robotsAllows(rules(24_000), "/uffici")).toBe(true);
+    // As many rules as are read of a file, and an address no page has: closed, without reading it once for each.
+    const many = rules(24_000);
+    robotsAllows(many, "/");
+    const since = performance.now();
+    expect(robotsAllows(many, `/${"a".repeat(500_000)}`)).toBe(false);
+    expect(performance.now() - since).toBeLessThan(1000);
   });
 });

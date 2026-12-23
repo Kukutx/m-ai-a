@@ -4,7 +4,7 @@ Where assistants get their answers from. Every source has a type:
 
 | Type | What it reads |
 | --- | --- |
-| `website` | A start page and the pages it links to, on the same site and under the same folder (respects `robots.txt`; a link longer than 2,048 characters is not followed, 1.0.59) |
+| `website` | A start page and the pages it links to, on the same site and under the same folder (respects `robots.txt`) |
 | `sitemap` | Every page of a `sitemap.xml`, or of an [llms.txt](https://llmstxt.org) index |
 | `url` | One page |
 | `api` | A JSON REST API: each item it returns becomes a document (see below) |
