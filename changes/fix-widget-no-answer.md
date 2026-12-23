@@ -12,7 +12,11 @@
 - **Stop works at once, also while the question is still on its way.** The next question can be asked right away. If the
   server takes the stopped question after all, its answer is stopped there too, as who asked it: when its request ends, when
   the network is back, when the conversation is opened again or when the next question is asked. Until the server can be told,
-  the answer may still be written there, and shows if the page is loaded again.
+  the answer may still be written there, and shows if the page is loaded again. The chat names the question by the key it was
+  sent with, `POST /v1/conversations/{id}/runs/cancel` with `{ idempotencyKey }` (new): a question the server never got is not
+  asked by its stop.
+- **A file has 5 minutes after its last byte**, as the server reads visitors' files one at a time and others may come first;
+  it can be removed meanwhile.
 - **A question asked while the conversation is loading shows at once and can be stopped.** Stopped, or when an answer turns out
   to be under way there already, its words go back into the box.
 - **«Try again» after no answer asks the same question, not a second one.** If the server had it all along, its one answer
@@ -26,7 +30,7 @@
   hands over a stream only once it ends, the messages are read each time instead.
 - **A second step that asks for approval keeps its card.** When it came before the server had answered the first approval, that
   answer took the new card away too, and nobody could approve or decline the step.
-- **Signing out stops the answer the visitor was waiting for.**
+- **Signing out stops the answer the visitor was waiting for**, unless the page was loaded again since the question.
 
 ## Per i clienti
 

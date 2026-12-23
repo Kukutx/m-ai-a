@@ -287,7 +287,7 @@ export class Human {
       .followConversation(id, (e) => this.onEvent(id, e), abort.signal, from, (e) => {
         this.at = { c: id, e };
         if (this.note()?.c === id) this.keep({ e });
-      }, () => void this.unheard(id).catch(() => {}))
+      }, () => this.unheard(id).catch(() => {}))
       .catch((err: unknown) => {
         if (this.following?.abort !== abort) return;
         this.following = null;

@@ -55,7 +55,10 @@ export const ANSWER_MS = 70_000;
  * of a server or its short stop at an update.
  */
 export const AGAIN_MS = 30_000;
-/** How long past ANSWER_MS a request stays open, in case its answer comes all the same (browsers commonly give up at 5 minutes). */
+/**
+ * How long past ANSWER_MS a request stays open, in case its answer comes all the same (browsers commonly give up at 5
+ * minutes); a file sent waits as long before it is given up: the server reads one at a time.
+ */
 const OPEN_MS = 4 * 60_000;
 /** How long an answer that came late waits for who asks for it again. */
 const LATE_KEPT_MS = 5000;
@@ -108,6 +111,8 @@ interface Bounds<T> {
   again?: (() => boolean) | undefined;
   /** What it sends, in bytes. */
   bytes?: number;
+  /** The time it has besides ANSWER_MS. */
+  more?: number;
   /** The same request, sent before and still open: its answer counts too. */
   open?: Promise<T> | undefined;
   /** Takes the first sending, still open at the limit; the value it gives goes with the error (ApiError.late). */
@@ -157,7 +162,7 @@ function bounded<T>(send: (signal: AbortSignal, alive: (bytes?: number) => void)
     const alive = (bytes = 0) => {
       if (over) return;
       const ms = bytes / SLOWEST;
-      within(ANSWER_MS + ms);
+      within(ANSWER_MS + ms + (o.more ?? 0));
       clearTimeout(repeat);
       if (twice) return;
       repeat = setTimeout(() => {
@@ -403,10 +408,9 @@ export interface Transfer {
   key?: string;
 }
 
-/** A question as it was sent, and the session it was asked with. */
+/** The conversation a question was asked in, and the session it was asked with. */
 interface Asked {
   path: string;
-  body: unknown;
   s: Session;
 }
 
@@ -1303,6 +1307,7 @@ export class Client {
         signal: o?.signal,
         again: () => method === "GET" || path === "/v1/sessions" || !!o?.again?.(),
         bytes: raw ? (body as Blob).size : 0,
+        more: raw ? OPEN_MS : 0,
         open: open?.answer,
         keep: same ? (answer, stop) => this.keepOpen(same, answer, stop) : undefined,
       },
@@ -1419,15 +1424,15 @@ export class Client {
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       idempotencyKey,
     };
-    const q: Asked = { path: `/v1/conversations/${encodeURIComponent(conversationId)}`, body, s: await this.ensureSession() };
+    const q: Asked = { path: `/v1/conversations/${encodeURIComponent(conversationId)}/runs`, s: await this.ensureSession() };
     this.questions.set(idempotencyKey, q);
     const taken = (r?: CreateRunResponse) => {
       if (!r) return;
       this.questions.delete(idempotencyKey);
-      this.questions.set(r.run.id, { ...q, body: null });
+      this.questions.set(r.run.id, q);
     };
     try {
-      const r = await this.request<CreateRunResponse>("POST", `${q.path}/runs`, body, true, false, "json", undefined, { again: () => !stopped?.aborted, key: idempotencyKey });
+      const r = await this.request<CreateRunResponse>("POST", q.path, body, true, false, "json", undefined, { again: () => !stopped?.aborted, key: idempotencyKey });
       taken(r);
       return r;
     } catch (err) {
@@ -1436,17 +1441,16 @@ export class Client {
       throw err;
     }
   }
-  /**
-   * Stops the answer to a question whose sending (with `key`) got none, if the server has it: true once told. It is looked
-   * for among the conversation's messages first (`mine`), as asked for by its key one the server has not would be asked anew.
-   */
-  async stopAsked(key: string, mine: (m: Message) => boolean): Promise<boolean> {
+  /** Stops the answer to a question whose sending (with `key`) got none: true once told, false while the server has no such question. */
+  async stopAsked(key: string): Promise<boolean> {
     const q = this.questions.get(key);
     if (!q) return false;
-    if (!(await this.asAsker<MessageList>(q.s, "GET", `${q.path}/messages?limit=50`)).items.some(mine)) return false;
-    const { run } = await this.asAsker<CreateRunResponse>(q.s, "POST", `${q.path}/runs`, q.body);
-    this.questions.set(run.id, { ...q, body: null });
-    await this.cancelRun(run.id);
+    try {
+      await this.asAsker(q.s, "POST", `${q.path}/cancel`, { idempotencyKey: key });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return false;
+      throw err;
+    }
     return this.questions.delete(key);
   }
   /** `ack`: as for createConversation, needed where the widget asks for it before a search. */
@@ -1627,7 +1631,8 @@ export class Client {
    * `signal` aborts. Reconnects with Last-Event-ID, so nothing is missed.
    * Rejects when the visitor must sign in (`sign_in_required`) or the conversation cannot be followed (403, 404).
    * `from`: a position from an earlier stream (e.g. on the previous page); `onPosition` hears each one, also where a stream starts.
-   * `onSilent`: a stream ended without a single byte, as behind a network that hands over only a whole one: what came is to be read.
+   * `onSilent`: a stream ended without a single byte, as behind a network that hands over only a whole one: what came is to be
+   * read. The stream is opened again once that has ended, so a server that answers nothing gets one request at a time.
    */
   async followConversation(
     conversationId: string,
@@ -1635,7 +1640,7 @@ export class Client {
     signal: AbortSignal,
     from: string | null = null,
     onPosition?: (id: string) => void,
-    onSilent?: () => void,
+    onSilent?: () => Promise<void>,
   ): Promise<void> {
     // A position the server sent (opaque since 1.0.55, a number before), only in a shape safe to send back as a header.
     let lastId: string | null = from && /^[\w-]{1,64}$/.test(from) ? from : null;
@@ -1689,7 +1694,7 @@ export class Client {
           // As streamRun: opened again as soon as the browser is back online.
           await backOnline(signal);
           attempt = 0;
-        } else if (empty || (w?.late && !read)) onSilent?.();
+        } else if (empty || (w?.late && !read)) await onSilent?.();
       } finally {
         w?.end();
       }

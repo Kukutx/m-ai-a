@@ -175,16 +175,14 @@ interface Running {
 }
 
 /**
- * What the server may be answering without this page knowing: a question sent (with `key`; `had`: the messages there were
- * before it) and not answered yet, or a `run` whose stop did not arrive. `over`: stopped, or left behind.
+ * What the server may be answering without this page knowing: a question sent (with `key`) and not answered yet, or a `run`
+ * whose stop did not arrive. `over`: stopped, or left behind.
  */
 interface Asked {
   conv: string;
   over: () => boolean;
   run?: string;
   key?: string;
-  content?: string;
-  had?: Set<string | null>;
 }
 
 /** A notice the server does not store (a request for a person, someone joining), kept in the browser. */
@@ -245,8 +243,6 @@ export class ChatController {
   private following = false;
   /** Questions on their way, and those stopped (or left) meanwhile whose run may go on (see unask). */
   private readonly unsure = new Set<Asked>();
-  /** The messages the server stored for the questions it answered this page about. */
-  private readonly taken = new Set<string>();
   /** A question shown while it waits for the conversation to load (send): Stop, or leaving the conversation, ends that. */
   private waiting: AbortController | null = null;
   /** The page tool calls this page is running. */
@@ -906,13 +902,12 @@ export class ChatController {
        */
       const ask = async (conv: string, attachmentIds: string[]) => {
         const until = Date.now() + PREVIOUS_RUN_WAIT_MS;
-        const q: Asked = { conv, over, key, content, had: new Set(this.messages.map((m) => m.id)) };
+        const q: Asked = { conv, over, key };
         for (let previous = waitingFor; ; previous = null) {
           this.unsure.add(q);
           try {
             const r = await client.createRun(conv, content, this.pageContext(), key, this.toolDefs(), attachmentIds, abort.signal);
             this.unsure.delete(q);
-            this.taken.add(r.userMessage.id);
             return r;
           } catch (err) {
             // Stopped before the server said whether it has it: looked for there, so its answer is stopped too, also when
@@ -1138,7 +1133,7 @@ export class ChatController {
     const { client } = this.d;
     try {
       if (q.run) await client.cancelRun(q.run);
-      else if (!(await client.stopAsked(q.key!, (m) => m.role === "user" && !q.had!.has(m.id) && !this.taken.has(m.id) && sameText(m.content, q.content!)))) return false;
+      else if (!(await client.stopAsked(q.key!))) return false;
       return this.unsure.delete(q);
     } catch (err) {
       if (refused(err) && (err as ApiError).status !== 429) this.unsure.delete(q);

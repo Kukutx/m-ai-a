@@ -94,6 +94,7 @@ class Server {
     if (what === "runs") {
       const key = String(r.body!.idempotencyKey);
       let q = this.questions.find((x) => x.conv === id && x.key === key);
+      if (r.path.endsWith("/cancel")) return q ? this.cancel(q.run) : refusal(404, "not_found");
       if (!q) {
         if (this.active(id)) return refusal(409, "conflict", { reason: "run_active" });
         this.questions.push((q = { conv: id, key, run: `run_${++this.n}`, content: String(r.body!.content), status: "running" }));
@@ -110,14 +111,15 @@ class Server {
       const asked = this.questions.filter((q) => q.conv === id).map((q) => this.message(`u_${q.run}`, id, q.content));
       return json({ items: [...asked, ...this.said.filter((m) => m.conv === id).map(({ conv, ...m }) => ({ ...this.message(m.id, conv, m.content), ...m }))], nextCursor: null });
     }
-    if (kind === "runs" && what === "cancel") {
-      const q = this.questions.find((x) => x.run === id)!;
-      if (q.status === "running") q.status = "cancelled";
-      this.event(id, "run.cancelled");
-      return json({}, 202);
-    }
+    if (kind === "runs" && what === "cancel") return this.cancel(id);
     if (what === "events") return this.stream(kind === "runs" ? id : null, signal, r.last);
     return json({ items: [], nextCursor: null });
+  }
+  private cancel(run: string) {
+    const q = this.questions.find((x) => x.run === run)!;
+    if (q.status === "running") q.status = "cancelled";
+    this.event(run, "run.cancelled");
+    return json({}, 202);
   }
   private owners = new Map<string, string | null>();
   private conv = (id: string): Conversation => ({ id, title: null, createdAt: NOW, updatedAt: NOW });
@@ -349,6 +351,18 @@ describe("a request without an answer", () => {
     expect((await ends(c.createConversation()))?.err).toMatchObject({ code: "timeout" });
   });
 
+  it("an answer that comes past the limit is only for who asked: not for the next visitor of the page", async () => {
+    const c = newClient();
+    c.setTokenProvider(async () => "anna");
+    await c.canStart();
+    server.fate = () => wait(90);
+    expect((await ends(c.listConversations()))?.err).toMatchObject({ code: "timeout" });
+    c.setTokenProvider(async () => "bruno");
+    server.fate = (r) => (r.path.endsWith("/conversations") ? "lost" : undefined);
+    expect(await ends(c.listConversations())).toMatchObject({ ms: ANSWER_MS, err: { code: "timeout" } });
+    expect(server.asked("/conversations", "GET").map((r) => r.token)).toEqual(["Bearer t_anna", "Bearer t_anna", "Bearer t_bruno", "Bearer t_bruno"]);
+  });
+
   it("past the limit at most two requests stay open, and none for ever: a browser opens few connections to one server", async () => {
     const open = new Set<unknown>();
     const c = newClient();
@@ -388,13 +402,17 @@ describe("a request without an answer", () => {
   describe("files on a slow line", () => {
     const MB = 1024 * 1024;
 
-    it("an upload has the time its bytes need, and longer while they still move", async () => {
+    it("an upload has the time its bytes need, longer while they still move, and 4 minutes more for the files before it", async () => {
       const c = newClient();
       await c.canStart();
       const file = new Blob([new Uint8Array(2 * MB)]);
       server.fate = () => "lost";
-      // 2 MB at 16 bytes a millisecond: 131 s more than a request without a file.
-      expect(Math.round((await ends(c.uploadAttachment("conv_1", file), 400))!.ms / 1000)).toBe(ANSWER_MS / 1000 + 131);
+      // 2 MB at 16 bytes a millisecond: 131 s.
+      expect(Math.round((await ends(c.uploadAttachment("conv_1", file), 500))!.ms / 1000)).toBe(ANSWER_MS / 1000 + 131 + 240);
+      expect(server.asked("/attachments")).toHaveLength(1);
+      // Read by the server only once those of others are: 5 minutes after its last byte.
+      server.fate = () => wait(300);
+      expect(await ends(c.uploadAttachment("conv_1", new Blob(["x"])), 500)).toMatchObject({ err: null, ms: 300_000 });
 
       const xhr = { upload: {} as { onprogress?: (e: unknown) => void }, open() {}, setRequestHeader() {}, send() {}, abort: vi.fn(), getAllResponseHeaders: () => "", status: 201, onload: () => {}, onabort: () => {} };
       xhr.abort.mockImplementation(() => xhr.onabort());
@@ -402,7 +420,7 @@ describe("a request without an answer", () => {
         return xhr;
       });
       const share = vi.fn();
-      const sending = ends(c.uploadAttachment("conv_1", new Blob(["x"]), "a.txt", { onProgress: share }), 400);
+      const sending = ends(c.uploadAttachment("conv_1", new Blob(["x"]), "a.txt", { onProgress: share }), 700);
       for (let i = 1; i <= 5; i++) {
         await after(60_000);
         xhr.upload.onprogress!({ lengthComputable: true, loaded: i, total: 5 });
@@ -505,6 +523,25 @@ describe("a request without an answer", () => {
     await after(3 * 60_000);
     expect(p.chat.messages.filter((m) => m.author).map((m) => [m.author, m.content])).toEqual([["Anna", "Good morning"]]);
     expect(p.chat.messages.filter((m) => m.role === "user")).toHaveLength(1);
+    p.chat.destroy();
+    p.chat.human.unfollow();
+  });
+
+  it("a server that answers nothing gets one request at a time from an open chat, a dozen in 10 minutes", async () => {
+    const p = page();
+    await p.chat.ensureConversation();
+    server.seen = [];
+    server.fate = () => "lost";
+    p.chat.human.look(true);
+    p.chat.human.follow(p.chat.conversationId!);
+    await after(10 * 60_000);
+    expect(server.seen.length).toBeGreaterThan(8);
+    expect(server.seen.length).toBeLessThanOrEqual(13);
+    // Back: heard within a minute, the next reading or stream being its first answer.
+    server.fate = () => undefined;
+    const seen = server.seen.length;
+    await after(60_000);
+    expect(server.seen.length).toBeGreaterThan(seen);
     p.chat.destroy();
     p.chat.human.unfollow();
   });
@@ -712,6 +749,20 @@ describe("a server that takes long for every answer", () => {
     expect(p.told("showChat")).toEqual([]);
   });
 
+  it("a stored conversation that comes past the limit is dropped once another was opened", async () => {
+    const p = page();
+    for (const conv of ["conv_a", "conv_b"]) server.said.push({ conv, id: `p_${conv}`, content: `Said in ${conv}` });
+    server.fate = (r) => (r.path.includes("/conv_a") ? wait(90) : undefined);
+    void p.chat.load("conv_a");
+    await after(80_000);
+    void p.chat.load("conv_b");
+    await after(100_000);
+    expect(p.chat.conversationId).toBe("conv_b");
+    expect(p.chat.messages.map((m) => m.content)).toEqual(["Said in conv_b"]);
+    p.chat.destroy();
+    p.chat.human.unfollow();
+  });
+
   it("during a step nothing is said of the wait: the step says what is done", async () => {
     const p = page();
     server.hold = true;
@@ -881,6 +932,46 @@ describe("Stop while the question is on its way", () => {
     expect(server.asked("/runs")).toHaveLength(2);
   });
 
+  it("the same question again, its answer lost too: the stopped one, never arrived, is not asked in its place", async () => {
+    for (const how of ["at the limit", "the network back"] as const) {
+      server = new Server();
+      vi.stubGlobal("fetch", server.fetch);
+      localStorage.clear();
+      const p = page();
+      const all = () => server.asked("/runs");
+      server.fate = (r) => (!r.path.endsWith("/runs") ? undefined : all().length === 1 ? "lost" : all().length === 2 ? "mute" : undefined);
+      void p.chat.send("Q1");
+      await after(1000);
+      void p.chat.stop();
+      if (how === "at the limit") await after(45_000);
+      void p.chat.send("Q1");
+      await after(1000);
+      if (how === "the network back") window.dispatchEvent(new Event("online"));
+      await after(5 * 60_000);
+      expect(server.asked("/runs/cancel").length, how).toBeGreaterThan(0);
+      expect(server.questions.map((q) => q.status), how).toEqual(["completed"]);
+      expect(p.last(), how).toMatchObject({ content: "Answer to Q1", status: "complete" });
+      p.chat.destroy();
+    }
+  });
+
+  it("the network comes back while a question is waited for: only the stopped one is stopped", async () => {
+    const p = page();
+    server.hold = true;
+    server.fate = (r) => (r.body?.content === "Q1" ? "lost" : r.body?.content === "Q2" && server.asked("/runs").length === 2 ? "mute" : undefined);
+    void p.chat.send("Q1");
+    await after(1000);
+    void p.chat.stop();
+    void p.chat.send("Q2");
+    await after(1000);
+    const [q1, q2] = server.asked("/runs").map((r) => r.body!.idempotencyKey);
+    window.dispatchEvent(new Event("online"));
+    await after(1000);
+    expect(server.asked("/runs/cancel").map((r) => r.body)).toEqual([{ idempotencyKey: q1 }]);
+    expect(server.questions.map((q) => [q.key, q.status])).toEqual([[q2, "running"]]);
+    p.chat.destroy();
+  });
+
   it("the network drops and comes back: the run is stopped then", async () => {
     const p = page();
     server.hold = true;
@@ -911,7 +1002,7 @@ describe("Stop while the question is on its way", () => {
     const p = page();
     await p.chat.ensureConversation();
     server.hold = true;
-    server.fate = (r) => (r.path.endsWith("/runs") ? wait(90) : r.path.endsWith("/messages") ? "lost" : undefined);
+    server.fate = (r) => (r.path.endsWith("/runs") ? wait(90) : r.path.endsWith("/runs/cancel") ? "lost" : undefined);
     void p.chat.send("Q1");
     await after(1000);
     void p.chat.stop();
@@ -925,7 +1016,7 @@ describe("Stop while the question is on its way", () => {
   it("the server is too busy to be asked about it: asked again later, not forgotten", async () => {
     const p = page();
     server.hold = true;
-    server.fate = (r) => (r.path.endsWith("/runs") && server.asked("/runs").length === 1 ? "mute" : r.path.endsWith("/messages") ? Promise.resolve(refusal(429, "rate_limited")) : undefined);
+    server.fate = (r) => (r.path.endsWith("/runs") && server.asked("/runs").length === 1 ? "mute" : r.path.endsWith("/runs/cancel") ? Promise.resolve(refusal(429, "rate_limited")) : undefined);
     void p.chat.send("Q1");
     await after(1000);
     void p.chat.stop();
@@ -1066,6 +1157,17 @@ describe("a stopped question of a conversation left for one under another visito
 });
 
 describe("a message to a person without an answer", () => {
+  it("the same words again while the first is still open: a message of its own, not the first one's answer", async () => {
+    const c = newClient();
+    await c.canStart();
+    server.fate = () => wait(90);
+    expect((await ends(c.sendMessage("conv_1", "ok")))?.err).toMatchObject({ code: "timeout" });
+    server.fate = () => undefined;
+    const second = await c.sendMessage("conv_1", "ok");
+    expect(server.said.map((m) => m.content)).toEqual(["ok", "ok"]);
+    expect(second.id).toBe(server.said[1]!.id);
+  });
+
   const withPerson = async () => {
     const p = page();
     await p.chat.ensureConversation();
