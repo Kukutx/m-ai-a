@@ -8,6 +8,14 @@ import { problemLines } from "./syncProblem.js";
 const LABELS = () => ({ website: tx("Check the site"), sitemap: tx("Check the list"), url: tx("Check the page") });
 /** The most pages a source reads (the server's SOURCE_MAX_PAGES). */
 const MOST = 5000;
+/** An address that lists a site's pages, not one of them. */
+const isList = (url) => {
+  try {
+    return /\.xml(\.gz)?$|\/llms(-full)?\.txt$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Under the address of a site to add: what a sync of it would meet, asked for with a button, and its folders to leave
@@ -38,6 +46,7 @@ export function siteCheck({ type, url, maxPages }) {
       clear();
       const mine = turn;
       const asked = type.value;
+      if (asked !== "sitemap" && isList(url.value.trim())) return void out.append(otherType());
       out.append(h("p", { class: "muted small", text: tx("Looking at the site: it can take up to a minute…") }));
       try {
         const found = await api("POST", "/sources/check-address", { type: asked, url: url.value.trim() });
@@ -49,6 +58,25 @@ export function siteCheck({ type, url, maxPages }) {
   );
   url.addEventListener("input", clear);
   maxPages.addEventListener("input", () => limit());
+
+  /** A sitemap's address under another type: that type reads it. */
+  const otherType = () =>
+    h(
+      "div",
+      { class: "notice warn" },
+      h("div", { text: tx("This address lists the pages of a site, it is not one of them: its type is “Sitemap or llms.txt”.") }),
+      h("button", {
+        class: "btn small",
+        type: "button",
+        text: tx("Choose that type"),
+        onclick: () => {
+          type.value = "sitemap";
+          type.dispatchEvent(new Event("change", { bubbles: true }));
+          button.focus();
+          button.click();
+        },
+      }),
+    );
 
   function show(r, asked) {
     // The form takes the address the site leads to: that is the one to read, and what follows is about it.

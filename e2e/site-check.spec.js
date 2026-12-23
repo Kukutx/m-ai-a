@@ -119,6 +119,27 @@ test("the check says what stands in the way, what to use instead and what would 
   await expect(add.getByRole("button", { name: /^Check the/ })).toHaveCount(0);
 });
 
+test("a sitemap given as a website is checked as what it is", async ({ page }) => {
+  await signIn(page);
+  const asked = [];
+  await page.route("**/v1/admin/sources/check-address", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: found({ pages: 482 }) });
+  });
+  const add = await openAdd(page);
+  await add.getByLabel("Type").selectOption("website");
+  await add.getByRole("textbox", { name: "URL", exact: true }).fill(`${base}/sitemap.xml`);
+  await add.getByRole("button", { name: "Check the site" }).click();
+  await expect(add.getByText(/^This address lists the pages of a site/)).toBeVisible();
+  expect(asked, "nothing is read as what it is not").toEqual([]);
+  await expectAccessible(page, { include: "dialog[open]" });
+  await add.getByRole("button", { name: "Choose that type" }).click();
+  await expect(add.getByLabel("Type")).toHaveValue("sitemap");
+  await expect(add.getByText("482 pages found.")).toBeVisible();
+  await expect(add.getByRole("button", { name: "Check the list" })).toBeFocused();
+  expect(asked).toEqual([{ type: "sitemap", url: `${base}/sitemap.xml` }]);
+});
+
 test("an answer about an address changed meanwhile is not shown", async ({ page }) => {
   await signIn(page);
   let go;

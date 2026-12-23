@@ -4047,6 +4047,8 @@
 "Leave out the folders you do not need, or raise the limit.": "Escludi le cartelle che non servono, oppure alza il limite.",
 "Read up to {0} pages": "Leggi fino a {0} pagine",
 "This source will read up to {0} pages.": "Questa fonte leggerà fino a {0} pagine.",
+"This address lists the pages of a site, it is not one of them: its type is “Sitemap or llms.txt”.": "Questo indirizzo elenca le pagine di un sito, non è una di loro: il suo tipo è «Sitemap o llms.txt».",
+"Choose that type": "Scegli questo tipo",
 "The start page leads to no other page. If the site has a sitemap, choose “Sitemap or llms.txt” as the type and enter its address.": "La pagina di partenza non porta a nessun'altra. Se il sito ha una sitemap, scegli il tipo «Sitemap o llms.txt» e scrivi il suo indirizzo.",
 "Folders to leave out": "Cartelle da non usare",
 "Tick what the answers do not need, such as the news of years ago. You can change it later, under Documents.": "Spunta quello che non serve alle risposte, ad esempio le notizie di anni fa. Puoi cambiarlo anche dopo, in Documenti.",
