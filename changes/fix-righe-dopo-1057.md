@@ -11,7 +11,7 @@
 ### Correzioni
 
 - **Canali:** nella finestra di un canale lo stato segue i campi compilati, come «Accendi»; un canale spento dice
-  «Spento», anche nell'elenco. «Prova» del simulatore ha l'icona di «Prova».
+  «Spento», anche nell'elenco. «Prova» del simulatore ha la stessa icona di «Prova» nelle altre liste.
 - **Configurazione rapida sul telefono:** «Scegli una delle opzioni.» ha sopra lo spazio della finestra.
 - **Finestre:** un campo raggiunto con Tab sotto il titolo della finestra compare con il suo nome.
 - **Server MCP sul tablet:** l'elenco non scorre più di lato; i nomi lunghi di strumenti e azioni vanno a capo dopo «_».

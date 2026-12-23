@@ -362,7 +362,8 @@ dialog:not(.sf-dialog)>.dlg-body :is(input,select,textarea){scroll-margin-top:2.
 fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:var(--space-3);display:grid;gap:10px}
 fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
 /* Several controls under one name, shown like a single field: name on top, no box, so it lines up with the fields beside it. */
-fieldset.field{border:0;padding:0;margin:0;min-width:0;display:grid;gap:5px;align-content:start}
+/* One column as wide as the field: a long word in a hint (an address, a header's name) wraps instead of widening it. */
+fieldset.field{border:0;padding:0;margin:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-content:start}
 fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.8125rem}
 .link-rows{display:grid;gap:8px}.link-rows:empty{display:none}
 /* The start-screen links: column headings over the rows, in the rows' own grid (widgets.js keeps the last cell as wide as

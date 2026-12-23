@@ -1305,7 +1305,7 @@ test("Knowledge, a source's answers: the two CSV buttons side by side, «Add an 
   }
 });
 
-test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
+test("Channels at 360 px, in Italian, text 100 and 125 %, and at 320 px, text 200 %: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const made = [];
   try {
@@ -1317,9 +1317,9 @@ test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint take
     await page.setViewportSize({ width: 1366, height: 900 });
     await signIn(page, { lang: "it" });
     await openPage(page, "channels");
-    await page.setViewportSize({ width: 360, height: 740 });
     const cdp = await page.context().newCDPSession(page);
-    for (const [widget, text] of made.flatMap((w) => [[w, 16], [w, 20]])) {
+    for (const [widget, width, text] of made.flatMap((w) => [[w, 360, 16], [w, 360, 20], [w, 320, 32]])) {
+      await page.setViewportSize({ width, height: 740 });
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
       // A phone's row shows its head only: opened, for its actions.
       const row = await openRow(shownPage(page).locator("tr", { hasText: widget.name }));
@@ -1341,7 +1341,7 @@ test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint take
           .filter(([x, edge]) => x.getBoundingClientRect().right > edge)
           .map(([x, edge]) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
       });
-      expect(past, `${widget.name}, text ${text} px`).toEqual([]);
+      expect(past, `${widget.name}, ${width} px, text ${text} px`).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(page.locator("dialog[open]")).toHaveCount(0);
     }
@@ -1595,7 +1595,7 @@ test.describe("on a tablet, upright and sideways", () => {
 
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
-  test("MCP servers on a touch tablet: the list does not scroll sideways and no tool name passes under the row's pinned buttons or is cut inside a piece that fits, 1024x768 and 820x1180, text 100 and 125 %", async ({ page, request }) => {
+  test("MCP servers on a touch tablet: the list does not scroll sideways and no tool name passes under the row's pinned buttons or is cut inside a piece that fits, 1024x768 and 820x1180, text 100 and 125 %, and 1180x820, text 100 %", async ({ page, request }) => {
     const names = ["prenota_appuntamento_cie", "richiedi_certificato_di_residenza", "verifica_stato_pagamento_tassa_rifiuti_online"];
     const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `touch${stamp().slice(-6)}`, title: "Righe touch desk", url: "http://127.0.0.1:9/mcp" } })).json();
     try {
@@ -1615,48 +1615,47 @@ test.describe("on a touch screen", () => {
       await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/mcp/);
       await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
       const row = shownPage(page).locator("tr", { hasText: "Righe touch desk" });
-      for (const [width, height] of [[1024, 768], [820, 1180]])
-        for (const text of [16, 20]) {
-          await page.setViewportSize({ width, height });
-          await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
-          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-          await expect(row).toBeVisible();
-          const at = await row.evaluate((tr) => {
-            const card = tr.closest(".card");
-            const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect().left;
-            const ends = [...tr.querySelectorAll("td[data-label] code")].map((c) => Math.max(...[...c.getClientRects()].map((r) => r.right)));
-            // A name breaks after its «_»: a piece of it («appuntamento_») drawn on two lines though it fits its column is a cut.
-            const cut = [...tr.querySelectorAll("td[data-label] code")].flatMap((c) => {
-              const nodes = [];
-              const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-              while (walker.nextNode()) nodes.push(walker.currentNode);
-              const at = (index) => {
-                let left = index;
-                for (const n of nodes) {
-                  if (left <= n.length) return [n, left];
-                  left -= n.length;
-                }
-              };
-              const s = getComputedStyle(c.closest("td"));
-              const room = c.closest("td").clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 10;
-              return [...c.textContent.matchAll(/[^_]+_*/g)]
-                .filter((m) => {
-                  const range = document.createRange();
-                  range.setStart(...at(m.index));
-                  range.setEnd(...at(m.index + m[0].length));
-                  const rects = [...range.getClientRects()].filter((r) => r.width > 0);
-                  return new Set(rects.map((r) => Math.round(r.top))).size > 1 && rects.reduce((sum, r) => sum + r.width, 0) <= room;
-                })
-                .map((m) => `${c.textContent}: ${m[0]}`);
-            });
-            return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned), cut };
+      for (const [width, height, text] of [[1024, 768, 16], [1024, 768, 20], [820, 1180, 16], [820, 1180, 20], [1180, 820, 16]]) {
+        await page.setViewportSize({ width, height });
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect(row).toBeVisible();
+        const at = await row.evaluate((tr) => {
+          const card = tr.closest(".card");
+          const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect().left;
+          const ends = [...tr.querySelectorAll("td[data-label] code")].map((c) => Math.max(...[...c.getClientRects()].map((r) => r.right)));
+          // A name breaks after its «_»: a piece of it («appuntamento_») drawn on two lines though it fits its column is a cut.
+          const cut = [...tr.querySelectorAll("td[data-label] code")].flatMap((c) => {
+            const nodes = [];
+            const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            const at = (index) => {
+              let left = index;
+              for (const n of nodes) {
+                if (left <= n.length) return [n, left];
+                left -= n.length;
+              }
+            };
+            const s = getComputedStyle(c.closest("td"));
+            const room = c.closest("td").clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 10;
+            return [...c.textContent.matchAll(/[^_]+_*/g)]
+              .filter((m) => {
+                const range = document.createRange();
+                range.setStart(...at(m.index));
+                range.setEnd(...at(m.index + m[0].length));
+                const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+                return new Set(rects.map((r) => Math.round(r.top))).size > 1 && rects.reduce((sum, r) => sum + r.width, 0) <= room;
+              })
+              .map((m) => `${c.textContent}: ${m[0]}`);
           });
-          const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
-          expect(at.coarse, where).toBe(true);
-          expect(at.sideways, where).toBeLessThanOrEqual(0);
-          expect(at.under, where).toBeLessThanOrEqual(0);
-          expect(at.cut, where).toEqual([]);
-        }
+          return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned), cut };
+        });
+        const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
+        expect(at.coarse, where).toBe(true);
+        expect(at.sideways, where).toBeLessThanOrEqual(0);
+        expect(at.under, where).toBeLessThanOrEqual(0);
+        expect(at.cut, where).toEqual([]);
+      }
     } finally {
       await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
     }
