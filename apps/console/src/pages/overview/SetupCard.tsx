@@ -11,6 +11,7 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { cn } from "@m-ai-a/ui/lib/utils";
 import { PageLink, type PageRef } from "../../links";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { useTiles } from "../../shell/TileGrid";
@@ -92,7 +93,7 @@ export function SetupCard() {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="flex flex-col gap-4">
+        <div className="@container/setup flex flex-col gap-4">
           {!all && setup.data.quickSetup && can("config:write") ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button asChild>
@@ -112,18 +113,20 @@ export function SetupCard() {
 }
 
 /**
- * The steps: the state in one column and the step in the next, in line whatever the length of the words; on a narrow
- * screen the state above its step; on a wide page side by side in even rows (app.css .setup-steps).
+ * The steps: the state in one column and the step in the next, in line whatever the length of the words, two by two
+ * where the card has room for it; on a narrow screen the state above its step, and what to do said for the next step
+ * only; on a wide page side by side in even rows (app.css .setup-steps).
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
   const { t } = useI18n();
   const { can } = useSession();
   const ref = useRef<HTMLOListElement>(null);
   useTiles(ref, 1, 16);
+  const next = steps.find((s) => !s.done);
   return (
-    <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3">
+    <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3 @4xl/setup:grid-cols-[auto_1fr_auto_1fr]">
       {steps.map((s) => (
-        <li key={s.id} data-step={s.id} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+        <li key={s.id} data-step={s.id} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid @4xl/setup:odd:pe-6">
           <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
             {s.done ? t("done") : t("to do")}
           </Badge>
@@ -136,7 +139,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
             ) : (
               <strong className="font-semibold">{t(s.title)}</strong>
             )}
-            {s.line ? <p className="text-sm break-words text-muted-foreground">{whole(t(s.line))}</p> : null}
+            {s.line ? <p className={cn("text-sm break-words text-muted-foreground", !s.done && s !== next && "max-sm:hidden")}>{whole(t(s.line))}</p> : null}
           </div>
         </li>
       ))}

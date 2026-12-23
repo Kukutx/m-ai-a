@@ -1677,7 +1677,8 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
     dlg.classList.add("narrow");
     // Leaving the page closes the dialog (see modal), which cancels.
     dlg.addEventListener("close", () => resolve(ok));
-    cancel.focus();
+    // The buttons are in view at any length (admin.css .confirm): long details are read from their beginning.
+    cancel.focus({ preventScroll: true });
   });
 }
 

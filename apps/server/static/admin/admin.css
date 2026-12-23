@@ -854,8 +854,9 @@ dialog.xwide{width:min(1240px,calc(100vw - 32px))}
 .examples-offer{margin-top:var(--space-3)}
 .steps+.examples-offer{padding-top:var(--space-3);border-top:1px solid var(--border)}
 .examples-offer p{margin:0 0 var(--space-2)}
+.confirm>.examples-list{margin-bottom:18px}
 .examples-list dl{margin:0 0 var(--space-2)}.examples-list dt{font-weight:600}.examples-list dd{margin:0 0 var(--space-2);color:var(--muted);overflow-wrap:anywhere}
-.examples-list p{margin:0 0 var(--space-2)}.examples-list ul{margin:0;padding-inline-start:20px}
+.confirm>.examples-list p{margin:0 0 var(--space-2)}.examples-list ul{margin:0;padding-inline-start:20px}
 /* overview: outcome tiles, daily chart, what needs a person */
 a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 @media (hover:hover){a.kpi:hover{border-color:var(--border-strong)}}
@@ -1037,6 +1038,9 @@ dialog>.top>.dlg-title{flex:1 1 auto;min-width:0}
 dialog>.top .dlg-sub{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-height:1.4;overflow-wrap:anywhere}
 .row.end{justify-content:flex-end}
 .confirm p{margin:4px 0 18px;line-height:1.5}
+/* The buttons stay in view under details longer than the window, with a line over them while there is more to read. */
+.confirm>.row.end{position:sticky;bottom:0;margin:calc(-1*var(--space-3)) calc(-1*var(--dlg-pad-x)) calc(-1*var(--dlg-pad-b));padding:var(--space-3) var(--dlg-pad-x) var(--dlg-pad-b);background:var(--panel);animation:more-above linear both;animation-timeline:scroll(nearest)}
+@keyframes more-above{0%,99%{box-shadow:0 -1px 0 var(--border)}100%{box-shadow:none}}
 /* Under the Resume question: what stays on the start screen (a lead, the notice in a box, other languages' notices),
    then where to remove it; the usual gap above the buttons. */
 .notice-stays{margin-bottom:18px}

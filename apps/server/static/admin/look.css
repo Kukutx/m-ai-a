@@ -321,6 +321,8 @@ td.row,.row-acts{--row-action-h:2.25rem}
 .page[data-route^="#/overview"] .steps>li>div{grid-column:2/-1;grid-row:2}
 .page[data-route^="#/overview"] .steps>li.done{color:var(--muted)}
 .page[data-route^="#/overview"] .steps>li.done>strong{font-weight:500}
+/* Two by two in a card with room for it (a laptop); from 1600 px in the even rows of the wide layout, below. */
+@container (min-width:48rem){.page[data-route^="#/overview"] .steps{grid-template-columns:repeat(2,minmax(0,1fr))}.page[data-route^="#/overview"] .steps>li{align-content:start}}
 @container (max-width:420px){.page[data-route^="#/overview"] .steps>li{grid-template-columns:22px minmax(0,1fr)}.page[data-route^="#/overview"] .steps>li>.badge{grid-column:2;grid-row:2;justify-self:start}.page[data-route^="#/overview"] .steps>li>div{grid-column:2;grid-row:3}}
 /* What needs a person: the count a small pill, the link quiet until pointed at. */
 .attention a{text-decoration:none;font-weight:500}
@@ -515,6 +517,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .page[data-route^="#/overview"] .steps>li{position:relative;padding:var(--space-3) 0;border-radius:0;background:none}
   .page[data-route^="#/overview"] .steps>li+li{border-top:1px solid var(--border)}
   .page[data-route^="#/overview"] .steps>li>a::after{content:"";position:absolute;inset:0}
+  /* What to do is said for the next step only: eight explanations would fill more than a screen. */
+  .page[data-route^="#/overview"] .steps>li:not(.done)~li:not(.done)>div{display:none}
   .page[data-route^="#/overview"] .steps>li>.badge{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
   /* A page's way back is as tall as a finger: its own room above and below its words counts in the step to what is around. */
   .rp-back{margin-block:calc(-1*var(--space-3)) var(--space-1)}
