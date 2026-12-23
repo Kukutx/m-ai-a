@@ -933,17 +933,17 @@ export class ChannelService {
         else await this.mediaToPerson(ctx, conv, r);
         continue;
       }
-      // A kind that is not words: one polite line, again in a new exchange (1.0.58, unreadDue). Words sent with it (a
-      // caption) are asked or passed on, and the line then says only that the attachment is not opened: once per
-      // conversation, as while the channel is off, where nothing is answered. The same line, not one that asks for words,
-      // when their words stand next to it; one for all the kinds of a burst. Never no line at all for such a photo: a Yes to
-      // an erasure typed after it would then be no doubt (act).
+      // A kind that is not words: one polite line, again in a new exchange (1.0.58, unreadDue). With words of theirs, sent
+      // with it (a caption, once per conversation) or next to it, the line says that those are answered: one for all the
+      // kinds of a burst, and only where the assistant answers, neither while a person has the chat nor while the channel is
+      // off (once per conversation too). Never no line at all for a photo next to words: a Yes to an erasure typed after it
+      // would then be no doubt (act).
       const group = UNREAD_GROUP[r.kind as UnreadKind] ?? "other";
       const caption = r.text?.trim() ?? "";
       const off = ctx.widget.paused_at && conv.mode !== "human";
       if (caption || off ? !ctx.t.told_kinds.includes(group) : await this.unreadDue(ctx, group)) {
         const t = (await this.texts(ctx)).channel;
-        const words = caption || (!off && (await wordsNextTo(i)));
+        const words = conv.mode !== "human" && !off && (caption || (await wordsNextTo(i)));
         if (!words) await this.queue(ctx, { source: `in:${r.id}:${group}`, kind: "unread", parts: [{ text: t.unread[group], convert: this.plain(ctx) }] });
         else if (await this.unreadDue(ctx, "words")) await this.queue(ctx, { source: `in:${r.id}:${group}:words`, kind: "unread", parts: [{ text: t.more.captionOnly, convert: this.plain(ctx) }] });
         await this.saveThread(ctx, { told_kinds: [...new Set([...ctx.t.told_kinds, group])] });

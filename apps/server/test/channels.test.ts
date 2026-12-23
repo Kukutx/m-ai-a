@@ -1523,6 +1523,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await next([photo("+390871"), voice("+390871"), msg("+390871", "All three?")], T.more.captionOnly, answer("All three?"));
       // A number is a choice, not words; and what a STOP drops is not answered.
       await next([photo("+390871"), msg("+390871", "7")], T.unread.image, answer("7"));
+      await next([msg("+390871", "9"), photo("+390871")], T.unread.image, answer("9"));
       await next([msg("+390871", "Never mind this"), photo("+390871"), msg("+390871", "Nor this"), msg("+390871", "STOP"), msg("+390871", "8")], T.unread.image, T.stopped, answer("8"));
       // Alone, and the question once the line has gone.
       await next([photo("+390871")], T.unread.image);

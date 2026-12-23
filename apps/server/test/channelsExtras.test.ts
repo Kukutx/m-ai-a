@@ -2754,6 +2754,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
         ["+391413", (a: string) => [photo(a, 60), msg(a, "What does the permit cost?", ago(0.04)), yes(a, 20)], [T.more.captionOnly, T.more.eraseKept, "Answer to: What does the permit cost?", T.more.eraseConfirm]],
         // A command is no such words.
         ["+391414", (a: string) => [photo(a, 40), msg(a, "delete my data", ago(0.02))], [T.unread.image, T.more.eraseConfirm]],
+        ["+391415", (a: string) => [photo(a, 60), msg(a, "export", ago(0.04)), msg(a, "delete my data", ago(0.02))], [T.unread.image, expect.stringContaining("When is the office open?"), T.more.eraseConfirm]],
       ] as const) {
         const { t } = await askToErase(w, address);
         await sleep(100);
@@ -2989,6 +2990,40 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${t2.conversation_id} AND content = 'My photo'`).length === 1, 10_000, "words posted");
     expect(await sql`SELECT 1 FROM attachments WHERE conversation_id = ${t2.conversation_id}`).toHaveLength(0);
   }, 60_000);
+  it("says that written words are answered only where the assistant answers: not while a person has the chat, nor while the channel is off (1.0.58)", async () => {
+    simulatorLog.putMedia("photo-3", PNG, "image/png");
+    for (const [address, toPerson] of [["+391451", false], ["+391452", true]] as const) {
+      const w = await channelWidget(`Person and words desk, ${toPerson}`, {}, { attachmentsToPerson: toPerson });
+      const { conversation_id } = await askPerson(w, address);
+      const reply = (content: string) => admin("POST", `/conversations/${conversation_id}/reply`, { content, displayName: "Giulia" }, 201);
+      const got = async (n: number) => {
+        await waitFor(() => sentTo(w, address).length >= n, 10_000, `${n} texts to ${address}`);
+        await s.channels!.idle();
+        return sentTo(w, address);
+      };
+      const posted = (content: string) =>
+        waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${conversation_id} AND content = ${content}`).length === 1, 10_000, `«${content}» posted`);
+      await reply("Send me the form.");
+      const before = await got(4);
+      await play(w, [msg(address, null, { kind: "audio", ...ago(2) }), msg(address, "Here is the form", { kind: "image", media: { ref: "photo-3", mime: "image/png" }, ...ago(1) })]);
+      await posted("Here is the form");
+      // Taken, the photo has no line: it is with the person.
+      const first = [...before, T.unread.audio, ...(toPerson ? [] : [T.unread.image])];
+      expect(await got(first.length), address).toEqual(first);
+      await reply("And the other page?");
+      await got(first.length + 1);
+      await play(w, [msg(address, null, { kind: "image", ...ago(2) }), msg(address, "Is this the page?", ago(1))]);
+      await posted("Is this the page?");
+      expect(await got(first.length + 2), address).toEqual([...first, "Giulia: And the other page?", T.unread.image]);
+    }
+    const off = await channelWidget("Off and words desk");
+    await admin("POST", `/widgets/${off.id}/pause`, { mode: "notice" }, 200);
+    await play(off, [msg("+391453", "Is this the form?", { kind: "image" })]);
+    await waitFor(() => sentTo(off, "+391453").length >= 2, 10_000, "the line and the notice");
+    await s.channels!.idle();
+    expect(sentTo(off, "+391453")).toEqual([T.unread.image, EN.paused]);
+  }, 60_000);
+
   it("writes a channel's lines in the assistant's form of address (the Italian «Lei»), the usual form by default", async () => {
     const IT = messages("it");
     const LEI = messages("it", "formal");
