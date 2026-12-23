@@ -23,6 +23,7 @@ import { partialRead, listWords } from "../../knowledge/syncWords";
 import { useSupport } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
+import { loadRenderer } from "../../shell/AnswerText";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { MomentText } from "../../shell/MomentText";
@@ -60,6 +61,8 @@ export function KnowledgePage() {
     refetchInterval: (q) => (q.state.data?.some(busy) ? POLL_MS : false),
   });
   const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) });
+  // The window of the verified answers opens with their words, not their signs first.
+  React.useEffect(() => void loadRenderer(), []);
   const [open, setOpen] = React.useState<Open>(null);
   /** The control a dialog was opened from, which gets focus back when it closes (a menu entry is gone by then). */
   const opener = React.useRef<HTMLElement | null>(null);
