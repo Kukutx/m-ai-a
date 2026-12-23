@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ audit log
 import { allowed } from "../lib/auth.js";
 import { actionLabel, knownAction, RESOURCES } from "../lib/auditLabels.js";
-import { filterField } from "../lib/filters.js";
+import { filterField, filterPanel } from "../lib/filters.js";
 import { tx } from "../lib/i18n.js";
 import { api, busy, errorNotice, fmtDate, h, headRow, modal, helpLine } from "../lib/ui.js";
 
@@ -177,7 +177,20 @@ export async function auditLog(main) {
     t = setTimeout(() => void load(true), 300);
   };
   filter.oninput = later;
-  for (const el of [kind, from, to]) el.onchange = () => load(true);
+  // On a phone the kind and the days are behind «Filters», beside the search, as in the Inbox.
+  const filtersBox = h(
+    "div",
+    { class: "filter-panel" },
+    h("label", { class: "check" }, tx("What was changed"), kind),
+    // The two ends of one period: on a narrow window they go to the next line together.
+    h("div", { class: "filter-days" }, h("label", { class: "check" }, tx("From"), from), h("label", { class: "check" }, tx("To"), to)),
+  );
+  const filtersControl = filterPanel(filtersBox);
+  for (const el of [kind, from, to])
+    el.onchange = () => {
+      filtersControl.setCount([kind.value, from.value || to.value].filter(Boolean).length);
+      load(true);
+    };
 
   // The first entries before the page is drawn, as on every page: drawn empty first, its table moved when they came.
   await load(true);
@@ -186,14 +199,14 @@ export async function auditLog(main) {
     h(
       "div",
       { class: "row filters", style: "margin-bottom:12px" },
-      h("label", { class: "check" }, tx("What was changed"), kind),
-      // The two ends of one period: on a narrow window they go to the next line together.
-      h("div", { class: "filter-days" }, h("label", { class: "check" }, tx("From"), from), h("label", { class: "check" }, tx("To"), to)),
+      filtersBox,
       filterField(tx("Name or ID of what was changed"), filter),
+      filtersControl.button,
     ),
     status,
     card,
   );
+  filtersControl.listen();
 }
 
 /** One entry in words, with the full record (request body, address, IDs) folded away. */
