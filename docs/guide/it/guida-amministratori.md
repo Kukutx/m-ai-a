@@ -348,6 +348,8 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 
 Finché nessun assistente la usa, la riga della fonte dice in arancione **Nessun assistente la usa**. **Scegli l'assistente**, lì accanto, rimedia subito; lo stesso elenco è in **Assistenti → Modifica → Fonti**.
 
+Se poi correggi l'indirizzo o il numero di pagine con **Modifica**, la rilettura parte da sola: «Salvato. Rilettura in corso.» Se la fonte si sta già aggiornando, parte alla fine. Fino ad allora le risposte usano le pagine lette prima, e se il nuovo indirizzo non si può leggere restano quelle. Cambiare solo il nome, la descrizione o chi può leggerla non fa rileggere nulla.
+
 ### Caricare file
 
 1. **Aggiungi una fonte**, tipo **Documenti caricati**, scegli l'assistente che deve usarla e premi **Aggiungi**. Si apre subito il caricamento.
@@ -407,7 +409,7 @@ Quando l'elenco è davvero più corto (per esempio dati da eliminare per legge a
 
 Una fonte **Sitemap o llms.txt** protegge le sue pagine allo stesso modo: se il file elenca all'improvviso meno della metà delle pagine dell'ultimo aggiornamento completo (un sito che invia un elenco troncato appare uguale), non viene eliminato nulla, lo stato è **elenco da accettare**, la riga sotto dice quante pagine elenca ora e quante prima, e la **Panoramica** lo mostra in **Stato e previsioni**. Se il sito ha davvero meno pagine, **Accetta l'elenco più corto** funziona come per le fonti API (sopra).
 
-Anche un **sito web** tiene le sue pagine finché qualcuno conferma, quando all'improvviso ne ha meno della metà o la pagina di partenza non porta più a nessun'altra: succede quando il sito è in manutenzione, o quando per un po' mostra un avviso come «stiamo controllando il tuo browser». Apri il sito: se è tornato normale, premi **Aggiorna ora**; se ha davvero meno pagine, premi **Accetta l'elenco più corto**. Le pagine che il sito dichiara tolte, e quelle o le cartelle che hai scelto di non usare, non contano.
+Anche un **sito web** tiene le sue pagine finché qualcuno conferma, quando all'improvviso ne ha meno della metà o la pagina di partenza non porta più a nessun'altra: succede quando il sito è in manutenzione, quando per un po' mostra un avviso come «stiamo controllando il tuo browser», o quando in **Modifica** è stato scritto l'indirizzo di un altro sito, molto più piccolo. Apri il sito: se è tornato normale, premi **Aggiorna ora**; se ha davvero meno pagine, premi **Accetta l'elenco più corto**. Le pagine che il sito dichiara tolte, e quelle o le cartelle che hai scelto di non usare, non contano.
 
 Anche un aggiornamento che non è riuscito a leggere tutta la fonte non elimina nulla, tranne le pagine che ha trovato tolte dal sito (hanno risposto che non esistono più, o ora chiedono l'accesso): quelle vengono eliminate come in ogni aggiornamento, così una pagina ritirata per legge non aspetta una lettura completa. In quel caso la riga sotto lo **Stato** dice prima quante pagine sono state eliminate, e i motivi sotto dicono che non è stato eliminato nient'altro. Lo stato è **aggiornata in parte**, la riga sotto dice perché la lettura è stata parziale e cosa fare, e la **Panoramica** lo mostra in **Stato e previsioni**:
 

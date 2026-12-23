@@ -271,7 +271,7 @@ export function listWords(l) {
       none: lists,
       now,
       nowNone: now,
-      why: () => tx("Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now."),
+      why: () => tx("Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. If its address was changed, check that it is the right one. Accept only if the site really has fewer pages now."),
       exactly: () => tx("Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site."),
     };
   }
@@ -1054,6 +1054,13 @@ function syncSelect(current, feed = false) {
   return sel;
 }
 
+/** What a save did: a new address or reading setting has the source read again, at once or after the read running now (1.0.59). */
+function savedWords(saved, name) {
+  if (saved.reread === "queued") return tx("Saved. The source is being read again.");
+  if (saved.reread === "after_current") return tx("Saved. The new read starts when the one running now ends.");
+  return tx("Source “{0}” saved at {1}.", name, clock());
+}
+
 function sourceEdit(s) {
   const f = {
     name: h("input", { name: "name", value: s.name, required: true, maxlength: 200 }),
@@ -1083,10 +1090,11 @@ function sourceEdit(s) {
             const body = { name: f.name.value.trim(), ...(s.type === "suggestions" ? {} : { description: f.description.value.trim() || null }), access: access ? access.tags() : s.access };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
-            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
+            const saved = await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg);
+            if (!saved) return;
             dlg.close();
             route();
-            toast(tx("Source “{0}” saved at {1}.", body.name, clock()));
+            toast(savedWords(saved, body.name));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

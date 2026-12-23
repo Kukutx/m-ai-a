@@ -310,7 +310,7 @@ Since 1.0.52 the resources a form edits carry `revision`, an integer that goes u
 |---|---|---|
 | Widget | Pausing, resuming and a new identity secret leave it as it is; so do a channel's switch (its pause and resume) and its connection (`PUT /v1/admin/widgets/{id}/channel`, kept apart from the widget) | `PATCH /v1/admin/widgets/{id}` |
 | Assistant | Its `version`: every save raises it, also adding a source or a suggested question, restoring a version, and deleting a source, action, MCP server, playbook or (1.0.56) group it lists | `PATCH /v1/admin/assistants/{id}`, `POST /v1/admin/assistants/{id}/versions/{version}/restore` |
-| Knowledge source | Syncs and their results leave it as it is | `PATCH /v1/admin/sources/{id}` |
+| Knowledge source | Syncs and their results leave it as it is, also the sync a new address or setting queues (`reread`, 1.0.59) | `PATCH /v1/admin/sources/{id}` |
 | Verified answer | A save that changes nothing (the same question, answer and mark) keeps it; an import that replaces the answer raises it | `PUT /v1/admin/sources/{id}/answers` with `id` |
 | MCP server | Refreshing its tools and approving them leave it as it is | `PATCH /v1/admin/mcp-servers/{id}` |
 | Action, playbook | | `PATCH /v1/admin/actions/{id}`, `PATCH /v1/admin/playbooks/{id}` |

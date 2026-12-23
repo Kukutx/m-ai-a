@@ -39,6 +39,13 @@
 - **Knowledge: after adding a source for uploaded documents, the upload opens by itself.** The list calls that type
   *Uploaded documents*, as the form does, and the page without sources names files too.
 
+### Fixes
+
+- **Knowledge: a source whose address or reading settings are changed is read again by itself**, once, also when it is
+  changed while a read is running (then right after it). Before, the answers stayed on the old pages until the next
+  scheduled sync, or for good without a schedule. The old documents answer until the new read ends well. API: `reread` in
+  the answer of `PATCH /v1/admin/sources/{id}`.
+
 ## Per i clienti
 
 ### Novità
@@ -62,3 +69,9 @@
 - **Base di conoscenza:** un sito web che all'improvviso mostra molte meno pagine, ad esempio perché è in manutenzione,
   le conserva finché qualcuno conferma, come già le altre fonti.
 - **Base di conoscenza:** dopo aver aggiunto una fonte **Documenti caricati** si apre subito il caricamento dei file.
+
+### Correzioni
+
+- **Base di conoscenza:** quando si corregge l'indirizzo di una fonte, o quante pagine leggere, la rilettura parte da
+  sola, anche se in quel momento ne è in corso un'altra (parte appena quella finisce). Fino ad allora le risposte
+  continuano a usare le pagine lette prima.

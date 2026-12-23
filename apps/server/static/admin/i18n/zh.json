@@ -3922,7 +3922,6 @@
 "{0} pages were found on the site; the source holds {1} documents: nothing was removed.": "网站上找到 {0} 个页面；来源中有 {1} 个文档：未删除任何内容。",
 "1 page was found on the site; the source holds {0} documents. The next sync removes the documents of the pages it no longer finds.": "网站上找到 1 个页面；来源中有 {0} 个文档。下次同步会删除已找不到的页面的文档。",
 "{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.": "网站上找到 {0} 个页面；来源中有 {1} 个文档。下次同步会删除已找不到的页面的文档。",
-"Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now.": "请先打开网站：维护期间或检查访问者浏览器时，网站只显示一个页面。只有网站的页面确实变少时才接受。",
 "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "只会删除这些文档，否则一个也不删：如果届时同步会删除其他文档，或无法读取整个网站，则不删除。",
 "Which assistant should use it?": "由哪个助手使用？",
 "“{0}” is now used by {1}.": "“{0}”现在由{1}使用。",
@@ -3949,5 +3948,8 @@
 "added on {0}": "添加于 {0}",
 "last on {0}": "最近一次：{0}",
 "in 1 answer": "1 条回答",
-"in {0} answers": "{0} 条回答"
+"in {0} answers": "{0} 条回答",
+"Saved. The source is being read again.": "已保存，正在重新读取来源。",
+"Saved. The new read starts when the one running now ends.": "已保存。当前的读取结束后，会重新读取。",
+"Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. If its address was changed, check that it is the right one. Accept only if the site really has fewer pages now.": "请先打开网站：维护期间或检查访问者浏览器时，网站只显示一个页面。如果改过地址，请确认地址正确。只有网站的页面确实变少时才接受。"
 }

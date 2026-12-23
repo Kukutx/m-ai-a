@@ -2279,6 +2279,14 @@ export const KnowledgeSourcePatch = z
 export type KnowledgeSourcePatch = z.infer<typeof KnowledgeSourcePatch>;
 
 /**
+ * A source as saved by a patch (1.0.59). `reread`: the address or a setting a read uses changed, so the source is read
+ * again: `queued`, at once; `after_current`, when the read running now ends (it began with the old settings). Null when
+ * nothing a read uses changed.
+ */
+export const KnowledgeSourceSaved = KnowledgeSource.extend({ reread: z.enum(["queued", "after_current"]).nullable() });
+export type KnowledgeSourceSaved = z.infer<typeof KnowledgeSourceSaved>;
+
+/**
  * Read an API with these settings without saving anything (to check the mapping). Without
  * `config.headers`, the headers stored for `sourceId` are used.
  */

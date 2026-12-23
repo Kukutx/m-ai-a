@@ -30,6 +30,7 @@ import {
   KnowledgeSource,
   KnowledgeSourceInput,
   KnowledgeSourcePatch,
+  KnowledgeSourceSaved,
   SourceAddressCheck,
   SourceAddressCheckInput,
   SourceSyncInput,
@@ -694,8 +695,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, {
       method: "patch", path: "/v1/admin/sources/{id}", tag: A, summary: "Update a knowledge source",
-      description: `${REVISION_CHECK} Reads (syncs) and their results do not raise it.`,
-      auth: "admin", body: KnowledgeSourcePatch, response: { status: 200, schema: KnowledgeSource },
+      description:
+        `${REVISION_CHECK} Reads (syncs) and their results do not raise it. A new address or reading setting (\`url\`, \`maxPages\`, \`config\`, \`feed\`) has the source read again (1.0.59): ` +
+        "`reread` says whether at once or after the read running now, and is null when nothing a read uses changed. Until that read ends well, the documents stay as they are.",
+      auth: "admin", body: KnowledgeSourcePatch, response: { status: 200, schema: KnowledgeSourceSaved },
     },
     async (c, { body }) => {
       const saved = await updateSourceChecked(sql, writer(c), param(c, "id"), body);
@@ -704,7 +707,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (src.description && src.description !== before.description) await embedSourceDescriptions(s.ingest, { tenantId: tid(c), sourceId: src.id });
       // Who may read it, or its description, can change what answers suggested questions.
       await sourceChanged(sql, tid(c), src.id);
-      return c.json(toSource(src, s.secretsKey));
+      return c.json({ ...toSource(src, s.secretsKey), reread: saved.reread });
     });
 
   route(app, {

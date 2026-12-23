@@ -3922,7 +3922,6 @@
 "{0} pages were found on the site; the source holds {1} documents: nothing was removed.": "Sul sito sono state trovate {0} pagine; la fonte contiene {1} documenti: non è stato eliminato nulla.",
 "1 page was found on the site; the source holds {0} documents. The next sync removes the documents of the pages it no longer finds.": "Sul sito è stata trovata 1 pagina; la fonte contiene {0} documenti. Il prossimo aggiornamento elimina i documenti delle pagine che non trova più.",
 "{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.": "Sul sito sono state trovate {0} pagine; la fonte contiene {1} documenti. Il prossimo aggiornamento elimina i documenti delle pagine che non trova più.",
-"Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now.": "Prima apri il sito: quando è in manutenzione, o controlla il browser di chi entra, mostra una sola pagina. Accetta solo se ora ha davvero meno pagine.",
 "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere il sito per intero.",
 "Which assistant should use it?": "Quale assistente deve usarla?",
 "“{0}” is now used by {1}.": "«{0}» ora è usata da {1}.",
@@ -3949,5 +3948,8 @@
 "added on {0}": "aggiunto il {0}",
 "last on {0}": "l'ultima il {0}",
 "in 1 answer": "in 1 risposta",
-"in {0} answers": "in {0} risposte"
+"in {0} answers": "in {0} risposte",
+"Saved. The source is being read again.": "Salvato. Rilettura in corso.",
+"Saved. The new read starts when the one running now ends.": "Salvato. La rilettura parte alla fine di quella in corso.",
+"Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. If its address was changed, check that it is the right one. Accept only if the site really has fewer pages now.": "Prima apri il sito: quando è in manutenzione, o controlla il browser di chi entra, mostra una sola pagina. Se l'indirizzo è stato cambiato, controlla che sia quello giusto. Accetta solo se il sito ha davvero meno pagine."
 }

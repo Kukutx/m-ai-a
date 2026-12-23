@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { Logger } from "pino";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
-import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, setSourceStatus, type SourceRow } from "../db/store.js";
+import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, readSettings, setSourceStatus, type SourceRow } from "../db/store.js";
 import { isLastAttempt, STOPPED_ERROR, type JobRow } from "./jobs.js";
 import { apiScopeKey, isListSource, isLlmsTxt, listBaseline, listedBy, type ApiSyncState, type ListBaseline, type RefusedList } from "./apiSyncState.js";
 import type { SourceSyncError, SourceSyncNote } from "@m-ai-a/protocol";
@@ -843,6 +843,19 @@ async function documentsPrint(sql: Sql, tenantId: string, sourceId: string): Pro
   return `${r?.n ?? 0}:${r?.h ?? ""}`;
 }
 
+/**
+ * In the transaction that ends a read, after its status: queues one more when an address or setting it did not read with
+ * was saved meanwhile (whoever saved it found this read running and queued none), or a folder left out was put back. A
+ * save not yet in waits for this transaction and queues the read itself. Returns whether one follows.
+ */
+async function readAgainIfChanged(tx: Tx, source: SourceRow): Promise<boolean> {
+  const now = await getSource(tx, source.tenant_id, source.id);
+  if (!now) return false;
+  const foldersNow = now.left_out_folders ?? [];
+  if (readSettings(now) === readSettings(source) && (source.left_out_folders ?? []).every((f) => foldersNow.includes(f))) return false;
+  return queueSourceSync(tx, source.tenant_id, source.id);
+}
+
 async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: string, lease: LeaseGuard, run: AcceptanceRun | null): Promise<void> {
   const source = await getSource(deps.sql, tenantId, sourceId);
   if (!source) return acceptanceFailed(deps, tenantId, sourceId, run, "the source was deleted", true);
@@ -1263,7 +1276,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // maintenance) leads nowhere, and nothing failed. With most links behind a sign-in nothing is removed anyway.
       if (seen.size) {
         const blocked = skipped > attempted * 0.5 ? "most of the linked pages" : null;
-        await judgeList(seen.size, keepAll ? "the whole site" : blocked, false, { held: pagesToLose(heldBefore, scope, new Set([...seen, ...kept]), gone), alone: visited === 1 });
+        const alone = visited === 1;
+        await judgeList(seen.size, keepAll ? "the whole site" : blocked, false, { held: pagesToLose(heldBefore, scope, new Set([...seen, ...kept]), gone, alone), alone });
       }
     } else {
       let pages: string[];
@@ -1329,8 +1343,6 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     const healthy = failures <= attempted * 0.2 && skipped <= attempted * 0.5;
     let prune = !keepAll && healthy;
     let removed = 0;
-    /** A folder was put back while this sync ran without it: another one reads it. */
-    let readAgain = false;
     // Pruning and the final status are written under the lease, in one transaction.
     await lease.write(async (tx) => {
       // What is gone from the source goes with all its passages, however many.
@@ -1340,7 +1352,6 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // The folders left out go first, whatever this read found: they are no loss to protect from.
       await dropFolderDocuments(tx, sourceId);
       const back = await putBackMeanwhile(tx, sourceId, folders, foldersNow);
-      readAgain = folders.some((f) => !foldersNow.includes(f));
       const keep = [...seen, ...kept, ...back];
       // An acceptance is used once: taken off its job first. When another run of the job took it, that run
       // recorded it, and this sync does what it would do without it.
@@ -1388,9 +1399,9 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // api sources count their failed items among the notes; crawled pages that failed come first.
       const note = (source.type === "api" ? notes : [...(failures ? [`${failures} page(s) failed`] : []), ...notes]).join("; ").slice(0, 1000) || null;
       await setSourceStatus(tx, tenantId, sourceId, "succeeded", note);
+      await readAgainIfChanged(tx, source);
     });
     if (run) run.settled = true;
-    if (readAgain) await queueSourceSync(deps.sql, tenantId, sourceId);
     // Receivers learn when a sync removed documents because an admin accepted a shorter list.
     const acceptedShorterList = accept && outcome?.applied && prune ? { accepted: accept.items, items: outcome.items, lastComplete: outcome.lastComplete, removed } : undefined;
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "succeeded", pages: seen.size, failures, skipped, ...(acceptedShorterList ? { acceptedShorterList } : {}) }).catch(() => {});
@@ -1401,6 +1412,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let message = (isPrivateRefusal(err) ? privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS") : (err as Error).message).slice(0, 500);
     // An acceptance whose list was read ends here; otherwise its job tries again with it, until the last attempt.
     const ends = !run || run.settled ? null : outcome && err instanceof ApiListRefused ? outcome : run.attempt.last ? ({ applied: false, reason: "failed", items: null, lastComplete: null, error: message } as const) : null;
+    /** The settings changed meanwhile: another read follows, and this one, of the old ones, is not tried again. */
+    let follows = false;
     await lease.write(async (tx) => {
       // Taken off its job first, as in the final write; when another run of the job used it, this one failed as an ordinary sync.
       const mine = run && ends ? await takeAcceptance(tx, run) : false;
@@ -1414,12 +1427,14 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       const by = listedBy(source);
       const code = err instanceof ApiListRefused && by && by !== "website" ? ({ code: "list_empty", params: { listedBy: by } } as const) : syncErrorOf(err, source);
       await setSourceStatus(tx, tenantId, sourceId, "failed", message, code);
+      // An acceptance still to be used stays with its job, whose next attempt reads with the new settings.
+      if (!run || run.settled || ends) follows = await readAgainIfChanged(tx, source);
     });
     if (run && ends) run.settled = true;
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "failed", error: message }).catch(() => {});
     // A refused list would be refused again: its job ends here (the source says failed), so the list can be
     // accepted at once instead of after the attempts to come.
-    if (err instanceof ApiListRefused) return;
+    if (err instanceof ApiListRefused || follows) return;
     throw err;
   }
 }
@@ -1466,6 +1481,7 @@ async function syncFeed(deps: IngestDeps, source: SourceRow, lease: LeaseGuard):
       await lease.write(async (tx) => {
         await touchFeedItems(tx, tenantId, sourceId);
         await setSourceStatus(tx, tenantId, sourceId, "succeeded", state?.note ?? null);
+        await readAgainIfChanged(tx, source);
       });
     } else {
       // A popular list does not empty by itself: an empty one, or one with nothing usable, is a feed that is down.
@@ -1487,18 +1503,21 @@ async function syncFeed(deps: IngestDeps, source: SourceRow, lease: LeaseGuard):
         const saved: FeedSyncState | null = useful ? { key, pages: read.pages, print: stored.print, note } : null;
         await tx`UPDATE knowledge_sources SET sync_state = ${saved ? tx.json(saved as never) : null} WHERE tenant_id = ${tenantId} AND id = ${sourceId}`;
         await setSourceStatus(tx, tenantId, sourceId, "succeeded", note);
+        await readAgainIfChanged(tx, source);
       });
     }
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "succeeded", unchanged: read.unchanged, failures: 0, skipped: 0 }).catch(() => {});
   } catch (err) {
     if (err instanceof SyncLeaseLost) throw err;
     const message = (isPrivateRefusal(err) ? privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS") : (err as Error).message).slice(0, 500);
+    let follows = false;
     await lease.write(async (tx) => {
       if (await dropStaleItems(tx, tenantId, sourceId)) await feedChanged(tx, tenantId, sourceId);
       await setSourceStatus(tx, tenantId, sourceId, "failed", message, syncErrorOf(err, { url: source.url, config: feedSettingsOf(source) }));
+      follows = await readAgainIfChanged(tx, source);
     });
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "failed", error: message }).catch(() => {});
-    throw err;
+    if (!follows) throw err;
   }
 }
 
@@ -1663,14 +1682,19 @@ async function heldPages(sql: Sql, sourceId: string): Promise<HeldPage[]> {
 
 /**
  * What a website's pages are measured against (the shorter-list guard): the documents it held before the read (after a
- * site was made again at new addresses, the new ones are no loss), without those that may go unasked: outside the start
- * address in use now (a person narrowed it), and, of the ones not found again, those left out of the answers and those
- * the site itself says are gone. A page the site names at another address counts where it was read.
+ * site was made again at new addresses, the new ones are no loss), without those that may go unasked: on the same site
+ * outside the start address in use now (a person narrowed it), and, of the ones not found again, those left out of the
+ * answers and those the site itself says are gone. A page the site names at another address counts where it was read.
+ * Those of another site do count (its address was changed: a wrong one may answer too), and all of them when the start
+ * page led nowhere (`alone`).
  */
-function pagesToLose(before: HeldPage[], scope: ReturnType<typeof crawlScope>, found: Set<string>, gone: Set<string>): number {
-  return before.filter(
-    (d) => [d.external_id, ...d.read_at].some((u) => URL.canParse(u) && inScope(u, scope)) && (found.has(d.external_id) || (d.left_out === null && !(d.url && gone.has(d.url)))),
-  ).length;
+function pagesToLose(before: HeldPage[], scope: ReturnType<typeof crawlScope>, found: Set<string>, gone: Set<string>, alone: boolean): number {
+  const counts = (d: HeldPage) => {
+    const at = [d.external_id, ...d.read_at].filter((u) => URL.canParse(u));
+    if (at.some((u) => inScope(u, scope))) return true;
+    return at.length > 0 && (alone || !(d.read_at.length ? d.read_at : at).some((u) => new URL(u).origin === scope.origin));
+  };
+  return before.filter((d) => counts(d) && (found.has(d.external_id) || (d.left_out === null && !(d.url && gone.has(d.url))))).length;
 }
 
 /** How many of the pages left out one by one are not among `ids` (the pages this read found). */

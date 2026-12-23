@@ -2069,6 +2069,29 @@ export async function queueSourceSync(sql: Tx, tenantId: string, id: string, pay
   return rows.length > 0;
 }
 
+/** What a sync reads a source with. Its name, description, access and schedule are not among it: they change no page read. */
+export const readSettings = (s: Pick<SourceRow, "url" | "config" | "max_pages" | "secret_headers_enc">): string =>
+  JSON.stringify([s.url, s.config, s.max_pages, s.secret_headers_enc]);
+
+/**
+ * Has a crawled source read again with the settings just saved, in the transaction that saves them. One read, however
+ * many saves: a failed read waiting to be tried again is brought forward instead of adding one, a queued read takes the
+ * settings when it starts, and a running one queues the next at its end (knowledge/ingest.ts). Returns whether the read
+ * starts now or after the one running.
+ */
+export async function queueReread(tx: Tx, source: Pick<SourceRow, "id" | "tenant_id" | "status">): Promise<"queued" | "after_current"> {
+  if (source.status === "running") return "after_current";
+  if (source.status === "queued") return "queued";
+  const [waiting] = await tx`
+    UPDATE jobs SET run_after = now(), updated_at = now() WHERE id = (
+      SELECT id FROM jobs WHERE tenant_id = ${source.tenant_id} AND type = 'ingest_source' AND status = 'queued' AND payload->>'sourceId' = ${source.id}
+      ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+    RETURNING id`;
+  if (waiting) await setSourceStatus(tx, source.tenant_id, source.id, "queued");
+  else await queueSourceSync(tx, source.tenant_id, source.id);
+  return "queued";
+}
+
 /** `syncError`: why a failed sync failed, as a code with its figures (kept only with `failed`; see SourceSyncError). */
 export async function setSourceStatus(
   sql: Tx,
