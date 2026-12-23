@@ -15,6 +15,8 @@
   view.
 - **Overview, Model types: a model that is not configured says so** in its label. Only the label's colour told it, and a
   hover.
+- **Side menu, in Windows contrast themes:** folded to its icons it shows who is «Away» with the dot on their picture, which
+  was missing; its edge in use has the theme's colour instead of the console's.
 
 ## Per i clienti
 
@@ -33,3 +35,5 @@
 - **Finestre:** passando con Tab a una casella di testo più alta della finestra, la finestra resta ferma quando il nome e
   l'inizio della casella si vedono già.
 - **Panoramica, Tipi di modello:** un modello non configurato lo dice a parole, non più solo con il colore.
+- **Menu laterale, con i temi a contrasto di Windows:** ridotto alle icone, mostra il punto di chi è assente; il
+  bordo che si trascina prende il colore del tema.

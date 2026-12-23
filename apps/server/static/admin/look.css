@@ -151,7 +151,10 @@
 @media (min-width:901px) and (forced-colors:active){
   .side-edge::before,.side-edge>[role=separator]::before{forced-color-adjust:none}
   .side-edge>[role=separator]::before{background:ButtonBorder}
-  .side-edge:is(:hover,:has(:focus-visible))::before,[data-pulling] .side-edge::before{background:Highlight!important}
+  .side-edge:is(:hover,:has(:focus-visible))::before,[data-pulling] .side-edge::before,
+  .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:Highlight!important}
+  /* The dot of who is away on the rail is a fill with a ring, which the theme drops: in the words' colour, and its ground. */
+  [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
   [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
