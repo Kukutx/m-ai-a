@@ -7,7 +7,8 @@
   a ring is a thin circle, thick as far as its share goes. Without a contrast theme nothing changes.
 - **New console (preview): status dots and a pressed «Show» are visible in Windows contrast themes.** The dot before
   «Running» or «To do» was missing and left a gap, and the password's «Show» looked the same pressed and not. Tooltips,
-  menus and the box of a chart's day have a solid ground and an edge there whatever their look elsewhere.
+  menus and the box of a chart's day have a solid ground and an edge there whatever their look elsewhere. On the side menu
+  folded to its icons the dot of who is «Away» shows, and the menu's edge in use has the contrast theme's colour.
 - **New console (preview): icons and menus read in Windows contrast themes.** Icons in menus, in the side menu and in lists to
   choose from kept the console's grey or red, down to 2.3:1; now they have the colour of the words beside them. The line
   between a menu's groups, which disappeared, shows.
@@ -32,15 +33,15 @@
   L'anello di una percentuale è un cerchio sottile che diventa spesso fin dove arriva il valore, quindi si distingue
   subito se è vuoto o quasi. Senza un tema a contrasto non cambia nulla.
 - **Nuova console (anteprima): con i temi a contrasto di Windows si vedono i punti di stato e «Mostra» premuto.** Torna il
-  punto accanto agli stati, per esempio «Attivo», e si capisce se la password è mostrata. Senza un tema a contrasto non
-  cambia nulla.
+  punto accanto agli stati, per esempio «Attivo», e si capisce se la password è mostrata. Si vede anche il punto di chi è
+  assente, con il menu laterale ridotto alle icone. Senza un tema a contrasto non cambia nulla.
 - **Nuova console (anteprima): con i temi a contrasto di Windows si leggono anche le icone e i menu.** Le icone dei menu e
   degli elenchi hanno il colore delle parole accanto, e tra i gruppi di un menu si vede di nuovo la linea. Senza un tema a
   contrasto non cambia nulla.
 - **Nuova console (anteprima): in Panoramica, sotto «Tipi di modello», si legge quali modelli non sono configurati.** Prima
   lo diceva solo il colore dell'etichetta.
 - **Nuova console (anteprima): il riquadro con i valori di un giorno del grafico è come i suggerimenti e i menu:** chiaro
-  nella console chiara, scuro in quella scura. Prima era il contrario. Il punto colorato c'è solo accanto ai valori che il
+  nella console chiara, scuro in quella scura. Prima era il contrario. Il segno colorato c'è solo accanto ai valori che il
   grafico disegna: «Risolte dall'assistente» non ha una linea e non lo ha più.
 - **Nuova console (anteprima): nella legenda del grafico e nel riquadro di un giorno i due valori si distinguono anche senza
   colori.** Il segno ha la forma che si vede nel grafico: pieno per l'area, una lineetta per la linea. Si vede anche in stampa.

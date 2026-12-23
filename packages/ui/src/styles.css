@@ -251,7 +251,9 @@
       background: ButtonBorder;
     }
     &:is(:hover, :has(:focus-visible))::before,
-    [data-pulling] &::before {
+    &:is(:hover, :has(:focus-visible)) > [role="separator"]::before,
+    [data-pulling] &::before,
+    [data-pulling] & > [role="separator"]::before {
       background: Highlight;
     }
   }
@@ -431,8 +433,10 @@
   [data-slot="radio-group-indicator"] svg {
     fill: currentColor;
   }
-  /* The dot before a status label's words is a fill, and so is the line between a menu's groups. */
+  /* The dot before a status label's words is a fill, and so are the one on a person's picture and the line between a
+     menu's groups. */
   [data-slot="badge"] > span[aria-hidden="true"]:empty,
+  [data-slot="state-dot"],
   [data-slot="dropdown-menu-separator"],
   [data-slot="separator"],
   [data-sidebar="separator"] {

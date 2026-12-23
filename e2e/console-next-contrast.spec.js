@@ -602,6 +602,56 @@ test("a contrast theme: a tooltip and the box of a chart's day have an edge", as
   expect(wrong).toEqual([]);
 });
 
+test("a contrast theme: on the side menu folded to its icons, its edge reads at rest and in use, and so does a person's state", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const blank = await reader(context);
+  const wrong = [];
+  // Someone who is away for visitors: beside the icons only the dot on their picture says it.
+  await page.route("**/v1/admin/me", async (route) => {
+    const response = await route.fetch();
+    return response.ok() ? route.fulfill({ response, json: { ...(await response.json()), type: "user", name: "Example person", email: "person@example.org" } }) : route.fulfill({ response });
+  });
+  await page.route("**/v1/admin/me/presence", (route) => route.fulfill({ json: { answers: true, away: true, awaySince: "2026-01-01T09:00:00.000Z" } }));
+  const dot = page.locator('[data-slot="sidebar"] [data-slot="state-dot"]');
+  const edge = page.getByRole("separator", { name: "Menu width" });
+  /** The grip and the line along the edge, and the contrast theme's colours for one at rest and one in use. */
+  const seen = () =>
+    edge.evaluate(async (el) => {
+      const sheet = document.body.appendChild(document.createElement("i"));
+      sheet.style.cssText = "forced-color-adjust: none; color: ButtonBorder; background-color: Highlight";
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      await Promise.all(el.parentElement.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
+      const { color: rest, backgroundColor: use } = getComputedStyle(sheet);
+      sheet.remove();
+      const [grip, line] = [el, el.parentElement].map((one) => getComputedStyle(one, "::before").backgroundColor);
+      return { grip, line, rest, use };
+    });
+  const pulled = (on) => page.evaluate((on) => document.documentElement.toggleAttribute("data-pulling", on), on);
+  const reached = async () => {
+    await dot.locator("xpath=ancestor::button").focus();
+    await page.keyboard.press("Tab");
+    await expect(edge).toBeFocused();
+  };
+  await signIn(page, "/console/widgets");
+  await page.locator('[data-slot="sidebar-fold"]').click();
+  for await (const where of choices(page, "/console/widgets", dot)) {
+    for (const what of await unreadDots(page, blank, dot)) wrong.push(`the person's state, ${where}: ${what}`);
+    const at = await seen();
+    if (at.grip !== at.rest) wrong.push(`the edge at rest, ${where}: its grip is ${at.grip}, not ${at.rest}`);
+    for (const [how, on, off] of [
+      ["pulled", () => pulled(true), () => pulled(false)],
+      ["under the pointer", () => edge.hover(), () => page.mouse.move(700, 0)],
+      ["with the keyboard on it", reached, () => edge.blur()],
+    ]) {
+      await on();
+      const { grip, line, use } = await seen();
+      if (grip !== use || line !== use) wrong.push(`the edge ${how}, ${where}: its grip is ${grip} and its line ${line}, not ${use}`);
+      await off();
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+
 test("a contrast theme: an icon reads as the words beside it, and the line between two groups shows", async ({ page, context }) => {
   test.setTimeout(180_000);
   const blank = await reader(context);
