@@ -649,7 +649,9 @@ export async function retrieve(
   const ownFilter = (c: Candidate) =>
     // Word forms' hits are filtered already. With a similarity threshold, keyword hits must cover the question too, so an
     // off-topic question finds nothing; without vectors, weak keyword matches (e.g. a single common word) are dropped.
-    !!formsFound || (vector.length > 0 && !minSimilarity) || coversTerms(c, queryTokenSet);
+    // Beside vectors without a threshold one word of the question is enough, but as written: a tax office's page holds
+    // "tributi", and no answer to "tributo di soggiorno" (tourist tax).
+    !!formsFound || (vector.length > 0 && !minSimilarity && termsHeld(c, queryTokenSet, undefined, termMatches) > 0) || coversTerms(c, queryTokenSet);
   add(own, ownFilter);
   // The glossary's hits that cover the question through it: given after the question's own passages (below).
   const glossary = await glossaryP;

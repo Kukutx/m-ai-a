@@ -6,8 +6,9 @@
   what it asks of it (hours, cost, documents…) half, words without a topic nothing, and a word in the page's title
   twice. A word is also searched in its other number ("orario" and "orari"). In every language; nothing to configure and
   nothing indexed again ([knowledge guide](docs/knowledge.md)).
-  - A page that shares only words without a topic with the question is no longer found. The other number of a word is
-    not enough alone: "tassa di soggiorno" (tourist tax) does not find "Tasse universitarie" (university fees).
+  - A page that shares only words without a topic with the question is no longer found. In a question of several words,
+    the other number of one of them is not enough: the words of "tassa di soggiorno" (tourist tax) do not find "Tasse
+    universitarie" (university fees). A question of one word finds its other number: "tassa" finds that page.
   - A verified answer goes before a page for its question's words only when more than half of its question is asked: "Is
     the old town permit valid for motorbikes?" no longer answers "old town permit" in the page's place.
 
@@ -26,14 +27,14 @@
 
 ### Modifiche
 
-- **La ricerca per parole mette per prima la pagina giusta.** Con domande brevi come «orari biblioteca» poteva comparire
-  prima una pagina che ripete la parola «orari», o un testo lungo che cita l'ufficio. Ora viene prima la pagina che
-  contiene di più di ciò che si chiede, a cominciare da quella intitolata all'ufficio o al servizio. Non c'è nulla da
-  impostare.
+- **La ricerca per parole mette per prima la pagina che contiene di più di ciò che si chiede.** Con domande brevi come
+  «orari biblioteca» poteva comparire prima una pagina che ripete la parola «orari», o un testo lungo che cita la
+  biblioteca. Ora le parole nel titolo della pagina contano il doppio, e una parola vale anche al singolare o al plurale
+  («orario» e «orari»). Non c'è nulla da impostare.
 
 ### Correzioni
 
-- **Le domande brevi di seguito trovano anche le pagine con un titolo lungo.** Per esempio «e il permesso ZTL?» dopo una
-  domanda su un altro servizio trova la pagina «Richiedere permesso di accesso ad area ZTL». Se la domanda può riferirsi
-  a più servizi («e il rimborso?»), l'assistente continua a dire che non ha trovato nulla, invece di rispondere con la
-  pagina di un altro servizio.
+- **Le domande brevi di seguito trovano più spesso le pagine con un titolo lungo.** Per esempio «e il permesso ZTL?» dopo
+  una domanda su un altro servizio trova la pagina «Richiedere permesso di accesso ad area ZTL». Se la domanda può
+  riferirsi a più servizi («e il rimborso?»), l'assistente continua a dire che non ha trovato nulla, invece di rispondere
+  con la pagina di un altro servizio.

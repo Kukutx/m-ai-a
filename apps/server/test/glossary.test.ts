@@ -771,6 +771,16 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     );
   });
 
+  it("keeps a page that holds the glossary's term in its other number above a page named only by the alternative", async () => {
+    const t = await tenant([
+      { title: "Mensa", content: "Il modulo di iscrizione alla mensa si consegna a scuola." },
+      { title: "Ufficio refezione scolastica", content: "Il modulo di iscrizione si invia online." },
+    ]);
+    const q = "modulo iscrizione online mense";
+    expect((await t.save([group(["mense", "refezione scolastica"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, q)).map((x) => x.replace(/^\+/, ""))).toEqual(["Mensa", "Ufficio refezione scolastica"]);
+  });
+
   it("never lets a page named only by a broader term of the group go above the page holding the term asked, whatever words they share", async () => {
     const t = await tenant([
       {

@@ -101,6 +101,26 @@ describe.skipIf(!DB)("a search that is unsure (postgres)", () => {
     expect((await desk("come prendere un appuntamento all'anagrafe")).found).toEqual(["registry", "office"]);
   });
 
+  it("does not take a page for the other number of one word beside a search by meaning without a threshold", async () => {
+    // The questions are close in meaning to the notices, more than a search keeps: only their words find the other pages.
+    const meaning: EmbeddingModel = { ...pages, id: "meaning", embed: async (texts) => texts.map((t) => (t.includes("allo sportello") ? [0, 1, 0] : [1, 0, 0])) };
+    const notices = Array.from({ length: 30 }, (_, i): Page => [`n${i}`, `Avviso ${i}`, `Testo dell'avviso ${i}.`]);
+    const offices: readonly Page[] = [
+      ["taxes", "Ufficio tributi", "I tributi comunali si pagano online o allo sportello."],
+      ["exams", "Esami universitari", "Gli esami si prenotano dal portale o allo sportello."],
+    ];
+    const find = await site("Meaning", [...notices, ...offices], meaning);
+    const asked = async (question: string) => {
+      const { found, quoted } = await find(question, { embeddings: meaning });
+      expect(found.some((k) => k.startsWith("n")), question).toBe(true);
+      return { found: found.filter((k) => !k.startsWith("n")), quoted };
+    };
+    for (const question of ["tributo di soggiorno", "esame del sangue"]) expect(await asked(question), question).toEqual({ found: [], quoted: [] });
+    // One word of the question as written is enough here, and so is the whole question in its other number.
+    expect((await asked("tributi per affitto garage")).found).toEqual(["taxes"]);
+    expect((await asked("tributo")).found).toEqual(["taxes"]);
+  });
+
   it("still answers a long question whose page holds two words of its subject", async () => {
     expect((await town("vivo da sola posso pagare meno la tassa sui rifiuti?")).quoted[0]).toBe("tari");
   });
