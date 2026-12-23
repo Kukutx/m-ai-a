@@ -631,6 +631,20 @@ test("a press on a view counts also when its number changes before the button is
   await expect(row(page, id)).toBeVisible();
 });
 
+for (const [what, asks, left] of [["changes", true, "2"], ["goes, nobody waiting any more", false, ""]])
+  test(`a press on the menu's number counts also when it ${what} before the button is let go`, async ({ page, request }) => {
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE handoff_at IS NOT NULL`);
+    const [id] = await waitingAlready(1);
+    await signInAs(page, "agent");
+    await page.goto("/admin/#/conversations");
+    const number = page.locator('.nav [data-view="inbox"] .nav-count > [aria-hidden]');
+    await expect(number).toHaveText("1");
+    await page.waitForTimeout(2200);
+    await pressedMeanwhile(page, number, /\/v1\/admin\/conversations\?.*limit=200/, async () => (asks ? (await visitor(request)).asks() : takenBy(request, id)));
+    await expect(page).toHaveURL(/#\/inbox/);
+    await expect(number).toHaveText(left);
+  });
+
 test("a press on a figure of Overview counts also when it changes before the button is let go", async ({ page, request }) => {
   await waitingAlready(1, { minutes: 90 });
   await signInAs(page, "analyst");
