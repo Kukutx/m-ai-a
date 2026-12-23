@@ -1197,6 +1197,25 @@ test.describe("the provider console's customers", () => {
         expect(read.short, JSON.stringify(read)).toBeLessThanOrEqual(1);
       });
 
+    test("390 px: an operator without two-step verification says so in a label of one line, its name before it", async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/operators");
+      const badges = page.getByRole("list", { name: "Operatori del fornitore" }).locator("[data-slot=badge]").filter({ hasText: "Non attivata" });
+      await expect(badges.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const seen = await badges.evaluateAll((all) =>
+        all.map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const lines = new Set([...range.getClientRects()].filter((r) => r.width > 10).map((r) => Math.round(r.top))).size;
+          return { lines, words: el.textContent.trim(), before: el.parentElement.textContent.replace(el.textContent, "").trim() };
+        }),
+      );
+      for (const one of seen) expect(one).toEqual({ lines: 1, words: "Non attivata", before: "Verifica in due passaggi:" });
+    });
+
     test("360 px: an address among the provider's details breaks after a sign", async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 780 });
       await asOperator(page);

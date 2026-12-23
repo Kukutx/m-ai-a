@@ -96,10 +96,13 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       line: true,
       glance: (o) =>
         o.secondFactors.length ? null : (
-          <Badge variant="attention">
-            <BadgeDot />
-            {t("Two-step verification")}: {t("Not set up")}
-          </Badge>
+          <>
+            {t("Two-step verification")}:{" "}
+            <Badge variant="attention">
+              <BadgeDot />
+              {t("Not set up")}
+            </Badge>
+          </>
         ),
       cell: (o) =>
         o.secondFactors.length ? (

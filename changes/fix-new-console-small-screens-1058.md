@@ -51,7 +51,8 @@
 - **The new console (preview): in the provider's pages the bars of today's use are all as long, a customer's four figures
   stand on one line,** and in the customers' cards the use stands beside the activity or under it, alike in every card.
   Why an access was asked for is read whole under its row, and what stands under a row shares all its width: «3700
-  conversations» was on two lines beside half a row left empty.
+  conversations» was on two lines beside half a row left empty. On a phone an operator's missing verification is a label
+  of one line, after its name.
 
 ## Per i clienti
 
