@@ -16,10 +16,10 @@ export function filterField(name, control, { short = false } = {}) {
 /** A panel of filters whose choice opens the page again: it is open there too, with the focus where it was. */
 let chosen = null;
 let panels = 0;
-// Another page meanwhile (the phone's Back): the panel is closed when the first one opens again.
-addEventListener("hashchange", () => {
+/** Another page meanwhile (the phone's Back): the panel is closed when the first one opens again. */
+const elsewhere = () => {
   if (chosen && chosen.page !== currentPage()) chosen = null;
-});
+};
 
 /**
  * «Filters», one control on every page (1.0.58): the button says how many are on, and opens the panel over the list, which
@@ -79,7 +79,9 @@ export function filterPanel(panel, { page = null, count = 0, open = false, onSho
   const fields = () => [...panel.querySelectorAll("select,input")];
   if (page)
     panel.addEventListener("change", (e) => {
-      if (isOpen()) chosen = { page, field: fields().indexOf(e.target), at: Date.now() };
+      if (!isOpen()) return;
+      chosen = { page, field: fields().indexOf(e.target), at: Date.now() };
+      addEventListener("hashchange", elsewhere);
     }, true);
   return {
     button,
