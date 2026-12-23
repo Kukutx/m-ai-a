@@ -1571,6 +1571,12 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       expect(booked()).toBe(1);
       // Now they have read it.
       await waitFor(async () => !(await sql`SELECT 1 FROM channel_outbound WHERE widget_id = ${w.id} AND state <> 'sent'`).length, 10_000, "the sent answers");
+      // Days later too: what was sent is remembered as long as the conversation, whatever the clean-up deletes.
+      await sql`UPDATE channel_outbound SET created_at = created_at - interval '10 days', sent_at = sent_at - interval '10 days' WHERE widget_id = ${w.id}`;
+      await sql`UPDATE channel_inbound SET created_at = created_at - interval '10 days' WHERE widget_id = ${w.id}`;
+      await purgeExpired(sql, 30);
+      await s.channels!.expireKept();
+      expect(await sql`SELECT 1 FROM channel_inbound WHERE widget_id = ${w.id}`).toHaveLength(0);
       await play([msg("+390091", "Book a slot")], to);
       await waitFor(() => sentTo("+390091", w.id).length === 3, 10_000, "the third answer");
       expect(booked()).toBe(2);
