@@ -16,8 +16,10 @@ const alert = (page) =>
 const placed = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
 /**
- * What of the open window lies under the alert, in part or whole: all that is pressed there (`buttons`: buttons, links,
- * folds, lists, boxes to tick with their words), and its words. `room`: the free height under or over the window.
+ * What of the open window lies under the alert, in part or whole: all that is pressed there (`buttons`), of which its
+ * buttons and links (`pressed`; the rest are folds, lists, boxes to tick with their words), and its words. `room`: the
+ * free height under or over the window. `free`: some place for an alert of this height lies on nothing that is pressed,
+ * looked for at every height of the screen, with 12 px left below it but at the lowest.
  */
 const under = (page) =>
   page.evaluate(() => {
@@ -35,10 +37,20 @@ const under = (page) =>
     const over = (r) => r.right - r.left > 1 && r.bottom - r.top > 1 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
     const own = [...dlg.querySelectorAll("*")].filter((el) => !host.contains(el) && el.checkVisibility());
     const name = (el) => el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40);
-    const buttons = own.filter((el) => el.matches("button:not(.hint-more), a[href], summary, select, [role=button], [role=option], input:is([type=checkbox], [type=radio], [type=file]), label:has(input:is([type=checkbox], [type=radio]))"));
+    const PRESSED = "button:not(.hint-more), a[href], [role=button]";
+    const buttons = own.filter((el) => el.matches(`${PRESSED}, summary, select, [role=option], input:is([type=checkbox], [type=radio], [type=file]), label:has(input:is([type=checkbox], [type=radio]))`));
+    const taken = buttons.map(shows).filter((r) => r.right - r.left > 1 && r.bottom - r.top > 1 && r.left < t.right && r.right > t.left);
+    // Never lower than where it stands with nothing in its way.
+    const set = host.style.bottom;
+    host.style.removeProperty("bottom");
+    const lowest = host.getBoundingClientRect().bottom;
+    host.style.bottom = set;
+    const tops = Array.from({ length: Math.max(0, Math.floor(lowest - t.height) + 1) }, (_, i) => lowest - t.height - i);
     return {
       inWindow: dlg.contains(host),
       buttons: buttons.filter((el) => over(shows(el))).map(name),
+      pressed: buttons.filter((el) => el.matches(PRESSED) && over(shows(el))).map(name),
+      free: tops.some((top, i) => !taken.some((r) => r.top < top + t.height + (i ? 12 : 0) && r.bottom > top)),
       words: own.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && over(shows(el))).map(name),
       room: Math.round(Math.max(innerHeight - box.bottom, box.top)),
       height: Math.round(t.height),
@@ -47,6 +59,14 @@ const under = (page) =>
       onScreen: t.top >= 0 && t.bottom <= innerHeight && t.left >= 0 && t.right <= innerWidth,
     };
   });
+
+/** None of what is pressed lies under the alert; of folds and boxes to tick, only where no place is free of them all. */
+const clear = (at, what) => {
+  expect(at, `${what}: ${JSON.stringify(at)}`).toMatchObject({ inWindow: true, pressed: [], onScreen: true });
+  // Only the choices of «Pause the widget» fill the smallest phone; everywhere else a place is free.
+  if (what !== "pause") expect(at.free, `${what}: ${JSON.stringify(at)}`).toBe(true);
+  if (at.free) expect(at.buttons, `${what}: ${JSON.stringify(at)}`).toEqual([]);
+};
 
 const WINDOWS = {
   // The real one, from the widgets' list (its row is folded on a phone, so its button is pressed by script).
@@ -108,7 +128,7 @@ for (const [width, height, text] of [[360, 640, 16], [360, 640, 20], [390, 844, 
       await expect(toast(page)).toBeVisible();
       await placed(page);
       const at = await under(page);
-      expect(at, `${what}: ${JSON.stringify(at)}`).toMatchObject({ inWindow: true, buttons: [], onScreen: true });
+      clear(at, what);
       if (at.room >= at.height + 12 || what === "who") expect(at.words, `${what}: ${JSON.stringify(at)}`).toEqual([]);
       if (what === "question") {
         // Pressed where it stands, as a hand does: the window's answer, not the alert's.
@@ -173,7 +193,7 @@ test("an alert twice as high, over the same windows on the smallest phone with t
     await placed(page);
     const at = await under(page);
     expect(at.height, what).toBeGreaterThanOrEqual(115);
-    expect(at, `${what}: ${JSON.stringify(at)}`).toMatchObject({ inWindow: true, buttons: [], onScreen: true });
+    clear(at, what);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await toast(page).getByRole("button", { name: "Close" }).click();
@@ -265,6 +285,30 @@ for (const where of ["window", "page"])
     await expect.poll(async () => (await look()).whole).toBe(true);
     await expect(toast(page)).toBeVisible();
   });
+
+test("an alert over a window that scrolls goes off the fold that comes to rest under it", async ({ page }) => {
+  await fromSources(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.evaluate(async () => {
+    const { h, modal } = await import("/admin/lib/ui.js");
+    modal("Details", h("div", {}, Array.from({ length: 12 }, (_, i) => h("details", { style: "margin-bottom:150px" }, h("summary", { text: `Part ${i + 1}` }), h("p", { text: "What it holds." })))));
+  });
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog.locator("summary")).toHaveCount(12);
+  await alert(page);
+  await expect(toast(page)).toBeVisible();
+  // The middle of the seventh brought where the alert stands.
+  const between = await dialog.evaluate((d) => {
+    const middle = (el) => (({ top, bottom }) => (top + bottom) / 2)(el.getBoundingClientRect());
+    const [t, b] = [d.querySelector(".toast-host"), d.querySelectorAll("summary")[6]];
+    d.querySelector(".dlg-body").scrollBy({ top: middle(b) - middle(t), behavior: "instant" });
+    return Math.abs(middle(b) - middle(t));
+  });
+  expect(between, "it lies under the alert").toBeLessThan(2);
+  await expect.poll(async () => (await under(page)).buttons, { timeout: 3000 }).toEqual([]);
+  await expect(toast(page)).toBeVisible();
+});
 
 test("an alert over a window that scrolls goes off the button that comes to rest under it", async ({ page, request }) => {
   const server = await (await request.post("/v1/admin/mcp-servers", { headers: headers(), data: { name: `al${Date.now().toString(36).slice(-6)}`, title: "Alert desk", url: "http://127.0.0.1:9/mcp" } })).json();

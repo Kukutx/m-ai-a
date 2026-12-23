@@ -231,7 +231,7 @@ function keepOffWindow(dlg, first) {
     return i >= 0 && b.on[i] < a.on[i] ? b : a;
   };
   const next = px + own.bottom - (places.length ? places.reduce(least).y : own.bottom);
-  if (Number.isFinite(next) && !(Math.abs(next - set) < 0.5)) host.style.bottom = `${next}px`;
+  if (Number.isFinite(next)) host.style.bottom = `${next}px`;
 }
 /**
  * On a page the toast covers no bar (BARS): where it would, it goes to the lowest place over none, its own (admin.css) or
