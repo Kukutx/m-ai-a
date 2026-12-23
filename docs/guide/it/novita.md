@@ -2,6 +2,142 @@
 
 Che cosa cambia, versione per versione, per chi usa l'assistente: amministratori, redattori dei contenuti e operatori. Per ogni versione trovi, quando serve, che cosa fare prima di aggiornare, poi le novità, le modifiche e le correzioni. L'elenco completo e tecnico, in inglese, è nel [registro delle modifiche](../../../CHANGELOG.md).
 
+## 1.0.57
+
+### Prima di aggiornare
+
+- **Le nuove azioni che modificano dati chiedono prima conferma al visitatore.** Quando ne crei una, «Chiedi conferma al visitatore prima di ogni chiamata» è già attivo e puoi disattivarlo; le azioni già salvate mantengono la loro impostazione. Sui canali come WhatsApp e Telegram la conferma non si può chiedere: lì un'azione che la richiede non viene mai eseguita.
+
+### Novità
+
+- **Il menu laterale si restringe, si allarga e si riduce alle icone.** Trascina il suo bordo per dargli la larghezza che preferisci, oppure premi il pulsante accanto ad «Aiuto» per lasciare solo le icone e dare più spazio alla pagina. Il nome di ogni voce compare passando sull'icona e il numero delle richieste in attesa resta sempre visibile. Un doppio clic sul bordo ripristina la larghezza iniziale; se hai ingrandito il testo del browser, può essere già la minima: allora puoi allargare il menu o ridurlo alle icone. La scelta resta nel browser. Funziona anche da tastiera; sul telefono il menu resta com'è.
+- **Il controllo prima della pubblicazione segnala le azioni da rivedere.** Elenca quelle che possono modificare dati senza chiedere conferma e, per un canale, quelle che lì non possono essere eseguite.
+
+### Modifiche
+
+- **Pagina di accesso: la mascotte su un fondo in tinta unita.** Se è impostata una mascotte, lo sfondo scelto non compare più nella pagina di accesso; compare, nel riquadro accanto al modulo, solo quando non c'è una mascotte.
+- **Nuova console: si accede come nella console attuale.** Dove è attiva l'anteprima della nuova console, la sua pagina di accesso ha lo stesso aspetto e gli stessi passaggi: si può usare anche la passkey, **Mostra** è dentro il campo della password, la chiave di amministrazione è in **Altri modi per accedere** e un campo lasciato vuoto è segnalato sotto il campo stesso, nella lingua della pagina.
+- **Le funzioni si attivano senza passaggi in più.** I testi della console non dicono più di sentire prima il responsabile della protezione dei dati: spiegano che cosa fa ogni funzione e dove vanno i dati, e al massimo ricordano di scriverlo nell'informativa privacy.
+- **Verifica prima della pubblicazione: la verifica del responsabile della protezione dei dati è un punto per dopo.** Sta in fondo all'elenco, in **Quando firmi il contratto**, e non viene più contata tra i punti da completare. La confermi una volta sola: se poi cambia un'impostazione che riguarda i dati dei visitatori, la conferma resta e puoi aggiornarla con **Aggiorna la conferma…**.
+- **Guida: che cosa scrivere nell'informativa privacy.** La guida su privacy e dati ha una frase pronta per ogni funzione, da aggiungere all'informativa quando la attivi, e un testo di esempio.
+- **L'app di autenticazione mostra il nome della console**, con l'organizzazione e l'e-mail. Le voci già presenti
+  continuano a funzionare con il nome che hanno: per avere quello nuovo si riconfigura l'app da *Il mio account* e si
+  elimina la voce vecchia, oppure si rinomina la voce nell'app.
+- **Con la console aperta su un'altra pagina, una nuova richiesta si annuncia con un breve messaggio in basso**, con un pulsante che la apre, a chi ha attivato le notifiche su quel dispositivo. Se ne arrivano più insieme, il messaggio dice quante.
+- **I testi sulle notifiche dicono «questo dispositivo»** invece di «questo computer», perché si possono attivare anche su un telefono; il pulsante si chiama ora **Attiva le notifiche**.
+- **I dettagli di una risposta dicono quando l'esito di un'azione non è noto,** invece di indicarla come non riuscita: conviene verificare nell'altro sistema prima di ripeterla.
+- **Cancellazione dei dati dalla chat.** Se dopo il «Sì» la persona scrive o invia altro prima che la cancellazione sia avvenuta, non viene cancellato nulla: la chat lo dice subito, risponde a ciò che la persona ha scritto e ripete la domanda con le due opzioni come ultimo messaggio. Un semplice «no» dopo il «Sì» vale come risposta: i dati restano e la domanda non viene ripetuta.
+- **Nuova console (anteprima): le azioni di una riga sono icone.** In Conversazioni, Analisi, Base di
+  conoscenza, risposte verificate e documenti le righe hanno meno testo e più spazio: le azioni più usate sono icone, con il nome che compare passando con
+  il mouse o arrivando con la tastiera; le altre sono nel menu «⋯», ognuna con la sua icona e il suo nome. Su telefono e
+  tablet resta fuori al massimo un'icona, di quelle che si capiscono da sole, e il menu elenca tutte le azioni per nome.
+- **Nuova console (anteprima): righe più ordinate.** La seconda riga sta subito sotto il nome e data e ora
+  restano insieme. In Analisi i tre elenchi di domande si leggono allo stesso modo: la domanda, poi la data e
+  quante volte è stata fatta.
+- **Widget: «Prova» ora si chiama «Apri la prova»,** perché apre la pagina di esempio in una nuova scheda.
+- **Nuova console (anteprima): suggerimenti e menu più leggeri.** Lo sfondo lascia intravedere la pagina,
+  leggermente sfocata, e segue il tema scelto. Chi nel proprio dispositivo ha chiesto meno trasparenza o più contrasto li vede con
+  lo sfondo pieno.
+- **Nuova console (anteprima): più comoda da usare con le dita.** Su telefono e tablet pulsanti, campi, caselle e
+  interruttori si toccano più facilmente. Con il mouse non cambia nulla.
+- **La ricerca per parole mette per prima la pagina che contiene di più di ciò che si chiede.** Con domande brevi come
+  «orari biblioteca» poteva comparire prima una pagina che ripete la parola «orari», o un testo lungo che cita la
+  biblioteca. Ora le parole nel titolo della pagina contano il doppio, e una parola vale anche al singolare o al plurale
+  («orario» e «orari»). Non c'è nulla da impostare.
+- **Sul telefono l'elenco e la conversazione usano tutta la larghezza dello schermo**, senza riquadri dentro altri riquadri.
+- **Quando in una vista non ci sono richieste, la pagina lo dice subito in alto**, senza ricerca e filtri che non avrebbero
+  nulla da cercare: tornano con la prima richiesta.
+- **L'invito ad attivare gli avvisi è una riga sola**, con **Attiva** e ×; la spiegazione è nella campanella. Anche l'avviso
+  **Fuori orario** è più breve.
+- **Sugli schermi tattili le caselle per spuntare più richieste compaiono con Seleziona**, accanto alla campanella: poi basta
+  toccare una riga, e × termina la selezione.
+- **Le richieste con lo stesso titolo indicano anche chi ha chiesto**, quando la persona ha effettuato l'accesso al sito.
+- **Un messaggio nuovo non sposta più la conversazione che si sta leggendo più in alto.** Il punto di lettura resta fermo e
+  un pulsante sopra la casella di risposta, ad esempio **1 nuovo messaggio ↓**, porta al primo messaggio arrivato.
+- **I pulsanti della richiesta restano al loro posto** dopo **Prendi in carico**, con qualsiasi larghezza della finestra.
+  Dove lo spazio è poco il pulsante si chiama **Restituisci**.
+- **Nell'elenco il nome di chi segue la richiesta è accanto all'ultimo messaggio**: prenderla in carico non cambia più
+  l'altezza della riga.
+- **I Filtri si aprono sopra l'elenco**, senza spingerlo in basso.
+- **Una vista vuota dice di chi sono le richieste**: con **I miei uffici** spiega che lì non c'è nulla per i propri uffici e
+  propone tutti gli uffici.
+- **La lettura di testi molto lunghi è più rapida.** Vale per i file caricati, le pagine dei siti e le altre fonti.
+- **Pannello sul telefono:** in tutte le pagine e le finestre i testi usano quasi tutta la larghezza dello schermo:
+  margini più stretti, un solo riquadro attorno a ogni testo e il titolo della pagina subito in alto.
+- **Impostazioni del widget e dell'assistente sul telefono:** le categorie si aprono da un solo pulsante, che dice quale
+  si sta guardando e segnala se in una categoria ci sono modifiche da salvare o un valore da correggere.
+- **Avviso di una nuova versione sul telefono:** occupa meno spazio in cima alle pagine.
+- **Panoramica sul telefono:** ogni passo di «Primi passi» si apre toccando un punto qualsiasi della sua riga.
+
+### Correzioni
+
+- **Codici di recupero.** In **Il mio account**, chiudere la finestra con i codici prima di aver selezionato **Li ho salvati** ora
+  chiede conferma: i codici si vedono una volta sola.
+- **Testo di esempio per l'informativa.** La frase sull'oscuramento automatico di e-mail e numeri di telefono è ora tra parentesi quadre, da tenere solo se l'oscuramento è attivo: all'inizio è disattivato. Lo è anche quella sull'eliminazione di una conversazione, da tenere se la cronologia delle conversazioni è attiva. Chi ha già copiato l'esempio verifichi le due frasi nella propria informativa.
+- **Il nome provvisorio «Default» non compare più** nell'app di autenticazione, nelle e-mail, accanto all'account e come
+  mittente delle risposte inviate per e-mail ai visitatori: al suo posto c'è il nome della console,
+  tranne nell'avviso di eliminazione di un'organizzazione.
+- **Il promemoria di una richiesta che attende ancora, una richiesta ripetuta e un contatto lasciato si annunciano anche a chi ha la console davanti.**
+- **Un'interruzione di rete del server non spegne più le notifiche sui dispositivi degli operatori.**
+- **Un'azione che potrebbe essere già stata eseguita non viene ripetuta da sola.** Se il sistema collegato non risponde in tempo o dà un errore, l'assistente dice al visitatore che l'esito non è noto e come verificarlo, invece di riprovare e rischiare una doppia prenotazione o un doppio invio.
+- **Una risposta interrotta dice che cosa è già stato fatto.** Il visitatore legge quali operazioni sono state eseguite e di quali non si conosce l'esito; alla domanda successiva l'assistente ne tiene conto.
+- **«Riprova» non ripete da solo un'operazione già eseguita.** Se la risposta si interrompe dopo una prenotazione o un invio, premere «Riprova» non lo esegue una seconda volta: per ripeterlo basta chiederlo con altre parole. Se la risposta era completa ma il visitatore non l'ha ricevuta, la chat chiede prima conferma e avverte che una richiesta simile è già stata inviata.
+- **Prima di ripetere un'operazione dall'esito incerto, la chat chiede conferma.** La richiesta di conferma compare anche per le azioni che di solito non la prevedono e avverte che l'operazione potrebbe essere già stata eseguita.
+- **Nuova console (anteprima): il nome che compare su un pulsante è sempre il suo.** Passando in fretta da un pulsante a
+  quello accanto poteva restare il nome del primo, e il nome di un pulsante poteva coprire quello della riga sopra.
+- **Le domande brevi di seguito trovano più spesso le pagine con un titolo lungo.** Per esempio «e il permesso ZTL?» dopo
+  una domanda su un altro servizio trova la pagina «Richiedere permesso di accesso ad area ZTL». Se la domanda può
+  riferirsi a più servizi («e il rimborso?»), l'assistente continua a dire che non ha trovato nulla, invece di rispondere
+  con la pagina di un altro servizio.
+- **Le richieste spuntate restano spuntate** quando un collega modifica la richiesta aperta accanto.
+- **Accanto a Seleziona il nome della vista resta leggibile** anche sugli schermi stretti.
+- **Sui telefoni più piccoli l'elenco delle Risposte rapide mostra la ricerca e le prime risposte**: può coprire il titolo
+  della richiesta e la casella di risposta finché è aperto.
+- **Sul telefono una richiesta aperta occupa tutta la larghezza e parte subito sotto la barra in alto**, con pulsanti e testi
+  allineati.
+- **Un secondo clic subito dopo Prendi in carico non restituisce più la richiesta all'assistente**, e sul telefono non la
+  segna più come risolta.
+- **Dopo aver trasferito una richiesta propria non compare più, per un attimo, l'avviso che la conversazione è cambiata.**
+  L'avviso resta per le modifiche fatte da un collega, non sposta più i messaggi e si può chiudere.
+- **La pagina non cambia più da sola mentre è aperta la domanda sulle modifiche non salvate**: chi sceglie **Continua a
+  modificare** ritrova la stessa pagina e ciò che stava scrivendo.
+- **La risposta che si sta scrivendo resta nella casella** anche quando un collega modifica la richiesta, e la casella si
+  svuota solo di ciò che è stato inviato, in chat o per e-mail.
+- **Mentre un'azione è in corso gli altri pulsanti della richiesta non si possono premere.**
+- **Dal telefono una richiesta aperta da un collegamento compare subito al suo posto**, e **Indietro** riporta alla riga da cui
+  si era partiti.
+- **Con la tastiera il punto in cui ci si trova non si perde più** quando si sceglie una vista o un canale o si cerca.
+- **Si legge anche un file con un % nel nome** («sconto 20%.txt»).
+- **Canali:** nella finestra di un canale lo stato segue i campi compilati, come «Accendi»; un canale spento dice
+  «Spento», anche nell'elenco. «Prova» del simulatore ha la stessa icona di «Prova» nelle altre liste.
+- **Configurazione rapida sul telefono:** «Scegli una delle opzioni.» ha sopra lo spazio della finestra.
+- **Finestre:** un campo raggiunto con Tab sotto il titolo della finestra compare con il suo nome.
+- **Server MCP sul tablet:** l'elenco non scorre più di lato; i nomi lunghi di strumenti e azioni vanno a capo dopo «_».
+- **Azioni:** «Chiedi conferma al visitatore prima di ogni chiamata» è subito sotto Metodo e URL, dove si vede quando
+  cambia.
+- **Canali:** «Accendi» nella riga di un canale a cui mancano dati apre la finestra del canale sul primo campo da
+  compilare, già segnalato; nulla viene salvato né acceso. Nella finestra, «Accendi» diventa il pulsante principale solo
+  quando il canale può funzionare, anche secondo il modo scelto per verificare le chiamate e il modello che riapre la
+  conversazione; la riga «Da compilare prima di accendere» indica solo ciò che manca in quel momento, e un indirizzo
+  del fornitore cambiato e salvato non chiede più di nuovo il token.
+- **Finestre:** dopo un salvataggio rifiutato il campo da correggere compare con il suo nome sopra, non nascosto sotto
+  il titolo della finestra. In Orari degli operatori sul telefono, un giorno particolare senza data resta in vista
+  con il suo messaggio, invece di far salire la pagina fino a «Giorni particolari».
+- **Canali su un telefono da 360 px con il testo più grande:** i campi della finestra di un canale restano dentro il
+  loro riquadro.
+- **Procedure:** chi ha solo accesso in lettura non può scrivere nei campi e non riceve la domanda sull'uscita senza
+  salvare.
+- **Piccoli ritocchi:** la versione del protocollo di un server MCP resta intera; «disattivato» su una riga propria è
+  allineato al titolo; sul telefono un'azione o un server MCP disattivato con un secondo contrassegno dice «disattivato»
+  una volta sola; nella configurazione rapida il messaggio «Scegli una delle opzioni.» compare sopra le schede senza
+  spostarle.
+- **Conversazioni sul telefono:** finché non c'è nessuna conversazione, la ricerca, i filtri e l'esportazione non occupano
+  la pagina.
+- **Conversazioni in una finestra stretta (900-1100 px):** l'elenco sta nel suo riquadro e la data dell'ultima attività si
+  legge intera; negli elenchi che scorrono di lato nulla spunta più a destra dei pulsanti della riga.
+- **Risposte rapide, glossario di ricerca, serie di test e orari generali:** la spiegazione è di una riga; il resto si
+  apre con «?».
+
 ## 1.0.56
 
 ### Prima di aggiornare

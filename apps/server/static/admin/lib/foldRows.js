@@ -140,8 +140,8 @@ function glance(row, cells, nameCell, name, kinds) {
     facts.push(h("span", { class: cls, dir: "auto", text }));
     if (c.cell.matches(".bad")) facts.at(-1).classList.add("bad");
   };
-  // Not where it is the row's name (a channel without a name of its own is called as its kind).
-  if (word && wordOf(word.cell) !== squeeze(name.map((n) => n.textContent).join(""))) add(word, wordOf(word.cell), "row-head-word");
+  // Not where it is the row's name (a channel without a name of its own is called as its kind) or its state, said already.
+  if (word && ![name.map((n) => n.textContent).join(""), state?.textContent ?? ""].map(squeeze).includes(wordOf(word.cell))) add(word, wordOf(word.cell), "row-head-word");
   if (wordNode) once(word.cell, wordNode);
   for (const c of others) {
     if (!kinds.on.includes(c.label) || textOf(c.cell) !== tx("Yes") || c.cell.querySelector("[data-waits]")) continue;

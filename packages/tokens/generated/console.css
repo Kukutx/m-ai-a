@@ -9,8 +9,11 @@
   --float-menu: 80%;
   --float-edge: 45%;
   --float-enter: 120ms;
-  --sidebar-width: 15.5rem;
-  --sidebar-width-icon: 3rem;
+  --sidebar-usual: 15.5rem;
+  --sidebar-least: 13.125rem;
+  --sidebar-most: min(20rem, max(var(--sidebar-usual), 25vw));
+  --sidebar-width: max(var(--sidebar-least), min(var(--sidebar-set, var(--sidebar-usual)), var(--sidebar-most)));
+  --sidebar-width-icon: 3.75rem;
   --sidebar-width-mobile: 18rem;
   --sidebar-text: 0.8125rem;
   --sidebar-leading: 1.1375rem;
@@ -30,6 +33,12 @@
   --elevation-lg: 0 8px 20px 0 rgb(4 60 66 / 0.14);
   --elevation-xl: 0 30px 60px 0 rgb(4 60 66 / 0.12), 0 4px 14px 0 rgb(4 60 66 / 0.06);
 }
+
+/* The side menu's widths, registered as lengths, so the kit's lib/menu-width.ts reads them worked out, in pixels. */
+@property --sidebar-least { syntax: "<length>"; inherits: true; initial-value: 210px; }
+@property --sidebar-most { syntax: "<length>"; inherits: true; initial-value: 320px; }
+@property --sidebar-width { syntax: "<length>"; inherits: true; initial-value: 248px; }
+@property --sidebar-width-icon { syntax: "<length>"; inherits: true; initial-value: 60px; }
 
 /* The default theme, "m-ai-a". */
 :root,

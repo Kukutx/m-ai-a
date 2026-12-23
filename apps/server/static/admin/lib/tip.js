@@ -20,7 +20,9 @@ const EDGE = 8;
 /** After a button took the focus, the page may scroll to show it: the name goes with it. */
 const SCROLLS = 500;
 
-const WITH_TIP = ".row-act,.icon-btn,[data-tip]";
+const WITH_TIP = ".row-act,.icon-btn,[data-tip],:root[data-side=rail] .side :is(.nav-item,.who)";
+/** Its name for a screen reader, where that is not shown: an action's, an entry's of the side menu folded to its icons. */
+const NAME = ".row-act-name,.nav-item>span:not(.nav-count)";
 /** What a pointer presses. */
 const PRESSED = "a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=tab],[role=option]";
 
@@ -44,13 +46,26 @@ function textOf(el) {
     el.dataset.tip = el.title;
     el.removeAttribute("title");
   }
-  return el.dataset.tip || el.querySelector(".row-act-name")?.textContent || "";
+  // (On the account card also that the person is away: folded, it has no room for the word.)
+  const said = el.dataset.tip || el.querySelector(NAME)?.textContent || "";
+  return said + (el.querySelector(".who-away")?.textContent ?? "");
 }
 
-/** Over its button and centred on it, under it where there is no room above, whole within the window. */
+/** What it opened is there, and says more. (The side menu's own button says what it does in both states.) */
+const opened = (el) => (el.getAttribute("aria-expanded") === "true" && !el.matches(".side-fold")) || el.matches("[open]>summary");
+
+/**
+ * Over its button and centred on it, under it where there is no room above, whole within the window. In the side menu it is
+ * beside the menu, over the page: there the entry above is as near as the button.
+ */
 function place(el) {
   const r = el.getBoundingClientRect();
   const m = tip.getBoundingClientRect();
+  const menu = el.closest(".side")?.getBoundingClientRect();
+  if (menu) {
+    const y = Math.min(Math.max(EDGE, r.top + r.height / 2 - m.height / 2), innerHeight - EDGE - m.height);
+    return Object.assign(tip.style, { left: `${Math.round(menu.right + GAP)}px`, top: `${Math.round(y)}px` });
+  }
   const width = document.documentElement.getBoundingClientRect().width;
   const x = Math.min(Math.max(EDGE, r.left + r.width / 2 - m.width / 2), Math.max(EDGE, width - EDGE - m.width));
   const above = r.top - GAP - m.height;
@@ -71,7 +86,7 @@ function show(el) {
   clearTimeout(timer);
   timer = 0;
   // A button that opened its menu, or went meanwhile, has nothing to say.
-  const text = el.isConnected && el.getAttribute("aria-expanded") !== "true" ? textOf(el) : "";
+  const text = el.isConnected && !opened(el) ? textOf(el) : "";
   if (!text) return hide();
   if (!tip) {
     tip = document.createElement("div");
@@ -88,7 +103,7 @@ function show(el) {
   place(el);
   clearInterval(watch);
   // The page was drawn again under it, or the button's menu opened.
-  watch = setInterval(() => (!el.isConnected || !el.checkVisibility() || el.getAttribute("aria-expanded") === "true") && hide(), 150);
+  watch = setInterval(() => (!el.isConnected || !el.checkVisibility() || opened(el)) && hide(), 150);
 }
 
 /** The pointer is on the name: what it covers there and can be pressed takes over, with its own name at once. */

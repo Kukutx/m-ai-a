@@ -18,10 +18,9 @@ import { ErrorCode, type ConfirmProof, type Role, type SignInStep } from "@m-ai-
 import type { Sql } from "../db/pool.js";
 import type { Services } from "../http/env.js";
 import { inBackground } from "../lib/background.js";
-import { readBrand } from "../lib/brand.js";
 import { encrypt, sha256 } from "../lib/crypto.js";
 import { ApiError, conflictBecause, forbidden, notFound } from "../lib/errors.js";
-import { organizationForPeople } from "../lib/firstRunOrganization.js";
+import { consoleNameFor, organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
@@ -315,18 +314,17 @@ export class SecondFactors {
   }
 
   /**
-   * The issuer and account name the authenticator app shows: the console's brand (else the organization), and the
-   * organization with the e-mail; never the first setup's «Default» (organizationForPeople).
+   * The issuer and account name the authenticator app shows: the console's own name, as its pages show it, and the
+   * organization with the e-mail; the e-mail alone when both names are the same.
    */
   private async appNames(account: AccountRow): Promise<[string, string]> {
-    const brand = await readBrand(this.s.sql, account.tenant_id);
-    const organization = await this.organization(account);
-    return [brand.name?.trim() || organization, `${organization} (${account.email})`];
+    const [name, organization] = await Promise.all([consoleNameFor(this.s.sql, account.tenant_id), this.organization(account)]);
+    return [name, organization === name ? account.email : `${organization} (${account.email})`];
   }
 
   /** The organization as e-mails and authenticator apps name it (organizationForPeople). */
   private organization(account: AccountRow): Promise<string> {
-    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name }, this.s.cfg);
+    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name });
   }
 
   /** A new authenticator secret kept apart until a code confirms it; returns what the setup screen shows. */
@@ -581,7 +579,7 @@ export class SecondFactors {
     return r?.challenge ?? null;
   }
 
-  /** The name the authenticator shows for this console: its brand, else the organization. */
+  /** The name a passkey shows for this console: the one its pages show. */
   private async rpName(account: AccountRow): Promise<string> {
     return (await this.appNames(account))[0];
   }

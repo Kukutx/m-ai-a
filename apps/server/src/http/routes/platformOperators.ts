@@ -123,7 +123,7 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       const url = await linkFor(sql, cfg, { tenantId: platform.id }, link.token);
       const send = body.send ?? s.mailer.configured;
-      const text = mailText({ kind: "invite", organisation: await organizationForPeople(sql, platform, cfg), inviter: op.kind === "operator" ? op.name : null, url, hours: LINK_SECONDS.invite / 3600 });
+      const text = mailText({ kind: "invite", organisation: await organizationForPeople(sql, platform), inviter: op.kind === "operator" ? op.name : null, url, hours: LINK_SECONDS.invite / 3600 });
       const sent = send && (await trySend(s.mailer, s.log, "invite", { to: operator.email, ...text }));
       return c.json({ operator: toOperator(operator), invitation: { expiresAt: link.expiresAt.toISOString(), sent, ...(sent ? {} : { url }) } } satisfies PlatformOperatorInvited, 201);
     });

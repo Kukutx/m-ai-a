@@ -1,7 +1,7 @@
 // What a finger presses on a phone (1.0.56): a «?» keeps its small circle in a target of 44 × 44 px that takes no tap
 // from the field, button or link beside it; the «Disponibile» switch of the Inbox answers on a row of 44 px, as the
 // views beside it, which open by the list's title.
-import { expect, signIn, signInAs, test } from "./helpers.js";
+import { expect, showCategories, signIn, signInAs, test } from "./helpers.js";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -65,9 +65,12 @@ async function everyTarget(page) {
     await shown.getByRole("button", { name }).first().click();
     const dialog = page.locator("dialog[open]");
     await expect(dialog).toBeVisible();
-    const sections = dialog.getByRole("tab");
+    const sections = dialog.locator(".sf-nav [role=tab]");
     for (let i = 0; i < Math.max(1, await sections.count()); i++) {
-      if (await sections.count()) await sections.nth(i).click();
+      if (await sections.count()) {
+        await showCategories(dialog);
+        await sections.nth(i).click();
+      }
       await dialog.locator("details").evaluateAll((els) => els.forEach((el) => (el.open = true)));
       all.push(...(await page.evaluate(targets)));
     }
