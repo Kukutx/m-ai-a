@@ -2,42 +2,62 @@ import * as React from "react";
 
 /** After a "/ . _ -" inside a word: not before its last few letters, between two figures (3.500, 18-11) or before «.org/». */
 const AFTER_A_SIGN = /(?<=[/._-])(?=[^\s/._-]\S{4})(?!(?<=\d.)\d)(?!(?<=\.)\w{1,4}\W)/u;
-/** An address's domain up to this length has room on a line of its own: it stays whole. */
+/** An e-mail address's domain up to this length has room on a line of its own: it stays whole. */
 const DOMAIN = 24;
 
-function ofWord(word: string): string[] {
+/** A word in the pieces between which a line may end; put together they are the word, letter for letter. */
+export function linePieces(word: string): string[] {
   const at = word.lastIndexOf("@");
   if (at <= 0) return word.split(AFTER_A_SIGN);
   const domain = word.slice(at);
   return [...word.slice(0, at).split(AFTER_A_SIGN), ...(domain.length > DOMAIN ? domain.split(AFTER_A_SIGN) : [domain])];
 }
 
-/** A text in the pieces between which a line may end inside a word; put together they are the text, character for character. */
-export function linePieces(text: string): string[] {
-  const pieces = [""];
-  for (const word of text.split(/(\s+)/u)) {
-    const [first, ...rest] = ofWord(word);
-    pieces[pieces.length - 1] += first;
-    pieces.push(...rest);
-  }
-  return pieces;
-}
-
-/** Pieces of a text, a line's end allowed between one and the next (`<wbr>`, which adds no character to what is copied). */
-export function Pieces({ of }: { of: readonly string[] }) {
-  return of.map((piece, i) => (
-    <React.Fragment key={i}>
-      {i ? <wbr /> : null}
-      {piece}
-    </React.Fragment>
-  ));
+/** The last letters of a text with what stays beside them, so a line never starts with it alone. */
+function WithEnd({ text, end }: { text: string; end: React.ReactNode }) {
+  const [, before, last] = /^([\s\S]*?)(\S{0,12})$/u.exec(text)!;
+  return (
+    <>
+      {before}
+      <span className="whitespace-nowrap">
+        {last}
+        {end}
+      </span>
+    </>
+  );
 }
 
 /**
- * A text that may hold a long name or address (a file's name, a page's address, an e-mail address, a tool's name): one
- * longer than its line goes on under it after one of its "/ . _ -", an e-mail address from its "@", and only where none is
- * near from the middle of a word (`wrap-anywhere` on what holds it).
+ * A text that may hold a long name or address (a file's name, a page's or an e-mail address, a tool's name): it goes on
+ * the next line whole where it fits there (`long-word`); one longer than a line breaks after one of its "/ . _ -", an
+ * e-mail address before its "@" (`line-may-end`), and only where none is near in the middle of a word (`wrap-anywhere` on
+ * what holds it). What is copied and what a screen reader has is the text as it is: a `<wbr>` would put spaces in a link's
+ * name. `end`: what stays beside its last letters (a link's icon).
  */
-export function LongText({ children }: { children: string }) {
-  return <Pieces of={linePieces(children)} />;
+export function LongText({ children, end }: { children: string; end?: React.ReactNode }) {
+  const out: React.ReactNode[] = [];
+  let plain = "";
+  const words = (end ? children.trimEnd() : children).split(/(\s+)/u);
+  words.forEach((word, i) => {
+    const pieces = linePieces(word);
+    if (pieces.length === 1) {
+      plain += word;
+      return;
+    }
+    const lastOf = (n: number) => end && i === words.length - 1 && n === pieces.length - 1;
+    out.push(
+      plain,
+      <span key={i} className="long-word">
+        {pieces.map((piece, n) => (
+          <React.Fragment key={n}>
+            {n ? <span className="line-may-end" /> : null}
+            {lastOf(n) ? <WithEnd text={piece} end={end} /> : piece}
+          </React.Fragment>
+        ))}
+      </span>,
+    );
+    plain = "";
+  });
+  out.push(plain && end ? <WithEnd key="end" text={plain} end={end} /> : plain);
+  return <>{out}</>;
 }

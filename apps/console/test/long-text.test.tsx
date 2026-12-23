@@ -1,30 +1,46 @@
 // @vitest-environment happy-dom
 // Where a long name or address may go on to the next line (shell/LongText.tsx).
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { linePieces, LongText } from "../src/shell/LongText";
 
 afterEach(cleanup);
 
 it.each([
-  ["a file's name", "Regolamento_del_18_novembre_approvazione.pdf", ["Regolamento_", "del_", "18_", "novembre_", "approvazione.pdf"]],
-  ["an address", "https://modulistica.example.org/anagrafe/moduli-e-documenti/index.html", ["https://", "modulistica.", "example.org/", "anagrafe/", "moduli-", "e-", "documenti/", "index.html"]],
-  ["a tool's name", "prenota_appuntamento_sportello", ["prenota_", "appuntamento_", "sportello"]],
-  ["an e-mail address: from its «@», its domain whole", "ada.lovelace@comune.example.org", ["ada.", "lovelace", "@comune.example.org"]],
-  ["an e-mail address with a long domain", "ada@protocollo-generale.comune.example.org", ["ada", "@protocollo-", "generale.", "comune.", "example.org"]],
-  ["a word in a sentence", "Non letta: www.example.org/orari-estivi.", ["Non letta: www.", "example.org/", "orari-", "estivi."]],
-  ["figures, dates, short words and initials", "3.500 righe del 18-11-2026, 10.30 e/o S.p.A. v1.0.58", ["3.500 righe del 18-11-2026, 10.30 e/o S.p.A. v1.0.58"]],
-  ["nothing", "", [""]],
-])("%s", (_, text, pieces) => {
-  expect(linePieces(text)).toEqual(pieces);
-  expect(pieces.join("")).toBe(text);
+  ["a file's name", ["Regolamento_", "del_", "18_", "novembre_", "approvazione.pdf"]],
+  ["an address", ["https://", "modulistica.", "example.org/", "anagrafe/", "moduli-", "e-", "documenti/", "index.html"]],
+  ["a tool's name", ["prenota_", "appuntamento_", "sportello"]],
+  ["an e-mail address: before its «@», its domain whole", ["ada.", "lovelace", "@comune.example.org"]],
+  ["an e-mail address with a long domain", ["ada", "@protocollo-", "generale.", "comune.", "example.org"]],
+  ["a figure", ["3.500"]],
+  ["a date", ["18-11-2026,"]],
+  ["a version", ["v1.0.58"]],
+  ["initials", ["S.p.A."]],
+  ["a short word", ["e-mail"]],
+  ["a word", ["responsabilizzazione"]],
+])("%s", (_, pieces) => {
+  expect(linePieces(pieces.join(""))).toEqual(pieces);
 });
 
-it("adds no character: what is read and copied is the text", () => {
-  const text = "https://modulistica.example.org/anagrafe/moduli-e-documenti/index.html";
+const lines = (el: HTMLElement) => [...el.querySelectorAll(".long-word")].map((w) => w.textContent);
+
+it("keeps a text as it is, its long names each in one box", () => {
+  const text = "Non lette: https://www.example.org/orari-estivi.html e Tariffe_mensa_2026.pdf, 2 su 3.500";
   render(<p data-testid="text"><LongText>{text}</LongText></p>);
   const p = screen.getByTestId("text");
   expect(p.textContent).toBe(text);
-  expect(p.querySelectorAll("wbr")).toHaveLength(7);
-  expect(screen.getByText(text)).toBe(p);
+  expect(lines(p)).toEqual(["https://www.example.org/orari-estivi.html", "Tariffe_mensa_2026.pdf,"]);
+  expect(p.querySelectorAll(".line-may-end").length).toBeGreaterThan(3);
+});
+
+it.each([
+  ["a sentence", "Vai alle richieste", "richieste"],
+  ["an address", "Fonte: https://www.example.org/anagrafe/index.html", "index.html"],
+  ["a last word longer than a dozen letters", "Le responsabilizzazioni", "abilizzazioni".slice(-12)],
+])("holds the icon beside the last letters of %s", (_, text, last) => {
+  render(<p data-testid="text"><LongText end={<svg />}>{text}</LongText></p>);
+  const p = screen.getByTestId("text");
+  expect(p.textContent).toBe(text);
+  expect(p.querySelectorAll("svg")).toHaveLength(1);
+  expect(p.querySelector("svg")!.parentElement!.textContent).toBe(last);
 });

@@ -177,7 +177,7 @@ describe("the account at the code step", () => {
     expect(["anna.rossi@example.org", "sara@example.org", "m_bianchi-verdi@example.org", ""].map(initials)).toEqual(["AR", "SE", "MB", "?"]);
     wrap(<AccountChip email="anna.rossi@example.org" onChange={() => undefined} />);
     // Longer than its line it goes on under itself: before the "@", or after a dot (shell/LongText.tsx).
-    expect(screen.getByText("anna.rossi@example.org").innerHTML).toBe("anna.<wbr>rossi<wbr>@example.org");
+    expect([...screen.getByText("anna.rossi@example.org").childNodes].map((n) => n.textContent).filter(Boolean)).toEqual(["anna.", "rossi", "@example.org"]);
     expect(screen.getByText("AR")).toBeTruthy();
   });
 });

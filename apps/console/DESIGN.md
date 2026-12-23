@@ -211,8 +211,9 @@ organisation if it works with any accent; the contrast test runs every pair with
   than its line goes on under it everywhere (the body's `overflow-wrap`); where such a word sets the width of a column (a
   table, a row, a grid's track), words people typed also say `wrap-anywhere`, which narrows it, and a grid names its
   columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
-  name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it breaks first
-  after a `/ . _ -`, an e-mail address from its `@`, and what is copied is the text as it is.
+  name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it goes
+  whole to the next line where it fits there; a longer one breaks first after a `/ . _ -`, an e-mail address before its
+  `@`. What is copied and what a screen reader has is the text as it is.
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.
@@ -307,6 +308,7 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
   and an action in it (`InputGroupButton`, such as "Show").
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap) and `variant="strong"`
   (a field's name on the sign-in pages: semibold, in the heading colour).
+- `RadioGroup`: `inline` puts a few options of one short word each side by side, on a row that wraps.
 - `Alert`: `variant="warning"` (a session that ended: her warning colour with a line at the start) and
   `variant="info"` (the tint, text in the primary).
 - `Badge`: `variant="eyebrow"` (the line above the sign-in page's title: the primary, upper case, label tracking).

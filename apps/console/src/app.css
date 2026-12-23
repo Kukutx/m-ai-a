@@ -53,6 +53,24 @@
   }
 }
 
+/* long-word: a long name or address in a text (shell/LongText.tsx): on the next line whole where it fits there, broken only
+   when it is longer than a line. A box of its own is not underlined with its link: it says it too. */
+@utility long-word {
+  display: inline-block;
+  max-width: 100%;
+  text-decoration: inherit;
+  :is(a, button):hover & {
+    text-decoration-line: underline;
+  }
+}
+
+/* line-may-end: an empty span where a line may end inside a word; neither copied nor read. */
+@utility line-may-end {
+  &::before {
+    content: "\200B" / "";
+  }
+}
+
 /* narrow-figure: a figure where a long word («dall'assistente») leaves no room for its «?» after it: two to a row on a
    phone with large text. It goes to the top right. */
 @custom-variant narrow-figure {

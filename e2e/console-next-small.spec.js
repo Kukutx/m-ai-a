@@ -263,7 +263,7 @@ test("844 × 390, text at 125 %: a window opens at its start, its title in sight
 
 for (const [width, height, text, under] of [
   [390, 844, 1.25, true],
-  [1526, 780, 1, false],
+  [950, 700, 1, false],
 ])
   test(`${width} × ${height}, text at ${text * 100} %: with nothing to check in Overview, the words stand ${under ? "under «tutto a posto», none alone on the last line" : "beside «tutto a posto»"}`, async ({ page }) => {
     await page.route(/\/v1\/admin\/overview\?/, async (route) => {
@@ -327,12 +327,12 @@ for (const [width, height, text] of [
       const dialog = page.getByRole("dialog", { name: title });
       await expect(dialog).toBeVisible();
       await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
-      await expect(dialog.locator("[data-slot=dialog-close]")).toHaveCount(1);
+      await expect(dialog.locator("[data-slot=dialog-close]:has(> svg)")).toHaveCount(1);
       const at = await dialog.evaluate((d) => {
         const style = getComputedStyle(d);
         const range = document.createRange();
         range.selectNodeContents(d.querySelector("[data-slot=dialog-title]"));
-        const [line, cross] = [range.getClientRects()[0], d.querySelector("[data-slot=dialog-close] svg").getBoundingClientRect()];
+        const [line, cross] = [range.getClientRects()[0], d.querySelector("[data-slot=dialog-close] > svg").getBoundingClientRect()];
         const end = d.getBoundingClientRect().left + d.clientLeft + d.clientWidth - parseFloat(style.paddingRight);
         return { above: line.top + line.height / 2 - cross.top - cross.height / 2, short: end - cross.right };
       });
@@ -353,7 +353,7 @@ for (const [width, height, text] of [
     await open(page, "/console/overview", { width, height, text, more: [source(2, { name: ADDRESS, url: ADDRESS })] });
     const failed = page.locator('li[data-kind="sources"]');
     await expect(failed).toContainText(ADDRESS);
-    expect(await midWord(failed)).toEqual([]);
+    expect([...(await midWord(failed)), ...(await past(failed))]).toEqual([]);
     const cdp = await page.context().newCDPSession(page);
     const { root } = await cdp.send("DOM.getDocument");
     const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'li[data-kind="sources"]' });
@@ -363,13 +363,16 @@ for (const [width, height, text] of [
     await page.evaluate(() => history.pushState({}, "", "/console/knowledge"));
     const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: ADDRESS }).filter({ visible: true }).first();
     await expect(row).toBeVisible();
-    expect(await midWord(row)).toEqual([]);
+    expect([...(await midWord(row)), ...(await past(row))]).toEqual([]);
 
     await unfold(page, "Sito del Comune");
+    // A short one that does not fit beside the words before it is whole on the next line.
+    const short = page.getByText("www.example.org/sitemap.xml", { exact: true }).filter({ visible: true }).first();
+    expect(await short.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))), "lines").toBe(1);
     await page.getByRole("button", { name: /^Accetta l'elenco più corto/ }).filter({ visible: true }).first().click();
     const file = page.getByRole("dialog").getByRole("listitem").filter({ hasText: FILE });
     await expect(file).toBeVisible();
-    expect(await midWord(file)).toEqual([]);
+    expect([...(await midWord(file)), ...(await past(file))]).toEqual([]);
     const copied = await file.evaluate((li) => {
       getSelection().selectAllChildren(li);
       return String(getSelection());
