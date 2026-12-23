@@ -1,6 +1,6 @@
-// The new console on small screens, in Italian (its longest words) and with the text at 125 %: a phone upright and held
-// sideways. No word runs past the inner margin of what holds it, and a window on a low screen keeps its room for what it
-// was opened for.
+// The new console in Italian (its longest words) on the screens people work on: a phone upright and held sideways, with
+// the text at 100 % and 125 %, and a laptop's window. No word runs past the inner margin of what holds it, and a window on
+// a low screen keeps its room for what it was opened for.
 import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -63,6 +63,9 @@ for (const [width, height, text, across] of [
   [390, 844, 1.25, 1],
   [360, 780, 1.25, 1],
   [844, 390, 1.25, 2],
+  [950, 700, 1, 2],
+  [1366, 700, 1, 4],
+  [1526, 780, 1, 4],
 ]) {
   test(`${width} × ${height}, text at ${text * 100} %: Knowledge's figures hold their words, ${across} to a row`, async ({ page }) => {
     await open(page, "/console/knowledge", { width, height, text });
@@ -72,7 +75,7 @@ for (const [width, height, text, across] of [
     expect(await past(figures)).toEqual([]);
     const boxes = await figures.getByRole("listitem").evaluateAll((items) => items.map((li) => li.getBoundingClientRect().toJSON()));
     expect(boxes.filter((b) => Math.abs(b.top - boxes[0].top) < 1)).toHaveLength(across);
-    // One under the other they are lines, not tall cards: all four take no more than a phone's half.
+    // One under the other they are lines, not tall cards: all four take little more than a phone's half.
     if (across === 1) expect(boxes.at(-1).bottom - boxes[0].top).toBeLessThan(480);
   });
 }

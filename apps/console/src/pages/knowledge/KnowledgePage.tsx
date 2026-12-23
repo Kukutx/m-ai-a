@@ -171,11 +171,12 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
     { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];
   return (
-    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll. Where two would not hold
-    // their longest word («aggiornamento»: a phone at 125 % text, the page under 20rem, @xs) they are one under the
-    // other, each a line with its icon beside its words, as on a wider screen: no taller than two rows of two.
+    // By the page's own width: four across where each keeps its words on one line (a laptop beside the side menu, @5xl),
+    // else two by two, so a phone shows them without a long scroll. Where two would not hold their longest word
+    // («aggiornamento»: a phone at 125 % text, under @xs) they are one under the other, each a line with its icon beside
+    // its words, as on a wider screen: no taller than two rows of two.
     <div className="@container/summary">
-      <ul className="grid grid-cols-1 gap-3 @xs/summary:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
+      <ul className="grid grid-cols-1 gap-3 @xs/summary:grid-cols-2 @5xl/summary:grid-cols-4" aria-label={t("Summary")}>
         {items.map((it) => (
           <li key={it.label} className="@container/figure">
             <Card size="sm" className="h-full">
