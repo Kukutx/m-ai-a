@@ -507,8 +507,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   /* A group in a card or a window: a line with its name on it, as wide as the text around it. */
   :is(.card,.dlg-body) :is(fieldset.box:where(:not(.sf-body>.lang-group)),fieldset.aliases,details.box){border-width:1px 0 0;border-radius:0;padding-inline:0}
   :is(.card,.dlg-body) :is(fieldset.box,fieldset.aliases)>legend{padding-inline:0 8px}
-  /* Its colour already sets a notice apart: it reaches a little past the text, whose width it keeps. */
-  :is(.card,.dlg-body) .notice{margin-inline:-8px;padding-inline:min(var(--space-3),12px)}
+  /* A notice ends where the text and the boxes around it end; its own edge is thinner on a narrow screen, so its words keep the width. */
+  :is(.card,.dlg-body) .notice{padding-inline:clamp(6px,1.7vw,12px)}
   /* Overview. Getting started: a line between the steps, each pressed as a whole; the empty circle says «to do», the ticked one «done». */
   .page[data-route^="#/overview"] .steps{gap:0}
   .page[data-route^="#/overview"] .kpi{padding-inline:var(--box-pad)}

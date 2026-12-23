@@ -383,6 +383,18 @@ for (const px of [16, 20]) {
   });
 }
 
+test("the line that offers the alerts has controls for a finger, on a phone and on a tablet", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Notification, "permission", { configurable: true, get: () => "default" }));
+  await add("Certificato di residenza", 60);
+  await signInAs(page, "agent", { lang: "it" });
+  for (const width of [360, 390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    const shown = await inboxAt(page, "waiting");
+    const [turnOn, cross] = [await shown.locator(".ib-alerts-offer>.btn").boundingBox(), await shown.locator(".ib-alerts-offer>.ib-x").boundingBox()];
+    expect(Math.min(turnOn.height, cross.width, cross.height), `${width} px`).toBeGreaterThanOrEqual(44);
+  }
+});
+
 test("«Seleziona» is there only where several requests can be handled together, and goes with the last of them", async ({ page }) => {
   const [open, closed] = [await add("Certificato di residenza", 60), await add("Avviso TARI", 50, { handoff_resolved_at: new Date(), handoff_wait_ended_at: new Date() })];
   await signInAs(page, "agent", { lang: "it" });

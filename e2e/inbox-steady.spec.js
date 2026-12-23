@@ -621,7 +621,7 @@ test("a view with no request has no search and no filters over it, and says so n
   await expect(shown.locator(".ib-search")).toBeVisible();
 });
 
-test("over the list the alerts are offered on one line and the closed hours said in two at most; on a phone each control is wide enough for a finger, and they end where the cards end", async ({ page }) => {
+test("over the list the alerts are offered on one line and the closed hours said in two at most; on a phone they end where the cards end; with a mouse «Attiva» is as tall as the controls under it, and an icon says its name in the console's own hint", async ({ page }) => {
   await withNotices(page);
   await signInAs(page, "admin", { lang: "it" });
   await add("Richiesta di appuntamento per la carta d'identità", 5);
@@ -638,7 +638,6 @@ test("over the list the alerts are offered on one line and the closed hours said
     const [turnOn, cross] = [offer.getByRole("button", { name: "Attiva", exact: true }), offer.getByRole("button", { name: "Chiudi" })];
     const [t, a, x, o] = [await box(".ib-offer-text"), await turnOn.boundingBox(), await cross.boundingBox(), await offer.boundingBox()];
     for (const b of [a, x]) expect(Math.abs(b.y + b.height / 2 - t.middle), `${what}: on one line`).toBeLessThanOrEqual(1);
-    expect(Math.min(x.width, x.height, a.height), what).toBeGreaterThanOrEqual(44);
     expect(o.height, what).toBeLessThanOrEqual(56);
     const lines = await shown.locator(".ib-listhead > .notice.warn").evaluate((el) => {
       const r = document.createRange();
@@ -657,8 +656,19 @@ test("over the list the alerts are offered on one line and the closed hours said
     const [wide, room] = await shown.evaluate((page) => [".ib-item", ".page-head"].map((at) => page.querySelector(at).getBoundingClientRect().width));
     expect(Math.abs(wide - room), what).toBeLessThanOrEqual(1);
   }
-  // Refused by the browser: said under the line, and the offer stays.
   const shown = shownPage(page);
+  // A window half the screen, with a mouse (for a finger: inbox-pick-phone.spec.js).
+  await page.setViewportSize(HALF_ENLARGED);
+  const tall = async (at) => (await shown.locator(at).boundingBox()).height;
+  expect(await tall(".ib-alerts-offer>.btn")).toBeLessThanOrEqual((await tall(".ib-views-btn")) + 1);
+  const hint = page.locator(".tip:popover-open");
+  for (const [icon, name] of [[shown.locator(".ib-bell"), /^Avvisi: /], [page.locator(".mobilebar .help-open"), "Aiuto"], [shown.locator(".ib-alerts-offer>.ib-x"), "Chiudi"]]) {
+    await icon.hover();
+    await expect(hint).toHaveText(name);
+    await expect(icon).not.toHaveAttribute("title");
+    await expect(icon).toHaveAccessibleName(name);
+  }
+  // Refused by the browser: said under the line, and the offer stays.
   await page.evaluate(() => (Notification.requestPermission = async () => "default"));
   await shown.locator(".ib-alerts-offer").getByRole("button", { name: "Attiva", exact: true }).click();
   await expect(shown.locator(".ib-offer-note")).toHaveText("Il browser non ha consentito le notifiche. Riprova e scegli Consenti.");

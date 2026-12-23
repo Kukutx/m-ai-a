@@ -102,6 +102,28 @@ for (const [size, px] of SIZES) {
   });
 }
 
+test("a notice in a card ends where the text and the boxes around it end, and its words keep the width", async ({ page }) => {
+  await page.route("**/v1/admin/operator-hours", async (r) => {
+    const response = await r.fetch();
+    const now = await response.json();
+    await r.fulfill({ response, json: { ...now, hours: { ...now.hours, timeZone: "Europe/Rome", outsideHours: "message" }, status: { open: false, opensAt: new Date(Date.now() + 5 * 24 * 3600_000).toISOString(), closesAt: null } } });
+  });
+  await phone(page, 16);
+  await open(page, "hours");
+  for (const width of [360, 390, 760]) {
+    await page.setViewportSize({ width, height: 800 });
+    const at = await shown(page).locator(".card .notice.warn").first().evaluate((el) => {
+      const [n, s] = [el.getBoundingClientRect(), getComputedStyle(el)];
+      const card = el.closest(".card");
+      const [c, k] = [card.getBoundingClientRect(), getComputedStyle(card)];
+      const side = (x) => parseFloat(k[`padding${x}`]) + parseFloat(k[`border${x}Width`]);
+      return { left: n.left - c.left - side("Left"), right: c.right - side("Right") - n.right, words: (n.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / document.documentElement.clientWidth };
+    });
+    expect([at.left, at.right].map(Math.round), `${width} px: ${JSON.stringify(at)}`).toEqual([0, 0]);
+    expect(at.words, `${width} px`).toBeGreaterThanOrEqual(0.78);
+  }
+});
+
 test("Getting started: a step is pressed anywhere on its row, and says it is to do to a screen reader too", async ({ page }) => {
   // An organization at its start: nothing is there yet.
   for (const list of ["sources", "assistants", "widgets"]) await page.route(`**/v1/admin/${list}`, (r) => r.fulfill({ json: [] }));

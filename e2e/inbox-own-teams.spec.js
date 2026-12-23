@@ -324,3 +324,22 @@ test.describe("on a touch screen", () => {
     }
   });
 });
+
+test("the panel of the views: beside them the offices start at the same height, under them after a line", async ({ page, request }) => {
+  await operatorOf(page, request, [0]);
+  for (const [width, beside] of [
+    [760, true],
+    [390, false],
+  ]) {
+    await page.setViewportSize({ width, height: 790 });
+    const shown = await inbox(page);
+    await shown.locator(".ib-views-btn").click();
+    await expect(shown.locator(".ib-rail")).toBeVisible();
+    const at = await shown.locator(".ib-rail").evaluate((rail) => {
+      const box = (x) => rail.querySelector(x).getBoundingClientRect();
+      return { views: box(":scope>.ib-views .ib-view"), teams: box(".ib-teams .ib-view"), line: parseFloat(getComputedStyle(rail.querySelector(".ib-teams")).borderTopWidth) };
+    });
+    if (beside) expect([Math.round(at.teams.top - at.views.top), at.line], `${width} px`).toEqual([0, 0]);
+    else expect([at.teams.top > at.views.bottom, at.line > 0], `${width} px`).toEqual([true, true]);
+  }
+});
