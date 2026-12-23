@@ -898,8 +898,8 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 .stack{display:grid;gap:14px}
 .notice.warn{color:var(--warn);background:var(--warn-soft)}
 /* overview: health and forecast */
-.health{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:12px}
-.health li{border-left:3px solid var(--warn);padding:2px 0 2px 12px}
+.health{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.health li{border-left:3px solid var(--warn);padding:2px 0 2px 12px;overflow-wrap:anywhere}
 .health li.critical{border-left-color:var(--danger)}
 .health p{margin:4px 0 0}
 .kinds{list-style:none;margin:0;padding:0;display:grid;justify-content:start;gap:2px;font-size:.8125rem}
@@ -1255,6 +1255,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .hint-more[aria-expanded=true]{background:var(--fill-active);color:var(--active-fg);border-color:transparent}
 /* A short line with its details behind «?» (helpLine); the details open under it. */
 .help-block{margin:0 0 12px}
+.filters+.help-block{margin-top:var(--space-3)}
 .help-block>p{margin:0}
 .help-block>.help-text{margin-top:4px}
 /* A line's «?» follows its text; under a field it stays at the field's right edge. */

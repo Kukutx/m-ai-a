@@ -327,6 +327,8 @@ table.fit>*>tr>td.small{white-space:nowrap}
 /* Conversations only, in a card too narrow for every column (a window of 900 to 1000 px with the menu beside it): the time
    under its date, so the date is whole and the table needs no sideways scroll (1.0.57). */
 @container (max-width:39rem){table.fit.cv-list>*>tr>td.small{white-space:normal}}
+/* And the visitor's id, a hint cut short anyway, takes the width its column has instead of asking for its own. */
+@media (min-width:761px){@container (max-width:46rem){table.cv-list .cv-who{display:block;contain:inline-size}}}
 table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    A page's cards in columns (Settings; lib/columns.js, 1.0.56): each card right under the one before, whatever their

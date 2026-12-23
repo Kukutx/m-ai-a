@@ -96,6 +96,7 @@ for (const [size, px] of SIZES) {
   test(`the notice of a new version is as low as its words, with both its buttons for a finger, at ${size}`, async ({ page }) => {
     const notes = { version: "9.9.9", sections: [{ heading: "Novità", items: ["**Prova.**"] }] };
     await page.route("**/v1/admin/me/whats-new", (r) => r.fulfill({ json: { version: "9.9.9", current: notes, unseen: [notes] } }));
+    await page.route("**/v1/admin/me/whats-new/seen", (r) => r.fulfill({ status: 204 }));
     await phone(page, px);
     const bar = page.locator(".whats-new");
     await expect(bar).toBeVisible();
