@@ -9,6 +9,7 @@ import { sentences } from "../lib/readiness.js";
 import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
 import { sourcePagesDialog } from "./sourcePages.js";
+import { assistantPicker, assistantsToAsk, givenToast, giveSource, unusedSource } from "./sourceUse.js";
 import { outboundProblem } from "./webhooks.js";
 
 export async function knowledge(main) {
@@ -74,7 +75,7 @@ export async function knowledge(main) {
   // page above them: only these two cards go in columns.
   const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
   main.append(...present(
-    canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => sourceForm(() => route()), text: tx("Add knowledge") })) : null,
+    canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: opener(async (_, signal) => { const assistants = await assistantsToAsk(); if (!signal.aborted) sourceForm(() => route(), assistants); }, forms), text: tx("Add knowledge") })) : null,
     h(
       "div",
       { class: "card" },
@@ -100,7 +101,7 @@ export async function knowledge(main) {
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
                   h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
-                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
+                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s), unusedSource(s)),
                   h(
                     "td",
                     { "data-label": tx("Documents") },
@@ -875,7 +876,7 @@ const applies = (on, ...parts) => {
 const descriptionInput = (value) =>
   h("textarea", { name: "description", value: value ?? "", rows: 2, maxlength: 500, dir: "auto", placeholder: tx("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses") });
 
-function sourceForm(done) {
+function sourceForm(done, assistants) {
   const f = {
     name: h("input", { name: "name", required: true, maxlength: 200 }),
     description: descriptionInput(null),
@@ -920,6 +921,8 @@ function sourceForm(done) {
   const access = accessChooser(["public"], tx("Who can read it"));
   const accessField = access.el;
   const descriptionField = field(tx("Description (optional)"), f.description, DESCRIPTION_HINT());
+  // A source no assistant uses changes no answer: asked here, by who may give it to one.
+  const use = assistantPicker(assistants);
   // What each type is, under the list (its name there is short).
   const PUSHED_HINTS = {
     website: tx("Reads the site's pages by following its links from the start page."),
@@ -943,8 +946,9 @@ function sourceForm(done) {
     // A feed's items are public suggestions: no access tags, and no description for search.
     accessField.hidden = isFeed;
     descriptionField.hidden = isFeed;
+    if (use) use.el.hidden = isFeed;
     applies(!pushed, urlField, sizing);
-    applies(!isFeed, accessField, descriptionField);
+    applies(!isFeed, ...present(accessField, descriptionField, use?.el));
     f.url.required = !pushed;
     // Examples that fit any organization, by type: a name and an address of what it reads.
     f.name.placeholder = tx("e.g. {0}", SOURCE_NAME_EXAMPLES()[f.type.value] ?? SOURCE_NAME_EXAMPLES().website);
@@ -1001,11 +1005,16 @@ function sourceForm(done) {
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
               ...(f.type.value === "suggestions" ? { feed: feedBox.value() } : {}),
             });
+            const chosen = use?.chosen() ?? [];
+            // The source is there whatever an assistant answers: its row says so when nobody uses it.
+            const given = await giveSource(created, chosen).then(() => true, () => false);
             dlg.close();
             // Verified answers and files are what such a source is for: their dialog opens by itself, on an empty source.
             if (created.type === "answers") answersDialog(created);
             else if (created.type === "manual") uploadDialog(created);
             else done();
+            if (!given) toast(tx("“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.", created.name), { tone: "warn" });
+            else if (chosen.length) givenToast(created, chosen);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -1016,6 +1025,7 @@ function sourceForm(done) {
     urlField,
     descriptionField,
     accessField,
+    use?.el ?? null,
     apiBox.el,
     feedBox.el,
     more,

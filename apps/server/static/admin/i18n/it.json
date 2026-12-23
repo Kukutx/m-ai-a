@@ -3924,5 +3924,15 @@
 "{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.": "Sul sito sono state trovate {0} pagine; la fonte contiene {1} documenti. Il prossimo aggiornamento elimina i documenti delle pagine che non trova più.",
 "Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now.": "Prima apri il sito: quando è in manutenzione, o controlla il browser di chi entra, mostra una sola pagina. Accetta solo se ora ha davvero meno pagine.",
 "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere il sito per intero.",
+"Which assistant should use it?": "Quale assistente deve usarla?",
+"“{0}” is now used by {1}.": "«{0}» ora è usata da {1}.",
+"No assistant uses it": "Nessun assistente la usa",
+"Choose the assistant": "Scegli l'assistente",
+"Choose it in an assistant, under Suggested questions.": "Sceglila in un assistente, in Domande suggerite.",
+"Ask an administrator to have an assistant use it.": "Chiedi a un amministratore di farla usare a un assistente.",
+"Choose at least one assistant.": "Scegli almeno un assistente.",
+"There is no assistant yet: create one in Assistants and choose this source there.": "Non c'è ancora nessun assistente: creane uno in Assistenti e scegli lì questa fonte.",
+"{0} · assistants": "{0} · assistenti",
+"“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.": "«{0}» è stata aggiunta, ma non è stato possibile farla usare a un assistente: scegli l'assistente accanto alla fonte.",
 "No sources yet. Add your website, or upload documents (PDF, Word).": "Ancora nessuna fonte. Aggiungi il sito, oppure carica documenti (PDF, Word)."
 }

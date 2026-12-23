@@ -343,12 +343,14 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 3. **URL**: la pagina di partenza della sezione da coprire, ad esempio `https://www.example.com/servizi/`. Vengono lette solo le pagine contenute in quella cartella. Non inserire mai una chiave o un token: gli indirizzi delle sue pagine vengono mostrati ai visitatori come fonti.
 4. **Chi può leggerla**: lascia **Tutti** per i contenuti che chiunque può leggere.
 5. **Numero massimo di pagine** (200 per impostazione predefinita) e **Aggiornamento automatico**: **Solo manualmente**, **Ogni 6 ore**, **Ogni giorno** oppure **Ogni settimana**. **Ogni giorno**, già selezionato, va bene per la maggior parte dei siti.
-6. Premi **Aggiungi**. La lettura avviene in background; la pagina si aggiorna da sola finché lo stato non diventa **aggiornata**.
-7. Seleziona la nuova fonte in ogni assistente che deve usarla (**Assistenti → Modifica → Fonti**). Possono farlo solo il **Proprietario** e l'**Amministratore**: il **Redattore** lo chiede a uno di loro.
+6. **Quale assistente deve usarla?** Una fonte cambia le risposte solo quando un assistente la usa: scegli quali. Se c'è un solo assistente, è già scelto. Possono farlo solo il **Proprietario** e l'**Amministratore**: il **Redattore** lo chiede a uno di loro.
+7. Premi **Aggiungi**. La lettura avviene in background; la pagina si aggiorna da sola finché lo stato non diventa **aggiornata**.
+
+Finché nessun assistente la usa, la riga della fonte dice in arancione **Nessun assistente la usa**. **Scegli l'assistente**, lì accanto, rimedia subito; lo stesso elenco è in **Assistenti → Modifica → Fonti**.
 
 ### Caricare file
 
-1. **Aggiungi una fonte**, tipo **Documenti caricati**, **Aggiungi**. Si apre subito il caricamento.
+1. **Aggiungi una fonte**, tipo **Documenti caricati**, scegli l'assistente che deve usarla e premi **Aggiungi**. Si apre subito il caricamento.
 2. Scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore. Per aggiungerne altri in seguito, premi **Carica file** sulla riga della fonte.
 3. Un file con lo stesso nome sostituisce la versione precedente. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
 

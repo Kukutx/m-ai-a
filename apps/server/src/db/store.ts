@@ -452,6 +452,8 @@ export interface SourceRow {
   document_count?: number;
   /** Its documents out of the answers (1.0.59), with the list of sources and one source. */
   left_out_count?: number;
+  /** Whether an assistant uses it (1.0.59), with the list of sources and one source. */
+  in_use?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -711,6 +713,7 @@ export const toSource = (r: SourceRow, key: Buffer, whole = true): KnowledgeSour
   syncNotes: syncNotes(r),
   leftOutFolders: r.left_out_folders ?? [],
   leftOutPages: Number(r.left_out_count ?? 0),
+  ...(r.in_use === undefined ? {} : { inUse: r.in_use }),
   lastIngestedAt: isoOrNull(r.last_ingested_at),
   revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
@@ -1906,18 +1909,22 @@ export const documentCount = (sql: Tx) => sql`CASE WHEN s.type = 'suggestions'
 /** A source's documents out of the answers (1.0.59), as documentCount. */
 const leftOutCount = (sql: Tx) => sql`(SELECT count(*) FROM documents d WHERE d.source_id = s.id AND d.left_out IS NOT NULL)`;
 
+/** Whether an assistant uses a source (1.0.59): to answer, or for a feed's suggested questions. */
+const inUse = (sql: Tx) => sql`EXISTS (
+  SELECT 1 FROM assistants a WHERE a.tenant_id = s.tenant_id AND (s.id = ANY(a.source_ids) OR a.suggestion_sources->>'feedSourceId' = s.id))`;
+
 /** A `suggestions` source's settings as stored. */
 export type StoredFeedSettings = Omit<SuggestionFeedSettings, "headersUnreadable">;
 
 export async function listSources(sql: Tx, tenantId: string): Promise<SourceRow[]> {
   return sql<SourceRow[]>`
-    SELECT s.*, ${documentCount(sql)} AS document_count, ${leftOutCount(sql)} AS left_out_count
+    SELECT s.*, ${documentCount(sql)} AS document_count, ${leftOutCount(sql)} AS left_out_count, ${inUse(sql)} AS in_use
     FROM knowledge_sources s WHERE s.tenant_id = ${tenantId} ORDER BY s.created_at`;
 }
 
 export async function getSource(sql: Tx, tenantId: string, id: string): Promise<SourceRow | null> {
   const rows = await sql<SourceRow[]>`
-    SELECT s.*, ${documentCount(sql)} AS document_count, ${leftOutCount(sql)} AS left_out_count
+    SELECT s.*, ${documentCount(sql)} AS document_count, ${leftOutCount(sql)} AS left_out_count, ${inUse(sql)} AS in_use
     FROM knowledge_sources s WHERE s.tenant_id = ${tenantId} AND s.id = ${id}`;
   return rows[0] ?? null;
 }

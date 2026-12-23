@@ -2160,7 +2160,7 @@ export const KnowledgeSource = z.object({
   config: ApiSourceSettings.nullable().optional(),
   /** `suggestions` sources (1.0.43): how the feed is read; null for other types. `documentCount` counts its items that can show. */
   feed: SuggestionFeedSettings.nullable().optional(),
-  /** `api` and `sitemap` sources: the list the last sync refused, which can be accepted; null otherwise. Left out before 1.0.45. */
+  /** `api`, `sitemap` and `website` (1.0.59) sources: the list the last sync refused, which can be accepted; null otherwise. Left out before 1.0.45. */
   shorterList: ShorterList.nullable().optional(),
   /**
    * Crawled sources: why their last sync read them only in part (nothing was removed); empty when it read them in
@@ -2172,6 +2172,11 @@ export const KnowledgeSource = z.object({
   leftOutFolders: z.array(z.string()).optional(),
   /** Documents of `documentCount` that no answer uses: left out one by one, or with their folder. Left out before 1.0.59. */
   leftOutPages: z.number().int().optional(),
+  /**
+   * Whether an assistant uses the source: to answer, or for a feed's suggested questions. A source nobody uses changes no
+   * answer. With the list of sources and one source; left out before 1.0.59.
+   */
+  inUse: z.boolean().optional(),
   lastIngestedAt: Timestamp.nullable(),
   /** See Revision (1.0.52). Reads (syncs) and their results do not change it. */
   revision: Revision.default(0),

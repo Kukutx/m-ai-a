@@ -3924,5 +3924,15 @@
 "{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.": "网站上找到 {0} 个页面；来源中有 {1} 个文档。下次同步会删除已找不到的页面的文档。",
 "Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now.": "请先打开网站：维护期间或检查访问者浏览器时，网站只显示一个页面。只有网站的页面确实变少时才接受。",
 "Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "只会删除这些文档，否则一个也不删：如果届时同步会删除其他文档，或无法读取整个网站，则不删除。",
+"Which assistant should use it?": "由哪个助手使用？",
+"“{0}” is now used by {1}.": "“{0}”现在由{1}使用。",
+"No assistant uses it": "没有助手使用",
+"Choose the assistant": "选择助手",
+"Choose it in an assistant, under Suggested questions.": "请在助手的「推荐问题」中选择。",
+"Ask an administrator to have an assistant use it.": "请管理员让某个助手使用它。",
+"Choose at least one assistant.": "请至少选择一个助手。",
+"There is no assistant yet: create one in Assistants and choose this source there.": "还没有助手：请在「助手」中创建一个，并在那里选择此来源。",
+"{0} · assistants": "{0} · 助手",
+"“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.": "已添加“{0}”，但未能让助手使用它：请在来源旁边选择助手。",
 "No sources yet. Add your website, or upload documents (PDF, Word).": "还没有来源。请添加网站，或上传文档（PDF、Word）。"
 }

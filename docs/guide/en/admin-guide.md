@@ -343,12 +343,14 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 3. **URL**: the start page of the section to cover, for example `https://www.example.com/help/`. Only pages under that folder are read. Never put a key or token in it: the addresses of its pages are shown to visitors as sources.
 4. **Who can read it**: leave **Everyone** for content anyone may read.
 5. **Max pages** (200 by default) and **Keep in sync**: **Only when I click Sync**, **Every 6 hours**, **Daily** or **Weekly**. **Daily**, selected already, suits most sites.
-6. **Add**. Reading runs in the background; the page refreshes by itself until the status is **up to date**.
-7. Tick the new source in each assistant that should use it (**Assistants → Edit → Knowledge sources**). Only an **Owner** or **Admin** can do this: an **Editor** asks one of them.
+6. **Which assistant should use it?** A source changes the answers only once an assistant uses it: choose which. When there is one assistant only, it is chosen already. Only an **Owner** or **Admin** can do this: an **Editor** asks one of them.
+7. **Add**. Reading runs in the background; the page refreshes by itself until the status is **up to date**.
+
+While no assistant uses it, the row of the source says **No assistant uses it** in amber. **Choose the assistant** beside it puts that right; the same list is in **Assistants → Edit → Knowledge sources**.
 
 ### Upload files
 
-1. **Add knowledge**, type **Uploaded documents**, **Add**. The upload opens by itself.
+1. **Add knowledge**, type **Uploaded documents**, choose the assistant that should use it, **Add**. The upload opens by itself.
 2. Choose the files, **Upload**. Each file shows "saved", "unchanged" or an error. To add more later, **Upload files** on the row of the source.
 3. A file with the same name replaces the earlier version. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
 

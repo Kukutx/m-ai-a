@@ -17,6 +17,9 @@
   address in other sources follows, where the person may change them. The audit log says who and which.
 - **Knowledge: folders of a website or sitemap source can be left out** (*Do not use a folder*). Their pages leave the
   answers at once, are not read any more, do not count against *Max pages* and are never taken for a list that shrank.
+- **Knowledge: a source no assistant uses says so.** Such a source is up to date and changes no answer: its row now reads
+  *No assistant uses it*, with *Choose the assistant* beside it (or, for an editor, whom to ask), and *Add knowledge* asks
+  which assistant should use it, chosen already when there is one only. API: `inUse` on a source.
 - API: `GET /v1/admin/sources/{id}/pages` and `/folders`, `POST` and `DELETE /v1/admin/sources/{id}/left-out`;
   `leftOutFolders` when a source is created; `leftOutFolders` and `leftOutPages` on a source, `leftOut` on a document.
   See [Knowledge sources](docs/knowledge.md#what-was-read-and-what-is-left-out).
@@ -42,6 +45,8 @@
   subito di usarla, anche nelle conversazioni già aperte, e continuano a non usarla dopo ogni aggiornamento, anche se la
   pagina cambia testo o indirizzo. **Usa di nuovo** la rimette, con il testo più recente. Vale anche per un'intera
   cartella del sito, ad esempio le notizie di anni fa.
+- **Base di conoscenza: una fonte che nessun assistente usa lo dice.** La sua riga mostra **Nessun assistente la usa** e il
+  modo di rimediare; **Aggiungi una fonte** chiede subito quale assistente deve usarla.
 
 ### Modifiche
 
