@@ -97,7 +97,7 @@ main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
 @media (max-width:900px){.page-head{position:static}}
 
 /* ---------------------------------------------------------------- cards */
-.card{border-color:color-mix(in srgb,var(--border) 85%,transparent);border-radius:var(--radius);padding:var(--space-5) var(--space-6);margin-bottom:var(--space-5);
+.card{--pin-out:var(--space-6);border-color:color-mix(in srgb,var(--border) 85%,transparent);border-radius:var(--radius);padding:var(--space-5) var(--pin-out);margin-bottom:var(--space-5);
   box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
 .card>h2,.card>.top h2,.card>details>summary h2{font-size:var(--text-base);font-weight:600;letter-spacing:-.005em}
 .grid{--tile-gap:var(--space-4);margin-bottom:var(--space-5)}
@@ -319,11 +319,14 @@ td.row>*{vertical-align:top}
    its middle. */
 @media (min-width:761px){td.row,table:has(td .status-line) td.row{padding-block:var(--row-action-top) calc(var(--row-action-top) - 4px)}}
 @media (max-width:760px){table:not(.stacked) td.row{padding-top:var(--row-action-top)}}
-/* A list's dates never break, at any width: «17/12/2026, 18:47» keeps one line and its column is as wide as it, so the
+/* A list's dates do not break: «17/12/2026, 18:47» keeps one line and its column is as wide as it, so the
    column's name fits above it when no wider («Ultima attività»); a longer name («Ultimo aggiornamento») may take two
    lines rather than squeeze the row's actions. The name column and the column of longer text (data-wrap) give way,
    as Linear's and GitHub's lists do. */
 table.fit>*>tr>td.small{white-space:nowrap}
+/* Conversations only, in a card too narrow for every column (a window of 900 to 1000 px with the menu beside it): the time
+   under its date, so the date is whole and the table needs no sideways scroll (1.0.57). */
+@container (max-width:39rem){table.fit.cv-list>*>tr>td.small{white-space:normal}}
 table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    A page's cards in columns (Settings; lib/columns.js, 1.0.56): each card right under the one before, whatever their
@@ -388,3 +391,31 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
 }
 /* A text's last line is never one short word alone. */
 :is(p,.hint,.help-text){text-wrap:pretty}
+/* ---------------------------------------------------------------- a phone: the width goes to the words (1.0.57)
+   One set of rules for every page, list and window: one frame around a text, never two. */
+@media (max-width:760px){
+  /* The bar above names the menu, and the title says the page: its group above it was a third line before the first word. */
+  .page-head{padding-block:0;margin-bottom:var(--space-4)}
+  .page-head .eyebrow,.page-head>div:not(:has(>.eyebrow))::before{display:none}
+  main{padding-top:var(--main-pad-top)}
+  .page.pending{top:var(--main-pad-top)}
+  .card{--pin-out:var(--box-pad);padding-block:var(--space-4)}
+  dialog>.top{padding:var(--space-4) var(--box-pad) var(--space-3)}
+  .dlg-body{--dlg-pad-x:var(--box-pad);--dlg-pad-b:var(--space-5);padding-top:var(--space-4)}
+  /* A group in a card or a window: a line with its name on it, as wide as the text around it. */
+  :is(.card,.dlg-body) :is(fieldset.box:where(:not(.sf-body>.lang-group)),fieldset.aliases,details.box){border-width:1px 0 0;border-radius:0;padding-inline:0}
+  :is(.card,.dlg-body) :is(fieldset.box,fieldset.aliases)>legend{padding-inline:0 8px}
+  /* Its colour already sets a notice apart: it reaches a little past the text, whose width it keeps. */
+  :is(.card,.dlg-body) .notice{margin-inline:-8px;padding-inline:min(var(--space-3),12px)}
+  /* Overview. Getting started: a line between the steps, each pressed as a whole; the empty circle says «to do», the ticked one «done». */
+  .page[data-route^="#/overview"] .steps{gap:0}
+  .page[data-route^="#/overview"] .kpi{padding-inline:var(--box-pad)}
+  .page[data-route^="#/overview"] .steps>li{position:relative;padding:var(--space-3) 0;border-radius:0;background:none}
+  .page[data-route^="#/overview"] .steps>li+li{border-top:1px solid var(--border)}
+  .page[data-route^="#/overview"] .steps>li>a::after{content:"";position:absolute;inset:0}
+  .page[data-route^="#/overview"] .steps>li>.badge{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+  /* A page's way back is as tall as a finger: its own room above and below its words counts in the step to what is around. */
+  .rp-back{margin-block:calc(-1*var(--space-3)) var(--space-1)}
+  /* No conversation yet: nothing to search, filter or export. */
+  .cv-toolbar.none{display:none}
+}

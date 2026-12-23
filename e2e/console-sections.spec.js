@@ -1,6 +1,6 @@
 // The widget and assistant editors in categories (lib/sections.js): every setting is in a category and still saved,
 // a value refused in a hidden category brings it on screen, the footer says what is not saved, links open a category.
-import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { expect, openCategory, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
 const category = (dialog, name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) });
@@ -271,27 +271,18 @@ for (const width of [768, 1024]) {
   });
 }
 
-test("on a phone the categories' row fades where more of them are, and Save stays at the bottom of the screen", async ({ page }) => {
+test("on a phone the categories' button stays at the top of the screen, and Save at the bottom", async ({ page }) => {
   const { widgetId } = seed();
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.goto(`/admin/#/widgets?open=${widgetId}`);
   const dialog = page.getByRole("dialog");
-  const row = dialog.locator(".sf-nav");
-  await expect(category(dialog, "General")).toHaveAttribute("aria-selected", "true");
-  await expect(row).toHaveClass(/\bmore-end\b/);
-  await expect(row).not.toHaveClass(/\bmore-start\b/);
-  // The last category: scrolled into the row, clear of the fade, which is now on the other side.
-  await category(dialog, "Embed code").click();
-  await expect(row).toHaveClass(/\bmore-start\b/);
-  await expect(row).not.toHaveClass(/\bmore-end\b/);
-  const [box, tab] = [await row.boundingBox(), await category(dialog, "Embed code").boundingBox()];
-  expect(tab.x).toBeGreaterThanOrEqual(box.x);
-  expect(tab.x + tab.width).toBeLessThanOrEqual(box.x + box.width + 1);
+  await openCategory(page, "Embed code");
+  await expect(dialog.locator(".sf-pick")).toHaveText("Embed code");
 
   // Save at the bottom of the screen and the categories at the top, at the start of the form and at its end (the
   // preview, last, above Save).
-  await category(dialog, "General").click();
+  await openCategory(page, "General");
   const body = dialog.locator(".dlg-body");
   const foot = dialog.locator(".sf-foot");
   const edges = async () => {
