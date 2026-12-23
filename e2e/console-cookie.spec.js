@@ -260,6 +260,40 @@ test("a password sign-in moves into the cookie; a copy of its tab goes on there;
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
 });
 
+test("while a sign-in moves to the new console, the page it came from takes no click; one that cannot move goes on there", async ({ page, request, baseURL }) => {
+  await fromSources(page);
+  const email = await editorWithPassword(request, baseURL);
+  await english(page);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
+  const signIn = async () => {
+    await page.goto("/admin/");
+    await page.locator(".login input[type=email]").first().fill(email);
+    await page.locator('.login input[autocomplete="current-password"]').fill(PW);
+    await page.locator(".login form.signin-form button[type=submit]").click();
+  };
+  const forgot = page.getByRole("button", { name: "Forgot password?" });
+  const app = page.locator("#app");
+  const handover = "**/auth/console-session/handover";
+
+  allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
+  await page.route(handover, (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message: "refused" } } }), { times: 1 });
+  await signIn();
+  await expect(title(page)).toBeVisible();
+  await expect(app).not.toHaveAttribute("inert");
+  await page.evaluate(() => sessionStorage.clear());
+
+  let go;
+  const gate = new Promise((r) => (go = r));
+  const asked = page.waitForRequest(handover);
+  await page.route(handover, async (route) => (await gate, route.continue()), { times: 1 });
+  await signIn();
+  await asked;
+  await expect(app).toHaveAttribute("inert");
+  await expect(forgot).toHaveCount(0);
+  go();
+  await page.waitForURL(/\/console\//);
+});
+
 test("a tab on the cookie checks when looked at again: someone else's session reloads it for them, an ended one asks to sign in again", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   const mine = await freshKey(request);
