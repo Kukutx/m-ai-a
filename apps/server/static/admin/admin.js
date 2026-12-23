@@ -1,7 +1,7 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
-import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { cookieSession, probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
@@ -80,12 +80,14 @@ async function route() {
     keepDrafts(same, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
+    before = null;
     if (changed) window.scrollTo(0, 0);
   };
   const loading = h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"));
   const slow = changed
     ? setTimeout(() => {
-        if (seq !== routeSeq) return;
+        // Nor under the question about leaving, asked while it was read.
+        if (seq !== routeSeq || leaving) return;
         content.before(loading);
         show();
       }, 200)
@@ -119,8 +121,15 @@ async function route() {
   clearTimeout(slow);
   loading.remove();
   page.removeAttribute("aria-busy");
-  if (seq === routeSeq) show();
-  else if (!shown) page.remove();
+  const finish = async () => {
+    while (leaving) await leaving.catch(() => {});
+    if (seq === routeSeq) show();
+    else if (!shown) page.remove();
+  };
+  // The question about leaving opened while this was read: the page under it stays as it is until the answer. Who asked for
+  // this page does not wait for that: it may be a save, and the question waits for the saves.
+  if (leaving) return { drawn: finish() };
+  await finish();
 }
 
 // A refresh of the same page (a poll, a reload after an action) must not drop what someone typed or where they were.
@@ -248,6 +257,19 @@ function render(error) {
     .map(([label, ids]) => [label, ids.filter((id) => VIEWS[id] && allowed(VIEWS[id].perm))])
     .filter(([, ids]) => ids.length)
     .map(([label, ids]) => h("div", { class: "nav-group", role: "group", "aria-label": label ?? undefined }, label ? h("div", { class: "nav-label", "aria-hidden": "true", text: label }) : null, ids.map(item)));
+  // The provider's staff: their customers are in the provider's console, first here as they are first there. With a
+  // sign-in that cannot move, that console is another tab's, and the entry says so before the click.
+  const customers =
+    me.providerConsole === "own-sign-in"
+      ? h(
+          "a",
+          { class: "nav-item", href: PROVIDER_CONSOLE, target: "_blank", rel: "noopener", "aria-labelledby": "nav-customers", "aria-describedby": "nav-customers-where" },
+          icon("teams"),
+          h("span", {}, h("span", { id: "nav-customers", text: tx("Customers") }), h("span", { id: "nav-customers-where", class: "small muted", style: "display:block", text: tx("Opens in another tab, with a sign-in of its own.") })),
+        )
+      : me.providerConsole
+        ? h("button", { class: "nav-item", type: "button", onclick: openProviderConsole }, icon("teams"), h("span", { text: tx("Customers") }))
+        : null;
   // A key shows its name, a key icon and "Key · Owner" (on hover "Admin key · Owner"), so it does not read like a person;
   // the short word keeps it on one line in Italian too.
   const isKey = me.type === "api_key";
@@ -288,7 +310,7 @@ function render(error) {
         "aside",
         { class: "side", "aria-label": tx("Menu") },
         brand(tx("Admin console")),
-        h("nav", { class: "nav" }, groups),
+        h("nav", { class: "nav" }, customers ? h("div", { class: "nav-group" }, customers) : null, groups),
         // «Help» (lib/help.js) and the account after the pages, at the menu's foot where there is room to spare (look.css).
         h("div", { class: "side-foot" }, h(
           "details",
@@ -311,7 +333,7 @@ function render(error) {
             organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),
-            me.type === "user"
+            isPerson()
               ? h("button", { class: "btn ghost", type: "button", onclick: () => (document.querySelector("details.account")?.removeAttribute("open"), (location.hash = "#/account")) }, icon("account"), tx("My account"))
               : null,
             tryNew,
@@ -421,20 +443,56 @@ document.addEventListener("click", (e) => {
   const open = document.querySelector("details.account[open]");
   if (open && !open.contains(e.target)) open.removeAttribute("open");
 });
-registerShell({ route, render });
+/**
+ * What pages call to be drawn again (lib/nav.js). While the question about leaving is open the address is already that of
+ * the page one may go to: nothing is drawn until the answer. Who stays has the page on screen drawn again; who leaves gets
+ * the other one. Who asks gets an answer at once (it may be a save, and the question waits for the saves), with `drawn`,
+ * which resolves once that is done.
+ */
+let wanted = null;
+const drawAgain = async () => {
+  if (!leaving) return route();
+  wanted ??= leaving
+    .catch(() => false)
+    .then(async (left) => {
+      wanted = null;
+      if (!left) await (await drawAgain())?.drawn;
+    });
+  return { drawn: wanted };
+};
+registerShell({ route: drawAgain, render });
 startTips();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
 foldRows();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
+/** The page on screen while another one is read: its address and its view. */
+let before = null;
+/**
+ * Asks about leaving for the address just opened: true to go there. Staying puts the address of the page on screen in its
+ * place first: `back`, or `before` when the page of `back` was still being read, which is then given up.
+ */
+const askLeave = (back) => {
+  leaving = mayLeave()
+    .then((ok) => {
+      if (ok) return ok;
+      history.pushState(null, "", before?.address ?? back);
+      if (before) {
+        shownView = before.view;
+        void route();
+      }
+      return ok;
+    })
+    .finally(() => (leaving = null));
+  return leaving;
+};
 /** The page an address names, without its filters. */
 const pageOf = (url) => (url.split("#")[1] ?? "").split("?")[0];
 window.addEventListener("hashchange", async (e) => {
   // A set-password link opened in a tab that already shows the console (signed in or not).
   if (location.hash.startsWith("#/set-password?")) {
-    if (await mayLeave()) void setPasswordView();
-    else history.pushState(null, "", e.oldURL);
+    if (await askLeave(e.oldURL)) void setPasswordView();
     return;
   }
   if (!me) return;
@@ -451,14 +509,10 @@ window.addEventListener("hashchange", async (e) => {
   if (leaving) return;
   // Before the question: what a save made on the way out says is told on the next page.
   if (pageOf(e.oldURL) !== pageOf(location.href)) leaveToast();
-  leaving = mayLeave();
-  const ok = await leaving.finally(() => (leaving = null));
-  if (!ok) {
-    history.pushState(null, "", e.oldURL);
-    return;
-  }
+  if (!(await askLeave(e.oldURL))) return;
   // Dialogs kept open for the question belong to the page being left.
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  before ??= { address: e.oldURL, view: shownView };
   route();
 });
 if (location.hash.startsWith("#/login")) finishSso().then((error) => error !== undefined && render(error || undefined), (err) => render(errorText(err)));

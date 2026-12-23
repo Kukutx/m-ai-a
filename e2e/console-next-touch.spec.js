@@ -136,8 +136,7 @@ for (const text of [1, 1.25]) {
     expect(here.length).toBeGreaterThan(0);
     await page.keyboard.press("Escape");
 
-    // Each page is opened from the drawer, as a person does: a new page load would sign out (the sign-in is kept in
-    // memory) and leave the sign-in page, with its own heading, to be checked in the page's place.
+    // Each page is opened from the drawer, as a person does.
     for (const path of here) {
       await opener.tap();
       await settled(page, async () => {
@@ -161,8 +160,9 @@ for (const text of [1, 1.25]) {
       await page.keyboard.press("Escape");
       await expect(window).toBeHidden();
     }
-    // The gallery is outside the menu: opened by its address, so signed in again there.
-    await signIn(page, "/console/gallery");
+    // The gallery is outside the menu: opened by its address, still signed in.
+    await page.goto("/console/gallery");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator("#signin-key")).toHaveCount(0);
     expect(await overlaps(page), "/console/gallery").toEqual([]);
     expect(await tooSmall(page), "/console/gallery").toEqual([]);

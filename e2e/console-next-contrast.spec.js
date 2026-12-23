@@ -692,7 +692,8 @@ test("a contrast theme: a bar shows its share, in Insights and in the provider's
     if (path.endsWith("/me")) return route.fulfill({ json: { kind: "operator", id: "usr_e2e_bar", name: "Example operator", email: "operator@example.org", role: "viewer", permissions: ["platform:tenants.read"], organization: { id: "ten_platform", name: "Example provider" } } });
     return path.endsWith("/tenants") ? route.fulfill({ json: { items: [customer], nextCursor: null } }) : route.fallback();
   });
-  await signIn(page, "/console/platform?view=list");
+  await page.goto("/console/platform?view=list");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await read("the provider's customers", [0.36]);
   expect(wrong).toEqual([]);
 });

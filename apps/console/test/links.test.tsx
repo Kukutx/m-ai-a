@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { EntryLink, PageLink, classicHref, movedPage, opensHere } from "../src/links";
-import { bridgeSignIn, bridgeSignOut } from "../src/session/api";
 import { ACCOUNT_PAGE, GROUPS } from "../src/shell/nav";
 
 const me = vi.hoisted(() => ({ type: "user" }));
@@ -15,7 +14,6 @@ vi.mock("../src/session/session", () => ({ useSession: () => ({ state: { status:
 
 afterEach(() => {
   cleanup();
-  bridgeSignOut();
   me.type = "user";
 });
 
@@ -111,16 +109,11 @@ describe("the menu's entries", () => {
     });
   }
   const here = (page: (typeof PAGES)[number]) => ({ id: page.id, href: `/console/${page.id}`, target: null, title: null, sign: 0, last: page.title });
-  const there = (page: (typeof PAGES)[number], target: string | null) => ({ id: page.id, href: `/admin/#/${page.id}`, target, title: "Si apre nella console classica", sign: 1, last: page.title });
+  const there = (page: (typeof PAGES)[number]) => ({ id: page.id, href: `/admin/#/${page.id}`, target: null, title: "Si apre nella console classica", sign: 1, last: page.title });
 
   it("open a built page here, and any other in the classic console, in this tab, with a sign", async () => {
     expect(PAGES.some((p) => p.built)).toBe(true);
-    expect(await entries()).toEqual(PAGES.map((p) => (p.built ? here(p) : there(p, null))));
-  });
-
-  it("open the classic console in a new tab while this console keeps its sign-in in its page", async () => {
-    bridgeSignIn("a credential");
-    expect(await entries()).toEqual(PAGES.map((p) => (p.built ? here(p) : there(p, "_blank"))));
+    expect(await entries()).toEqual(PAGES.map((p) => (p.built ? here(p) : there(p))));
   });
 
   it("stay here inside a customer's console: the classic console is not on that session", async () => {
