@@ -11,6 +11,7 @@ import { createSource, feedSettingsOf, getSource, readsWithHeaders, updateSource
 import { badRequest, forbidden } from "../lib/errors.js";
 import { FEED_KEEP_DAYS, FEED_MAX_SYNC_HOURS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { sealHeaders, storedSettings } from "./connectors/jsonApi.js";
+import { hasFolders, holdsStart, parseFolder } from "./leftOut.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -44,15 +45,30 @@ export interface SourceWriter {
   secretsKey: Buffer;
 }
 
+/** The folders a new source leaves out from its first sync, as stored; one that cannot be is refused. */
+function foldersToLeaveOut(body: KnowledgeSourceInput): string[] {
+  if (!body.leftOutFolders?.length) return [];
+  if (!hasFolders(body.type) || !body.url) throw badRequest("only website and sitemap sources have folders to leave out", { reason: "no_folders" });
+  const hosts = [new URL(body.url).host];
+  const folders = body.leftOutFolders.map((raw) => {
+    const read = parseFolder(raw, hosts);
+    const reason = "problem" in read ? read.problem : holdsStart(read.folder, body) ? "holds_start" : null;
+    if (reason || "problem" in read) throw badRequest(`this folder cannot be left out: ${raw.slice(0, 200)}`, { reason, folder: raw.slice(0, 200) });
+    return read.folder;
+  });
+  return [...new Set(folders)];
+}
+
 /** Creates a source from the admin API's input, with its rules. */
 export async function createSourceChecked(sql: Tx, w: SourceWriter, body: KnowledgeSourceInput): Promise<SourceRow> {
   if (readsWithHeaders(body.type)) assertHeadersWrite(w.actor);
-  const { config, feed: feedInput, ...input } = body;
+  const { config, feed: feedInput, leftOutFolders: _raw, ...input } = body;
+  const leftOutFolders = foldersToLeaveOut(body);
   const feed = body.type === "suggestions" ? (feedInput ?? SuggestionFeedConfig.parse({})) : null;
   if (feed) assertFeedInterval(input.syncIntervalHours);
   const api = body.type === "api" && config ? { config: storedSettings(config, Object.keys(config.headers ?? {})), secretHeadersEnc: sealHeaders(w.secretsKey, config.headers ?? {}) } : {};
   const fed = feed ? { config: storedFeed(feed, Object.keys(feed.headers ?? {})), secretHeadersEnc: sealHeaders(w.secretsKey, feed.headers ?? {}), syncIntervalHours: input.syncIntervalHours === undefined ? FEED_SYNC_HOURS : input.syncIntervalHours } : {};
-  return createSource(sql, w.tenantId, { ...input, ...api, ...fed });
+  return createSource(sql, w.tenantId, { ...input, ...api, ...fed, leftOutFolders });
 }
 
 /** Changes a source with the admin API's patch, with its rules. Null when there is no such source; `before` is as it was. */

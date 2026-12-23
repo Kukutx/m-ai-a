@@ -47,9 +47,11 @@ export function listedBy(source: Pick<SourceRow, "type" | "url">): ShorterList["
   return null;
 }
 
-/** The item count of the last good sync is compared only while the address, settings and item limit stay the same. */
-export function apiScopeKey(source: Pick<SourceRow, "url" | "config" | "max_pages">): string {
-  return sha256Hex(JSON.stringify([source.url, source.config, source.max_pages]));
+/** The item count of the last good sync is compared only while the address, settings, item limit and folders left out stay the same. */
+export function apiScopeKey(source: Pick<SourceRow, "url" | "config" | "max_pages" | "left_out_folders">): string {
+  const key = [source.url, source.config, source.max_pages];
+  // Added only when there are some, so what syncs left before 1.0.58 stays valid.
+  return sha256Hex(JSON.stringify(source.left_out_folders?.length ? [...key, [...source.left_out_folders].sort()] : key));
 }
 
 const isCount = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
@@ -81,7 +83,7 @@ export function listBaseline(state: ApiSyncState | null | undefined, scope: stri
  * refusal whose acceptance a sync applies (its counts and the digest of what it removes: see acceptanceOf) is shown
  * and accepted: one stored without them (by an unreleased build) is none, and the next sync refuses the list again.
  */
-export function refusedState(source: Pick<SourceRow, "type" | "url" | "config" | "max_pages" | "sync_state">): RefusedList | null {
+export function refusedState(source: Pick<SourceRow, "type" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">): RefusedList | null {
   if (!isListSource(source.type)) return null;
   const refused = (source.sync_state as ApiSyncState | null | undefined)?.refused;
   if (!refused || refused.scope !== apiScopeKey(source)) return null;
@@ -102,7 +104,7 @@ export function shorterListId(sourceId: string, refused: RefusedList): string {
  * Why the last sync read the source only in part (pages left unread, or read only in part), while the source is read
  * with the settings that read it and no other sync is queued or under way (those decide again); none otherwise.
  */
-export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | "max_pages" | "sync_state">): SourceSyncNote[] {
+export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">): SourceSyncNote[] {
   const partial = (source.sync_state as ApiSyncState | null | undefined)?.partial;
   if (source.status !== "succeeded" || !partial || partial.scope !== apiScopeKey(source) || !Array.isArray(partial.notes)) return [];
   return partial.notes.filter((n) => {
@@ -113,7 +115,7 @@ export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | 
 }
 
 /** What the source shows of the list the last sync refused (see refusedState). */
-export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "config" | "max_pages" | "sync_state">): ShorterList | null {
+export function refusedList(source: Pick<SourceRow, "id" | "type" | "url" | "config" | "max_pages" | "left_out_folders" | "sync_state">): ShorterList | null {
   const refused = refusedState(source);
   return (
     refused && {

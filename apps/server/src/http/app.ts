@@ -38,6 +38,7 @@ import { installationRoutes } from "./routes/installation.js";
 import { handoffMailRoutes } from "./routes/handoffMail.js";
 import { teamRoutes } from "./routes/teams.js";
 import { savedReplyRoutes } from "./routes/savedReplies.js";
+import { sourcePageRoutes } from "./routes/sourcePages.js";
 import { chatRoutes } from "./routes/chat.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { helpRoutes } from "./routes/help.js";
@@ -78,6 +79,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   consoleHelpRoutes(app, s);
   updatesRoutes(app, s);
   adminRoutes(app, s, widgets);
+  sourcePageRoutes(app, s);
   adminAgentRoutes(app, s);
   adminMcpRoutes(app, s);
   adminModelRoutes(app, s);

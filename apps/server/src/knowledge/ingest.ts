@@ -21,6 +21,7 @@ import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
+import { dropFolderDocuments, followMoved, holdForSync, inFolder, leftOutNow, pageFingerprint, putBackMeanwhile, refreshMark, settleSource } from "./leftOut.js";
 
 export interface IngestDeps {
   sql: Sql;
@@ -208,6 +209,8 @@ export async function upsertDocument(
   within?: import("postgres").TransactionSql<{}>,
   /** Chunks and vectors computed beforehand (prepareDocument), used when they match the content. */
   prepared?: PreparedDocument,
+  /** The address a crawl asked for: a document stored for the first time may be a page left out that moved (followMoved). */
+  visited?: string,
 ): Promise<{ id: string; changed: boolean; hash: string; vectorDim?: number | null }> {
   const sql: Tx = within ?? deps.sql;
   const inTx = <T>(fn: (tx: import("postgres").TransactionSql<{}>) => Promise<T>): Promise<T> =>
@@ -258,22 +261,30 @@ export async function upsertDocument(
     await fence?.(tx);
     // The source's current access: it may have changed since the caller read the source.
     // FOR SHARE makes a concurrent access change wait for this write, then update these chunks too.
-    const [current] = await tx<{ access: string[] }[]>`
-      SELECT access FROM knowledge_sources WHERE tenant_id = ${source.tenant_id} AND id = ${source.id} FOR SHARE`;
-    const access = current?.access ?? source.access;
+    const [current] = await tx<{ id: string; access: string[]; left_out_folders: string[] }[]>`
+      SELECT id, access, left_out_folders FROM knowledge_sources WHERE tenant_id = ${source.tenant_id} AND id = ${source.id} FOR SHARE`;
+    // A page left out stays out, whatever its new text: its passages are nobody's (see leftOut.ts). The marks are read
+    // after the lock, so one set meanwhile is seen.
+    let leftOut = current ? await leftOutNow(tx, current, doc) : null;
+    if (current && (leftOut === "page" || (visited !== undefined && !leftOut && !existing[0]))) {
+      const fingerprint = pageFingerprint({ title: doc.title, eventStart, eventEnd }, chunks);
+      if (leftOut) await refreshMark(tx, source.id, doc.externalId, { title: doc.title, url: doc.url, fingerprint });
+      else if (await followMoved(tx, source, { externalId: doc.externalId, title: doc.title, url: doc.url, fingerprint }, visited!)) leftOut = "page";
+    }
+    const access = leftOut ? [] : (current?.access ?? source.access);
     let id = existing[0]?.id;
     if (id) {
       await tx`UPDATE documents SET title = ${doc.title}, url = ${doc.url}, published_at = ${published}, modified_at = ${modified},
-        event_start = ${eventStart}, event_end = ${eventEnd}, content_hash = ${hash}, updated_at = now() WHERE id = ${id}`;
+        event_start = ${eventStart}, event_end = ${eventEnd}, content_hash = ${hash}, left_out = ${leftOut}, updated_at = now() WHERE id = ${id}`;
       await tx`DELETE FROM chunks WHERE document_id = ${id}`;
     } else {
       id = newId("doc");
       await tx`
-        INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, published_at, modified_at, event_start, event_end, content_hash)
-        VALUES (${id}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${eventStart}, ${eventEnd}, ${hash})
+        INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, published_at, modified_at, event_start, event_end, content_hash, left_out)
+        VALUES (${id}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${eventStart}, ${eventEnd}, ${hash}, ${leftOut})
         ON CONFLICT (source_id, external_id) DO UPDATE SET title = EXCLUDED.title, url = EXCLUDED.url,
           published_at = EXCLUDED.published_at, modified_at = EXCLUDED.modified_at, event_start = EXCLUDED.event_start, event_end = EXCLUDED.event_end,
-          content_hash = EXCLUDED.content_hash, updated_at = now()`;
+          content_hash = EXCLUDED.content_hash, left_out = EXCLUDED.left_out, updated_at = now()`;
     }
     const docId = id;
     for (let i = 0; i < chunks.length; i++) {
@@ -283,7 +294,7 @@ export async function upsertDocument(
         INSERT INTO chunks (id, tenant_id, source_id, document_id, ord, heading, content, search_text, access,
                             embedding, embedding_model, embedding_dim)
         VALUES (${newId("chk")}, ${source.tenant_id}, ${source.id}, ${docId}, ${i}, ${c.heading}, ${c.content},
-                ${toSearchText(`${doc.title} ${c.heading ?? ""} ${c.content}`)}, ${access},
+                ${toSearchText(`${doc.title} ${c.heading ?? ""} ${c.content}`)}, ${access}::text[],
                 ${vec ? `[${vec.join(",")}]` : null}::vector, ${vec ? deps.embeddings!.model : null}, ${vec ? vec.length : null})`;
     }
     return { id: docId, changed: true, hash, vectorDim };
@@ -823,7 +834,7 @@ export async function ingestSource(
  */
 async function documentsPrint(sql: Sql, tenantId: string, sourceId: string): Promise<string> {
   const [r] = await sql<{ n: number; h: string | null }[]>`
-    SELECT count(*)::int AS n, md5(string_agg(id || ':' || content_hash || ':' || coalesce(published_at::text, '') || ':' || coalesce(event_start, '') || ':' || coalesce(event_end, ''), ',' ORDER BY id)) AS h
+    SELECT count(*)::int AS n, md5(string_agg(id || ':' || content_hash || ':' || coalesce(published_at::text, '') || ':' || coalesce(event_start, '') || ':' || coalesce(event_end, '') || ':' || coalesce(left_out, ''), ',' ORDER BY id)) AS h
     FROM documents WHERE tenant_id = ${tenantId} AND source_id = ${sourceId}`;
   return `${r?.n ?? 0}:${r?.h ?? ""}`;
 }
@@ -842,6 +853,18 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
   }
   if (source.type === "suggestions") return syncFeed(deps, source, lease);
   await lease.write((tx) => setSourceStatus(tx, tenantId, sourceId, "running"));
+  // What is left out is out before anything is read, also after an older version ran in between.
+  await settleSource(deps.sql, tenantId, sourceId);
+  /** Folders left out: their pages are not read. The marks of single pages are applied as each is stored (upsertDocument). */
+  const folders = source.left_out_folders ?? [];
+  const leftOut = inFolder(folders);
+  /** Pages listed or found that were not read or not stored, as their folder is left out (one may count twice). */
+  let skippedByFolder = 0;
+  const inLeftOutFolder = (url: string): boolean => {
+    if (leftOut(url) === null) return false;
+    skippedByFolder++;
+    return true;
+  };
   const fetchOpts = { allowPrivate: deps.allowPrivate };
   /** List sources (api, sitemap, llms.txt): a shorter list the admin accepted for this sync. */
   const accept = run?.accept;
@@ -942,14 +965,18 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      * acceptance or without, what the sync does with it. The one place every list source is measured and judged.
      */
     const judgeList = async (items: number, partial: string | null, failed: boolean) => {
+      // Pages left out one by one that the list no longer has are not lost: nobody misses them in the answers.
+      const goneLeftOut = await leftOutNotIn(deps.sql, sourceId, [...seen, ...kept]);
       // A much shorter list than last time (a list answered with 200 but cut short), or an empty one, removes nothing
       // unless an admin accepted it for this sync. It is measured against the items of the last good sync with the
       // same settings, or the documents the source holds now, once the read stored what it listed, when they are more
       // (see listBaseline).
       const scope = apiScopeKey(source);
-      const baseline = listBaseline(apiState, scope, await heldDocuments(deps.sql, sourceId));
-      // An empty list again, after a sync that accepted one and with nothing stored since, is no change.
-      const empty = items === 0 && baseline?.count !== 0;
+      const measure = listBaseline(apiState, scope, await heldDocuments(deps.sql, sourceId));
+      const baseline = measure && items > 0 ? { ...measure, count: Math.max(0, measure.count - goneLeftOut) } : measure;
+      // An empty list again, after a sync that accepted one and with nothing stored since, is no change; nor is a list
+      // whose pages are all in folders left out, when the source holds no other.
+      const empty = items === 0 && baseline?.count !== 0 && !(baseline === null && skippedByFolder > 0);
       const shorter = empty || (!partial && !!baseline?.count && items < baseline.count * SHRINK_LIMIT);
       listed = { items, baseline, scope, partial };
       // An accepted list is removed down to what the list holds, but only under the settings it was accepted with,
@@ -1021,12 +1048,15 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (!page) return [];
         const externalId = page.canonical ?? res.url;
         let storedHash: string | null = null;
-        if (!page.noindex && page.text.trim().length >= 20) {
+        // A page that turns out to be in a folder left out (a redirect, its canonical address) is not stored; its links count.
+        if (inLeftOutFolder(externalId)) {
+          // Nothing to store.
+        } else if (!page.noindex && page.text.trim().length >= 20) {
           if (seen.has(externalId)) {
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
             storedHash = hashes.get(externalId) ?? null;
           } else {
-            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified, eventStart: page.eventStart, eventEnd: page.eventEnd }, lease.fence)).hash;
+            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified, eventStart: page.eventStart, eventEnd: page.eventEnd }, lease.fence, undefined, undefined, url)).hash;
             seen.add(externalId);
             hashes.set(externalId, storedHash);
           }
@@ -1148,7 +1178,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         throw err;
       });
       if (robots.skipped) deps.log.warn({ sourceId, origin: scope.origin, ...robots.skipped, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }, "robots.txt has Allow rules past the limits read; those were skipped, every Disallow rule is kept");
-      const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
+      const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search) && !inLeftOutFolder(u);
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
         const n = normalizeUrl(u);
@@ -1209,11 +1239,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         // llms.txt: a markdown index of the pages that matter, often with .md versions.
         const res = await safeFetch(source.url!, { ...fetchOpts, accept: "text/markdown,text/plain,*/*;q=0.5" });
         if (res.status >= 400) throw new SyncFailure(`llms.txt HTTP ${res.status}`, { code: "http_status", params: { status: res.status, url: res.url } });
-        const listedPages = await readLlmsTxt(res.body, res.url);
+        const listedPages = (await readLlmsTxt(res.body, res.url)).filter((u) => !inLeftOutFolder(u));
         pages = listedPages.slice(0, source.max_pages);
         if (listedPages.length > pages.length) pageLimit("llms.txt");
       } else {
-        const sitemap = await collectSitemapUrls(source.url!, source.max_pages, fetchOpts);
+        const sitemap = await collectSitemapUrls(source.url!, source.max_pages, fetchOpts, { accept: (u) => !inLeftOutFolder(u) });
         pages = sitemap.urls;
         if (sitemap.more) pageLimit("the sitemap");
         else if (sitemap.filesLeft) {
@@ -1237,7 +1267,9 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     lease.check(); // a lapsed lease ends the run before pruning or reporting
     // A list source whose empty list got here (accepted, or empty after an accepted empty list) removes what it holds.
     const emptyList = listed?.items === 0;
-    if (seen.size === 0 && !emptyList) {
+    // Every page is in a folder left out, and the source holds no other: there is nothing to read, which is no failure.
+    const allLeftOut = seen.size === 0 && !failures && skippedByFolder > 0 && (await heldDocuments(deps.sql, sourceId)) === 0;
+    if (seen.size === 0 && !emptyList && !allLeftOut) {
       // One cause when every page failed alike (the site gave no answer, a private address, one HTTP status); else how many failed.
       const [alike] = pageErrors.size === 1 ? [...pageErrors.values()] : [null];
       const why: SourceSyncError = privateRefused ? { code: "private_network", params: { url: source.url! } } : (alike ?? { code: "no_pages", params: { failed: failures } });
@@ -1248,11 +1280,19 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     const healthy = failures <= attempted * 0.2 && skipped <= attempted * 0.5;
     let prune = !keepAll && healthy;
     let removed = 0;
+    /** A folder was put back while this sync ran without it: another one reads it. */
+    let readAgain = false;
     // Pruning and the final status are written under the lease, in one transaction.
     await lease.write(async (tx) => {
       // What is gone from the source goes with all its passages, however many.
       await liftStatementLimit(tx);
-      const keep = [...seen, ...kept];
+      // The source's row before its documents, as whoever leaves a page out takes them: neither waits for the other in turn.
+      const foldersNow = await holdForSync(tx, tenantId, sourceId);
+      // The folders left out go first, whatever this read found: they are no loss to protect from.
+      await dropFolderDocuments(tx, sourceId);
+      const back = await putBackMeanwhile(tx, sourceId, folders, foldersNow);
+      readAgain = folders.some((f) => !foldersNow.includes(f));
+      const keep = [...seen, ...kept, ...back];
       // An acceptance is used once: taken off its job first. When another run of the job took it, that run
       // recorded it, and this sync does what it would do without it.
       const mine = run ? await takeAcceptance(tx, run) : false;
@@ -1301,6 +1341,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       await setSourceStatus(tx, tenantId, sourceId, "succeeded", note);
     });
     if (run) run.settled = true;
+    if (readAgain) await queueSourceSync(deps.sql, tenantId, sourceId);
     // Receivers learn when a sync removed documents because an admin accepted a shorter list.
     const acceptedShorterList = accept && outcome?.applied && prune ? { accepted: accept.items, items: outcome.items, lastComplete: outcome.lastComplete, removed } : undefined;
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "succeeded", pages: seen.size, failures, skipped, ...(acceptedShorterList ? { acceptedShorterList } : {}) }).catch(() => {});
@@ -1527,16 +1568,17 @@ async function auditAcceptance(tx: Tx, tenantId: string, sourceId: string, accep
 
 /**
  * The documents of the source not in `keep` (what accepting a refused list removes): how many, a digest of
- * their ids, and a few of their titles in natural order (numbers by value: "n. 4" before "n. 10").
+ * their ids, and a few of their titles in natural order (numbers by value: "n. 4" before "n. 10"). Those left out of
+ * the answers go too, uncounted: they are no loss.
  */
 async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ toRemove: number; digest: string; titles: string[] }> {
   const [row] = await tx<{ n: number; digest: string }[]>`
     SELECT count(*)::int AS n, md5(coalesce(string_agg(external_id, E'\\n' ORDER BY external_id COLLATE "C"), '')) AS digest
-    FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`;
+    FROM documents WHERE source_id = ${sourceId} AND left_out IS NULL AND NOT (external_id = ANY(${keep}))`;
   // Each run of digits sorts by its length (leading zeros aside) then its digits; equal titles by id.
   const titles = await tx<{ title: string }[]>`
     SELECT left(d.title, 200) AS title FROM documents d
-    WHERE d.source_id = ${sourceId} AND NOT (d.external_id = ANY(${keep}))
+    WHERE d.source_id = ${sourceId} AND d.left_out IS NULL AND NOT (d.external_id = ANY(${keep}))
     ORDER BY (
       SELECT string_agg(CASE WHEN m[1] ~ '^[0-9]' THEN lpad(length(ltrim(m[1], '0'))::text, 3, '0') || ltrim(m[1], '0') ELSE m[1] END, '' ORDER BY n)
       FROM regexp_matches(left(d.title, 200), '[0-9]+|[^0-9]+', 'g') WITH ORDINALITY AS r(m, n)
@@ -1545,9 +1587,15 @@ async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ to
   return { toRemove: row?.n ?? 0, digest: row?.digest ?? "", titles: titles.map((t) => t.title) };
 }
 
-/** How many documents the source holds. */
+/** How many documents the source holds, without those of the folders left out: this sync removes them. */
 async function heldDocuments(sql: Sql, sourceId: string): Promise<number> {
-  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId}`;
+  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId} AND left_out IS DISTINCT FROM 'folder'`;
+  return row?.n ?? 0;
+}
+
+/** How many of the pages left out one by one are not among `ids` (the pages this read found). */
+async function leftOutNotIn(sql: Sql, sourceId: string, ids: string[]): Promise<number> {
+  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId} AND left_out = 'page' AND NOT (external_id = ANY(${ids}))`;
   return row?.n ?? 0;
 }
 

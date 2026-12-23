@@ -255,14 +255,22 @@ export function leadInOf(previous: { heading: string | null; content: string } |
 export async function officialPassages(
   results: WebResult[],
   query: string,
-  o: { domains: readonly string[]; signal: AbortSignal; read?: OfficialPageReader; meaning?: MeaningScorer; onSkip?: (url: string, why: unknown) => void },
+  o: {
+    domains: readonly string[];
+    signal: AbortSignal;
+    read?: OfficialPageReader;
+    meaning?: MeaningScorer;
+    onSkip?: (url: string, why: unknown) => void;
+    /** Pages the organization left out of its answers (leftOutAddresses): not read, nor used when another address leads there. */
+    leftOut?: ((address: string) => boolean) | null;
+  },
 ): Promise<SourcePassage[]> {
   const read = o.read ?? readOfficialPage;
   const seen = new Set<string>();
   const pages: { url: URL; title: string }[] = [];
   for (const r of results) {
     const url = officialUrl(servedAddress(r.url), o.domains);
-    if (!url || seen.has(url.href)) continue;
+    if (!url || seen.has(url.href) || o.leftOut?.(url.href)) continue;
     seen.add(url.href);
     pages.push({ url, title: r.title.trim() });
     if (pages.length >= OFFICIAL_LIMITS.pages) break;
@@ -273,6 +281,7 @@ export async function officialPassages(
       if (doc.status < 200 || doc.status >= 300) throw new Error(`HTTP ${doc.status}`);
       const final = officialUrl(doc.url, o.domains);
       if (!final) throw new FetchBlockedError("an address outside the official websites");
+      if (o.leftOut?.(final.href)) throw new Error("a page left out of the answers");
       const text = await extractDocument(doc.bytes, { contentType: doc.contentType, name: final.pathname, baseUrl: final.href, signal: o.signal });
       return { url: final, title: text.title?.trim() || p.title || shownHost(final.hostname), doc: text };
     }),

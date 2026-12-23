@@ -446,8 +446,12 @@ export interface SourceRow {
   failing_since: Date | null;
   /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
   revision?: number;
+  /** 111 (1.0.58): folders of the site that syncs do not read. Absent on rows built by older code (= none). */
+  left_out_folders?: string[];
   created_at: Date;
   document_count?: number;
+  /** Its documents out of the answers (1.0.58), with the list of sources and one source. */
+  left_out_count?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -705,6 +709,8 @@ export const toSource = (r: SourceRow, key: Buffer, whole = true): KnowledgeSour
   feed: r.type === "suggestions" && r.config ? { ...feedSettingsOf(r)!, headersUnreadable: isUnreadable(key, r.secret_headers_enc) } : null,
   shorterList: refusedList(r),
   syncNotes: syncNotes(r),
+  leftOutFolders: r.left_out_folders ?? [],
+  leftOutPages: Number(r.left_out_count ?? 0),
   lastIngestedAt: isoOrNull(r.last_ingested_at),
   revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
@@ -1897,18 +1903,21 @@ export const documentCount = (sql: Tx) => sql`CASE WHEN s.type = 'suggestions'
   THEN (SELECT count(*) FROM suggestion_items i WHERE i.source_id = s.id AND NOT i.hidden AND i.seen_at > now() - interval '7 days')
   ELSE (SELECT count(*) FROM documents d WHERE d.source_id = s.id) END`;
 
+/** A source's documents out of the answers (1.0.58), as documentCount. */
+const leftOutCount = (sql: Tx) => sql`(SELECT count(*) FROM documents d WHERE d.source_id = s.id AND d.left_out IS NOT NULL)`;
+
 /** A `suggestions` source's settings as stored. */
 export type StoredFeedSettings = Omit<SuggestionFeedSettings, "headersUnreadable">;
 
 export async function listSources(sql: Tx, tenantId: string): Promise<SourceRow[]> {
   return sql<SourceRow[]>`
-    SELECT s.*, ${documentCount(sql)} AS document_count
+    SELECT s.*, ${documentCount(sql)} AS document_count, ${leftOutCount(sql)} AS left_out_count
     FROM knowledge_sources s WHERE s.tenant_id = ${tenantId} ORDER BY s.created_at`;
 }
 
 export async function getSource(sql: Tx, tenantId: string, id: string): Promise<SourceRow | null> {
   const rows = await sql<SourceRow[]>`
-    SELECT s.*, ${documentCount(sql)} AS document_count
+    SELECT s.*, ${documentCount(sql)} AS document_count, ${leftOutCount(sql)} AS left_out_count
     FROM knowledge_sources s WHERE s.tenant_id = ${tenantId} AND s.id = ${id}`;
   return rows[0] ?? null;
 }
@@ -1930,15 +1939,17 @@ export async function createSource(
     /** api and suggestions sources: settings to store, and the headers already encrypted. */
     config?: ApiSourceSettings | StoredFeedSettings | null;
     secretHeadersEnc?: string | null;
+    /** website and sitemap sources: folders its syncs do not read, as stored (parseFolder). */
+    leftOutFolders?: string[];
   },
 ): Promise<SourceRow> {
   const id = newId("src");
   const api = readsWithHeaders(input.type);
   const rows = await sql<SourceRow[]>`
-    INSERT INTO knowledge_sources (id, tenant_id, name, type, description, url, access, max_pages, sync_interval_hours, config, secret_headers_enc)
+    INSERT INTO knowledge_sources (id, tenant_id, name, type, description, url, access, max_pages, sync_interval_hours, config, secret_headers_enc, left_out_folders)
     VALUES (${id}, ${tenantId}, ${input.name}, ${input.type}, ${input.description || null}, ${input.url}, ${input.access}, ${input.maxPages},
             ${isPushedSource(input.type) ? null : (input.syncIntervalHours ?? null)},
-            ${api && input.config ? sql.json(input.config as never) : null}, ${api ? (input.secretHeadersEnc ?? null) : null})
+            ${api && input.config ? sql.json(input.config as never) : null}, ${api ? (input.secretHeadersEnc ?? null) : null}, ${input.leftOutFolders ?? []}::text[])
     RETURNING *, 0 AS document_count`;
   return rows[0]!;
 }
@@ -1985,9 +1996,12 @@ export async function updateSource(
         revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id}`;
     if (p.access) {
-      // All the source's passages, however many.
+      // All the source's passages, however many, but those of pages left out: they stay nobody's (knowledge/leftOut.ts),
+      // and take the access of that day when they are put back.
       await liftStatementLimit(tx);
-      await tx`UPDATE chunks SET access = ${access} WHERE tenant_id = ${tenantId} AND source_id = ${id}`;
+      await tx`
+        UPDATE chunks c SET access = ${access} WHERE c.tenant_id = ${tenantId} AND c.source_id = ${id}
+          AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = c.document_id AND d.left_out IS NOT NULL)`;
     }
     // The old description's vector goes with it (the new one is embedded after saving).
     if (p.description !== undefined && (p.description || null) !== c.description) await tx`DELETE FROM source_description_embeddings WHERE source_id = ${id}`;
@@ -2080,9 +2094,9 @@ export async function listDocuments(
   externalId?: string,
 ): Promise<KnowledgeDocument[]> {
   const rows = await sql<
-    { id: string; source_id: string; external_id: string; title: string; url: string | null; chunk_count: string; updated_at: Date }[]
+    { id: string; source_id: string; external_id: string; title: string; url: string | null; chunk_count: string; updated_at: Date; left_out: "page" | "folder" | null }[]
   >`
-    SELECT d.id, d.source_id, d.external_id, d.title, d.url, d.updated_at,
+    SELECT d.id, d.source_id, d.external_id, d.title, d.url, d.updated_at, d.left_out,
            (SELECT count(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
     FROM documents d WHERE d.tenant_id = ${tenantId} AND d.source_id = ${sourceId}
       ${externalId !== undefined ? sql`AND d.external_id = ${externalId}` : sql``}
@@ -2095,6 +2109,7 @@ export async function listDocuments(
     url: r.url,
     chunkCount: Number(r.chunk_count),
     updatedAt: iso(r.updated_at),
+    leftOut: r.left_out,
   }));
 }
 
