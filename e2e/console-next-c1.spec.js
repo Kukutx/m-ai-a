@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { adminKeyForm, allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
+import { allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -37,6 +37,13 @@ async function visitor(request, baseURL, question, { person = false } = {}) {
     .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { ...headers, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
     .not.toMatch(/^(queued|running)$/);
   if (person) await post(`/v1/conversations/${conversation.id}/handoff`, { reason: "a question for the office" }, token);
+}
+
+/** Nobody waits for a person: a try of these tests that failed later on leaves its visitor waiting for the next one. */
+async function nobodyWaiting(request) {
+  const headers = { authorization: `Bearer ${key()}` };
+  const { items } = await (await request.get("/v1/admin/conversations?handoff=waiting&limit=100", { headers })).json();
+  for (const { id } of items) expect((await request.post(`/v1/admin/conversations/${id}/release`, { headers, data: {} })).ok()).toBe(true);
 }
 
 async function signIn(page, path = "/console/overview") {
@@ -111,6 +118,7 @@ test.describe("the Overview in the new console", () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
+    await nobodyWaiting(request);
     await visitor(request, baseURL, "How do I add the assistant to my website?");
     await visitor(request, baseURL, "What does the assistant do with my data?");
     await visitor(request, baseURL, "Can a person help me with my invoice?", { person: true });
@@ -304,16 +312,11 @@ test.describe("the Overview in the new console", () => {
     await expect(quick).toHaveAttribute("target", "_blank");
     const [tab] = await Promise.all([page.context().waitForEvent("page"), quick.click()]);
 
-    // The classic console asks for its own sign-in, then opens Quick setup itself, once: the address forgets it.
+    // The classic console goes on with the browser's session, without a sign-in of its own, and opens Quick setup
+    // itself, once: the address forgets it.
     const dialog = tab.getByRole("dialog", { name: "Quick setup" });
-    const login = tab.locator(".login");
-    await expect(login.or(dialog)).toBeVisible();
-    if (await login.isVisible()) {
-      const form = await adminKeyForm(tab);
-      await form.locator("input").fill(key());
-      await form.locator('button[type="submit"]').click();
-    }
     await expect(dialog).toBeVisible();
+    await expect(tab.locator(".login")).toHaveCount(0);
     await expect(tab).toHaveURL(/\/admin\/#\/overview$/);
     await tab.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -418,8 +421,8 @@ test.describe("Conversations in the new console", () => {
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
       await expect(page).toHaveURL(new RegExp(`/console/conversations\\?q=${visitorId}$`));
       await expect(table.getByRole("row")).toHaveCount(3);
-      // The address opened anew (the development session is in memory: a reload signs in again) shows the same list.
-      await signIn(page, `/console/conversations?q=${visitorId}`);
+      // The address opened anew shows the same list, still signed in.
+      await page.goto(`/console/conversations?q=${visitorId}`);
       await expect(table.getByRole("row")).toHaveCount(3);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
       const row = table.getByRole("row").filter({ hasText: `anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
@@ -480,7 +483,7 @@ test.describe("Conversations in the new console", () => {
 
       // Closed by the team: the list and the conversation say so, and nothing leads to the Inbox any more.
       expect((await request.post(`/v1/admin/conversations/${c.id}/release`, { headers: admin(), data: {} })).ok()).toBe(true);
-      await signIn(page, `/console/conversations?q=${visitorId}`);
+      await page.goto(`/console/conversations?q=${visitorId}`);
       await expect(row.getByText("Resolved request")).toBeVisible();
       await expect(row.getByText(/Handoff requested|Handled by/)).toHaveCount(0);
       await title.click();
@@ -558,7 +561,8 @@ test.describe("Conversations in the new console", () => {
       await expect(page.locator("#main")).toContainText("No conversation matches.");
       // The delete is said where the list's status is read, in sight as well.
       await expect(page.locator("#main").getByRole("status").filter({ hasText: "Conversation deleted." })).toBeVisible();
-      await signIn(page, `/console/conversations?q=${visitorId}-gone`);
+      // Loaded anew: still signed in, and still gone.
+      await page.goto(`/console/conversations?q=${visitorId}-gone`);
       await expect(page.locator("#main")).toContainText("No conversation matches.");
 
       // The keyboard reaches every control of the page in order, each with a visible ring.
@@ -1169,7 +1173,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await page.getByRole("button", { name: "Export", exact: true }).click();
     await refused("Export", "Download");
 
-    await signIn(page, "/console/insights?days=7");
+    await page.goto("/console/insights?days=7");
     await card(page, "Top questions").getByRole("button", { name: /^More actions for / }).click();
     await page.getByRole("menuitem", { name: "Add to suggested questions" }).click();
     await (await refused("Add to suggested questions", "Add")).getByRole("button", { name: "Cancel" }).click();
@@ -1222,7 +1226,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expectMasked(stored, tag);
     expect(stored.answer).toBe("An identity document and the new address, at the registry office.");
     // Read again, the conversation says it to everyone, from what the server keeps, with the way to that answer.
-    await signIn(page, `/console/conversations?q=${visitorId}`);
+    await page.goto(`/console/conversations?q=${visitorId}`);
     await table.getByRole("row").nth(1).getByRole("button").first().click();
     await expect(transcript.getByText(/^Corrected on /)).toBeVisible();
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
@@ -1312,14 +1316,10 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password } })).status()).toBe(200);
     await insightsWith(page, { gaps: [`When is the pool open ${tag}?`], downvoted: [{ question: `Where is the library ${tag}?`, answer: "In Via Roma [1]." }] });
 
-    // The console keeps its sign-in in the tab's memory: each address opened anew signs in again.
-    const signInAsAnalyst = async (path) => {
-      await page.goto(path);
-      await page.getByLabel("E-mail").fill(email);
-      await page.getByLabel("Password", { exact: true }).fill(password);
-      await page.getByLabel("Password", { exact: true }).press("Enter");
-    };
-    await signInAsAnalyst("/console/insights?days=7");
+    await page.goto("/console/insights?days=7");
+    await page.getByLabel("E-mail").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByLabel("Password", { exact: true }).press("Enter");
     await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
     const gapRow = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: `pool open ${tag}` });
     const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `library ${tag}` });
@@ -1327,7 +1327,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(ratedRow).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Write the answer|Correct this answer)/ })).toHaveCount(0);
 
-    await signInAsAnalyst(`/console/conversations?q=${visitorId}`);
+    await page.goto(`/console/conversations?q=${visitorId}`);
     await page.getByRole("table", { name: "Conversations" }).getByRole("row").nth(1).getByRole("button").first().click();
     const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
     await expect(transcript.getByRole("button", { name: "Details" }).first()).toBeVisible();

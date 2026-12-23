@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
-// CONSOLE_PREVIEW=platform: a person this console is not for (the server answers 403 console_platform_only) has the
-// sign-in made here ended and goes to the classic console; nothing else sends anyone there.
+// CONSOLE_PREVIEW=platform: a person this console is not for (the server answers 403 console_platform_only) has a
+// session left from before ended and goes to the classic console; nothing else sends anyone there.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, bridgeSignIn, bridgeSignOut, bridgeSignedIn, CLASSIC_CONSOLE, leave } from "../src/session/api";
+import { api, ApiError, CLASSIC_CONSOLE, leave, runOn, sessionId } from "../src/session/api";
 
 const realLeave = leave.to;
 afterEach(() => {
   vi.restoreAllMocks();
   leave.to = realLeave;
-  bridgeSignOut();
+  runOn(null);
 });
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -24,12 +24,12 @@ function server(first: Response) {
 }
 
 describe("a console for the provider's staff only", () => {
-  it("ends a customer's sign-in made here and goes to the classic console", async () => {
+  it("ends a customer's session found on this browser and goes to the classic console", async () => {
     const calls = server(refused("console_platform_only"));
     const to = vi.fn();
     leave.to = to;
     let settled = false;
-    void api("/v1/admin/me", { credential: "ga_cs_customer" }).then(
+    void api("/v1/admin/me", { session: "ses_customer" }).then(
       () => (settled = true),
       () => (settled = true),
     );
@@ -37,27 +37,36 @@ describe("a console for the provider's staff only", () => {
     expect(CLASSIC_CONSOLE).toBe("/admin/");
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toMatchObject({ path: "/v1/admin/logout", method: "POST", keepalive: true });
-    expect(calls[1]!.headers.Authorization).toBe("Bearer ga_cs_customer");
+    expect(calls[1]!.headers["X-M-AI-A-Session"]).toBe("ses_customer");
     expect(calls[1]!.headers["X-M-AI-A-Console"]).toBe("1");
     // Nothing is drawn for that person: the call never settles while the page leaves.
     await new Promise((r) => setTimeout(r, 20));
     expect(settled).toBe(false);
   });
 
-  it("forgets a signed-in credential refused that way", async () => {
+  it("forgets this tab's session refused that way", async () => {
     server(refused("console_platform_only"));
     leave.to = vi.fn();
-    bridgeSignIn("ga_cs_customer");
+    runOn("ses_customer");
     void api("/v1/admin/assistants");
     await vi.waitFor(() => expect(leave.to).toHaveBeenCalled());
-    expect(bridgeSignedIn()).toBe(false);
+    expect(sessionId()).toBeNull();
+  });
+
+  it("sends a customer who signs in here to the classic console: no session was made, so none is ended", async () => {
+    const calls = server(refused("console_platform_only"));
+    const to = vi.fn();
+    leave.to = to;
+    void api("/auth/password", { method: "POST", body: { email: "someone@example.org", password: "x" } });
+    await vi.waitFor(() => expect(to).toHaveBeenCalledWith(CLASSIC_CONSOLE));
+    expect(calls).toHaveLength(1);
   });
 
   it("sends nobody away for any other refusal", async () => {
     server(refused("permission"));
     const to = vi.fn();
     leave.to = to;
-    await expect(api("/v1/admin/me", { credential: "ga_cs_operator" })).rejects.toBeInstanceOf(ApiError);
+    await expect(api("/v1/admin/me", { session: "ses_operator" })).rejects.toBeInstanceOf(ApiError);
     expect(to).not.toHaveBeenCalled();
   });
 });

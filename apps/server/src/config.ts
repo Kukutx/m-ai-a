@@ -305,7 +305,7 @@ const EnvSchema = z.object({
   /** A console sign-in (single sign-on or password) lasts this many hours. */
   CONSOLE_SESSION_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
   /**
-   * A console session in the browser's cookie (CONSOLE_PREVIEW) ends after this many minutes without a request from a
+   * A console session in the browser's cookie (the new console: CONSOLE_PREVIEW) ends after this many minutes without a request from a
    * console page (the pages send one every few minutes while open): when the last console tab was closed, or the computer
    * slept. 0 turns it off; CONSOLE_SESSION_HOURS still applies. Not for sessions in Authorization.
    */
@@ -499,8 +499,8 @@ const EnvSchema = z.object({
   /**
    * Serve the new console (React, preview) at /console/ as well. Needs SERVE_CONSOLE. `true`: for everyone, with its
    * session in the browser's cookie. `platform`: for the provider's operators and the support sessions they open
-   * only; anyone else who signs in there is sent to the classic console, and the session in the cookie stays off, as
-   * with `false`. `false`: the path does not exist. Read as two flags below.
+   * only, with the same session in the cookie; anyone else who signs in there is sent to the classic console, which works
+   * as with `false`. `false`: the path does not exist, nor the cookie. Read as two flags below.
    */
   CONSOLE_PREVIEW: z.enum(["true", "false", "1", "0", "yes", "no", "platform"]).default("false"),
   /** Directory holding the new console's built files (default: apps/console/dist). */
@@ -516,13 +516,19 @@ const EnvSchema = z.object({
   JOB_MAX_RUN_MS: z.coerce.number().int().min(60_000).max(7 * 24 * 3_600_000).default(JOB_MAX_RUN_MS_DEFAULT),
 }).transform(({ CONSOLE_PREVIEW: preview, ...cfg }) => ({
   ...cfg,
-  /** The new console for everyone, with its session in the browser's cookie (`CONSOLE_PREVIEW=true`). */
+  /** The new console for everyone, offered by the classic one (`CONSOLE_PREVIEW=true`). */
   CONSOLE_PREVIEW: preview === "true" || preview === "1" || preview === "yes",
   /** The new console for the provider's operators and their support sessions only (`CONSOLE_PREVIEW=platform`). */
   CONSOLE_PREVIEW_PLATFORM: preview === "platform",
 }));
 
 export type Config = z.infer<typeof EnvSchema>;
+
+/**
+ * The new console is served (to everyone, or to the provider only), and with it the session in the browser's cookie
+ * exists (ADR 0008): one without the other would sign people out at every reload, or read a cookie nothing sets.
+ */
+export const newConsoleOn = (cfg: Pick<Config, "CONSOLE_PREVIEW" | "CONSOLE_PREVIEW_PLATFORM">): boolean => cfg.CONSOLE_PREVIEW || cfg.CONSOLE_PREVIEW_PLATFORM;
 
 /** Whether anonymous sessions may start without an Origin header. */
 export const anonymousWithoutOrigin = (cfg: Pick<Config, "ANONYMOUS_SESSIONS_WITHOUT_ORIGIN" | "NODE_ENV">): boolean =>
@@ -647,7 +653,7 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
       warnings.push(`PUBLIC_BASE_URL is ${cfg.PUBLIC_BASE_URL} in production: embed snippets, links and the OpenAPI document will point at this machine; set it to the address visitors use`);
     } else if (new URL(cfg.PUBLIC_BASE_URL).protocol === "http:") {
       warnings.push(`PUBLIC_BASE_URL uses http in production (${cfg.PUBLIC_BASE_URL}): use the https address visitors reach`);
-      if (cfg.CONSOLE_PREVIEW) warnings.push("CONSOLE_PREVIEW is on with an http PUBLIC_BASE_URL in production: the new console's sign-in is refused (403 https_required) until the address is https");
+      if (newConsoleOn(cfg)) warnings.push("CONSOLE_PREVIEW is on with an http PUBLIC_BASE_URL in production: the new console's sign-in is refused (403 https_required) until the address is https");
     }
   }
   return { errors, warnings };

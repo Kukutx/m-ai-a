@@ -100,7 +100,9 @@ The customer stays in charge: every page you open and every change is in its aud
 you enter and when the management starts and ends, and if it turns support access off nobody enters any more. If one
 of its owners or admins revokes one of our entries, entering without a request stops: the dialog says so, and only one
 of its owners can allow it again, in its Settings. A suspended customer cannot be entered. A support session left
-unused for 30 minutes ends: the tab says so and offers to close.
+unused for 30 minutes ends: the tab says so and offers to close. Reloading the tab keeps you inside; a link opened
+from it in another tab leads to your own console instead. Signing out of your own console ends every customer's
+console you have open.
 
 If the browser blocks the new tab, no access is opened: allow pop-ups for the site and try again.
 

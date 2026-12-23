@@ -64,8 +64,10 @@ test("off, the console is as without the frame; on, a band, the box on the pictu
   await expect(page.locator(".cf-band, .cf-foot, .cf-box, .cf-phone-bar")).toHaveCount(0);
   const plain = await box(page, '[data-slot="sidebar-wrapper"]');
 
+  // Loaded again, still signed in: the server's page brings the frame.
   await setFrame(request, ON);
-  await signIn(page);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(html).toHaveAttribute("data-console-frame", "app");
   const band = page.locator("header.cf-band");
   await expect(band).toBeVisible();

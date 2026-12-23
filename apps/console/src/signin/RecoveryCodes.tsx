@@ -4,6 +4,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { useUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AuthLayout } from "./AuthLayout";
 import { useCopy } from "./TotpEnrolment";
@@ -11,6 +12,8 @@ import { useCopy } from "./TotpEnrolment";
 export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: () => Promise<void> }) {
   const { t } = useI18n();
   const [saved, setSaved] = React.useState(false);
+  // Until then, whatever would take them away asks first, as for text that is not saved.
+  useUnsavedChanges(!saved);
   const [busy, setBusy] = React.useState(false);
   const [copied, copy] = useCopy();
   const text = codes.join("\n") + "\n";
