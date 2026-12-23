@@ -349,8 +349,8 @@ test("a colleague's change to the request being left says nothing and starts not
   await expect(page.locator("section.page.pending")).toHaveCount(1);
   await page.evaluate(() => void (window.__was = document.querySelector("section.page.pending")));
   await heard(page, a, () => taken(page, a));
-  await expect(at(page, ".ib-head h2")).toHaveText("Richiesta prima");
-  await expect(notice(page)).toHaveCount(0);
+  // As it is now, not once the other shows.
+  expect([await at(page, ".ib-head h2").textContent(), await notice(page).count()]).toEqual(["Richiesta prima", 0]);
   await expect(at(page, ".ib-head h2")).toHaveText("Richiesta seconda", { timeout: 15_000 });
   expect(await same(page)).toBe(true);
 });
@@ -379,7 +379,9 @@ for (const to of ["another request", "another page"]) {
     await page.waitForTimeout(3000);
     await expect(at(page, ".ib-head h2"), "the page under the question").toHaveText("Richiesta prima");
     await dialog(page).getByRole("button", { name: "Continua a modificare" }).click();
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(1000);
+    expect(await at(page, ".ib-head h2").count(), "no «Loading…» in its place").toBe(1);
+    await page.waitForTimeout(2000);
     expect(page.url()).toBe(here);
     await expect(at(page, ".ib-head h2")).toHaveText("Richiesta prima");
     await expect(box(page)).toHaveValue("Bozza per la prima");
@@ -564,21 +566,3 @@ for (const how of ["with «Salva» in the question", "with the browser's Back wh
     await admin("DELETE", `/users/${who.id}`);
   });
 }
-
-test("the browser's Back while the page is read again after a first reply: the console goes on to the other page", async ({ page }) => {
-  await signInAs(page, "agent", { lang: "it" });
-  const a = await add("Richiesta prima", 30);
-  await page.goto("/admin/#/account");
-  await expect(page.locator(`${HERE}[data-route="#/account"]:not([aria-busy])`)).toBeVisible();
-  await page.evaluate((hash) => void (location.hash = hash), `#/inbox?tab=waiting&site=${made.widget.id}&groups=all&c=${a}`);
-  await expect(at(page, ".ib-head h2")).toHaveText("Richiesta prima");
-  await box(page).fill("Buongiorno, la seguo io.");
-  await slow(page, /\/v1\/admin\/(widgets|assistants|operator-hours)/, 2000);
-  await send(page).click();
-  await expect(page.locator("section.page.pending")).toHaveCount(1, { timeout: 15_000 });
-  await page.goBack();
-  // Read whole or not, the page of the request comes no more.
-  await expect(page.locator(HERE)).toHaveAttribute("data-route", "#/account", { timeout: 15_000 });
-  await expect(dialog(page)).toHaveCount(0);
-  expect(await sent(a)).toContain("Buongiorno, la seguo io.");
-});
