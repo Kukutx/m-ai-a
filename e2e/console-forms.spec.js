@@ -172,7 +172,12 @@ test.describe("the form pattern", () => {
     await expect(dialog.getByLabel("API key")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Test the connection" })).toBeVisible();
     // Claude processes the data outside the EU: said where it is seen, not only as a value under Advanced settings.
-    await expect(dialog.locator(".fm-note")).toContainText("Processes the data outside the EU");
+    // A fact, in a hint's grey and size: never the amber of something wrong (docs/console-texts.md, rule 15).
+    const outside = dialog.locator(".fm-note");
+    await expect(outside).toContainText("Processes the data outside the EU");
+    await expect(outside).not.toHaveClass(/\b(notice|warn)\b/);
+    const look = (el) => el.evaluate((x) => [getComputedStyle(x).color, getComputedStyle(x).fontSize]);
+    expect(await look(outside)).toEqual(await look(dialog.locator(".hint:visible").first()));
     await expect(dialog.getByLabel("Name", { exact: true })).toBeHidden();
 
     await unfold(dialog);
