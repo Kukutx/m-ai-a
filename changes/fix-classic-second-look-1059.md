@@ -4,7 +4,8 @@
   a press reloads the page, asking first about unsaved changes, and its × puts it off for that version. In the menu folded
   to its icons, in a menu without room for one more row, and on a phone (in the bar at the top) it is an icon with a dot,
   which opens a small panel with **Reload** and **Later**. It was a line at the top of the page, and pushed down what one was
-  reading or about to press.
+  reading or about to press. In the menu it comes and goes without moving anything under the pointer: where it would, it waits
+  until the pointer has left.
 - **Conversations has one Export on a computer too**, as Overview and the phone have: a button whose menu names the two
   formats, CSV and NDJSON, for the last 30 days.
 - **After a save, widgets and assistants say «Saved at 21:45»**, an assistant with its version, without repeating the name:

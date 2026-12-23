@@ -27,21 +27,96 @@ const GAP = 8;
 
 /** Shows the offer in the shell on the page, or takes it away. */
 function paint() {
-  const there = drawn.some((el) => el.isConnected);
-  if (!offered()) {
-    // Put off, or the upgrade was taken back. The focus that was in it goes to the page, not to the top of the document.
-    const hadFocus = drawn.some((el) => el.contains(document.activeElement));
-    for (const el of drawn) el.remove();
-    drawn = [];
-    if (hadFocus) document.getElementById("main")?.focus({ preventScroll: true });
+  if (offered()) {
+    // There already (also for an earlier newer version): it stays, with the focus that may be in it.
+    const there = drawn.some((el) => el.isConnected);
+    if (!there) draw();
+    away(false);
+    return there && drawn[0].parentElement?.dataset.update && !waits ? undefined : settle();
+  }
+  // Put off, or the upgrade was taken back. The focus that was in it goes to the page, not to the top of the document.
+  if (drawn.some((el) => el.contains(document.activeElement))) document.getElementById("main")?.focus({ preventScroll: true });
+  away(true);
+  settle();
+}
+
+/** Out of sight at once, its room in the menu still kept (settle). */
+function away(yes) {
+  const [row, , phone, panel] = drawn;
+  row?.parentElement?.classList.toggle("update-gone", yes);
+  phone?.style.setProperty("display", yes ? "none" : "");
+  if (yes && panel?.matches(":popover-open")) panel.hidePopover();
+}
+
+// ------------------------------------------------------------------ its place in the menu
+// The pointer in the menu may be about to press an item: nothing may move or change size under it. What the offer would
+// move, coming or going, waits until the pointer has left the menu and no key or button is down, or nobody looks at the tab.
+
+/** A change that could not be made yet. */
+let waits = false;
+/** The keys and the pointer's button held down now. */
+const down = new Set();
+const busy = (menu) => document.visibilityState === "visible" && (down.size > 0 || (matchMedia("(hover:hover)").matches && menu.matches(":hover")));
+/** Where the menu's items are, and how large: the offer's own left out. */
+const places = (menu) =>
+  [menu, ...menu.querySelectorAll(".brand,.nav-item,.account>.who")]
+    .filter((el) => !el.closest(".update-row,.update-open"))
+    .map((el) => el.getBoundingClientRect())
+    .map((r) => [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10)).join())
+    .join(" ");
+
+/** Brings the offer in the menu to what it should be now, or leaves it as it is until it can. */
+function settle(resized = false) {
+  const foot = drawn[0]?.parentElement;
+  const menu = foot?.closest(".side");
+  if (!menu?.isConnected) return;
+  const was = foot.dataset.update;
+  const show = (form) => (form ? (foot.dataset.update = form) : delete foot.dataset.update);
+  const form = offered() ? fits(foot, menu, show, resized) : null;
+  const before = busy(menu) ? places(menu) : null;
+  show(form);
+  waits = Boolean(before) && places(menu) !== before;
+  if (waits) return show(was);
+  if (form) {
+    if (!was && !matchMedia("(prefers-reduced-motion: reduce)").matches) for (const el of drawn.slice(0, 3)) el.animate?.([{ opacity: 0 }, { opacity: 1 }], 200);
+    if (said === latest) return;
+    said = latest;
+    announce(SENTENCE());
     return;
   }
-  // There already (also for an earlier newer version): it stays, with the focus that may be in it.
-  if (!there) draw();
-  if (said === latest || !drawn.length) return;
-  said = latest;
-  announce(SENTENCE());
+  foot.classList.remove("update-gone");
+  for (const el of drawn) el.remove();
+  drawn = [];
 }
+
+/** A row over «Help» where the menu has blank for it, else an icon on that line: a row would push the menu's foot down. */
+function fits(foot, menu, show, resized) {
+  const now = foot.dataset.update;
+  // Folded, both are the icon over «Help», and no measure of the open menu: a row only if it was one, in a window as tall.
+  if (document.documentElement.dataset.side === "rail") return now === "row" && !resized ? now : "icon";
+  if (menu.closest(".layout")?.dataset.resize) return now ?? "icon";
+  const tall = (form) => (show(form), menu.getBoundingClientRect().height);
+  const form = tall("icon") + 0.5 < tall("row") ? "icon" : "row";
+  show(now);
+  return form;
+}
+
+// Tried again when a hand may have gone: after the press it ends, so that finds what it was on.
+const free = () => waits && setTimeout(() => settle());
+const lost = () => (down.clear(), free());
+const quietly = { capture: true, passive: true };
+addEventListener("pointerdown", () => down.add("pointer"), quietly);
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => (down.delete("pointer"), free()), quietly);
+addEventListener("keydown", (e) => down.add(e.code), quietly);
+// (With a Mac's command key the browser does not tell of the other keys let go.)
+addEventListener("keyup", (e) => (e.key === "Meta" ? down.clear() : down.delete(e.code), free()), quietly);
+addEventListener("blur", (e) => e.target === window && lost());
+document.addEventListener("visibilitychange", lost);
+addEventListener("resize", () => {
+  const panel = drawn.at(-1);
+  if (panel?.matches(":popover-open")) panel.hidePopover();
+  settle(true);
+});
 
 function draw() {
   const [foot, bar] = [document.querySelector(".side .help-entry"), document.querySelector(".mobilebar")];
@@ -83,10 +158,10 @@ function draw() {
     panel.style.visibility = "";
     panel.querySelector("button").focus({ preventScroll: true });
   });
-  fit();
+  foot?.closest(".side").addEventListener("mouseleave", free);
   // The menu folded or opened: once it has come to rest.
-  const layout = row.closest(".layout");
-  if (layout && typeof MutationObserver === "function") new MutationObserver(fit).observe(layout, { attributeFilter: ["data-resize"] });
+  const layout = foot?.closest(".layout");
+  if (layout && typeof MutationObserver === "function") new MutationObserver(() => settle()).observe(layout, { attributeFilter: ["data-resize"] });
 }
 
 /** Beside the menu, with its foot by the icon's; under a phone's bar, at its end. */
@@ -98,21 +173,6 @@ function place(panel, from) {
   panel.style.left = `${Math.max(GAP, Math.min(left, innerWidth - width - GAP))}px`;
   panel.style.top = `${Math.max(GAP, Math.min(top, innerHeight - height - GAP))}px`;
 }
-
-/** In a menu with no blank over «Help» a row would push the menu's foot down: there the offer is an icon on that line. */
-function fit() {
-  const menu = drawn[0]?.closest(".side");
-  // Folded, or on its way: as it was, until it is open.
-  if (!menu || document.documentElement.dataset.side === "rail" || menu.closest(".layout")?.dataset.resize) return;
-  const foot = drawn[0].parentElement;
-  const tall = (tight) => (foot.classList.toggle("update-tight", tight), menu.getBoundingClientRect().height);
-  foot.classList.toggle("update-tight", tall(true) + 0.5 < tall(false));
-}
-addEventListener("resize", () => {
-  const panel = drawn.at(-1);
-  if (panel?.matches(":popover-open")) panel.hidePopover();
-  fit();
-});
 
 /** Reloads the page once nothing unsaved would be lost, or the person agrees to lose it (lib/ui.js mayLeave). */
 async function reload() {

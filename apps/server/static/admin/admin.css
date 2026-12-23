@@ -130,7 +130,7 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .mobilebar .update-mark{--dot-ring:var(--bg)}
 .update-panel{position:fixed;inset:0 auto auto 0;margin:0;width:min(20rem,calc(100vw - 16px));padding:var(--space-4);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .update-panel>p{margin:0 0 var(--space-3)}
-@media (prefers-reduced-motion:no-preference){.update-row,.update-open,.update-panel:popover-open{animation:update-in .2s ease-out}}
+@media (prefers-reduced-motion:no-preference){.update-panel:popover-open{animation:update-in .2s ease-out}}
 @keyframes update-in{from{opacity:0}}
 /* A contrast theme drops the fills: the dot in the words' colour. */
 @media (forced-colors:active){.update-mark::after{forced-color-adjust:none;background:CanvasText;box-shadow:0 0 0 2px Canvas}}
