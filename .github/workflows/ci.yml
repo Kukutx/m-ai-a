@@ -63,7 +63,7 @@ jobs:
   e2e-part:
     name: e2e part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (30), with room to spare.
+    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (45), with room to spare.
     timeout-minutes: 55
     strategy:
       fail-fast: false
