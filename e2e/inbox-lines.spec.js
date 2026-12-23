@@ -1,6 +1,7 @@
-// Nothing cut and no empty line in the Inbox (1.0.58): a row keeps the lines it was drawn with, whatever comes into them; a
+// Nothing cut and no empty line in the Inbox: a row keeps the lines it was drawn with, whatever comes into them; a
 // request with one button has its title beside it and its facts whole; «Invia» ends the reply box's row at every width; and
-// under the notice of a new version the Inbox still ends inside the window.
+// under the notice of a new version the Inbox still ends inside the window. Who handles a request and that one is late are
+// said by a sign with its words.
 import { randomBytes } from "node:crypto";
 import { expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
@@ -55,16 +56,15 @@ async function inboxAt(page, hash) {
   await page.evaluate(() => document.fonts.ready);
   return at(page);
 }
-/** A text as wide as `el`'s line has room for, but for less than a letter, in `el`'s letters. */
-const filling = (el) =>
-  el.evaluate((el) => {
+/** `text` made as wide as `el`'s line has room for, but for less than a letter, in `el`'s letters. */
+const filling = (el, text) =>
+  el.evaluate((el, text) => {
     const ruler = document.createElement("canvas").getContext("2d");
     const { fontWeight, fontSize, fontFamily } = getComputedStyle(el);
     ruler.font = `${fontWeight} ${fontSize} ${fontFamily}`;
-    let text = "Una domanda ";
     while (ruler.measureText(`${text}i`).width < el.clientWidth - 1) text += "i";
     return text;
-  });
+  }, text);
 const lines = (el) => el.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)));
 const cut = (el) => el.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
 const box = (el) => el.evaluate((el) => (({ x, y, width, height }) => [x, y, width, height].map(Math.round).join())(el.getBoundingClientRect()));
@@ -78,7 +78,7 @@ test("a longer wait, and the name of who takes a request over, come into the lin
   await inboxAt(page, hash);
   const row = (cid) => at(page).locator(`.ib-item[data-id="${cid}"]`);
   // A title and a question of one line each, with room for hardly a letter more.
-  await change(first, { title: await filling(row(first).locator(".ib-title")), handoff_reason: await filling(row(first).locator(".ib-line2")) });
+  await change(first, { title: await filling(row(first).locator(".ib-title"), "Una domanda "), handoff_reason: await filling(row(first).locator(".ib-line2"), "Chiede aiuto ") });
   await inboxAt(page, hash);
   await expect(row(first).locator(".ib-time")).toHaveText("9 min");
   for (const line of [".ib-title", ".ib-line2"]) expect([await lines(row(first).locator(line)), await cut(row(first).locator(line))], `${line} whole on one line`).toEqual([1, false]);
@@ -92,6 +92,42 @@ test("a longer wait, and the name of who takes a request over, come into the lin
   await expect(row(first).locator(".ib-by")).toHaveText("Agent");
   expect(await cut(row(first).locator(".ib-line2")), "the question has less room").toBe(true);
   expect([await box(row(first)), await box(row(second))]).toEqual(was);
+});
+
+test("who handles a request, and that one is over its time, are said by a sign with its words, not by colour alone, on the lines the row has", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "admin", { lang: "it" });
+  const human = { mode: "human", assignee_id: null, assignee_name: "Collega Example con un cognome lungo", assigned_at: new Date() };
+  const long = "Quali documenti servono per il rinnovo della carta d'identità di un minore residente all'estero";
+  await add("Orari della palestra", 30 * 60, { handoff_reason: "Vorrei parlare con una persona" });
+  await add(long, 29 * 60);
+  await add("Passo carrabile", 3);
+  await add("Avviso TARI", 50, human);
+  await add(long, 40, human);
+  const at390 = { width: 390, height: 844 };
+  for (const [size, folded] of [[at390, false], [{ width: 1366, height: 768 }, false], [{ width: 1366, height: 768 }, true], [{ width: 1526, height: 790 }, false], [{ width: 1526, height: 790 }, true]]) {
+    await page.setViewportSize(size);
+    for (const [tab, sign, count] of [["waiting", "Senza risposta da 24 h", 2], ["active", "In carico a Collega Example con un cognome lungo", 2]]) {
+      const what = `${tab}, ${size.width} px, menu ${folded ? "folded" : "open"}`;
+      const shown = await inboxAt(page, `#/inbox?tab=${tab}&groups=all&assistant=${made.assistant.id}`);
+      const fold = page.getByRole("button", { name: "Riduci il menu" });
+      if (folded && (await fold.isVisible())) await fold.click();
+      await expect(shown.locator(".ib-item"), what).toHaveCount(tab === "waiting" ? 3 : 2);
+      await expect(shown.locator(".ib-list").getByRole("img", { name: sign }), what).toHaveCount(count);
+      for (const row of await shown.locator(".ib-item:has([role=img])").all()) {
+        // Read with the row, and in the tip of what it stands before.
+        await expect(row.locator(".ib-open"), what).toHaveAccessibleName(new RegExp(sign));
+        await expect(row.locator(":has(> [role=img])"), what).toHaveAttribute("title", new RegExp(sign));
+        const seen = await row.evaluate((row) => {
+          const box = (s) => row.querySelector(s).getBoundingClientRect();
+          const [mark, words] = [box("[role=img]"), row.querySelector("[role=img]").parentElement];
+          return { size: mark.width >= 10 && mark.height >= 10, oneLine: words.getBoundingClientRect().height < 1.8 * parseFloat(getComputedStyle(words).fontSize), inside: mark.left >= box(".ib-open").left && words.getBoundingClientRect().right <= box(".ib-open").right + 1, lines: Math.round(box(".ib-title").height / parseFloat(getComputedStyle(row.querySelector(".ib-title")).lineHeight)) + Math.round(box(".ib-line2").height / parseFloat(getComputedStyle(row.querySelector(".ib-line2")).lineHeight)) };
+        });
+        expect(seen, what).toEqual({ size: true, oneLine: true, inside: true, lines: expect.any(Number) });
+        expect(seen.lines, what).toBeLessThanOrEqual(3);
+      }
+    }
+  }
 });
 
 test("a request with one button has it beside its title, both whole with the facts under them, down to a window of 950 px", async ({ page, request }) => {

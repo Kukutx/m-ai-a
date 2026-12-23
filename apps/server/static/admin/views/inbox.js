@@ -4,7 +4,7 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, placeMenu, present, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, placeMenu, present, safely, showError, sign } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
@@ -952,6 +952,8 @@ export async function inbox(main) {
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const age = since ? Date.now() - Date.parse(since) : null;
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
+    const late = age !== null && age > staleMs ? tx("Unanswered over {0} h", fmtNumber(hours)) : null;
+    const handled = c.assignee?.name ? tx("Handled by {0}", c.assignee.name) : tx("Handled by someone on the team");
     // In the list's short form (a time today, a day this year), as the row's time: with who closed it, the whole date
     // would be cut; the whole text is its tip.
     const ended = since ? null : endedText(c, shortWhen);
@@ -970,7 +972,7 @@ export async function inbox(main) {
     // Two rows with the same title: who asked before the reason, where it is known.
     const asker = reason && !person && c.subjectKind !== "anonymous" && twins.has(titleText(c)) ? subjectText(c) : null;
     const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
-    const key = JSON.stringify([endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
+    const key = JSON.stringify([endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, late, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -979,7 +981,8 @@ export async function inbox(main) {
         // Two lines, then «…»: the whole text is its tip.
         // A person on a channel with no name: «Person on Telegram», and their id in the tip.
         h("span", { class: "ib-title", dir: "auto", title: person && personAddress(c.channel) && personAddress(c.channel) !== title ? `${title} · ${personAddress(c.channel)}` : title, text: title }),
-        h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
+        // Over its time: by a sign too, with its words in the tip.
+        h("span", { class: `ib-time${late ? " late" : ""}`, title: (since ? [tx("Waiting since {0}", fmtDate(since)), late] : [fmtDate(c.updatedAt), waitedText(c)]).filter(Boolean).join(" · ") }, late ? sign("late", late) : null, time),
       );
       const line2 = h(
         "span",
@@ -987,7 +990,7 @@ export async function inbox(main) {
         { class: "ib-line2", dir: "auto", title: reason || c.channel || c.subjectKind !== "anonymous" ? second : `${second} · ${c.subjectId}` },
         // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make
         // the row taller than the others, and the rows under it would move. Not in Mine, where it is always you.
-        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
+        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: handled }, sign("account", handled), h("span", { "aria-hidden": "true", text: c.assignee?.name ?? tx("person") })) : null,
         endsHere ? h("span", { class: `${endedBadge(c)} ib-by`, title: endedText(c), text: ended }) : null,
         // The channel's mark before what they asked: the name above keeps the whole width.
         c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
@@ -1029,9 +1032,12 @@ export async function inbox(main) {
     const rows = [...nodes].map(([id, el]) => ({ id, el, title: el.querySelector(".ib-title"), text: el.querySelector(".ib-text") }));
     if (!rows.length || !width) return;
     const height = parseFloat(getComputedStyle(rows[0].title).lineHeight);
-    const again = listLines?.key === listKey && listLines.width === width && listLines.height === height;
-    if (!again) listLines = { key: listKey, width, height, of: new Map() };
-    const { of } = listLines;
+    // By width: a page being drawn can have another for a moment.
+    if (listLines?.key !== listKey) listLines = { key: listKey, at: new Map() };
+    const known = `${width} ${height}`;
+    const again = listLines.at.has(known);
+    if (!again) listLines.at.set(known, new Map());
+    const of = listLines.at.get(known);
     const lines = (el) => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight));
     const fresh = rows.filter((r) => !of.has(r.id));
     for (const { el, text } of fresh) {
@@ -1277,6 +1283,8 @@ export async function inbox(main) {
   // back to the button). A choice in it closes it at once; the switch stays under the finger. The same limit as inbox.css.
   const inPanel = matchMedia("(width<1280px),(width<75em)");
   const viewsButton = h("button", { class: "ib-views-btn", type: "button", title: tx("Inbox views"), "aria-expanded": "false" }, h("span", { class: "ib-views-name", text: view.heading ?? view.label }));
+  // A double click opens the panel, once.
+  viewsButton.addEventListener("click", (e) => e.detail > 1 && e.preventDefault());
   const placeViews = () => {
     const had = document.activeElement === viewsButton;
     if (inPanel.matches) {
@@ -1451,7 +1459,7 @@ export async function inbox(main) {
     const { top } = moreList.firstChild.getBoundingClientRect();
     const ends = [...moreList.children].map((a) => a.getBoundingClientRect().bottom - top);
     const tall = moreBox.offsetHeight;
-    moreList.style.maxHeight = `${ends.findLast((end) => end <= ends.at(-1) - over) ?? ends[0]}px`;
+    moreList.style.maxHeight = `${Math.ceil(ends.findLast((end) => end <= ends.at(-1) - over) ?? ends[0])}px`;
     // In the column nothing of what it lies over shows under it.
     if (!inPanel.matches) moreBox.style.minHeight = `${tall - over}px`;
   };

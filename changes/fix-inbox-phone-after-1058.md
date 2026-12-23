@@ -17,6 +17,9 @@
 - **The marks of the channels have one colour**: colours made from their ids looked alike with a few channels.
 - **A row of the list is as tall as what it says**, with no empty line in it or under it. It keeps its lines while the list is
   open, so a longer wait or a colleague's name moves no row.
+- **Who handles a request, and that one is over its time, are said by a sign too**, with its words for a screen reader and in the
+  tip, not by the colour alone.
+- **A double click on the button of the views opens their panel once.** The second click used to close it.
 - **«Send» ends the row of the reply box at every width.** What the row says about delivery gives way.
 - **Under the notice of a new version the Inbox ends inside the window**, with its reply box whole.
 - **A request with one button has it beside its title**, which takes two lines, and the facts under it are whole.
@@ -33,5 +36,6 @@
 - **Con molti canali le Richieste all'operatore mostrano solo quelli con richieste in attesa.** Gli altri sono nell'elenco che si
   apre da «Canali», con una ricerca per nome.
 - **L'elenco delle richieste non ha più righe vuote** e, se non attende nessuno, lo dice una volta sola.
+- **Nell'elenco un simbolo segnala chi aspetta oltre il limite** e chi segue la richiesta, non più solo il colore.
 - **«Invia» resta sempre in fondo alla riga** e la casella di risposta è sempre intera nella finestra.
 - **Sul telefono i filtri del Registro delle attività** sono raccolti in «Filtri».

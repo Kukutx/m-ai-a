@@ -223,6 +223,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-time.late{color:var(--warn);font-weight:600}
+/* A sign before the words it is about, for who does not see its colour. */
+:is(.ib-time,.ib-by)>.icon{width:1em;height:1em;margin-inline-end:3px;vertical-align:-.125em;stroke-width:2.2}
 .ib-line2{font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Wraps rather than running past the column (1.0.54): the channel, its mark and name never apart, has a line of its
    own, with the request's group beside it (1.0.56), so a row with a group is as tall as one without; who handles it, how

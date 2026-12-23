@@ -74,7 +74,8 @@ async function signedIn(page, { width, height }, px = 16) {
   if (px !== 16) await textAt(page, px);
 }
 const titles = (shown) => shown.locator(".ib-list .ib-item .ib-title").allTextContents();
-const mineCount = async (shown) => Number((await shown.locator('.ib-view[data-view="mine"] .ib-count').textContent().catch(() => "0")) || 0);
+/** The number of «Assegnate a me»: none is no request. */
+const mineCount = (shown) => shown.locator('.ib-view[data-view="mine"]').evaluate((a) => Number(a.querySelector(".ib-count")?.textContent ?? 0));
 
 test("«Prendi in carico» keeps the list where it was: the request keeps its row, now with who handles it, and «Assegnate a me» counts it", async ({ page }) => {
   const w = made.widgets[0];

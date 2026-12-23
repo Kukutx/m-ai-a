@@ -465,22 +465,25 @@ for (const [width, height] of [...NARROW, [390, 844]]) {
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(button).toBeFocused();
-    // A double click, at a hand's pace (the panel is placed by then): where the panel covers its button the second press
-    // lands on a view, and chooses none.
-    const middle = [before.x + before.width / 3, before.y + before.height / 2];
-    await page.mouse.move(...middle);
-    for (const clickCount of [1, 2]) {
-      await page.mouse.down({ clickCount });
-      await page.mouse.up({ clickCount });
-      await page.waitForTimeout(200);
+    // A double click, at a hand's pace (the panel is placed by then), opens it and no more; also in a window so low that the
+    // panel covers its button, where the second press lands on a view and chooses none.
+    for (const low of height === 614 ? [height, 440] : [height]) {
+      await page.setViewportSize({ width, height: low });
+      const { x, y, width: wide, height: tall } = await button.boundingBox();
+      const middle = [x + wide / 3, y + tall / 2];
+      await page.mouse.move(...middle);
+      for (const clickCount of [1, 2]) {
+        await page.mouse.down({ clickCount });
+        await page.mouse.up({ clickCount });
+        await page.waitForTimeout(200);
+      }
+      await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+      await expect(panel, `${low} px`).toBeVisible();
+      if (low === 440) expect(await panel.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), middle), "the panel over its button").toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
     }
-    await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
-    if (height === 614) {
-      await expect(panel).toBeVisible();
-      expect(await panel.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), middle), "the panel over its button").toBe(true);
-    }
-    if (await panel.isVisible()) await page.keyboard.press("Escape");
-    await expect(panel).toBeHidden();
+    await page.setViewportSize({ width, height });
     // One's own offices: chosen in the panel, named above the list, and removed there.
     await button.click();
     await panel.getByRole("link", { name: "I miei uffici" }).click();

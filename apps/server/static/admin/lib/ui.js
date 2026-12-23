@@ -2207,6 +2207,8 @@ const ICONS = {
   view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
+  // Over its time.
+  late: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5v5.5M12 16.5h.01",
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
   play: "M7 4.5v15l12-7.5z",
@@ -2242,6 +2244,14 @@ export function icon(name) {
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", ICONS[name] ?? "");
   svg.append(path);
+  return svg;
+}
+/** An icon that says something no word beside it does: `label` is what a screen reader reads in its place. */
+export function sign(name, label) {
+  const svg = icon(name);
+  svg.removeAttribute("aria-hidden");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", label);
   return svg;
 }
 /**

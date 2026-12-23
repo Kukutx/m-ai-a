@@ -1,4 +1,4 @@
-// The Inbox's channels when they are many (1.0.58): in the column only those with requests waiting and the one chosen; with
+// The Inbox's channels when they are many: in the column only those with requests waiting and the one chosen; with
 // none, one closed line. «Canali (18)» opens the list of them all inside the column, whole rows, those with requests waiting
 // first, with a search; Escape, a click elsewhere and a choice close it. Taking a request over moves no channel.
 import { randomBytes } from "node:crypto";
