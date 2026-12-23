@@ -40,6 +40,7 @@ export function GrantsPage() {
           <Label htmlFor={id}>{t("State")}</Label>
           <NativeSelect
             id={id}
+            className="w-full sm:w-fit"
             value={search.status ?? ""}
             onChange={(e) => void navigate({ to: "/platform/access", search: e.target.value ? { status: e.target.value as GrantStatus } : {}, replace: true })}
           >
@@ -114,6 +115,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
   const columns: Column<SupportGrant>[] = [
     {
       head: showCustomer ? t("Customer") : t("Asked"),
+      glance: showCustomer ? (g) => fullTime(lang, g.requestedAt) : undefined,
       cell: (g) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           {showCustomer ? (
@@ -151,6 +153,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
     {
       head: t("State"),
       stack: true,
+      glance: (g) => <Badge variant={grantTone(g.status)}>{t(GRANT_STATUS[g.status])}</Badge>,
       cell: (g) => (
         <div className="flex flex-col items-start gap-1">
           <Badge variant={grantTone(g.status)}>{t(GRANT_STATUS[g.status])}</Badge>
@@ -163,7 +166,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
   ];
   return (
     <div className="flex flex-col gap-3">
-      <DataTable label={t("Support access")} rows={rows} rowKey={(g) => g.id} columns={columns} wide fill />
+      <DataTable label={t("Support access")} rows={rows} rowKey={(g) => g.id} columns={columns} fill />
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

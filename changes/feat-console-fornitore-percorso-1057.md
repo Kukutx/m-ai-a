@@ -38,9 +38,8 @@
   the other takes the whole width with its cards from the left. The bar is the one of Conversations and Insights: on a
   phone the filters unfold with their names above them, and folded again, each one that is on is a chip that takes it off.
 - **Provider console: wide screens are used.** From 1600 pixels its pages take the width the other pages take, with short
-  cards side by side.
-- **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address and the
-  role in the provider's own organization. "My account" opens the page itself, in a new tab.
+  cards side by side, and its tables are as wide as the page, the room shared among their columns.
+- **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address.
 - **Provider console: one name for each platform role.** "Platform owner" is now "Provider administrator", the name the
   customers already read on their Settings page.
 
@@ -70,11 +69,11 @@
   reloads by itself.
 - **Classic sign-in on a phone: the page no longer zooms in when a field is touched.** The fields' text is 16 pixels on
   touch screens.
-- **Provider console: customers' names wrap between words.** They broke inside a word in the list on a 1366-pixel screen.
 - **New console, Getting started: the state of each step no longer touches the step's title.** It stood four pixels from
   it; it now has the distance of the other lists.
 - **Provider console on a phone: the first customer is on the first screen.** Search stays in view, the filters open
-  with their button, which says how many are on.
+  with their button, which says how many are on. The bar at the top says "Provider console" whole, at any text size, and
+  the page no longer repeats it; it was cut there and written again under it.
 
 ## Per i clienti
 

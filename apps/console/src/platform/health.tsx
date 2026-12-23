@@ -42,8 +42,8 @@ export function signals({ t, plural }: Pick<I18n, "t" | "plural">, h: TenantHeal
   return out;
 }
 
-/** One under the other: from the left in a table's cell, from the right where the row is a block with its values there. */
-const STACKED = "flex flex-col items-end gap-1 @4xl/rows:items-start";
+/** One under the other, from the left. */
+const STACKED = "flex flex-col items-start gap-1";
 
 /**
  * Active, suspended or about to be deleted, as a badge; a suspension's reason in it when the server gives one. `stacked`,

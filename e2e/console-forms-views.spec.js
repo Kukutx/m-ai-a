@@ -8,6 +8,7 @@
 // The checks of the look review of 1.0.56 follow at the end. No paid model is called: the e2e server answers the test
 // chat itself.
 import { allowConsoleError, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -99,7 +100,7 @@ test.describe("the form pattern on the widget and assistant editors", () => {
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
       for (const [open, what] of [
         [() => page.locator("section.page:not(.pending) .content").getByRole("button", { name: words.newAssistant, exact: true }).first().click(), "new assistant"],
-        [() => page.locator("main tr").getByRole("button", { name: words.edit }).first().click(), "assistant"],
+        [async () => (await openRow(page.locator("main tbody tr").first())).getByRole("button", { name: words.edit }).click(), "assistant"],
       ]) {
         await open();
         const dialog = page.locator("dialog[open]");
@@ -264,6 +265,7 @@ test.describe("the assistant editor on a phone with larger text", () => {
     await signIn(page);
     await page.goto("/admin/#/assistants");
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    await openRow(page.locator("main tbody tr").first());
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
     const peek = dialog.getByRole("button", { name: "Try it", exact: true });
@@ -354,6 +356,7 @@ for (const size of [
       await page.goto("/admin/#/assistants");
       await page.reload();
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+      await openRow(page.locator("main tbody tr").first());
       await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
       dialog = page.locator("dialog[open]");
       await expect(dialog.locator(".sf-nav")).toBeVisible();
@@ -516,12 +519,14 @@ test("the marks of «What visitors see now» stay inside a phone's width", async
     await signIn(page, { lang: "it" });
     await page.goto("/admin/#/assistants");
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-    await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Modifica" }).click();
+    await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
     const dialog = page.locator("dialog[open]");
     await tabOf(dialog, "Testi per i visitatori").click();
     const seen = dialog.locator("details", { has: page.locator(":scope > summary", { hasText: "Cosa vedono ora i visitatori" }) });
     await seen.locator(":scope > summary").click();
-    await expect(seen.locator(".badge").first()).toBeVisible();
+    // On a phone a row opens with a tap: which mark its head says already depends on whether the check has ended.
+    await openRow(seen.locator("tbody tr").first());
+    await expect(seen.locator(".sugg-marks .badge").filter({ visible: true }).first()).toBeVisible();
     // Against the dialog's edge and the screen's, whichever is nearer: the part itself may be what grew too wide.
     const past = await seen.evaluate((d) => {
       const edge = Math.min(d.closest("dialog").getBoundingClientRect().right, document.documentElement.clientWidth);
@@ -796,6 +801,7 @@ for (const width of [312, 768, 1366, 1600])
       const rows = page.locator("main tbody tr");
       await expect(rows).not.toHaveCount(0);
       for (const row of await rows.all()) {
+        await openRow(row);
         const cell = row.locator("td.row");
         const tops = await cell.evaluate((td) => [...new Set([...td.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().top)))]);
         expect(tops, `${view}: actions on one line`).toHaveLength(1);
@@ -895,7 +901,7 @@ test("the groups an assistant offers: shown with groups and the confirmation, se
     await signIn(page, { lang: "it" });
     await page.goto("/admin/#/assistants");
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-    await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Modifica" }).click();
+    await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
     const dialog = page.locator("dialog[open]");
     const save = () => dialog.getByRole("button", { name: "Salva", exact: true }).click();
     await tabOf(dialog, "Inoltro a un operatore").click();
@@ -962,7 +968,7 @@ test("the groups an assistant offers: a deleted group is left out while the list
     await signIn(page, { lang: "it" });
     await page.goto(`/admin/#/assistants`);
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-    await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Modifica" }).click();
+    await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
     const dialog = page.locator("dialog[open]");
     await tabOf(dialog, "Inoltro a un operatore").click();
     await dialog.getByRole("checkbox", { name: "Chiedi conferma prima di passare a un operatore", exact: true }).uncheck();
@@ -986,7 +992,7 @@ for (const choice of ["auto", "visitor"])
       await signIn(page, { lang: "it" });
       await page.goto(`/admin/#/assistants`);
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-      await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Modifica" }).click();
+      await (await openRow(page.locator("main tr", { hasText: a.name }))).getByRole("button", { name: "Modifica" }).click();
       const dialog = page.locator("dialog[open]");
       await tabOf(dialog, "Inoltro a un operatore").click();
       await dialog.getByRole("checkbox", { name: "Chiedi conferma prima di passare a un operatore", exact: true }).uncheck();
@@ -1140,6 +1146,7 @@ test("the widgets list keeps each address whole and its rows' actions in line, p
       [1920, 1080],
     ]) {
       await page.setViewportSize({ width, height });
+      await openRow(page.locator(`tr[data-widget="${running.id}"]`));
       await page.waitForTimeout(300);
       const cell = page.locator(`tr[data-widget="${running.id}"] td[data-label]`).filter({ hasText: "localhost:3000" });
       // Every address on one line: the tops of its characters' boxes are the same.
@@ -1182,7 +1189,7 @@ test("a knowledge source's long name stays beside its tick box on a phone", asyn
     await signIn(page);
     await openPage(page, "assistants");
     await page.setViewportSize(PHONE);
-    await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
+    await (await openRow(page.locator("main tbody tr").first())).getByRole("button", { name: "Edit" }).click();
     await openCategory(page, "Knowledge");
     const dialog = page.locator("dialog[open]");
     const row = dialog.locator("label.check", { hasText: source.name });

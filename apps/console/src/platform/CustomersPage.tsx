@@ -205,8 +205,9 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     },
     {
       head: t("State and management"),
+      glance: (c) => <StatusBadge customer={c} />,
       cell: (c) => (
-        <div className="flex flex-col items-end gap-1.5 @4xl/rows:items-start">
+        <div className="flex flex-col items-start gap-1.5">
           <StatusBadge customer={c} stacked />
           <ManagementBadge value={c.management} />
         </div>
@@ -214,6 +215,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     },
     {
       head: t("Last activity"),
+      glance: (c) => (c.health?.lastConversationAt ? t("Last conversation {0}", ago(lang, c.health.lastConversationAt)) : null),
       cell: (c) => (c.health ? <Activity h={c.health} titled /> : "—"),
     },
     {
@@ -234,10 +236,12 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     {
       head: t("Needs a look"),
       stack: true,
+      line: true,
+      glance: (c) => (c.health && signals(i18n, c.health).length ? <SignalLines h={c.health} customerId={c.id} /> : null),
       cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
     },
   ];
-  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} wide fill />;
+  return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} fill />;
 }
 
 /**

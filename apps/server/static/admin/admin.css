@@ -461,24 +461,21 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .cv-foot>[aria-live]:not(:empty){padding-block:var(--space-2)}
 @media (min-width:601px){.cv-clear{padding-inline:10px}.cv-clear-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:600px){
-  .cv-toolbar>input[type=search]{flex:1 1 100%;max-width:none}
   .cv-filters-btn,.cv-export-menu{display:inline-flex}
   .cv-filters-btn.on{border-color:var(--accent);color:var(--accent)}
   /* Gmail's and GitHub's phone filters: the row of buttons stays where it is, the panel opens under it with one
-     filter to a line, as wide as the page's content. */
-  .cv-filters{display:none;order:1;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
+     filter to a line («Filters above a list»). */
+  .cv-filters{display:none;order:1;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:var(--space-3);min-width:0}
   .cv-filters.open{display:flex}
-  .cv-filters>select,.cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
+  .cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
   .cv-clear.idle,.cv-clear-x{display:none}
   .cv-toolbar>.cv-gap,.cv-export{display:none!important}
   .cv-id{display:none}
 }
 /* The activity log: who did it and what was changed may be a long address, which breaks in its column instead of pushing
    the last one under the actions. */
-.au-dates{display:inline-flex;flex-wrap:wrap;gap:var(--space-2) var(--space-3)}
 .au-list>tbody>tr>td:is(:nth-child(3),:nth-child(4)){overflow-wrap:anywhere}
 @media (min-width:761px){
-  .au-dates{flex-wrap:nowrap}
   .au-list>tbody>tr>td:nth-child(4){min-width:min(9rem,16cqi)}
 }
 /* Rows an import left out. */
@@ -1376,7 +1373,7 @@ tbody tr td{transition:background-color .1s}
 }
 
 /* Touch screens (1.0.54): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
-   with a mouse the console looks as before. The «?» keeps its small circle and gets a larger target around it, and the
+   with a mouse the console looks as before. The «?» keeps its small circle in a target of 44 × 44 px (1.0.56), and the
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
   .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
@@ -1384,7 +1381,12 @@ tbody tr td{transition:background-color .1s}
   .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
   .hint-more{position:relative}
-  .hint-more::after{content:"";position:absolute;inset:-9px -13px}
+  .hint-more::after{content:"";position:absolute;inset:-14px}
+  /* Beside a field's name its target grows upwards, under a field downwards: the field keeps every tap on it. With small
+     text two fields leave less than 44 px between them, and the target ends where the field above does. */
+  .label-line>.hint-more::after{inset:max(-21px,8.5px - 1.625rem) -14px -7px}
+  .hint-line>.hint-more::after{inset:-7px -14px -21px}
+  .help-block>.hint-line>.hint-more::after{inset:-14px}
   .mobilebar{padding-block:2px}
 }
 
@@ -1445,23 +1447,137 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   .topics-table th:nth-child(4){width:32%}
 }
 .topics-table td ul{margin:4px 0 0;padding-inline-start:1.25em}
-/* The filters of a page on a phone, one under the other: all as wide as the page. */
 @media (max-width:600px){
-  .source-filters>select{flex:1 1 auto;max-width:100%!important}
   /* A long action on two lines rather than wider than the page (large text). */
   .btn:not(.icon-btn,.row-act,.menu-btn){white-space:normal}
 }
-/* A row's details on a phone (1.0.55, ui.js rowDetails): its name, status and actions show; what it marks data-detail
-   shows once «Details» opens it, on its own line under the name whatever its length. Wider screens show every column and no button. */
-.row-details{display:none}
-@media (max-width:760px){
-  table.stacked .row-details{display:flex;width:max-content;align-items:center;gap:6px;margin:6px 0 0}
-  table.stacked .row-details::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
-  table.stacked tr.open .row-details::after{transform:translateY(1px) rotate(-135deg)}
-  table.stacked>tbody>tr:not(.open) [data-detail]{display:none}
+/* A list's row on a phone (1.0.56, lib/foldRows.js): its head says the name, then the state and one value in a line under
+   it, and the whole head opens the rest in place. The head never moves: what opens is under it. */
+@media screen and (max-width:760px){
+  table.stacked>tbody>tr:is(.row-fold,.row-plain){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-2);padding:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td{grid-column:1/-1;min-width:0;padding-block:var(--space-1) 0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row-name{order:-1;padding:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain):has(>.row-beside:not(:empty))>td.row-name{grid-column:1}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row.row-beside:last-child{order:-1;grid-area:1/2;align-self:start;padding:6px 0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row:not(.row-beside):has(>.row-act:only-child){grid-area:auto/1/auto/-1}
+  table.stacked>tbody>tr>td.row-beside>*{margin:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row-name[data-label]:not([data-label=""])::before{content:none}
+  /* What a row opens: a label stands by its value, away from the value above it. A line under the name may have one too
+     (data-label), said here only; its words of a wide screen (.said-wide) then go. */
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td[data-label]:not([data-label=""],.row-name),.row-name>[data-label]{padding-top:var(--space-3)}
+  .row-name>[data-label]{color:var(--ink)}
+  .row-name>[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:var(--text-xs);font-weight:600}
+  .row-name>[data-label]:empty,.row-name>[data-label]>.said-wide{display:none}
+  /* Of the items of a list in a cell (a tool and its marks), each is apart from the next. */
+  tr.open>td>div:has(>.badge)+div{margin-top:var(--space-2)}
+  /* A mark on two lines has an ordinary corner, not a bubble's; one that says no state, alone in its cell, is a value. */
+  table.stacked td .badge{border-radius:min(var(--radius-pill),calc(.7em + 2px))}
+  tr.open>td:not(.row-name)>.badge:only-child:not(.ok,.warn,.bad){padding:0;border:0;background:none;color:inherit;font-size:inherit;font-weight:inherit}
+  tr.open>td[data-label]:has(>.badge+.badge,>.badge:is(.ok,.warn,.bad))::before{margin-bottom:var(--space-1)}
+  tr.open>td .link-btn{margin-inline-start:-4px}
+  tr.open>td :is(code,.badge):has(+.badge){margin-inline-end:var(--space-1)}
+  table.stacked>tbody>tr .row-said,
+  table.stacked>tbody>tr.row-fold:not(.open)>td:not(.row-name,.row-beside),
+  table.stacked>tbody>tr.row-fold:not(.open)>td.row-name>:not(.row-head){display:none}
+  table.stacked>tbody>tr:is(.open,.row-plain:has(>td:not(.row-name,.row-beside,.row-said,:empty))){padding-bottom:var(--space-3)}
+  .row-head{position:relative;display:grid;align-content:center;row-gap:2px;width:100%;min-height:44px;margin:0;padding:var(--space-2) 0;border:0;border-radius:var(--radius-small);background:none;color:inherit;font:inherit;font-size:var(--text-sm);text-align:start;touch-action:manipulation}
+  /* The first and the last head reach into the card's edge: their words stand as far from it as from the sides. */
+  .card>table.stacked:not(.cv-list):first-child>tbody>tr:first-child>.row-beside,
+  .card>table.stacked:not(.cv-list):first-child>tbody>tr:first-child>.row-name>.row-head{margin-top:calc(-1*var(--space-2))}
+  .card>table.stacked:not(.cv-list):last-child>tbody>tr:last-child:not(.open)>.row-name>.row-head{margin-bottom:calc(-1*var(--space-2))}
+  /* Pressed or focused, the head is drawn a little wider than its text; it takes no more room for that, so what holds
+     the list (a part of a dialog without an edge of its own) does not scroll sideways. */
+  button.row-head{cursor:pointer}
+  button.row-head:active{background:var(--hover);box-shadow:-6px 0 0 var(--hover),6px 0 0 var(--hover)}
+  button.row-head:focus-visible{outline-offset:2px}
+  button.row-head::after{content:"";position:absolute;inset-inline-end:6px;top:calc(var(--space-2) + .75em - 5px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
+  tr.open>td>button.row-head::after{transform:translateY(4px) rotate(-135deg)}
+  .row-head-name{min-width:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+  /* The arrow's room is on the name's line only: what is said of the row under it is as wide as the row. */
+  button.row-head>.row-head-name{padding-inline-end:24px}
+  .row-head>.row-head-name>*{display:inline;font-size:inherit;font-weight:inherit}
+  .row-head>.row-head-name>.badge{padding:0;border:0;background:none;color:inherit;line-height:inherit;white-space:normal}
+  .row-head>.row-head-name>.muted{font-weight:400}
+  tr.row-fold:not(.open) .row-head-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+  /* What the name's line says after it (what an access may do, where) shows whole; a mark keeps its column's name beside it. */
+  .row-head-tail{color:var(--muted);font-size:var(--text-xs);overflow-wrap:anywhere}
+  .row-head-mark{display:inline-flex;align-items:center;white-space:pre}
+  .row-head-line{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;color:var(--muted);font-size:var(--text-xs)}
+  .row-head-facts{display:flex;min-width:0;max-width:100%;white-space:pre}
+  .row-head-facts>*{flex:none}
+  .row-head-facts>.row-head-word{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* Beside a word, which gives way, the others stay on its line; figures alone wrap where they do not fit. */
+  .row-head-facts:not(:has(>.row-head-word)){display:block;white-space:normal;overflow-wrap:anywhere}
+  .row-head-trouble{font-size:var(--text-xs)}
+  tr.row-fold:not(.open) .row-head-trouble{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+  /* Open, the head says its words whole: they are not said again below. */
+  tr.open .row-head-facts{display:block;white-space:normal;overflow-wrap:anywhere}
+  .row-head-trouble.warn{color:var(--warn)}
+  .row-head-link{display:block;padding:3px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
+  /* A dialog with such a list starts at a fixed place: in the middle of the screen it would move up as a row opens. */
+  dialog:has(table.stacked:not(.cmp)){margin-block:var(--space-6) auto}
 }
-@media (max-width:760px) and (pointer:coarse){table.stacked .row-details{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.row-details::after{transition:none}}
+@media (prefers-reduced-motion:reduce){button.row-head::after{transition:none}}
+/* A page of cards on a phone (lib/foldCards.js): a closed card is its title and one line, pressed as a whole. */
+@media (max-width:760px){
+  .card.card-fold{scroll-margin-top:calc(var(--mobilebar-h,49px) + var(--space-3));margin-bottom:var(--space-3);padding:12px var(--space-5) var(--space-5)}
+  .card.card-fold:not(.open){padding-bottom:12px;overflow:hidden}
+  .card-fold:not(.open):active{background:var(--hover)}
+  .card.card-fold>h2{margin:0}
+  .card.card-fold.open>h2{position:relative;margin-bottom:var(--space-3)}
+  .card-head{display:block;width:100%;margin:0;padding:0 28px 0 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;text-wrap:balance;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation}
+  /* Its area: the whole card while closed, the title's row to the card's edges once open. */
+  .card-head::before{content:"";position:absolute;inset:0;border-radius:var(--radius)}
+  .open>h2>.card-head::before{inset:-12px calc(-1*var(--space-5))}
+  .card-head::after{content:"";position:absolute;inset-inline-end:calc(var(--space-5) + 6px);top:calc(12px + .75em - 6px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
+  .open>h2>.card-head::after{inset-inline-end:6px;top:calc(.75em - 6px);transform:translateY(4px) rotate(-135deg)}
+  .card-head[aria-disabled=true]{cursor:default}
+  .card-head[aria-disabled=true]::after{content:none}
+  .card-head:focus-visible{outline:none}
+  .card-head:focus-visible::before{outline:2px solid var(--accent);outline-offset:-2px}
+  /* One line: a second value that does not fit there whole leaves it, and after the first name of a list «and 2 more» stays. */
+  .card-state{display:flex;flex-wrap:wrap;max-height:1lh;overflow:hidden;margin:2px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  .card-state[hidden]{display:none}
+  .card-state>span{max-width:100%;overflow:hidden;white-space:pre;text-overflow:ellipsis}
+  .card-state>span+span{flex:none;max-width:none}
+  .card-state.list{flex-wrap:nowrap}
+  .card-state:is(.bad,.warn,.named){display:-webkit-box;max-height:none;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;text-wrap:balance;overflow-wrap:anywhere}
+  .card-state:is(.bad,.warn,.named)[hidden]{display:none}
+  .card-state:is(.bad,.warn,.named)>span{white-space:normal}
+  .card-state.warn{color:var(--warn)}
+  .card-state.bad{color:var(--danger)}
+  /* Closed parts take no room; the browser's «Find in page» still reads them, and opens the card. */
+  @supports (content-visibility:hidden){
+    .card-fold>[hidden=until-found]{display:block!important;content-visibility:hidden;height:0;min-height:0;margin:0!important;padding:0;border:0}
+  }
+}
+@media (prefers-reduced-motion:reduce){.card-head::after{transition:none}}
+/* Filters above a list (1.0.56, lib/filters.js): on a wide screen they share a row, and one without its name beside it
+   says what it is by its first choice or its placeholder. On a phone every filter's name stands over it and its field is
+   as wide as the list below, whatever width its page gives it on a wide screen; from 601 px two share a line. */
+.filter{display:contents;font-size:inherit;font-weight:inherit}
+.filter-name{display:none}
+.filter>select{width:auto;max-width:16em}
+.filter-days{display:flex;flex-wrap:wrap;gap:8px}
+@media screen and (max-width:760px){
+  .filters:is(.row,.ib-filters){align-items:end;gap:var(--space-3) var(--space-2)}
+  .filters :where(.filter,label.check:has(>:is(select,input:not([type=checkbox],[type=radio])))){display:grid;flex:1 1 calc(50% - var(--space-2)/2);gap:5px;min-width:0;font-size:.8125rem;font-weight:550}
+  .filters label>:where(select,input:not([type=checkbox],[type=radio])){width:100%!important;min-width:0!important;max-width:none!important;font-weight:400}
+  .filter-name{display:inline}
+  .filter-name+input::placeholder{color:transparent}
+  .filter-short>.filter-name{display:none}
+  .filter-short>input::placeholder{color:var(--placeholder)}
+  /* Two days side by side where both show whole; the room before Chrome's calendar mark goes to the date. */
+  .filters>.filter-days{flex:1 1 calc(50% - var(--space-2)/2);gap:var(--space-3) var(--space-2)}
+  .filters>.filter-days>label{flex:1 1 calc(50% - var(--space-2)/2);min-width:10.25em}
+  .filter-days ::-webkit-calendar-picker-indicator{margin-inline-start:var(--space-1)}
+}
+@media screen and (max-width:600px){.filters>:is(.filter,.filter-days,label.check:has(>:is(select,input:not([type=checkbox],[type=radio])))){flex-basis:100%}}
+/* Text at twice its size on a phone: a short placeholder is cut too, and its words stand over the field. */
+@media screen and (max-width:16em){
+  .filter-short>.filter-name{display:inline}
+  .filter-short>input::placeholder{color:transparent}
+}
 /* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
 .alerts-panel>p{margin:0 0 var(--space-2)}
 .alerts-panel>.row{margin-bottom:var(--space-2)}

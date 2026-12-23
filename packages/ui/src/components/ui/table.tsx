@@ -51,13 +51,20 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
   )
 }
 
-function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
+// m-ai-a: a row of two lines, two <tr> that read as one: no rule between them, lit together (`first`, then `rest`).
+const rowPart = {
+  first: "border-0 has-[+tr:hover]:bg-muted/50",
+  rest: "[&>td]:pt-0 [tr:is(:hover,:has([aria-expanded=true]))+&]:bg-muted/50",
+}
+
+function TableRow({ className, part, ...props }: React.ComponentProps<"tr"> & { part?: keyof typeof rowPart }) {
   return (
     <tr
       data-slot="table-row"
       className={cn(
         // m-ai-a: rows parted by the quiet inner line; the header's own line is the card's border colour.
         "border-b border-divider transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted [thead_&]:border-border [thead_&]:hover:bg-transparent",
+        part && rowPart[part],
         className
       )}
       {...props}

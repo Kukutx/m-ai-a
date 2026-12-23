@@ -1081,12 +1081,15 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     assistantId: z.string().max(64).optional(),
     /** Words in the title, the reason of the request or the visitor's id; or a conversation id. */
     q: z.string().trim().max(200).optional(),
-    /** 1.0.55: `mine` (the caller's groups and the general queue), `none` (the general queue) or a group's id. */
+    /**
+     * 1.0.55: `mine` (the caller's groups and the general queue; 1.0.56: also what the caller handles and the requests
+     * of a group where nobody may answer), `none` (the general queue) or a group's id.
+     */
     team: z.string().max(64).optional(),
   };
-  /** The `team` filter as the store reads it: the caller's groups (and the general queue), the general queue, or one group. */
+  /** The `team` filter as the store reads it: the caller's groups and what they must not miss, the general queue, or one group. */
   const teamsFilter = async (c: Context<AppEnv>, team: string | undefined) =>
-    !team ? undefined : team === "mine" ? { ids: await teamsOf(sql, tid(c), c.get("actor").id), none: true } : team === "none" ? { ids: [], none: true } : { ids: [team], none: false };
+    !team ? undefined : team === "mine" ? { ids: await teamsOf(sql, tid(c), c.get("actor").id), none: true, caller: c.get("actor").id } : team === "none" ? { ids: [], none: true } : { ids: [team], none: false };
   const ConversationQuery = AdminPage.extend({
     handoff: HandoffState.optional(),
     /** `me`, or a console user id. */
@@ -1110,7 +1113,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages. " +
         "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
-        "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group.",
+        "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group. " +
+        "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
@@ -1143,7 +1147,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "get", path: "/v1/admin/conversations/counts", tag: A, summary: "How many requests each inbox view holds",
       description:
         "1.0.51. Waiting (the unanswered ones included), unanswered (waiting longer than `staleHours`, the organization's `inboxStaleHours`), " +
-        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId` and `q`. " +
+        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId`, `q` and, 1.0.55, `team`. " +
         "A person limited to some sites counts only theirs.",
       auth: "admin", query: z.object(SiteFilter), response: { status: 200, schema: InboxCounts },
     },

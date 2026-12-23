@@ -1,6 +1,7 @@
 // A row's actions on a phone (1.0.56, lib/ui.js rowAction): icons a finger can press, with their word as the name; no word
 // floats over them after a tap (lib/tip.js).
 import { expect, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const PAGE = "section.page:not(.pending)";
 
@@ -16,7 +17,7 @@ for (const text of [16, 20]) {
     await signIn(page, { lang: "it" });
     for (const [view, names] of Object.entries({ assistants: ["Modifica", "Cronologia", "Elimina"], widgets: ["Modifica", "Incorpora", "Sospendi"] })) {
       await go(page, view);
-      const row = page.locator(`${PAGE} tbody>tr`).first();
+      const row = await openRow(page.locator(`${PAGE} tbody>tr`).first());
       for (const name of names) {
         const button = row.getByRole("button", { name, exact: true });
         const box = await button.boundingBox();
@@ -29,7 +30,8 @@ for (const text of [16, 20]) {
     }
     // What a finger opens closes again without leaving a name behind.
     await go(page, "assistants");
-    await page.locator(`${PAGE} tbody>tr`).first().getByRole("button", { name: "Elimina", exact: true }).tap();
+    const first = await openRow(page.locator(`${PAGE} tbody>tr`).first());
+    await first.getByRole("button", { name: "Elimina", exact: true }).tap();
     const question = page.getByRole("dialog");
     await expect(question).toBeVisible();
     await expect(page.locator(".tip:popover-open")).toHaveCount(0);
@@ -43,7 +45,7 @@ test("a finger that stays on an icon shows its name and does not press it; a tap
   const tip = page.locator(".tip:popover-open");
   await signIn(page, { lang: "it" });
   await go(page, "assistants");
-  const row = page.locator(`${PAGE} tbody>tr`).first();
+  const row = await openRow(page.locator(`${PAGE} tbody>tr`).first());
   for (const name of ["Elimina", "Modifica"]) {
     const button = row.getByRole("button", { name, exact: true });
     await button.scrollIntoViewIfNeeded();

@@ -20,6 +20,8 @@ export function teamWords(label = me?.teams?.label) {
         add: tx("New office"),
         edit: tx("Edit office"),
         mine: tx("My offices"),
+        mineAlso: tx("also without an office"),
+        mineTip: tx("The requests of your offices and those without one, the ones you handle, and those of an office where nobody can answer."),
         history: tx("Office history"),
         all: tx("All offices"),
         none: tx("No office (general queue)"),
@@ -35,6 +37,8 @@ export function teamWords(label = me?.teams?.label) {
         add: tx("New group"),
         edit: tx("Edit group"),
         mine: tx("My groups"),
+        mineAlso: tx("also without a group"),
+        mineTip: tx("The requests of your groups and those without one, the ones you handle, and those of a group where nobody can answer."),
         history: tx("Group history"),
         all: tx("All groups"),
         none: tx("No group (general queue)"),
@@ -48,7 +52,7 @@ export function teamWords(label = me?.teams?.label) {
 
 /** After a change: the menu and the Inbox know the word and whether there are groups, without reading /me again. */
 function keep(list) {
-  if (me) me.teams = { label: list.label, count: list.teams.length };
+  if (me) me.teams = { label: list.label, count: list.teams.length, mine: list.teams.filter((t) => t.memberIds.includes(me.id)).length };
   const names = { teams: teamWords(list.label).title, hours: list.teams.length ? tx("General hours") : tx("Operator hours") };
   for (const [view, name] of Object.entries(names)) {
     const item = document.querySelector(`.nav [data-view="${view}"] span`);

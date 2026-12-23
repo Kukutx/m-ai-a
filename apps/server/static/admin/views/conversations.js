@@ -5,6 +5,7 @@ import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js"
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
+import { filterField } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
@@ -78,7 +79,7 @@ export async function conversations(main) {
     for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: search.value.trim(), ...change })) if (v) p.set(k, v);
     location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
   };
-  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "aria-label": tx("Search titles and people") });
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people") });
   let typing;
   search.addEventListener("input", () => {
     clearTimeout(typing);
@@ -86,7 +87,7 @@ export async function conversations(main) {
     typing = setTimeout(() => search.isConnected && go({}), 500);
   });
   search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({})));
-  const period = h("select", { "aria-label": tx("Last activity"), onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
+  const period = h("select", { onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });
   const empty = h("tr", {}, emptyCell);
@@ -188,7 +189,7 @@ export async function conversations(main) {
     "div",
     { class: "cv-filters", id: "cv-filters" },
     ...sourceSelects(src, f, go, { channels: true }),
-    period,
+    filterField(tx("Last activity"), period),
     // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
     h(
       "button",
@@ -218,8 +219,8 @@ export async function conversations(main) {
   main.append(
     h(
       "div",
-      { class: "row toolbar cv-toolbar", style: "margin-bottom:12px" },
-      search,
+      { class: "row toolbar filters cv-toolbar", style: "margin-bottom:12px" },
+      filterField(tx("Search titles and people"), search, { short: true }),
       filtersButton,
       filtersBox,
       canExport

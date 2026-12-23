@@ -267,6 +267,7 @@ function SitesTab({ customer: c }: { customer: Customer }) {
     },
     {
       head: t("State"),
+      glance: true,
       cell: (s) => (s.paused ? <Badge variant="neutral">{t("Paused")}</Badge> : <Badge variant="success">{t("Running")}</Badge>),
     },
     { head: t("Readiness"), stack: true, cell: (s) => <Readiness site={s} /> },

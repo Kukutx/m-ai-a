@@ -1,4 +1,5 @@
 import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
@@ -334,6 +335,8 @@ test("on a phone 390 px wide with the text at 125 % the card, the notice's butto
     await larger(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("radio", { name: /^Automatico, per argomento/ })).toBeChecked();
+    // A row shows its title there: its topics are in it, opened.
+    await openRow(page.locator("section.page:not(.pending) tbody tr", { has: page.locator(".tm-topics") }).first());
     await expect(page.getByRole("list", { name: "Argomenti" }).first()).toBeVisible();
     expect(await fitsWidth(page)).toBe(true);
   } finally {
