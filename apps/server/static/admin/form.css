@@ -196,6 +196,8 @@ fieldset{min-width:0}
 :is(form[data-dirty],.dlg-body) .save-bar.sticky,.save-bar.sticky.just-saved{position:sticky}
 .save-bar.sticky{bottom:0;z-index:4;padding:var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--border)}
 /* At rest the bar ends its card with the card's own space, not with both. */
+/* On a phone it is a little wider than the fields: exactly as wide, the borders of those passing under it show at its ends. */
+@media (max-width:760px){.card .save-bar.sticky{margin-inline:-8px;padding-inline:8px}}
 .card form:has(>.save-bar.sticky:last-child){margin-bottom:calc(-1 * var(--space-3))}
 .card>form>p:first-child{margin-top:0}
 /* A dialog's actions (ui.js formActions, or a form's last row of buttons) stay at the bottom edge of the dialog while its

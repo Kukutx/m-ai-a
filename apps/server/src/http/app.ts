@@ -12,6 +12,7 @@ import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
 import { signedInBodyLimit } from "./bodyLimits.js";
+import { headRequests } from "./headRequests.js";
 import { adminAuth, DATABASE_BUSY_RETRY_SECONDS, databaseRoom, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -260,6 +261,7 @@ export function createApp(s: Services): Hono<AppEnv> {
   }
   // A visitor's sessions and conversations: no answer is stored on the way, errors before authentication included.
   for (const p of ["/v1/sessions/*", ...VISITOR_SESSION_PATHS]) app.use(p, visitorNoStore());
+  app.use("*", headRequests());
   // Bound request bodies before anything parses them. The routes behind sign-in with large limits (the admin API, a
   // visitor's attachments) read no byte of a body before the caller is signed in (signedInBodyLimit): a body that
   // declares more than its route takes is refused from its header, and one sent without a length is read only after
