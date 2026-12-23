@@ -70,8 +70,8 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
 };
 
 /**
- * Earlier wordings of `extractiveNothing` (1.0.55–1.0.57): a conversation begun before an upgrade holds them, and its
- * next question is read with them (runs/assist.ts).
+ * Earlier wordings of `extractiveNothing` (1.0.55–1.0.58; not those that some languages had before): a conversation
+ * begun before an upgrade holds them, and its next question is read with them (runs/assist.ts).
  */
 export const EARLIER_NOTHING: readonly string[] = [
   "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team.",
