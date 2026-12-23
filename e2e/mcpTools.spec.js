@@ -469,7 +469,7 @@ test("Tools and Edit clicked while the server is slow open one dialog, the one a
     await row.getByRole("button", { name: /^More actions for / }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
     const asked = page.getByRole("dialog", { name: 'Remove MCP server "Help desk"?' });
-    await expect(asked).toBeVisible();
+    await expect(asked).toContainText("Its tools are removed from every assistant.");
     await answer(page, slowTools, tools);
     expect(slowTools.requested).toBe(true);
     await expect(open).toHaveCount(1);

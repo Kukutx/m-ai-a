@@ -230,7 +230,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
       ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed", exact: true }), () => ({ click: async () => {
         await row(widget.name).getByRole("button", { name: /^More actions for / }).click();
         await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
-      } }), "Rotate the identity secret?"],
+      } }), `Rotate the identity secret of "${widget.name}"?`],
     ]) {
       release = await hold(url);
       await openPage(page, view);

@@ -174,7 +174,9 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
     label: tx("Remove"),
     danger: true,
     run: async () => {
-      if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
+      // What goes with the account, and what does not: a request in their hands stays open (its conversation is kept).
+      const question = ask(tx("Remove {0}? They are signed out at once, and their account and their own quick replies are deleted. Requests they are handling stay open: a colleague has to take them over."), u.name ? `${u.name} (${u.email})` : u.email);
+      if (!(await confirmAction(question, tx("Remove")))) return;
       await deleteItem(`/users/${u.id}`);
       toast(tx("{0} removed.", who));
       route();

@@ -1177,7 +1177,7 @@ function findPerson() {
                           type: "button",
                           text: tx("Erase this person's data"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Erase every conversation of this person and their number? This cannot be undone."), tx("Erase")))) return;
+                            if (!(await confirmAction(ask(tx("Erase every conversation of {0} and their number? This cannot be undone."), t.displayName || addressText(t.provider, t.address) || t.subjectId), tx("Erase")))) return;
                             await api("DELETE", `/subjects/${encodeURIComponent(t.subjectId)}`);
                             await search();
                           }),

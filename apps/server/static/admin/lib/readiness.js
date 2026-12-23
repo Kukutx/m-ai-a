@@ -63,11 +63,11 @@ export const onlyIn = (s) => [
 ];
 
 /**
- * A long notice up to its last whole word within 80 characters when that keeps at least half of them, else its first
- * 80 characters, never half of an emoji (see cut() in src/mcp/approval.ts); without the punctuation the cut ends on,
+ * A long notice, or title, up to its last whole word within 80 characters when that keeps at least half of them, else
+ * its first 80 characters, never half of an emoji (see cut() in src/mcp/approval.ts); without the punctuation the cut ends on,
  * so it reads "lunedì…", not "lunedì.…".
  */
-const shortNotice = (s) => {
+export const shortNotice = (s) => {
   if (s.length <= 80) return s;
   const space = s.lastIndexOf(" ", 80);
   const out = s.slice(0, space >= 40 ? space : 80);

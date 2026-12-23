@@ -71,7 +71,7 @@ export async function actions(main) {
                       ? rowAction("trash", tx("Delete"), {
                           danger: true,
                           onclick: safely(async () => {
-                            if (!(await confirmAction(ask(tx("Delete action \"{0}\"?"), x.title), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete action \"{0}\"? It is removed from every assistant."), x.title), tx("Delete")))) return;
                             await deleteItem(`/actions/${x.id}`);
                             route();
                           }),

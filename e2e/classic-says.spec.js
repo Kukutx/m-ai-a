@@ -270,6 +270,14 @@ for (const [what, field, path, saved, none] of [
     }
   });
 
+/** A conversation of the first widget, written in the database (no chat to have first); its id. */
+const conversationOf = (row) =>
+  withTestDatabase(async (sql) => {
+    const [w] = await sql`SELECT id, tenant_id, assistant_id FROM widgets ORDER BY created_at LIMIT 1`;
+    await sql`INSERT INTO conversations ${sql({ tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: w.id, subject_id: `anon:${row.id}`, subject_kind: "anonymous", ...row })}`;
+    return row.id;
+  });
+
 const MARKDOWN = "## Opening hours\n\nBook on the **office page**: [Book here](https://www.example.org/book) [1].\n\n- Monday\n- Thursday [2]";
 const PLAIN = /^Opening hours\s+Book on the office page: Book here\.\s+- Monday\s+- Thursday$/;
 
@@ -310,6 +318,102 @@ test("a piece of an answer reads in plain words: Insights, the verified answers,
     }
   } finally {
     await api(request, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("a question before something goes names it and says what happens: webhook, person, action, identity secret, conversation, key", async ({ page, request }) => {
+  const tag = stamp();
+  const made = [];
+  const keep = (path) => made.unshift(path);
+  const more = async (row) => {
+    await row.getByRole("button", { name: /^More actions for / }).click();
+    return page.getByRole("menu");
+  };
+  /** The open question: its title, the line under it, Cancel with the focus; closed without acting. */
+  const reads = async (title, line) => {
+    await expect(asked(page)).toHaveAccessibleName(title);
+    await expect(asked(page).locator(".confirm > p").first()).toHaveText(line);
+    await expect(asked(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  };
+  try {
+    const events = ["conversation.created"];
+    const gone = "Events are no longer sent there, not even those waiting or to be retried.";
+    const hook = (await api(request, "POST", "/webhooks", { url: "https://hooks.example.com/desk/requests-of-the-website/in", description: `Help desk ${tag}`, events })).webhook;
+    keep(`/webhooks/${hook.id}`);
+    const bare = (await api(request, "POST", "/webhooks", { url: "https://other.example.com/in", events })).webhook;
+    keep(`/webhooks/${bare.id}`);
+    const user = await api(request, "POST", "/users", { email: `maria-${tag}@example.com`, name: "Maria Example", role: "agent" });
+    keep(`/users/${user.id}`);
+    const action = await api(request, "POST", "/actions", { name: `lookup_${tag}`, title: `Look up ${tag}`, description: "Looks a request up.", url: "https://api.example.com/x", method: "GET", parameters: { type: "object", properties: {} } });
+    keep(`/actions/${action.id}`);
+    const widget = (await api(request, "GET", "/widgets"))[0];
+    const { apiKey } = await api(request, "POST", "/keys", { name: `Site ${tag}`, scopes: ["mcp"] });
+    keep(`/keys/${apiKey.id}`);
+    keep(`/conversations/${await conversationOf({ id: `conv_${tag}`, title: `Parking permit ${tag}` })}`);
+    // Longer than a question shows: cut after a whole word, and it says so.
+    const long = `Renewal ${tag} of the identity card of a minor who lives abroad, with the documents needed`;
+    keep(`/conversations/${await conversationOf({ id: `conv_long_${tag}`, title: long })}`);
+
+    await signIn(page);
+    await openPage(page, "webhooks");
+    const row = (id) => shown(page).locator(`tr[data-id="${id}"]`);
+    await row(hook.id).getByRole("button", { name: "Delete", exact: true }).click();
+    // The address too: two webhooks may have one description.
+    await expect(asked(page)).toContainText("https://hooks.example.com/desk/requests-of-the-website/in");
+    // Whole, also where the window is narrow.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await asked(page).evaluate((d) => [...d.querySelectorAll(".confirm p")].filter((p) => p.scrollWidth > p.clientWidth).length)).toBe(0);
+    await page.setViewportSize({ width: 1526, height: 780 });
+    await reads(`Delete the webhook "Help desk ${tag}"?`, gone);
+    await row(bare.id).getByRole("button", { name: "Delete", exact: true }).click();
+    await reads('Delete the webhook "other.example.com"?', gone);
+
+    await openPage(page, "team");
+    await (await more(shown(page).locator(`tr[data-user="${user.id}"]`))).getByRole("menuitem", { name: "Remove" }).click();
+    await reads(
+      `Remove Maria Example (maria-${tag}@example.com)?`,
+      "They are signed out at once, and their account and their own quick replies are deleted. Requests they are handling stay open: a colleague has to take them over.",
+    );
+
+    await openPage(page, "actions");
+    await shown(page).locator("tr", { hasText: `Look up ${tag}` }).getByRole("button", { name: "Delete", exact: true }).click();
+    await reads(`Delete action "Look up ${tag}"?`, "It is removed from every assistant.");
+
+    await openPage(page, "widgets");
+    await (await more(shown(page).locator(`tr[data-widget="${widget.id}"]`))).getByRole("menuitem", { name: "Rotate secret" }).click();
+    await reads(`Rotate the identity secret of "${widget.name}"?`, "User tokens signed with the old secret stop working immediately.");
+
+    await openPage(page, "conversations");
+    await (await more(shown(page).locator("tr", { hasText: `Parking permit ${tag}` }))).getByRole("menuitem", { name: "Delete" }).click();
+    await reads(`Delete the conversation "Parking permit ${tag}"?`, "Its messages and files are deleted permanently.");
+    await (await more(shown(page).locator("tr", { hasText: `Renewal ${tag}` }))).getByRole("menuitem", { name: "Delete" }).click();
+    await expect(asked(page)).toHaveAccessibleName(/^Delete the conversation "Renewal .* lives abroad[^"]*\w…"\?$/);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    await openPage(page, "settings");
+    await openCards(page);
+    await shown(page).locator("tr", { hasText: `Site ${tag}` }).getByRole("button", { name: "Revoke", exact: true }).click();
+    await reads(`Revoke "Site ${tag}"?`, "What uses this key stops working at once.");
+  } finally {
+    for (const path of made) await api(request, "DELETE", path);
+  }
+});
+
+test("a person removed: the request in their hands stays open, as the question says, and their own quick replies go", async ({ request }) => {
+  const tag = stamp();
+  const user = await api(request, "POST", "/users", { email: `leaves-${tag}@example.com`, name: "Leaves Example", role: "agent" });
+  const id = await conversationOf({ id: `conv_${tag}`, title: "A request", mode: "human", handoff_at: new Date(), assignee_id: user.id, assignee_name: "Leaves Example" });
+  await withTestDatabase((sql) => sql`INSERT INTO saved_replies (id, tenant_id, owner_id, title, body) SELECT ${`reply_${tag}`}, tenant_id, id, 'Mine', 'Mine' FROM console_users WHERE id = ${user.id}`);
+  try {
+    await api(request, "DELETE", `/users/${user.id}`);
+    const [left] = await withTestDatabase((sql) => sql`SELECT handoff_resolved_at, deleted_at FROM conversations WHERE id = ${id}`);
+    expect(left).toEqual({ handoff_resolved_at: null, deleted_at: null });
+    expect(await withTestDatabase((sql) => sql`SELECT id FROM saved_replies WHERE id = ${`reply_${tag}`}`)).toHaveLength(0);
+  } finally {
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${id}`);
   }
 });
 

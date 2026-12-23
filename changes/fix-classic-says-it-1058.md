@@ -6,6 +6,13 @@
   time.», instead of one sentence for every failure. A server whose stored headers can be read again is no longer listed
   for that old error, as on the MCP servers page. No migration.
 
+### Changed
+
+- **Classic console: questions name what goes and say what happens.** Deleting a webhook, a conversation or an action,
+  removing a person or an MCP server, revoking a key, erasing a person's data and rotating a signing or identity secret:
+  the question has the name, and the line under it the consequence, such as the requests a removed person was handling,
+  which stay open for a colleague.
+
 ### Fixes
 
 - **Classic console: an upload to a source says what it does.** With no file, more than 25, more than 100 MB in all or a
@@ -24,6 +31,8 @@
 
 ### Modifiche
 
+- **Conferme più chiare.** Prima di eliminare un webhook, una conversazione o un'azione, di rimuovere una persona o un
+  server MCP, di revocare una chiave o di rigenerare un segreto, la console dice quale elemento è e che cosa succede dopo.
 - **Panoramica: perché un server MCP non risponde.** «Da controllare» dice il motivo, per esempio che il server non ha
   risposto in tempo o che il suo certificato non è valido.
 

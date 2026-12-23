@@ -63,7 +63,7 @@ test("asks before deleting, in the console's own dialog", async ({ page }) => {
   await expect(page.locator("main")).toContainText("hooks.example.com");
   await page.getByRole("button", { name: "Delete" }).first().click();
   const dialog = page.locator("dialog[open]");
-  await expect(dialog).toHaveAccessibleName("Delete this webhook?");
+  await expect(dialog).toHaveAccessibleName('Delete the webhook "hooks.example.com"?');
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator("main")).toContainText("hooks.example.com");

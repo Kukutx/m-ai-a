@@ -1040,7 +1040,8 @@ dialog:not(.narrow)>.top h2,dialog>.top .dlg-sub{display:-webkit-box;-webkit-box
 dialog>.top>.dlg-title{flex:1 1 auto;min-width:0}
 dialog>.top .dlg-sub{margin:2px 0 0;color:var(--muted);font-size:.875rem;line-height:1.4;overflow-wrap:anywhere}
 .row.end{justify-content:flex-end}
-.confirm p{margin:4px 0 18px;line-height:1.5}
+.confirm p{margin:4px 0 18px;line-height:1.5;overflow-wrap:anywhere}
+.confirm .addr wbr{display:inline}
 /* Under the Resume question: what stays on the start screen (a lead, the notice in a box, other languages' notices),
    then where to remove it; the usual gap above the buttons. */
 .notice-stays{margin-bottom:18px}

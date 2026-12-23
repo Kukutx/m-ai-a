@@ -17,6 +17,29 @@ import { plainAnswer } from "../static/admin/lib/markdown.js";
 const views = join(import.meta.dirname, "..", "static", "admin", "views");
 const sources = readdirSync(views).filter((f) => f.endsWith(".js")).map((f) => [f, readFileSync(join(views, f), "utf8")] as const);
 
+describe("a question before something goes", () => {
+  const verbs = "(?:Delete|Remove|Revoke|Erase|Rotate)";
+  /** Settings of the whole organization: there is one of each, with no name to give. */
+  const ONE_OF_ITS_KIND = ["Remove the name, logo, color and support contact set here?", "Remove single sign-on?"];
+  /** What goes is all in the question. */
+  const WHOLE = ['Delete "{0}" and all its documents?', 'Delete "{0}" with its questions and runs?', 'Delete the question "{0}" from this test set?', 'Delete the answer to "{0}"?', "Delete the quick reply «{0}»?"];
+
+  it("names the item", () => {
+    const nameless = sources.flatMap(([file, text]) =>
+      [...text.matchAll(new RegExp(String.raw`(?<!\bask\()\btx\("(${verbs} (?:[^"\\?]|\\.)*\?)(?:[^"\\]|\\.)*"\)`, "g"))].map((m) => `${file}: ${m[1]}`),
+    );
+    // A text with a place for the name is filled by ask(), which consoleAsk.test.ts follows.
+    expect(nameless.filter((x) => !x.includes("{0}") && !ONE_OF_ITS_KIND.some((q) => x.endsWith(q)))).toEqual([]);
+  });
+
+  it("says what happens to it", () => {
+    const asked = sources.flatMap(([file, text]) => [...text.matchAll(new RegExp(String.raw`\bask\(\s*tx\(("${verbs} (?:[^"\\]|\\.)*")\)`, "g"))].map((m) => [file, JSON.parse(m[1]!) as string] as const));
+    expect(asked.length).toBeGreaterThan(15);
+    for (const [file, question] of asked) expect(question, file).toContain("{0}");
+    expect(asked.filter(([, q]) => q.endsWith("?") && !WHOLE.includes(q)).map(([file, q]) => `${file}: ${q}`)).toEqual([]);
+  });
+});
+
 describe("an answer in plain words", () => {
   it("has no signs of Markdown and no source's [n]; masked words stay", () => {
     expect(plainAnswer("## Hours\n\nSee the **office page**: [Book here](https://www.example.org/book) [1], or write to [email].", md)).toBe("Hours\n\nSee the office page: Book here, or write to [email].");
