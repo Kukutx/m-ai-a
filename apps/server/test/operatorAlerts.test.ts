@@ -68,6 +68,8 @@ describe("operator alerts: where they may go and what they say", () => {
     expect(alertPayload("request", "it", "Sportello online", "conv_1")).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sportello online", conversationId: "conv_1", view: "waiting" });
     expect(alertPayload("message", "en", "Shop", "conv_2")).toEqual({ v: 1, kind: "message", title: "New message in a request", body: "Shop", conversationId: "conv_2", view: "mine" });
     expect(alertPayload("request", "zh", "Shop", "c").title).toBe("新的请求");
+    // The number people say to each other, as each language writes it.
+    expect((["it", "en", "zh"] as const).map((l) => alertPayload("request", l, "Shop", "c", undefined, 128).body)).toEqual(["n. 128 · Shop", "#128 · Shop", "#128 · Shop"]);
     expect(alertPayload("test", "it", "ignored").conversationId).toBe("");
   });
 
@@ -213,6 +215,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   /** A release from the console, with what it read. */
   const releaseAs = async (token: string, id: string, resolve: boolean) =>
     json(req("POST", `/v1/admin/conversations/${id}/release`, { token, body: { resolve, ifAssignment: (await admin("GET", `/conversations/${id}`)).assignment } }), 200);
+  const numberOf = async (id: string) => (await admin("GET", `/conversations/${id}`)).requestNumber as number;
   const register = (token: string, subscription: unknown, language = "it") => json(req("PUT", "/v1/admin/me/alerts/device", { token, body: { subscription, language } }), 200);
 
   beforeAll(async () => {
@@ -473,7 +476,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const { assignment, handoffNotifiedAt } = await admin("GET", `/conversations/${r.id}`);
     const me = await json(req("GET", "/v1/admin/me", { token: anna.token }), 200);
     const event = `request:${r.id}::${assignment}:${new Date(handoffNotifiedAt).toISOString()}`;
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting", event, who: `${me.tenantId}:${me.id}` });
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: `n. ${await numberOf(r.id)} · Shop`, conversationId: r.id, view: "waiting", event, who: `${me.tenantId}:${me.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Taken before the alert went: nobody is told.
@@ -490,7 +493,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(received[0]!.headers.topic).toBe(alertTopic(a.subscription, taken.id));
     expect(received[0]!.headers.topic).not.toBe(topic);
     const [said] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${taken.id} AND role = 'user' ORDER BY created_at DESC LIMIT 1`;
-    expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: "Shop", view: "mine", event: `message:${said!.id}` });
+    expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: `n. ${await numberOf(taken.id)} · Shop`, view: "mine", event: `message:${said!.id}` });
     expect(JSON.stringify(message)).not.toContain("IBAN");
     // Several messages in a row: one alert per request for a while.
     await json(req("POST", `/v1/conversations/${taken.id}/messages`, { token: taken.token, body: { content: "Pronto?" } }), 201);
@@ -729,8 +732,9 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   const alertJobs = () =>
     sql<JobRow & { status: string; wait: number }[]>`SELECT id, tenant_id, type, payload, attempts, status, extract(epoch FROM run_after - now())::float AS wait FROM jobs WHERE type = 'operator_alert' ORDER BY created_at, id`;
   const close = async (...ids: string[]) => {
-    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
     for (const id of ids) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+    // Also those the closing queued, for whoever had them.
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
   };
   const worker = (over: Partial<AlertDeps>, log = s.log) => new JobWorker(sql, log, { operator_alert: (job) => deliverOperatorAlert({ ...deps, log, ...over }, job).then(() => {}) });
 
