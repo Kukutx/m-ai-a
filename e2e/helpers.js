@@ -202,10 +202,11 @@ export async function openPage(page, view) {
 /**
  * The Inbox on screen has read its list and its numbers again, as when a person comes back to the window (lib/live.js; what
  * was read a moment ago is not read again): for what a test writes straight to the database, which no event tells of.
+ * Not for a sign-in that ended: whichever request is refused first, the Inbox asks nothing after it.
  */
 export async function readAgain(page) {
   let done = false;
-  const read = page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/counts")).then(() => (done = true));
+  const read = page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/counts"), { timeout: 20_000 }).then(() => (done = true));
   while (!done) {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await Promise.race([read, page.waitForTimeout(500)]);

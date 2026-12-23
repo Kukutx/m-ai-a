@@ -550,25 +550,29 @@ test("Overview's figures and «Needs attention» follow, in place: nothing else 
   const handed = shownIn(page).locator('.figures a.kpi[href="#/inbox"]');
   const n = Number(await handed.locator(".v").textContent());
   await handed.focus();
+  // Reading further down, where the figures of the system are: a line that comes in above moves nothing there either.
   await page.evaluate(() => {
     const p = document.querySelector("section.page:not(.pending)");
     p.__same = true;
     for (const t of p.querySelectorAll(".figures .kpi")) t.__same = true;
-    window.__place = JSON.stringify([...p.querySelectorAll(".figures .kpi")].map((t) => t.getBoundingClientRect().toJSON()));
+    const [first, last] = [p.querySelector(".figures"), [...p.querySelectorAll(".figures")].at(-1)];
+    last.scrollIntoView({ block: "center" });
+    // The first ones in the page, the last ones on the screen.
+    window.__places = () => ({
+      first: [...first.querySelectorAll(".kpi")].map((t) => [t.offsetWidth, t.offsetHeight, Math.round(t.getBoundingClientRect().y - p.getBoundingClientRect().y)]),
+      last: [...last.querySelectorAll(".kpi")].map((t) => [t.offsetWidth, t.offsetHeight, Math.round(t.getBoundingClientRect().y)]),
+    });
   });
+  const places = await page.evaluate(() => window.__places());
+  expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBeGreaterThan(0);
   await page.waitForTimeout(2200);
   const v = await visitor(request);
   await v.asks();
   await expect.poll(said, { timeout: FIGURES }).toBe(before + 1);
   await expect(handed.locator(".v")).toHaveText(String(n + 1));
   await expect(handed).toBeFocused();
-  expect(
-    await page.evaluate(() => {
-      const p = document.querySelector("section.page:not(.pending)");
-      const tiles = [...p.querySelectorAll(".figures .kpi")];
-      return p.__same && tiles.every((t) => t.__same) && JSON.stringify(tiles.map((t) => t.getBoundingClientRect().toJSON())) === window.__place;
-    }),
-  ).toBe(true);
+  expect(await page.evaluate(() => [document.querySelector("section.page:not(.pending)").__same, ...[...document.querySelectorAll("section.page:not(.pending) .figures .kpi")].map((t) => t.__same)])).not.toContain(undefined);
+  expect(await page.evaluate(() => window.__places())).toEqual(places);
   // The focus on the line itself: its number changes, and the focus is on the same link.
   await waiting.getByRole("link").focus();
   const next = await visitor(request);

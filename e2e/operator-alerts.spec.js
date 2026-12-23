@@ -11,7 +11,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, clearSignInLimits, expect, fromSources, readAgain, seed, signInAs, test, title, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, fromSources, seed, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 // The full Chromium in its new headless mode: the headless shell reports notifications as blocked.
 test.use({ channel: "chromium" });
@@ -1268,7 +1268,7 @@ test("a click on a notification leaves a reply to that very request alone; with 
   // once signed in.
   await reply.fill("");
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
-  await readAgain(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
@@ -1315,11 +1315,11 @@ test("Sign in again closed with Esc stays closed while the person writes and the
     }).observe(document.body, { childList: true, subtree: true });
   });
 
-  // The sign-in ends: the Inbox's own refresh asks to sign in again, once. After Esc it does not come back by itself,
-  // through the list's refreshes (8 s) and the open request's (2.5 s without its stream), whatever the person clicks and
-  // types meanwhile.
+  // The sign-in ends: the first request refused as the person comes back to the window asks to sign in again, once. After Esc
+  // it does not come back by itself, through what the open request reads (every 2.5 s without its stream), whatever the
+  // person clicks and types meanwhile.
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
-  await readAgain(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
