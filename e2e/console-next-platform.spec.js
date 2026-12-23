@@ -1050,6 +1050,64 @@ test.describe("the provider console's customers", () => {
     expect(past).toEqual([]);
   });
 
+  for (const [width, height] of [
+    [1366, 700],
+    [844, 390],
+    [390, 844],
+  ])
+    test(`${width} px, text at 125 %: an operator's address breaks before its «@», and is copied and read as it is`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await asOperator(page);
+      // Names of many lengths: on every screen some addresses are longer than their line, with room for a part of the domain beside the name.
+      const emails = ["ada", "protocollo", "servizi.sociali", "affari.generali.uffici", "ufficio.relazioni.pubblico"].map((name) => `${name}@servizi.comune.example.org`);
+      const items = emails.map((email, i) => operator(`usr_long${i}`, email, i % 2 ? null : "Operatrice di esempio", "viewer", {}));
+      await page.route("**/v1/platform/operators", (route) => route.fulfill({ json: { items } }));
+      await signIn(page, "/console/");
+      await go(page, "/console/platform/operators");
+      if (width === 390) {
+        // A closed row shows the name alone.
+        const openers = page.getByRole("list", { name: "Operatori del fornitore" }).locator("button[aria-expanded]");
+        await expect(openers).toHaveCount(emails.length);
+        for (const opener of await openers.all()) await opener.click();
+      }
+      await expect(page.getByText(emails[0], { exact: true }).filter({ visible: true })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const seen = await page.locator("main").evaluate((main, emails) => {
+        const range = document.createRange();
+        return emails.map((email) => {
+          const el = [...main.querySelectorAll("*")].filter((e) => e.textContent === email && e.checkVisibility()).at(-1);
+          // Its letters, line by line.
+          const lines = new Map();
+          const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode())
+            for (let i = 0; i < texts.currentNode.data.length; i++) {
+              range.setStart(texts.currentNode, i);
+              range.setEnd(texts.currentNode, i + 1);
+              const top = Math.round(range.getBoundingClientRect().top);
+              lines.set(top, (lines.get(top) ?? "") + texts.currentNode.data[i]);
+            }
+          getSelection().selectAllChildren(el);
+          return { copied: String(getSelection()), lines: [...lines.values()] };
+        });
+      }, emails);
+      expect(seen.map((s) => s.copied)).toEqual(emails);
+      const broken = seen.map((s) => s.lines).filter((lines) => lines.length > 1);
+      expect(broken.length, "addresses longer than their line").toBeGreaterThan(0);
+      // On a phone a long domain may go on after a sign too.
+      for (const lines of broken)
+        if (width === 390) expect(lines.slice(1).every((line, i) => line.startsWith("@") || /[._-]$/.test(lines[i])), lines.join(" | ")).toBe(true);
+        else expect(lines).toEqual([lines.join("").split("@")[0], "@servizi.comune.example.org"]);
+      // A row that opens on a phone is named by what it shows, the address too.
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: "main" });
+      const { nodes } = await cdp.send("Accessibility.queryAXTree", { nodeId, role: "button" });
+      const named = nodes.map((n) => n.name?.value ?? "").filter((name) => name.includes("example.org"));
+      if (width === 390) expect(named.length, "buttons named by an address").toBeGreaterThan(0);
+      for (const name of named) expect(emails.some((email) => name.includes(email)), name).toBe(true);
+    });
+
   test("on a phone a window with a form takes the whole screen, and one that only asks for a yes stays a card", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await asOperator(page);
