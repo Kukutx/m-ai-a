@@ -1,0 +1,847 @@
+/**
+ * Pages and folders of a source left out of the answers (1.0.59), and what the assistant has read of a page. The rules of
+ * folders and page texts without a database; the rest against Postgres (TEST_DATABASE_URL, whose schema is dropped and
+ * recreated), a test site on this machine and simulated models: a page left out reaches no answer by any way, through
+ * every kind of sync and change, and is back at once when it is put back.
+ */
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
+import { loadConfig } from "../src/config.js";
+import { migrate } from "../src/db/migrate.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { embedStaleChunks, ingestJob, upsertDocument } from "../src/knowledge/ingest.js";
+import { JobWorker } from "../src/knowledge/jobs.js";
+import { inFolder, LEFT_OUT_ANSWER, leftOutAddresses, parseFolder, repairLeftOut } from "../src/knowledge/leftOut.js";
+import { listTotals } from "../src/knowledge/listings.js";
+import { indexedPage } from "../src/knowledge/pages.js";
+import { officialPassages } from "../src/knowledge/officialSources.js";
+import { eventsInRange, retrieve } from "../src/knowledge/retrieve.js";
+import { linksTo, readableText, sectionsOfPage, sectionsOfSite } from "../src/knowledge/sourcePages.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import type { ChatChunk, ChatModel, ChatRequest, EmbeddingModel } from "../src/models/types.js";
+import { createServices } from "../src/services.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://comune.example";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe("folders of a site", () => {
+  const hosts = ["www.comune.example"];
+  it("reads a folder as people write or paste it", () => {
+    for (const [raw, folder] of [
+      ["/archivio/", "/archivio/"],
+      ["archivio", "/archivio/"],
+      ["  /archivio  ", "/archivio/"],
+      ["/archivio/*", "/archivio/"],
+      ["/it//news/", "/it/news/"],
+      ["https://www.comune.example/archivio/", "/archivio/"],
+      ["http://comune.example/archivio", "/archivio/"],
+      ["comune.example/archivio/2019/", "/archivio/2019/"],
+      ["https://www.comune.example/citt%C3%A0/", "/città/"],
+      ["/Archivio/", "/Archivio/"],
+      ["/v1.2/", "/v1.2/"],
+    ] as const)
+      expect(parseFolder(raw, hosts), raw).toEqual({ folder });
+  });
+
+  it("says why it is not a folder", () => {
+    for (const [raw, problem] of [
+      ["", "not_a_folder"],
+      ["/", "whole_site"],
+      ["https://www.comune.example/", "whole_site"],
+      ["comune.example", "whole_site"],
+      ["https://altro.example/archivio/", "other_site"],
+      ["https://www.comune.example/pagina.php?id=5", "is_a_page"],
+      ["/pagina.php?id=5", "is_a_page"],
+      ["/a/*/b/", "not_a_folder"],
+      ["/a/../b/", "not_a_folder"],
+      ["ftp://www.comune.example/a/", "not_a_folder"],
+      [`/${"a".repeat(600)}/`, "too_long"],
+    ] as const)
+      expect(parseFolder(raw, hosts), raw).toEqual({ problem });
+  });
+
+  it("holds what is under it, whole names only, however the address is written", () => {
+    const out = inFolder(["/news/", "/città/"]);
+    expect(out("https://x.example/news/")).toBe("/news/");
+    expect(out("https://x.example/news")).toBe("/news/");
+    expect(out("https://x.example/News/2020/a.html?x=1")).toBe("/news/");
+    expect(out("https://x.example/citt%C3%A0/a")).toBe("/città/");
+    expect(out("https://x.example/newsletter/")).toBeNull();
+    expect(out("https://x.example/it/news/")).toBeNull();
+    expect(out("file:regolamento.pdf")).toBeNull();
+    expect(out(null)).toBeNull();
+    expect(inFolder([])("https://x.example/news/")).toBeNull();
+  });
+
+  it("offers the folders worth choosing: inside the one that holds the site, never a single page", () => {
+    const at = (path: string, n: number) => Array.from({ length: n }, (_, i) => `https://x.example${path}${i}`);
+    expect(sectionsOfSite([...at("/it/news/a", 30), ...at("/it/servizi/b", 20), ...at("/en/c", 5), "https://x.example/it/contatti", "https://x.example/solo/uno"])).toEqual([
+      { folder: "/it/news/", pages: 30 },
+      { folder: "/it/servizi/", pages: 20 },
+      { folder: "/en/", pages: 5 },
+    ]);
+    expect(sectionsOfSite([])).toEqual([]);
+  });
+});
+
+describe("a page's text as a person reads it", () => {
+  it("joins the passages of a section and keeps only the words of a link", () => {
+    expect(
+      sectionsOfPage([
+        { heading: null, content: "Intro." },
+        { heading: "Orari", content: "Lunedì [prenota](https://x.example/p_(1))." },
+        { heading: "Orari", content: "Martedì." },
+        { heading: "Costi › Pagamento", content: "<b>5 €</b>" },
+      ]),
+    ).toEqual({
+      sections: [
+        { heading: null, text: "Intro." },
+        { heading: "Orari", text: "Lunedì prenota.\n\nMartedì." },
+        { heading: "Costi › Pagamento", text: "<b>5 €</b>" },
+      ],
+      cut: false,
+    });
+    expect(sectionsOfPage([{ heading: null, content: "abcdef" }, { heading: null, content: "g" }], 3)).toEqual({ sections: [{ heading: null, text: "abc" }], cut: true });
+    expect(readableText("vedi [nota] (allegato 1)")).toBe("vedi [nota] (allegato 1)");
+  });
+
+  it("tells a link to this page from one to another page that starts the same", () => {
+    const url = "https://x.example/tari";
+    for (const t of [`Vedi ${url}.`, `[Tari](${url})`, `[Tari](${url}/)`, `${url}#rate`, url]) expect(linksTo(t, url), t).toBe(true);
+    for (const t of [`${url}-2024`, `${url}/rate`, `${url}?id=2`, "https://x.example/tar"]) expect(linksTo(t, url), t).toBe(false);
+  });
+});
+
+/** Answers with the words of its first source and its number, or that it does not know; keeps what it was given. */
+class Quoter implements ChatModel {
+  readonly id = "quoter";
+  readonly provider = "test";
+  readonly model = "quoter";
+  requests: ChatRequest[] = [];
+  available() {
+    return true;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    this.requests.push(req);
+    const s = req.sources[0];
+    yield { type: "text", text: s ? `Ecco: ${s.content.slice(0, 200)} [${s.index}].` : "Non lo so." };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
+
+/** Every text at the same place: the search by meaning finds every passage it may read. */
+const embeddings = (model = "e1"): EmbeddingModel => ({ id: model, model, embed: async (texts) => texts.map(() => [1, 0, 0]) });
+
+interface Page {
+  title: string;
+  /** The page's text; it is long enough to be stored. */
+  text: string;
+  links?: string[];
+  canonical?: string;
+  redirect?: string;
+  status?: number;
+}
+
+/** The test site: its pages by path, and the paths /sm.xml lists. */
+const site = { pages: {} as Record<string, Page>, sitemap: [] as string[], fetched: [] as string[], delay: (_path: string) => 0, robots: null as string | null };
+const page = (title: string, text: string, more: Partial<Page> = {}): Page => ({ title, text: `${text} Testo sufficiente per essere conservato.`, ...more });
+
+describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
+  let server: Server;
+  let base: string;
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let adminKey: string;
+  let tenantId: string;
+  let otherKey: string;
+  const model = new Quoter();
+  const log = createLogger("silent");
+
+  const call = async (token: string, method: string, path: string, body?: unknown, status = 200) => {
+    const r = await app.request(path.startsWith("/v1/") || path === "/mcp" ? path : `/v1/admin${path}`, {
+      method,
+      headers: { origin: ORIGIN, authorization: `Bearer ${token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await r.text();
+    expect(r.status, `${method} ${path}: ${text}`).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  const admin = (method: string, path: string, body?: unknown, status?: number) => call(adminKey, method, path, body, status);
+  const runJobs = async () => {
+    const worker = new JobWorker(sql, s.log, { ingest_source: ingestJob(s.ingest) });
+    while (await worker.tick(["ingest_source"])) {}
+    await sql`UPDATE jobs SET status = 'failed' WHERE type = 'ingest_source' AND status = 'queued'`;
+  };
+  const sync = async (id: string) => {
+    await admin("POST", `/sources/${id}/sync`, undefined, 202);
+    await runJobs();
+    return admin("GET", `/sources/${id}`);
+  };
+  const create = async (name: string, type: string, path: string, extra: Record<string, unknown> = {}) => {
+    const src = await admin("POST", "/sources", { name, type, ...(path ? { url: `${base}${path}` } : {}), ...extra }, 201);
+    await runJobs();
+    return src.id as string;
+  };
+  /** The source's documents by path: "used", or why it is left out. */
+  const state = async (id: string) =>
+    Object.fromEntries((await sql<{ external_id: string; left_out: string | null }[]>`SELECT external_id, left_out FROM documents WHERE source_id = ${id} ORDER BY external_id`).map((d) => [d.external_id.replace(base, ""), d.left_out ?? "used"]));
+  /** Paths of the documents with a passage somebody may read: what a search can return, whoever asks. */
+  const open = async (id: string) =>
+    (await sql<{ external_id: string }[]>`SELECT DISTINCT d.external_id FROM documents d JOIN chunks c ON c.document_id = d.id WHERE d.source_id = ${id} AND c.access <> '{}' ORDER BY 1`).map((d) => d.external_id.replace(base, ""));
+  const leaveOut = (id: string, body: Record<string, unknown>, status?: number) => admin("POST", `/sources/${id}/left-out`, body, status);
+  const putBack = (id: string, q: Record<string, string>, status?: number) => admin("DELETE", `/sources/${id}/left-out?${new URLSearchParams(q)}`, undefined, status);
+  const at = (path: string) => `${base}${path}`;
+  const drop = (id: string) => admin("DELETE", `/sources/${id}`, undefined, 204);
+
+  beforeAll(async () => {
+    server = createServer(async (rq, rs) => {
+      const u = new URL(rq.url ?? "/", "http://x");
+      if (u.pathname === "/robots.txt") return site.robots === null ? void rs.writeHead(404).end() : void rs.writeHead(200, { "content-type": "text/plain" }).end(site.robots);
+      if (u.pathname === "/sm.xml")
+        return void rs.writeHead(200, { "content-type": "application/xml" }).end(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${site.sitemap.map((p) => `<url><loc>${base}${p}</loc></url>`).join("")}</urlset>`);
+      site.fetched.push(u.pathname);
+      const p = site.pages[u.pathname];
+      await sleep(site.delay(u.pathname));
+      if (!p || p.status) return void rs.writeHead(p?.status ?? 404).end("no page");
+      if (p.redirect) return void rs.writeHead(301, { location: p.redirect }).end();
+      rs.writeHead(200, { "content-type": "text/html" }).end(
+        `<!doctype html><html><head><title>${p.title}</title>${p.canonical ? `<link rel="canonical" href="${base}${p.canonical}">` : ""}</head><body><main><h1>${p.title}</h1><p>${p.text}</p>${(p.links ?? []).map((l) => `<a href="${l}">${l}</a>`).join(" ")}</main></body></html>`,
+      );
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    sql = createSql(DB!, 8);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({
+      SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
+      DATABASE_URL: DB,
+      LOG_LEVEL: "silent",
+      SERVE_WIDGET: "false",
+      SERVE_CONSOLE: "false",
+      INGEST_ALLOW_PRIVATE_NETWORKS: "true",
+      RATE_LIMIT_RUNS_PER_MINUTE: "1000",
+    });
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    models.register(model, ["standard"]);
+    s = createServices(cfg, { sql, log, models });
+    app = createApp(s);
+    const key = async (tenant: string) => {
+      const k = generateAdminKey();
+      await insertAdminKey(sql, tenant, "ci", k.hash, k.prefix);
+      return k.key;
+    };
+    tenantId = await createTenant(sql, "Comune");
+    adminKey = await key(tenantId);
+    otherKey = await key(await createTenant(sql, "Altro ente"));
+  });
+
+  beforeEach(() => {
+    Object.assign(site, { pages: {}, sitemap: [], fetched: [], delay: () => 0, robots: null });
+    model.requests = [];
+  });
+
+  afterAll(async () => {
+    server?.close();
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(1000);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
+  // ------------------------------------------------------------------ reading a page
+
+  it("shows the text read of a page: plain, by section, with the page's address and the day it was read", async () => {
+    site.pages["/tari"] = page("Tari", "La tassa sui rifiuti si paga in due rate. &lt;script&gt;alert(1)&lt;/script&gt;", { links: ["/rate"] });
+    const id = await create("Sito", "url", "/tari");
+    const [doc] = await admin("GET", `/sources/${id}/documents`);
+    const read = await admin("GET", `/sources/${id}/documents/${doc.id}`);
+    expect(read).toMatchObject({ title: "Tari", url: at("/tari"), leftOut: null, folder: null, movedFrom: null, verifiedAnswers: 0, cut: false, canChange: true });
+    expect(Date.parse(read.updatedAt)).toBeGreaterThan(Date.now() - 60_000);
+    const text = read.sections.map((x: { text: string }) => x.text).join("\n");
+    expect(text).toContain("si paga in due rate");
+    // The words of the page as text, never markup the page could put in the console: no address, no tag of its own.
+    expect(text).toContain("<script>alert(1)</script>");
+    expect(text).not.toContain("](");
+    expect(text).not.toContain("<p>");
+    // Another organization, and another source of this one, do not have it.
+    await call(otherKey, "GET", `/sources/${id}/documents/${doc.id}`, undefined, 404);
+    await call(otherKey, "GET", `/sources/${id}/pages`, undefined, 404);
+    await call(otherKey, "POST", `/sources/${id}/left-out`, { documentId: doc.id }, 404);
+    await call(otherKey, "DELETE", `/sources/${id}/left-out?documentId=${doc.id}`, undefined, 404);
+    await admin("GET", `/sources/${id}/documents/doc_none`, undefined, 404);
+    // How many verified answers send people there.
+    const answers = await create("Risposte", "answers", "");
+    await admin("PUT", `/sources/${answers}/answers`, { question: "Quando si paga la tari?", answer: `A giugno: [Tari](${at("/tari")}).` });
+    await admin("PUT", `/sources/${answers}/answers`, { question: "Quali rate?", answer: `Vedi ${at("/tari-2024")}.` });
+    expect((await admin("GET", `/sources/${id}/documents/${doc.id}`)).verifiedAnswers).toBe(1);
+    await leaveOut(answers, { documentId: doc.id }, 400);
+    await drop(answers);
+    await drop(id);
+  });
+
+  // ------------------------------------------------------------------ every way to an answer
+
+  it("reaches no answer by any way once it is left out, and all of them again when it is put back", async () => {
+    const src = await create("Eventi", "manual", "");
+    const push = async (externalId: string, title: string, content: string, day: string) =>
+      (await admin("PUT", `/sources/${src}/documents`, { externalId, title, content, url: `${ORIGIN}/eventi/${externalId}`, publishedAt: day, eventStart: day })).id as string;
+    const sagra = await push("sagra", "Sagra del tortello", "La sagra del tortello è in piazza, ingresso libero.", "2099-05-01");
+    await push("mostra", "Mostra di presepi", "La mostra di presepi è in biblioteca.", "2099-05-02");
+    await sql`UPDATE documents SET published_at = '2026-12-01' WHERE source_id = ${src}`;
+    await embedStaleChunks({ sql, log, embeddings: embeddings() });
+    const assistant = await admin("POST", "/assistants", { name: "Comune", modelAlias: "standard", sourceIds: [src], followUps: false, queryRewrite: false }, 201);
+    const w = (await admin("POST", "/widgets", { assistantId: assistant.id, name: "Portale", allowedOrigins: [ORIGIN], features: { helpCenter: true } }, 201)).widget;
+    const mcp = (await admin("POST", "/keys", { name: "ide", scopes: ["mcp"], access: ["public"] }, 201)).key as string;
+    const visitor = (await (await app.request("/v1/sessions", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ widgetId: w.id, anonymousId: "left-out-abcdefghijklmnop" }) })).json()) as { token: string };
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const r = await app.request("/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${mcp}`, "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": name },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } }),
+      });
+      const text = await r.text();
+      expect(r.status, text).toBe(200);
+      return text;
+    };
+    const p = { tenantId, sourceIds: [src], access: ["public"] };
+    // Each way, and whether the page comes out of it.
+    const ways: Record<string, () => Promise<boolean>> = {
+      "search by words": async () => (await retrieve(sql, { embeddings: null }, log, { ...p, query: "sagra tortello" })).some((x) => x.documentId === sagra),
+      "search by meaning": async () => (await retrieve(sql, { embeddings: embeddings() }, log, { ...p, query: "qualcosa di diverso" })).some((x) => x.documentId === sagra),
+      "the latest news": async () => (await retrieve(sql, { embeddings: null }, log, { ...p, query: "ultime notizie" })).some((x) => x.documentId === sagra),
+      "events of a period": async () => (await eventsInRange(sql, p, { from: "2099-05-01", to: "2099-05-31" })).events.some((x) => x.documentId === sagra),
+      "a page by address": async () => !!(await indexedPage(sql, p, { url: `${ORIGIN}/eventi/sagra` })),
+      "a page by document": async () => !!(await indexedPage(sql, p, { documentId: sagra })),
+      "the visitor's search": async () => JSON.stringify(await call(visitor.token, "POST", "/v1/search", { query: "sagra tortello" })).includes("tortello"),
+      "the help center's list": async () => JSON.stringify(await call(visitor.token, "GET", "/v1/help/articles?limit=50")).includes("tortello"),
+      "a help article": async () => (await app.request(`/v1/help/articles/${sagra}`, { headers: { origin: ORIGIN, authorization: `Bearer ${visitor.token}` } })).status === 200,
+      "MCP search": async () => (await tool("search_knowledge", { query: "sagra tortello" })).includes("in piazza"),
+      "MCP document": async () => (await tool("get_document", { documentId: sagra })).includes("in piazza"),
+      "an answer": async () => {
+        model.requests = [];
+        const conv = (await call(visitor.token, "POST", "/v1/conversations", {}, 201)).id;
+        const r = await call(visitor.token, "POST", `/v1/conversations/${conv}/runs`, { content: "Dove si tiene la sagra del tortello?" }, 202);
+        for (let i = 0; i < 300; i++) {
+          const run = await call(visitor.token, "GET", `/v1/runs/${r.run.id}`);
+          if (run.status !== "queued" && run.status !== "running") break;
+          await sleep(20);
+        }
+        return JSON.stringify(model.requests).includes("in piazza");
+      },
+      "the console's test search": async () => JSON.stringify(await admin("GET", `/assistants/${assistant.id}/search?q=sagra%20tortello`)).includes("in piazza"),
+    };
+    const found = async () => Object.fromEntries(await Promise.all(Object.entries(ways).map(async ([name, way]) => [name, await way()] as const)));
+    const every = (v: boolean) => Object.fromEntries(Object.keys(ways).map((k) => [k, v]));
+    expect(await found()).toEqual(every(true));
+    const out = await leaveOut(src, { documentId: sagra });
+    expect(out).toEqual({ kind: "page", externalId: "sagra", title: "Sagra del tortello", leftOut: "page", folder: null, alsoIn: [] });
+    expect(await found()).toEqual(every(false));
+    // Nobody's search returns it, whatever groups they are in.
+    expect(await retrieve(sql, { embeddings: embeddings() }, log, { ...p, access: ["public", "users", "staff"], query: "sagra tortello" })).not.toContainEqual(expect.objectContaining({ documentId: sagra }));
+    expect(await admin("GET", `/sources/${src}`)).toMatchObject({ documentCount: 2, leftOutPages: 1, leftOutFolders: [] });
+    await putBack(src, { documentId: sagra });
+    expect(await found()).toEqual(every(true));
+    await admin("DELETE", `/assistants/${assistant.id}`, undefined, 204);
+    await drop(src);
+  });
+
+  it("does not count a page left out in the lists' totals", async () => {
+    const src = await create("Servizi", "manual", "");
+    for (const n of [1, 2, 3]) await admin("PUT", `/sources/${src}/documents`, { externalId: `s${n}`, title: `Servizio ${n}`, content: `Il servizio numero ${n} del comune.` });
+    const { apiScopeKey } = await import("../src/knowledge/apiSyncState.js");
+    await sql`UPDATE knowledge_sources SET type = 'api', url = 'https://x.example/api', config = '{}' WHERE id = ${src}`;
+    const [row] = await sql`SELECT * FROM knowledge_sources WHERE id = ${src}`;
+    await sql`UPDATE knowledge_sources SET sync_state = ${sql.json({ goodItems: 3, scope: apiScopeKey(row as never) } as never)} WHERE id = ${src}`;
+    const totals = () => listTotals(sql, { tenantId, sourceIds: [src], access: ["public"] }, "2026-12-23");
+    expect(await totals()).toMatchObject([{ items: 3, atLeast: false }]);
+    await leaveOut(src, { externalId: "s2" });
+    expect(await totals()).toMatchObject([{ items: 2, atLeast: false }]);
+    await drop(src);
+  });
+
+  // ------------------------------------------------------------------ for good
+
+  it("stays out through syncs: unchanged, with a new text, read again in full, gone and back", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi del 2019."), "/b": page("Bandi", "Bandi aperti.") };
+    site.sitemap = ["/a", "/b"];
+    const id = await create("Sito", "sitemap", "/sm.xml");
+    expect(await open(id)).toEqual(["/a", "/b"]);
+    await leaveOut(id, { externalId: at("/a") });
+    expect(await state(id)).toEqual({ "/a": "page", "/b": "used" });
+    expect(await open(id)).toEqual(["/b"]);
+    await sync(id);
+    expect(await open(id)).toEqual(["/b"]);
+    // The text changes: stored new (the page stays current), still nobody's.
+    site.pages["/a"] = page("Avvisi", "Avvisi vecchi del 2018, corretti.");
+    await sync(id);
+    expect(await open(id)).toEqual(["/b"]);
+    expect((await sql`SELECT 1 FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.source_id = ${id} AND c.content LIKE '%corretti%'`).length).toBe(1);
+    // Every page read and cut again, as after an upgrade of the reader.
+    await sql`DELETE FROM page_validators WHERE source_id = ${id}`;
+    await sql`UPDATE documents SET content_hash = 'old' WHERE source_id = ${id}`;
+    await sync(id);
+    expect(await state(id)).toEqual({ "/a": "page", "/b": "used" });
+    expect(await open(id)).toEqual(["/b"]);
+    // Gone from the site: the mark waits, and holds when the page is back.
+    site.sitemap = ["/b"];
+    await sync(id);
+    expect(await state(id)).toEqual({ "/b": "used" });
+    expect((await admin("GET", `/sources/${id}/pages?show=left_out`)).items).toMatchObject([{ id: null, externalId: at("/a"), leftOut: "page", updatedAt: null }]);
+    site.sitemap = ["/a", "/b"];
+    await sync(id);
+    expect(await state(id)).toEqual({ "/a": "page", "/b": "used" });
+    expect(await open(id)).toEqual(["/b"]);
+    // Put back with its current text.
+    await putBack(id, { externalId: at("/a") });
+    expect(await open(id)).toEqual(["/a", "/b"]);
+    await drop(id);
+  });
+
+  it("stays out when the source's readers change and its passages are embedded again; put back, it takes the readers of that day", async () => {
+    const src = await create("Interno", "manual", "", { access: ["users"] });
+    const doc = await admin("PUT", `/sources/${src}/documents`, { externalId: "ferie", title: "Ferie", content: "Le ferie del personale." });
+    await admin("PUT", `/sources/${src}/documents`, { externalId: "orari", title: "Orari", content: "Gli orari del personale." });
+    const access = async () =>
+      Object.fromEntries((await sql<{ external_id: string; access: string[] }[]>`SELECT d.external_id, c.access FROM documents d JOIN chunks c ON c.document_id = d.id WHERE d.source_id = ${src}`).map((r) => [r.external_id, r.access]));
+    await leaveOut(src, { documentId: doc.id });
+    expect(await access()).toEqual({ ferie: [], orari: ["users"] });
+    await admin("PATCH", `/sources/${src}`, { access: ["public"] });
+    expect(await access()).toEqual({ ferie: [], orari: ["public"] });
+    await embedStaleChunks({ sql, log, embeddings: embeddings("e2") });
+    expect(await access()).toEqual({ ferie: [], orari: ["public"] });
+    // Pushed again by the system that keeps it, unchanged, changed, and after that system deleted it.
+    const again = (content: string) => admin("PUT", `/sources/${src}/documents`, { externalId: "ferie", title: "Ferie", content });
+    await again("Le ferie del personale.");
+    await again("Le ferie del personale, nuovo testo.");
+    expect(await access()).toEqual({ ferie: [], orari: ["public"] });
+    await admin("DELETE", `/sources/${src}/documents?externalId=ferie`, undefined, 204);
+    const back = await again("Le ferie del personale, di nuovo.");
+    expect(await access()).toEqual({ ferie: [], orari: ["public"] });
+    await admin("PATCH", `/sources/${src}`, { access: ["staff"] });
+    await putBack(src, { documentId: back.id });
+    expect(await access()).toEqual({ ferie: ["staff"], orari: ["staff"] });
+    await drop(src);
+  });
+
+  it("is taken out again when an older version, which knows no marks, gave it back", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi."), "/b": page("Bandi", "Bandi aperti."), "/v/c": page("Vecchia", "Pagina vecchia.") };
+    site.sitemap = ["/a", "/b", "/v/c"];
+    const id = await create("Sito", "sitemap", "/sm.xml");
+    await leaveOut(id, { externalId: at("/a") });
+    await leaveOut(id, { folder: "/v/" });
+    // What 1.0.57 writes when the source's readers are saved.
+    const older = () => sql`UPDATE chunks SET access = '{public}' WHERE source_id = ${id}`;
+    await older();
+    expect(await open(id)).toEqual(["/a", "/b", "/v/c"]);
+    expect(await repairLeftOut(sql)).toBe(2);
+    expect(await open(id)).toEqual(["/b"]);
+    expect(await repairLeftOut(sql)).toBe(0);
+    // And as a sync starts, before it reads anything.
+    await older();
+    site.delay = () => 300;
+    await admin("POST", `/sources/${id}/sync`, undefined, 202);
+    const running = runJobs();
+    await sleep(150);
+    expect(await open(id)).toEqual(["/b"]);
+    await running;
+    expect(await open(id)).toEqual(["/b"]);
+    await drop(id);
+  });
+
+  it("stays out when it moves: a redirect, another canonical address, a new address with the same text", async () => {
+    const old = page("Regolamento sale", "Regolamento per l'uso delle sale, versione superata.");
+    site.pages = { "/": page("Home", "La pagina iniziale.", { links: ["/sale", "/tariffe", "/moduli"] }), "/sale": old, "/tariffe": page("Tariffe", "Le tariffe del 2019."), "/moduli": page("Moduli", "I moduli da compilare.") };
+    const id = await create("Sito", "website", "/");
+    for (const p of ["/sale", "/tariffe", "/moduli"]) await leaveOut(id, { externalId: at(p) });
+    expect(await open(id)).toEqual(["/"]);
+    // The first redirects to a new address where its text changed too; the second has a new address and its old one is gone; the third says another address is its own.
+    site.pages["/sale"] = { ...old, redirect: "/servizi/sale" };
+    site.pages["/servizi/sale"] = page("Regolamento sale", "Regolamento per l'uso delle sale, impaginato di nuovo.");
+    delete site.pages["/tariffe"];
+    site.pages["/servizi/tariffe"] = page("Tariffe", "Le tariffe del 2019.");
+    site.pages["/moduli"] = page("Moduli", "I moduli da compilare, con una nota.", { canonical: "/servizi/moduli" });
+    site.pages["/"]!.links = ["/sale", "/moduli", "/servizi/tariffe", "/tariffe"];
+    await sync(id);
+    expect(await state(id)).toEqual({ "/": "used", "/servizi/sale": "page", "/servizi/tariffe": "page", "/servizi/moduli": "page" });
+    expect(await open(id)).toEqual(["/"]);
+    const listed = await admin("GET", `/sources/${id}/pages?show=left_out`);
+    expect(listed).toMatchObject({ total: 3, leftOut: 3, pages: 4 });
+    expect(listed.items.map((x: { movedFrom: string; id: string | null }) => [x.movedFrom.replace(base, ""), x.id !== null])).toEqual([["/moduli", true], ["/sale", true], ["/tariffe", true]]);
+    const audit = await sql<{ actor_type: string; changes: Record<string, string> }[]>`SELECT actor_type, changes FROM audit_log WHERE target_id = ${id} AND action = 'sources.leave-out-moved' ORDER BY changes->>'page'`;
+    expect(audit.map((a) => [a.actor_type, a.changes.movedFrom!.replace(base, "")])).toEqual([["system", "/moduli"], ["system", "/sale"], ["system", "/tariffe"]]);
+    // Put back at its new address, it stays in use through the next syncs, also read anew.
+    await putBack(id, { externalId: at("/servizi/sale") });
+    await sync(id);
+    expect(await open(id)).toEqual(["/", "/servizi/sale"]);
+    await admin("DELETE", `/sources/${id}/documents?externalId=${encodeURIComponent(at("/servizi/sale"))}`, undefined, 204);
+    await sync(id);
+    expect(await open(id)).toEqual(["/", "/servizi/sale"]);
+    await drop(id);
+  });
+
+  it("does not take the mark to the page a removed one is sent to, nor to a copy that was already there", async () => {
+    const same = page("Avviso", "Chiusura degli uffici per ferie.");
+    site.pages = { "/": page("Home", "La pagina iniziale.", { links: ["/avviso", "/copia", "/vecchia"] }), "/avviso": same, "/copia": same, "/vecchia": page("Vecchia", "Una pagina vecchia.") };
+    const id = await create("Sito", "website", "/");
+    await leaveOut(id, { externalId: at("/avviso") });
+    await leaveOut(id, { externalId: at("/vecchia") });
+    // The copy was there, and somebody chose one of the two: it stays, also once the other is gone.
+    expect(await open(id)).toEqual(["/", "/copia"]);
+    site.pages["/vecchia"] = { ...same, redirect: "/novita" };
+    site.pages["/novita"] = page("Novità", "Le novità del comune.");
+    delete site.pages["/avviso"];
+    await sync(id);
+    expect(await state(id)).toEqual({ "/": "used", "/copia": "used", "/novita": "used" });
+    expect(await open(id)).toEqual(["/", "/copia", "/novita"]);
+    await drop(id);
+  });
+
+  // ------------------------------------------------------------------ several at once
+
+  it("ends in one state when two people leave out and put back the same page at once", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi."), "/b": page("Bandi", "Bandi aperti.") };
+    site.sitemap = ["/a", "/b"];
+    const one = await create("Uno", "sitemap", "/sm.xml");
+    const two = await create("Due", "sitemap", "/sm.xml");
+    for (let round = 0; round < 6; round++) {
+      await Promise.all([
+        leaveOut(one, { externalId: at("/a") }),
+        leaveOut(two, { externalId: at("/a") }),
+        putBack(two, { externalId: at("/a") }),
+        putBack(one, { externalId: at("/a") }),
+        leaveOut(one, { folder: "/a/" }).then(() => putBack(one, { folder: "/a/" })),
+        admin("PATCH", `/sources/${one}`, { access: [round % 2 ? "public" : "users"] }),
+      ]);
+      for (const id of [one, two]) {
+        const marked = (await sql`SELECT 1 FROM left_out_pages WHERE source_id = ${id} AND external_id = ${at("/a")}`).length === 1;
+        expect(await state(id)).toEqual({ "/a": marked ? "page" : "used", "/b": "used" });
+        const [src] = await sql<{ access: string[] }[]>`SELECT access FROM knowledge_sources WHERE id = ${id}`;
+        const rows = await sql<{ external_id: string; access: string[] }[]>`SELECT d.external_id, c.access FROM documents d JOIN chunks c ON c.document_id = d.id WHERE d.source_id = ${id} ORDER BY 1`;
+        expect(rows.map((r) => r.access)).toEqual([marked ? [] : src!.access, src!.access]);
+      }
+    }
+    // Pages are changed in both sources: the last word is the same in both.
+    await leaveOut(one, { externalId: at("/a") });
+    expect([(await state(one))["/a"], (await state(two))["/a"]]).toEqual(["page", "page"]);
+    await runJobs();
+    await drop(one);
+    await drop(two);
+  });
+
+  it("holds when a page is left out while a sync reads it, and a folder put back meanwhile is not lost", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi."), "/n/1": page("Notizia 1", "La prima notizia."), "/n/2": page("Notizia 2", "La seconda notizia."), "/b": page("Bandi", "Bandi aperti.") };
+    site.sitemap = ["/a", "/b", "/n/1", "/n/2"];
+    const id = await create("Sito", "sitemap", "/sm.xml");
+    await leaveOut(id, { folder: "/n/" });
+    site.pages["/a"] = page("Avvisi", "Avvisi vecchi, con un testo nuovo.");
+    site.delay = (p) => (p === "/a" ? 400 : 0);
+    await admin("POST", `/sources/${id}/sync`, undefined, 202);
+    const running = runJobs();
+    await sleep(200);
+    await leaveOut(id, { externalId: at("/a") });
+    // Put back while the sync that skips it runs: its pages are used at once, the sync does not remove them, and another one reads them.
+    site.fetched = [];
+    await putBack(id, { folder: "/n/" });
+    expect(await open(id)).toEqual(["/b", "/n/1", "/n/2"]);
+    await running;
+    expect(await state(id)).toEqual({ "/a": "page", "/b": "used", "/n/1": "used", "/n/2": "used" });
+    expect(await open(id)).toEqual(["/b", "/n/1", "/n/2"]);
+    expect((await sql`SELECT 1 FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.source_id = ${id} AND c.content LIKE '%testo nuovo%'`).length).toBe(1);
+    expect(site.fetched).toContain("/n/1");
+    await drop(id);
+  });
+
+  it("goes with its source, also when it is deleted while pages are left out", async () => {
+    site.pages = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`/p${i}`, page(`Pagina ${i}`, `Il testo della pagina ${i}.`)]));
+    site.sitemap = Object.keys(site.pages);
+    const id = await create("Sito", "sitemap", "/sm.xml");
+    const answers = await Promise.all([
+      ...site.sitemap.map(async (p) => (await app.request(`/v1/admin/sources/${id}/left-out`, { method: "POST", headers: { authorization: `Bearer ${adminKey}`, "content-type": "application/json" }, body: JSON.stringify({ externalId: at(p) }) })).status),
+      app.request(`/v1/admin/sources/${id}`, { method: "DELETE", headers: { authorization: `Bearer ${adminKey}` } }).then((r) => r.status),
+    ]);
+    expect(answers.at(-1)).toBe(204);
+    expect(answers.slice(0, -1).every((x) => x === 200 || x === 404)).toBe(true);
+    for (const t of ["left_out_pages", "documents", "chunks"]) expect((await sql.unsafe(`SELECT 1 FROM ${t} WHERE source_id = '${id}'`)).length, t).toBe(0);
+    await leaveOut(id, { externalId: at("/p0") }, 404);
+    await putBack(id, { externalId: at("/p0") }, 404);
+  });
+
+  // ------------------------------------------------------------------ folders
+
+  it("leaves a folder of a website out at once, stops reading it, removes it at the next sync, and reads it again when put back", async () => {
+    site.pages = {
+      "/": page("Home", "La pagina iniziale.", { links: ["/news/", "/newsletter", "/servizi/a", "/vai"] }),
+      "/news/": page("Notizie", "Elenco delle notizie.", { links: ["/news/1", "/news/2"] }),
+      "/news/1": page("Notizia 1", "La prima notizia."),
+      "/news/2": page("Notizia 2", "La seconda notizia."),
+      "/newsletter": page("Newsletter", "Iscriversi alla newsletter."),
+      "/servizi/a": page("Servizio A", "Il servizio A."),
+      "/vai": { ...page("Vai", ""), redirect: "/news/1" },
+    };
+    const id = await create("Sito", "website", "/");
+    expect(Object.keys(await state(id))).toEqual(["/", "/news/", "/news/1", "/news/2", "/newsletter", "/servizi/a"]);
+    await leaveOut(id, { externalId: at("/news/2") });
+    expect((await admin("GET", `/sources/${id}/folders`)).sections).toEqual([{ folder: "/news/", pages: 3 }]);
+    expect(await leaveOut(id, { folder: "news" })).toEqual({ kind: "folder", folder: "/news/", pages: 3, oneByOne: 1 });
+    expect(await open(id)).toEqual(["/", "/newsletter", "/servizi/a"]);
+    expect(await admin("GET", `/sources/${id}/folders`)).toEqual({ leftOut: [{ folder: "/news/", pages: 3, oneByOne: 1 }], sections: [] });
+    // The page says which of the two leaves it out: its folder first, as that is what has to be put back.
+    const doc = (await admin("GET", `/sources/${id}/pages?q=Notizia`)).items[1];
+    expect(doc).toMatchObject({ title: "Notizia 2", leftOut: "folder", folder: "/news/" });
+    expect(await admin("GET", `/sources/${id}/documents/${doc.id}`)).toMatchObject({ leftOut: "folder", folder: "/news/" });
+    // Its own mark put back, the folder still holds.
+    expect(await putBack(id, { externalId: at("/news/1") })).toMatchObject({ leftOut: "folder", folder: "/news/" });
+    expect(await open(id)).toEqual(["/", "/newsletter", "/servizi/a"]);
+    site.fetched = [];
+    const after = await sync(id);
+    expect(after).toMatchObject({ status: "succeeded", syncNotes: [], leftOutFolders: ["/news/"], leftOutPages: 0, documentCount: 3 });
+    expect(site.fetched.filter((p) => p.startsWith("/news/") && p !== "/news/1")).toEqual([]);
+    expect(await state(id)).toEqual({ "/": "used", "/newsletter": "used", "/servizi/a": "used" });
+    // Put back: the page left out by itself stays out, and the answer says how many are.
+    expect(await putBack(id, { folder: "/news/" })).toEqual({ kind: "folder", folder: "/news/", pages: 0, oneByOne: 1 });
+    expect((await admin("GET", `/sources/${id}`)).status).toBe("queued");
+    await runJobs();
+    expect(await state(id)).toEqual({ "/": "used", "/news/": "used", "/news/1": "used", "/news/2": "page", "/newsletter": "used", "/servizi/a": "used" });
+    expect(await open(id)).toEqual(["/", "/news/", "/news/1", "/newsletter", "/servizi/a"]);
+    // Sent again: nothing changes, and no other sync is queued.
+    await putBack(id, { folder: "/news/" });
+    expect((await admin("GET", `/sources/${id}`)).status).toBe("succeeded");
+    await drop(id);
+  });
+
+  it("refuses a folder that holds everything, the start address, or is none", async () => {
+    site.pages = { "/it/": page("Home", "La pagina iniziale.", { links: ["/it/a/1", "/it/a/2"] }), "/it/a/1": page("Uno", "La pagina uno."), "/it/a/2": page("Due", "La pagina due.") };
+    site.sitemap = ["/it/a/1", "/it/a/2"];
+    const web = await create("Sito", "website", "/it/");
+    const map = await create("Mappa", "sitemap", "/sm.xml");
+    const manual = await create("File", "manual", "");
+    const why = async (id: string, folder: string) => (await leaveOut(id, { folder }, 400)).error.details.reason;
+    expect(await why(web, "/it/")).toBe("holds_start");
+    expect(await why(web, "/")).toBe("whole_site");
+    expect(await why(web, "https://altro.example/a/")).toBe("other_site");
+    expect(await why(web, "/it/a?id=1")).toBe("is_a_page");
+    expect(await why(map, "/it/a/")).toBe("nothing_left");
+    expect(await why(manual, "/a/")).toBe("no_folders");
+    await leaveOut(web, { folder: "/it/a/", externalId: "x" }, 400);
+    await leaveOut(web, {}, 400);
+    expect(await open(map)).toEqual(["/it/a/1", "/it/a/2"]);
+    expect((await admin("POST", "/sources", { name: "X", type: "website", url: at("/it/"), leftOutFolders: ["/it/"] }, 400)).error.details.reason).toBe("holds_start");
+    expect((await admin("POST", "/sources", { name: "X", type: "manual", leftOutFolders: ["/it/"] }, 400)).error.details.reason).toBe("no_folders");
+    for (const id of [web, map, manual]) await drop(id);
+  });
+
+  it("does not read folders left out from the start, nor count them against the page limit", async () => {
+    site.pages = { "/n/1": page("Uno", "La notizia uno."), "/n/2": page("Due", "La notizia due."), "/s/1": page("Servizio", "Il servizio uno.") };
+    site.sitemap = ["/n/1", "/n/2", "/s/1"];
+    const id = await create("Mappa", "sitemap", "/sm.xml", { maxPages: 1, leftOutFolders: [at("/n/")] });
+    expect(site.fetched).toEqual(["/s/1"]);
+    expect(await state(id)).toEqual({ "/s/1": "used" });
+    expect(await admin("GET", `/sources/${id}`)).toMatchObject({ status: "succeeded", syncNotes: [], leftOutFolders: ["/n/"] });
+    // A sitemap that now lists only what is left out: an empty list protects the page the source holds.
+    site.sitemap = ["/n/1", "/n/2"];
+    expect(await sync(id)).toMatchObject({ status: "failed", syncError: { code: "list_empty" } });
+    expect(await open(id)).toEqual(["/s/1"]);
+    await drop(id);
+    // One that never listed anything else is read without fault, with nothing in it.
+    const none = await create("Mappa", "sitemap", "/sm.xml", { leftOutFolders: ["/n/"] });
+    expect(await admin("GET", `/sources/${none}`)).toMatchObject({ status: "succeeded", documentCount: 0 });
+    await drop(none);
+  });
+
+  it("never takes what was left out for a list that shrank", async () => {
+    const names = Array.from({ length: 10 }, (_, i) => i);
+    site.pages = { ...Object.fromEntries(names.map((i) => [`/n/${i}`, page(`Notizia ${i}`, `La notizia ${i}.`)])), ...Object.fromEntries([0, 1, 2].map((i) => [`/s/${i}`, page(`Servizio ${i}`, `Il servizio ${i}.`)])) };
+    site.sitemap = Object.keys(site.pages);
+    // A folder of ten of thirteen pages, left out, and gone from the site too.
+    const one = await create("Cartella", "sitemap", "/sm.xml");
+    // The same ten pages, one by one.
+    const two = await create("Pagine", "sitemap", "/sm.xml");
+    await leaveOut(one, { folder: "/n/" });
+    for (const i of names) await leaveOut(two, { externalId: at(`/n/${i}`) });
+    site.sitemap = ["/s/0", "/s/1", "/s/2"];
+    for (const id of [one, two]) {
+      expect(await sync(id)).toMatchObject({ status: "succeeded", shorterList: null, syncNotes: [] });
+      expect(await state(id)).toEqual({ "/s/0": "used", "/s/1": "used", "/s/2": "used" });
+    }
+    // What is really lost is still protected, and only that is counted.
+    site.sitemap = ["/s/0"];
+    for (const id of [one, two]) expect((await sync(id)).shorterList).toMatchObject({ items: 1, lastComplete: 3, toRemove: 2 });
+    await drop(one);
+    await drop(two);
+  });
+
+  // ------------------------------------------------------------------ the same page elsewhere, and who may
+
+  it("leaves the same page out in the organization's other sources too, only where the person may, and says nothing of the rest", async () => {
+    site.pages = { "/a": page("Avvisi", "Avvisi vecchi."), "/b": page("Bandi", "Bandi aperti.") };
+    site.sitemap = ["/a", "/b"];
+    const ids = { one: await create("Uno", "sitemap", "/sm.xml"), two: await create("Due", "sitemap", "/sm.xml"), three: await create("Tre", "sitemap", "/sm.xml"), free: await create("Libera", "sitemap", "/sm.xml", { access: ["users"] }) };
+    const assistant = async (name: string, sourceIds: string[]) => (await admin("POST", "/assistants", { name, sourceIds }, 201)).id as string;
+    const widget = async (name: string, assistantId: string) => (await admin("POST", "/widgets", { assistantId, name, allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
+    const mine = await widget("Museo", await assistant("Museo", [ids.one, ids.two]));
+    const theirs = await widget("Portale", await assistant("Portale", [ids.two, ids.three]));
+    const session = async (email: string, role: "editor" | "viewer", widgetScope: string[] | null) =>
+      (await redeemLoginCode(sql, await createLoginCode(sql, (await createUser(sql, tenantId, { email, name: email, role, widgetScope })).id), 1, { ip: null, userAgent: "test" }))!.token;
+    const museum = await session("museo@comune.example", "editor", [mine]);
+    const all = await session("tutti@comune.example", "editor", null);
+    const viewer = await session("legge@comune.example", "viewer", null);
+    const left = async () => Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([k, id]) => [k, (await state(id))["/a"]] as const)));
+    // Limited to the museum: its own source changes; the one it shares with the portal, the portal's and the restricted one nobody uses do not, and none is named.
+    const r = await call(museum, "POST", `/sources/${ids.one}/left-out`, { externalId: at("/a") });
+    expect(r.alsoIn).toEqual([]);
+    expect(await left()).toEqual({ one: "page", two: "used", three: "used", free: "used" });
+    for (const [id, status, canChange] of [[ids.one, 200, true], [ids.two, 200, false], [ids.three, 404, null], [ids.free, 404, null]] as const) {
+      const list = await call(museum, "GET", `/sources/${id}/pages`, undefined, status);
+      if (status === 200) expect(list.canChange).toBe(canChange);
+      const [doc] = await admin("GET", `/sources/${id}/documents`);
+      await call(museum, "GET", `/sources/${id}/documents/${doc.id}`, undefined, status);
+      await call(museum, "GET", `/sources/${id}/folders`, undefined, status);
+    }
+    expect((await call(museum, "POST", `/sources/${ids.two}/left-out`, { externalId: at("/a") }, 403)).error.details.reason).toBe("site_scope");
+    await call(museum, "DELETE", `/sources/${ids.two}/left-out?externalId=${encodeURIComponent(at("/a"))}`, undefined, 403);
+    await call(museum, "POST", `/sources/${ids.two}/left-out`, { folder: "/b/" }, 403);
+    await call(museum, "POST", `/sources/${ids.three}/left-out`, { externalId: at("/a") }, 404);
+    // Who works on every site changes them all, and is told where.
+    expect((await call(all, "POST", `/sources/${ids.one}/left-out`, { externalId: at("/a") })).alsoIn.map((x: { name: string }) => x.name)).toEqual(["Due", "Libera", "Tre"]);
+    expect(await left()).toEqual({ one: "page", two: "page", three: "page", free: "page" });
+    // Put back by the museum: only its own again.
+    expect((await call(museum, "DELETE", `/sources/${ids.one}/left-out?externalId=${encodeURIComponent(at("/a"))}`)).alsoIn).toEqual([]);
+    expect(await left()).toEqual({ one: "used", two: "page", three: "page", free: "page" });
+    // Reading is for every role; leaving out is for who edits the knowledge.
+    expect((await call(viewer, "GET", `/sources/${ids.one}/pages`)).canChange).toBe(false);
+    await call(viewer, "POST", `/sources/${ids.one}/left-out`, { externalId: at("/b") }, 403);
+    // Who and which, in the log.
+    const log = await sql<{ actor_name: string; action: string; changes: Record<string, unknown> }[]>`SELECT actor_name, action, changes FROM audit_log WHERE target_id = ${ids.one} AND action IN ('sources.leave-out', 'sources.put-back') ORDER BY id`;
+    expect(log.map((l) => [l.actor_name, l.action, l.changes.page, l.changes.title])).toEqual([
+      ["museo@comune.example", "sources.leave-out", at("/a"), "Avvisi"],
+      ["tutti@comune.example", "sources.leave-out", at("/a"), "Avvisi"],
+      ["museo@comune.example", "sources.put-back", at("/a"), "Avvisi"],
+    ]);
+    expect(log[1]!.changes.alsoIn).toHaveLength(3);
+    void theirs;
+    for (const id of Object.values(ids)) await drop(id);
+  });
+
+  it("leaves other items alone when an API gives them all the address of one page", async () => {
+    site.pages = { "/eventi": page("Eventi", "Tutti gli eventi del comune.") };
+    const web = await create("Pagina", "url", "/eventi");
+    const list = await create("Lista", "manual", "");
+    for (const n of [1, 2]) await admin("PUT", `/sources/${list}/documents`, { externalId: `e${n}`, title: `Evento ${n}`, content: `L'evento numero ${n}.`, url: at("/eventi") });
+    expect((await leaveOut(web, { externalId: at("/eventi") })).alsoIn).toEqual([]);
+    expect(await open(list)).toEqual(["e1", "e2"]);
+    await drop(web);
+    await drop(list);
+  });
+
+  // ------------------------------------------------------------------ the ways without an access list
+
+  it("does not give an earlier answer back to the model once a page it cites is left out; the visitor's chat keeps it", async () => {
+    site.pages = {
+      "/tari": page("Tari", "La tassa comunale sui rifiuti per una famiglia di quattro persone costa 120 euro all'anno."),
+      "/orari": page("Orari", "Gli uffici comunali aprono al pubblico ogni mattina feriale alle 9 precise."),
+      "/v/imu": page("Imu", "La vecchia imposta municipale sugli immobili del centro storico ammonta a 77 euro."),
+    };
+    site.sitemap = Object.keys(site.pages);
+    const src = await create("Sito", "sitemap", "/sm.xml");
+    const a = await admin("POST", "/assistants", { name: "Comune", modelAlias: "standard", sourceIds: [src], followUps: false, queryRewrite: false }, 201);
+    const w = (await admin("POST", "/widgets", { assistantId: a.id, name: "Portale", allowedOrigins: [ORIGIN] }, 201)).widget;
+    const visitor = ((await (await app.request("/v1/sessions", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ widgetId: w.id, anonymousId: "history-abcdefghijklmnop" }) })).json()) as { token: string }).token;
+    const conv = (await call(visitor, "POST", "/v1/conversations", {}, 201)).id as string;
+    /** One question; the texts of the conversation the model was given with it. */
+    const ask = async (content: string) => {
+      model.requests = [];
+      const r = await call(visitor, "POST", `/v1/conversations/${conv}/runs`, { content }, 202);
+      for (let i = 0; i < 300; i++) {
+        const run = await call(visitor, "GET", `/v1/runs/${r.run.id}`);
+        if (run.status !== "queued" && run.status !== "running") break;
+        await sleep(20);
+      }
+      return model.requests.at(-1)!.messages.slice(0, -1).map((m) => ("content" in m ? String(m.content) : ""));
+    };
+    await ask("Quanto costa la tassa comunale sui rifiuti per una famiglia di quattro persone?");
+    await ask("A quanto ammonta la vecchia imposta municipale sugli immobili del centro storico?");
+    expect((await ask("Quando aprono al pubblico ogni mattina feriale gli uffici comunali?")).join("\n")).toMatch(/120 euro[\s\S]*77 euro/);
+    await leaveOut(src, { externalId: at("/tari") });
+    await leaveOut(src, { folder: "/v/" });
+    let given = await ask("Quando aprono al pubblico gli uffici comunali ogni mattina feriale di agosto?");
+    expect(given.join("\n")).not.toMatch(/120 euro|77 euro/);
+    // The turn stays: a question without an answer would be answered again.
+    expect(given.filter((t) => t === LEFT_OUT_ANSWER)).toHaveLength(2);
+    expect(given.join("\n")).toContain("alle 9 precise");
+    // Also once the pages are gone from the source: by their address.
+    site.sitemap = ["/orari"];
+    await sync(src);
+    expect(await state(src)).toEqual({ "/orari": "used" });
+    given = await ask("Quando aprono al pubblico gli uffici comunali ogni mattina feriale di luglio?");
+    expect(given.join("\n")).not.toMatch(/120 euro|77 euro/);
+    // The visitor's own chat is as it was.
+    const seen = (await call(visitor, "GET", `/v1/conversations/${conv}/messages`)).items.map((m: { content: string }) => m.content).join("\n");
+    expect(seen).toMatch(/120 euro[\s\S]*77 euro/);
+    // Nor does a reply drafted for the team.
+    await admin("POST", `/conversations/${conv}/draft`, {}, 200);
+    expect(JSON.stringify(model.requests.at(-1))).not.toMatch(/120 euro|77 euro/);
+    await admin("DELETE", `/assistants/${a.id}`, undefined, 204);
+    await drop(src);
+  });
+
+  it("is not read from the official websites either, by its address, its folder or a redirect to it", async () => {
+    const src = await create("Sito", "website", "/", { url: undefined }).catch(() => null);
+    expect(src).toBeNull();
+    const [row] = await sql<{ id: string }[]>`
+      INSERT INTO knowledge_sources (id, tenant_id, name, type, url, left_out_folders) VALUES ('src_official', ${tenantId}, 'Sito', 'website', 'https://www.example.it/', '{/archivio/}') RETURNING id`;
+    await sql`INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url) VALUES (${row!.id}, 'https://www.example.it/tari', ${tenantId}, 'Tari', 'https://www.example.it/tari')`;
+    const out = (await leftOutAddresses(sql, tenantId, [row!.id]))!;
+    for (const url of ["https://www.example.it/tari", "https://example.it/tari/", "http://www.example.it/tari?utm_source=x", "https://example.it/archivio/2019/a"]) expect(out(url), url).toBe(true);
+    for (const url of ["https://www.example.it/tari/rate", "https://www.example.it/tari?id=3", "https://altro.it/archivio/a", "https://www.example.it/archivi"]) expect(out(url), url).toBe(false);
+    const read: string[] = [];
+    const found = await officialPassages(
+      ["tari", "archivio/x", "vai", "buona"].map((p) => ({ url: `https://www.example.it/${p}`, title: p })),
+      "tassa rifiuti",
+      {
+        domains: ["example.it"],
+        signal: AbortSignal.timeout(5000),
+        leftOut: out,
+        read: async (url) => {
+          read.push(url);
+          const to = url.endsWith("/vai") ? "https://www.example.it/tari" : url;
+          const bytes = Buffer.from(`<html><head><title>Tassa rifiuti</title></head><body><main><p>La tassa sui rifiuti, da ${to}, si paga in due rate all'anno.</p></main></body></html>`);
+          return { status: 200, url: to, contentType: "text/html", bytes, body: bytes.toString(), headers: {} } as never;
+        },
+      },
+    );
+    expect(read).toEqual(["https://www.example.it/vai", "https://www.example.it/buona"]);
+    expect(found.map((f) => f.url)).toEqual(["https://www.example.it/buona"]);
+    expect(await leftOutAddresses(sql, tenantId, [])).toBeNull();
+    await sql`DELETE FROM knowledge_sources WHERE id = ${row!.id}`;
+  });
+
+  it("lists many pages in parts, by title, with a search and a filter", async () => {
+    const src = await create("Molte", "manual", "");
+    const deps = { ...s.ingest };
+    for (let i = 0; i < 130; i++) await upsertDocument(deps, { id: src, tenant_id: tenantId, access: ["public"] }, { externalId: `p${String(i).padStart(3, "0")}`, title: `Pagina ${String(i).padStart(3, "0")}`, url: null, content: `Il testo della pagina numero ${i}.` });
+    await leaveOut(src, { externalId: "p005" });
+    const first = await admin("GET", `/sources/${src}/pages`);
+    expect(first).toMatchObject({ total: 130, pages: 130, leftOut: 1, hasFolders: false, canChange: true });
+    expect(first.items).toHaveLength(100);
+    expect(first.items[5]).toMatchObject({ title: "Pagina 005", leftOut: "page" });
+    expect((await admin("GET", `/sources/${src}/pages?offset=100`)).items).toHaveLength(30);
+    expect(await admin("GET", `/sources/${src}/pages?q=gina%2001`)).toMatchObject({ total: 10, pages: 130 });
+    expect((await admin("GET", `/sources/${src}/pages?q=100%25`)).total).toBe(0);
+    expect(await admin("GET", `/sources/${src}/pages?show=left_out`)).toMatchObject({ total: 1, items: [{ externalId: "p005" }] });
+    expect((await admin("GET", `/sources/${src}/pages?show=used`)).total).toBe(129);
+    await drop(src);
+  });
+});

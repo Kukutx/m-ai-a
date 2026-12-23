@@ -55,6 +55,9 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /conversations/:id/reply/email": ["conversations.reply-email", "id"],
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
+  // A page or a folder left out of the answers, and used again (1.0.59): the target is the source, the entry names what.
+  "POST /sources/:id/left-out": ["sources.leave-out", "id"],
+  "DELETE /sources/:id/left-out": ["sources.put-back", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
   "POST /widgets/:id/readiness/confirm": ["readiness.confirm", "id"],
   "POST /widgets/:id/readiness/withdraw": ["readiness.withdraw", "id"],

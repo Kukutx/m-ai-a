@@ -2165,12 +2165,19 @@ export const KnowledgeSource = z.object({
    * out before 1.0.45.
    */
   syncNotes: z.array(SourceSyncNote).optional(),
+  /** `website` and `sitemap` sources: folders of the site syncs do not read (see LeaveOutInput). Left out before 1.0.59. */
+  leftOutFolders: z.array(z.string()).optional(),
+  /** Documents of `documentCount` that no answer uses: left out one by one, or with their folder. Left out before 1.0.59. */
+  leftOutPages: z.number().int().optional(),
   lastIngestedAt: Timestamp.nullable(),
   /** See Revision (1.0.52). Reads (syncs) and their results do not change it. */
   revision: Revision.default(0),
   createdAt: Timestamp,
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
+
+/** A folder of a site as a person writes or pastes it: `/archive/`, `archive`, or its whole address (1.0.59). */
+export const LeftOutFolder = z.string().min(1).max(2000);
 
 export const KnowledgeSourceInput = z
   .object({
@@ -2189,6 +2196,8 @@ export const KnowledgeSourceInput = z
     config: ApiSourceConfig.optional(),
     /** suggestions sources only: how to read the feed at `url` (omitted: the defaults). */
     feed: SuggestionFeedConfig.optional(),
+    /** website and sitemap sources only: folders of the site not to read, from the first sync on (1.0.59, see LeaveOutInput). */
+    leftOutFolders: z.array(LeftOutFolder).max(100).optional(),
   })
   .refine((v) => v.type === "manual" || v.type === "answers" || v.url !== null, {
     message: "url is required for url, sitemap, website, api and suggestions sources",
@@ -2528,8 +2537,115 @@ export const KnowledgeDocument = z.object({
   url: z.string().nullable(),
   chunkCount: z.number().int(),
   updatedAt: Timestamp,
+  /** Why no answer uses it: left out itself (`page`), or its `folder` is; null when answers use it. Left out before 1.0.59. */
+  leftOut: z.enum(["page", "folder"]).nullable().optional(),
 });
 export type KnowledgeDocument = z.infer<typeof KnowledgeDocument>;
+
+/**
+ * What the assistant has read of one page (1.0.59): its text as stored, in the order of the page, one entry per section.
+ * Plain text: links keep their words without the address, and nothing of the page's HTML is there.
+ */
+export const KnowledgeDocumentText = KnowledgeDocument.extend({
+  /** The sections, each with the path of its headings (`Fees › Payment`); null before the first heading. */
+  sections: z.array(z.object({ heading: z.string().nullable(), text: z.string() })),
+  /** The page is longer than this route gives (200,000 characters): only its beginning is here. */
+  cut: z.boolean(),
+  /** The dates the page declares, when it does. */
+  publishedAt: z.string().nullable(),
+  modifiedAt: z.string().nullable(),
+  /** The folder that leaves it out, with `leftOut` `folder`. */
+  folder: z.string().nullable(),
+  /** The address it was left out under, when it moved to this one since. */
+  movedFrom: z.string().nullable(),
+  /** Verified answers whose text links to this page: they stay in use when the page is left out. */
+  verifiedAnswers: z.number().int(),
+  /** The caller may leave it out and put it back. */
+  canChange: z.boolean(),
+});
+export type KnowledgeDocumentText = z.infer<typeof KnowledgeDocumentText>;
+
+const ONE_OF = { message: "give one of documentId, externalId and folder", path: ["documentId"] };
+const oneOf = (v: { documentId?: unknown; externalId?: unknown; folder?: unknown }) => [v.documentId, v.externalId, v.folder].filter((x) => x !== undefined).length === 1;
+
+/**
+ * Leaves one page (`documentId` or `externalId`) or a `folder` of the site out of the answers, for good (1.0.59).
+ * A page left out is still read by the syncs, so that it is current when it is put back. A folder (its address, or its
+ * path such as `/archive/`) is no longer read: its pages are out at once and are removed by the next sync.
+ */
+export const LeaveOutInput = z
+  .object({ documentId: Id.optional(), externalId: z.string().min(1).max(2000).optional(), folder: LeftOutFolder.optional() })
+  .refine(oneOf, ONE_OF);
+export type LeaveOutInput = z.infer<typeof LeaveOutInput>;
+
+/** What became of a page or a folder left out or put back (1.0.59). */
+export const LeftOutResult = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("page"),
+    externalId: z.string(),
+    title: z.string(),
+    /** Why no answer uses the page now; null when answers use it. A page put back stays out while its `folder` is left out. */
+    leftOut: z.enum(["page", "folder"]).nullable(),
+    folder: z.string().nullable(),
+    /** Other sources with the same page, among those the caller may change: it was left out, or put back, there too. */
+    alsoIn: z.array(z.object({ id: Id, name: z.string() })),
+  }),
+  z.object({
+    kind: z.literal("folder"),
+    /** As stored: its path between slashes. */
+    folder: z.string(),
+    /** Pages the source holds in the folder. */
+    pages: z.number().int(),
+    /** Pages of the folder also left out one by one: they stay out when the folder is put back. */
+    oneByOne: z.number().int(),
+  }),
+]);
+export type LeftOutResult = z.infer<typeof LeftOutResult>;
+
+/** Which pages of a source to list: all, those answers use, or those left out. */
+export const SourcePageFilter = z.enum(["all", "used", "left_out"]);
+export type SourcePageFilter = z.infer<typeof SourcePageFilter>;
+
+/** A page of a source as the list of its pages shows it (1.0.59). */
+export const SourcePage = z.object({
+  /** Null for a page left out that the source no longer holds: its mark stays, and holds when the page comes back. */
+  id: Id.nullable(),
+  externalId: z.string(),
+  title: z.string(),
+  url: z.string().nullable(),
+  /** When it was last read or received; null when the source no longer holds it. */
+  updatedAt: Timestamp.nullable(),
+  leftOut: z.enum(["page", "folder"]).nullable(),
+  /** The folder that leaves it out. */
+  folder: z.string().nullable(),
+  /** The address it was left out under, when it moved to this one since. */
+  movedFrom: z.string().nullable(),
+});
+export type SourcePage = z.infer<typeof SourcePage>;
+
+/** The pages of a source (1.0.59). */
+export const SourcePageList = z.object({
+  items: z.array(SourcePage),
+  /** Pages that match the filter and the search. */
+  total: z.number().int(),
+  /** Pages of the source, and those of them left out, whatever the filter. */
+  pages: z.number().int(),
+  leftOut: z.number().int(),
+  /** Folders of the site can be left out (`website` and `sitemap` sources). */
+  hasFolders: z.boolean(),
+  /** The caller may leave pages and folders out and put them back. */
+  canChange: z.boolean(),
+});
+export type SourcePageList = z.infer<typeof SourcePageList>;
+
+/** The folders of a source's site (1.0.59): those left out, and those its pages are in, to choose from. */
+export const SourceFolders = z.object({
+  /** Folders left out: the pages the source still holds there (none after the next sync), and those left out one by one. */
+  leftOut: z.array(z.object({ folder: z.string(), pages: z.number().int(), oneByOne: z.number().int() })),
+  /** The largest folders of the pages the source holds and uses. */
+  sections: z.array(z.object({ folder: z.string(), pages: z.number().int() })),
+});
+export type SourceFolders = z.infer<typeof SourceFolders>;
 
 /** Where a model sends the data: `network` = a server on the operator's own network (or no model at all), `external` = an outside service. */
 export const DataLocation = z.enum(["network", "external"]);

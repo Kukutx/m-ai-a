@@ -5,6 +5,7 @@
  */
 import type { OfficialSources, OrganizationSector } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
+import { leftOutAddresses } from "../knowledge/leftOut.js";
 import { embeddingScorer, OFFICIAL_LIMITS, officialPassages, type OfficialPageReader } from "../knowledge/officialSources.js";
 import type { Logger } from "../lib/log.js";
 import { metrics } from "../lib/metrics.js";
@@ -266,6 +267,8 @@ export interface OfficialSearchRun {
   /** Null for a single answer with no conversation (preview, quality test): only this answer's searches count. */
   conversationId: string | null;
   settings: OfficialSources;
+  /** The assistant's sources: what they leave out is not taken from the websites either. */
+  sourceIds: readonly string[];
   /** The alias that searches (officialSearchAlias). */
   alias: string;
   /** The assistant's own alias: how far its data may go decides the embedding model that compares passages. */
@@ -341,6 +344,7 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
     const found = await officialPassages(results, query, {
       domains,
       signal: run.signal,
+      leftOut: await leftOutAddresses(deps.sql, run.tenantId, run.sourceIds),
       ...(deps.read ? { read: deps.read } : {}),
       ...(meaning ? { meaning } : {}),
       onSkip: (url, why) => deps.log.debug?.({ url, why: (why as Error)?.message ?? String(why) }, "official page not read"),

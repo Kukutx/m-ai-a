@@ -1,0 +1,204 @@
+/**
+ * A source's pages as the console shows them (1.0.59): the list with what is left out, the text the assistant has read
+ * of one page, and the folders of its site to choose from. Reads only; what changes them is in leftOut.ts.
+ */
+import type { KnowledgeDocumentText, SourceFolders, SourcePage, SourcePageFilter } from "@m-ai-a/protocol";
+import type { Sql } from "../db/pool.js";
+import { iso } from "../lib/time.js";
+import { hasFolders, holdsStart, inFolder, type LeftOutBy } from "./leftOut.js";
+
+/** Characters of one page's text given at once: a long manual is read from its beginning. */
+export const PAGE_READ_MAX = 200_000;
+
+/**
+ * A stored passage as a person reads it: a link shows its words, not its address. Addresses hold no spaces, so words in
+ * round brackets after square ones stay as written.
+ */
+export const readableText = (text: string): string => text.replace(/!?\[([^[\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/g, "$1").trim();
+
+/**
+ * A page's passages as its sections: the cuts between passages do not show. Passages under one heading are one section,
+ * joined by an empty line (they never overlap), cut at `max` characters in all.
+ */
+export function sectionsOfPage(rows: readonly { heading: string | null; content: string }[], max = PAGE_READ_MAX): { sections: { heading: string | null; text: string }[]; cut: boolean } {
+  const sections: { heading: string | null; text: string }[] = [];
+  let left = max;
+  for (const r of rows) {
+    const heading = r.heading?.trim() || null;
+    const text = readableText(r.content);
+    if (!text) continue;
+    if (left <= 0) return { sections, cut: true };
+    const part = text.slice(0, left);
+    left -= part.length;
+    const last = sections.at(-1);
+    if (last && last.heading === heading) last.text += `\n\n${part}`;
+    else sections.push({ heading, text: part });
+    if (part.length < text.length) return { sections, cut: true };
+  }
+  return { sections, cut: false };
+}
+
+/** Whether a text links to exactly this address: not to a page below it, nor to one whose address starts the same. */
+export function linksTo(text: string, url: string): boolean {
+  const base = url.replace(/\/+$/, "");
+  for (let at = text.indexOf(base); at >= 0; at = text.indexOf(base, at + 1)) {
+    const rest = text.slice(at + base.length, at + base.length + 200);
+    // What ends an address in a text: its end, a space, a bracket, a quote, or the point at the end of a sentence.
+    if (/^\/?(?:#[^\s)\]>"']*)?[.,;:!?]*(?:[\s)\]>"'*_]|$)/.test(rest)) return true;
+  }
+  return false;
+}
+
+/** Verified answers of the organization that link to a page: they are the organization's own words and stay in use without it. */
+async function verifiedAnswersTo(sql: Sql, tenantId: string, url: string | null): Promise<number> {
+  if (!url) return 0;
+  const base = url.replace(/\/+$/, "");
+  const rows = await sql<{ answer: string }[]>`SELECT answer FROM verified_answers WHERE tenant_id = ${tenantId} AND position(${base} IN answer) > 0 LIMIT 1000`;
+  return rows.filter((r) => linksTo(r.answer, url)).length;
+}
+
+/** One page's text and state. Null: the source has no such document. Who may see the source is the caller's check. */
+export async function pageText(
+  sql: Sql,
+  tenantId: string,
+  source: { id: string; left_out_folders?: string[] },
+  documentId: string,
+): Promise<Omit<KnowledgeDocumentText, "canChange"> | null> {
+  const [d] = await sql<
+    { id: string; external_id: string; title: string; url: string | null; updated_at: Date; published_at: string | null; modified_at: string | null; left_out: LeftOutBy | null; moved_from: string | null }[]
+  >`
+    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.published_at, d.modified_at, d.left_out, m.moved_from
+    FROM documents d LEFT JOIN left_out_pages m ON m.source_id = d.source_id AND m.external_id = d.external_id
+    WHERE d.tenant_id = ${tenantId} AND d.source_id = ${source.id} AND d.id = ${documentId}`;
+  if (!d) return null;
+  const rows = await sql<{ heading: string | null; content: string }[]>`SELECT heading, content FROM chunks WHERE document_id = ${d.id} ORDER BY ord`;
+  return {
+    id: d.id,
+    sourceId: source.id,
+    externalId: d.external_id,
+    title: d.title,
+    url: d.url,
+    chunkCount: rows.length,
+    updatedAt: iso(d.updated_at),
+    leftOut: d.left_out,
+    ...sectionsOfPage(rows),
+    publishedAt: d.published_at,
+    modifiedAt: d.modified_at,
+    folder: d.left_out === "folder" ? inFolder(source.left_out_folders ?? [])(d.url ?? d.external_id) : null,
+    movedFrom: d.moved_from,
+    verifiedAnswers: await verifiedAnswersTo(sql, tenantId, d.url),
+  };
+}
+
+/** `%…%` for ILIKE, the pattern characters taken literally. */
+const contains = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
+/**
+ * A source's pages by title, those left out that it no longer holds included (their mark waits for the page to come
+ * back); one that moved is listed once, at its new address.
+ */
+export async function listPages(
+  sql: Sql,
+  tenantId: string,
+  source: { id: string; left_out_folders?: string[] },
+  o: { show: SourcePageFilter; q?: string | undefined; limit: number; offset: number },
+): Promise<{ items: SourcePage[]; total: number; pages: number; leftOut: number }> {
+  const q = o.q?.trim();
+  const all = sql`
+    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.left_out, m.moved_from
+    FROM documents d LEFT JOIN left_out_pages m ON m.source_id = d.source_id AND m.external_id = d.external_id
+    WHERE d.tenant_id = ${tenantId} AND d.source_id = ${source.id}
+    UNION ALL
+    SELECT NULL, m.external_id, m.title, m.url, NULL, 'page', m.moved_from
+    FROM left_out_pages m
+    WHERE m.tenant_id = ${tenantId} AND m.source_id = ${source.id}
+      AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.external_id = m.external_id)
+      AND NOT EXISTS (SELECT 1 FROM left_out_pages n WHERE n.source_id = m.source_id AND n.moved_from = m.external_id)`;
+  const matching = sql`
+    ${o.show === "used" ? sql`p.left_out IS NULL` : o.show === "left_out" ? sql`p.left_out IS NOT NULL` : sql`true`}
+    ${q ? sql`AND (p.title ILIKE ${contains(q)} OR p.url ILIKE ${contains(q)} OR p.external_id ILIKE ${contains(q)})` : sql``}`;
+  const [counts] = await sql<{ total: number; pages: number; left_out: number }[]>`
+    SELECT count(*) FILTER (WHERE ${matching})::int AS total, count(p.id)::int AS pages, count(*) FILTER (WHERE p.left_out IS NOT NULL)::int AS left_out FROM (${all}) p`;
+  const rows = await sql<{ id: string | null; external_id: string; title: string; url: string | null; updated_at: Date | null; left_out: LeftOutBy | null; moved_from: string | null }[]>`
+    SELECT p.* FROM (${all}) p WHERE ${matching} ORDER BY lower(p.title), p.external_id LIMIT ${o.limit} OFFSET ${o.offset}`;
+  const folderOf = inFolder(source.left_out_folders ?? []);
+  return {
+    items: rows.map((r) => {
+      const folder = r.left_out ? folderOf(r.url ?? r.external_id) : null;
+      return {
+        id: r.id,
+        externalId: r.external_id,
+        title: r.title,
+        url: r.url,
+        updatedAt: r.updated_at ? iso(r.updated_at) : null,
+        // A page the source no longer holds has only its own mark: its folder says it is out too, when it is.
+        leftOut: folder !== null ? ("folder" as const) : r.left_out,
+        folder,
+        movedFrom: r.moved_from,
+      };
+    }),
+    total: counts?.total ?? 0,
+    pages: counts?.pages ?? 0,
+    leftOut: counts?.left_out ?? 0,
+  };
+}
+
+/** Folders listed to choose from, and the share of all pages above which a folder is opened into the ones inside it. */
+const SECTIONS_MAX = 40;
+const SECTION_OPENED = 0.6;
+
+/**
+ * The folders of a site's pages worth choosing from, the largest first: those at the top of the site, and instead of one
+ * that holds most of the site (`/it/`) the ones inside it. A folder of a single page is that page.
+ */
+export function sectionsOfSite(addresses: readonly string[]): { folder: string; pages: number }[] {
+  const pages = new Map<string, number>();
+  const children = new Map<string, Set<string>>();
+  let total = 0;
+  for (const a of addresses) {
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(a).pathname);
+    } catch {
+      continue;
+    }
+    total++;
+    let folder = "/";
+    for (const part of path.split("/").filter(Boolean).slice(0, 6)) {
+      const inside = `${folder}${part}/`;
+      pages.set(inside, (pages.get(inside) ?? 0) + 1);
+      children.set(folder, (children.get(folder) ?? new Set()).add(inside));
+      folder = inside;
+    }
+  }
+  const open = (folder: string): string[] =>
+    [...(children.get(folder) ?? [])]
+      .filter((f) => pages.get(f)! > 1)
+      .flatMap((f) => {
+        const inside = pages.get(f)! > total * SECTION_OPENED ? open(f) : [];
+        return inside.length ? inside : [f];
+      });
+  return open("/")
+    .map((folder) => ({ folder, pages: pages.get(folder)! }))
+    .sort((a, b) => b.pages - a.pages || (a.folder < b.folder ? -1 : 1))
+    .slice(0, SECTIONS_MAX);
+}
+
+/** The folders of a source's site: those left out, and those its other pages are in. */
+export async function foldersOf(sql: Sql, tenantId: string, source: { id: string; type: string; url: string | null; left_out_folders?: string[] }): Promise<SourceFolders> {
+  if (!hasFolders(source.type)) return { leftOut: [], sections: [] };
+  const docs = await sql<{ address: string }[]>`SELECT coalesce(url, external_id) AS address FROM documents WHERE tenant_id = ${tenantId} AND source_id = ${source.id}`;
+  const marks = await sql<{ address: string }[]>`SELECT coalesce(url, external_id) AS address FROM left_out_pages WHERE tenant_id = ${tenantId} AND source_id = ${source.id}`;
+  const folders = source.left_out_folders ?? [];
+  const out = inFolder(folders);
+  return {
+    leftOut: [...folders]
+      .sort((a, b) => (a < b ? -1 : 1))
+      .map((folder) => {
+        const inIt = inFolder([folder]);
+        const count = (rows: { address: string }[]) => rows.filter((r) => inIt(r.address) !== null).length;
+        return { folder, pages: count(docs), oneByOne: count(marks) };
+      }),
+    sections: sectionsOfSite(docs.map((d) => d.address).filter((a) => out(a) === null)).filter((s) => !holdsStart(s.folder, source)),
+  };
+}

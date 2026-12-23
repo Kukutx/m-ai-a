@@ -8,6 +8,7 @@ import type { Sql } from "../db/pool.js";
 import { answerLanguagesOf, styleOf, type AssistantRow, type ConversationRow } from "../db/store.js";
 import { chooseLanguage, englishName } from "../i18n/answerLanguages.js";
 import { listedLanguages, withoutServerLines } from "./runLanguage.js";
+import { answersCitingLeftOut, LEFT_OUT_ANSWER } from "../knowledge/leftOut.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { latestLanguage, messages as texts } from "../i18n/messages.js";
@@ -62,12 +63,14 @@ export async function draftReply(
   const a = p.assistant;
   const operator = texts(p.operatorLocale);
   if (!models.hasLanguageModel(a.model_alias)) throw new DraftUnavailable(operator.draftNeedsModel, "no_model");
-  const rows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null }[]>`
-    SELECT role, content, author_name FROM messages
+  const rows = await sql<{ id: string; role: "user" | "assistant"; content: string; author_name: string | null }[]>`
+    SELECT id, role, content, author_name FROM messages
     WHERE tenant_id = ${p.conversation.tenant_id} AND conversation_id = ${p.conversation.id} AND status = 'complete'
     ORDER BY created_at DESC, id DESC LIMIT 30`;
   // What the model sees of what people wrote (the visitor, the team): masked when the assistant masks personal data.
   const messages = visitorTurns(p.assistant, rows.reverse());
+  // Answers that cite a page left out since: the model does not get their words, nor does the reply repeat them.
+  const leftOut = await answersCitingLeftOut(sql, p.conversation.tenant_id, a.source_ids, rows.filter((m) => m.role === "assistant" && !m.author_name).map((m) => m.id));
   const visitor = messages.filter((m) => m.role === "user");
   if (!visitor.length) throw new DraftUnavailable(operator.draftNoVisitor, "no_visitor_message");
   // The team wrote last: a new draft would answer the same message again, unless a follow-up is asked for.
@@ -102,7 +105,7 @@ export async function draftReply(
   const style = styleOf(a);
   const who = (m: (typeof messages)[number]) => (m.role === "user" ? "Visitor" : m.author_name ? `Team (${m.author_name})` : "Assistant (AI)");
   // The AI's answers without the lines the server added to them (the language note, «Official text in …»).
-  const said = (m: (typeof messages)[number]) => (m.role === "assistant" && !m.author_name ? withoutServerLines(m.content) : m.content);
+  const said = (m: (typeof messages)[number]) => (leftOut.has(m.id) ? LEFT_OUT_ANSWER : m.role === "assistant" && !m.author_name ? withoutServerLines(m.content) : m.content);
   const transcript = messages.map((m) => `${who(m)}: ${clip(said(m), 1500)}`).join("\n\n");
   const docs = passages
     .map((d, i) => `<document index="${i + 1}" title="${d.title.replace(/"/g, "'")}"${d.verified ? ' verified="true"' : ""}>\n${clip(d.content, 1500)}\n</document>`)
