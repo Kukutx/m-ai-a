@@ -7,7 +7,7 @@
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
-import { askedAt, secondsBetween, toConversation, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../db/store.js";
+import { askedAt, requestNumberOf, secondsBetween, toConversation, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../db/store.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { RunEventBus } from "./events.js";
 
@@ -50,13 +50,14 @@ export async function endWait(tx: Tx, conversationId: string): Promise<void> {
 
 /**
  * The `handoff.expired` and `handoff.cancelled` webhooks' data: the request (its time in the inbox, as in
- * handoff.requested), its reason, and how long the visitor waited, from when they asked (askedAt).
+ * handoff.requested), its number (1.0.58), its reason, and how long the visitor waited, from when they asked (askedAt).
  */
-export function endedPayload(r: ConversationRow) {
+export async function endedPayload(tx: Tx, r: ConversationRow) {
   const requested = r.handoff_at!;
   const ended = r.handoff_resolved_at!;
   return {
     conversation: { id: r.id, widgetId: r.widget_id, assistantId: r.assistant_id, title: r.title },
+    requestNumber: await requestNumberOf(tx, r.id),
     reason: r.handoff_reason ?? null,
     requestedAt: requested.toISOString(),
     endedAt: ended.toISOString(),
@@ -96,7 +97,7 @@ export async function expireWaits(deps: { sql: Sql; bus: ConversationEvents; log
       RETURNING c.*`;
     await tx`DELETE FROM handoff_waits WHERE conversation_id = ANY(${ids}) AND expires_at <= now()`;
     // Queued with the change: one webhook per ended wait, never one for a change that did not commit.
-    for (const r of rows) await emitWebhook(tx, r.tenant_id, "handoff.expired", endedPayload(r));
+    for (const r of rows) await emitWebhook(tx, r.tenant_id, "handoff.expired", await endedPayload(tx, r));
     return rows;
   });
   for (const r of ended) await announce(deps.bus, deps.log, r);
@@ -121,7 +122,7 @@ export async function cancelRequest(deps: { sql: Sql; bus: ConversationEvents; l
       return { row: now ?? conv, cancelled: false };
     }
     await endWait(tx, row.id);
-    await emitWebhook(tx, row.tenant_id, "handoff.cancelled", endedPayload(row));
+    await emitWebhook(tx, row.tenant_id, "handoff.cancelled", await endedPayload(tx, row));
     return { row: { ...row, handoff_expires_at: null }, cancelled: true };
   });
   if (cancelled) await announce(deps.bus, deps.log, row);

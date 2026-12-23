@@ -1,0 +1,627 @@
+/**
+ * A team that answers people (1.0.58): the request's number, a request passed to a colleague, notes among colleagues,
+ * and what the list says of a request in charge (the visitor waits, something not read, not opened). Needs
+ * TEST_DATABASE_URL (the schema is dropped and recreated).
+ */
+import { readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey, numberSearched } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { deliverOperatorAlert, type AlertDeps } from "../src/inbox/alerts.js";
+import { returnLeftRequests } from "../src/inbox/leavers.js";
+import { JobWorker } from "../src/knowledge/jobs.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import { expireWaits } from "../src/runs/handoffWaits.js";
+import { createServices } from "../src/services.js";
+import { browser } from "./fixtures/browserPush.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://www.example.org";
+/** What only colleagues may read: looked for in everything that leaves the team. */
+const SECRET = "ZAFFERANO";
+
+describe("a request's number as people write it", () => {
+  it("is found with and without a sign before it, and nothing else is one", () => {
+    for (const q of ["128", "#128", "# 128", "n. 128", "N.128", "n° 128", "nº128", "№ 128", "no. 128", "nr. 128"]) expect(numberSearched(q), q).toBe(128);
+    for (const q of ["", "n.", "12a", "1.28", "+39 02 128", "conv_128", "128 128", "1234567890"]) expect(numberSearched(q), q).toBeNull();
+  });
+});
+
+describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 }, () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let deps: AlertDeps;
+  let pushService: Server;
+  let pushUrl: string;
+  const received: { path: string; body: Buffer }[] = [];
+  const browsers = new Map<string, ReturnType<typeof browser>>();
+  const log = createLogger("silent");
+  const sites: Record<string, string> = {};
+  interface Org { id: string; key: string; widgetId: string; assistantId: string }
+  let org: Org;
+  type Person = { id: string; token: string; name: string };
+
+  const req = (method: string, path: string, token?: string, body?: unknown) =>
+    app.request(path, {
+      method,
+      headers: { ...(token && [org?.key].includes(token) ? {} : { origin: ORIGIN }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  const json = async (res: Response | Promise<Response>, status: number) => {
+    const r = await res;
+    const text = await r.text();
+    expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  const admin = (method: string, path: string, body?: unknown, status = 200, token = org.key) => json(req(method, `/v1/admin${path}`, token, body), status);
+
+  const organization = async (name: string): Promise<Org> => {
+    const id = await createTenant(sql, name);
+    const k = generateAdminKey();
+    await insertAdminKey(sql, id, "bridge", k.hash, k.prefix);
+    const a = await admin("POST", "/assistants", { name: "Assistente", mainLanguage: "it", modelAlias: "standard", handoff: { enabled: true, message: "Un operatore ti risponderà.", url: null, label: null, confirm: false } }, 201, k.key);
+    const w = await admin("POST", "/widgets", { assistantId: a.id, name: "Sito main", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201, k.key);
+    return { id, key: k.key, widgetId: w.widget.id, assistantId: a.id };
+  };
+  const person = async (name: string, role = "agent", o: { org?: Org; sites?: string[] | null } = {}): Promise<Person> => {
+    const u = await createUser(sql, (o.org ?? org).id, { email: `${name.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}@example.org`, name, role: role as "agent", widgetScope: o.sites ?? null });
+    return { id: u!.id, name, token: (await redeemLoginCode(sql, await createLoginCode(sql, u!.id), 1, { ip: null, userAgent: null }))!.token };
+  };
+  /** Alerts on at this person's computer: their pushes reach the test's push service. */
+  const computer = async (p: Person) => {
+    browsers.set(p.name, browser(`${pushUrl}/${p.name}`));
+    await json(req("PUT", "/v1/admin/me/alerts/device", p.token, { subscription: browsers.get(p.name)!.subscription, language: "it" }), 200);
+  };
+  const conversation = async (widget = org.widgetId) => {
+    const token = (await json(req("POST", "/v1/sessions", undefined, { widgetId: widget, anonymousId: `visitor-${Math.random().toString(36).slice(2)}-abcdefghijkl` }), 201)).token as string;
+    return { token, conv: (await json(req("POST", "/v1/conversations", token, {}), 201)).id as string };
+  };
+  const ask = (v: { token: string; conv: string }) => json(req("POST", `/v1/conversations/${v.conv}/handoff`, v.token, {}), 200);
+  const request = async (widget = org.widgetId) => {
+    const v = await conversation(widget);
+    await ask(v);
+    return v;
+  };
+  const inCharge = async (who: Person, widget = org.widgetId) => {
+    const v = await request(widget);
+    await admin("POST", `/conversations/${v.conv}/assign`, {}, 200, who.token);
+    return v;
+  };
+  const says = (v: { token: string; conv: string }, content: string) => json(req("POST", `/v1/conversations/${v.conv}/messages`, v.token, { content }), 201);
+  const seen = async (who: Person, conv: string) => {
+    const [r] = await sql<{ at: Date }[]>`SELECT greatest(max(m.created_at), max(c.handoff_at), max(c.assigned_at), (SELECT max(created_at) FROM conversation_notes WHERE conversation_id = ${conv})) AS at FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id WHERE c.id = ${conv}`;
+    await json(req("POST", "/v1/admin/me/reads", who.token, { conversationId: conv, at: r!.at.toISOString() }), 200);
+  };
+  const shown = async (conv: string, token = org.key) => admin("GET", `/conversations/${conv}`, undefined, 200, token);
+  /** Closed by a person, from the page as it is now. */
+  const closes = async (who: Person, conv: string) => admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: (await shown(conv)).assignment }, 200, who.token);
+  const listed = async (conv: string, token: string, handoff = "any") =>
+    ((await admin("GET", `/conversations?handoff=${handoff}&limit=100`, undefined, 200, token)).items as Record<string, unknown>[]).find((i) => i.id === conv);
+  /** The alerts queued so far, delivered: who was told, of what. `due`: also those due later. */
+  const told = async (due = false) => {
+    received.length = 0;
+    await sql`UPDATE jobs SET run_after = now() ${due ? sql`, payload = payload || ${sql.json({ at: new Date().toISOString() })}` : sql``}
+      WHERE type = 'operator_alert' AND status = 'queued' ${due ? sql`` : sql`AND run_after <= now() + interval '1 second'`}`;
+    const worker = new JobWorker(sql, log, { operator_alert: (job) => deliverOperatorAlert(deps, job).then(() => {}) });
+    while (await worker.tick());
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert' AND status <> 'queued'`;
+    return received
+      .map((r) => {
+        const who = r.path.slice(1);
+        const p = browsers.get(who)!.open(r.body);
+        return { who, kind: p.kind as string, title: p.title as string, body: p.body as string, conversationId: p.conversationId as string, view: p.view as string };
+      })
+      .sort((a, b) => `${a.kind}${a.who}`.localeCompare(`${b.kind}${b.who}`));
+  };
+  const audit = async (conv: string) => sql<{ action: string; changes: unknown }[]>`SELECT action, changes FROM audit_log WHERE target_id = ${conv} ORDER BY at, id`;
+
+  beforeAll(async () => {
+    pushService = createServer((r, res) => {
+      const chunks: Buffer[] = [];
+      r.on("data", (c: Buffer) => chunks.push(c));
+      r.on("end", () => {
+        received.push({ path: r.url ?? "", body: Buffer.concat(chunks) });
+        res.writeHead(201).end();
+      });
+    });
+    await new Promise<void>((ok) => pushService.listen(0, "127.0.0.1", ok));
+    pushUrl = `http://127.0.0.1:${(pushService.address() as AddressInfo).port}`;
+    sql = createSql(DB!, 12);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assist.example.org", DEFAULT_LANGUAGE: "it", HANDOFFS_PER_HOUR_IP: "10000", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    s = createServices(cfg, { sql, log, models });
+    await s.bus.listen();
+    app = createApp(s);
+    deps = { sql, log, cfg, key: s.secretsKey };
+    org = await organization("Ente di prova");
+    sites.main = org.widgetId;
+    sites.second = (await admin("POST", "/widgets", { assistantId: org.assistantId, name: "Sito second", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget.id;
+  });
+
+  beforeEach(async () => {
+    await sql`UPDATE conversations SET mode = 'assistant', assignee_id = NULL, handoff_resolved_at = now() WHERE handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+    await sql`DELETE FROM console_users`;
+    await sql`DELETE FROM jobs WHERE type IN ('operator_alert', 'operator_escalation', 'deliver_webhook')`;
+    browsers.clear();
+  });
+
+  afterAll(async () => {
+    pushService?.close();
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(1000);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
+  describe("the number", () => {
+    const numberOf = async (conv: string) => (await sql<{ number: number }[]>`SELECT number FROM request_numbers WHERE conversation_id = ${conv}`)[0]?.number ?? null;
+
+    it("is given when a person is asked for or joins, one count per organization, and stays with the conversation", async () => {
+      const mine = await organization("Ente nuovo");
+      const quiet = await conversation(mine.widgetId);
+      expect((await admin("GET", `/conversations/${quiet.conv}`, undefined, 200, mine.key)).requestNumber).toBeNull();
+      const [a, b] = [await request(mine.widgetId), await request(mine.widgetId)];
+      // A person who joins unasked starts one too, and is told its number in the answer.
+      expect((await admin("POST", `/conversations/${quiet.conv}/assign`, {}, 200, mine.key)).requestNumber).toBe(3);
+      expect([await numberOf(a.conv), await numberOf(b.conv)]).toEqual([1, 2]);
+      // Closed and asked for again: the same.
+      await admin("POST", `/conversations/${a.conv}/release`, { resolve: true }, 200, mine.key);
+      await ask(a);
+      expect((await admin("GET", `/conversations/${a.conv}`, undefined, 200, mine.key)).requestNumber).toBe(1);
+      // Deleted, also the last one: its number is not given again.
+      await admin("DELETE", `/conversations/${quiet.conv}`, undefined, 204, mine.key);
+      expect(await numberOf((await request(mine.widgetId)).conv)).toBe(4);
+      // Another organization counts on its own.
+      const other = await organization("Altro ente");
+      expect(await numberOf((await request(other.widgetId)).conv)).toBe(1);
+    });
+
+    it("requests at the same moment get one each; one rolled back takes none; organizations do not wait for each other", async () => {
+      const mine = await organization("Ente affollato");
+      const all = await Promise.all(Array.from({ length: 12 }, () => conversation(mine.widgetId)));
+      await Promise.all(all.map(ask));
+      expect((await Promise.all(all.map((v) => numberOf(v.conv)))).sort((x, y) => x! - y!)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+
+      const [undone, next, elsewhere] = [await conversation(mine.widgetId), await conversation(mine.widgetId), await conversation()];
+      const start = (conv: string) => sql.unsafe(`UPDATE conversations SET handoff_at = now() WHERE id = '${conv}'`);
+      let release!: () => void;
+      const held = new Promise<void>((ok) => (release = ok));
+      let begun!: () => void;
+      const started = new Promise<void>((ok) => (begun = ok));
+      const first = sql.begin(async (tx) => {
+        await tx`UPDATE conversations SET handoff_at = now() WHERE id = ${undone.conv}`;
+        expect((await tx`SELECT number FROM request_numbers WHERE conversation_id = ${undone.conv}`)[0]!.number).toBe(13);
+        begun();
+        await held;
+        throw new Error("undone");
+      });
+      await started;
+      let done = false;
+      const second = start(next.conv).then(() => (done = true));
+      // Another organization's goes through while the first still holds its own count.
+      await start(elsewhere.conv);
+      expect(await numberOf(elsewhere.conv)).not.toBeNull();
+      await new Promise((ok) => setTimeout(ok, 200));
+      expect(done, "the same organization's waits for the first").toBe(false);
+      release();
+      await expect(first).rejects.toThrow("undone");
+      await second;
+      expect(await numberOf(undone.conv)).toBeNull();
+      expect(await numberOf(next.conv)).toBe(13);
+    });
+
+    it("the migration numbers the requests there are, oldest first, also those started or deleted while it runs", async () => {
+      const mine = await organization("Ente di prima");
+      const [young, old, gone, late, next] = await Promise.all(Array.from({ length: 5 }, () => conversation(mine.widgetId)));
+      // As the previous version left them: no table, no trigger.
+      await sql.unsafe("DROP TRIGGER conversations_request_number ON conversations; DROP TABLE request_numbers, request_counters");
+      const asked = (conv: string, days: number) => sql`UPDATE conversations SET handoff_at = now() - make_interval(days => ${days}) WHERE id = ${conv}`;
+      await asked(gone!.conv, 20);
+      await asked(old!.conv, 9);
+      await asked(young!.conv, 1);
+      const file = readFileSync(new URL("../migrations/109_request_number_notes.sql", import.meta.url), "utf8");
+      const lock = file.indexOf("LOCK TABLE console_users");
+      expect(lock).toBeGreaterThan(0);
+      await sql.begin(async (tx) => {
+        await tx.unsafe(file.slice(0, lock)).simple();
+        // Meanwhile a server of the previous version goes on: one more request, the oldest of all, and one deleted.
+        await asked(late!.conv, 30);
+        await sql`DELETE FROM conversations WHERE id = ${gone!.conv}`;
+        await tx.unsafe(file.slice(lock)).simple();
+      });
+      expect([await numberOf(old!.conv), await numberOf(young!.conv), await numberOf(late!.conv), await numberOf(next!.conv)]).toEqual([2, 3, 4, null]);
+      expect(await numberOf(gone!.conv)).toBeNull();
+      // The previous version writes only the time of the request.
+      await asked(next!.conv, 0);
+      expect(await numberOf(next!.conv)).toBe(5);
+    });
+
+    it("finds the request by its number, in the caller's organization only", async () => {
+      const v = await request();
+      const n = await numberOf(v.conv);
+      const find = async (q: string, key = org.key) => ((await admin("GET", `/conversations?q=${encodeURIComponent(q)}`, undefined, 200, key)).items as { id: string }[]).map((i) => i.id);
+      for (const q of [`${n}`, `#${n}`, `n. ${n}`]) expect(await find(q), q).toContain(v.conv);
+      expect(await find(`#${n! + 1000}`)).toEqual([]);
+      const other = await organization("Ente lontano");
+      expect(await find(`#${n}`, other.key)).toEqual([]);
+      const counts = await admin("GET", `/conversations/counts?q=${encodeURIComponent(`#${n}`)}`);
+      expect(counts).toMatchObject({ waiting: 1 });
+    });
+
+    it("goes to the team's webhooks and exports, never to the visitor", async () => {
+      await admin("POST", "/webhooks", { url: "https://hooks.example.org/x", events: ["handoff.requested", "handoff.expired", "handoff.cancelled"] }, 201);
+      const v = await request();
+      const n = await numberOf(v.conv);
+      await json(req("POST", `/v1/conversations/${v.conv}/handoff/cancel`, v.token, {}), 200);
+      const w = await request();
+      await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${w.conv}`;
+      const expired = (await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${w.conv}`).length;
+      await expireWaits({ sql, bus: s.bus, log });
+      const sent = (await sql<{ payload: { event: string; body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' AND tenant_id = ${org.id}`).map((j) => JSON.parse(j.payload.body));
+      const about = (type: string, conv: string) => sent.find((e) => e.type === type && e.data.conversation.id === conv)?.data;
+      expect(about("handoff.requested", v.conv)).toMatchObject({ requestNumber: n });
+      expect(about("handoff.cancelled", v.conv)).toMatchObject({ requestNumber: n });
+      if (expired) expect(about("handoff.expired", w.conv)).toMatchObject({ requestNumber: n! + 1 });
+      // What the visitor's page reads.
+      const page = [await json(req("GET", `/v1/conversations/${v.conv}`, v.token), 200), await json(req("GET", "/v1/conversations", v.token), 200), await sql`SELECT data FROM conversation_events WHERE conversation_id = ${v.conv}`];
+      expect(JSON.stringify(page)).not.toMatch(/requestNumber|request_number/);
+      const [line] = (await (await req("GET", `/v1/admin/conversations/export?subjectId=${encodeURIComponent((await shown(v.conv)).subjectId)}`, org.key)).text()).trim().split("\n");
+      expect(JSON.parse(line!)).toMatchObject({ id: v.conv, requestNumber: n });
+    });
+  });
+
+  describe("passing a request to a colleague", () => {
+    it("with no group at all: it is theirs at once, with the note; the visitor reads who answers", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await inCharge(anna);
+      const before = await shown(v.conv);
+      const after = await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id, note: `Chiede del bollo ${SECRET}`, ifHandledBy: anna.id }, 200, anna.token);
+      expect(after).toMatchObject({ mode: "human", assignee: { id: bruno.id }, requestNumber: before.requestNumber, team: null, passed: { by: "Anna", opened: false } });
+      expect(after.assignment).not.toBe(before.assignment);
+      expect(await listed(v.conv, bruno.token, "active")).toMatchObject({ passed: { by: "Anna", opened: false } });
+      expect((await admin("GET", `/conversations/${v.conv}/teams`)).at(-1)).toMatchObject({ kind: "passed", actor: { id: anna.id, name: "Anna" }, to: { id: bruno.id, name: "Bruno" }, note: `Chiede del bollo ${SECRET}` });
+      const visitor = await json(req("GET", `/v1/conversations/${v.conv}`, v.token), 200);
+      expect(visitor).toMatchObject({ mode: "human", agentName: "Bruno" });
+      expect(JSON.stringify([visitor, await json(req("GET", `/v1/conversations/${v.conv}/messages`, v.token), 200), await sql`SELECT data FROM conversation_events WHERE conversation_id = ${v.conv}`])).not.toContain(SECRET);
+      // The page Anna read before no longer closes it.
+      await json(req("POST", `/v1/admin/conversations/${v.conv}/release`, anna.token, { resolve: true, ifAssignment: before.assignment }), 409);
+      // The audit log says who and where, and how long the note was.
+      const entry = (await audit(v.conv)).find((e) => e.action.includes("transfer"))!;
+      expect(entry.changes).toMatchObject({ userId: bruno.id, noteCharacters: `Chiede del bollo ${SECRET}`.length });
+      expect(JSON.stringify(await audit(v.conv))).not.toContain(SECRET);
+      // Opened: whoever passed it reads so.
+      await seen(bruno, v.conv);
+      expect(await listed(v.conv, anna.token)).toMatchObject({ passed: { by: "Anna", opened: true } });
+    });
+
+    it("one still waiting passes too, in its group, and nobody else can lose it", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const team = await admin("POST", "/teams", { name: "Tributi", description: "", hours: null, contacts: null, memberIds: [anna.id] }, 201);
+      try {
+        const v = await request();
+        await sql`UPDATE conversations SET team_id = ${team.id} WHERE id = ${v.conv}`;
+        expect(await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token)).toMatchObject({ mode: "human", assignee: { id: bruno.id }, team: { id: team.id } });
+        expect((await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${v.conv}`).length).toBe(0);
+        // Answering counts as opening it.
+        await admin("POST", `/conversations/${v.conv}/reply`, { content: "Eccomi" }, 201, bruno.token);
+        expect((await shown(v.conv)).passed).toMatchObject({ opened: true });
+        // Taken over again by themselves: no longer «passed».
+        await admin("POST", `/conversations/${v.conv}/assign`, { force: true }, 200, anna.token);
+        expect((await shown(v.conv)).passed).toBeUndefined();
+      } finally {
+        await admin("DELETE", `/teams/${team.id}`, undefined, 204);
+      }
+    });
+
+    it("only to somebody who may answer it, and only while it is open and as the caller saw it", async () => {
+      const [anna, bruno, viewer, elsewhere, gone] = [await person("Anna"), await person("Bruno"), await person("Vera", "viewer"), await person("Elio", "agent", { sites: [sites.second!] }), await person("Gina")];
+      await admin("PATCH", `/users/${gone.id}`, { disabled: true });
+      const other = await organization("Ente estraneo");
+      const stranger = await person("Sara", "agent", { org: other });
+      const v = await inCharge(anna);
+      const before = await shown(v.conv);
+      const pass = async (body: Record<string, unknown>, status: number, token = anna.token) => (await admin("POST", `/conversations/${v.conv}/transfer`, body, status, token)).error;
+      for (const who of [viewer.id, elsewhere.id, gone.id, stranger.id, "usr_nobody"]) expect((await pass({ userId: who }, 400)).details, who).toMatchObject({ reason: "person_cannot_answer" });
+      expect((await pass({ userId: anna.id }, 400)).details).toMatchObject({ reason: "same_person" });
+      expect((await pass({ userId: bruno.id }, 400, bruno.token)).details).toMatchObject({ reason: "same_person" });
+      await pass({ userId: bruno.id, teamId: null }, 400);
+      await pass({ note: "a chi?" }, 400);
+      expect((await pass({ userId: bruno.id, ifHandledBy: bruno.id }, 409)).details).toMatchObject({ reason: "already_handled" });
+      await pass({ userId: bruno.id }, 403, viewer.token);
+      expect(await shown(v.conv)).toMatchObject({ assignment: before.assignment, assignee: { id: anna.id } });
+      await closes(anna, v.conv);
+      expect((await pass({ userId: bruno.id }, 409)).details).toMatchObject({ reason: "not_open" });
+      expect((await sql`SELECT 1 FROM team_events WHERE conversation_id = ${v.conv} AND kind = 'passed'`).length).toBe(0);
+    });
+
+    it("tells who gets it, who had it, and, not opened in time, whoever passed it and the others", async () => {
+      const [anna, bruno, carla] = [await person("Anna"), await person("Bruno"), await person("Carla")];
+      for (const p of [anna, bruno, carla]) await computer(p);
+      const v = await inCharge(anna);
+      const n = (await shown(v.conv)).requestNumber;
+      await told();
+      await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id, note: SECRET }, 200, anna.token);
+      expect(await told()).toEqual([{ who: "Bruno", kind: "passed", title: "Un collega ti ha passato una richiesta", body: `n. ${n} · Sito main`, conversationId: v.conv, view: "mine" }]);
+      // Not opened: those who may answer it, Anna among them; not Bruno.
+      const later = await told(true);
+      expect(later.map((a) => [a.who, a.kind])).toEqual([["Anna", "unopened"], ["Carla", "unopened"]]);
+      expect(JSON.stringify(later)).not.toContain(SECRET);
+      // Opened in time: nobody.
+      await admin("POST", `/conversations/${v.conv}/transfer`, { userId: carla.id }, 200, bruno.token);
+      expect((await told()).map((a) => [a.who, a.kind])).toEqual([["Carla", "passed"]]);
+      await seen(carla, v.conv);
+      expect(await told(true)).toEqual([]);
+      // Passed on by a third person, and taken over: who had it is told.
+      await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+      expect((await told()).map((a) => [a.who, a.kind])).toEqual([["Bruno", "passed"], ["Carla", "taken"]]);
+      await admin("POST", `/conversations/${v.conv}/assign`, { force: true }, 200, carla.token);
+      expect((await told()).map((a) => [a.who, a.kind])).toEqual([["Bruno", "taken"]]);
+      // Closed by a colleague: told as well; by oneself: not.
+      await closes(anna, v.conv);
+      expect((await told()).map((a) => [a.who, a.kind])).toEqual([["Carla", "taken"]]);
+      const w = await inCharge(anna);
+      await told();
+      await closes(anna, w.conv);
+      expect(await told()).toEqual([]);
+      // Taken back before the alert went: it does not say that it is theirs.
+      const x = await inCharge(anna);
+      await told();
+      await admin("POST", `/conversations/${x.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+      await admin("POST", `/conversations/${x.conv}/assign`, { force: true }, 200, anna.token);
+      expect((await told(true)).map((a) => [a.who, a.kind])).toEqual([["Bruno", "taken"]]);
+    });
+
+    it("to somebody removed at that moment: refused, and the request stays with who has it", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await inCharge(anna);
+      let commit!: () => void;
+      const held = new Promise<void>((ok) => (commit = ok));
+      let removed!: () => void;
+      const started = new Promise<void>((ok) => (removed = ok));
+      const removal = sql.begin(async (tx) => {
+        await tx`DELETE FROM console_users WHERE id = ${bruno.id}`;
+        removed();
+        await held;
+      });
+      await started;
+      const passing = json(req("POST", `/v1/admin/conversations/${v.conv}/transfer`, anna.token, { userId: bruno.id }), 400);
+      await new Promise((ok) => setTimeout(ok, 300));
+      commit();
+      await removal;
+      expect((await passing).error.details).toMatchObject({ reason: "person_cannot_answer" });
+      expect(await shown(v.conv)).toMatchObject({ mode: "human", assignee: { id: anna.id } });
+    });
+
+    it("«No reminder»: nobody is told that it is not open; the row still says so", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      for (const p of [anna, bruno]) await computer(p);
+      const saved = await admin("GET", "/handoff-mail");
+      await admin("PUT", "/handoff-mail", { addresses: saved.addresses, reminderMinutes: null });
+      try {
+        const v = await inCharge(anna);
+        await told();
+        await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+        expect((await told(true)).map((a) => [a.who, a.kind])).toEqual([["Bruno", "passed"]]);
+        expect((await shown(v.conv)).passed).toMatchObject({ opened: false });
+      } finally {
+        await admin("PUT", "/handoff-mail", { addresses: saved.addresses, reminderMinutes: saved.reminderMinutes });
+      }
+    });
+
+    it("disabled or removed right after: it goes back to its queue, and its history says so", async () => {
+      const [anna, bruno, carla] = [await person("Anna"), await person("Bruno"), await person("Carla")];
+      for (const [who, leave] of [[bruno, (id: string) => admin("PATCH", `/users/${id}`, { disabled: true })], [carla, (id: string) => admin("DELETE", `/users/${id}`, undefined, 204)]] as const) {
+        const v = await inCharge(anna);
+        await admin("POST", `/conversations/${v.conv}/transfer`, { userId: who.id }, 200, anna.token);
+        await leave(who.id);
+        expect(await returnLeftRequests({ sql, bus: s.bus, log })).toBe(1);
+        expect(await shown(v.conv)).toMatchObject({ mode: "assistant", assignee: null });
+        expect((await admin("GET", `/conversations/${v.conv}/teams`)).map((e: { kind: string; to?: { name: string } }) => [e.kind, e.to?.name])).toEqual([["passed", who.name], ["returned", who.name]]);
+      }
+    });
+
+    it("lists the colleagues who may answer: who is there, and how many requests each one has", async () => {
+      const [anna, bruno, carla] = [await person("Anna"), await person("Bruno"), await person("Carla")];
+      await person("Vera", "viewer");
+      await person("Elio", "agent", { sites: [sites.second!] });
+      await sql`UPDATE console_users SET away_since = now() WHERE id = ${bruno.id}`;
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '3 hours' WHERE user_id = ${anna.id}`;
+      const v = await inCharge(bruno);
+      await inCharge(bruno);
+      expect(await admin("GET", `/conversations/${v.conv}/colleagues`)).toEqual([
+        { id: carla.id, name: "Carla", state: "available", handling: 0 },
+        { id: bruno.id, name: "Bruno", state: "away", handling: 2 },
+        { id: anna.id, name: "Anna", state: "offline", handling: 0 },
+      ]);
+    });
+
+    it("the console offers it only where somebody else answers", async () => {
+      const small = await organization("Ente piccolo");
+      const alone = await person("Anna", "agent", { org: small });
+      const colleagues = async (who: Person) => (await admin("GET", "/me", undefined, 200, who.token)).colleagues;
+      const viewer = await person("Vera", "viewer", { org: small });
+      expect(await colleagues(alone)).toBe(false);
+      const bruno = await person("Bruno", "agent", { org: small });
+      expect([await colleagues(alone), await colleagues(viewer)]).toEqual([true, false]);
+      await admin("PATCH", `/users/${bruno.id}`, { disabled: true }, 200, small.key);
+      expect(await colleagues(alone)).toBe(false);
+    });
+  });
+
+  describe("notes among colleagues", () => {
+    it("are written at any time and read by the team, and never leave it", async () => {
+      await admin("POST", "/webhooks", { url: "https://hooks.example.org/y", events: ["handoff.requested", "message.received", "conversation.resolved"] }, 201).catch(() => null);
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await conversation();
+      const write = (who: Person, content: string, more: object = {}) => admin("POST", `/conversations/${v.conv}/notes`, { content, ...more }, 201, who.token);
+      await write(anna, `${SECRET} prima di ogni richiesta`);
+      await ask(v);
+      await admin("POST", `/conversations/${v.conv}/assign`, {}, 200, anna.token);
+      await write(bruno, `${SECRET} mentre risponde Anna`);
+      await says(v, "Grazie");
+      await closes(anna, v.conv);
+      const last = await write(anna, `${SECRET} dopo la chiusura`);
+      expect(last).toMatchObject({ author: { id: anna.id, name: "Anna" }, content: `${SECRET} dopo la chiusura`, mentions: [], deletable: true });
+      const notes = await admin("GET", `/conversations/${v.conv}/notes`, undefined, 200, bruno.token);
+      expect(notes.map((n: { content: string; deletable: boolean }) => [n.content, n.deletable])).toEqual([[`${SECRET} prima di ogni richiesta`, false], [`${SECRET} mentre risponde Anna`, true], [`${SECRET} dopo la chiusura`, false]]);
+      // Nothing about the request changed.
+      expect(await shown(v.conv)).toMatchObject({ mode: "assistant", handoffRequestedAt: expect.any(String) });
+      // Asked again: the request's webhook, with its transcript and summary, is written now.
+      await ask(v);
+      const subject = (await shown(v.conv)).subjectId as string;
+      const file = async (q: string) => (await req("GET", `/v1/admin/conversations/export?${q}`, org.key)).text();
+      const out = {
+        visitor: [await json(req("GET", `/v1/conversations/${v.conv}`, v.token), 200), await json(req("GET", `/v1/conversations/${v.conv}/messages`, v.token), 200)],
+        events: await sql`SELECT * FROM conversation_events WHERE conversation_id = ${v.conv}`,
+        messages: [await admin("GET", `/conversations/${v.conv}/messages`), await sql`SELECT * FROM messages WHERE conversation_id = ${v.conv}`],
+        jobs: await sql`SELECT * FROM jobs`,
+        exports: [await file("days=30"), await file("days=30&format=csv"), await file(`subjectId=${encodeURIComponent(subject)}`)],
+        audit: await sql`SELECT * FROM audit_log`,
+      };
+      for (const [where, what] of Object.entries(out)) expect(JSON.stringify(what), where).not.toContain(SECRET);
+      expect(out.exports[2]).toContain(v.conv);
+      expect((await audit(v.conv)).filter((e) => e.action.includes("notes")).map((e) => e.changes)).toContainEqual({ characters: `${SECRET} dopo la chiusura`.length });
+      // Gone with the conversation.
+      await admin("DELETE", `/conversations/${v.conv}`, undefined, 204);
+      expect((await sql`SELECT 1 FROM conversation_notes WHERE conversation_id = ${v.conv}`).length).toBe(0);
+    });
+
+    it("a data access export says how many there are about that visitor", async () => {
+      const anna = await person("Anna");
+      const [v, w] = [await request(), await request()];
+      for (const conv of [v.conv, v.conv, w.conv]) await admin("POST", `/conversations/${conv}/notes`, { content: "Sentito al telefono" }, 201, anna.token);
+      const notes = async (conv: string, format = "ndjson") =>
+        (await req("GET", `/v1/admin/conversations/export?format=${format}&subjectId=${encodeURIComponent((await shown(conv)).subjectId)}`, org.key)).headers.get("internal-notes");
+      expect([await notes(v.conv), await notes(v.conv, "csv"), await notes(w.conv), await notes((await request()).conv)]).toEqual(["2", "2", "1", "0"]);
+      // Only for one visitor's data.
+      expect((await req("GET", "/v1/admin/conversations/export?days=30", org.key)).headers.get("internal-notes")).toBeNull();
+    });
+
+    it("name colleagues who may answer: they are told without the text, and their list says so until they have read it", async () => {
+      const [anna, bruno, carla, viewer] = [await person("Anna"), await person("Bruno"), await person("Carla"), await person("Vera", "viewer")];
+      for (const p of [anna, bruno, carla]) await computer(p);
+      const v = await inCharge(anna);
+      await seen(bruno, v.conv);
+      await told();
+      const refused = await admin("POST", `/conversations/${v.conv}/notes`, { content: "Vedi tu?", mentionIds: [viewer.id] }, 400, anna.token);
+      expect(refused.error.details).toMatchObject({ reason: "person_cannot_answer" });
+      const note = await admin("POST", `/conversations/${v.conv}/notes`, { content: `Vedi tu? ${SECRET}`, mentionIds: [bruno.id, anna.id, bruno.id] }, 201, anna.token);
+      expect(note.mentions).toEqual([{ id: anna.id, name: "Anna" }, { id: bruno.id, name: "Bruno" }]);
+      const n = (await shown(v.conv)).requestNumber;
+      expect(await told()).toEqual([{ who: "Bruno", kind: "mention", title: "Un collega ti ha menzionato in una nota", body: `n. ${n} · Sito main`, conversationId: v.conv, view: "waiting" }]);
+      expect(await listed(v.conv, bruno.token)).toMatchObject({ mentioned: true });
+      expect((await listed(v.conv, carla.token))!.mentioned).toBeUndefined();
+      expect((await listed(v.conv, org.key))!.mentioned).toBeUndefined();
+      await seen(bruno, v.conv);
+      expect((await listed(v.conv, bruno.token))!.mentioned).toBeUndefined();
+      // Deleted before the alert goes: nobody is told.
+      const second = await admin("POST", `/conversations/${v.conv}/notes`, { content: "Anche tu", mentionIds: [carla.id] }, 201, anna.token);
+      await admin("DELETE", `/conversations/${v.conv}/notes/${second.id}`, undefined, 204, anna.token);
+      expect(await told()).toEqual([]);
+      expect((await listed(v.conv, carla.token))!.mentioned).toBeUndefined();
+    });
+
+    it("mask personal data when the assistant does, and hold at most 2000 characters", async () => {
+      const anna = await person("Anna");
+      const v = await request();
+      const write = (content: string, status = 201) => admin("POST", `/conversations/${v.conv}/notes`, { content }, status, anna.token);
+      expect((await write("Scrivere a mario.rossi@example.org")).content).toContain("mario.rossi@example.org");
+      await admin("PATCH", `/assistants/${org.assistantId}`, { redactPii: true });
+      try {
+        expect((await write("Scrivere a mario.rossi@example.org")).content).toBe("Scrivere a [email]");
+      } finally {
+        await admin("PATCH", `/assistants/${org.assistantId}`, { redactPii: false });
+      }
+      await write("x".repeat(2000));
+      await write("x".repeat(2001), 400);
+      await write("   ", 400);
+    });
+
+    it("are read by who reads conversations, written by who answers, deleted by their author or an administrator, on one's own sites", async () => {
+      const [anna, bruno, reader, viewer, boss, elsewhere] = [await person("Anna"), await person("Bruno"), await person("Lina", "editor"), await person("Vera", "viewer"), await person("Olga", "admin"), await person("Elio", "agent", { sites: [sites.second!] })];
+      const v = await request();
+      const path = `/conversations/${v.conv}/notes`;
+      const [one, two] = [await admin("POST", path, { content: "una" }, 201, anna.token), await admin("POST", path, { content: "due" }, 201, anna.token)];
+      expect(await admin("GET", path, undefined, 200, reader.token)).toHaveLength(2);
+      await admin("GET", path, undefined, 403, viewer.token);
+      await admin("POST", path, { content: "tre" }, 403, reader.token);
+      await admin("DELETE", `${path}/${one.id}`, undefined, 403, reader.token);
+      await admin("GET", `/conversations/${v.conv}/colleagues`, undefined, 403, reader.token);
+      await admin("DELETE", `${path}/${one.id}`, undefined, 404, bruno.token);
+      for (const [method, body] of [["GET", undefined], ["POST", { content: "tre" }]] as const) await admin(method, path, body, 404, elsewhere.token);
+      await admin("DELETE", `${path}/${one.id}`, undefined, 404, elsewhere.token);
+      const other = await organization("Ente vicino");
+      await admin("GET", path, undefined, 404, other.key);
+      await admin("DELETE", `${path}/${one.id}`, undefined, 404, other.key);
+      // A note of one conversation is not reached through another's.
+      await admin("DELETE", `/conversations/${(await request()).conv}/notes/${one.id}`, undefined, 404, anna.token);
+      await admin("DELETE", `${path}/${one.id}`, undefined, 204, anna.token);
+      await admin("DELETE", `${path}/${two.id}`, undefined, 204, boss.token);
+      expect(await admin("GET", path)).toEqual([]);
+      // A removed person's notes stay, under their name.
+      await admin("POST", path, { content: "quattro", mentionIds: [bruno.id] }, 201, anna.token);
+      await admin("DELETE", `/users/${anna.id}`, undefined, 204);
+      await admin("DELETE", `/users/${bruno.id}`, undefined, 204);
+      expect(await admin("GET", path)).toMatchObject([{ author: { id: anna.id, name: "Anna" }, content: "quattro", mentions: [] }]);
+    });
+  });
+
+  describe("a request in charge", () => {
+    it("says since when the visitor waits for an answer; the greeting sent by itself is none", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await request();
+      expect((await shown(v.conv)).unansweredSince).toBeNull();
+      const taken = await admin("POST", `/conversations/${v.conv}/assign`, {}, 200, anna.token);
+      expect((await sql`SELECT 1 FROM messages WHERE conversation_id = ${v.conv} AND author_name = 'Anna'`).length, "she said hello").toBe(1);
+      expect(taken.unansweredSince).toBe(taken.handoffRequestedAt);
+      await admin("POST", `/conversations/${v.conv}/reply`, { content: "Eccomi" }, 201, anna.token);
+      expect((await shown(v.conv)).unansweredSince).toBeNull();
+      const first = await says(v, "Ho un'altra domanda");
+      await says(v, "C'è qualcuno?");
+      const since = (await shown(v.conv)).unansweredSince;
+      const [m] = await sql<{ created_at: Date }[]>`SELECT created_at FROM messages WHERE id = ${first.id ?? first.message?.id}`;
+      expect(since).toBe(m!.created_at.toISOString());
+      // Passed on, the visitor has waited just as long.
+      await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+      expect((await shown(v.conv)).unansweredSince).toBe(since);
+      await closes(bruno, v.conv);
+      expect((await shown(v.conv)).unansweredSince).toBeNull();
+    });
+
+    it("tells only the person who has it that there is something they have not read", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await inCharge(anna);
+      const unread = async (token: string) => (await listed(v.conv, token))!.unread;
+      expect(await unread(anna.token)).toBeUndefined();
+      await says(v, "Buongiorno");
+      expect(await unread(anna.token)).toBe(true);
+      // A colleague and a key read nothing about it, and nothing about what Anna has read.
+      expect(await unread(bruno.token)).toBeUndefined();
+      expect(await unread(org.key)).toBeUndefined();
+      await seen(anna, v.conv);
+      expect(await unread(anna.token)).toBeUndefined();
+      // Read, not answered: the visitor still waits.
+      expect((await listed(v.conv, anna.token))!.unansweredSince).not.toBeNull();
+      await says(v, "C'è qualcuno?");
+      expect(await unread(anna.token)).toBe(true);
+      // Bruno's now, who has read nothing of it.
+      await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+      expect([await unread(anna.token), await unread(bruno.token)]).toEqual([undefined, true]);
+      expect(await listed(v.conv, bruno.token)).toMatchObject({ requestNumber: expect.any(Number) });
+    });
+  });
+});

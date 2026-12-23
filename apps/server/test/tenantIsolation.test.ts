@@ -43,7 +43,7 @@ type Kind =
   | "assistant" | "widget" | "channelWidget" | "source" | "answersSource" | "document" | "answer" | "suggestion" | "action"
   | "webhook" | "key" | "user" | "passkey" | "topic" | "mcp" | "connection" | "reply" | "eval" | "evalCase" | "evalRun"
   | "playbook" | "conversation" | "channelConversation" | "attachment" | "outgoing" | "run" | "message" | "memory"
-  | "team" | "supportGrant" | "recovery" | "tenant" | "platformObject"
+  | "team" | "note" | "supportGrant" | "recovery" | "tenant" | "platformObject"
   | "subject" | "version" | "alias";
 
 /** The kind of a path parameter, by the collection before it. */
@@ -54,7 +54,7 @@ const OF: Record<string, Kind> = {
   conversations: "conversation", attachments: "attachment", outgoing: "outgoing", runs: "run", messages: "message", memories: "memory",
   articles: "document", channels: "channelWidget", subjects: "subject", versions: "version", "model-orders": "alias",
   teams: "team", support: "supportGrant", "support-grants": "supportGrant", tenants: "tenant", operators: "platformObject",
-  recoveries: "recovery",
+  recoveries: "recovery", notes: "note",
 };
 
 /** Routes whose id must be of a narrower kind than its collection says (a channel widget, an answers source). */
@@ -84,7 +84,7 @@ const NOT_AN_ORGANISATIONS: Partial<Record<Kind, string>> = {
 const FIELD: Record<string, Kind> = {
   assistantId: "assistant", widgetId: "widget", sourceId: "source", sourceIds: "source", feedSourceId: "source", actionIds: "action",
   mcpServerIds: "mcp", playbookIds: "playbook", attachmentIds: "attachment", connectionId: "connection", targetId: "assistant", actorId: "user",
-  teamId: "team", teamIds: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
+  teamId: "team", teamIds: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", mentionIds: "user", userId: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
   "PUT /v1/admin/sources/{id}/answers id": "answer",
@@ -378,6 +378,8 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const conv = await send(side, "visitor", "POST", "/v1/conversations", { body: {} });
     expect(conv.status, conv.text).toBe(201);
     ids.conversation = JSON.parse(conv.text).id;
+    // A note among colleagues beside it, where the app has them.
+    if (hasRoute("POST /v1/admin/conversations/{id}/notes")) ids.note = (await ok(side, "POST", `/conversations/${ids.conversation}/notes`, { content: `Called ${M} back` })).id;
     // A file in the conversation, as an upload leaves it (the extractive model reads none, so it is stored directly).
     ids.attachment = made("att");
     await c.sql`INSERT INTO attachments (id, tenant_id, conversation_id, media_type, name, size, data)
@@ -784,14 +786,14 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const walked = routes.filter((r) => !isPlatform(r) && namesAnObject(r));
     // The visitor's calls first, then the console's, then what deletes, the deepest first; after a delete, what it
     // removed is not asked for again.
-    const LAST: Kind[] = ["document", "answer", "attachment", "evalCase", "passkey", "memory", "conversation", "evalRun", "eval", "team", "widget", "channelWidget", "assistant"];
+    const LAST: Kind[] = ["document", "answer", "attachment", "evalCase", "passkey", "memory", "note", "conversation", "evalRun", "eval", "team", "widget", "channelWidget", "assistant"];
     const order = (r: WalkedRoute) => {
       if (r.method !== "delete") return r.auth === "session" ? 0 : 1;
       const k = paramKind(r, r.params.at(-1)!.name, r.params.at(-1)!.of)!;
       return 1000 + (r.auth === "session" ? 0 : 100) + (LAST.includes(k) ? LAST.indexOf(k) * 10 : 500);
     };
     const gone = new Set<string>();
-    const KIDS: Record<string, Kind[]> = { conversations: ["run", "message", "attachment"], sources: ["document", "answer"], assistants: ["suggestion", "eval", "evalCase", "evalRun"], evals: ["evalCase", "evalRun"], widgets: ["conversation", "run", "message", "attachment"] };
+    const KIDS: Record<string, Kind[]> = { conversations: ["run", "message", "attachment", "note"], sources: ["document", "answer"], assistants: ["suggestion", "eval", "evalCase", "evalRun"], evals: ["evalCase", "evalRun"], widgets: ["conversation", "run", "message", "attachment"] };
     let resumed = false;
     // Within one kind, the longer path first: `/sources/{id}/documents` before `/sources/{id}`.
     for (const r of [...walked].sort((x, y) => order(x) - order(y) || y.path.length - x.path.length)) {

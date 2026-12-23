@@ -640,28 +640,36 @@ export const TeamOrder = z.object({ ids: z.array(Id).min(1).max(MAX_TEAMS) });
  * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal, or (1.0.56,
  * with `from`) changed to it the group their request had gone to by itself; `assigned` (1.0.56), the request went to `team` by
  * itself (`auto`), `note` being the topic that showed it, if one did; `transferred`, a person (`actor`) moved it from `from` to
- * `team` (null: the general queue) with `note`. Names are as they were then.
+ * `team` (null: the general queue) with `note`; `passed` (1.0.58), a person passed it to colleague `to` with `note`, in the
+ * same group; `returned` (1.0.58), it went back to the queue of `team` by itself, as `to`, who had it, may no longer answer.
+ * Names are as they were then.
  */
 export const TeamEvent = z.object({
   id: Id,
-  kind: z.enum(["proposed", "chosen", "assigned", "transferred"]),
+  kind: z.enum(["proposed", "chosen", "assigned", "transferred", "passed", "returned"]),
   team: z.object({ id: Id, name: z.string() }).nullable(),
   from: z.object({ id: Id, name: z.string() }).nullable(),
   /** With `chosen`: the group proposed then, if any. */
   proposedTeamId: Id.nullable(),
   actor: z.object({ id: Id.nullable(), name: z.string() }).nullable(),
+  /** With `passed` and `returned` (1.0.58): the person it was passed to, or who had it. */
+  to: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
   note: z.string().nullable(),
   at: Timestamp,
 });
 export type TeamEvent = z.infer<typeof TeamEvent>;
 
 /**
- * POST /v1/admin/conversations/{id}/transfer: the open request goes to group `teamId` (null: the general queue), with a
- * note the next group reads. Taken by a person, it leaves them and waits in that group's queue, and the visitor reads that
- * it moved. 409 `not_open` without an open request, 400 `same_team` to its own group.
+ * POST /v1/admin/conversations/{id}/transfer: the open request goes to group `teamId` (null: the general queue) or, 1.0.58,
+ * to colleague `userId`, with a note whoever gets it reads: one of the two. To a group: taken by a person, it leaves them
+ * and waits in that group's queue, and the visitor reads that it moved. To a colleague: it is theirs at once, in the group
+ * it is in, and the visitor reads that they answer now. 409 `not_open` without an open request, 400 `same_team` to its own
+ * group, `same_person` to who has it, `person_cannot_answer` to somebody who may not answer on its site.
  */
 export const TransferInput = z.object({
-  teamId: Id.nullable(),
+  teamId: Id.nullable().optional(),
+  /** A console user of the organization who may answer on the request's site (GET …/colleagues lists them). */
+  userId: Id.optional(),
   note: z.string().trim().max(TEAM_NOTE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).optional(),
   /**
    * As on release: the console user the caller saw handling it (null: nobody). Someone else handles it now: nothing
@@ -673,7 +681,7 @@ export const TransferInput = z.object({
    * changes, 409 `changed` with the group it is in now (`team`). Left out: no check.
    */
   fromTeamId: Id.nullable().optional(),
-});
+}).refine((v) => (v.teamId === undefined) !== (v.userId === undefined), "give teamId or userId");
 export type TransferInput = z.infer<typeof TransferInput>;
 
 export const DEFAULT_REFUSAL_MESSAGE = "Sorry, I can't help with that. Is there something else I can help you with?";
@@ -2949,10 +2957,73 @@ export const AdminConversation = z.object({
    * or every group, was deleted. Absent: none.
    */
   hasTeamHistory: z.boolean().optional(),
+  /**
+   * The request's number in the organization (1.0.58), for colleagues to say which one they mean: from 1, given the first
+   * time a person is asked for or joins, the same for the conversation's life, never given twice. null: no request yet.
+   * Visitors are not told it.
+   */
+  requestNumber: z.number().int().positive().nullable().optional(),
+  /**
+   * While a person handles it (1.0.58): since when the visitor has waited for an answer of the team, their oldest message
+   * after the team's last one, or the request when nobody has written since; the greeting a take-over sends by itself is no
+   * answer. null: the team wrote last. Null in other states.
+   */
+  unansweredSince: Timestamp.nullable().optional(),
+  /**
+   * The person handling it got it from a colleague (1.0.58): when, from whom (null: a key without a name), and whether
+   * they have opened it or answered since. Absent: they took it themselves.
+   */
+  passed: z.object({ at: Timestamp, by: z.string().nullable(), opened: z.boolean() }).optional(),
+  /** A note names the caller, and their console has not shown it to them yet (1.0.58, console users). Absent: none. */
+  mentioned: z.literal(true).optional(),
+  /**
+   * The caller handles it and the visitor wrote something their console has not shown them yet (1.0.58, console users;
+   * POST /v1/admin/me/reads). It says what the caller has not seen, `unansweredSince` that the visitor waits. Absent:
+   * nothing, or a colleague's request.
+   */
+  unread: z.literal(true).optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
 export type AdminConversation = z.infer<typeof AdminConversation>;
+
+/** A colleague who may answer a request (1.0.58), for passing it to them or naming them in a note. */
+export const Colleague = z.object({
+  id: Id,
+  /** Their name in the console, else their e-mail address. */
+  name: z.string(),
+  /** `available`: their console is open and they are not away; `away`: they said so; `offline`: no console open. */
+  state: z.enum(["available", "away", "offline"]),
+  /** How many requests they are handling now. */
+  handling: z.number().int(),
+});
+export type Colleague = z.infer<typeof Colleague>;
+
+/** The longest note among colleagues (1.0.58). */
+export const NOTE_MAX = 2000;
+/** People one note names at most. */
+export const NOTE_MENTIONS_MAX = 20;
+/**
+ * A note colleagues read beside a conversation (1.0.58): never sent to the visitor, to a model, to a webhook or into an
+ * export. Deleted with the conversation.
+ */
+export const ConversationNote = z.object({
+  id: Id,
+  author: z.object({ id: Id, name: z.string() }),
+  content: z.string(),
+  /** The colleagues it names who are still in the team. */
+  mentions: z.array(z.object({ id: Id, name: z.string() })),
+  /** Whether the caller may delete it: their own, or any of them for who changes the settings. */
+  deletable: z.boolean(),
+  createdAt: Timestamp,
+});
+export type ConversationNote = z.infer<typeof ConversationNote>;
+export const ConversationNoteInput = z.object({
+  content: z.string().trim().min(1).max(NOTE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")),
+  /** The colleagues it names (their ids; GET …/colleagues lists them), told of it by an alert that never holds the text. */
+  mentionIds: z.array(Id).max(NOTE_MENTIONS_MAX).transform((list) => [...new Set(list)]).default([]),
+});
+export type ConversationNoteInput = z.infer<typeof ConversationNoteInput>;
 
 /** Inbox filter: `waiting` = handoff requested, nobody has joined; `active` = a person is handling it; `resolved`. */
 export const HandoffState = z.enum(["waiting", "active", "resolved", "any"]);
@@ -4740,6 +4811,8 @@ export const Me = z.object({
    * are and how many of them the caller belongs to (`mine`, 1.0.56; none for an API key).
    */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int(), mine: z.number().int().optional() }).optional(),
+  /** Whether somebody else of the organization answers visitors too (1.0.58), so that a request can be passed on also with no group; false for who does not answer. */
+  colleagues: z.boolean().optional(),
   /**
    * The provider's console is at `/console/platform` (1.0.57): only for an operator, where the new console is served; left
    * out for everyone else. `this-sign-in`: it goes on with this sign-in, so the classic console takes the operator there
