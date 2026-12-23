@@ -208,9 +208,9 @@ export async function endLeft(id: string, repeated = false): Promise<"ended" | "
   const headers = { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id, ...(repeated ? { [KEEP_COOKIE_HEADER]: "1" } : {}) };
   const res = await fetch("/v1/admin/logout", { method: "POST", headers, credentials: "same-origin", keepalive: true }).catch(() => null);
   const body: unknown = res && res.status !== 204 ? await res.json().catch(() => null) : null;
-  const error = (body as { error?: { details?: { session?: ConsoleSessionInfo } } } | null)?.error;
+  const error = (body as { error?: { code?: string; details?: { session?: ConsoleSessionInfo } } } | null)?.error;
   const now = error?.details?.session?.id;
-  const ended = res?.status === 204 || (res?.status === 401 && !!error);
+  const ended = res?.status === 204 || (res?.status === 401 && !!error?.code);
   if (!ended && !(res?.status === 409 && now !== undefined && now !== id)) return false;
   keepLeft(leftIds().filter((other) => other !== id));
   return ended ? "ended" : "gone";

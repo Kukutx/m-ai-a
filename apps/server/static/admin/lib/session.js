@@ -226,7 +226,7 @@ export async function askSession(get = fetchRead) {
     const data = await res.json().catch(() => null);
     if (res.ok && data?.session !== undefined) return data.session;
     // Refused by the server itself (two cookies of the name, say): no session for this page.
-    if (data?.error && res.status !== 429 && res.status < 500) return null;
+    if (data?.error?.code && res.status !== 429 && res.status < 500) return null;
     throw notNow(res);
   };
   return inTime(session());
@@ -248,7 +248,7 @@ export async function endBrowserSession(id, keepCookie = false) {
   const res = await fetchOnce("/v1/admin/logout", { method: "POST", headers });
   if (res.status === 204) return { over: true };
   const error = (await res.json().catch(() => null))?.error;
-  if (res.status === 401 && error) return { over: true };
+  if (res.status === 401 && error?.code) return { over: true };
   const now = res.status === 409 ? error?.details?.session : null;
   if (now?.id && now.id !== id) return { now };
   throw notNow(res);

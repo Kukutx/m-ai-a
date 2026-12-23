@@ -38,6 +38,7 @@ afterEach(() => vi.unstubAllGlobals());
 const SAYS_NOTHING = [
   ...[200, 401, 403, 404, 409, 429, 502, 503].map((status) => [`a page with ${status}`, () => page(status)] as const),
   ["a JSON answer with 200", () => json(200, { ok: true })],
+  ["another program's JSON with 401", () => json(401, { error: "denied" })],
   ["its own 403", () => refusal(403, { reason: "origin" })],
   ["its own 404", () => refusal(404)],
   ["a 409 that names nobody", () => refusal(409)],

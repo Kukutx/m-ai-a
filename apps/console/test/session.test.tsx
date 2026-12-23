@@ -684,13 +684,13 @@ describe("signing out", () => {
     expect(b.over.has(b.cookie!.id)).toBe(true);
   });
 
-  it.each([200, 401, 403, 404, 409])("a page with %s in the place of its answer is no sign-out: this tab and the next say so, the others are told nothing, until the server says it", async (status) => {
+  it.each(["200", "401", "403", "404", "409", "401 and JSON"])("a page with %s in the place of its answer is no sign-out: this tab and the next say so, the others are told nothing, until the server says it", async (status) => {
     const b = browser();
     const { id } = b.signIn("A");
     const server = globalThis.fetch;
     let inFront = true;
     vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
-      inFront && path === "/v1/admin/logout" ? Promise.resolve(new Response("<h1>Not here</h1>", { status })) : server(path, init),
+      inFront && path === "/v1/admin/logout" ? Promise.resolve(new Response(status.includes("JSON") ? '{"error":"denied"}' : "<h1>Not here</h1>", { status: parseInt(status) })) : server(path, init),
     );
     const other = await open();
     const tab = await open();
