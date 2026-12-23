@@ -86,12 +86,14 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
   );
 }
 
-/** A share of a budget as a short bar, and its figure: as wide in each row, so the bars of a table are as long as one another. */
+/** A share of a budget as a short bar and, right after it, its figure: every bar as long as the others, whatever its figure. */
 export function BudgetShare({ share, figure, title }: { share: number; figure: string; title?: string }) {
   return (
     <span className="flex items-center gap-2 text-sm text-muted-foreground">
-      <ShareBar share={share} />
-      <span className="min-w-10 shrink-0 text-end tabular-nums" title={title}>
+      <span className="w-14 shrink-0">
+        <ShareBar share={share} />
+      </span>
+      <span className="tabular-nums" title={title}>
         {figure}
       </span>
     </span>

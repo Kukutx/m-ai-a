@@ -65,6 +65,10 @@
   [class*="line-clamp-"] & {
     display: inline;
   }
+  /* Beside a row's actions (AroundEnd.tsx) it starts by them, as other words do: a box as wide as the row goes under them. */
+  [data-slot="row-text"] & {
+    display: inline;
+  }
   @media (hover: hover) {
     .hover\:underline:hover & {
       text-decoration-line: underline;

@@ -105,7 +105,9 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
                       <span className="font-medium wrap-anywhere"><LongText>{x.title}</LongText></span>
                     )}
                     {x.glossary ? <p className="text-xs text-muted-foreground">{t("Found through the search glossary")}</p> : null}
-                    <p className="break-words text-muted-foreground">{x.snippet}</p>
+                    <p className="wrap-anywhere text-muted-foreground">
+                      <LongText>{x.snippet}</LongText>
+                    </p>
                   </li>
                 ))}
               </ol>

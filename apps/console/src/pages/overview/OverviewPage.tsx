@@ -65,7 +65,7 @@ export function OverviewPage() {
   // Widgets not ready and tools waiting for approval: none listed when they cannot be read.
   const readiness = useReadinessList(config);
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
-  const setup = useSetup(config);
+  const setup = useSetup(config, overview.isSuccess);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
 
   return (

@@ -213,8 +213,9 @@ organisation if it works with any accent; the contrast test runs every pair with
   columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
   name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it goes
   whole to the next line where it fits there; a longer one breaks first after a `/ . _ -`, an e-mail address before its
-  `@`. What is copied and what a screen reader has is the text as it is. A link that opens a new tab has its sign after
-  its last word (`PageLink`, and `SiteLink` for a page of the customer's website, `src/links.tsx`).
+  `@`. Beside a row's actions (`AroundEnd`) it starts by them. What is copied and what a screen reader has is the text
+  as it is. A link that opens a new tab has its sign after its last word (`PageLink`, and `SiteLink` for a page of the
+  customer's website, `src/links.tsx`).
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.
@@ -290,8 +291,8 @@ a wide list the actions stand beside the question.
 `ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and Try
 again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room side
 by side. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
-one has its own column, or a fixed room (`BudgetShare`). A part above others comes with them, not after them: what
-would push the page down is waited for (Overview's first steps, `useSetup`), or keeps its place.
+one has its own column, or the bar one length (`BudgetShare`). A part above others comes with them, not after them: what
+would push the page down is waited for, a second at most (Overview's first steps, `useSetup`), or keeps its place.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.

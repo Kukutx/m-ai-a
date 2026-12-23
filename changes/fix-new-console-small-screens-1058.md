@@ -44,17 +44,17 @@
   period of Overview and Usage is a list of choices there, the days of Overview's chart stand under its name, Insights'
   figures are one to a row, and a widget's address goes on under itself.
 - **The new console (preview): Overview's figures no longer jump down when «Getting started» appears above them.** They
-  come together, and the figures alone when the first steps cannot be read.
+  come together; the figures wait a second at most, and come alone when the first steps cannot be read.
 - **The new console (preview): in Insights the bars of the most asked questions are all as long,** with their count and
   their menu on one line, on every screen; the period is as wide as the site's filter beside it.
 - **The new console (preview): a page that could not be read says why, with the server's words folded, in Usage, Widgets
   and Settings too,** as in the others. They said «Check the connection» whatever had happened.
 - **The new console (preview): on a tablet a tapped row of a table no longer keeps one of its two lines lit.**
-- **The new console (preview): in the provider's pages the bars of today's use are all as long, a customer's four figures
-  stand on one line,** and in the customers' cards the use stands beside the activity or under it, alike in every card.
-  Why an access was asked for is read whole under its row, and what stands under a row shares all its width: «3700
-  conversations» was on two lines beside half a row left empty. On a phone an operator's missing verification is a label
-  of one line, after its name.
+- **The new console (preview): in the provider's pages the bars of today's use are all as long, each with its figure
+  right after it, a customer's four figures stand on one line,** and in the customers' cards the use stands beside the
+  activity or under it, alike in every card. Why an access was asked for is read whole under its row, and what stands
+  under a row shares all its width: «3700 conversations» was on two lines beside half a row left empty. On a phone an
+  operator's missing verification is a label of one line, after its name.
 
 ## Per i clienti
 
@@ -85,7 +85,7 @@
 - **Nuova console (anteprima): su un telefono piccolo con il testo ingrandito in Panoramica e in Consumi il periodo si
   sceglie da un elenco,** e non esce più dal bordo della pagina.
 - **Nuova console (anteprima): in Panoramica i numeri non si spostano più verso il basso quando compaiono i «Primi
-  passi».** Arrivano insieme.
+  passi».** Arrivano insieme; se i «Primi passi» tardano, i numeri aspettano al massimo un secondo.
 - **Nuova console (anteprima): in Analisi le barre delle domande più frequenti sono tutte lunghe uguali,** così si
   confrontano a colpo d'occhio.
 - **Nuova console (anteprima): in Consumi, Widget e Impostazioni, quando la pagina non si carica, si legge il motivo,** come

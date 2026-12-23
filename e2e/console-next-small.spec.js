@@ -458,8 +458,9 @@ for (const [width, height, text] of [
   test(`${width} × ${height}, text at ${text * 100} %: a conversation with a file of a long name stands whole in its window, which does not scroll sideways`, async ({ page }) => {
     const talk = { id: "conv_small", assistantId: "ast_small", widgetId: "wgt_small", subjectId: "ada.lovelace.of.the.registry@comune.example.org", subjectKind: "user", title: `Il modulo ${ADDRESS} non si apre`, messageCount: 2, handoffRequestedAt: null, handoffReason: null, handoffResolvedAt: null, waitingSince: null, mode: "assistant", assignee: null, team: null, privacyAcknowledgedAt: null, createdAt: at(1), updatedAt: at(0) };
     const say = (id, role, content, over) => ({ id: `msg_small_${id}`, conversationId: talk.id, role, content, citations: [], status: "complete", feedback: null, createdAt: at(1), ...over });
+    const attached = (id, name) => ({ id: `att_small_${id}`, mediaType: "application/pdf", name, size: 482_133 });
     const messages = [
-      say(0, "user", `Ho mandato il modulo ${ADDRESS} con la delibera`, { attachments: [{ id: "att_small", mediaType: "application/pdf", name: FILE, size: 482_133 }] }),
+      say(0, "user", `Ho mandato il modulo ${ADDRESS} con la delibera`, { attachments: [attached(0, FILE), attached(1, "orari.pdf")] }),
       say(1, "assistant", `Il modulo è qui: ${ADDRESS}`, { citations: [{ index: 1, documentId: "doc_small_1", title: FILE, url: ADDRESS, snippet: "" }] }),
     ];
     await page.route(/\/v1\/admin\/conversations\?/, (route) => route.fulfill({ json: { items: [talk], nextCursor: null } }));
@@ -478,15 +479,21 @@ for (const [width, height, text] of [
       range.selectNodeContents(b);
       const words = [...range.getClientRects()].filter((r) => r.width > 5);
       const [box, icon] = [b.getBoundingClientRect(), b.querySelector("svg").getBoundingClientRect()];
+      const name = b.querySelector(".wrap-anywhere");
+      const lines = Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight));
       const cut = [...b.querySelectorAll("*")].filter((e) => !e.closest(".sr-only") && getComputedStyle(e).overflowX === "hidden" && e.scrollWidth > e.clientWidth);
-      return { cut: cut.length, below: box.bottom - Math.max(...words.map((r) => r.bottom)), above: icon.top - box.top };
+      return { cut: cut.length, lines, over: Math.min(...words.map((r) => r.top)) - box.top, below: box.bottom - Math.max(...words.map((r) => r.bottom)), above: icon.top - box.top };
     });
     expect(seen.cut, "parts of the file's name out of sight").toBe(0);
     expect(seen.below, "px from its last line to the button's edge").toBeGreaterThan(2);
     expect(seen.above, "px from the button's edge to its icon, by the first line").toBeLessThan(text * 16);
+    if (width < 400) expect(seen.lines).toBeGreaterThan(2);
+    // From three lines on, as much room above and below as at the sides; a short name's button is as low as before.
+    if (seen.lines > 2) for (const px of [seen.over, seen.below]) expect(px, JSON.stringify(seen)).toBeGreaterThan(text * 9);
+    expect((await dialog.getByRole("button", { name: "Scarica orari.pdf" }).boundingBox()).height).toBeLessThan(text * 28 + 2);
   });
 
-/** A link's lines of words, its sign («opens in a new tab») and, in its row, the action at the end. */
+/** A name's lines of words, its sign («opens in a new tab») where it is a link and, in its row, the action at the end. */
 const linkAt = (link) =>
   link.evaluate((a) => {
     const range = document.createRange();
@@ -500,19 +507,21 @@ const linkAt = (link) =>
     const last = Math.max(...lines.map((l) => l.bottom));
     const end = Math.max(...lines.filter((l) => l.bottom > last - 2).map((l) => l.right));
     const height = Math.max(...lines.map((l) => l.height));
-    const sign = a.querySelector("svg").getBoundingClientRect();
+    const sign = a.querySelector("svg")?.getBoundingClientRect();
     const action = a.closest("li").querySelector("[data-slot=row-actions] button")?.getBoundingClientRect();
     return {
       lines: new Set(lines.map((l) => Math.round(l.top))).size,
-      after: sign.left - end,
-      above: last - height / 2 - (sign.top + sign.height / 2),
+      after: sign ? sign.left - end : null,
+      above: sign ? last - height / 2 - (sign.top + sign.height / 2) : null,
       under: action ? Math.min(...lines.map((l) => l.top)) - action.bottom : null,
       underlined: getComputedStyle(a.querySelector(".long-word") ?? a).textDecorationLine,
     };
   });
 
 const TITLES = ["Regolamento comunale per la concessione di contributi, sussidi e altri vantaggi economici alle associazioni del territorio", FILE];
-const documents = TITLES.map((title, i) => ({ id: `doc_small_${i}`, externalId: `doc-${i}`, title, url: `https://www.example.org/${i}`, access: ["public"], chunkCount: 12 + i, updatedAt: at(i) }));
+const UPLOADED = "Verbale_della_commissione_comunale_per_la_mensa_scolastica_numero_31_del_9_ottobre_2026.pdf";
+// Two pages with an address, and a file someone uploaded, which has none.
+const documents = [...TITLES, UPLOADED].map((title, i) => ({ id: `doc_small_${i}`, externalId: `doc-${i}`, title, url: title === UPLOADED ? null : `https://www.example.org/${i}`, access: ["public"], chunkCount: 12 + i, updatedAt: at(i) }));
 
 for (const [width, height] of [
   [390, 844],
@@ -528,28 +537,76 @@ for (const [width, height] of [
     await page.getByRole("menuitem", { name: "Documenti" }).click();
     const dialog = page.getByRole("dialog");
     const links = dialog.getByRole("listitem").getByRole("link");
-    await expect(links).toHaveCount(2);
-    const first = await linkAt(links.first());
-    expect(first.under, "px the name starts under its bin").toBeLessThan(0);
-    const inDocuments = await Promise.all([0, 1].map((i) => linkAt(links.nth(i))));
+    const names = dialog.getByRole("listitem").locator("a[target=_blank], span.font-medium.wrap-anywhere");
+    /** Every name, broken only after its signs. */
+    const whole = async () => {
+      await expect(names).toHaveText(documents.map((d) => new RegExp(`^${d.title}`)));
+      const all = [];
+      for (const name of await names.all()) {
+        all.push(await linkAt(name));
+        expect(await midWord(name)).toEqual([]);
+      }
+      return all;
+    };
+    const inDocuments = await whole();
+    for (const x of inDocuments) expect(x.under, `px a name starts under its bin: ${JSON.stringify(x)}`).toBeLessThan(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await page.locator("main").getByRole("button", { name: "Prova la ricerca" }).click();
     await dialog.getByLabel("Domanda").fill("contributi");
     await dialog.getByRole("button", { name: "Cerca" }).click();
-    await expect(links).toHaveCount(2);
-    for (const x of [...inDocuments, ...(await Promise.all([0, 1].map((i) => linkAt(links.nth(i)))))]) {
+    for (const x of [...inDocuments, ...(await whole())].filter((x) => x.after !== null)) {
       expect(x.after, JSON.stringify(x)).toBeGreaterThan(0);
       expect(x.after, JSON.stringify(x)).toBeLessThan(10);
       expect(Math.abs(x.above), JSON.stringify(x)).toBeLessThan(6);
     }
-    if (width === 390) expect(inDocuments[0].lines).toBeGreaterThan(1);
+    if (width === 390) for (const x of inDocuments) expect(x.lines).toBeGreaterThan(1);
     // Under the mouse a name of one long word is underlined as every other link is.
     await links.last().hover();
     expect((await linkAt(links.last())).underlined).toBe("underline");
     await links.first().hover();
     expect((await linkAt(links.last())).underlined).toBe("none");
   });
+
+test("360 × 780, text at 125 %: a long name in a window's title, in its question and in what it found breaks after a sign", async ({ page }) => {
+  await page.route(/\/v1\/admin\/assistants\/[^/]+\/search\?/, (route) => route.fulfill({ json: { results: [{ title: "Orari", url: null, snippet: `Il modulo si scarica da ${ADDRESS} e si consegna allo sportello.` }] } }));
+  await page.route(/\/v1\/admin\/sources\/[^/]+\/files$/, (route) => route.fulfill({ json: { results: [{ name: "delibera.pdf", title: FILE, changed: true }] } }));
+  await open(page, "/console/knowledge", { width: 360, height: 780, text: 1.25, more: [source(2, { name: ADDRESS, url: ADDRESS }), source(3, { name: UPLOADED, type: "manual", url: null, syncIntervalHours: null })] });
+  await page.route(/\/v1\/admin\/sources\/[^/]+\/answers(\?|$)/, (route) => route.fulfill({ json: [{ id: "ans_small", question: `Dove si scarica ${FILE}?`, answer: "Dal sito.", revision: 1, updatedAt: at(0), updatedBy: "Ada Example" }] }));
+  const dialog = page.getByRole("dialog");
+  const right = async (part, words) => {
+    await expect(part).toContainText(words);
+    expect([...(await midWord(part)), ...(await past(part))], words).toEqual([]);
+  };
+  const fromMenu = async (name, item) => {
+    await unfold(page, name);
+    await page.locator("main").getByRole("button", { name: `Altre azioni per ${name}` }).filter({ visible: true }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+  };
+  await fromMenu(ADDRESS, "Modifica");
+  await right(dialog.locator("[data-slot=dialog-title]"), `Modifica ${ADDRESS}`);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await fromMenu(UPLOADED, "Carica file");
+  await right(dialog.locator("[data-slot=dialog-title]"), `Carica in ${UPLOADED}`);
+  await dialog.locator("input[type=file]").setInputFiles({ name: "delibera.pdf", mimeType: "application/pdf", buffer: Buffer.from("example") });
+  await dialog.getByRole("button", { name: "Carica", exact: true }).click();
+  await right(dialog.getByRole("list", { name: "Risultato" }), FILE);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await page.locator("main").getByRole("button", { name: "Prova la ricerca" }).click();
+  await dialog.getByLabel("Domanda").fill("modulo");
+  await dialog.getByRole("button", { name: "Cerca" }).click();
+  await right(dialog.getByRole("listitem"), ADDRESS);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await openAnswers(page);
+  await dialog.getByRole("button", { name: /^Elimina la risposta a / }).click();
+  await right(page.getByRole("dialog", { name: "Conferma l'operazione" }).locator("[data-slot=dialog-description]"), FILE);
+});
 
 for (const [width, height] of [
   [390, 844],
@@ -676,16 +733,56 @@ test("844 × 390: a row's two lines are lit together under the mouse", async ({ 
   }
 });
 
-test("Overview's figures come with the first steps above them, which never push them down", async ({ page }) => {
-  // One of the steps' reads answers late; a step is still to do, whatever this database holds.
+/** One of the reads of Overview's first steps waits for `answer()`; a step is still to do, whatever this database holds. */
+async function lateStep(page) {
+  const late = { asked: 0 };
+  const answered = new Promise((done) => (late.answer = done));
   await page.route(/\/v1\/admin\/models(\?|$)/, (route) => route.fulfill({ json: [] }));
   await page.route(/\/v1\/admin\/usage\?days=30$/, async (route) => {
-    await new Promise((done) => setTimeout(done, 1_500));
+    late.asked++;
+    await answered;
     await route.fulfill({ json: { runs: 0 } });
   });
+  return late;
+}
+
+test("Overview's figures come with the first steps above them, which never push them down", async ({ page }) => {
+  const late = await lateStep(page);
+  let figures;
+  const ready = new Promise((done) => (figures = done));
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    await ready;
+    await route.fallback();
+  });
+  await open(page, "/console/knowledge", { width: 1366, height: 700, text: 1 });
+  await page.evaluate(() => history.pushState({}, "", "/console/overview"));
+  await expect.poll(() => late.asked).toBe(1);
+  // The headings on the page the moment its figures are drawn.
+  const drawn = page.evaluate(
+    () =>
+      new Promise((done) => {
+        const look = () => (document.querySelector('[aria-label="I dati del periodo"]') ? done([...document.querySelectorAll("h2, [role=heading]")].map((h) => h.textContent)) : requestAnimationFrame(look));
+        look();
+      }),
+  );
+  const read = page.waitForResponse(/\/v1\/admin\/overview\?/);
+  figures();
+  await (await read).finished();
+  // Time to draw them alone, were they not held.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+  late.answer();
+  expect(await drawn).toContainEqual(expect.stringMatching(/^Primi passi/));
+});
+
+test("Overview's figures do not wait for a read of the first steps that gives no answer; the steps come when it does", async ({ page }) => {
+  const late = await lateStep(page);
   await open(page, "/console/overview", { width: 1366, height: 700, text: 1 });
   await expect(page.getByRole("region", { name: "I dati del periodo" })).toBeVisible();
-  expect(await page.getByRole("heading", { name: /^Primi passi/ }).isVisible()).toBe(true);
+  const steps = page.getByRole("heading", { name: /^Primi passi/ });
+  expect(late.asked).toBe(1);
+  await expect(steps).toHaveCount(0);
+  late.answer();
+  await expect(steps).toBeVisible();
 });
 
 for (const [id, read, title] of [
@@ -737,9 +834,15 @@ test.describe("a finger", () => {
     const before = await lit(row);
     for (const line of [row, row.locator("xpath=following-sibling::tr[1]")]) {
       await line.getByRole("cell").first().tap();
-      await page.waitForTimeout(300);
+      // Tapped: a finger leaves the page's pointer where it was.
+      await expect.poll(() => line.evaluate((tr) => tr.matches(":hover"))).toBe(true);
       expect(await lit(row)).toEqual(before);
     }
+    // What a row opens is a button's: the tap that opens its menu keeps both lines lit while it is open.
+    const lines = await row.elementHandle();
+    await row.getByRole("button", { name: /^Altre azioni/ }).tap();
+    await expect(page.getByRole("menuitem", { name: "Modifica" })).toBeVisible();
+    await expect.poll(async () => (await lit(lines)).filter((c, i) => c !== before[i]).length).toBe(2);
   });
 
   test("a long name's link is no more underlined after a tap than the others", async ({ page }) => {
@@ -749,6 +852,12 @@ test.describe("a finger", () => {
     await page.getByRole("listitem").filter({ hasText: "Sito del Comune" }).filter({ visible: true }).first().getByRole("button", { name: /^Altre azioni/ }).tap();
     await page.getByRole("menuitem", { name: "Documenti" }).tap();
     const name = page.getByRole("dialog").getByRole("listitem").getByRole("link").last();
+    await page.context().route("https://www.example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>Example</title>" }));
+    const opened = page.waitForEvent("popup");
+    await name.tap();
+    const tab = await opened;
+    await expect(tab).toHaveURL(documents[1].url);
+    await tab.close();
     // The finger's pointer stays where it tapped: here on the link itself, once the list has settled under it.
     await expect(async () => {
       await name.hover();

@@ -52,7 +52,9 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
     <Dialog open onOpenChange={(o) => o || upload.isPending || finish()}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{t("Upload to {0}", s.name)}</DialogTitle>
+          <DialogTitle>
+            <LongText>{t("Upload to {0}", s.name)}</LongText>
+          </DialogTitle>
           <DialogDescription>{t("A file with the same name replaces the earlier version.")}</DialogDescription>
         </DialogHeader>
         <form
@@ -122,8 +124,8 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
                         {why && !r.pageLimits ? null : <TechnicalDetails text={r.error} />}
                       </div>
                     ) : r.title ? (
-                      <span className="break-words text-muted-foreground" dir="auto">
-                        {r.title}
+                      <span className="wrap-anywhere text-muted-foreground" dir="auto">
+                        <LongText>{r.title}</LongText>
                       </span>
                     ) : null}
                   </li>

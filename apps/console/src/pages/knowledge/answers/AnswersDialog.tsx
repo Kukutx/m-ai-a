@@ -538,7 +538,9 @@ function DeleteAnswer({ source: s, answer: a, onClose, onDeleted }: { source: Kn
       <DialogContent className="sm:max-w-md" onCloseAutoFocus={(e) => done.current && e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{t("Please confirm")}</DialogTitle>
-          <DialogDescription>{t("Delete the answer to \"{0}\"?", firstQuestion(a.question))}</DialogDescription>
+          <DialogDescription>
+            <LongText>{t("Delete the answer to \"{0}\"?", firstQuestion(a.question))}</LongText>
+          </DialogDescription>
         </DialogHeader>
         {remove.isError ? (
           <div ref={intoView}>

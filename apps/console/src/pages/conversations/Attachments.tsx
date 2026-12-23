@@ -36,6 +36,18 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
   const { t, lang } = useI18n();
   const [failed, setFailed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  // A name of three lines or more has as much room above and below it as at its sides; CSS cannot count lines.
+  const words = React.useRef<HTMLSpanElement>(null);
+  React.useLayoutEffect(() => {
+    const el = words.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const sized = new ResizeObserver(() => {
+      const lines = el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight);
+      el.closest("button")?.toggleAttribute("data-tall", lines > 2.5);
+    });
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, []);
   if (failed) return <span className="text-sm text-muted-foreground">{t("file unavailable")}</span>;
   return (
     <Button
@@ -43,6 +55,7 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
       variant="outline"
       size="sm"
       wrap
+      className="data-tall:py-2.5"
       disabled={busy}
       onClick={() => {
         setBusy(true);
@@ -54,7 +67,7 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
       {/* The name whole, on as many lines as it needs, the icon by the first. */}
       <span className="flex items-start gap-1.5 text-start">
         <FileText aria-hidden="true" />
-        <span className="min-w-0 wrap-anywhere">
+        <span ref={words} className="min-w-0 wrap-anywhere">
           {/* Its name is what it shows, after the verb: "Download notes.txt 21 B". */}
           <span className="sr-only">{t("Download")} </span>
           <span dir="auto">

@@ -1119,16 +1119,26 @@ test.describe("the provider console's customers", () => {
         expect(Math.max(...feet.map((x) => x.apart)), JSON.stringify(feet)).toBeLessThanOrEqual(1);
       });
 
-    for (const width of [950, 1526])
-      test(`${width} px: the bars of today's use are as long as one another`, async ({ page }) => {
+    for (const width of [950, 1366, 1526])
+      test(`${width} px: the bars of today's use are as long as one another, each with its figure right after it`, async ({ page }) => {
         await page.setViewportSize({ width, height: 780 });
-        await asOperator(page);
+        // One customer uses many times its budget: a figure of four digits.
+        await asOperator(page, { customers: CUSTOMERS.map((c) => (c.health.budgetUsedToday === 0.92 ? { ...c, health: { ...c.health, budgetUsedToday: 12.5 } } : c)) });
         await signIn(page, "/console/");
         await go(page, "/console/platform?view=list");
-        await expect(page.getByText("108%").filter({ visible: true }).first()).toBeVisible();
-        const bars = await page.locator("main [aria-hidden=true]:has(> [style*='--bar'])").filter({ visible: true }).evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().width)));
-        expect(bars.length).toBeGreaterThan(3);
-        expect(new Set(bars).size, JSON.stringify(bars)).toBe(1);
+        await expect(page.getByText(/^1\.?250%$/).filter({ visible: true }).first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        const shares = await page.locator("main [aria-hidden=true]:has(> [style*='--bar'])").filter({ visible: true }).evaluateAll((all) =>
+          all.map((bar) => {
+            const range = document.createRange();
+            range.selectNodeContents(bar.closest(".flex").lastElementChild);
+            const words = range.getClientRects();
+            return { bar: Math.round(bar.getBoundingClientRect().width), gap: Math.round(words[0].left - bar.getBoundingClientRect().right), lines: words.length };
+          }),
+        );
+        expect(shares.length).toBeGreaterThan(3);
+        expect(new Set(shares.map((s) => s.bar)).size, JSON.stringify(shares)).toBe(1);
+        expect(shares.filter((s) => s.gap < 6 || s.gap > 13 || s.lines > 1), JSON.stringify(shares)).toEqual([]);
       });
 
     test("1366 px: the figures under a customer's row share the whole row, and none of them wraps beside empty room", async ({ page }) => {
