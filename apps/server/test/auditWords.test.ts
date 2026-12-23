@@ -11,8 +11,9 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { insertAudit, withoutWords } from "../src/lib/audit.js";
+import { eraseWordsLeft, insertAudit, withoutWords } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
+import { purgeExpired } from "../src/lib/retention.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
@@ -139,6 +140,28 @@ describe.skipIf(!DB)("what people write in a conversation is not in the audit lo
     // Only the two that hold what somebody wrote to the person.
     expect(await entries(theirs)).toEqual([{ content: "[redacted]", displayName: "Ufficio" }, { teamId: "team_x", note: "[redacted]" }, { teamId: "team_y" }, { note: WORDS }]);
     expect(await entries(another)).toEqual(before);
+  });
+
+  it("and so they go with a conversation deleted in any way, at the next clean-up; those of the others stay", async () => {
+    const [kept, byVisitor, byAdmin, old] = [await request(), await request(), await request(), await request()];
+    const all = [kept, byVisitor, byAdmin, old];
+    for (const conv of all)
+      for (const [action, changes] of [["reply", { content: WORDS, displayName: "Ufficio" }], ["transfer", { teamId: null, note: WORDS }], ["reply", { characters: 23 }], ["release", { note: "resta" }]] as const)
+        await insertAudit(sql, { tenant_id: tenantId, actor_type: "user", actor_id: "usr_x", actor_name: "Anna", action: `conversations.${action}`, method: "POST", route: `/v1/admin/conversations/:id/${action}`, target_type: "conversations", target_id: conv, status: 200, ip: null, user_agent: null, request_id: null, trace_id: null, changes });
+    const entries = async (conv: string) => (await sql<{ changes: unknown }[]>`SELECT changes FROM audit_log WHERE target_id = ${conv} AND actor_name = 'Anna' ORDER BY id`).map((r) => r.changes);
+    const before = await entries(kept);
+    expect(before).toHaveLength(4);
+    await sql`DELETE FROM conversations WHERE id = ${byVisitor}`;
+    await admin("DELETE", `/conversations/${byAdmin}`, undefined, 204);
+    await sql`UPDATE conversations SET updated_at = now() - interval '40 days' WHERE id = ${old}`;
+    expect(await purgeExpired(sql, 30)).toBe(1);
+    for (const conv of [byVisitor, byAdmin, old]) expect(await entries(conv)).toEqual([{ content: "[redacted]", displayName: "Ufficio" }, { teamId: null, note: "[redacted]" }, { characters: 23 }, { note: "resta" }]);
+    expect(await entries(kept)).toEqual(before);
+    // More than one batch, and nothing left to do after.
+    await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status, changes) SELECT 'aud_many_' || g, ${tenantId}, 'user', 'conversations.reply', 'POST', '/', 'conversations', 'conv_gone', 201, ${sql.json({ content: WORDS })} FROM generate_series(1, 1100) g`;
+    await purgeExpired(sql, 30);
+    expect(await sql`SELECT 1 FROM audit_log WHERE changes::text LIKE '%ZAFFERANO%' AND target_id = 'conv_gone'`).toHaveLength(0);
+    expect(await eraseWordsLeft(sql, 500)).toBe(0);
   });
 
   it("a route that writes in a conversation is on this list: a new one says here what the log keeps of it", () => {

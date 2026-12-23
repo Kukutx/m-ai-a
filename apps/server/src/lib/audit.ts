@@ -23,6 +23,8 @@ import { deriveKey } from "./crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
+const REDACTED = "[redacted]";
+
 const VERBS: Record<string, string> = { POST: "create", PUT: "upsert", PATCH: "update", DELETE: "delete", GET: "read" };
 
 /**
@@ -135,15 +137,25 @@ export function withoutWords(body: object, fields: readonly string[]): Record<st
   );
 }
 
-/**
- * What earlier versions recorded of the replies and transfer notes in these conversations (up to 500 characters of
- * each) goes when the person's data is erased. Every entry stays: who, when and that it was sent.
- */
+/** An entry of a reply or a transfer that still holds its words, as earlier versions recorded them (up to 500 characters). */
+const HOLDS_WORDS = `action IN ('conversations.reply', 'conversations.transfer') AND jsonb_typeof(changes) = 'object'
+  AND (changes ->> 'content' <> '${REDACTED}' OR changes ->> 'note' <> '${REDACTED}')`;
+const withoutThem = (sql: Tx) =>
+  sql`changes || CASE WHEN changes ? 'content' THEN ${sql.json({ content: REDACTED })}::jsonb ELSE ${sql.json({ note: REDACTED })}::jsonb END`;
+
+/** The words of these conversations go when the person's data is erased. Every entry stays: who, when and that it was sent. */
 export async function eraseWords(sql: Tx, tenantId: string, conversationIds: string[]): Promise<void> {
-  await sql`
-    UPDATE audit_log SET changes = changes || CASE WHEN changes ? 'content' THEN ${sql.json({ content: REDACTED })}::jsonb ELSE ${sql.json({ note: REDACTED })}::jsonb END
-    WHERE tenant_id = ${tenantId} AND target_id = ANY(${conversationIds}) AND action IN ('conversations.reply', 'conversations.transfer')
-      AND jsonb_typeof(changes) = 'object' AND changes ?| ARRAY['content', 'note']`;
+  await sql`UPDATE audit_log SET changes = ${withoutThem(sql)} WHERE tenant_id = ${tenantId} AND target_id = ANY(${conversationIds}) AND ${sql.unsafe(HOLDS_WORDS)}`;
+}
+
+/** The same for conversations that no longer exist, however they went (lib/retention.ts, every hour): up to `most` entries, returns how many. */
+export async function eraseWordsLeft(sql: Tx, most: number): Promise<number> {
+  const { count } = await sql`
+    UPDATE audit_log SET changes = ${withoutThem(sql)} WHERE id = ANY(ARRAY(
+      SELECT id FROM audit_log a WHERE ${sql.unsafe(HOLDS_WORDS)}
+        AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.tenant_id = a.tenant_id AND c.id = a.target_id)
+      LIMIT ${most} FOR UPDATE SKIP LOCKED))`;
+  return count;
 }
 
 /** Sensitive reads that are audited like changes. */
@@ -233,7 +245,6 @@ const WHOLE_ADDRESS = /^[a-z][a-z0-9+.-]*:\/\/\S+$/i;
 /** A placeholder of a template (`{{field}}` in API sources, `{name}` in actions), not a value. */
 const PLACEHOLDER = /^(?:\{\{[^{}]*\}\}|\{\w+\})$/;
 const PLACEHOLDERS = /\{\{[^{}]*\}\}|\{\w+\}/g;
-const REDACTED = "[redacted]";
 /** How many addresses inside addresses are followed; an address nested deeper keeps only its scheme. */
 const MAX_NESTING = 4;
 
