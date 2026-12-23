@@ -6,16 +6,16 @@
 
 ### Fixes
 
-- **A busy server is said as such, not blamed on the file or on the person.** An administrator who uploaded a PDF or
-  Word file while every reading place was taken read that the file may be damaged or protected; both consoles now say
-  that the server is busy and to try again. A visitor in the same moment read that they were sending too quickly; the
-  widget now says that the assistant is busy.
+- **A busy server is said as such, not blamed on the file.** An administrator who uploaded a PDF or Word file while
+  every reading place was taken read that the file may be damaged or protected; both consoles now say that the server
+  is busy and to try again. A file whose reader ends with no answer is said to be unreadable, where it asked to try
+  again for ever.
 - **A file sent to a person reaches them also when the server is too busy to read its text**: the person opens it. It
-  was refused, on the website and on the channels.
+  was refused, on the website and on the channels. To the assistant such a file is marked incomplete, not empty.
 
 ## Per i clienti
 
 ### Correzioni
 
-- **Caricamento dei file: se il server è occupato, ora viene detto.** Prima la console poteva indicare come danneggiato un file corretto, e al visitatore veniva detto che stava scrivendo troppo in fretta.
-- **File inviati a un operatore: arrivano sempre**, anche nei momenti in cui il server non riesce a leggerne subito il testo.
+- **Caricamento dei file: se il server è occupato, ora viene detto.** Prima la console poteva indicare come danneggiato un file corretto.
+- **File inviati a un operatore: arrivano anche quando il server è occupato** e non riesce a leggerne subito il testo.

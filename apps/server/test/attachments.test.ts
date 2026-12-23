@@ -20,7 +20,7 @@ import { toOpenAIMessages } from "../src/models/openaiCompatible.js";
 import { ModelRegistry, withoutImages } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
-import { withoutThreads } from "./noThreads.js";
+import { withoutThreads } from "./faultyReaders.js";
 
 const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
 // The least a JPEG that draws a picture has (1.0.50 refuses one without a frame and a scan): JFIF, a 1×1 frame, a scan.
@@ -148,7 +148,7 @@ describe("attachments (unit)", () => {
       readFileText(pdf, { name: "resi.pdf", contentType: "application/pdf", ...o }).catch((e: unknown) => e as Error);
     await withoutThreads(async () => {
       expect(await read()).toMatchObject({ code: "busy", status: 429, retryAfterSeconds: 30 });
-      expect(await read({ textOptional: true })).toEqual({ mediaType: "application/pdf", text: "", truncated: false });
+      expect(await read({ textOptional: true })).toEqual({ mediaType: "application/pdf", text: "", truncated: true });
       // Who left meanwhile gets nothing stored.
       expect(await read({ textOptional: true, signal: AbortSignal.abort() })).toBeInstanceOf(Error);
     });

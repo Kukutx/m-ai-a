@@ -26,7 +26,7 @@ import { noteFailover, noteHelperUsage } from "../src/runs/timings.js";
 import { HANDOFF_TOOL } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 import { listTemplates } from "../src/templates/assistants.js";
-import { withoutThreads } from "./noThreads.js";
+import { withoutThreads } from "./faultyReaders.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.comune.example";

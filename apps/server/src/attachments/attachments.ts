@@ -83,8 +83,8 @@ export async function readFileText(
   } catch (err) {
     const problem = documentProblem(err);
     if (problem === "file_type") throw new ApiError(ErrorCode.FileType, (err as Error).message);
-    // Not for a visitor who left meanwhile: nothing is kept.
-    if (o.textOptional && !o.signal?.aborted) return { mediaType, text: "", truncated: false };
+    // Not for a visitor who left meanwhile: nothing is kept. «Truncated», so that nobody takes the file for an empty one.
+    if (o.textOptional && !o.signal?.aborted) return { mediaType, text: "", truncated: true };
     // Neither the file's fault nor the visitor's: say so in a way clients try again.
     if (problem === "busy") throw new ApiError(ErrorCode.Busy, (err as Error).message, undefined, 30);
     if (problem) throw new ApiError(ErrorCode.FileUnreadable, (err as Error).message);
