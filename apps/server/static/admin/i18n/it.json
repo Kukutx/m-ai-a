@@ -543,6 +543,7 @@
 "New webhook": "Nuovo webhook",
 "Messaging": "Messaggistica",
 "See the whole check": "Vedi il controllo completo",
+"You will find it again in Widgets → Embed.": "Lo ritrovi in Widget → Incorpora.",
 "Without actions the assistant answers from the knowledge base and, where that is on, passes the request to a person.": "Senza azioni l'assistente risponde dalla base di conoscenza e, dove è previsto, passa la richiesta a un operatore.",
 "Whoever manages the program to connect prepares them.": "Le prepara chi gestisce il programma da collegare.",
 "Needed only when the supplier of a program offers an MCP connection; without one the assistant answers from the knowledge base.": "Serve solo se il fornitore di un programma offre un collegamento MCP; senza, l'assistente risponde dalla base di conoscenza.",

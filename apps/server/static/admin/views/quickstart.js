@@ -268,7 +268,8 @@ function done(r, s) {
     readinessBox(r.widget.id, { openOnly: true }),
     // Last, as it is the last thing to do: what is missing comes first.
     h("h3", { text: tx("Add it to your website") }),
-    h("p", { class: "muted small", text: tx("Paste this code before </body> on every page where the chat should appear, or in your site builder's custom code setting.") }),
+    // The links above leave this window: where the code is afterwards.
+    h("p", { class: "muted small" }, tx("Paste this code before </body> on every page where the chat should appear, or in your site builder's custom code setting."), " ", tx("You will find it again in Widgets → Embed.")),
     h("pre", { text: r.snippet }),
     h("div", { class: "row" }, copyButton(r.snippet)),
   );

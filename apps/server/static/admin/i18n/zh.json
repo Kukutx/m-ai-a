@@ -543,6 +543,7 @@
 "New webhook": "新建 Webhook",
 "Messaging": "消息服务",
 "See the whole check": "查看完整检查",
+"You will find it again in Widgets → Embed.": "之后可在“聊天组件 → 嵌入”中再次找到它。",
 "Without actions the assistant answers from the knowledge base and, where that is on, passes the request to a person.": "没有操作时，助手根据知识库回答，并在已开启的地方把请求转给工作人员。",
 "Whoever manages the program to connect prepares them.": "由管理待连接程序的人员准备。",
 "Needed only when the supplier of a program offers an MCP connection; without one the assistant answers from the knowledge base.": "仅当某个程序的供应商提供 MCP 连接时才需要；没有它时，助手根据知识库回答。",
