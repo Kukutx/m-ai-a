@@ -46,6 +46,7 @@ import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
 import { MENU_KEPT, MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
+import { UpdateLine } from "./UpdateLine";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
 import { ACCOUNT_PAGE, GROUPS, currentPageId } from "./nav";
 
@@ -94,7 +95,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's; what a
               narrower menu gives goes to it. */}
-          <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">{children}</div>
+          <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
+            <UpdateLine closable className="mb-6" />
+            {children}
+          </div>
         </main>
       </SidebarInset>
       {help !== null ? <HelpPanel open={help} onClose={() => setHelp(false)} /> : null}

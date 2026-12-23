@@ -1,7 +1,8 @@
 // ------------------------------------------------------------------ a newer console on the server
-// A tab keeps the console's code it was opened with. After the server is upgraded, the tab notices (the public readiness
-// check names the server's version) and offers a reload in a calm line at the top of the page. It never reloads by
-// itself, and its Reload asks first about unsaved changes, like leaving a page.
+// A tab keeps the console's code it was opened with; its page names that version (the server writes it on <html>). After
+// the server is upgraded, the tab notices (the public readiness check names the server's version) and offers a reload in
+// a calm line at the top of the page. It never reloads by itself, and its Reload asks first about unsaved changes, like
+// leaving a page.
 import { tx } from "./i18n.js";
 import { h, icon, mayLeave } from "./ui.js";
 
@@ -29,10 +30,13 @@ async function readVersion() {
   }
 }
 
-let loaded = null;
+let loaded = document.documentElement.dataset.consoleVersion || null;
 let loading = null;
-/** The version the console was opened with (the server's when the page loaded), or null while unknown. */
-export const consoleVersion = () => (loading ??= readVersion().then((v) => void (loaded ??= v))).then(() => loaded);
+/**
+ * The console's own version: the one its page names, which stays true in a tab the browser brought back from its cache
+ * after an upgrade. A page that names none: the server's when it loaded, or null while unknown.
+ */
+export const consoleVersion = () => (loaded ? Promise.resolve(loaded) : (loading ??= readVersion().then((v) => void (loaded ??= v))).then(() => loaded));
 
 /** A version seen on the server other than the console's own, and the one whose line was closed. */
 let latest = null;
@@ -46,8 +50,11 @@ const offered = () => !!latest && latest !== dismissed;
 function paint() {
   if (!slot) return;
   if (!offered()) {
+    // Closed, or the upgrade was taken back. The focus that was in the line goes to the page, not to the top of the document.
+    const hadFocus = slot.contains(document.activeElement);
     delete slot.dataset.version;
     slot.replaceChildren();
+    if (hadFocus) document.getElementById("main")?.focus({ preventScroll: true });
     return;
   }
   // Shown already (also for an earlier newer version): the same line stays, with the focus that may be in it.
@@ -74,12 +81,10 @@ async function reload() {
   if (await mayLeave()) location.reload();
 }
 
-/** Closes the line for this version; a later one shows it again. The focus goes to the page, not to the top of the document. */
+/** Closes the line for this version; a later one shows it again. */
 function dismiss() {
   dismissed = latest;
-  const hadFocus = slot?.contains(document.activeElement);
   paint();
-  if (hadFocus) document.getElementById("main")?.focus({ preventScroll: true });
 }
 
 /**
@@ -93,7 +98,8 @@ export function updateSlot() {
   // Its height, for the Inbox, which fills the window under it (inbox.css).
   if (typeof ResizeObserver === "function")
     new ResizeObserver(() => own === slot && document.documentElement.style.setProperty("--update-h", `${own.offsetHeight}px`)).observe(own, { box: "border-box" });
-  paint();
+  // Put on the page with the line already in it, the region may not be read out: the line comes just after.
+  setTimeout(paint, 100);
   return own;
 }
 
@@ -107,10 +113,10 @@ function check() {
     const now = await readVersion();
     // Not known when the page loaded (the check failed then): the first answer is the console's own version.
     loaded ??= now;
-    if (now && now !== loaded) {
-      latest = now;
-      paint();
-    }
+    if (!now) return;
+    // The console's own again (the upgrade was taken back): nothing newer to load.
+    latest = now === loaded ? null : now;
+    paint();
   })().finally(() => (running = null));
   return running;
 }
@@ -135,7 +141,8 @@ export function watchVersion() {
     if (hidden() || Date.now() - lastAsked < RETURN_EVERY) return;
     check().finally(later);
   };
-  void consoleVersion();
+  // A tab brought back by the browser may be older than the server from its first moment.
+  void (loaded ? check() : consoleVersion());
   lastAsked = Date.now();
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);

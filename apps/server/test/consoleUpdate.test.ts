@@ -31,8 +31,9 @@ beforeAll(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
 });
 
-/** The console opened while the server runs `version` (answering `status`): the shell's main with its slot, and the checks started. */
-async function open(version = "1.0.54", status = 200) {
+/** The console opened while the server runs `version` (answering `status`), on a page that names `own`: the shell's main with its slot, and the checks started. */
+async function open(version = "1.0.54", status = 200, own: string | null = null) {
+  if (own) document.documentElement.dataset.consoleVersion = own;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.resetModules();
   shown = "visible";
@@ -65,6 +66,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  delete document.documentElement.dataset.consoleVersion;
   document.body.replaceChildren();
 });
 
@@ -210,6 +212,9 @@ describe("a newer console on the server", () => {
     expect(line()).not.toBeNull();
     // The shell drawn again (signed in again, another organization): the line is in the new slot.
     document.body.replaceChildren(ui.h("main", { id: "main", tabindex: "-1" }, update.updateSlot()));
+    // Read out as a change: the region is on the page first, empty.
+    expect(line()).toBeNull();
+    await later(100);
     expect(line()!.textContent).toContain("An updated version of the console is available.");
   });
 
@@ -229,6 +234,41 @@ describe("a newer console on the server", () => {
     served = { version: "1.0.55", status: 503 };
     await later(5 * MINUTE);
     expect(line()).not.toBeNull();
+  });
+
+  it("knows its version from its page: a tab brought back after an upgrade offers Reload at once", async () => {
+    await open("1.0.55", 200, "1.0.54");
+    expect(asked).toHaveLength(1);
+    expect(line()).not.toBeNull();
+    expect(await update.consoleVersion()).toBe("1.0.54");
+    await later(5 * MINUTE);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("the line goes when the server is back at the console's own version", async () => {
+    await open("1.0.54", 200, "1.0.54");
+    expect(line()).toBeNull();
+    served = { version: "1.0.55" };
+    await later(5 * MINUTE);
+    expect(line()).not.toBeNull();
+    served = { offline: true };
+    await later(5 * MINUTE);
+    expect(line()).not.toBeNull();
+    // The focus that was in it goes to the page.
+    button("Reload").focus();
+    served = { version: "1.0.54" };
+    await later(5 * MINUTE);
+    expect(line()).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById("main"));
+  });
+
+  it("the frame's footer says the console's own version, as the menu does", async () => {
+    await open("1.0.55", 200, "1.0.54");
+    const { frameFooter } = await import("../static/admin/lib/frame.js");
+    const footer = frameFooter({});
+    await settle();
+    expect(footer.querySelector(".cf-version")!.textContent).toBe("Version 1.0.54");
+    expect(asked).toHaveLength(1);
   });
 
   it("gives up a request that hangs, and the checks go on", async () => {

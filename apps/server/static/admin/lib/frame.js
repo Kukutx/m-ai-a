@@ -3,6 +3,7 @@
 // shared stylesheet frame.css (from @m-ai-a/tokens, the new console's too); this file sets <html data-console-frame>
 // and its variables, and draws the band and the footer around the console's box (.layout).
 import { tx } from "./i18n.js";
+import { consoleVersion } from "./update.js";
 
 const FRAME_ATTRIBUTE = "data-console-frame";
 const HEX = /^#[0-9a-f]{6}$/;
@@ -74,16 +75,6 @@ const el = (tag, cls, ...children) => {
   return e;
 };
 
-let version = null;
-/** The server's version, for the footer; read once from the public readiness check. */
-function serverVersion() {
-  version ??= fetch("/readyz")
-    .then((r) => r.json())
-    .then((j) => (typeof j.version === "string" ? j.version : null))
-    .catch(() => null);
-  return version;
-}
-
 /**
  * The band: the organisation's mark and name (or the installation's, as the console names itself), the subtitle, and
  * the frame's logos. `mark`: the picture to try first, null for none.
@@ -101,7 +92,7 @@ export function frameBand(frame, { name, subtitle, mark }) {
 }
 
 /**
- * The footer: the frame's text and logo, then the server's version, the vendor's legal name and "Powered by" with the
+ * The footer: the frame's text and logo, then the console's version, the vendor's legal name and "Powered by" with the
  * maker's name (the sign-in page's settings).
  */
 export function frameFooter(frame, { poweredBy = null } = {}) {
@@ -110,7 +101,8 @@ export function frameFooter(frame, { poweredBy = null } = {}) {
   const v = el("span", "cf-version");
   v.hidden = true;
   meta.append(v);
-  serverVersion().then((n) => {
+  // The console's own, as the menu says it: a tab brought back after an upgrade is still the old one.
+  consoleVersion().then((n) => {
     if (!n) return;
     v.textContent = tx("Version {0}", n);
     v.hidden = false;

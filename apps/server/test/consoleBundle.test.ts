@@ -180,6 +180,9 @@ describe("the server's page", () => {
     const sources = await (await off.request("/admin/")).text();
     expect(sources).toContain('src="./admin.js"');
     expect(sources).toContain('src="./theme.js"');
+    // Each names the server's version: the console's own (lib/update.js).
+    const { version } = (await (await on.request("/healthz")).json()) as { version: string };
+    for (const html of [await (await on.request("/admin/")).text(), sources]) expect(html).toMatch(new RegExp(`<html\\b[^>]* data-console-version="${version.replaceAll(".", "\\.")}"`));
     expect((await off.request(`/admin/${js}`)).status).toBe(404);
     // Both serve the source files: a tab opened before an upgrade may still ask for one.
     for (const app of [on, off]) for (const file of ["admin.js", "i18n/it.json"]) expect((await app.request(`/admin/${file}`)).status, file).toBe(200);
