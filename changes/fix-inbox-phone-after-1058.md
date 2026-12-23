@@ -10,6 +10,10 @@
   panel of the views start at the height of the views, and the bell and «Help» say their name in the console's own hint.
 - **In the assistant's settings on a phone** the name of the note for the history is on one line, over its box and «Save».
 
+- **A reply not sent waits in its own request.** Opening another request, or another page of the console, no longer asks and loses
+  nothing: the row says «Draft», and the text, its cursor and the parts still to fill in are there on coming back. It is kept in
+  the tab's memory only, never on the server: reloading or closing the page and signing out ask first, naming the request. It
+  ends once sent, or when its request is closed.
 - **With many channels the Inbox names only those with requests waiting and the one chosen.** With nothing waiting there is one
   line, «Channels (18)». It opens the list of them all inside the column, in whole rows, those with requests waiting first,
   with a search. Escape, a click elsewhere and a choice close it. Taking a request over moves no channel.
@@ -32,6 +36,7 @@
 - **Con il telefono in orizzontale l'elenco delle Risposte rapide non copre più i pulsanti** accanto alla casella di risposta.
 - **Le richieste spuntate restano spuntate** anche dopo aver preso in carico la richiesta aperta accanto.
 - **Sul telefono gli avvisi dentro un riquadro sono allineati** con ciò che hanno intorno.
+- **Una risposta non ancora inviata resta nella sua richiesta.** Puoi aprirne un'altra e tornarci: nell'elenco la riga dice «Bozza».
 - **Con molti canali le Richieste all'operatore mostrano solo quelli con richieste in attesa.** Gli altri sono nell'elenco che si
   apre da «Canali», con una ricerca per nome.
 - **L'elenco delle richieste non ha più righe vuote** e, se non attende nessuno, lo dice una volta sola.

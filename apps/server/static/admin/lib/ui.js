@@ -6,6 +6,7 @@ import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
+import { draftOf, draftTitles, dropDrafts } from "./drafts.js";
 import { bareLabel } from "./labels.js";
 import { MENU_ICONS } from "./tokens.js";
 
@@ -1212,6 +1213,8 @@ document.addEventListener(
  * sent by a part of the form that is no field (a row or a language added or removed), or by a file field (a file chosen,
  * which the page may read and empty the field), counts as a change until saved.
  * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
+ * A form whose text waits where it was written (a reply in its request) names it in `data-kept`: while lib/drafts.js has
+ * it, only what ends the tab's memory asks about it.
  */
 export function guardUnsaved(form) {
   if (!touched.has(form)) {
@@ -1413,14 +1416,27 @@ function leaveChoice(canSave) {
     save.focus();
   });
 }
-/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them. */
-export async function mayLeave(within = document) {
+/** Whether what is written in `form` waits where it is (lib/drafts.js). */
+const isKept = (form) => !!form.dataset.kept && !!draftOf(form.dataset.kept);
+/** Asks before the replies that wait in their requests (lib/drafts.js) are lost, naming where they are. */
+function draftsMayGo(titles) {
+  const name = (title) => (title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title);
+  const names = [...titles.slice(0, 3).map((t) => `«${name(t)}»`), ...(titles.length > 3 ? ["…"] : [])].join(", ");
+  const question = plural(titles.length, tx("Leave without sending your reply? It is in the request {1} and will be lost."), tx("Leave without sending your {0} replies? They are in the requests {1} and will be lost."));
+  return confirmAction(ask(question, fmtNumber(titles.length), names), tx("Leave without sending"), { cancelLabel: tx("Stay here") });
+}
+/**
+ * Resolves true when nothing unsaved and no secret shown once would be lost, or the person saves or agrees to lose them.
+ * What waits in its place (data-kept) is still there on another page of the console; `end`: what ends the tab's memory
+ * (signing out, a reload, another language), where it would be lost too.
+ */
+export async function mayLeave(within = document, { end = false } = {}) {
   // Saved and left at once: the save ends first, and only what it did not save is asked about. One that takes long
   // says so, and «Leave without saving» there leaves without waiting for it.
   const runs = savesIn(within);
   const during = runs.length ? await savesEnd(runs) : "ended";
   if (!during) return false;
-  const dirty = dirtyForms(within);
+  const dirty = dirtyForms(within).filter((f) => !isKept(f));
   if (dirty.length && during !== "leave") {
     const button = dirty.length === 1 ? saveButtonOf(dirty[0]) : null;
     const choice = await leaveChoice(!!button);
@@ -1429,11 +1445,17 @@ export async function mayLeave(within = document) {
   }
   const secret = uncopiedSecret(within);
   if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
+  if (end) {
+    const waiting = draftTitles();
+    if (waiting.length && !(await draftsMayGo(waiting))) return false;
+    for (const f of dirtyForms().filter(isKept)) settle(f);
+    dropDrafts();
+  }
   for (const f of dirty) settle(f);
   return true;
 }
 window.addEventListener("beforeunload", (e) => {
-  if (!hasUnsaved() && !uncopiedSecret()) return;
+  if (!hasUnsaved() && !uncopiedSecret() && !draftTitles().length) return;
   e.preventDefault();
   e.returnValue = "";
 });
@@ -2363,7 +2385,7 @@ export function langSelect() {
     "aria-label": tx("Language"),
     onchange: async (e) => {
       const next = e.target.value;
-      if (await mayLeave()) setLang(next);
+      if (await mayLeave(document, { end: true })) setLang(next);
       else e.target.value = LANG;
     },
   }, Object.entries(LANGS).map(([v, name]) => h("option", { value: v, text: name, selected: v === LANG })));

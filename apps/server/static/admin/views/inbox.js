@@ -6,6 +6,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, placeMenu, present, safely, showError, sign, whenShown } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
+import { draftOf, dropDraft, keepDraft } from "../lib/drafts.js";
 import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
@@ -880,7 +881,11 @@ export async function inbox(main) {
               // request's lock, so one a colleague or a key took over, or one that changed otherwise, stays as it is and is named.
               const picked = new Map(selected);
               const seen = new Map(items.map((c) => [c.id, c]));
-              if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
+              // A reply not sent goes with its request; the one open keeps it in its box.
+              const unsent = ids.filter((id) => id !== openId && draftOf(id)).length;
+              const question = ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length));
+              if (unsent) question.rest = [question.rest, plural(unsent, tx("Your reply not sent will be deleted."), tx("Your {0} replies not sent will be deleted.", fmtNumber(unsent)))].filter(Boolean).join(" ");
+              if (!(await confirmAction(question, tx("Resolve"), { danger: false }))) return;
               const taken = [];
               const close = async (id) => {
                 const c = seen.get(id);
@@ -889,6 +894,7 @@ export async function inbox(main) {
                   // Never without what this page read: the server would refuse it.
                   if (!assignment) throw Object.assign(new Error("changed"), { status: 409, details: { reason: "request_changed" } });
                   await api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true, ifAssignment: assignment });
+                  if (id !== openId) dropDraft(id);
                 } catch (err) {
                   const reason = err?.status === 409 ? err.details?.reason : null;
                   if (reason !== "already_handled" && reason !== "request_changed" && reason !== "refresh") throw err;
@@ -984,7 +990,9 @@ export async function inbox(main) {
     // Two rows with the same title: who asked before the reason, where it is known.
     const asker = reason && !person && c.subjectKind !== "anonymous" && twins.has(titleText(c)) ? subjectText(c) : null;
     const second = [asker, reason ?? (person ? titleText(c) : subjectText(c))].filter(Boolean).join(" · ");
-    const key = JSON.stringify([endsHere, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, late, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
+    // One's own reply, written and not sent; in the request open the reply box shows it.
+    const draft = c.id !== openId && !!draftOf(c.id);
+    const key = JSON.stringify([endsHere, draft, asker, c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, late, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null, c.team?.name ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -1000,6 +1008,7 @@ export async function inbox(main) {
         "span",
         // An anonymous person's full id in the tip, to tell two of them apart.
         { class: "ib-line2", dir: "auto", title: reason || c.channel || c.subjectKind !== "anonymous" ? second : `${second} · ${c.subjectId}` },
+        draft ? h("span", { class: "badge warn as-is ib-draft", title: tx("Your reply, not sent yet. It is kept while this page is open."), text: tx("Draft") }) : null,
         // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make
         // the row taller than the others, and the rows under it would move. Not in Mine, where it is always you.
         c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: handled }, sign("account", handled), h("span", { "aria-hidden": "true", text: c.assignee?.name ?? tx("person") })) : null,
@@ -1529,6 +1538,8 @@ export async function inbox(main) {
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
     // Back to the list: the focus on the row of the request left.
     const back = () => (wantControl((box) => box.querySelector(`.ib-item[data-id="${CSS.escape(openId)}"] .ib-open`)), go({ c: null }));
+    // Deleted, or not theirs any more: nothing can be sent there.
+    if (!conv) dropDraft(openId);
     if (conv) await conversationPane(pane, conv.id, conv, canReply, { src, siteName, own, drawAgain, back, follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
     else
       pane.append(
@@ -2626,13 +2637,15 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               wrote--;
               // Give the text back to this conversation's composer, or the one that replaced it during a
               // refresh of the same route; if that conversation is no longer open, show it in the message.
-              const composer = input.isConnected
-                ? input
-                : routeAtSend && document.querySelector(`main > .page[data-route="${CSS.escape(routeAtSend)}"] .ib-pane textarea`);
+              const composer = boxNow() ?? (routeAtSend && document.querySelector(`main > .page[data-route="${CSS.escape(routeAtSend)}"] .ib-pane textarea`));
               if (composer) {
                 composer.value = composer.value ? `${content}\n${composer.value}` : content;
                 // Counts as an edit, so a draft still being written does not replace the restored text.
                 composer.dispatchEvent(new Event("input", { bubbles: true }));
+              } else {
+                // Its request was left meanwhile: it waits there.
+                const text = [content, draftOf(id)?.text].filter(Boolean).join("\n");
+                keepDraft(id, { title: titleText(state), text, toFill, cursor: [text.length, text.length] });
               }
               // Not sent because the person chose not to take it over: the text is back, nothing to explain.
               if (err.declined && composer) return;
@@ -2673,9 +2686,17 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       )
     : null;
   if (form) {
-    // Leaving with text in the reply box (another request, the menu, Back) asks first.
+    // What is written waits in its request while that is open (lib/drafts.js): going elsewhere in the console does not ask.
+    // In a closed one nobody would look for it: leaving asks first, as for any form.
+    const waits = !reopens;
+    if (waits) form.dataset.kept = id;
     const saved = guardUnsaved(form);
-    const sync = () => (input.value.trim() ? (form.dataset.dirty = "1") : saved());
+    const sync = () => {
+      if (input.value.trim()) form.dataset.dirty = "1";
+      else saved();
+      if (waits) keepDraft(id, { title: titleText(state), text: input.value, toFill, cursor: [input.selectionStart, input.selectionEnd, input.selectionDirection] });
+      else dropDraft(id);
+    };
     form.addEventListener("input", sync);
     form.addEventListener("change", sync);
   }
@@ -2721,18 +2742,19 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (!pane.isConnected) return;
     const from = kept?.from;
     // As it is now, typed while this page was read too. Not what was given up on leaving, opened again before the page left
-    // is gone (no longer marked as unsaved, lib/ui.js mayLeave).
-    const text = from?.closest("form")?.dataset.dirty ? from.value : "";
+    // is gone (no longer marked as unsaved, lib/ui.js mayLeave). Else what waits in this request since it was left.
+    const written = from?.closest("form")?.dataset.dirty ? { text: from.value, toFill: kept.toFill(), cursor: [from.selectionStart, from.selectionEnd, from.selectionDirection] } : draftOf(id);
     // The draft's parts still to fill in are asked about when sending, as on the page before, also where the shell gave the
     // text back first (admin.js keepDrafts).
-    if (form && text && (!input.value || input.value === text)) toFill = kept.toFill();
-    if (form && text && !input.value) {
-      input.value = text;
-      // An edit, as typed: the reply box counts as unsaved, so leaving still asks.
+    if (form && written && (!input.value || input.value === written.text)) toFill = written.toFill;
+    if (form && written && !input.value) {
+      input.value = written.text;
+      input.setSelectionRange(...written.cursor);
+      // An edit, as typed: the reply box counts as unsaved, and what is written still waits here.
       input.dispatchEvent(new Event("input", { bubbles: true }));
       // The title has it when the shell found no such field on this page (admin.js keepFocus).
-      if (lastFocused === from || (focusedBefore === from && lastFocused?.id === "page-title")) input.focus({ preventScroll: true });
-      input.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
+      if (from && (lastFocused === from || (focusedBefore === from && lastFocused?.id === "page-title"))) input.focus({ preventScroll: true });
+      input.setSelectionRange(...written.cursor);
     }
     const was = kept?.reading?.();
     if (was?.whole && !lines.classList.contains("open")) {

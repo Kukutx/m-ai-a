@@ -1270,13 +1270,11 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       await expect(page.locator("dialog[open]"), what).toHaveCount(0);
       await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
       expect(await mine.evaluate(fromStart), `${what}: the conversation stays where it was read`).toBeLessThanOrEqual(1);
-      // What is written still counts as unsaved: back to the list (a phone) or to another view (a laptop) asks first,
-      // and staying keeps it.
+      // It waits there: back to the list (a phone) or to another view (a laptop) and in it again, with the cursor.
       await (size.width > 900 ? mine.locator('.ib-view[data-view="mine"]') : mine.locator(".ib-back")).click();
-      const leave = page.locator("dialog[open]");
-      await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
-      await leave.getByRole("button", { name: "Continua a modificare" }).click();
-      await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
+      await expect(page, what).not.toHaveURL(/c=/);
+      await expect(page.locator("dialog[open]"), what).toHaveCount(0);
+      await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=waiting&c=${cid}`);
       await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto subito");
       // Emptied, so the next round leaves without a question.
       await mine.locator(".ib-input").fill("");
@@ -1286,7 +1284,7 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
   }
 });
 
-test("leaving a request while «Prendi in carico» takes a moment, what was written given up: the person stays where they went, and the request opens again with an empty reply box; on a phone at 20 px and on a laptop", async ({ page }) => {
+test("leaving a request while «Prendi in carico» takes a moment: the person stays where they went, and the request opens again with what was written; what is given up in a closed one does not come back; on a phone at 20 px and on a laptop", async ({ page }) => {
   test.setTimeout(120_000);
   const ids = [];
   for (const n of [0, 1]) ids.push(await withMessages(await oneRequest(made.widgets[0], (270 + n) * MIN, `Carta d'identità lasciata ${n + 1}`), [Q, A]));
@@ -1312,12 +1310,10 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
       await shown.locator(".ib-input").click();
       await page.keyboard.type("Testo lasciato a metà");
-      // Meanwhile to the list (a phone) or another view (a laptop), giving up what was written.
+      // Meanwhile to the list (a phone) or another view (a laptop): nothing asks, what was written waits there.
+      const left = Date.now();
       await (size.width > 900 ? shown.locator('.ib-view[data-view="resolved"]') : shown.locator(".ib-back")).click();
       const leave = page.locator("dialog[open]");
-      await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
-      const left = Date.now();
-      await leave.getByRole("button", { name: "Esci senza salvare" }).click();
       const there = size.width > 900 ? /#\/inbox\?tab=resolved$/ : /#\/inbox\?tab=waiting$/;
       await expect(page, what).toHaveURL(there);
       await done;
@@ -1326,12 +1322,13 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await page.waitForTimeout(1000);
       await expect(page, what).toHaveURL(there);
       await expect(page.locator(`section.page:not(.pending) .ib-pane .ib-input`), what).toHaveCount(0);
-      // Back to it within seconds, as from its row in Mine: nothing of what was given up comes back.
+      await expect(leave, what).toHaveCount(0);
+      // Back to it within seconds, as from its row in Mine.
       await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=mine&c=${cid}`);
       const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&c=${cid}"]`);
       await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta");
       expect(Date.now() - left, `${what}: back within 10 s`).toBeLessThan(10_000);
-      await expect(mine.locator(".ib-input"), what).toHaveValue("");
+      await expect(mine.locator(".ib-input"), what).toHaveValue("Testo lasciato a metà");
       await expect(page.locator("dialog[open]"), what).toHaveCount(0);
       // Written, then resolved there: the text stays through its own action, is given up on leaving, and opened again
       // within seconds the box is empty (what an action carries is for the drawing right after it only).
@@ -1675,7 +1672,7 @@ test("«Segna come risolta» with nothing being written goes back to the list, w
   }
 });
 
-test("written, taken over, left without saving and opened again before the answer: what is written in the request opened again stays, not what was given up", async ({ page }) => {
+test("written, taken over, left and opened again before the answer: the text is there, and what is written meanwhile stays with it", async ({ page }) => {
   const w = made.widgets[6];
   const cid = await withMessages(await oneRequest(w, 340 * MIN, "Bozza lasciata e riaperta"), [Q, A]);
   try {
@@ -1694,20 +1691,21 @@ test("written, taken over, left without saving and opened again before the answe
     await shown.locator(".ib-input").fill("Bozza vecchia");
     await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
     await shown.locator('.ib-view[data-view="resolved"]').click();
-    await page.locator("dialog[open]").getByRole("button", { name: "Esci senza salvare" }).click();
     await expect(page).toHaveURL(/tab=resolved&site=[^&]+$/);
     // Left: the resolved list on screen, the request's page gone (it has the address of the one opened again).
     await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route*="tab=resolved"]')).toHaveCount(1);
     await expect(page.locator(`section.page[data-route="${hash}"]`)).toHaveCount(0);
     await page.evaluate((h) => (location.hash = h), hash);
     const again = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
+    await expect(again.locator(".ib-input")).toHaveValue("Bozza vecchia");
     await again.locator(".ib-input").click();
-    await page.keyboard.type("Nuovo testo");
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(", nuovo testo");
     await done;
     await page.unroute(assign);
     const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&site=${w.id}&c=${cid}"]`);
     await expect(mine.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
-    await expect(mine.locator(".ib-input")).toHaveValue("Nuovo testo");
+    await expect(mine.locator(".ib-input")).toHaveValue("Bozza vecchia, nuovo testo");
     await expect(mine.locator(".ib-input")).toBeFocused();
     await mine.locator(".ib-input").fill("");
   } finally {

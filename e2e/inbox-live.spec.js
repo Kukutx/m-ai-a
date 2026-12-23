@@ -399,6 +399,10 @@ for (const focus of ["in the page", "in the menu"]) {
     await a.asks();
     const b = await visitor(request, "Quella che si apre");
     await b.asks();
+    // Closed: what is written in an open one waits there, and leaving it asks nothing (inbox-drafts.spec.js).
+    const headers = { authorization: `Bearer ${seed().adminKey}` };
+    const { assignment } = await (await page.request.get(`/v1/admin/conversations/${a.id}`, { headers })).json();
+    expect((await page.request.post(`/v1/admin/conversations/${a.id}/release`, { headers, data: { resolve: true, ifAssignment: assignment } })).ok()).toBe(true);
     await inboxOpen(page, `#/inbox?tab=waiting&c=${a.id}`);
     const reply = shownIn(page).locator(".ib-input");
     await reply.fill("Buongiorno, la sua pratica");
@@ -416,7 +420,7 @@ for (const focus of ["in the page", "in the menu"]) {
     expect(page.url()).toContain(focus === "in the menu" ? "#/conversations" : b.id);
     // Meanwhile a colleague takes the one being answered, and someone else asks for a person: the stream tells of both.
     const since = Date.now();
-    const res = await page.request.post(`/v1/admin/conversations/${a.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Maria Rossi", force: true } });
+    const res = await page.request.post(`/v1/admin/conversations/${a.id}/assign`, { headers, data: { displayName: "Maria Rossi", force: true } });
     expect(res.ok(), await res.text()).toBe(true);
     const c = await visitor(request, "Arrivata nel frattempo");
     await c.asks();

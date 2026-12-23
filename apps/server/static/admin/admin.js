@@ -477,10 +477,11 @@ let leaving = null;
 let before = null;
 /**
  * Asks about leaving for the address just opened: true to go there. Staying puts the address of the page on screen in its
- * place first: `back`, or `before` when the page of `back` was still being read, which is then given up.
+ * place first: `back`, or `before` when the page of `back` was still being read, which is then given up. `end`: to a page
+ * outside the console (lib/ui.js mayLeave).
  */
-const askLeave = (back) => {
-  leaving = mayLeave()
+const askLeave = (back, end = false) => {
+  leaving = mayLeave(document, { end })
     .then((ok) => {
       if (ok) return ok;
       history.pushState(null, "", before?.address ?? back);
@@ -498,7 +499,7 @@ const pageOf = (url) => (url.split("#")[1] ?? "").split("?")[0];
 window.addEventListener("hashchange", async (e) => {
   // A set-password link opened in a tab that already shows the console (signed in or not).
   if (location.hash.startsWith("#/set-password?")) {
-    if (await askLeave(e.oldURL)) void setPasswordView();
+    if (await askLeave(e.oldURL, true)) void setPasswordView();
     return;
   }
   if (!me) return;

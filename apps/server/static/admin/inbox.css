@@ -220,7 +220,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-text{display:grid;align-content:start;gap:3px;min-width:0}
 .ib-text.short>.ib-line2{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--text-lines,2);line-clamp:var(--text-lines,2);line-height:1.5;min-height:calc(var(--text-lines,1) * 1.5em)}
 /* Who handles it, before what was asked: no taller than the line it is on, cut with «…» (whole in its tip). */
-.ib-line2>.ib-by{display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-line2>:is(.ib-by,.ib-draft){display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
