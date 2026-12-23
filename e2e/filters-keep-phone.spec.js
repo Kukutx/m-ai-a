@@ -172,7 +172,7 @@ test("Conversations: a channel chosen keeps the period, also after a reload; «C
     // A period chosen opens no panel on a later visit: it changed the list where it was.
     await filtersButton(page).click();
     await period().selectOption("1");
-    await expect(shown(page)).toHaveAttribute("data-route", "#/conversations");
+    await expect(page).toHaveURL(/days=1/);
     await page.evaluate(() => (location.hash = "#/conversations"));
     await expect(period()).toHaveValue("");
     await expect(panelOf(page)).toBeHidden();
