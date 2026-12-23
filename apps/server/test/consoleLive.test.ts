@@ -239,6 +239,19 @@ describe("a page that keeps up by itself", () => {
     type("pointerup", { pointerType: "mouse" });
   });
 
+  it("holds back for a finger of which nothing says that it was lifted ten seconds at most", async () => {
+    const p = page();
+    await pass(3000);
+    type("pointerdown", { pointerType: "touch" });
+    event("conv_1");
+    await pass(9000);
+    expect(p.drawn).toEqual([]);
+    await pass(3000);
+    expect(p.drawn).toHaveLength(1);
+    type("pointerdown", { pointerType: "mouse" });
+    type("pointerup", { pointerType: "mouse" });
+  });
+
   it("ends when someone else signs in: nothing of the one before is drawn, nor asked for the next one", async () => {
     const p = page({ takes: 2000 });
     await pass(3000);

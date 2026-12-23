@@ -204,12 +204,14 @@ export function keepCurrent(
 /** Pressed with a finger last (until the mouse or the keyboard is used), and until when the finger counts as there. */
 let finger = false;
 let fingerUntil = 0;
+/** A finger is taken for gone after this long, when nothing says that it was lifted. */
+const FINGER_MS = 10_000;
 /** A finger just lifted: the press it ends, and the next one, still mean what they saw. */
 const LIFTED_MS = 600;
 /** A mouse button is down since (0: none). A press on a scroll bar never says that it ended. */
 let downSince = 0;
 const PRESS_MS = 2000;
-document.addEventListener("pointerdown", (e) => ((finger = e.pointerType === "touch"), (fingerUntil = finger ? Infinity : 0), (downSince = finger ? 0 : Date.now())), true);
+document.addEventListener("pointerdown", (e) => ((finger = e.pointerType === "touch"), (fingerUntil = finger ? Date.now() + FINGER_MS : 0), (downSince = finger ? 0 : Date.now())), true);
 for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => ((fingerUntil = finger ? Date.now() + LIFTED_MS : 0), (downSince = 0)), true);
 document.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;
