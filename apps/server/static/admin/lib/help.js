@@ -240,7 +240,7 @@ async function offer() {
   if (box.dataset.page === pageId) return;
   box.dataset.page = pageId ?? "";
   const list = await api("GET", `/help/starters?${new URLSearchParams({ lang: LANG, page: pageId ?? "" })}`).catch(() => null);
-  if (box.dataset.page !== (pageId ?? "") || !box.isConnected) return;
+  if (box.dataset.page !== (pageId ?? "")) return;
   if (list) topics = list.topics;
   box.replaceChildren(...starterButtons(list?.questions ?? []));
   const all = panel?.querySelector(".help-start>.help-topics");

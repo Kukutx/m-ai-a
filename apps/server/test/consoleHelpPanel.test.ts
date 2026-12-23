@@ -226,7 +226,7 @@ describe("the conversation in the Help panel", () => {
   });
 
   it("puts the answer first, its source in one closed line, and links only to the console's pages this person opens", async () => {
-    await askAndAnswer("How do I add a website?", written("Press **Add source**.", [{ page: "knowledge", open: true, roles: [] }, { page: "https://evil.example", open: true, roles: [] }]));
+    await askAndAnswer("How do I add a website?", written("Press **Add source**.", [{ page: "knowledge", open: true, roles: [] }, { page: "team", open: false, roles: ["owner"] }, { page: "https://evil.example", open: true, roles: [] }]));
     const kids = [...$(".help-answer")!.children].map((el) => el.className);
     expect(kids).toEqual(["help-text", "help-pages", "help-from"]);
     expect([...document.querySelectorAll(".help-pages a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open Knowledge", "#/knowledge"]]);
