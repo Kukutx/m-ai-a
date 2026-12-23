@@ -1059,6 +1059,32 @@ test.describe("the provider console's customers", () => {
     expect(past).toEqual([]);
   });
 
+  test("on a phone a window with a form takes the whole screen, and one that only asks for a yes stays a card", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const customer = (id, tab) => `/console/platform/customers/${id}/${tab}`;
+    for (const [path, opener, whole] of [
+      [customer("ten_e2e_1", "overview"), "Entra nella console", true],
+      [customer("ten_e2e_1", "overview"), "Cambia gestione", true],
+      [customer("ten_e2e_1", "usage"), "Modifica", true],
+      [customer("ten_e2e_1", "settings"), "Sospendi", true],
+      [customer("ten_e2e_5", "settings"), "Programma l'eliminazione", true],
+      [customer("ten_e2e_5", "settings"), "Riattiva", false],
+      ["/console/platform/settings", "Modifica", true],
+    ]) {
+      await go(page, path);
+      await page.locator("main").getByRole("button", { name: opener, exact: true }).first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await settled(page);
+      const { x, y, width, height } = await dialog.boundingBox();
+      expect(x === 0 && y === 0 && width === 390 && height === 844, `${path}, «${opener}»: ${[x, y, width, height].map(Math.round).join(", ")}`).toBe(whole);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+
   test("on a phone a customer in order says so with its tick on the first line of the words", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await asOperator(page);

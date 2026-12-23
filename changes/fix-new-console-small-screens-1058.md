@@ -4,6 +4,10 @@
   by two on every screen. On a phone with large text they are one under the other, each with its icon beside its words.
 - **The new console (preview): a word longer than its line goes on under it, everywhere.** An address or a file's name with
   no space in it no longer runs past its card; on a phone it made the whole page scroll sideways.
+- **The new console (preview): on a phone every window with a form or a list takes the whole screen,** as the export of
+  the conversations and the sources already did: the export of the figures, the widgets not ready and, in the provider's
+  pages, the windows that enter a customer's console, change its management, its ceiling or its state, and edit the
+  provider's data. One that only asks for a yes stays a card.
 
 ### Fixes
 
@@ -26,6 +30,9 @@
 
 - **Nuova console (anteprima): in Base di conoscenza i quattro numeri in alto stanno su una riga sola** sullo schermo di un
   portatile. Su un telefono con il testo ingrandito stanno uno sotto l'altro, ognuno con la sua icona accanto.
+
+- **Nuova console (anteprima): sul telefono le finestre con un modulo o un elenco occupano tutto lo schermo:** anche
+  «Esporta» in Panoramica e in Consumi, e l'elenco dei widget non pronti.
 
 ### Correzioni
 

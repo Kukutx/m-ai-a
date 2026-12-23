@@ -230,6 +230,7 @@ function StepFrame({
   ready,
   pending,
   destructive,
+  confirms,
   children,
   onSubmit,
 }: {
@@ -241,13 +242,15 @@ function StepFrame({
   ready: boolean;
   pending: boolean;
   destructive?: boolean;
+  /** Asks a yes, with a code at most: a card in the middle of a phone, where a form takes the whole screen. */
+  confirms?: boolean;
   children: React.ReactNode;
   onSubmit: () => void;
 }) {
   const { t } = useI18n();
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent size={confirms ? "default" : "reader"} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             <span className="wrap-anywhere hyphens-auto">{title}</span>
@@ -346,6 +349,7 @@ function ReactivateDialog({ customer: c, onClose }: { customer: Customer; onClos
   return (
     <StepFrame
       id="reactivate-form"
+      confirms
       title={t("Reactivate {0}", c.name)}
       description={t("Its sites answer again, its people can sign in and its keys work again. The suspension's reason is cleared.")}
       onClose={onClose}
@@ -405,6 +409,7 @@ function UndeleteDialog({ customer: c, onClose }: { customer: Customer; onClose:
   return (
     <StepFrame
       id="undelete-form"
+      confirms
       title={t("Cancel the deletion of {0}", c.name)}
       description={
         c.deletion
@@ -647,6 +652,7 @@ export function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Reco
   return (
     <StepFrame
       id="approve-form"
+      confirms
       title={t("Approve the recovery to {0}", r.email)}
       description={t("Only an operator other than the one who started it approves. The wait starts now; then the address becomes an owner and gets its link.")}
       onClose={onClose}

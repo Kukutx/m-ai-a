@@ -354,7 +354,7 @@ export function ExportDialog({ days }: { days: Period }) {
           {t("Export")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent size="reader">
         <DialogHeader>
           <DialogTitle>{t("Export")}</DialogTitle>
           <DialogDescription>{t("Download the figures of these {0} days as a spreadsheet (CSV): conversations, questions, tokens and estimated cost.", days)}</DialogDescription>

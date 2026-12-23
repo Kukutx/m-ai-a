@@ -470,6 +470,7 @@ function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChan
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        size="reader"
         className="sm:max-w-3xl"
         onCloseAutoFocus={(e) => {
           e.preventDefault();

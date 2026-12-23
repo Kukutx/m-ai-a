@@ -178,7 +178,7 @@ function VendorDialog({ view, onClose }: { view: VendorSettingsView; onClose: ()
   return (
     <>
       <Dialog open onOpenChange={(o) => o || guard.leave(onClose)}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent size="reader" className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{t("Edit the vendor details")}</DialogTitle>
             <DialogDescription>{t("Every customer sees the change, and it is written in each customer's audit log. An emptied field is cleared.")}</DialogDescription>

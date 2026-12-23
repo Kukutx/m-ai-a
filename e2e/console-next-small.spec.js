@@ -152,6 +152,25 @@ for (const [width, height, text] of [
   });
 }
 
+test("390 × 844, text at 125 %: the export of the figures and the widgets not ready take the whole screen, as the export of the conversations", async ({ page }) => {
+  await open(page, "/console/overview", { width: 390, height: 844, text: 1.25 });
+  for (const [path, opener] of [
+    ["overview", "Esporta"],
+    ["overview", /widget non pront/],
+    ["usage", "Esporta"],
+    ["conversations", "Esporta"],
+  ]) {
+    await page.evaluate((to) => history.pushState({}, "", to), `/console/${path}`);
+    await page.locator("main").getByRole("button", { name: opener }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+    expect(await dialog.boundingBox(), `${path}, ${opener}`).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 test("390 × 844, text at 125 %: with nothing to check in Overview, the words that do not fit beside «tutto a posto» go under it", async ({ page }) => {
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const res = await route.fetch();
