@@ -345,6 +345,17 @@ export async function conversations(main) {
   const filtersControl = filterPanel(filtersBox, { page: "conversations", count: filtersOn() });
   period.addEventListener("change", () => filtersControl.setCount(filtersOn()));
   const canExport = allowed("conversations:export");
+  // «Export», as in Overview: a button at the end of the filters' row, on a phone an icon beside the title. Its menu names
+  // the formats and says which days.
+  const exportMenu = (look = {}) =>
+    menuButton(
+      tx("Export the last 30 days:").replace(/:$/, ""),
+      [
+        { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
+        { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
+      ],
+      { text: tx("Export"), head: tx("Export the last 30 days:"), ...look },
+    );
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
   // Decided once, with the answer in hand: no conversation at all, so a phone shows no search, filters or export (look.css).
@@ -359,20 +370,7 @@ export async function conversations(main) {
       canExport
         ? [
             h("span", { class: "cv-gap", style: "flex:1" }),
-            // One short group, so it stays on the filters' row: the formats named, the period said once.
-            h(
-              "span",
-              { class: "row cv-export", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
-              h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
-              h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
-              h("button", {
-                class: "btn",
-                type: "button",
-                title: tx("One JSON object per line, with every message: for developers and data requests."),
-                text: "NDJSON",
-                onclick: exportBusy(exportNdjson),
-              }),
-            ),
+            h("span", { class: "cv-export" }, exportMenu()),
           ]
         : null,
     ),
@@ -385,18 +383,7 @@ export async function conversations(main) {
       h("div", { class: "cv-foot" }, more, status),
     ),
   );
-  if (canExport && !none)
-    besideTitle(
-      main,
-      menuButton(
-        tx("Export the last 30 days:").replace(/:$/, ""),
-        [
-          { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
-          { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
-        ],
-        { text: tx("Export"), glyph: "download", head: tx("Export the last 30 days:") },
-      ),
-    );
+  if (canExport && !none) besideTitle(main, exportMenu({ glyph: "download" }));
   filtersControl.listen();
   // The requests' changes come by the stream, a conversation with the assistant alone with the slow check: often enough.
   keepCurrent(table, readAgain, { from, every: () => [30_000, 30_000], messages: () => true });

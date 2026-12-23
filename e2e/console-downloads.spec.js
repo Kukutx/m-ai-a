@@ -76,11 +76,13 @@ test("a visitor's image shows and its PDF downloads, and the conversations expor
   await transcript.getByRole("button", { name: "Close" }).first().click();
 
   // The export: one JSON object per line, this conversation among them, under the same header.
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Export the last 30 days" });
+  await expect(menu).toContainText("Export the last 30 days:");
   const [ndjson, exported] = await Promise.all([
     page.waitForEvent("download"),
     page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/export")),
-    // 1.0.51: the formats in a group named "Export the last 30 days:".
-    page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "NDJSON", exact: true }).click(),
+    menu.getByRole("menuitem", { name: /^NDJSON/ }).click(),
   ]);
   expect(exported.headers()["content-security-policy"]).toBe(SANDBOX);
   expect(ndjson.suggestedFilename()).toBe("conversations.ndjson");

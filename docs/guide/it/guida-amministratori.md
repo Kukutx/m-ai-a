@@ -524,9 +524,9 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 ### Esportare
 
-Sul telefono i due formati si aprono dall'icona **Esporta** accanto al titolo.
+**Esporta** (in fondo alla riga dei filtri; sul telefono è l'icona accanto al titolo) apre i due formati, per gli ultimi 30 giorni.
 
-**Esporta gli ultimi 30 giorni (CSV)** scarica i messaggi degli ultimi 30 giorni da aprire in un foglio di calcolo, uno per riga (conversazione, visitatore, data e ora, autore, messaggio, valutazione e commento). **Esporta gli ultimi 30 giorni (NDJSON)** scarica tutte le conversazioni degli ultimi 30 giorni in un formato tecnico (una per riga). Entrambi i file contengono dati personali: conservali al sicuro ed eliminali quando non servono più. Le esportazioni vengono registrate nel **Registro delle attività**.
+**CSV** scarica i messaggi degli ultimi 30 giorni da aprire in un foglio di calcolo, uno per riga (conversazione, visitatore, data e ora, autore, messaggio, valutazione e commento). **NDJSON** scarica tutte le conversazioni degli ultimi 30 giorni in un formato tecnico (una per riga). Entrambi i file contengono dati personali: conservali al sicuro ed eliminali quando non servono più. Le esportazioni vengono registrate nel **Registro delle attività**.
 
 **Che cosa dovresti vedere.** Conversazioni recenti con titoli sensati e pochi segnali di «errore».
 

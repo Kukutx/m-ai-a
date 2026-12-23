@@ -423,8 +423,6 @@ fieldset.box{min-width:0;margin-inline:0}
 /* So does what is in it: a long word at a large text size breaks instead of widening the fields past the box. */
 :where(fieldset.box){grid-template-columns:minmax(0,1fr)}
 .choices .choice>span{overflow-wrap:anywhere}
-/* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
-@media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
 
 /* A row's actions sit on the line of its first text, as GitHub's and Linear's lists put them: the actions' cell starts
    higher by half a button less half a line of the page's text, so a button's middle is on that line's middle, but never
