@@ -1,5 +1,6 @@
 /** Numbers, shares, durations, sizes, amounts and times in the console's language, as the classic console writes them (lib/ui.js). */
 import type { Lang } from "@m-ai-a/ui/i18n";
+import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 
 export interface Formats {
   num: (n: number) => string;
@@ -40,7 +41,7 @@ export function formats(lang: Lang): Formats {
     when: (iso) => {
       const d = new Date(iso);
       const today = d.toDateString() === new Date().toDateString();
-      return d.toLocaleString(lang, today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "long", hour: "2-digit", minute: "2-digit" });
+      return dateWithTime(lang, iso, today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "long", hour: "2-digit", minute: "2-digit" });
     },
   };
 }

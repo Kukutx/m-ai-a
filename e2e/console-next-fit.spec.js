@@ -217,7 +217,7 @@ test("390 px, text at 125 %: a source and a topic say their name, state and one 
   // Beside a failure the date says what it is; a source never read has none.
   expect((await failed.getByText("Last update:").boundingBox()).width).toBeGreaterThan(40);
   await expect(row("Events").getByText("Last update:")).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Knowledge sources" }).getByRole("button", { name: /^(Sync|Answers|Documents|More actions for .*)$/ })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Knowledge sources" }).getByRole("button", { name: /^(Sync: |Answers: |Documents: |More actions for )/ })).toHaveCount(0);
   await failed.locator("button[aria-expanded]").first().click();
   for (const label of ["Status", "Documents", "Last update", "Frequency"]) await expect(failed.locator("dt").filter({ hasText: new RegExp(`^${label}$`) })).toBeVisible();
   await expect(failed.getByText("The address does not exist", { exact: false })).toBeVisible();
