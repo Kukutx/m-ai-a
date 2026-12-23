@@ -126,7 +126,7 @@ Under **Suggested questions: also show** the assistant can add, after the typed 
 
 ### National laws and official websites
 
-When the organization's documents do not answer a question that a national law governs (self-certification, the deadline to report a change of residence, an appeal against a fine), the assistant can read the article's text in force on Normattiva and answer from it, with the article's link. Turn it on in **Edit** → **Knowledge** → **National laws** → **Read the laws on Normattiva**. Only the law and the article number are sent to Normattiva, never what visitors write.
+When the organization's documents do not answer a question that a national law governs (“self-certification”, “the deadline to report a change of residence”, “an appeal against a fine”), the assistant can read the article's text in force on Normattiva and answer from it, with the article's link. Turn it on in **Edit** → **Knowledge** → **National laws** → **Read the laws on Normattiva**. Only the law and the article number are sent to Normattiva, never what visitors write.
 
 - **Add the starter list for a Comune** adds 16 articles residents often ask about in one click; those already there are not added twice.
 - **Add an article**: in **What people ask** write the topic as a resident would say it; in **Link to the article on Normattiva** paste the article's link (it contains «urn:nir:»). These articles are read first when a question fits; for other questions the assistant finds the article itself.

@@ -126,7 +126,7 @@ In **Domande suggerite: mostra anche** l'assistente può aggiungere, dopo le dom
 
 ### Leggi nazionali e siti ufficiali
 
-Quando i documenti dell'ente non rispondono a una domanda regolata da una legge nazionale (l'autocertificazione, i termini per il cambio di residenza, il ricorso contro una multa), l'assistente può leggere il testo in vigore dell'articolo su Normattiva e rispondere da lì, con il link all'articolo. Si accende in **Modifica** → **Base di conoscenza** → **Leggi nazionali** → **Consulta le leggi su Normattiva**. A Normattiva arrivano solo la legge e il numero dell'articolo, mai quello che scrivono i visitatori.
+Quando i documenti dell'ente non rispondono a una domanda regolata da una legge nazionale («autocertificazione», «termini per il cambio di residenza», «ricorso contro una multa»), l'assistente può leggere il testo in vigore dell'articolo su Normattiva e rispondere da lì, con il link all'articolo. Si accende in **Modifica** → **Base di conoscenza** → **Leggi nazionali** → **Consulta le leggi su Normattiva**. A Normattiva arrivano solo la legge e il numero dell'articolo, mai quello che scrivono i visitatori.
 
 - **Aggiungi l'elenco di partenza per un Comune** inserisce con un clic 16 articoli su cui i cittadini chiedono spesso; quelli già presenti non vengono duplicati.
 - **Aggiungi un articolo**: in **Che cosa chiedono le persone** scrivi l'argomento come lo direbbe un cittadino; in **Link all'articolo su Normattiva** incolla il link dell'articolo (contiene «urn:nir:»). Questi articoli vengono letti per primi quando una domanda corrisponde; per le altre domande l'assistente trova da sé l'articolo.

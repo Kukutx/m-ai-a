@@ -2,7 +2,8 @@
  * What the help shows without a model, for questions as people ask them (consoleHelpAsked.ts). A question the console's
  * guide has no answer to, or about something the person's role does not do, never gets a part of the guide as its answer.
  * The first time each list was asked: 37 of 48 answered, 4 «not sure», 7 wrong, and 2 of 9 without an answer in the guide
- * were given one; the second 10 of 12, and 2 of 14; the third 9 of 18, 2 «not sure», 7 wrong, and none of 12.
+ * were given one; the second 10 of 12, and 2 of 14; the third 9 of 18, 2 «not sure», 7 wrong, and none of 12; the fourth
+ * 17 of 28, 5 among a few, 5 «not sure», 1 wrong, and 1 of 15 (of what a role does not do: 7 of 12, 3 «not sure», 2 wrong).
  */
 import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
@@ -27,12 +28,14 @@ const DONE = ALL.filter((r) => !NONE.includes(r) && !NOT.includes(r));
 
 describe("questions as people ask them, without a model", () => {
   it("of what the guide has no answer to, say so and show no part", () => {
-    expect(NONE.length).toBeGreaterThanOrEqual(35);
-    expect(NONE.filter((r) => ask(r).fit !== "none" || ask(r).others).map(said)).toEqual([]);
+    expect(NONE.length).toBeGreaterThanOrEqual(50);
+    // Whatever page is open and whoever asks: neither turns a question the guide has no answer to into one it has.
+    const everywhere = NONE.flatMap(([q, page, role, gives, lang]): Asked[] => [[q, page, role, gives, lang], [q, "widgets", "owner", gives, lang], [q, "inbox", "agent", gives, lang], [q, "team", "viewer", gives, lang]]);
+    expect(everywhere.filter((r) => ask(r).fit !== "none" || ask(r).others).map(said)).toEqual([]);
   });
 
   it("of what the person's role does not do, name what it is and who does it", () => {
-    expect(NOT.length).toBeGreaterThanOrEqual(25);
+    expect(NOT.length).toBeGreaterThanOrEqual(37);
     for (const row of NOT) {
       const language = guideLanguage(row[4] ?? "it");
       const key = row[3].slice("not:".length);
@@ -43,7 +46,7 @@ describe("questions as people ask them, without a model", () => {
     }
   });
 
-  it("of what they can do, give the steps, or the entry among a few when not sure; a wrong one is the rare exception", () => {
+  it("of what they can do, give the steps, or the entry among a few when not sure, never a wrong one as the answer", () => {
     const seen = { steps: 0, near: 0, unsure: 0, wrong: [] as string[] };
     for (const row of DONE) {
       const { hits, fit, others } = ask(row);
@@ -55,8 +58,16 @@ describe("questions as people ask them, without a model", () => {
       else if (fit === "near" && place >= 0) seen.near++;
       else seen.unsure++;
     }
-    expect(seen.wrong).toEqual(["dove vedo i messaggi arrivati (inbox, agent)"]);
-    expect(seen.steps).toBeGreaterThanOrEqual(66);
-    expect(seen.unsure).toBeLessThanOrEqual(3);
+    expect(seen.wrong).toEqual([]);
+    expect(seen.steps).toBeGreaterThanOrEqual(93);
+    expect(seen.unsure).toBeLessThanOrEqual(2);
+  });
+
+  it("takes a word in any of its forms, and not for another that starts like it", () => {
+    const gives = (question: string, page: string) => ask([question, page, "admin", ""]).hits[0]?.section.id;
+    // «sospendo» is not «sospeso», nor «invito» «invia».
+    for (const q of ["Come sospendo la chat?", "sospendere la chat", "la chat va sospesa per un mese"]) expect(gives(q, "widgets"), q).toBe(partOfTask("pause", "it"));
+    for (const q of ["Come invito una persona?", "invitare una persona", "vorrei invitare delle persone"]) expect(gives(q, "overview"), q).toBe(partOfTask("colleague", "it"));
+    for (const q of ["chi ha modificato l'assistente?", "chi modifica l'assistente?"]) expect(gives(q, "audit"), q).toBe(partOfTask("who", "it"));
   });
 });
