@@ -577,6 +577,10 @@ describe("an answer that comes late", () => {
     openLink();
     await screen.findByLabelText("New password");
     expect(endedSessions()).toEqual([SESSION.id]);
+    // And only once; the tab forgets the link too.
+    await press("Back to sign-in");
+    await screen.findByLabelText("Password");
+    expect(endedSessions()).toEqual([SESSION.id]);
   });
 
   it("the browser's Back over the recovery codes, from a link opened in the tab that asked for it, ends their session", async () => {
