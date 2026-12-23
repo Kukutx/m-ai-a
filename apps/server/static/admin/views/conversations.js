@@ -513,7 +513,7 @@ function traceDialog(t) {
                     h("td", { class: "small", "data-label": tx("Kind"), text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
                     h("td", { class: "small", "data-label": tx("Started"), text: `+${ms(x.startedMs)}` }),
                     h("td", { class: "small", "data-label": tx("Took"), text: ms(x.durationMs) }),
-                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
+                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : x.outcome === "unknown" ? [h("span", { class: "badge", text: tx("outcome not known") }), h("div", { class: "muted small", text: tx("It may have been done: check in the other system before repeating it.") })] : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
                   ),
                 ),
               ),

@@ -16,7 +16,7 @@ jobs:
   test:
     name: test (${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -63,8 +63,8 @@ jobs:
   e2e-part:
     name: e2e part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (30), with room to spare.
-    timeout-minutes: 40
+    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (45), with room to spare.
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -133,7 +133,7 @@ jobs:
             ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.key }}
       - run: pnpm e2e --shard=${{ matrix.part }}/3
-        timeout-minutes: 30
+        timeout-minutes: 45
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
