@@ -506,6 +506,15 @@ test.describe("Knowledge, computer", () => {
     }
   });
 
+  test("a window opened with the keyboard starts on its title, which is no control and draws no outline", async ({ page }) => {
+    await openKnowledge(page);
+    await page.getByRole("button", { name: "Documents: Getting started (demo)", exact: true }).press("Enter");
+    const title = page.getByRole("dialog", { name: "Getting started (demo)", exact: true }).getByRole("heading", { name: "Getting started (demo)", exact: true });
+    await expect(title).toBeFocused();
+    // After the keyboard the browser would draw its own here; after a finger or the pointer it draws none anyway.
+    expect(await title.evaluate((el) => [el.matches(":focus-visible"), getComputedStyle(el).outlineStyle])).toEqual([true, "none"]);
+  });
+
   test("the keyboard walk: header actions, then each row's action and menu, in order", async ({ page }) => {
     await openKnowledge(page);
     // The page as a person sees it before walking: Test search shows once the assistants are read, the rows once the
@@ -665,10 +674,8 @@ test.describe("Knowledge, phone", () => {
       await others.tap();
       await page.getByRole("menuitem", { name: "Answers" }).tap();
       const dialog = page.getByRole("dialog", { name: s.name, exact: true });
-      // It opens on its title, which is no control: the focus is there and no outline shows.
-      const title = dialog.getByRole("heading", { name: s.name, exact: true });
-      await expect(title).toBeFocused();
-      expect(await title.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+      // It opens on its title.
+      await expect(dialog.getByRole("heading", { name: s.name, exact: true })).toBeFocused();
       const actions = dialog.locator('[data-slot="row-actions"]').getByRole("button");
       const more = dialog.getByRole("button", { name: "More actions for When is the e2e office open?" });
       await expect(more).toBeVisible();
