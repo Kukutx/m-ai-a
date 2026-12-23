@@ -24,21 +24,32 @@ const hidden = () => document.visibilityState === "hidden";
 /** The page with `root` cannot be read again now: a dialog is open over it, this tab is signed out under it, or another page takes its place. */
 const covered = (root) => !!document.querySelector("dialog[open]") || !signedInHere() || [...document.querySelectorAll("main > .page.pending")].some((p) => !p.contains(root));
 
+/** The address of another place just chosen, until its page is there or the person stays on this one. */
+let chosen = null;
+window.addEventListener("hashchange", (e) => (chosen = new URL(e.newURL).hash), true);
+/** The address names something the page is not on: they are asked whether to leave it, or it is about to change. Staying puts the address back. */
+const elsewhere = () => {
+  if (location.hash !== chosen) chosen = null;
+  return chosen !== null;
+};
+
 /**
  * Keeps current what the page with `root` shows, as long as it is on the page: runs `read(why)` for each round, one at a
  * time. `why`: `at` (when the last change was heard), `all` (anything may have changed), `request` (more than messages),
  * `ids` (the conversations that changed) and `current()`, to ask after each answer: false when the round is no longer the
  * page's (it draws nothing then and returns false, and the page reads again when it can).
- * `from`: when the page began to read what it shows. `every`: the slow check, with the stream and without. `messages`: a
- * message alone changes what it shows. `number`: it shows the number of requests waiting with its own (waiting.js
+ * `from`: when the page began to read what it shows. `every()`: the slow check, with the stream and without. `messages(id)`:
+ * a message alone, in that conversation, changes what it shows. `number`: it shows the number of requests waiting with its own (waiting.js
  * showWith). `gap`: between rounds. `redraw`: draws again what only time changes. `held()`: the page is at something that a
  * round would get in the way of, and waits.
  * Returns `drop()`: the page changed what it shows by itself, so a round on its way is read again.
  */
-export function keepCurrent(root, read, { from = Date.now(), every = [60_000, 8000], gap = GAP, messages = false, number = false, redraw = () => {}, held = () => false } = {}) {
-  const waits = () => held() || covered(root);
+export function keepCurrent(root, read, { from = Date.now(), every = () => [60_000, 8000], gap = GAP, messages = () => false, number = false, redraw = () => {}, held = () => false } = {}) {
+  const waits = () => held() || covered(root) || elsewhere();
   /** What is to be read and is not asked yet. */
   let wanted = null;
+  // The page is on the address now.
+  chosen = null;
   /** The round on its way: when it began, and why. */
   let round = null;
   /** When the last round began, and when what the page shows was asked for. */
@@ -73,7 +84,7 @@ export function keepCurrent(root, read, { from = Date.now(), every = [60_000, 80
       round = null;
       return want(why, 0);
     }
-    if (!wanted && !round && !hidden() && now - began >= every[inboxLive() ? 0 : 1]) return want(everything(), 0);
+    if (!wanted && !round && !hidden() && now - began >= every()[inboxLive() ? 0 : 1]) return want(everything(), 0);
     if (wanted && !round && now >= dueAt()) {
       if (!waits()) return void start();
       timer = setTimeout(look, HELD_LOOK);
@@ -111,10 +122,11 @@ export function keepCurrent(root, read, { from = Date.now(), every = [60_000, 80
   };
   const forget = onInboxChange((event, lookedAt) => {
     if (!root.isConnected) return stop(), false;
+    // A server of 1.0.56 does not say: it may be the request.
     const request = event?.request !== false;
     if (lookedAt) again();
     else if (!event) want(everything(), SOON());
-    else if (request || messages) want({ at: Date.now(), all: false, request, ids: [event.conversationId] }, SOON());
+    else if (request || messages(event.conversationId)) want({ at: Date.now(), all: false, request, ids: [event.conversationId] }, SOON());
     return number && !hidden() && !waits();
   });
   // A dialog's own `close` goes no further than the dialog, but is seen on its way there.

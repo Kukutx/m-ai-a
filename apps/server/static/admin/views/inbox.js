@@ -1482,9 +1482,19 @@ export async function inbox(main) {
     listCount.hidden = m === null || m === undefined;
     listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
   };
-  // A message changes the time and the place of a request someone handles, and no list of those that wait. One's own action
-  // draws the page again when it ends.
-  kept = keepCurrent(list, readAgain, { from, messages: view.id === "mine" || view.id === "active", number: true, redraw: drawList, held: () => own.acts > 0 || own.changed });
+  // Someone who asked for a person before writing anything: what they write to the assistant meanwhile names their request,
+  // and the stream does not tell of it.
+  const unnamed = () => items.some((c) => !c.title && c.waitingSince && Date.now() - Date.parse(c.waitingSince) < 10 * 60_000);
+  kept = keepCurrent(list, readAgain, {
+    from,
+    every: () => [unnamed() ? 8000 : 60_000, 8000],
+    // A message changes the time and the place of a request someone handles, and no list of those that wait.
+    messages: (id) => view.id === "mine" || view.id === "active" || items.some((c) => c.id === id),
+    number: true,
+    redraw: drawList,
+    // One's own action draws the page again when it ends.
+    held: () => own.acts > 0 || own.changed,
+  });
 }
 
 /** A day line between messages of different days; times alone otherwise. */

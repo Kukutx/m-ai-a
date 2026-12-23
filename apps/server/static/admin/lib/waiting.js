@@ -304,15 +304,15 @@ function answered(asked) {
   }).finally(() => over.abort());
 }
 
-/** Runs `ask` once no other tab of this person asks the same (Web Locks): then its answer may be there. Waits 5 s at most. */
-async function alone(ask) {
-  if (!navigator.locks) return ask();
+/** Runs `fn` once no other tab of this person asks the same (Web Locks): then its answer may be there. Waits 5 s at most. */
+async function alone(fn) {
+  if (!navigator.locks) return fn();
   let began = false;
   try {
-    return await navigator.locks.request(`${sharedKey()}:asking`, { signal: AbortSignal.timeout(5000) }, () => ((began = true), ask()));
+    return await navigator.locks.request(`${sharedKey()}:asking`, { signal: AbortSignal.timeout(5000) }, () => ((began = true), fn()));
   } catch (err) {
     if (began) throw err;
-    return ask();
+    return fn();
   }
 }
 

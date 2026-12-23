@@ -2,10 +2,11 @@
  * The console's stream reader (static/admin/lib/follow.js, 1.0.55): an event written earlier but seen later comes from
  * the server after newer ones, and is handed on once, as is every other (by its own id); one read again after a
  * reconnect is left out, and a reconnect goes on from the last position the server sent. Both are opaque strings. When
- * the sign-in ends (401) it waits, asking nothing, until this tab is signed in again (1.0.56). The browser module runs on
- * a small stand-in for the browser.
+ * the sign-in ends (401) it waits, asking nothing, until this tab is signed in again (1.0.56). A stream that went silent
+ * is opened again, at once when the tab is looked at or the network is back (1.0.57). The browser module runs on a small
+ * stand-in for the browser.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /** The browser module (plain JavaScript, no types). */
 let follow: any;
@@ -14,6 +15,20 @@ const asked: (string | null)[] = [];
 /** The credentials the stream was asked with, and the one the server takes (null: any). */
 const keys: (string | undefined)[] = [];
 let accepted: string | null = null;
+/** The next openings: a stream that stays open, where the test writes (`open`), or no network (`down`). */
+let net: "closes" | "open" | "down" = "closes";
+const streams: { write: (text: string) => void; closed: boolean }[] = [];
+/** What the browser tells the page. */
+const heard = new Map<string, Set<() => void>>();
+const listen = {
+  addEventListener: (type: string, fn: () => void, { signal }: { signal?: AbortSignal } = {}) => {
+    const all = heard.get(type) ?? heard.set(type, new Set()).get(type)!;
+    all.add(fn);
+    signal?.addEventListener("abort", () => all.delete(fn));
+  },
+  removeEventListener: (type: string, fn: () => void) => void heard.get(type)?.delete(fn),
+};
+const tell = (type: string) => [...(heard.get(type) ?? [])].forEach((fn) => fn());
 
 beforeAll(async () => {
   const g = globalThis as Record<string, unknown>;
@@ -24,14 +39,25 @@ beforeAll(async () => {
   g.localStorage = storage();
   g.sessionStorage = storage();
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
-  g.document = { documentElement: {}, visibilityState: "visible", getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
-  g.window = { addEventListener() {} };
+  g.document = { documentElement: {}, visibilityState: "visible", getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], ...listen };
+  g.window = { ...listen };
   g.location = { hash: "", pathname: "/admin/", reload() {} };
   // Each opening answers with the frames the test set, then closes.
   g.fetch = async (_url: string, init: { headers?: Record<string, string> } = {}) => {
     asked.push(init.headers?.["last-event-id"] ?? null);
     keys.push(init.headers?.authorization);
     if (accepted && init.headers?.authorization !== `Bearer ${accepted}`) return { ok: false, status: 401, body: null };
+    if (net === "down") throw new TypeError("Failed to fetch");
+    if (net === "open") {
+      const stream = { write: (_text: string) => {}, closed: false };
+      streams.push(stream);
+      const body = new ReadableStream({
+        start: (c) => void (stream.write = (text) => c.enqueue(new TextEncoder().encode(text))),
+        cancel: () => void (stream.closed = true),
+      });
+      stream.write(frames.join(""));
+      return { ok: true, status: 200, body };
+    }
     const body = frames.join("");
     return { ok: true, status: 200, body: new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(body)), c.close()) }) };
   };
@@ -119,5 +145,104 @@ describe("the console's stream reader", () => {
     expect(keys).toHaveLength(1);
     accepted = null;
     sessionStorage.removeItem("m-ai-a-admin-key");
+  });
+
+  describe("a stream that goes silent or drops", () => {
+    let followed: { stop: () => void; live: () => boolean };
+    afterEach(() => {
+      followed.stop();
+      vi.useRealTimers();
+      net = "closes";
+      (document as unknown as { visibilityState: string }).visibilityState = "visible";
+    });
+    const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const start = async () => {
+      vi.useFakeTimers();
+      net = "open";
+      asked.length = streams.length = 0;
+      frames = [": ready\nid: p1\n\n"];
+      const told: string[] = [];
+      const f = (followed = follow.followEvents("/conversations/events", {
+        onOpen: ({ resumed }: { resumed: boolean }) => told.push(resumed ? "resumed" : "open"),
+        onDown: () => told.push("down"),
+        onEvent: (e: { id: string }) => told.push(e.id),
+      }));
+      await pass(10);
+      expect(f.live()).toBe(true);
+      return { f, told };
+    };
+
+    it("silent past the server's keep-alives, it is open no more, and is opened again from where it was", async () => {
+      const { f, told } = await start();
+      // The server's word every 15 s to 20 s keeps it.
+      for (let i = 0; i < 6; i++) {
+        await pass(20_000);
+        streams[0]!.write(": keepalive\n\n");
+      }
+      await pass(10);
+      expect(f.live()).toBe(true);
+      expect(streams).toHaveLength(1);
+      // Then nothing more, as with the computer asleep or another network.
+      await pass(39_000);
+      expect(streams).toHaveLength(1);
+      await pass(8000);
+      expect(streams).toHaveLength(2);
+      expect(streams[0]!.closed).toBe(true);
+      expect(asked.at(-1)).toBe("p1");
+      expect(told).toEqual(["open", "resumed"]);
+    });
+
+    it("looked at again or connected again, one silent for 25 s is opened again at once; one heard lately stays", async () => {
+      await start();
+      await pass(10_000);
+      tell("visibilitychange");
+      tell("online");
+      await pass(10);
+      expect(streams).toHaveLength(1);
+      await pass(20_000);
+      (document as unknown as { visibilityState: string }).visibilityState = "hidden";
+      tell("visibilitychange");
+      await pass(10);
+      expect(streams).toHaveLength(1);
+      (document as unknown as { visibilityState: string }).visibilityState = "visible";
+      tell("visibilitychange");
+      await pass(10);
+      expect(streams).toHaveLength(2);
+    });
+
+    it("without a network it says so, and opens at once when the network is back, not at the end of its wait", async () => {
+      const { f, told } = await start();
+      net = "down";
+      await pass(47_000);
+      expect(told.slice(0, 2)).toEqual(["open", "down"]);
+      expect(told).not.toContain("resumed");
+      expect(f.live()).toBe(false);
+      // The waits grow to half a minute.
+      await pass(60_000);
+      const tries = asked.length;
+      net = "open";
+      tell("online");
+      await pass(10);
+      expect(asked).toHaveLength(tries + 1);
+      expect(f.live()).toBe(true);
+    });
+
+    it("away for longer than the server goes on from, it says that anything may have been missed", async () => {
+      const { f, told } = await start();
+      net = "down";
+      await pass(5 * 60_000);
+      net = "open";
+      tell("online");
+      await pass(10);
+      expect(told.at(-1)).toBe("open");
+      f.stop();
+      // Stopped: nothing asks again, whatever the browser says.
+      const tries = asked.length;
+      tell("online");
+      tell("visibilitychange");
+      await pass(120_000);
+      expect(asked).toHaveLength(tries);
+      expect(f.live()).toBe(false);
+    });
   });
 });

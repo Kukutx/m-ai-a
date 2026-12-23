@@ -43,6 +43,8 @@ test("an assistant offers only its offices; a request moved to a closed one, als
     await page.locator(".ib-item", { has: page.locator(".ib-team", { hasText: "Turismo" }) }).locator(".ib-open").click();
     await page.getByRole("button", { name: "Prendi in carico" }).click();
     await expect.poll(async () => (await w.admin("GET", `/conversations/${id}`)).mode).toBe("human");
+    // The page drawn again with it: a dialog opened a moment before would go with the page before.
+    await expect(page.getByRole("button", { name: "Restituisci all'assistente" })).toBeVisible();
     await page.getByRole("button", { name: "Trasferisci a…" }).click();
     const dialog = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
     await dialog.getByRole("radio", { name: "Anagrafe" }).check();

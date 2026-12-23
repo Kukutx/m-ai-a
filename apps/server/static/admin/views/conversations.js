@@ -378,7 +378,7 @@ export async function conversations(main) {
     ),
   );
   // The requests' changes come by the stream, a conversation with the assistant alone with the slow check: often enough.
-  keepCurrent(table, readAgain, { from, every: [30_000, 30_000], messages: true });
+  keepCurrent(table, readAgain, { from, every: () => [30_000, 30_000], messages: () => true });
 }
 
 async function transcript(c) {

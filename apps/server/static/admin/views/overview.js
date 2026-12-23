@@ -168,7 +168,7 @@ export async function overview(main) {
     unheard = !!shown.nobodyAlerted && !registering();
     needs.put(attention());
   };
-  keepCurrent(main, readAgain, { from, every: [60_000, 60_000], gap: 10_000, redraw: drawWhole });
+  keepCurrent(main, readAgain, { from, every: () => [60_000, 60_000], gap: 10_000, redraw: drawWhole });
   // A link from the new console's Getting started (#/overview?open=quick-setup) opens Quick setup at once, once, as
   // the assistants' links open an assistant.
   if (hashParam("open") === "quick-setup") {

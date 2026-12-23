@@ -18,6 +18,9 @@ const state = {
   leaving: false,
   visibility: "visible",
   on: new Map<string, Set<(e: unknown) => void>>(),
+  /** The page's address, as in the browser's bar. */
+  hash: "#/inbox?c=A",
+  chose: (_: { oldURL: string; newURL: string }) => {},
 };
 
 vi.mock("../static/admin/lib/waiting.js", () => ({
@@ -33,6 +36,12 @@ let keepCurrent: (root: unknown, read: (why: Why) => unknown, options?: Options)
 beforeAll(async () => {
   const g = globalThis as Record<string, unknown>;
   g.HTMLDialogElement = Dialog;
+  g.window = { addEventListener: (type: string, fn: typeof state.chose) => void (type === "hashchange" && (state.chose = fn)) };
+  g.location = {
+    get hash() {
+      return state.hash;
+    },
+  };
   g.document = {
     get visibilityState() {
       return state.visibility;
@@ -49,7 +58,7 @@ beforeAll(async () => {
 const T0 = Date.UTC(2026, 11, 23, 9);
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 });
-  Object.assign(state, { last: 0, live: true, signedIn: true, dialog: false, leaving: false, visibility: "visible" });
+  Object.assign(state, { last: 0, live: true, signedIn: true, dialog: false, leaving: false, visibility: "visible", hash: "#/inbox?c=A" });
   state.listeners.clear();
   state.on.clear();
 });
@@ -62,6 +71,13 @@ const event = (conversationId: string, request = true) => {
 };
 /** Looked at again, or connected again (waiting.js). */
 const again = () => [...state.listeners].map((fn) => fn(null, true));
+/** Another address: chosen by the person (a link, Back), which asks to leave the page, or set by the page itself. */
+const goTo = (hash: string) => {
+  const url = (h: string) => `https://console.example/admin/${h}`;
+  const oldURL = url(state.hash);
+  state.hash = hash;
+  state.chose({ oldURL, newURL: url(hash) });
+};
 const closeDialog = () => {
   state.dialog = false;
   for (const fn of state.on.get("close") ?? []) fn({ target: new Dialog() });
@@ -224,6 +240,49 @@ describe("a page that keeps up by itself", () => {
     expect(p.drawn).toHaveLength(2);
   });
 
+  it("does nothing while the address names a place the page is not on: asked whether to leave, and until it is settled", async () => {
+    const redraw = vi.fn();
+    const p = page({ redraw });
+    // Another conversation is chosen while something is written: the address names it already, and the question opens.
+    await pass(3000);
+    goTo("#/inbox?c=B");
+    event("conv_A");
+    await pass(2000);
+    state.dialog = true;
+    await pass(20_000);
+    expect(p.rounds).toEqual([]);
+    expect(redraw).not.toHaveBeenCalled();
+    // The question closed, and the address not put back yet: still nothing.
+    closeDialog();
+    await pass(400);
+    expect(p.rounds).toEqual([]);
+    // They stay: read at once, for the page they are on.
+    state.hash = "#/inbox?c=A";
+    await pass(500);
+    expect(p.rounds).toHaveLength(1);
+
+    // An answer that comes while the address names another place draws nothing.
+    p.takes = 300;
+    p.now = "late";
+    await pass(3000);
+    event("conv_A");
+    await pass(350);
+    expect(p.rounds).toHaveLength(2);
+    goTo("#/overview");
+    await pass(5000);
+    expect(p.drawn).not.toContain("late");
+    state.hash = "#/inbox?c=A";
+    await pass(1000);
+    expect(p.drawn).toContain("late");
+
+    // An address the page sets itself (a filter) holds nothing back.
+    state.hash = "#/inbox?c=A&team=x";
+    await pass(3000);
+    event("conv_A");
+    await pass(1000);
+    expect(p.rounds).toHaveLength(4);
+  });
+
   it("asks nothing once the sign-in ended, and goes on after it", async () => {
     const p = page();
     await pass(1000);
@@ -266,13 +325,32 @@ describe("a page that keeps up by itself", () => {
     p.takes = 50;
     await pass(4500);
     expect(p.drawn).toEqual([]);
-    // What the page changed by itself meanwhile (its next page of the list) drops the round on its way too.
+    // What the page changed by itself meanwhile (its next page of the list) drops the round on its way too: it is read
+    // again, with what is true by then, and the answer of the one dropped (still "old", 15 s later) is not drawn over it.
     p.kept.drop();
     p.now = "new";
     await pass(1200);
-    expect(p.drawn).toEqual(["old"]);
+    expect(p.drawn).toEqual(["new"]);
     await pass(30_000);
-    expect(p.drawn.length).toBeLessThanOrEqual(2);
+    expect(p.drawn).toEqual(["new"]);
+  });
+
+  it("keeps the newer of two answers that come in reversed order", async () => {
+    const p = page({ takes: 10_000 });
+    await pass(5000);
+    p.now = "old";
+    event("conv_1");
+    await pass(500);
+    expect(p.rounds).toHaveLength(1);
+    // The page changes its list by itself: the round on its way is read again, and that answer comes first.
+    p.now = "new";
+    p.takes = 50;
+    p.kept.drop();
+    await pass(1500);
+    expect(p.drawn).toEqual(["new"]);
+    // The first one comes now, with what was true before.
+    await pass(20_000);
+    expect(p.drawn).toEqual(["new"]);
   });
 
   it("asks again some seconds after an answer that failed, or at the next change", async () => {
@@ -301,7 +379,7 @@ describe("a page that keeps up by itself", () => {
 
   it("reads for a message alone only where one changes the page, and less often", async () => {
     const p = page();
-    const q = page({ messages: true });
+    const q = page({ messages: (id: string) => id === "conv_1" });
     await pass(10_000);
     for (let i = 0; i < 20; i++) {
       event("conv_1", false);
@@ -311,11 +389,36 @@ describe("a page that keeps up by itself", () => {
     expect(q.rounds.length).toBeGreaterThanOrEqual(2);
     expect(q.rounds.length).toBeLessThanOrEqual(3);
     expect(q.whys[0]!.request).toBe(false);
+    await pass(10_000);
+    const before = q.rounds.length;
+    event("conv_other", false);
+    await pass(6000);
+    expect(q.rounds).toHaveLength(before);
     // A request that changes meanwhile does not wait for them.
     event("conv_2");
     await pass(1000);
     expect(p.rounds).toHaveLength(1);
     expect(q.whys.at(-1)!.request).toBe(true);
+  });
+
+  it("takes an event of an older server, which does not say, as a change of the request", async () => {
+    const p = page();
+    await pass(5000);
+    for (const fn of state.listeners) fn({ conversationId: "conv_1" });
+    await pass(400);
+    expect(p.rounds).toHaveLength(1);
+    expect(p.whys[0]!.request).toBe(true);
+  });
+
+  it("checks as often as the page says", async () => {
+    let often = true;
+    const p = page({ every: () => [often ? 8000 : 60_000, 8000] });
+    await pass(40_000);
+    expect(p.rounds.length).toBeGreaterThanOrEqual(4);
+    often = false;
+    p.rounds.length = 0;
+    await pass(50_000);
+    expect(p.rounds).toHaveLength(0);
   });
 
   it("says that it reads the number waiting itself only when it can", async () => {

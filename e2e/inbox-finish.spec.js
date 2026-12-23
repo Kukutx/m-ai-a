@@ -164,8 +164,9 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
     // The newest waits least: last in «In attesa», under the fold.
     const late = await request(w, 0, "Appena arrivata");
     ids.push(late);
+    await readAgain(page);
     const row = shown.locator(".ib-list .ib-item").filter({ hasText: "Appena arrivata" });
-    await expect(row).toHaveClass(/ib-new/, { timeout: 15_000 });
+    await expect(row).toHaveClass(/ib-new/);
     await expect(pill).toBeVisible();
     await expect(pill).toHaveText("1 nuova richiesta ↓");
     await pill.click();
