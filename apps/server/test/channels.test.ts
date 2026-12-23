@@ -463,8 +463,12 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     // A page at a time, oldest first.
     const page1 = await admin("GET", `/conversations/${conv}/channel?limit=2`, undefined, 200);
     expect(page1.items.map((o: { kind: string }) => o.kind)).toEqual(["offer", "handoff"]);
+    // The mark is the last text's own id; one of another conversation gives nothing.
+    expect(page1.nextCursor).toBe(page1.items[1].id);
     const next = await admin("GET", `/conversations/${conv}/channel?limit=3&cursor=${page1.nextCursor}`, undefined, 200);
     expect([next.items.map((o: { kind: string }) => o.kind), next.nextCursor]).toEqual([["note", "reply", "ended"], null]);
+    const [elsewhere] = await sql<{ id: string }[]>`SELECT id FROM channel_outbound WHERE conversation_id <> ${conv} ORDER BY seq LIMIT 1`;
+    expect((await admin("GET", `/conversations/${conv}/channel?cursor=${elsewhere!.id}`, undefined, 200)).items).toEqual([]);
     expect(states.thread.address).toBe("+390005");
     // No: the assistant goes on, nothing is asked of the team.
     await play([msg("+390006", "I want to talk to a person")]);
