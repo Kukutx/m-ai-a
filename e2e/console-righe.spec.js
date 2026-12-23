@@ -1111,6 +1111,43 @@ test("A dialog, text 125 %: a field reached with Tab while half under the dialog
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
+test("A dialog in a short window: Tab into a text box taller than it, its name and top already in view, leaves the window where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1093, height: 420 });
+  await signIn(page);
+  await openPage(page, "playbooks");
+  await shownPage(page).getByRole("button", { name: "New playbook" }).click();
+  const dialog = page.locator("dialog[open]");
+  const look = () =>
+    dialog.evaluate((d) => {
+      const body = d.querySelector(".dlg-body");
+      const el = d.querySelector("[data-tab-probe]");
+      const view = body.getBoundingClientRect();
+      const foot = d.querySelector(".form-actions").getBoundingClientRect();
+      const label = (el.closest(".fm-field")?.querySelector(".fm-label") ?? el.labels[0]).getBoundingClientRect();
+      const top = el.getBoundingClientRect().top;
+      return { scroll: Math.round(body.scrollTop), name: Math.round(label.top - view.top), top: Math.round(foot.top - top), taller: el.offsetHeight > foot.top - view.top };
+    });
+  // The box and what Tab leaves before it, which is focused without scrolling; the box's name 60 px under the head.
+  await dialog.evaluate((d) => {
+    const body = d.querySelector(".dlg-body");
+    const stops = [...body.querySelectorAll("input, select, textarea, button, a[href], [tabindex]")].filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+    const el = stops.filter((x) => x.matches("textarea")).sort((a, b) => b.offsetHeight - a.offsetHeight)[0];
+    el.dataset.tabProbe = "";
+    el.style.height = "600px";
+    const label = el.closest(".fm-field")?.querySelector(".fm-label") ?? el.labels[0];
+    body.scrollTop += label.getBoundingClientRect().top - body.getBoundingClientRect().top - 60;
+    stops[stops.indexOf(el) - 1].focus({ preventScroll: true });
+  });
+  const before = await look();
+  expect(before, JSON.stringify(before)).toMatchObject({ taller: true });
+  expect(before.name, JSON.stringify(before)).toBeGreaterThan(0);
+  expect(before.top, JSON.stringify(before)).toBeGreaterThan(20);
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("[data-tab-probe]")).toBeFocused();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await look()).toEqual(before);
+});
+
 test("Knowledge on a wide screen: Test search beside the search glossary, the sources' list across both; Analytics' cards keep one gap", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe files ${stamp()}`, type: "manual" } })).json();
   try {
@@ -1143,6 +1180,98 @@ test("Knowledge on a wide screen: Test search beside the search glossary, the so
   await expect(cards.first()).toBeVisible();
   const gaps = await cards.evaluateAll((els) => [...new Set(els.map((c) => getComputedStyle(c).marginBottom))]);
   expect(gaps).toHaveLength(1);
+});
+
+/** A server the MCP page lists with `tools`, as once connected (nothing to reach at its address); returns its id. */
+async function serverWith(page, request, title, tools, over = {}) {
+  const made = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `many${stamp().slice(-6)}`, title, url: "http://127.0.0.1:9/mcp" } })).json();
+  await page.route("**/v1/admin/mcp-servers", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: (await res.json()).map((x) => (x.id === made.id ? { ...x, lastError: null, protocolVersion: "2025-06-18", allowedTools: null, tools, ...over } : x)) });
+  });
+  return made.id;
+}
+
+test("MCP servers: a row says how many tools are in use and names five, those to approve and those that run without asking first; the others are in the Tools window its button opens", async ({ page, request }) => {
+  const tools = Array.from({ length: 30 }, (_, i) => ({ name: `tool_${i}`, description: "", approval: "approved", confirm: true }));
+  Object.assign(tools[29], { approval: "new", confirm: undefined });
+  Object.assign(tools[20], { approval: "changed", confirm: undefined });
+  Object.assign(tools[25], { confirm: false });
+  // Hidden by Allowed tools: not to approve, and last.
+  Object.assign(tools[0], { approval: "new", confirm: undefined });
+  const id = await serverWith(page, request, "Many tools desk", tools, { allowedTools: tools.slice(1).map((t) => t.name), pendingTools: 2 });
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "mcp");
+    const row = shownPage(page).locator("tr", { hasText: "Many tools desk" });
+    const cell = row.locator('td[data-label="Tools"]');
+    await expect(cell.locator("code")).toHaveText(["tool_20", "tool_29", "tool_25", "tool_1", "tool_2"]);
+    await expect(cell).toContainText("In use: 27 of 30");
+    const more = cell.getByRole("button");
+    await expect(more).toHaveText(/^25 more/);
+    // A row stays a row, on a tablet too.
+    for (const width of [768, 1024, 1366]) {
+      await page.setViewportSize({ width, height: 1024 });
+      expect(await row.evaluate((tr) => tr.getBoundingClientRect().height), `${width} px`).toBeLessThan(360);
+    }
+    const asked = page.waitForRequest(`**/v1/admin/mcp-servers/${id}/tools`);
+    await more.click();
+    await asked;
+    const dialog = page.locator("dialog[open]");
+    await expect(dialog.getByRole("heading", { name: "Tools of Many tools desk" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(more).toBeFocused();
+    // On a phone the row opens on the same.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openRow(row);
+    await expect(cell.locator("code").filter({ visible: true })).toHaveCount(5);
+    await expect(more).toBeVisible();
+  } finally {
+    await request.delete(`/v1/admin/mcp-servers/${id}`, { headers: auth() });
+  }
+});
+
+test("MCP servers: six tools are all named, with no button for one more; tool names of 64 characters stay in the card at 1366 px, and nothing scrolls sideways with the text at 200 %", async ({ page, request }) => {
+  const long = "check_the_state_of_a_payment_for_waste_and_for_public_ground_use".padEnd(64, "x");
+  const tools = [long, "asks_nothing", "tool_1", "tool_2", "tool_3", "tool_4"].map((name, i) => ({ name, description: "", approval: "approved", confirm: i !== 1 }));
+  const id = await serverWith(page, request, "Long names desk of the whole town and of its districts", tools);
+  try {
+    expect(long).toHaveLength(64);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    const cdp = await page.context().newCDPSession(page);
+    await openPage(page, "mcp");
+    const row = shownPage(page).locator("tr", { hasText: "Long names desk" });
+    await expect(row.locator('td[data-label="Tools"] code')).toHaveCount(6);
+    await expect(row.locator('td[data-label="Tools"]').getByRole("button")).toHaveCount(0);
+    for (const [width, height, text] of [[1366, 768, 16], [1366, 768, 32], [1024, 768, 32], [1526, 790, 32]]) {
+      await page.setViewportSize({ width, height });
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+      const at = await row.evaluate((tr) => {
+        const card = tr.closest(".card");
+        const code = tr.querySelector('td[data-label="Tools"] code');
+        const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect();
+        // Beside the pinned buttons, or on a line under them.
+        const under = [...tr.querySelectorAll("code, .badge")].filter((el) => [...el.getClientRects()].some((r) => r.right > pinned.left + 1 && r.top < pinned.bottom && r.bottom > pinned.top)).map((el) => el.textContent);
+        // The server's name and address end before its state.
+        const state = tr.querySelector('td[data-label="Status"]').getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(tr.cells[0]);
+        const over = [...text.getClientRects()].filter((r) => r.right > state.left + 1 && r.top < state.bottom && r.bottom > state.top).length;
+        return { sideways: card.scrollWidth - card.clientWidth, under, over, lines: new Set([...tr.querySelectorAll('td[data-label="Tools"] code')].flatMap((c) => (c === code ? [...c.getClientRects()].map((r) => Math.round(r.top)) : []))).size };
+      });
+      const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
+      expect(at.sideways, where).toBeLessThanOrEqual(0);
+      expect(at.under, where).toEqual([]);
+      expect(at.over, where).toBe(0);
+      expect(at.lines, where).toBeLessThanOrEqual(4);
+    }
+  } finally {
+    await request.delete(`/v1/admin/mcp-servers/${id}`, { headers: auth() });
+  }
 });
 
 test("MCP servers: «Remove» alone under «⋯», the row's actions on one line on a tablet and a laptop", async ({ page, request }) => {

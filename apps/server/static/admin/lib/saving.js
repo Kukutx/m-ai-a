@@ -16,18 +16,24 @@ const TOAST_MS = 5000;
 const TOAST_ACTION_MS = 9000;
 
 /**
- * What the toast never covers: the bars with a form's Save and what they say of it (on a page, in a dialog, in a dialog
- * with sections), and the reply box of an open request with its Send.
+ * What the toast never covers, on a page and in a window: the bars with a form's Save and what they say of it (on a page,
+ * in a dialog, in a dialog with sections), and the reply box of an open request with its Send.
  */
 const BARS = ".save-bar, .form-actions, .sf-foot, .ib-composer";
 /** The quick replies open over the reply box: not covered while there is room elsewhere. */
 const PICKER = ".qr-pop";
-/** Room (px) between a bar and the toast above it. */
+/** What a person presses in a window: every button and link in it, but the «?» beside a name, of which a form has many. */
+const PRESSED = "button:not(.hint-more), a[href], input[type=submit], input[type=button]";
+/** Room (px) between a bar, or a button, and the toast above it. */
 const ABOVE_BAR = 12;
+/** How long (ms) after its last scroll a window rests: until then its buttons go by under the toast. */
+const SCROLL_REST_MS = 150;
 
 let host = null;
 let hideTimer;
 let watching = false;
+/** When something was scrolled last (performance.now()). */
+let scrolledAt = -Infinity;
 /** Tells when a form's first change after the toast is made (its data-dirty): what the toast says is over then. */
 let changes = null;
 /** Where the focus was before it went into the toast: it goes back there when the toast closes. */
@@ -72,6 +78,7 @@ export function toast(text, options = {}) {
       if (!host.contains(e.relatedTarget)) cameFrom = e.relatedTarget;
     });
     host.addEventListener("focusout", () => later(TOAST_MS));
+    document.addEventListener("scroll", () => (scrolledAt = performance.now()), { capture: true, passive: true });
     if (typeof MutationObserver === "function") {
       changes = new MutationObserver((records) => {
         if (!host.hidden && !host.querySelector(".toast-action") && records.some((r) => r.oldValue === null && r.target.dataset.dirty)) hide();
@@ -127,7 +134,7 @@ function show() {
   host.hidden = false;
   host.style.removeProperty("bottom");
   hold();
-  keepOffBars();
+  keepOff(true);
   if (!watching && typeof requestAnimationFrame === "function") {
     watching = true;
     requestAnimationFrame(watchBars);
@@ -142,13 +149,63 @@ function hold(up = 0) {
 function watchBars() {
   watching = !host.hidden;
   if (!watching) return;
-  keepOffBars();
+  keepOff();
   requestAnimationFrame(watchBars);
 }
+/** `first`: it has just been put where it shows. */
+function keepOff(first = false) {
+  const dlg = host.closest?.("dialog");
+  if (dlg) keepOffWindow(dlg, first);
+  else keepOffBars();
+}
 /**
- * The toast covers no bar (BARS): where it would, it goes to the lowest place over none, its own (admin.css) or above a
- * bar; in an open request, one that leaves in sight the newest message, the one being answered, and its head too, where
- * there is one (on a phone with its keyboard open there is not: over the head's button, not over the message). It moves
+ * In an open window the toast covers nothing a person presses there (BARS, PRESSED): a tap meant for «Pause» would open
+ * what the toast is about, and close the window with nothing done. It stands at the bottom of the screen, mostly outside
+ * the window; where that lies on something, in the lowest place that lies on nothing, below the window, in it or above
+ * it. With none left it lies on no button, and on as little as there can be of the field being typed in and of what the
+ * window says; a window that scrolls shows its words again at a turn, so there it only keeps low. Once there it stays,
+ * unless a bar, or a button once the scroll has come to rest, gets under it.
+ */
+function keepOffWindow(dlg, first) {
+  const box = dlg.getBoundingClientRect();
+  const body = dlg.querySelector(".dlg-body");
+  const view = body?.getBoundingClientRect() ?? box;
+  // What shows of each: the body scrolls under the window's head.
+  const boxes = (els) =>
+    [...els].flatMap((el) => {
+      if (host.contains(el)) return [];
+      const r = el.getBoundingClientRect();
+      const within = body?.contains(el) ? view : box;
+      const [left, right] = [Math.max(r.left, within.left), Math.min(r.right, within.right)];
+      const [top, bottom] = [Math.max(r.top, within.top), Math.min(r.bottom, within.bottom)];
+      // Not a text for screen readers only, one pixel large.
+      return right - left > 1 && bottom - top > 1 ? [{ left, right, top, bottom }] : [];
+    });
+  const covered = (at, list) => list.reduce((sum, b) => sum + Math.max(0, Math.min(at.right, b.right) - Math.max(at.left, b.left)) * Math.max(0, Math.min(at.bottom, b.bottom) - Math.max(at.top, b.top)), 0);
+  const [bars, pressed] = [boxes(dlg.querySelectorAll(BARS)), boxes(dlg.querySelectorAll(PRESSED))];
+  const now = host.getBoundingClientRect();
+  if (!first && !covered(now, bars) && (performance.now() - scrolledAt < SCROLL_REST_MS || !covered(now, pressed))) return;
+  host.style.removeProperty("bottom");
+  const own = host.getBoundingClientRect();
+  const typed = boxes([document.activeElement].filter((el) => dlg.contains(el) && el.matches("input, textarea, select")));
+  const says = (el) => el.matches("input, textarea, select, img, svg") || [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+  const words = body && body.scrollHeight > body.clientHeight + 1 ? [] : boxes([...dlg.querySelectorAll("*")].filter(says));
+  const all = [bars, pressed, typed, words];
+  const places = [own.bottom, box.top - ABOVE_BAR, ...all.flat().flatMap((b) => [b.top - ABOVE_BAR, b.bottom + ABOVE_BAR + own.height])]
+    .filter((y) => y <= own.bottom && y >= own.height)
+    .sort((a, b) => b - a)
+    .map((y) => ({ y, on: all.map((list) => Math.round(covered({ left: own.left, right: own.right, top: y - own.height, bottom: y }, list))) }));
+  // The least on the first of them, bars, then buttons…; of two alike, the lower one.
+  const least = (a, b) => {
+    const i = a.on.findIndex((n, k) => n !== b.on[k]);
+    return i >= 0 && b.on[i] < a.on[i] ? b : a;
+  };
+  if (places.length) hold(own.bottom - places.reduce(least).y);
+}
+/**
+ * On a page the toast covers no bar (BARS): where it would, it goes to the lowest place over none, its own (admin.css) or
+ * above a bar; in an open request, one that leaves in sight the newest message, the one being answered, and its head too,
+ * where there is one (on a phone with its keyboard open there is not: over the head's button, not over the message). It moves
  * for nothing else.
  */
 function keepOffBars() {

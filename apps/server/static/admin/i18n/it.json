@@ -3188,6 +3188,7 @@
 "Page address (optional)": "Indirizzo della pagina (facoltativo)",
 "Already reads this source.": "Legge già questa fonte.",
 "In use": "In uso",
+"In use: {0} of {1}": "In uso: {0} su {1}",
 "{0} (Owner and Admin only)": "{0} (solo Proprietario e Amministratore)",
 "The verified answers people use most": "Le risposte verificate più usate",
 "Cited for at least 3 people in the last 30 days, from sources everyone may read, as the team wrote their question.": "Citate per almeno 3 persone negli ultimi 30 giorni, da fonti che tutti possono leggere, con la domanda scritta dal team.",

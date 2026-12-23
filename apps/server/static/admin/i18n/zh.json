@@ -3188,6 +3188,7 @@
 "Page address (optional)": "页面地址（可选）",
 "Already reads this source.": "已在使用这个来源。",
 "In use": "正在使用",
+"In use: {0} of {1}": "使用中：{0} / {1}",
 "{0} (Owner and Admin only)": "{0}（仅限所有者和管理员）",
 "The verified answers people use most": "最常用的核定答案",
 "Cited for at least 3 people in the last 30 days, from sources everyone may read, as the team wrote their question.": "过去 30 天内至少为 3 人引用过、来自所有人都能阅读的来源，使用团队写的问题。",
