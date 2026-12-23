@@ -232,6 +232,9 @@ export function DataTable<T>({
   );
 }
 
+/** On a phone, where a row has nothing to open: what the name's button does, the whole row does; its other links stay above. */
+export const WHOLE_ROW = "@max-lg/rows:static @max-lg/rows:[--touch-reach:--spacing(0)] @max-lg/rows:after:absolute @max-lg/rows:after:inset-0 @max-lg/rows:after:rounded-lg";
+
 /** What a closed row says of a column: nothing when it has nothing to say. */
 function glanceOf<T>(c: Column<T>, r: T): React.ReactNode {
   if (typeof c.glance === "function") return c.glance(r);
