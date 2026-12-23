@@ -548,6 +548,8 @@
 "The supplier of the program gives its address and credentials.": "L'indirizzo e le credenziali li dà il fornitore del programma.",
 "Without webhooks, conversations and requests for a person are still read in this console.": "Senza webhook, conversazioni e richieste di un operatore si leggono comunque in questa console.",
 "Whoever manages the program to notify prepares them.": "Li prepara chi gestisce il programma da avvisare.",
+"No webhook receives this summary: for now it reaches nobody. The questions stay in Insights.": "Nessun webhook riceve questo riepilogo: per ora non arriva a nessuno. Le domande restano in Analisi.",
+"Add a webhook": "Aggiungi un webhook",
 "New widget": "Nuovo widget",
 "Next page URL": "URL della pagina successiva",
 "Next page URL in the response": "URL della pagina successiva nella risposta",

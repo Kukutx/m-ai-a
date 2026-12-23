@@ -548,6 +548,8 @@
 "The supplier of the program gives its address and credentials.": "地址和凭据由该程序的供应商提供。",
 "Without webhooks, conversations and requests for a person are still read in this console.": "没有 Webhook 时，仍可在此控制台中查看对话和人工服务请求。",
 "Whoever manages the program to notify prepares them.": "由管理待通知程序的人员准备。",
+"No webhook receives this summary: for now it reaches nobody. The questions stay in Insights.": "没有 Webhook 接收此摘要：目前不会送达任何人。问题仍可在“分析”中查看。",
+"Add a webhook": "添加 Webhook",
 "New widget": "新建聊天组件",
 "Next page URL": "下一页 URL",
 "Next page URL in the response": "响应中的下一页 URL",

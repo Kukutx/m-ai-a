@@ -30,7 +30,7 @@ export async function settings(main) {
   // Two cards that read their own data and may have nothing to show: read with the rest, before the page is drawn, or
   // on a wide screen the cards would change column when one of them came.
   const own = [supportCard(), recoveryCard()];
-  const [st, keys, vendor, theme, signInPage, installed, frame, updates] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, installed, frame, updates, hooks] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
@@ -41,6 +41,8 @@ export async function settings(main) {
     api("GET", "/settings/console-frame"),
     // The page stays usable when a server cannot say (an older one behind a newer console).
     api("GET", "/settings/updates").catch(() => null),
+    // Who receives the weekly summary; not read, nothing is said about it.
+    api("GET", "/webhooks").catch(() => null),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
     ...own.map((card) => card.ready),
@@ -82,6 +84,32 @@ export async function settings(main) {
     "data-placeholder": "default",
   });
   const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
+  // The summary goes to webhooks only: ticked with none that receives it, it reaches nobody, and nothing else would say so.
+  const received = !hooks || hooks.some((w) => w.enabled && w.events.includes("insights.digest"));
+  const digestNobody = h("div", { role: "status" });
+  const checkDigest = () =>
+    digestNobody.replaceChildren(
+      ...(digest.checked && !received
+        ? [
+            h(
+              "p",
+              { class: "notice warn small", style: "margin:6px 0 0" },
+              tx("No webhook receives this summary: for now it reaches nobody. The questions stay in Insights."),
+              " ",
+              h("a", { href: "#/webhooks", text: tx("Add a webhook") }),
+            ),
+          ]
+        : []),
+    );
+  const digestCheck = check(
+    digest,
+    tx("Weekly insights digest"),
+    tx("Every week, sends the main questions to your webhooks."),
+    tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
+  );
+  digestCheck.append(digestNobody);
+  digest.addEventListener("change", checkDigest);
+  checkDigest();
   const mailReply = h("input", { type: "checkbox", checked: st.mailReply !== false });
   const msg = h("div");
   const dataForm = h(
@@ -123,12 +151,7 @@ export async function settings(main) {
       ),
     ),
     retentionWarning,
-    check(
-      digest,
-      tx("Weekly insights digest"),
-      tx("Every week, sends the main questions to your webhooks."),
-      tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
-    ),
+    digestCheck,
     check(
       mailReply,
       tx("Replies by e-mail"),
