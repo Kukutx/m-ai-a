@@ -514,7 +514,8 @@ test.describe("an operator's way in", () => {
     expect(await away(), "frames without the menu while the pages open").toBe(0);
   });
 
-  test("without an authenticator app its set-up comes first, here, and goes on to the customers", async ({ page }) => {
+  /** An operator with a password and no authenticator app: the platform API refuses until the app is confirmed. */
+  const withoutApp = async (page) => {
     // The server's refusals of a wrong password and a wrong code, and of the platform API until the app is there.
     allowConsoleError(page, /status of 40[13] .*\/v1\/(platform\/me|admin\/me\/totp)/);
     await asOperator(page);
@@ -540,7 +541,10 @@ test.describe("an operator's way in", () => {
       app = true;
       return route.fulfill({ json: { recoveryCodes: Array.from({ length: 10 }, (_, i) => `ab${i}d-ef${i}h`) } });
     });
+  };
 
+  test("without an authenticator app its set-up comes first, here, and goes on to the customers", async ({ page }) => {
+    await withoutApp(page);
     await signIn(page, "/console/");
     await expect(title(page, "Attiva la verifica in due passaggi")).toBeVisible();
     const password = page.getByLabel("Password", { exact: true });
@@ -570,6 +574,51 @@ test.describe("an operator's way in", () => {
     await expect(title(page, "Clienti")).toBeVisible();
     await expect(page).toHaveURL(CUSTOMERS_URL);
   });
+
+  /** The connection drops and comes back; the console then asks the platform API again who is calling. */
+  const reconnect = async (page) => {
+    const asked = page.waitForResponse("**/v1/platform/me");
+    await page.context().setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await page.context().setOffline(false);
+    await asked;
+  };
+  /** The window loses the focus and gets it back, as after the authenticator app on the same phone. */
+  const awayAndBack = (page) =>
+    page.evaluate(() => {
+      for (const state of ["hidden", "visible"]) {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+        dispatchEvent(new Event(state === "hidden" ? "blur" : "focus"));
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      }
+    });
+  for (const [what, happens] of [["the connection drops and comes back", reconnect], ["the window loses the focus and gets it back", awayAndBack]]) {
+    test(`the set-up keeps its key and its recovery codes when ${what}`, async ({ page }) => {
+      allowConsoleError(page, /ERR_INTERNET_DISCONNECTED/);
+      await withoutApp(page);
+      let keys = 0;
+      page.on("request", (r) => (keys += r.method() === "POST" && r.url().endsWith("/v1/admin/me/totp") ? 1 : 0));
+      await signIn(page, "/console/");
+      const password = page.getByLabel("Password", { exact: true });
+      await password.fill("example password");
+      await password.press("Enter");
+      const still = async (text) => {
+        await expect(page.getByText(text)).toBeVisible();
+        const drawn = await page.getByText(text).elementHandle();
+        await happens(page);
+        await page.waitForTimeout(300);
+        expect(await drawn.evaluate((el) => el.isConnected), `${text}: the same one, never taken away`).toBe(true);
+      };
+      await still("ABCD EFGH IJKL MNOP");
+      await page.getByLabel("Inserisci il codice di 6 cifre mostrato dall'app").fill("123456");
+      await page.getByRole("button", { name: "Conferma" }).click();
+      await still("ab0d-ef0h");
+      expect(keys, "keys made").toBe(1);
+      await page.getByRole("checkbox").check();
+      await page.getByRole("button", { name: "Continua" }).click();
+      await expect(title(page, "Clienti")).toBeVisible();
+    });
+  }
 });
 
 test.describe("a file of the provider console that does not come", () => {

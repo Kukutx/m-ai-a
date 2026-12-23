@@ -737,8 +737,8 @@ environments), fully isolated in every query. The provider's staff, the
 the *platform organization* (made on first need, named «Platform operators»;
 until it is renamed, its people read the console's name in their invitations,
 e-mails and authenticator app).
-They sign in to the console like anyone else, with a second factor (an
-authenticator app or a passkey; without one the platform API refuses them),
+They sign in to the console like anyone else, with an authenticator app
+(without one the platform API refuses them; a passkey alone is not enough),
 and each holds one platform role: `platform_owner`, `operations`, `support`,
 `billing` or `viewer` ([API](api.md#platform-api) lists what each may do). The
 first `platform_owner` is invited with the token:
