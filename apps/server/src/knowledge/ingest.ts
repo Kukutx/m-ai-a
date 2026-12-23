@@ -844,7 +844,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
   if (!source) return acceptanceFailed(deps, tenantId, sourceId, run, "the source was deleted", true);
   if (run && !isListSource(source.type)) {
     // Only list sources refuse a list (the route accepts none for others): the sync is an ordinary one.
-    await acceptanceFailed(deps, tenantId, sourceId, run, "only api and sitemap sources refuse a shorter list", true);
+    await acceptanceFailed(deps, tenantId, sourceId, run, "only api, sitemap and website sources refuse a shorter list", true);
     run = null;
   }
   if (isPushedSource(source.type)) {
@@ -866,7 +866,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     return true;
   };
   const fetchOpts = { allowPrivate: deps.allowPrivate };
-  /** List sources (api, sitemap, llms.txt): a shorter list the admin accepted for this sync. */
+  /** List sources (api, sitemap, llms.txt, website): a shorter list the admin accepted for this sync. */
   const accept = run?.accept;
   /** List sources: the list this sync refused (shorter than half, or empty), kept for the console. */
   let refusal: Pick<RefusedList, "items" | "lastComplete" | "held" | "scope"> | null = null;
@@ -932,7 +932,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       deps.log.warn({ sourceId, note: "pages_cut", count: cut, url: cutUrl }, "ingest: pages too large to read whole were read in part");
     };
     /** List sources: what the read listed (different items), and what it is measured against (set by judgeList). */
-    let listed = null as { items: number; baseline: ListBaseline | null; scope: string; partial: string | null } | null;
+    let listed = null as { items: number; baseline: ListBaseline | null; scope: string; partial: string | null; alone: boolean } | null;
     /** List sources: decides again as an ordinary sync, when another run of the job used the acceptance (see takeAcceptance). */
     let ordinary: (() => void) | null = null;
     /** Why the accepted shorter list was not applied, for the source's lastError. */
@@ -954,7 +954,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       keepAll = true;
       const b = l.baseline!;
       const measure = b.held ? `the ${b.count} documents the source holds` : `the ${b.count} of the last complete sync`;
-      const note = `${words!.returned} ${l.items} ${words!.unit}, less than half of ${measure}, so nothing was removed (${because ?? `if ${words!.really}, accept the shorter list`})`;
+      const found = l.alone ? `the start page led to no other page, and the source holds ${b.count} documents` : `${words!.returned} ${l.items} ${words!.unit}, less than half of ${measure}`;
+      const note = `${found}, so nothing was removed (${because ?? `if ${words!.really}, accept the shorter list`})`;
       notes.push(note);
       deps.log.warn({ sourceId, items: l.items, baseline: b.count, held: b.held }, `ingest: ${note}`);
     };
@@ -962,23 +963,26 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      * A list source's list was read: `items` different items (pages), `partial` why the list itself is incomplete
      * (pages, files or items left unread; null when complete), `failed` whether items or pages failed so that an
      * accepted list cannot be applied. Measures the list against the last complete sync and decides, with the
-     * acceptance or without, what the sync does with it. The one place every list source is measured and judged.
+     * acceptance or without, what the sync does with it. The one place every list source is measured and judged. A
+     * website brings its own measure: `held`, the pages it may lose (see pagesToLose), and `alone`, its start page led
+     * to no other page (then it loses none without a confirmation, however few they are).
      */
-    const judgeList = async (items: number, partial: string | null, failed: boolean) => {
+    const judgeList = async (items: number, partial: string | null, failed: boolean, website?: { held: number; alone: boolean }) => {
       // Pages left out one by one that the list no longer has are not lost: nobody misses them in the answers.
-      const goneLeftOut = await leftOutNotIn(deps.sql, sourceId, [...seen, ...kept]);
+      const goneLeftOut = website ? 0 : await leftOutNotIn(deps.sql, sourceId, [...seen, ...kept]);
       // A much shorter list than last time (a list answered with 200 but cut short), or an empty one, removes nothing
       // unless an admin accepted it for this sync. It is measured against the items of the last good sync with the
       // same settings, or the documents the source holds now, once the read stored what it listed, when they are more
       // (see listBaseline).
       const scope = apiScopeKey(source);
-      const measure = listBaseline(apiState, scope, await heldDocuments(deps.sql, sourceId));
+      const measure = website ? listBaseline(null, scope, website.held) : listBaseline(apiState, scope, await heldDocuments(deps.sql, sourceId));
       const baseline = measure && items > 0 ? { ...measure, count: Math.max(0, measure.count - goneLeftOut) } : measure;
       // An empty list again, after a sync that accepted one and with nothing stored since, is no change; nor is a list
       // whose pages are all in folders left out, when the source holds no other.
       const empty = items === 0 && baseline?.count !== 0 && !(baseline === null && skippedByFolder > 0);
-      const shorter = empty || (!partial && !!baseline?.count && items < baseline.count * SHRINK_LIMIT);
-      listed = { items, baseline, scope, partial };
+      const alone = !!website?.alone && !!baseline && items < baseline.count;
+      const shorter = empty || (!partial && !!baseline?.count && (alone || items < baseline.count * SHRINK_LIMIT));
+      listed = { items, baseline, scope, partial, alone };
       // An accepted list is removed down to what the list holds, but only under the settings it was accepted with,
       // after a complete read (no page or item failed, no limit reached) that lists at least what the admin accepted;
       // and (checked when removing) only when it removes exactly the documents the refusal counted.
@@ -1207,7 +1211,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (filesLeft) readPart(`the sitemap files after the first ${MAX_SITEMAP_FILES} (a sitemap index the site lists has more than a sync reads)`, { code: "sitemap_files", params: { limit: MAX_SITEMAP_FILES } });
       // A site with more pages than the limit is read in part: the pages not read this time may still be there.
       // The same pages are read each time (crawl's order), and none is removed until the limit covers the site.
-      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: (u) => u === normalizeUrl(source.url!) || allowed(u) }, visit);
+      const heldBefore = await heldPages(deps.sql, sourceId);
+      const { visited, more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: (u) => u === normalizeUrl(source.url!) || allowed(u) }, visit);
       if (more || overLimit) {
         readPart(`the pages after the first ${source.max_pages} (the site has more than the page limit: raise "Max pages" or narrow the start address)`, { code: "page_limit", params: { limit: source.max_pages } });
       }
@@ -1225,6 +1230,12 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           params: { count: cutLinks + cut, linked: cutLinks, ...(cutLinksUrl ? { url: cutLinksUrl } : {}) },
         });
       } else readBeginning();
+      // The pages found are the website's list: a start page that answers with a notice («checking your browser», under
+      // maintenance) leads nowhere, and nothing failed. With most links behind a sign-in nothing is removed anyway.
+      if (seen.size) {
+        const blocked = skipped > attempted * 0.5 ? "most of the linked pages" : null;
+        await judgeList(seen.size, keepAll ? "the whole site" : blocked, false, { held: pagesToLose(heldBefore, scope, new Set([...seen, ...kept]), gone), alone: visited === 1 });
+      }
     } else {
       let pages: string[];
       /** sitemap and llms.txt: why the list is incomplete (null when complete). */
@@ -1269,6 +1280,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     const emptyList = listed?.items === 0;
     // Every page is in a folder left out, and the source holds no other: there is nothing to read, which is no failure.
     const allLeftOut = seen.size === 0 && !failures && skippedByFolder > 0 && (await heldDocuments(deps.sql, sourceId)) === 0;
+    // A website's list is judged only when a page was found: the acceptance has its outcome all the same.
+    if (allLeftOut && run && !outcome) outcome = { applied: false, reason: "not_needed", items: 0, lastComplete: 0 };
     if (seen.size === 0 && !emptyList && !allLeftOut) {
       // One cause when every page failed alike (the site gave no answer, a private address, one HTTP status); else how many failed.
       const [alike] = pageErrors.size === 1 ? [...pageErrors.values()] : [null];
@@ -1297,7 +1310,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // recorded it, and this sync does what it would do without it.
       const mine = run ? await takeAcceptance(tx, run) : false;
       if (run && !mine) {
-        ordinary!();
+        ordinary?.();
         if (keepAll) prune = false;
       }
       if (prune && run && mine && outcome?.applied) {
@@ -1313,15 +1326,15 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (prune) {
         removed = (await tx`DELETE FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`).count;
         await tx`DELETE FROM page_validators WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`;
-      } else if (gone.size && healthy && !refusal) {
+      } else if (gone.size && healthy && (!refusal || source.type === "website")) {
         // A read in part still removes the documents of the pages it found gone or now behind a sign-in (a page taken
         // down on purpose, by law), unless another page of this read stored the same document. Not with a list it
-        // refused: accepting that list removes them.
+        // refused: accepting that list removes them. A website's list does not count them (pagesToLose).
         removed = await removeGone(tx, sourceId, [...gone], keep);
         if (removed) {
           // Said first, and the reasons say nothing else went.
           partialNotes.unshift({ code: "gone_removed", params: { count: removed } });
-          for (let i = 0; i < notes.length; i++) notes[i] = notes[i]!.replace(/, so nothing was removed$/, ", so nothing else was removed");
+          for (let i = 0; i < notes.length; i++) notes[i] = notes[i]!.replace(/, so nothing was removed(?=$| \()/, ", so nothing else was removed");
           notes.unshift(`removed the ${removed} document(s) of pages found gone`);
         }
       }
@@ -1334,8 +1347,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         const refused = refusal ? { ...refusal, ...(await removable(tx, sourceId, keep)) } : null;
         // Validators for the next sync only after a complete, clean read whose documents are all stored.
         await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial);
-        if (run && mine && outcome) await auditAcceptance(tx, tenantId, sourceId, run.accept, { ...outcome, applied: outcome.applied && prune }, removed);
       } else await saveApiState(tx, sourceId, null, null, null, partial);
+      if (run && mine && outcome) await auditAcceptance(tx, tenantId, sourceId, run.accept, { ...outcome, applied: outcome.applied && prune }, removed);
       // api sources count their failed items among the notes; crawled pages that failed come first.
       const note = (source.type === "api" ? notes : [...(failures ? [`${failures} page(s) failed`] : []), ...notes]).join("; ").slice(0, 1000) || null;
       await setSourceStatus(tx, tenantId, sourceId, "succeeded", note);
@@ -1363,7 +1376,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (run && ends && mine) await auditAcceptance(tx, tenantId, sourceId, run.accept, ends, 0);
       }
       const by = listedBy(source);
-      const code = err instanceof ApiListRefused && by ? ({ code: "list_empty", params: { listedBy: by } } as const) : syncErrorOf(err, source);
+      const code = err instanceof ApiListRefused && by && by !== "website" ? ({ code: "list_empty", params: { listedBy: by } } as const) : syncErrorOf(err, source);
       await setSourceStatus(tx, tenantId, sourceId, "failed", message, code);
     });
     if (run && ends) run.settled = true;
@@ -1527,6 +1540,8 @@ const LIST_WORDS: Record<NonNullable<ReturnType<typeof listedBy>>, ListWords> = 
   api: { empty: "the API returned no items", returned: "the API returned", unit: "items", lists: "the API lists", really: "the API really lists fewer items now" },
   sitemap: { empty: "sitemap contained no URLs", returned: "the sitemap listed", unit: "pages", lists: "the sitemap lists", really: "the sitemap really lists fewer pages now" },
   llms_txt: { empty: "llms.txt contained no links", returned: "llms.txt listed", unit: "pages", lists: "llms.txt lists", really: "llms.txt really lists fewer pages now" },
+  // A website that leads to no page at all fails as one without pages (no_pages), not as an empty list.
+  website: { empty: "the website led to no pages", returned: "the website led to", unit: "pages", lists: "the website leads to", really: "the website really has fewer pages now" },
 };
 
 /** The words of a list source; null for other sources. */
@@ -1591,6 +1606,35 @@ async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ to
 async function heldDocuments(sql: Sql, sourceId: string): Promise<number> {
   const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId} AND left_out IS DISTINCT FROM 'folder'`;
   return row?.n ?? 0;
+}
+
+/** A document a website holds before a sync, with the addresses its page was read at. */
+interface HeldPage {
+  external_id: string;
+  url: string | null;
+  read_at: string[];
+  left_out: string | null;
+}
+
+/** The documents a source holds, without those of the folders left out. */
+async function heldPages(sql: Sql, sourceId: string): Promise<HeldPage[]> {
+  return sql<HeldPage[]>`
+    SELECT d.external_id, d.url, d.left_out, coalesce(v.urls, '{}') AS read_at
+    FROM documents d
+    LEFT JOIN (SELECT external_id, array_agg(url) AS urls FROM page_validators WHERE source_id = ${sourceId} GROUP BY 1) v USING (external_id)
+    WHERE d.source_id = ${sourceId} AND d.left_out IS DISTINCT FROM 'folder'`;
+}
+
+/**
+ * What a website's pages are measured against (the shorter-list guard): the documents it held before the read (after a
+ * site was made again at new addresses, the new ones are no loss), without those that may go unasked: outside the start
+ * address in use now (a person narrowed it), and, of the ones not found again, those left out of the answers and those
+ * the site itself says are gone. A page the site names at another address counts where it was read.
+ */
+function pagesToLose(before: HeldPage[], scope: ReturnType<typeof crawlScope>, found: Set<string>, gone: Set<string>): number {
+  return before.filter(
+    (d) => [d.external_id, ...d.read_at].some((u) => URL.canParse(u) && inScope(u, scope)) && (found.has(d.external_id) || (d.left_out === null && !(d.url && gone.has(d.url)))),
+  ).length;
 }
 
 /** How many of the pages left out one by one are not among `ids` (the pages this read found). */

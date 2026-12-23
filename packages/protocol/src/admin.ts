@@ -2028,8 +2028,11 @@ export const ShorterList = z.object({
   toRemove: z.number().int(),
   /** Titles of a few of them (at most 5, numbers in them in order: "n. 4" before "n. 10"). */
   titles: z.array(z.string()),
-  /** What lists them: an API (`api`), a sitemap (`sitemap`) or an llms.txt index (`llms_txt`); clients word the list with it. */
-  listedBy: z.enum(["api", "sitemap", "llms_txt"]),
+  /**
+   * What lists them: an API (`api`), a sitemap (`sitemap`), an llms.txt index (`llms_txt`) or, from 1.0.59, a website's own
+   * pages (`website`); clients word the list with it.
+   */
+  listedBy: z.enum(["api", "sitemap", "llms_txt", "website"]),
 });
 export type ShorterList = z.infer<typeof ShorterList>;
 

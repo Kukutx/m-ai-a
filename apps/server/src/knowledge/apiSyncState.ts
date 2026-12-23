@@ -1,7 +1,7 @@
 /**
  * What a crawled source remembers between syncs (knowledge_sources.sync_state): written by the sync
  * (ingest.ts), and partly shown with the source (store.ts). List sources (`api`, `sitemap` for a sitemap.xml
- * or llms.txt) keep the measure of their list and a list a sync refused; every crawled source keeps why its last
+ * or llms.txt, `website`) keep the measure of their list and a list a sync refused; every crawled source keeps why its last
  * sync read it only in part.
  */
 import type { ShorterList, SourceSyncNote } from "@m-ai-a/protocol";
@@ -34,17 +34,17 @@ export interface ApiSyncState {
   partial?: { scope: string; notes: SourceSyncNote[] };
 }
 
-/** Sources that read a list (an API's items, a sitemap's or llms.txt's pages): the shorter-list guard protects them. */
-export const isListSource = (type: string): boolean => type === "api" || type === "sitemap";
+/** Sources that read a list (an API's items, a sitemap's or llms.txt's pages, the pages a website leads to): the shorter-list guard protects them. */
+export const isListSource = (type: string): boolean => type === "api" || type === "sitemap" || type === "website";
 
 /** An llms.txt index, read as a markdown list of links (a `sitemap` source at such an address). */
 export const isLlmsTxt = (url: string): boolean => /\/llms(-full)?\.txt$/i.test(new URL(url).pathname);
 
-/** What lists a list source's items: an API, a sitemap or an llms.txt index (null for other sources). */
+/** What lists a list source's items: an API, a sitemap, an llms.txt index or the website itself (null for other sources). */
 export function listedBy(source: Pick<SourceRow, "type" | "url">): ShorterList["listedBy"] | null {
   if (source.type === "api") return "api";
   if (source.type === "sitemap") return isLlmsTxt(source.url!) ? "llms_txt" : "sitemap";
-  return null;
+  return source.type === "website" ? "website" : null;
 }
 
 /** The item count of the last good sync is compared only while the address, settings, item limit and folders left out stay the same. */

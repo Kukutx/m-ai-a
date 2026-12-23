@@ -643,7 +643,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "post", path: "/v1/admin/sources/{id}/sync", tag: A, summary: "Re-crawl a source now",
       description:
         "Without a body, or with one not sent as JSON, one that does not parse or one not a JSON object, an ordinary sync (nothing happens while one is queued or running). " +
-        "`api` and `sitemap` sources: `acceptShorterList` accepts, for this one sync, the list the last sync refused, by the `id` of the source's `shorterList` as it was read: " +
+        "`api`, `sitemap` and `website` (1.0.59) sources: `acceptShorterList` accepts, for this one sync, the list the last sync refused, by the `id` of the source's `shorterList` as it was read: " +
         "409 `changed` when the source refuses no list or another one by then, 409 `already_running` while a sync of the source is queued, running or waiting to be tried again.",
       auth: "admin", body: SourceSyncInput, bodyOptional: true, response: { status: 202, schema: KnowledgeSource },
     },
@@ -656,7 +656,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       let acceptShorterList: ShorterListAcceptance | undefined;
       if (accept) {
         if (!isListSource(src.type)) {
-          throw badRequest("only api and sitemap sources refuse a shorter list", [{ path: "acceptShorterList", message: "only api and sitemap sources refuse a shorter list", code: "custom" }]);
+          throw badRequest("only api, sitemap and website sources refuse a shorter list", [{ path: "acceptShorterList", message: "only api, sitemap and website sources refuse a shorter list", code: "custom" }]);
         }
         if (src.status === "queued" || src.status === "running") throw running();
         // The admin accepts the list they read (its id), and only while it is the one the last sync refused: a

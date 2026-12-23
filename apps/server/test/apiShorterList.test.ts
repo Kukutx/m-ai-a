@@ -1141,7 +1141,7 @@ describe.skipIf(!DB)("accepting a shorter api list", () => {
     ]);
   });
 
-  it("uses an acceptance only on a list source (api, sitemap), and shows a refused list only there", async () => {
+  it("uses an acceptance only on a list source (api, sitemap, website), and shows a refused list only there", async () => {
     // Neither happens through the API (a source's type never changes): a sync state and a job written by hand.
     const page = await admin("POST", "/sources", { name: "Other type", type: "url", url: `${base}/missing` }, 201);
     await runJobs();
@@ -1155,7 +1155,7 @@ describe.skipIf(!DB)("accepting a shorter api list", () => {
     await sql`INSERT INTO jobs (id, tenant_id, type, payload, status, attempts) VALUES ('job_by_hand', ${tenantId}, 'ingest_source', ${sql.json(payload as never)}, 'running', 1)`;
     await ingestJob(s.ingest)({ tenant_id: tenantId, id: "job_by_hand", attempts: 1, payload }).catch(() => {});
     expect(await outcomeRows(page.id)).toEqual([
-      ["sources.shorter-list-not-applied", { accepted: 1, items: null, lastComplete: null, removed: 0, reason: "failed", error: "only api and sitemap sources refuse a shorter list" }],
+      ["sources.shorter-list-not-applied", { accepted: 1, items: null, lastComplete: null, removed: 0, reason: "failed", error: "only api, sitemap and website sources refuse a shorter list" }],
     ]);
   });
 

@@ -26,6 +26,9 @@
 - **Knowledge: the list of a source's documents** is searched by title or address over all of them (before, only over the
   ones shown), and filtered by what the answers use. Delete is behind «⋯» and says that a page still on its site comes
   back.
+- **Knowledge: a website whose list suddenly shrinks keeps its pages until someone confirms**, as for the other sources:
+  when a sync finds less than half of them, or a start page that leads to no other, the source reads *list to accept*.
+  `shorterList.listedBy` can be `website`, and `acceptShorterList` works for these sources.
 
 ## Per i clienti
 
@@ -42,3 +45,5 @@
 
 - **Base di conoscenza:** nell'elenco **Documenti** si cerca per titolo o indirizzo tra tutti i documenti della fonte.
   **Elimina** è nel menu **⋯**.
+- **Base di conoscenza:** un sito web che all'improvviso mostra molte meno pagine, ad esempio perché è in manutenzione,
+  le conserva finché qualcuno conferma, come già le altre fonti.

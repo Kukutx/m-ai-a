@@ -258,9 +258,22 @@ function syncNotes(s) {
     : null;
 }
 
-/** The words of a refused list, by what the server says lists it (`listedBy`): an API's items, a sitemap's or llms.txt's pages. */
+/** The words of a refused list, by what the server says lists it (`listedBy`): an API's items, a sitemap's or llms.txt's pages, the pages found on a website. */
 export function listWords(l) {
   const n = (v) => fmtNumber(v);
+  if (l.listedBy === "website") {
+    // Always measured against the documents the source holds, and never empty: a site without pages is a failed sync.
+    const lists = (l) => plural(l.items, tx("1 page was found on the site; the source holds {0} documents: nothing was removed.", n(l.lastComplete)), tx("{0} pages were found on the site; the source holds {1} documents: nothing was removed.", n(l.items), n(l.lastComplete)));
+    const now = (l) => plural(l.items, tx("1 page was found on the site; the source holds {0} documents. The next sync removes the documents of the pages it no longer finds.", n(l.lastComplete)), tx("{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.", n(l.items), n(l.lastComplete)));
+    return {
+      lists,
+      none: lists,
+      now,
+      nowNone: now,
+      why: () => tx("Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now."),
+      exactly: () => tx("Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site."),
+    };
+  }
   if (l.listedBy === "llms_txt") {
     return {
       // Measured against the documents the source holds (`held`), or the pages of its last complete sync.

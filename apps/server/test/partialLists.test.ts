@@ -372,9 +372,9 @@ describe.skipIf(!DB)("partial lists and crawls remove nothing", () => {
     expect(await source(never)).toMatchObject({ status: "failed", lastError: "sitemap contained no URLs", shorterList: null });
     // Only list sources refuse a list.
     site.sections = [0];
-    const web = await create("Not a list", "website", `${base}/w/`);
+    const web = await create("Not a list", "url", `${base}/w/`);
     const refusedType = await admin("POST", `/sources/${web}/sync`, { acceptShorterList: { id: empty.shorterList.id } }, 400);
-    expect(refusedType.error.message).toBe("only api and sitemap sources refuse a shorter list");
+    expect(refusedType.error.message).toBe("only api, sitemap and website sources refuse a shorter list");
     site.sections = [0, 1, 2, 3];
   });
 
