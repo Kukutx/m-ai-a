@@ -543,7 +543,7 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       const note = await admin("POST", `/conversations/${v.conv}/notes`, { content: `Vedi tu? ${SECRET}`, mentionIds: [bruno.id, anna.id, bruno.id] }, 201, anna.token);
       expect(note.mentions).toEqual([{ id: anna.id, name: "Anna" }, { id: bruno.id, name: "Bruno" }]);
       const n = (await shown(v.conv)).requestNumber;
-      expect(await told()).toEqual([{ who: "Bruno", kind: "mention", title: "Un collega ti ha menzionato in una nota", body: `n. ${n} · Sito main`, conversationId: v.conv, view: "waiting" }]);
+      expect(await told()).toEqual([{ who: "Bruno", kind: "mention", title: "Un collega ti ha menzionato in una nota", body: `n. ${n} · Sito main`, conversationId: v.conv, view: "active" }]);
       expect(await listed(v.conv, bruno.token)).toMatchObject({ mentioned: true });
       expect((await listed(v.conv, carla.token))!.mentioned).toBeUndefined();
       expect((await listed(v.conv, org.key))!.mentioned).toBeUndefined();

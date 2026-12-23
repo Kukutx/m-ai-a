@@ -52,8 +52,8 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   // The number and both marks whole: none cut by the row.
   expect(await row.locator(".ib-no").textContent()).toMatch(/^n\. \d+$/);
   await expect(row).toContainText("Da leggere");
-  await expect(row).toContainText("Attende risposta da");
-  for (const part of [".ib-no", ".ib-unread", ".ib-waited"]) {
+  await expect(row).toContainText("Attende da");
+  for (const part of [".ib-no", ".ib-unread", ".ib-unanswered"]) {
     expect(await row.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth + 1 || getComputedStyle(el).display === "inline"), part).toBe(true);
     expect(await inView(row.locator(part)), part).toBe(true);
   }
@@ -67,8 +67,8 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   // A note: its dialog shows the text, some colleagues and its button without scrolling the page.
   const noteButton = shownAt(page).getByRole("button", { name: "Nota interna" });
   await expect(noteButton).toBeVisible();
-  const at = await noteButton.boundingBox();
-  expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(43.5);
+  // As tall as every control of the Inbox on a touch screen.
+  expect((await noteButton.boundingBox()).height).toBeGreaterThanOrEqual(43.5);
   await noteButton.click();
   const note = page.getByRole("dialog", { name: "Nota interna" });
   const add = note.getByRole("button", { name: "Aggiungi nota" });

@@ -96,13 +96,13 @@ test("a request is told by its number, passes to a colleague with a note, and th
 
     // The one who passed it sees whose it is now, and that it is not open yet.
     await expect(page).toHaveURL(/tab=active/);
-    await expect(row.locator(".ib-by")).toHaveText(brunoIs);
-    await expect(row.locator(".ib-line3")).toContainText("Non ancora aperta");
+    await expect(row.locator(".ib-by")).toHaveText("Bruno");
+    await expect(row.locator(".ib-line2")).toContainText("Non ancora aperta");
     await expect(shownAt(page).locator(".ib-team-note:visible")).toContainText("Ha già il modulo firmato.");
 
     // Their own list has it, to read; opened, neither list says so any more.
     await open(bruno, "#/inbox?tab=mine");
-    await expect(rowOf(bruno, "Rinnovo della carta d'identità").locator(".ib-line3")).toContainText("Da leggere");
+    await expect(rowOf(bruno, "Rinnovo della carta d'identità").locator(".ib-line2")).toContainText("Da leggere");
     await expectAccessible(bruno, { include: ".ib-page" });
     const read = bruno.waitForResponse((r) => r.url().endsWith("/v1/admin/me/reads") && r.ok());
     await rowOf(bruno, "Rinnovo della carta d'identità").locator(".ib-open").click();
@@ -110,7 +110,7 @@ test("a request is told by its number, passes to a colleague with a note, and th
     await bruno.bringToFront();
     await read;
     await readAgain(page);
-    await expect(row.locator(".ib-line3")).not.toContainText("Non ancora aperta");
+    await expect(row).not.toContainText("Non ancora aperta");
     await readAgain(bruno);
     await expect(rowOf(bruno, "Rinnovo della carta d'identità")).not.toContainText("Da leggere");
   } finally {
@@ -154,7 +154,7 @@ test("a note stays among colleagues: written beside the reply box, marked for wh
 
     await open(carla, "#/inbox?tab=waiting");
     const row = rowOf(carla, "Bollo auto pagato due volte");
-    await expect(row).toContainText("Una nota per te");
+    await expect(row).toContainText("Nota per te");
     const read = carla.waitForResponse((r) => r.url().endsWith("/v1/admin/me/reads") && r.ok());
     await row.locator(".ib-open").click();
     await expect(shownAt(carla).locator(".ib-internal")).toContainText("Il doppio pagamento è del 3 marzo.");
@@ -163,7 +163,7 @@ test("a note stays among colleagues: written beside the reply box, marked for wh
     await carla.bringToFront();
     await read;
     await readAgain(carla);
-    await expect(row).not.toContainText("Una nota per te");
+    await expect(row).not.toContainText("Nota per te");
 
     // In Conversations too, where whoever answers a data access request reads it, with the request's number.
     await carla.goto("/admin/#/conversations?q=Bollo%20auto");
@@ -199,9 +199,12 @@ test("a request in charge says how long the person has waited for an answer, and
   await open(page, "#/inbox?tab=mine");
   const row = rowOf(page, "Iscrizione all'asilo nido");
   await expect(row).toContainText("Da leggere");
-  await expect(row).toContainText("Attende risposta da 9 min");
-  await expect(rowOf(page, "Cambio del medico")).not.toContainText("Attende risposta");
+  await expect(row).toContainText("Attende da 9 min");
+  await expect(rowOf(page, "Cambio del medico")).not.toContainText("Attende da");
   await expect(rowOf(page, "Cambio del medico")).not.toContainText("Da leggere");
+  // The marks make no row taller.
+  const tall = (r) => r.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  expect(await tall(row)).toBe(await tall(rowOf(page, "Cambio del medico")));
   await expectAccessible(page, { include: ".ib-page" });
   // Read, not answered: only the wait stays.
   const read = page.waitForResponse((r) => r.url().endsWith("/v1/admin/me/reads") && r.ok());
@@ -209,7 +212,7 @@ test("a request in charge says how long the person has waited for an answer, and
   await read;
   await readAgain(page);
   await expect(row).not.toContainText("Da leggere");
-  await expect(row).toContainText("Attende risposta da");
+  await expect(row).toContainText("Attende da");
 
   // Going away: told that both stay one's own, with the way to them; nothing moves by itself.
   await open(page, "#/inbox?tab=waiting");

@@ -118,16 +118,23 @@ export async function noteDialog(id, done) {
 }
 
 /**
- * The marks of a request on its row, for the person who reads the list: their own note to read, something they have not
- * read, how long the visitor has waited for an answer while somebody has it, one passed and not opened yet. Each in words;
- * «waiting» is about the visitor, «to read» about oneself (never what a colleague has or has not read, but for «not opened»).
+ * The marks of a request on its row, for the person who reads the list, in words: one badge at most (a note that names
+ * them, else something they have not read, else one passed on and not opened yet), and how long the visitor has waited for
+ * an answer while somebody has it. «Waiting» is about the visitor, «to read» about oneself: of what a colleague has read
+ * nothing is said, but for «not opened». They go on the row's second line, so that no mark makes a row taller.
  */
 export function rowMarks(c, now = Date.now()) {
   const waited = c.unansweredSince ? now - Date.parse(c.unansweredSince) : 0;
-  return present(
-    c.unread ? h("span", { class: "badge ib-unread", text: tx("To read") }) : null,
-    c.mentioned ? h("span", { class: "badge ib-mention", text: tx("A note for you") }) : null,
-    c.passed && !c.passed.opened ? h("span", { class: "badge warn", title: c.passed.by ? tx("Passed by {0}", c.passed.by) : null, text: tx("Not opened yet") }) : null,
-    waited >= 60_000 ? h("span", { class: "ib-waited", title: tx("The person wrote and nobody has answered since {0}", fmtDate(c.unansweredSince)), text: tx("Waiting for an answer for {0}", fmtElapsed(waited)) }) : null,
-  );
+  const mark = c.mentioned
+    ? h("span", { class: "badge ib-mark ib-mention", text: tx("Note for you") })
+    : c.unread
+      ? h("span", { class: "badge ib-mark ib-unread", text: tx("To read") })
+      : c.passed && !c.passed.opened
+        ? h("span", { class: "badge ib-mark ib-unopened", title: c.passed.by ? tx("Passed by {0}", c.passed.by) : null, text: tx("Not opened yet") })
+        : null;
+  const waits =
+    waited >= 60_000
+      ? h("span", { class: "ib-unanswered", title: tx("The person wrote and nobody has answered since {0}", fmtDate(c.unansweredSince)), text: tx("Waiting for {0}", fmtElapsed(waited)) })
+      : null;
+  return present(mark, waits);
 }

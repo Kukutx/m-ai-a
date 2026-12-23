@@ -168,7 +168,8 @@ test("a reason that only repeats the title gives way to who asked; the channel i
   await signIn(page, { lang: "it" });
   const shown = await inboxAt(page, "#/inbox?tab=resolved");
   const row = shown.locator(`.ib-open[href*="${made.resolved.id}"]`);
-  await expect(row.locator(".ib-line2")).toHaveText("Persona anonima");
+  // After the request's number.
+  await expect(row.locator(".ib-line2")).toHaveText(/^n\. \d+ Persona anonima$/);
   await expect(row.locator(".ib-line3")).toContainText("Nessuno ha risposto in tempo");
   await expect(row.locator(".ib-waited")).toContainText("ha atteso 5");
   // The channel's mark and name are one unit, side by side; the assistant is only in its tip.

@@ -211,14 +211,15 @@ test("a push and the tab's own notification of the same request make one", async
   const v = await visitor(page);
   expect(await asksForPerson(page, v)).toBe(200);
   await expect.poll(() => notifications(page), { timeout: 10_000 }).toEqual([{ title: "New request", body: numbered(site), tag: `m-ai-a-${v.id}` }]);
+  const [{ body }] = await notifications(page);
   // The same alert by push, as the server sends it.
   await cdp.send("ServiceWorker.deliverPushMessage", {
     origin: new URL(baseURL).origin,
     registrationId,
-    data: JSON.stringify({ v: 1, kind: "request", title: "New request", body: site, conversationId: v.id, view: "waiting" }),
+    data: JSON.stringify({ v: 1, kind: "request", title: "New request", body, conversationId: v.id, view: "waiting" }),
   });
   await page.waitForTimeout(1500);
-  expect(await notifications(page)).toEqual([{ title: "New request", body: site, tag: `m-ai-a-${v.id}` }]);
+  expect(await notifications(page)).toEqual([{ title: "New request", body, tag: `m-ai-a-${v.id}` }]);
 });
 
 test("1.0.54's «Browser notification» does not turn alerts on for whoever signs in: each person turns them on, the sound kept", async ({ page, context, baseURL }) => {
@@ -919,9 +920,10 @@ test("a new request is said without its site's name when the list of sites does 
   await page.route(/\/v1\/admin\/widgets$/, () => {});
   const asks = async () => expect(await asksForPerson(page, await visitor(page))).toBe(200);
   await asks();
-  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request"]);
+  const alone = expect.stringMatching(/^New request: #\d+$/);
+  await expect.poll(said, { timeout: 15_000 }).toEqual([alone]);
   await asks();
-  await expect.poll(said, { timeout: 15_000 }).toEqual(["New request", "2 new requests"]);
+  await expect.poll(said, { timeout: 15_000 }).toEqual([alone, "2 new requests"]);
 });
 
 test("many requests at once: one message with their number, which only grows while it is there, three sounds, and three notifications from a tab in the background", async ({ page, context, baseURL }) => {
