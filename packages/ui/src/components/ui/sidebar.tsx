@@ -652,7 +652,7 @@ const sidebarMenuButtonVariants = cva(
         outline:
           "bg-background ring-1 ring-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
         // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console; on the rail its picture.
-        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent! group-data-[collapsible=icon]:shadow-none",
+        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent! group-data-[collapsible=icon]:shadow-none [&_[data-slot=avatar]]:ring-(--menu-hover) group-data-[collapsible=icon]:hover:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:data-[state=open]:[&_[data-slot=avatar]]:ring-5",
       },
       size: {
         default: "",

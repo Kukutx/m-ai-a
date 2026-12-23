@@ -45,7 +45,8 @@ export const menuRows = (page, where) =>
       const words = el.querySelector(":scope > span:not(.nav-count)");
       range.selectNodeContents(words);
       const [r, parts] = [range.getBoundingClientRect(), [...range.getClientRects()]];
-      const under = count && r.right > count.left && r.left < count.right && r.bottom > count.top && r.top < count.bottom;
+      // A line has room over its letters, a fifth of its height.
+      const under = count && r.right > count.left && r.left < count.right && r.bottom > count.top && r.top + r.height / 5 < count.bottom;
       const lines = new Set(parts.map((p) => Math.round(p.top))).size;
       return lines > 1 || r.right > el.getBoundingClientRect().right - 4 || under ? [`${words.textContent}: ${lines} lines, to ${r.right}${under ? ", under the number" : ""}`] : [];
     });

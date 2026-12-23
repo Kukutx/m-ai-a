@@ -63,7 +63,7 @@ export function AccountCard({ name, role, state, place, icon, ...props }: Who & 
   return (
     <SidebarMenuButton size="lg" variant="card" tooltip={[name, [role, state].filter(Boolean).join(DOT), place].filter(Boolean).join("\n")} {...props}>
       <span className="relative shrink-0" aria-hidden="true">
-        <Avatar className="size-8 ring-(--menu-hover) group-data-[collapsible=icon]:group-hover/card:ring-5 group-data-[collapsible=icon]:group-data-[state=open]/card:ring-5">
+        <Avatar className="size-8">
           <AvatarFallback variant="soft">{icon ?? (name.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}</AvatarFallback>
         </Avatar>
         {state ? <span className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}

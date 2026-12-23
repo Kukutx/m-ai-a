@@ -366,7 +366,8 @@ test("at the smallest width, in every language, no word of the menu breaks, and 
           const parts = [...range.getClientRects()].filter((r) => r.width > 0);
           if (new Set(parts.map((r) => Math.round(r.top))).size > 1) found.push(`${word}: broken`);
           if (parts.some((r) => r.right > menu.right - 4)) found.push(`${word}: past the edge`);
-          if (parts.some((r) => r.right > count.left && r.left < count.right && r.bottom > count.top && r.top < count.bottom)) found.push(`${word}: under the number`);
+          // A line has room over its letters, a fifth of its height.
+          if (parts.some((r) => r.right > count.left && r.left < count.right && r.bottom > count.top && r.top + r.height / 5 < count.bottom)) found.push(`${word}: under the number`);
         }
       }
       return found;
@@ -438,6 +439,39 @@ for (const long of [false, true]) {
       await expectRowsStay(page, CLASSIC, { label: `${w}x${h}` });
       await button(page).click();
       expect(await width(page)).toBe(USUAL);
+    }
+  });
+}
+
+for (const text of [100, 110]) {
+  test(`in a narrowed menu the number of requests covers neither its entry's icon nor a word: text of ${text} %`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, false);
+    if (text > 100) await textAt(page, text / 100);
+    await withWaiting(page, 3);
+    await signIn(page, { lang: "it" });
+    for (const waiting of [3, 30, 150]) {
+      await withWaiting(page, waiting);
+      for (const wide of [210, 230, 245]) {
+        await page.evaluate(([k, width]) => localStorage.setItem(k, JSON.stringify({ width })), [KEPT, wide]);
+        await page.reload();
+        await expect(page.locator(".side .nav-count > [aria-hidden]")).toHaveText(waiting > 99 ? "99+" : String(waiting));
+        const seen = await page.evaluate(() => {
+          const item = document.querySelector('.side [data-view="inbox"]');
+          const n = item.querySelector(".nav-count").getBoundingClientRect();
+          const range = document.createRange();
+          // A line has room over its letters, a fifth of its height.
+          const words = (el) => {
+            range.selectNodeContents(el);
+            const { left, right, top, bottom, height } = range.getBoundingClientRect();
+            return { left, right, top: top + height / 5, bottom };
+          };
+          const parts = { icon: item.querySelector(".icon").getBoundingClientRect(), name: words(item.querySelector("span")), group: words(item.parentElement.querySelector(".nav-label")) };
+          const covered = Object.entries(parts).filter(([, r]) => r.right > n.left && r.left < n.right && r.bottom > n.top && r.top < n.bottom).map(([part]) => part);
+          return { covered, inside: n.right < document.querySelector(".side-col").getBoundingClientRect().right - 3 };
+        });
+        expect(seen, `${waiting} waiting, ${wide} px`).toEqual({ covered: [], inside: true });
+      }
     }
   });
 }
