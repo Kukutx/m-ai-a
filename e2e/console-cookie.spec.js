@@ -347,6 +347,8 @@ async function refusedInTheGap({ page, context, request, baseURL }) {
   const form = await typedSource(page, draft);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   const end = async () => {
+    // Asked again only once the dialog of the time before has left the page, with the next frame after it closed.
+    await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
     await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE carrier = 'cookie' AND user_id = (SELECT id FROM console_users WHERE email = ${email})`, preview.database);
     await pageApi(page, "GET", "/me").catch(() => {});
     await expect(again).toBeVisible();
