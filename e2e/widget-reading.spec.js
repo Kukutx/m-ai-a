@@ -306,9 +306,16 @@ test("what another tab asked shows when this one is shown again, and moves nothi
 
 test("a person answered and closed, then another tab asked the assistant: shown again, this one has it all in the same order", async ({ page, request }) => {
   w = await handoffWidget(request);
+  // What a person writes reaches a tab whose stream is open.
+  const following = (p) => p.waitForResponse(/\/conversations\/[^/]+\/events$/);
+  const here = following(page);
   const { panel, id } = await talk(page, w);
+  await here;
   await turn(page, true);
-  const { panel: there } = await openChat(await page.context().newPage(), w.widget.id);
+  const other = await page.context().newPage();
+  const second = following(other);
+  const { panel: there } = await openChat(other, w.widget.id);
+  await second;
   const say = async (text) => (await there.getByRole("textbox").fill(text), await there.getByRole("textbox").press("Enter"));
   await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, sono dell'ufficio." });
   await expect(there.locator(".ga-msg-person")).toBeVisible();
