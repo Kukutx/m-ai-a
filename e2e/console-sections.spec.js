@@ -59,9 +59,14 @@ test("the widget editor: every setting is in a category; nothing changed sends n
   expect(after.allowedOrigins).toEqual(before.allowedOrigins);
 });
 
+const HEADER_IMAGE = "https://example.com/mark.svg";
 test("the widget editor saves a change in each category, and says what is not saved yet", async ({ page, request }) => {
   const { widgetId } = seed();
   const before = await api(request, "GET", `/widgets/${widgetId}`);
+  // The preview shows the header image: given here, so that nothing is asked of a site outside.
+  await page.route(HEADER_IMAGE, (route) =>
+    route.fulfill({ contentType: "image/svg+xml", headers: { "cross-origin-resource-policy": "cross-origin" }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34"/>' }),
+  );
   try {
     await signIn(page);
     await openPage(page, "widgets");
@@ -81,7 +86,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await dialog.getByLabel("Button size").selectOption("64");
     await dialog.getByLabel("From the bottom").fill("90");
     await category(dialog, "Images").click();
-    await dialog.getByLabel("Header image (optional)").fill("https://example.com/mark.svg");
+    await dialog.getByLabel("Header image (optional)").fill(HEADER_IMAGE);
     await category(dialog, "Messages").click();
     await dialog.getByLabel("Start screen headings").selectOption("true");
     await category(dialog, "Privacy and features").click();
@@ -92,7 +97,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await expect(dialog).toHaveCount(0);
 
     const after = await api(request, "GET", `/widgets/${widgetId}`);
-    expect(after.theme).toMatchObject({ radius: 6, launcherSize: 64, offsetY: 90, headerIconUrl: "https://example.com/mark.svg", sections: true, subtitle: "Comune di prova" });
+    expect(after.theme).toMatchObject({ radius: 6, launcherSize: 64, offsetY: 90, headerIconUrl: HEADER_IMAGE, sections: true, subtitle: "Comune di prova" });
     expect(after.features.storage).toBe("session");
   } finally {
     await api(request, "PATCH", `/widgets/${widgetId}`, { theme: before.theme, features: before.features });
