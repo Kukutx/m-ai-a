@@ -435,7 +435,8 @@ export function SetupStep({
           </Button>
           <p className="signin-hint text-muted-foreground">{t("An app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
           {postponable ? (
-            <Button wrap variant="ghost" size="lg" className="mt-2 w-full" disabled={!!busy} onClick={onLater}>
+            // As tall on a touch screen as in the classic sign-in; a finger reaches it 44 px tall all the same (touch-target).
+            <Button wrap variant="ghost" size="lg" className="mt-2 w-full pointer-coarse:min-h-10" disabled={!!busy} onClick={onLater}>
               {busy === "later" ? <Spinner /> : null}
               {t("Later (due by {0})", due ?? "")}
             </Button>

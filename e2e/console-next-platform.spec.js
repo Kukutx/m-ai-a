@@ -1262,7 +1262,9 @@ test.describe("a refused code, on a phone with the text at 125 %", () => {
         await asOperator(page);
         const now = await refusing(page);
         const dialog = await open(page, "/console/platform/customers/ten_e2e_2/overview", change);
-        await dialog.getByRole("radio", { name: managed }).click();
+        // On a touch screen the label covers the whole row, the circle too (touch-option).
+        await dialog.locator("label").filter({ hasText: managed }).click();
+        await expect(dialog.getByRole("radio", { name: managed })).toBeChecked();
         const field = dialog.getByLabel(code);
         for (const [why, typed] of [["wrong", "000000"], ["used", "123456"], ["right", "123457"]]) {
           now.why = why;
