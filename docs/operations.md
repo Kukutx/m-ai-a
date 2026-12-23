@@ -722,7 +722,9 @@ environments), fully isolated in every query. The provider's staff, the
 
 | Call | |
 | --- | --- |
-| `POST /v1/platform/tenants` `{ name, externalId?, metadata?, adminKeyName? }` | Create a tenant; returns its first admin key once. |
+| `POST /v1/platform/tenants` `{ name, externalId?, metadata?, adminKeyName?, sector?, management? }` | Create a tenant; returns its first admin key once. |
+| `POST /v1/platform/tenants` `{ name, owner: { email, name?, language? }, requestKey?, … }` | Create a tenant and invite its first owner; no key is made (1.0.59; [provider console](provider-console.md#a-new-customer)). |
+| `POST /v1/platform/tenants/{id}/owner-invitation` `{ email?, name?, language? }` | A new link for that owner, to the same address or the right one, until they come in (1.0.59). |
 | `GET /v1/platform/tenants?limit=&cursor=&status=&externalId=&q=` | List with 30-day usage: conversations stored, and tokens of the last 30 UTC days from the usage ledger (deleted conversations included). |
 | `GET /v1/platform/tenants/{id}` | One tenant. |
 | `PATCH /v1/platform/tenants/{id}` `{ name?, externalId?, metadata?, status?, suspensionReason? }` | Rename, relabel, `suspended` (with a reason; an operator confirms it with a code) or `active`. |

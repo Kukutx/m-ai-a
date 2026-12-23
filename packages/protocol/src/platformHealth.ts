@@ -46,6 +46,11 @@ export const TenantHealth = z.object({
      */
     ownersWithoutSecondFactor: Count,
   }),
+  /**
+   * The invitation of the first owner, while nobody took it up (1.0.59): waiting, its e-mail not sent, or its link
+   * expired; null: none open. Absent on older servers.
+   */
+  ownerInvitation: z.enum(["pending", "not_sent", "expired"]).nullable().optional(),
   sites: z.object({
     total: Count,
     paused: Count,

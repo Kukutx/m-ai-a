@@ -1,5 +1,5 @@
 /** Tenant lifecycle for operators of a multi-tenant installation. */
-import type { PlatformTenant, SuspensionReason, Tenant, TenantManagement } from "@m-ai-a/protocol";
+import type { OrganizationSector, PlatformTenant, SuspensionReason, Tenant, TenantManagement } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../auth/adminKey.js";
 import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { insertAdminKey } from "../db/store.js";
@@ -95,19 +95,49 @@ export async function getTenant(sql: Sql, id: string): Promise<TenantRow | null>
   return row ?? null;
 }
 
+/** A new customer's row. A sector given is a person's choice (`sector_chosen_at`); the management mode is set apart (setManagement). */
+export async function insertTenant(
+  tx: InTx,
+  p: { name: string; externalId: string | null; metadata: Record<string, string>; sector?: OrganizationSector | undefined },
+): Promise<TenantRow> {
+  // Saved in between by another request with the same identifier: told as the check before it does.
+  try {
+    const [row] = await tx.savepoint(
+      (sp) => sp<TenantRow[]>`
+        INSERT INTO tenants (id, name, external_id, metadata ${p.sector ? sp`, sector, sector_chosen_at` : sp``})
+        VALUES (${newId("ten")}, ${p.name}, ${p.externalId}, ${sp.json(p.metadata)} ${p.sector ? sp`, ${p.sector}, now()` : sp``})
+        RETURNING *`,
+    );
+    return row!;
+  } catch (err) {
+    const e = err as { code?: string; constraint_name?: string };
+    if (e.code === "23505" && p.externalId) throw conflictBecause(`a tenant with externalId ${p.externalId} already exists`, "external_id_taken");
+    throw err;
+  }
+}
+
+/** The first admin key of a new customer, shown once. */
+export async function firstAdminKey(tx: InTx, tenantId: string, name: string): Promise<string> {
+  const k = generateAdminKey();
+  await insertAdminKey(tx, tenantId, name, k.hash, k.prefix);
+  return k.key;
+}
+
+/** A new customer with its first admin key, both or neither. */
 export async function createTenantWithKey(
   sql: Sql,
-  p: { name: string; externalId: string | null; metadata: Record<string, string>; adminKeyName: string },
+  { adminKeyName, ...p }: Parameters<typeof insertTenant>[1] & { adminKeyName: string },
 ): Promise<{ tenant: TenantRow; key: string }> {
   return sql.begin(async (tx) => {
-    const id = newId("ten");
-    const [row] = await tx<TenantRow[]>`
-      INSERT INTO tenants (id, name, external_id, metadata) VALUES (${id}, ${p.name}, ${p.externalId}, ${tx.json(p.metadata)})
-      RETURNING *`;
-    const k = generateAdminKey();
-    await insertAdminKey(tx, id, p.adminKeyName, k.hash, k.prefix);
-    return { tenant: row!, key: k.key };
+    const tenant = await insertTenant(tx, p);
+    return { tenant, key: await firstAdminKey(tx, tenant.id, adminKeyName) };
   }) as Promise<{ tenant: TenantRow; key: string }>;
+}
+
+/** Whether another customer has this name, whatever its case and the spaces around it. */
+export async function nameInUse(sql: Tx, name: string, exceptId: string): Promise<boolean> {
+  const [r] = await sql`SELECT 1 FROM tenants WHERE kind = 'customer' AND lower(btrim(name)) = lower(btrim(${name})) AND id <> ${exceptId} LIMIT 1`;
+  return !!r;
 }
 
 export interface TenantChange {

@@ -3,16 +3,18 @@
  * operators, platform keys and the shared token, each with platform permissions; http/platformAuth.ts). Off unless
  * PLATFORM_API is on (or, unset, PLATFORM_ADMIN_TOKEN is set). Every change is written to the platform log and to the
  * affected customer's audit log (actor `operator`, or `system` for the token), so customers see what the provider did.
- * A customer's scheduled deletion, its recovery of access and its daily token ceiling are in platformLifecycle.ts. The
+ * Creating a customer and inviting its first owner are in platformNewCustomer.ts; its scheduled deletion, its recovery of access and its daily token ceiling are in platformLifecycle.ts. The
  * platform organization itself is never listed, changed or deleted here.
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { CreatedApiKey, CreatedTenant, PlatformKeyInput, PlatformTenant, PlatformTenantList, TenantHealthQuery, TenantInput, TenantManagement, TenantPatch, TenantStatus, ConsoleFramePatch, ConsoleFrameView, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
+import { CreatedApiKey, PlatformKeyInput, PlatformTenant, PlatformTenantList, TenantHealthQuery, TenantManagement, TenantPatch, TenantStatus, ConsoleFramePatch, ConsoleFrameView, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
+import { platformCan } from "../../auth/permissions.js";
 import { redactForAudit } from "../../lib/audit.js";
 import { conflictBecause, notFound } from "../../lib/errors.js";
-import { createTenantWithKey, getTenant, issueAdminKey, listTenants, toPlatformTenant, toTenant, updateTenant, type TenantRow } from "../../platform/tenants.js";
+import { getTenant, issueAdminKey, listTenants, toPlatformTenant, updateTenant, type TenantRow } from "../../platform/tenants.js";
 import { healthDeps, withHealth } from "../../platform/health.js";
+import { withInvitation } from "../../platform/ownerInvitation.js";
 import { recordCustomerAudit, recordPlatformLog } from "../../platform/log.js";
 import { PLATFORM_OPERATOR, readVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
@@ -21,6 +23,7 @@ import { consoleFrameView, forgetConsoleFrame, readConsoleFrame, readyFrame, wri
 import type { Sql } from "../../db/pool.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { platformNewCustomerRoutes } from "./platformNewCustomer.js";
 import { platformOperatorRoutes } from "./platformOperators.js";
 
 export { platformAuth } from "../platformAuth.js";
@@ -75,6 +78,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     }) as Promise<T>;
 
   platformOperatorRoutes(app, s);
+  platformNewCustomerRoutes(app, s);
 
   route(app, {
       method: "get", path: "/v1/platform/tenants", tag: T, summary: "List customers (oldest first) with 30-day usage",
@@ -88,30 +92,15 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/platform/tenants", confirm: { action: "platform.key", when: "always" }, tag: T, summary: "Create a tenant",
-      description: "Returns the tenant and its first admin API key. The key is shown once; use it to configure the tenant or to invite its people.",
-      auth: "platform", permission: "platform:tenants.write", body: TenantInput, response: { status: 201, schema: CreatedTenant },
-    },
-    async (c, { body }) => {
-      if (body.externalId) {
-        const [dup] = await sql`SELECT id FROM tenants WHERE external_id = ${body.externalId}`;
-        if (dup) throw conflictBecause(`a tenant with externalId ${body.externalId} already exists (${dup.id})`, "external_id_taken");
-      }
-      const { tenant, key } = await createTenantWithKey(sql, body);
-      await audit(c, tenant.id, "tenant.create", 201, { name: body.name, externalId: body.externalId, adminKeyName: body.adminKeyName });
-      s.log.info({ tenant: tenant.id }, "platform: tenant created");
-      return c.json({ tenant: toTenant((await getTenant(sql, tenant.id))!), adminKey: key }, 201);
-    });
-
-  route(app, {
       method: "get", path: "/v1/platform/tenants/{id}", tag: T, summary: "Get a customer, with its health and each site's",
+      description: "1.0.59: `ownerInvitation` while its first owner has not come in; whom it is for only for a caller with `platform:tenants.write`.",
       auth: "platform", permission: "platform:tenants.read", response: { status: 200, schema: PlatformTenant },
     },
     async (c) => {
       const t = customer(await getTenant(sql, param(c, "id")));
       if (!t) throw notFound("tenant");
       const [one] = await withHealth(healthDeps(s), [toPlatformTenant(t)], { sites: true });
-      return c.json(one);
+      return c.json(await withInvitation(sql, one!, platformCan(c.get("operator"), "platform:tenants.write")));
     });
 
   route(app, {

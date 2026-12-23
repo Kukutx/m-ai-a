@@ -124,9 +124,11 @@ test("the offices page: none at first, one added with its members and own hours,
   await signIn(page, { lang: "it" });
   await openPage(page, "teams");
   await expect(page.locator("section.page:not(.pending) #page-title")).toHaveText("Uffici");
-  await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
+  await expect(page.getByText("Senza uffici, tutte le richieste arrivano a chiunque possa rispondere.")).toBeVisible();
 
   await page.getByRole("button", { name: "Nuovo ufficio" }).click();
+  // The word is not asked on the empty page: the kind of organization decides it until there is an office.
+  await expect(page.getByRole("combobox", { name: "Nome nella console" })).toHaveCount(0);
   const dialog = page.getByRole("dialog", { name: "Nuovo ufficio" });
   await dialog.getByRole("textbox", { name: "Nome" }).fill("Tributi");
   await dialog.getByRole("textbox", { name: "Di cosa si occupa" }).fill("TARI, IMU e tasse locali");
@@ -179,7 +181,7 @@ test("the offices page: none at first, one added with its members and own hours,
   const remove = page.getByRole("dialog", { name: "Eliminare l'ufficio «Tributi»?" });
   await expect(remove).toContainText("Un assistente che propone solo questo ufficio non ne proporrà più nessuno.");
   await remove.getByRole("button", { name: "Elimina" }).click();
-  await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
+  await expect(page.getByText("Senza uffici, tutte le richieste arrivano a chiunque possa rispondere.")).toBeVisible();
   await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari degli operatori");
 });
 

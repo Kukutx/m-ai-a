@@ -21,6 +21,8 @@ type At = { at: Date; zone: string };
 
 export type MailKind =
   | { kind: "invite"; organisation: string; inviter: string | null; url: string; hours: number }
+  /** A new customer's first owner, invited by the provider (1.0.59). `managed`: the provider also works in the console. */
+  | { kind: "first-owner"; organisation: string; provider: string | null; url: string; hours: number; managed: boolean }
   | { kind: "reset"; organisation: string; url: string; minutes: number }
   | ({ kind: "held"; organisation: string; email: string; address: string; browser: string } & At)
   | ({ kind: "codes"; organisation: string; email: string; address: string; browser: string } & At)
@@ -70,6 +72,13 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
       `You are invited to the ${p.organisation} console`,
       `${p.inviter ? `${p.inviter} invited you` : "You are invited"} to the assistant's admin console of ${p.organisation}.\n\nSet your password here (the link works once, for ${p.hours} hours):\n${p.url}\n\nIf you did not expect this, ignore this message.`,
     ],
+    "first-owner": (p) => {
+      const provider = p.provider ?? "the provider";
+      return [
+        `Set up your access: ${p.organisation} console`,
+        `${p.provider ?? "Your provider"} prepared the console where ${p.organisation} sets up its assistant and follows its conversations. You are its first owner: once in, you invite your colleagues.\n\n1. Set your password here (the link works once, for ${p.hours} hours):\n${p.url}\n2. Have your phone at hand: the console then asks you to connect an authenticator app, such as Google Authenticator or Microsoft Authenticator, and gives you recovery codes to keep.\n\nIf you already use the console for another organization, that access stays as it is: this one is separate, with its own password.${p.managed ? `\n\nThe console is managed by ${provider}: its operators enter without asking each time, to read the configuration and figures and to change assistants, knowledge, playbooks and quality tests. Conversations and quality-test cases still need an owner's approval. You get an e-mail each time an operator enters, and you can stop it in Settings, «What the provider can see and when».` : ""}\n\nIf the link has expired, ask ${provider} for a new one. If you did not expect this, ignore this message.`,
+      ];
+    },
     reset: (p) => [
       `Set a new password for the ${p.organisation} console`,
       `Someone asked to set a new password for this address in the ${p.organisation} console.\n\nSet it here (the link works once, for ${p.minutes} minutes):\n${p.url}\n\nIf you did not ask, ignore this message: your password stays as it is.`,
@@ -116,6 +125,13 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
       `Invito alla console di ${p.organisation}`,
       `${p.inviter ? `${p.inviter} ti ha invitato` : "Sei stato invitato"} nella console di amministrazione dell'assistente di ${p.organisation}.\n\nImposta la tua password qui (il link vale una sola volta, per ${p.hours} ore):\n${p.url}\n\nSe non te lo aspettavi, ignora questo messaggio.`,
     ],
+    "first-owner": (p) => {
+      const provider = p.provider ?? "il fornitore";
+      return [
+        `Attiva il tuo accesso: console di ${p.organisation}`,
+        `La console con cui ${p.organisation} prepara il proprio assistente e ne segue le conversazioni è pronta: l'ha predisposta ${provider}. Sei il primo proprietario: una volta dentro, inviti i colleghi.\n\n1. Imposta la tua password qui (il link vale una sola volta, per ${p.hours} ore):\n${p.url}\n2. Tieni il telefono a portata di mano: la console ti chiede poi di collegare un'app di autenticazione, come Google Authenticator o Microsoft Authenticator, e ti dà i codici di recupero da conservare.\n\nSe usi già la console per un'altra organizzazione, quell'accesso resta com'è: questo è separato, con una sua password.${p.managed ? `\n\nLa console è gestita ${p.provider ? `da ${p.provider}` : "dal fornitore"}: gli operatori vi entrano senza chiedere ogni volta, per leggere la configurazione e i dati e per modificare assistenti, conoscenza, procedure e test di qualità. Le conversazioni e i casi dei test di qualità richiedono sempre l'approvazione di un proprietario. Ricevi un'e-mail a ogni ingresso di un operatore e puoi fermare gli ingressi in Impostazioni, «Cosa vede il fornitore e quando».` : ""}\n\nSe il link è scaduto, chiedine uno nuovo a chi ti ha fornito il servizio. Se non te lo aspettavi, ignora questo messaggio.`,
+      ];
+    },
     reset: (p) => [
       `Nuova password per la console di ${p.organisation}`,
       `È stata chiesta una nuova password per questo indirizzo nella console di ${p.organisation}.\n\nImpostala qui (il link vale una sola volta, per ${p.minutes} minuti):\n${p.url}\n\nSe non l'hai chiesta tu, ignora questo messaggio: la password resta quella di prima.`,
@@ -162,6 +178,13 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
       `邀请你加入 ${p.organisation} 的管理控制台`,
       `${p.inviter ? `${p.inviter} 邀请你` : "你受邀"}加入 ${p.organisation} 助手的管理控制台。\n\n请在此设置密码（链接只能使用一次，${p.hours} 小时内有效）：\n${p.url}\n\n如果你没有预期收到此邮件，请忽略。`,
     ],
+    "first-owner": (p) => {
+      const provider = p.provider ?? "服务商";
+      return [
+        `开通你的访问权限：${p.organisation} 控制台`,
+        `${provider}已为 ${p.organisation} 准备好控制台，用于配置助手并跟进对话。你是第一位所有者：进入后可以邀请同事。\n\n1. 请在此设置密码（链接只能使用一次，${p.hours} 小时内有效）：\n${p.url}\n2. 请准备好手机：控制台随后会请你绑定身份验证器应用，例如 Google Authenticator 或 Microsoft Authenticator，并给你需要妥善保存的恢复代码。\n\n如果你已在其他组织使用此控制台，原有访问权限不变：这一个是独立的，使用自己的密码。${p.managed ? `\n\n此控制台由${provider}代为管理：其操作人员无需每次询问即可进入，查看配置和数据，并修改助手、知识库、操作手册和质量测试。查看对话和质量测试用例仍需所有者批准。每次有操作人员进入，你都会收到邮件；你可以在设置的“服务商能看到什么、何时能看到”中停止进入。` : ""}\n\n如果链接已过期，请向${provider}索取新链接。如果你没有预料到此邮件，请忽略。`,
+      ];
+    },
     reset: (p) => [
       `为 ${p.organisation} 控制台设置新密码`,
       `有人为此地址在 ${p.organisation} 控制台申请了新密码。\n\n请在此设置（链接只能使用一次，${p.minutes} 分钟内有效）：\n${p.url}\n\n如果不是你申请的，请忽略此邮件：你的密码保持不变。`,

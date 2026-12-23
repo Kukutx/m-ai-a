@@ -44,6 +44,7 @@ import { ApiError, conflictBecause, forbidden, notFound } from "../../lib/errors
 import { readVendor } from "../../lib/vendor.js";
 import { onOperatorEnded, registerAdminBearer, registerNamedSession } from "../../platform/hooks.js";
 import { recordPlatformLog } from "../../platform/log.js";
+import { operatorName } from "../../platform/operators.js";
 import { platformOrganizationId } from "../../platform/organization.js";
 import { getTenant, isManaged, setManagement, toPlatformTenant } from "../../platform/tenants.js";
 import {
@@ -169,12 +170,6 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     if (!op || op.kind !== "operator" || !op.id) throw forbidden("support access is for a named operator, never a key or the shared token", { reason: "operator_required" });
     return { id: op.id, email: op.email ?? op.name, session: op.session };
   };
-  /** The name customers see for an operator: their name, else their address. */
-  const operatorName = async (tx: Tx, id: string, fallback: string) => {
-    const [u] = await tx<{ name: string | null }[]>`SELECT nullif(trim(name), '') AS name FROM console_users WHERE id = ${id}`;
-    return u?.name ?? fallback;
-  };
-
   const platformLog = (tx: Tx, c: Context<AppEnv>, g: GrantRow, action: string, status: number, changes: unknown = null) =>
     recordPlatformLog(tx, c, { action, status, tenantId: g.tenant_id, target: { type: "support", id: g.id }, changes });
 

@@ -54,6 +54,12 @@ export async function listOperators(sql: Tx, platformId: string): Promise<Operat
   return sql<OperatorRow[]>`SELECT u.*, ${userExtras(sql, "u")} FROM console_users u WHERE u.tenant_id = ${platformId} ORDER BY lower(u.email)`;
 }
 
+/** The name customers see for an operator: their name, else `fallback` (their address). */
+export async function operatorName(sql: Tx, id: string, fallback: string): Promise<string> {
+  const [u] = await sql<{ name: string | null }[]>`SELECT nullif(trim(name), '') AS name FROM console_users WHERE id = ${id}`;
+  return u?.name ?? fallback;
+}
+
 export async function getOperator(sql: Tx, platformId: string, id: string): Promise<OperatorRow | null> {
   const [r] = await sql<OperatorRow[]>`SELECT u.*, ${userExtras(sql, "u")} FROM console_users u WHERE u.tenant_id = ${platformId} AND u.id = ${id}`;
   return r ?? null;

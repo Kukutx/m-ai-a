@@ -209,7 +209,8 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     expect((await t.admin("POST", "/teams", { name: "Tax", description: "", hours: always, contacts: null, memberIds: [member.id] })).status).toBe(201);
     // The visitor chooses on the card, which this assistant does not show: only the general queue, closed.
     expect(await nobody(owner.token)).toBe(false);
-    await t.sql`INSERT INTO team_settings (tenant_id, choice) VALUES (${t.tenantId}, 'auto')`;
+    // The first group may have saved the organization's word for groups in the same row.
+    await t.sql`INSERT INTO team_settings (tenant_id, choice) VALUES (${t.tenantId}, 'auto') ON CONFLICT (tenant_id) DO UPDATE SET choice = 'auto'`;
     expect(await nobody(owner.token)).toBe(true);
     await turnOn(member.token);
     expect(await nobody(owner.token)).toBe(false);

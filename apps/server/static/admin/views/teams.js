@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ groups of people who answer requests (1.0.55)
-// «Uffici» for a public office, «Gruppi» otherwise (the word is a setting the public-services setup chooses). Each
+// «Uffici» for a public body, «Gruppi» otherwise: the kind of organization decides, until somebody chooses the word. Each
 // group: a name, one sentence on what it handles (the assistant proposes a group from it; visitors never see it), the
 // topics it handles (1.0.56: a request about one goes to it when the organization lets requests find their group), its members, its hours (its own week, or the general hours) and the contacts a visitor gets when nobody of it can answer.
 // Without groups everything works as before. Also here: the Inbox's move to another group and a request's history.
@@ -26,7 +26,8 @@ export function teamWords(label = me?.teams?.label) {
         all: tx("All offices"),
         none: tx("No office (general queue)"),
         transfer: tx("Transfer to…"),
-        intro: tx("Each request for a person goes to one office and reaches its people. Without offices everything works as it does now."),
+        intro: tx("Each request for a person goes to one office and reaches its people."),
+        empty: tx("An office receives the requests for a person that concern it: for example “Taxes”, those about local taxes. Without offices, every request goes to everyone who may answer."),
         choice: tx("Who chooses the office"),
         visitor: tx("The assistant shows the list of offices and marks one only when it clearly fits."),
         auto: tx("The request goes to the office it clearly concerns. When it is not clear, the person who writes chooses; with an assistant that does not ask first, it goes to the general queue."),
@@ -43,7 +44,8 @@ export function teamWords(label = me?.teams?.label) {
         all: tx("All groups"),
         none: tx("No group (general queue)"),
         transfer: tx("Transfer to…"),
-        intro: tx("Each request for a person goes to one group and reaches its people. Without groups everything works as it does now."),
+        intro: tx("Each request for a person goes to one group and reaches its people."),
+        empty: tx("A group receives the requests for a person that concern it: for example “Orders”, those about deliveries. Without groups, every request goes to everyone who may answer."),
         choice: tx("Who chooses the group"),
         visitor: tx("The assistant shows the list of groups and marks one only when it clearly fits."),
         auto: tx("The request goes to the group it clearly concerns. When it is not clear, the person who writes chooses; with an assistant that does not ask first, it goes to the general queue."),
@@ -340,13 +342,13 @@ export async function teams(main) {
   }));
   main.append(
     ...present(
-      h("p", { class: "muted", style: "margin-top:0", text: W.intro }),
+      list.teams.length ? h("p", { class: "muted", style: "margin-top:0", text: W.intro }) : null,
       h(
         "div",
         { class: "row tm-bar" },
         write ? h("button", { class: "btn primary", type: "button", text: W.add, onclick: () => open(null) }) : null,
-        // The word the whole console uses for them: one choice, beside the button instead of in a card of its own.
-        h("label", { class: "tm-word", title: tx("Offices suits a public office; groups any other team.") }, h("span", { text: tx("Name in the console") }), label),
+        // The word the whole console uses for them, once there are some: before, the kind of organization decides it.
+        list.teams.length ? h("label", { class: "tm-word", title: tx("Offices suits a public office; groups any other team.") }, h("span", { text: tx("Name in the console") }), label) : null,
       ),
       ...(list.teams.length ? [h("div", { class: "card" }, choiceBox(list, W, write))] : []),
       h(
@@ -357,7 +359,7 @@ export async function teams(main) {
               requests.period,
               h("table", { class: "stacked" }, headRow(W.one, tx("Status"), tx("People"), tx("Opening hours"), tx("Requests"), ...(write ? [""] : [])), h("tbody", {}, list.teams.map(item))),
             ]
-          : h("p", { class: "muted", style: "margin:0", text: tx("None yet: every request is in the general queue.") }),
+          : h("p", { class: "muted", style: "margin:0", text: W.empty }),
       ),
     ),
   );

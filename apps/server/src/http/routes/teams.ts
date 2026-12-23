@@ -10,7 +10,7 @@ import { can } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { detachTeam, REPLY_ROLES } from "../../db/store.js";
 import { topicWords } from "../../inbox/teamFit.js";
-import { getTeam, listTeams, teamRequests, teamSettings, teamsNow, toTeam, type TeamRow } from "../../inbox/teams.js";
+import { getTeam, keepTeamWord, listTeams, teamRequests, teamSettings, teamsNow, toTeam, wordBySector, type TeamRow } from "../../inbox/teams.js";
 import { badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { actorName, param, REVISION_CHECK, route } from "../define.js";
@@ -107,6 +107,7 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
             INSERT INTO teams (id, tenant_id, name, description, topics, hours, contacts, position)
             VALUES (${id}, ${tid(c)}, ${body.name}, ${body.description}, ${tx.json(body.topics ?? [])}, ${body.hours ? tx.json(body.hours as never) : null}, ${contactsValue(tx, body.contacts)}, ${(n?.last ?? -1) + 1})`;
           await setMembers(tx, tid(c), id, body.memberIds);
+          await keepTeamWord(tx, tid(c));
         });
       } catch (err) {
         if (nameTaken(err)) throw conflictBecause("another group already has this name", "team_name");
@@ -162,14 +163,16 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "put", path: "/v1/admin/team-settings", tag: A, summary: "The word for groups, and who chooses one",
       description:
-        "1.0.55. `label`: `groups` (the default) or `offices`, as the console names them; the public-services setup sets `offices`. " +
+        "1.0.55. `label`: `groups` or `offices`, as the console names them. Where nobody set it (1.0.59), the kind of organization decides, `offices` for a public " +
+        "body, until the first group is added: the word then stays. " +
         "1.0.56: `choice`: `visitor` (the default), on the card that lists the groups, or `auto`: a request goes to the group one of whose topics the visitor " +
         "names, or that they ask for by name; they read which one and may change it. When none fits clearly they are asked. A field left out is unchanged.",
       auth: "admin", body: TeamSettingsInput, response: { status: 200, schema: TeamList },
     },
     async (c, { body }) => {
       await sql`
-        INSERT INTO team_settings (tenant_id, label, choice) VALUES (${tid(c)}, ${body.label ?? "groups"}, ${body.choice ?? "visitor"})
+        INSERT INTO team_settings (tenant_id, label, choice)
+        SELECT t.id, ${body.label ?? wordBySector(sql, "t")}, ${body.choice ?? "visitor"} FROM tenants t WHERE t.id = ${tid(c)}
         ON CONFLICT (tenant_id) DO UPDATE SET label = ${body.label ?? sql`team_settings.label`}, choice = ${body.choice ?? sql`team_settings.choice`}, updated_at = now()`;
       return c.json(await view(c));
     });

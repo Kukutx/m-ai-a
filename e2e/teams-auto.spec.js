@@ -39,7 +39,7 @@ test("the offices page: who chooses is saved at once, topics one per line, a lon
   await signIn(page, { lang: "it" });
   await openPage(page, "teams");
   // Nothing to choose between yet.
-  await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
+  await expect(page.getByText("Senza uffici, tutte le richieste arrivano a chiunque possa rispondere.")).toBeVisible();
   await expect(page.getByRole("radio", { name: /^Automatico, per argomento/ })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Nuovo ufficio" }).click();

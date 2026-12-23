@@ -110,10 +110,25 @@ export async function offeredTeams(sql: Tx, assistant: Pick<AssistantRow, "tenan
   return (await listTeams(sql, assistant.tenant_id)).filter((t) => mayOffer(assistant.handoff, t.id, auto));
 }
 
-/** The word the console uses for groups (`groups` unless the organization chose `offices`) and who chooses one (1.0.56). */
+/** The word for groups where none is saved (1.0.59): `offices` for a public body, else `groups`. `t` is the organization's row. */
+export const wordBySector = (sql: Tx, t: string) => sql`(CASE WHEN ${sql(t)}.sector = 'public' THEN 'offices' ELSE 'groups' END)`;
+
+/** The word the console uses for groups (the one saved, else wordBySector) and who chooses one (1.0.56). */
 export async function teamSettings(sql: Tx, tenantId: string): Promise<{ label: TeamLabel; choice: TeamChoice }> {
-  const [r] = await sql<{ label: TeamLabel; choice: TeamChoice }[]>`SELECT label, choice FROM team_settings WHERE tenant_id = ${tenantId}`;
+  const [r] = await sql<{ label: TeamLabel; choice: TeamChoice }[]>`
+    SELECT COALESCE(s.label, ${wordBySector(sql, "t")}) AS label, COALESCE(s.choice, 'visitor') AS choice
+    FROM tenants t LEFT JOIN team_settings s ON s.tenant_id = t.id WHERE t.id = ${tenantId}`;
   return r ?? { label: "groups", choice: "visitor" };
+}
+
+/**
+ * Saves the word of now with the first group (1.0.59): from then on the kind of the organization, when it changes, does
+ * not rename what people already know by a word.
+ */
+export async function keepTeamWord(tx: Tx, tenantId: string): Promise<void> {
+  await tx`
+    INSERT INTO team_settings (tenant_id, label) SELECT t.id, ${wordBySector(tx, "t")} FROM tenants t WHERE t.id = ${tenantId}
+    ON CONFLICT (tenant_id) DO NOTHING`;
 }
 
 /**

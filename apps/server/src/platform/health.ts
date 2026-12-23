@@ -3,7 +3,7 @@
  * `GET /v1/platform/tenants/{id}`): figures only, from what each organisation already stores. Never a conversation, a
  * visitor, a person's address or knowledge content (design: provider and customer consoles, §1.1, §2 item 1).
  *
- * Computed for the page shown, not for every organisation at once: three queries over the page's ids (each figure
+ * Computed for the page shown, not for every organisation at once: four queries over the page's ids (each figure
  * read through an index on tenant_id), then each organisation's readiness check, two organisations at a time, as the
  * console's reports share the pool with visitors' answers. docs/operations.md, "Platform health", has the cost measured.
  */
@@ -15,6 +15,7 @@ import { REPORT_QUERY_WIDTH, fewAtATime } from "../insights/fewAtATime.js";
 import { isoOrNull } from "../lib/time.js";
 import { widgetReadiness, type ReadinessDeps } from "../readiness/readiness.js";
 import type { Services } from "../http/env.js";
+import { invitationSignal, openInvitations } from "./ownerInvitation.js";
 
 export interface HealthDeps {
   readiness: ReadinessDeps;
@@ -76,13 +77,16 @@ export async function tenantHealth(d: HealthDeps, ids: readonly string[], opts: 
   const list = [...new Set(ids)];
   if (!list.length) return out;
   const { sql } = d.readiness;
-  const [people, sites, activity] = await fewAtATime(REPORT_QUERY_WIDTH, [() => peopleOf(sql, list), () => sitesOf(sql, list), () => activityOf(sql, list)] as const);
+  const [people, sites, activity, invitations] = await fewAtATime(REPORT_QUERY_WIDTH, [
+    () => peopleOf(sql, list), () => sitesOf(sql, list), () => activityOf(sql, list), () => openInvitations(sql, list),
+  ] as const);
   const readiness = await readinessOf(d, [...new Set(sites.map((s) => s.tenant_id))]);
   const computedAt = new Date().toISOString();
   for (const a of activity) {
     const id = a.tenant_id;
     const p = people.find((r) => r.tenant_id === id);
     const ready = readiness.get(id);
+    const invitation = invitations.get(id);
     const siteList: SiteHealth[] = sites
       .filter((s) => s.tenant_id === id)
       .map((s) => {
@@ -105,6 +109,7 @@ export async function tenantHealth(d: HealthDeps, ids: readonly string[], opts: 
       lastConversationAt: isoOrNull(a.last_conversation),
       lastSignInAt: isoOrNull(p?.last_sign_in ?? null),
       people: { active: p?.active ?? 0, owners: p?.owners ?? 0, ownersWithoutSecondFactor: p?.owners_without_factor ?? 0 },
+      ownerInvitation: invitation ? invitationSignal(invitation) : null,
       sites: {
         total: siteList.length,
         paused: siteList.filter((s) => s.paused).length,

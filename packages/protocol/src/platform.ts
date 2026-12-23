@@ -14,7 +14,7 @@
  * The tenant shapes (`Tenant`, `TenantInput`, `TenantPatch`…) stay in admin.ts; this file adds the rest.
  */
 import { z } from "zod";
-import { AuditEvent, PLATFORM_ROLES, Tenant } from "./admin.js";
+import { AuditEvent, CreatedTenant, OrganizationSector, PLATFORM_ROLES, Tenant, TenantInput } from "./admin.js";
 import { TenantHealth } from "./platformHealth.js";
 
 export * from "./platformHealth.js";
@@ -280,8 +280,81 @@ export type TenantManagement = z.infer<typeof TenantManagement>;
 export const TenantManagementInput = z.object({ management: TenantManagement });
 export type TenantManagementInput = z.infer<typeof TenantManagementInput>;
 
-/** A customer with its health: in the list with `health=true`, always on a customer's own page (with each site's). */
-export const PlatformTenant = Tenant.extend({ management: TenantManagement, health: TenantHealth.optional() });
+/** The languages the console's own e-mails are written in. */
+export const InvitationLanguage = z.enum(["en", "it", "zh"]);
+export type InvitationLanguage = z.infer<typeof InvitationLanguage>;
+
+/**
+ * The invitation of a customer's first owner (1.0.59), while nobody took it up; once the person has set a password or
+ * signed in it is no longer answered: from then on people and their addresses are the customer's.
+ */
+export const OwnerInvitation = z.object({
+  /** `pending`: the link still works; `expired`: it does not any more. */
+  status: z.enum(["pending", "expired"]),
+  expiresAt: Timestamp,
+  /** When the e-mail with the link left; null: it did not. */
+  sentAt: Timestamp.nullable(),
+  /** The last e-mail could not be sent (an e-mail server that is set up refused it or did not answer). */
+  sendFailed: z.boolean(),
+  language: InvitationLanguage,
+  /** Whom it is for: only for a caller who may create customers (`platform:tenants.write`). */
+  email: z.string().optional(),
+  name: z.string().nullable().optional(),
+});
+export type OwnerInvitation = z.infer<typeof OwnerInvitation>;
+
+/** Whom a new customer's invitation is for. Without `language`, the installation's. */
+export const FirstOwnerInput = z.object({
+  email: Email,
+  name: z.string().trim().min(1).max(200).nullable().default(null),
+  language: InvitationLanguage.optional(),
+});
+export type FirstOwnerInput = z.infer<typeof FirstOwnerInput>;
+
+/**
+ * POST /v1/platform/tenants. With `owner` (1.0.59) the customer's first owner gets an invitation and no admin key is
+ * made; without it the answer holds the first admin key, as before.
+ */
+export const TenantCreateInput = TenantInput.extend({
+  /** Whom the organization serves, for the built-in wording. Chosen here it is a person's choice: a template no longer sets it. */
+  sector: OrganizationSector.optional(),
+  /** `managed` only by a named operator, as in PUT /v1/platform/tenants/{id}/management. */
+  management: TenantManagement.default("status_only"),
+  owner: FirstOwnerInput.optional(),
+  /** Made by the caller for this creation: the same request sent again answers the customer it made, and makes no other. With `owner` only. */
+  requestKey: z.string().regex(/^[\w.-]{8,100}$/, "8 to 100 letters, digits, _ . -").optional(),
+}).refine((b) => !b.requestKey || b.owner, { path: ["requestKey"], message: "requestKey goes with owner: an admin key is shown once and cannot be answered again" });
+export type TenantCreateInput = z.infer<typeof TenantCreateInput>;
+
+/** An invitation just made. `url` only when it was not e-mailed: the link to hand over, shown once. */
+export const OwnerInvitationSent = z.object({ email: z.string(), expiresAt: Timestamp, sent: z.boolean(), url: z.string().optional() });
+export type OwnerInvitationSent = z.infer<typeof OwnerInvitationSent>;
+
+/** `sameName`: another customer already has this name (told, never refused). */
+const Created = { sameName: z.boolean() };
+/** The answer without `owner`: the first admin key, shown once. */
+export const CreatedTenantWithKey = CreatedTenant.extend(Created);
+/** The answer with `owner`. `repeated`: this request had already made the customer; its link is not shown again. */
+export const CreatedTenantWithOwner = z.object({ tenant: Tenant, ...Created, invitation: OwnerInvitationSent, repeated: z.boolean() });
+export type CreatedTenantWithOwner = z.infer<typeof CreatedTenantWithOwner>;
+export const TenantCreated = z.union([CreatedTenantWithOwner, CreatedTenantWithKey]);
+
+/**
+ * POST /v1/platform/tenants/{id}/owner-invitation: a new link for the first owner, to the same address or, with `email`,
+ * to the right one (`name` and `language` change with it when sent). The older link ends.
+ */
+export const OwnerInvitationInput = z.object({
+  email: Email.optional(),
+  name: z.string().trim().min(1).max(200).nullable().optional(),
+  language: InvitationLanguage.optional(),
+});
+export type OwnerInvitationInput = z.infer<typeof OwnerInvitationInput>;
+
+/**
+ * A customer with its health: in the list with `health=true`, always on a customer's own page (with each site's). On its
+ * own page also the invitation of its first owner, while it is open.
+ */
+export const PlatformTenant = Tenant.extend({ management: TenantManagement, health: TenantHealth.optional(), ownerInvitation: OwnerInvitation.optional() });
 export type PlatformTenant = z.infer<typeof PlatformTenant>;
 export const PlatformTenantList = z.object({ items: z.array(PlatformTenant), nextCursor: z.string().nullable() });
 export type PlatformTenantList = z.infer<typeof PlatformTenantList>;
