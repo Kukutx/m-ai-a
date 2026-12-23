@@ -1,0 +1,313 @@
+// The second look at the new console (1.0.59), on a phone and on a laptop: nothing moves under the finger (the filters
+// open over the list, a newer version is said in the frame), the support line is one row, an answer reads as in the chat,
+// what support access cannot open says so, and what is not a page's main act is an icon beside its title.
+import { randomBytes } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test, withTestDatabase } from "./helpers.js";
+import { preview } from "./preview.js";
+import { upgradable } from "./upgrade.js";
+
+const PHONE = { width: 390, height: 844 };
+const LAPTOP = { width: 1526, height: 780 };
+const CUSTOMER = "Example Public Library and Archive Service";
+const TITLE = `Parking permit ${Date.now()}`;
+const QUESTION = "Do I need **both** papers? [1]";
+const ANSWER = `You need **two papers** [1]:\n\n- an identity card\n- the car's papers\n\n<img src=x onerror="window.__md = 1"> stays text.`;
+const made = {};
+const id = (prefix) => `${prefix}_E2ENL${randomBytes(8).toString("hex").toUpperCase()}`;
+
+test.beforeEach(() => clearSignInLimits(preview.database));
+
+test.beforeAll(async ({ request }) => {
+  const admin = async (method, path, data) => {
+    const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed(preview.state).adminKey}` }, data });
+    expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
+    return res.json();
+  };
+  made.assistant = await admin("POST", "/assistants", { name: `Second look ${Date.now()}`, mainLanguage: "en" });
+  made.widget = (await admin("POST", "/widgets", { name: `Second look site ${Date.now()}`, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "en" })).widget;
+  made.conversation = id("conv");
+  await withTestDatabase(async (sql) => {
+    const [{ tenant_id: tenantId }] = await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widget.id}`;
+    const at = new Date();
+    await sql`INSERT INTO conversations ${sql({ id: made.conversation, tenant_id: tenantId, assistant_id: made.assistant.id, widget_id: made.widget.id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title: TITLE, created_at: at, updated_at: at })}`;
+    for (const [i, [role, content]] of [["user", QUESTION], ["assistant", ANSWER]].entries())
+      await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: tenantId, conversation_id: made.conversation, role, content, status: "complete", created_at: new Date(at.getTime() - 60_000 + i * 1000) })}`;
+  }, preview.database);
+});
+test.afterAll(async ({ request }) => {
+  const headers = { authorization: `Bearer ${seed(preview.state).adminKey}` };
+  if (made.conversation) await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${made.conversation}`, preview.database);
+  if (made.widget) await request.delete(`/v1/admin/widgets/${made.widget.id}`, { headers });
+  if (made.assistant) await request.delete(`/v1/admin/assistants/${made.assistant.id}`, { headers });
+});
+
+/** Signed in on `path`, at a screen's size, its text at `text` times the usual. */
+async function open(page, path, size, text = 1) {
+  await page.setViewportSize(size);
+  if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
+  await page.goto(path);
+  const field = await nextKeyField(page);
+  await field.fill(seed(preview.state).adminKey);
+  await settled(page, async () => {
+    await field.press("Enter");
+    await expect(field).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  });
+}
+
+/** The console as the provider's support access sees it: `/me` names the operator, as in a support session. */
+async function asSupport(page) {
+  await page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    if (!res.ok()) return route.fulfill({ response: res });
+    await route.fulfill({ response: res, json: { ...(await res.json()), type: "support", id: "usr_op1", name: "Example Operator", email: null, publicName: null, visitorName: null } });
+  });
+  await page.route("**/v1/admin/me/support-session", (route) =>
+    route.fulfill({
+      json: { grantId: "spg_1", scope: "write", sites: null, operator: { id: "usr_op1", name: "Example Operator" }, provider: "Example Provider", tenantName: CUSTOMER, expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString() },
+    }),
+  );
+}
+
+const boxes = async (locators) => Object.fromEntries(await Promise.all(Object.entries(locators).map(async ([name, l]) => [name, await l.boundingBox()])));
+const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+const card = (page) => page.getByRole("listitem").filter({ hasText: TITLE });
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: PHONE });
+
+  test("the filters open over the list, which stays where it is; a press elsewhere only closes them", async ({ page }) => {
+    await open(page, "/console/conversations", PHONE, 1.25);
+    await expect(card(page)).toBeVisible();
+    const heading = page.getByRole("heading", { level: 1 });
+    const button = page.getByRole("button", { name: /^Filters/ });
+    const before = await boxes({ card: card(page), heading, button });
+    await button.click();
+    const period = page.getByRole("combobox", { name: "Last activity" });
+    await expect(period).toBeVisible();
+    expect(await boxes({ card: card(page), heading, button })).toEqual(before);
+    // Over the page: a press on the field reaches the field.
+    expect(await period.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+    })).toBe(true);
+    expect(await noSideScroll(page)).toBe(true);
+    expect((await new AxeBuilder({ page }).include("main").analyze()).violations).toEqual([]);
+
+    // A press on the page closes the panel and does nothing else.
+    await heading.click();
+    await expect(period).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // With the keyboard: the first filter has the focus, and Escape gives it back to the button.
+    await button.press("Enter");
+    await expect(period).toBeVisible();
+    await expect(page.locator("main select:focus")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(period).toBeHidden();
+    await expect(button).toBeFocused();
+
+    // One chosen: the button says how many, and the panel takes them off in one step.
+    await button.click();
+    await period.selectOption({ index: 1 });
+    await expect(page.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+    await expect(period).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).first().click();
+    await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeVisible();
+    await expect(period).toHaveValue(await period.locator("option").first().getAttribute("value"));
+  });
+
+  test("the support line is one row: whose console, the way out, and the whole sentence on a press", async ({ page }) => {
+    await asSupport(page);
+    await open(page, "/console/overview", PHONE, 1.25);
+    const line = page.getByRole("region", { name: "Support access" });
+    await expect(line).toContainText(CUSTOMER);
+    expect((await line.boundingBox()).height).toBeLessThanOrEqual(PHONE.height * 0.08);
+    const more = line.getByRole("button", { name: new RegExp(CUSTOMER) });
+    const leave = line.getByRole("button", { name: "Leave" });
+    for (const target of [more, leave]) expect((await target.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    // Said whole to a screen reader without a press.
+    await expect(line.locator("p")).toContainText("Every page you open and every change is in the customer's audit log.");
+    const heading = page.getByRole("heading", { level: 1 });
+    const before = await heading.boundingBox();
+    await more.click();
+    const whole = page.getByRole("dialog", { name: "Support access" });
+    await expect(whole).toContainText(`Support access to ${CUSTOMER}`);
+    await expect(whole).toContainText("You act as Example Operator for Example Provider");
+    expect(await noSideScroll(page)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(whole).toBeHidden();
+    await expect(more).toBeFocused();
+    expect(await heading.boundingBox()).toEqual(before);
+  });
+
+  test("a newer version: an icon in the bar, a panel with the two choices, and nothing already there moves", async ({ page }) => {
+    const server = await upgradable(page);
+    await open(page, "/console/overview", { width: 360, height: 740 }, 1.25);
+    const bar = page.locator("header").first();
+    const held = { heading: page.getByRole("heading", { level: 1 }), menu: page.getByRole("button", { name: "Open the menu" }), help: bar.getByRole("button", { name: "Help" }), bar };
+    const before = await boxes(held);
+    server.version = "99.0.0";
+    await server.later();
+    const icon = bar.getByRole("button", { name: "New version" });
+    await expect(icon).toBeVisible();
+    await expect(page.locator("[data-slot=update][role=status]")).toHaveText("An updated version of the console is available.");
+    expect(await boxes(held)).toEqual(before);
+    const target = await icon.boundingBox();
+    expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+    expect(target.x + target.width).toBeLessThanOrEqual(before.help.x + 1);
+    expect(await noSideScroll(page)).toBe(true);
+
+    await icon.click();
+    const panel = page.getByRole("dialog", { name: "An updated version of the console is available." });
+    await expect(panel.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
+    expect((await new AxeBuilder({ page }).include("[role=dialog]").analyze()).violations).toEqual([]);
+    // Closed without a choice: it is still there, with the focus.
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(icon).toBeFocused();
+    await icon.click();
+    await panel.getByRole("button", { name: "Later" }).click();
+    await expect(icon).toHaveCount(0);
+    await expect(page.locator("main#main")).toBeFocused();
+    expect(await boxes(held)).toEqual(before);
+    await server.later();
+    await expect(icon).toHaveCount(0);
+  });
+
+  test("the menu's button keeps its focus ring off the brand", async ({ page }) => {
+    await open(page, "/console/overview", PHONE);
+    const gap = await page.getByRole("button", { name: "Open the menu" }).evaluate((el) => {
+      const next = el.nextElementSibling.querySelector("img, svg, span") ?? el.nextElementSibling;
+      return next.getBoundingClientRect().left - el.getBoundingClientRect().right;
+    });
+    // The ring stands 2 px off the button and is 2 px wide.
+    expect(gap).toBeGreaterThanOrEqual(4);
+  });
+
+  test("the whole card opens its conversation, the menu stays its own, and Export is an icon beside the title", async ({ page }) => {
+    await open(page, "/console/conversations", PHONE, 1.25);
+    const heading = page.getByRole("heading", { level: 1 });
+    const exporting = page.getByRole("button", { name: "Export" });
+    const [title, icon] = [await heading.boundingBox(), await exporting.boundingBox()];
+    expect(Math.min(icon.width, icon.height)).toBeGreaterThanOrEqual(44);
+    expect(icon.width).toBeLessThanOrEqual(60);
+    expect(icon.y).toBeLessThan(title.y + title.height);
+    await exporting.click();
+    await expect(page.getByRole("dialog", { name: "Export" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    const menu = card(page).getByRole("button", { name: /^More actions/ });
+    await menu.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    // The card's corner, far from its title.
+    const box = await card(page).boundingBox();
+    await card(page).click({ position: { x: box.width - 12, y: box.height - 8 } });
+    await expect(page.getByRole("dialog", { name: TITLE })).toBeVisible();
+  });
+});
+
+test("an answer in a conversation reads as in the chat; what the visitor wrote and any markup stay text", async ({ page }) => {
+  await open(page, "/console/conversations", LAPTOP);
+  await page.getByRole("button", { name: TITLE }).click();
+  const thread = page.getByRole("dialog", { name: TITLE });
+  await expect(thread.locator("strong")).toHaveText("two papers");
+  await expect(thread.locator("sup")).toHaveText("[1]");
+  await expect(thread.locator("ul li").filter({ hasText: /^(an identity card|the car's papers)$/ })).toHaveCount(2);
+  await expect(thread).toContainText('<img src=x onerror="window.__md = 1"> stays text.');
+  await expect(thread.locator("img")).toHaveCount(0);
+  await expect(thread).toContainText(QUESTION);
+  await expect(thread).not.toContainText("**two papers**");
+  expect(await page.evaluate(() => window.__md)).toBeUndefined();
+});
+
+/** Where every item of the side menu is, but for the notice's own; «Help» by its start, since an icon beside it takes some of its end. */
+const items = (page) =>
+  page.locator('[data-slot="sidebar-container"]').evaluate((menu) =>
+    [...menu.querySelectorAll("a, button")]
+      .filter((el) => el.checkVisibility() && !el.matches("[data-slot=update-button]") && !el.closest("[data-update=row]"))
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const name = el.getAttribute("aria-label") ?? el.textContent;
+        return [name, r.x, r.y, r.height, ...(name === "Help" ? [] : [r.width])];
+      }),
+  );
+
+for (const [name, size, text, form] of [
+  ["with room over its foot", { width: 1526, height: 1200 }, 1, "row"],
+  ["with none", LAPTOP, 1, null],
+  ["with none, the text at 125 %", LAPTOP, 1.25, null],
+  ["taller than the window", { width: 1526, height: 480 }, 1, "icon"],
+])
+  test(`a newer version at the foot of the side menu ${name}: no item moves, open and folded`, async ({ page }) => {
+    const server = await upgradable(page);
+    await open(page, "/console/overview", size, text);
+    const side = page.locator('[data-slot="sidebar-container"]');
+    const notice = side.getByRole("button", { name: /^New version/ });
+    const row = side.locator("[data-update=row]");
+    const heading = page.getByRole("heading", { level: 1 });
+    for (const [i, folded] of [false, true].entries()) {
+      if (folded) await side.locator('[data-slot="sidebar-fold"]').click();
+      await heading.hover();
+      await settled(page, async () => {});
+      const before = [await items(page), await heading.boundingBox()];
+      expect(before[0].length).toBeGreaterThan(5);
+      server.version = `99.0.${i}`;
+      await server.later();
+      await expect(notice).toBeVisible();
+      if (!folded && form) await expect(row).toHaveCount(form === "row" ? 1 : 0);
+      expect([await items(page), await heading.boundingBox()]).toEqual(before);
+      if (folded || !(await row.count())) {
+        await notice.click();
+        await page.getByRole("dialog", { name: "An updated version of the console is available." }).getByRole("button", { name: "Later" }).click();
+      } else {
+        await expect(notice).toHaveAccessibleName("New version. An updated version of the console is available.");
+        expect((await new AxeBuilder({ page }).include('[data-slot="sidebar-footer"]').analyze()).violations).toEqual([]);
+        await side.getByRole("button", { name: "Later" }).click();
+      }
+      await expect(notice).toHaveCount(0);
+      await expect(page.locator("main#main")).toBeFocused();
+    }
+  });
+
+test("a newer version that takes room from «Help» waits until the pointer has left the menu", async ({ page }) => {
+  const server = await upgradable(page);
+  await open(page, "/console/overview", { width: 1526, height: 480 });
+  const side = page.locator('[data-slot="sidebar-container"]');
+  const help = side.getByRole("button", { name: "Help" });
+  await help.hover();
+  const before = await help.boundingBox();
+  server.version = "99.0.0";
+  await server.later();
+  await expect(page.locator("[data-slot=update][role=status]")).toHaveText("An updated version of the console is available.");
+  await expect(side.getByRole("button", { name: /^New version/ })).toHaveCount(0);
+  expect(await help.boundingBox()).toEqual(before);
+  await page.getByRole("heading", { level: 1 }).hover();
+  await expect(side.getByRole("button", { name: /^New version/ })).toBeVisible();
+});
+
+test("inside a customer's console: nothing leads to what support access cannot open, and an address says why", async ({ page }) => {
+  await asSupport(page);
+  await open(page, "/console/overview", LAPTOP);
+  // The whole sentence, as before, on a laptop.
+  await expect(page.getByRole("region", { name: "Support access" }).getByText("You act as Example Operator for Example Provider", { exact: false }).first()).toBeVisible();
+  const menu = page.getByRole("navigation", { name: "Pages" });
+  await expect(menu.getByRole("link", { name: "Knowledge" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Help" })).toHaveCount(0);
+  await menu.getByRole("link", { name: "Knowledge" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Test search" })).toHaveCount(0);
+
+  await page.goto("/console/settings");
+  await expect(page.getByText("Your support access does not include this page")).toBeVisible();
+  await expect(page.getByText("Only the customer's own people open it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Retry|Try again/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Go to the start" }).click();
+  await expect(page).toHaveURL(/\/console\/overview/);
+});
