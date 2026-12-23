@@ -1,7 +1,7 @@
 import type { Attachment } from "@m-ai-a/protocol";
 import { ATTACHMENTS_PER_MESSAGE, ErrorCode } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
-import { detectKind, DocumentReadError, documentProblem, extractDocument } from "../knowledge/extract.js";
+import { detectKind, documentProblem, extractDocument } from "../knowledge/extract.js";
 import type { ParseLimits } from "../knowledge/parse.js";
 import { ApiError, badRequest } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
@@ -47,7 +47,10 @@ export function sniffImage(b: Uint8Array): MediaType | null {
  */
 export async function readFileText(
   data: Uint8Array,
-  /** `textOptional`: a document of a known type without text (scanned, password-protected) is taken, with no text. */
+  /**
+   * `textOptional`: a document of a known type is taken also without its text (scanned, password-protected, or the
+   * server too busy to read it now): a person opens it.
+   */
   o: { name: string | null; contentType: string; signal?: AbortSignal; textOptional?: boolean },
 ): Promise<{ mediaType: MediaType; text: string; truncated: boolean }> {
   const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
@@ -78,11 +81,12 @@ export async function readFileText(
     text = doc.text.trim();
     partial = doc.truncated === true;
   } catch (err) {
-    // A busy server is not the file's fault: say so in a way clients retry.
-    if (err instanceof DocumentReadError && err.retryable) throw new ApiError(ErrorCode.RateLimited, err.message, undefined, 30);
     const problem = documentProblem(err);
     if (problem === "file_type") throw new ApiError(ErrorCode.FileType, (err as Error).message);
-    if (o.textOptional) return { mediaType, text: "", truncated: false };
+    // Not for a visitor who left meanwhile: nothing is kept. «Truncated», so that nobody takes the file for an empty one.
+    if (o.textOptional && !o.signal?.aborted) return { mediaType, text: "", truncated: true };
+    // Neither the file's fault nor the visitor's: say so in a way clients try again.
+    if (problem === "busy") throw new ApiError(ErrorCode.Busy, (err as Error).message, undefined, 30);
     if (problem) throw new ApiError(ErrorCode.FileUnreadable, (err as Error).message);
     throw new ApiError(ErrorCode.FileUnreadable, "the file could not be read (it may be damaged or password-protected)");
   }
