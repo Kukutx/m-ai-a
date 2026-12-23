@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df57543edd 100644
+index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..eaf969915faca4e1ee08fad0d6e9383a1557feeb 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -5363,7 +5363,10 @@ var HTMLElement = class HTMLElement extends Node {
@@ -14,7 +14,7 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
  	}
  	/**
  	* Query CSS Selector to find matching node.
-@@ -6330,7 +6333,30 @@ function base_parse(data, options = {}) {
+@@ -6330,7 +6333,33 @@ function base_parse(data, options = {}) {
  	let match;
  	data = `<${frameflag}>${data}</${frameflag}>`;
  	const { lowerCaseTagName, fixNestedATags } = options;
@@ -42,10 +42,13 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
 +	// back in the element that was open (the "after body" modes of HTML). And an element still open at the end holds
 +	// the rest of the page, as in a browser: its range ends there.
 +	const keepAfterBody = options.closeAllByClosing === true && options.parseNoneClosedTags === true;
++	// With blockTextElements given, these hold nothing when their own tag ends with "/" (the <title/> of an inline SVG),
++	// so that the page is read on.
++	const kSelfClosed = /^(?:title|textarea|xmp|iframe|noembed)$/i;
  	const frameFlagOffset = 27;
  	markupPattern.lastIndex = 0;
  	while (match = markupPattern.exec(data)) {
-@@ -6368,6 +6394,21 @@ function base_parse(data, options = {}) {
+@@ -6368,6 +6397,21 @@ function base_parse(data, options = {}) {
  			continue;
  		}
  		if (lowerCaseTagName) tagName = tagName.toLowerCase();
@@ -67,7 +70,7 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
  		if (!leadingSlash) {
  			const attrs = {};
  			if (kIdOrClassPattern.test(attributes)) for (let attMatch; attMatch = kAttributePattern.exec(attributes);) {
-@@ -6382,13 +6423,13 @@ function base_parse(data, options = {}) {
+@@ -6382,13 +6426,13 @@ function base_parse(data, options = {}) {
  			if (!closingSlash && !options.preserveTagNesting) {
  				var _kElementsClosedByOpe;
  				while ((_kElementsClosedByOpe = kElementsClosedByOpening[currentParent.rawTagName]) === null || _kElementsClosedByOpe === void 0 ? void 0 : _kElementsClosedByOpe[tagName]) {
@@ -83,7 +86,7 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
  					currentParent = arr_back(stack);
  				}
  				noNestedTagIndex = stack.length;
-@@ -6398,7 +6439,7 @@ function base_parse(data, options = {}) {
+@@ -6398,12 +6442,12 @@ function base_parse(data, options = {}) {
  			const element = new HTMLElement(tagName, attrs, attributes.slice(1), null, createRange(tagStartPos, tagEndPos), voidTag, options);
  			if (attributes && attributes[0] !== " ") element._rawAttrsSeparator = attributes[0];
  			currentParent = currentParent.appendChild(element);
@@ -92,7 +95,13 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
  			if (kPlaintextElement.test(tagName)) {
  				const text = data.substring(tagEndPos, dataEndPos);
  				if (text.length > 0) currentParent.appendChild(new TextNode(text, null, createRange(tagEndPos, dataEndPos)));
-@@ -6423,14 +6464,14 @@ function base_parse(data, options = {}) {
+ 				lastTextPos = markupPattern.lastIndex = data.length + 1;
+-			} else if (is_block_text_element(tagName)) {
++			} else if (is_block_text_element(tagName) && !(match[4] && configuredBlockTextElements && kSelfClosed.test(tagName))) {
+ 				const normalizedTagName = lowerCaseTagName ? tagName : tagName.toLowerCase();
+ 				const closeIndex = findBlockTextClose(data, normalizedTagName, markupPattern.lastIndex);
+ 				const closeTagEnd = closeIndex === -1 ? -1 : data.indexOf(">", closeIndex) + 1;
+@@ -6423,14 +6467,14 @@ function base_parse(data, options = {}) {
  			if (noNestedTagIndex != null && (tagName === "a" || tagName === "A")) noNestedTagIndex = void 0;
  			if (matchesTagName(currentParent.rawTagName, tagName)) {
  				currentParent.range[1] = createRange(-1, Math.max(lastTextPos, tagEndPos))[1];
@@ -109,7 +118,7 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
  						currentParent = arr_back(stack);
  						continue;
  					}
-@@ -6442,28 +6483,29 @@ function base_parse(data, options = {}) {
+@@ -6442,28 +6486,29 @@ function base_parse(data, options = {}) {
  						const possibleContainer = stack[stack.length - 2];
  						if (possibleContainer && possibleContainer.rawTagName && possibleContainer.rawTagName.toLowerCase() === closingTag && !kElementsClosedByClosingExcept[openTag][closingTag]) {
  							currentParent.range[1] = createRange(-1, Math.max(lastTextPos, tagEndPos))[1];
@@ -143,7 +152,7 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
  	return stack;
  }
  /**
-@@ -6473,23 +6515,33 @@ function base_parse(data, options = {}) {
+@@ -6473,23 +6518,33 @@ function base_parse(data, options = {}) {
  function parse$1(data, options = {}) {
  	const stack = base_parse(data, options);
  	const [root] = stack;
@@ -193,7 +202,7 @@ index 533f3045c4f38d3282bf61f9c1f0a547078a53ff..5b1907126008a0f0d9ac729779f398df
  }
  /**
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a0f3a4c97 100644
+index 3574e47d56286ab86387935a507cc0d5f72637d5..d4bf3bed5e37c03c77b7fdeeec7e280150d323c6 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -5359,7 +5359,10 @@ var HTMLElement = class HTMLElement extends Node {
@@ -208,7 +217,7 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
  	}
  	/**
  	* Query CSS Selector to find matching node.
-@@ -6326,7 +6329,30 @@ function base_parse(data, options = {}) {
+@@ -6326,7 +6329,33 @@ function base_parse(data, options = {}) {
  	let match;
  	data = `<${frameflag}>${data}</${frameflag}>`;
  	const { lowerCaseTagName, fixNestedATags } = options;
@@ -236,10 +245,13 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
 +	// back in the element that was open (the "after body" modes of HTML). And an element still open at the end holds
 +	// the rest of the page, as in a browser: its range ends there.
 +	const keepAfterBody = options.closeAllByClosing === true && options.parseNoneClosedTags === true;
++	// With blockTextElements given, these hold nothing when their own tag ends with "/" (the <title/> of an inline SVG),
++	// so that the page is read on.
++	const kSelfClosed = /^(?:title|textarea|xmp|iframe|noembed)$/i;
  	const frameFlagOffset = 27;
  	markupPattern.lastIndex = 0;
  	while (match = markupPattern.exec(data)) {
-@@ -6364,6 +6390,21 @@ function base_parse(data, options = {}) {
+@@ -6364,6 +6393,21 @@ function base_parse(data, options = {}) {
  			continue;
  		}
  		if (lowerCaseTagName) tagName = tagName.toLowerCase();
@@ -261,7 +273,7 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
  		if (!leadingSlash) {
  			const attrs = {};
  			if (kIdOrClassPattern.test(attributes)) for (let attMatch; attMatch = kAttributePattern.exec(attributes);) {
-@@ -6378,13 +6419,13 @@ function base_parse(data, options = {}) {
+@@ -6378,13 +6422,13 @@ function base_parse(data, options = {}) {
  			if (!closingSlash && !options.preserveTagNesting) {
  				var _kElementsClosedByOpe;
  				while ((_kElementsClosedByOpe = kElementsClosedByOpening[currentParent.rawTagName]) === null || _kElementsClosedByOpe === void 0 ? void 0 : _kElementsClosedByOpe[tagName]) {
@@ -277,7 +289,7 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
  					currentParent = arr_back(stack);
  				}
  				noNestedTagIndex = stack.length;
-@@ -6394,7 +6435,7 @@ function base_parse(data, options = {}) {
+@@ -6394,12 +6438,12 @@ function base_parse(data, options = {}) {
  			const element = new HTMLElement(tagName, attrs, attributes.slice(1), null, createRange(tagStartPos, tagEndPos), voidTag, options);
  			if (attributes && attributes[0] !== " ") element._rawAttrsSeparator = attributes[0];
  			currentParent = currentParent.appendChild(element);
@@ -286,7 +298,13 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
  			if (kPlaintextElement.test(tagName)) {
  				const text = data.substring(tagEndPos, dataEndPos);
  				if (text.length > 0) currentParent.appendChild(new TextNode(text, null, createRange(tagEndPos, dataEndPos)));
-@@ -6419,14 +6460,14 @@ function base_parse(data, options = {}) {
+ 				lastTextPos = markupPattern.lastIndex = data.length + 1;
+-			} else if (is_block_text_element(tagName)) {
++			} else if (is_block_text_element(tagName) && !(match[4] && configuredBlockTextElements && kSelfClosed.test(tagName))) {
+ 				const normalizedTagName = lowerCaseTagName ? tagName : tagName.toLowerCase();
+ 				const closeIndex = findBlockTextClose(data, normalizedTagName, markupPattern.lastIndex);
+ 				const closeTagEnd = closeIndex === -1 ? -1 : data.indexOf(">", closeIndex) + 1;
+@@ -6419,14 +6463,14 @@ function base_parse(data, options = {}) {
  			if (noNestedTagIndex != null && (tagName === "a" || tagName === "A")) noNestedTagIndex = void 0;
  			if (matchesTagName(currentParent.rawTagName, tagName)) {
  				currentParent.range[1] = createRange(-1, Math.max(lastTextPos, tagEndPos))[1];
@@ -303,7 +321,7 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
  						currentParent = arr_back(stack);
  						continue;
  					}
-@@ -6438,28 +6479,29 @@ function base_parse(data, options = {}) {
+@@ -6438,28 +6482,29 @@ function base_parse(data, options = {}) {
  						const possibleContainer = stack[stack.length - 2];
  						if (possibleContainer && possibleContainer.rawTagName && possibleContainer.rawTagName.toLowerCase() === closingTag && !kElementsClosedByClosingExcept[openTag][closingTag]) {
  							currentParent.range[1] = createRange(-1, Math.max(lastTextPos, tagEndPos))[1];
@@ -337,7 +355,7 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
  	return stack;
  }
  /**
-@@ -6469,23 +6511,33 @@ function base_parse(data, options = {}) {
+@@ -6469,23 +6514,33 @@ function base_parse(data, options = {}) {
  function parse$1(data, options = {}) {
  	const stack = base_parse(data, options);
  	const [root] = stack;
@@ -387,7 +405,7 @@ index 3574e47d56286ab86387935a507cc0d5f72637d5..e005ac6c094d6831caa6db1c35628d4a
  }
  /**
 diff --git a/dist/index.umd.js b/dist/index.umd.js
-index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd40cbfa37 100644
+index 2e4363e364f26445b9b30baab5515494e070390a..ba9ad0c89786bf5cdfc1484dd226953296784682 100644
 --- a/dist/index.umd.js
 +++ b/dist/index.umd.js
 @@ -5366,7 +5366,10 @@
@@ -402,7 +420,7 @@ index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd
  		}
  		/**
  		* Query CSS Selector to find matching node.
-@@ -6333,7 +6336,30 @@
+@@ -6333,7 +6336,33 @@
  		let match;
  		data = `<${frameflag}>${data}</${frameflag}>`;
  		const { lowerCaseTagName, fixNestedATags } = options;
@@ -430,10 +448,13 @@ index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd
 +		// back in the element that was open (the "after body" modes of HTML). And an element still open at the end holds
 +		// the rest of the page, as in a browser: its range ends there.
 +		const keepAfterBody = options.closeAllByClosing === true && options.parseNoneClosedTags === true;
++		// With blockTextElements given, these hold nothing when their own tag ends with "/" (the <title/> of an inline SVG),
++		// so that the page is read on.
++		const kSelfClosed = /^(?:title|textarea|xmp|iframe|noembed)$/i;
  		const frameFlagOffset = 27;
  		markupPattern.lastIndex = 0;
  		while (match = markupPattern.exec(data)) {
-@@ -6371,6 +6397,21 @@
+@@ -6371,6 +6400,21 @@
  				continue;
  			}
  			if (lowerCaseTagName) tagName = tagName.toLowerCase();
@@ -455,7 +476,7 @@ index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd
  			if (!leadingSlash) {
  				const attrs = {};
  				if (kIdOrClassPattern.test(attributes)) for (let attMatch; attMatch = kAttributePattern.exec(attributes);) {
-@@ -6385,13 +6426,13 @@
+@@ -6385,13 +6429,13 @@
  				if (!closingSlash && !options.preserveTagNesting) {
  					var _kElementsClosedByOpe;
  					while ((_kElementsClosedByOpe = kElementsClosedByOpening[currentParent.rawTagName]) === null || _kElementsClosedByOpe === void 0 ? void 0 : _kElementsClosedByOpe[tagName]) {
@@ -471,7 +492,7 @@ index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd
  						currentParent = arr_back(stack);
  					}
  					noNestedTagIndex = stack.length;
-@@ -6401,7 +6442,7 @@
+@@ -6401,12 +6445,12 @@
  				const element = new HTMLElement(tagName, attrs, attributes.slice(1), null, createRange(tagStartPos, tagEndPos), voidTag, options);
  				if (attributes && attributes[0] !== " ") element._rawAttrsSeparator = attributes[0];
  				currentParent = currentParent.appendChild(element);
@@ -480,7 +501,13 @@ index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd
  				if (kPlaintextElement.test(tagName)) {
  					const text = data.substring(tagEndPos, dataEndPos);
  					if (text.length > 0) currentParent.appendChild(new TextNode(text, null, createRange(tagEndPos, dataEndPos)));
-@@ -6426,14 +6467,14 @@
+ 					lastTextPos = markupPattern.lastIndex = data.length + 1;
+-				} else if (is_block_text_element(tagName)) {
++				} else if (is_block_text_element(tagName) && !(match[4] && configuredBlockTextElements && kSelfClosed.test(tagName))) {
+ 					const normalizedTagName = lowerCaseTagName ? tagName : tagName.toLowerCase();
+ 					const closeIndex = findBlockTextClose(data, normalizedTagName, markupPattern.lastIndex);
+ 					const closeTagEnd = closeIndex === -1 ? -1 : data.indexOf(">", closeIndex) + 1;
+@@ -6426,14 +6470,14 @@
  				if (noNestedTagIndex != null && (tagName === "a" || tagName === "A")) noNestedTagIndex = void 0;
  				if (matchesTagName(currentParent.rawTagName, tagName)) {
  					currentParent.range[1] = createRange(-1, Math.max(lastTextPos, tagEndPos))[1];
@@ -497,7 +524,7 @@ index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd
  							currentParent = arr_back(stack);
  							continue;
  						}
-@@ -6445,28 +6486,29 @@
+@@ -6445,28 +6489,29 @@
  							const possibleContainer = stack[stack.length - 2];
  							if (possibleContainer && possibleContainer.rawTagName && possibleContainer.rawTagName.toLowerCase() === closingTag && !kElementsClosedByClosingExcept[openTag][closingTag]) {
  								currentParent.range[1] = createRange(-1, Math.max(lastTextPos, tagEndPos))[1];
@@ -531,7 +558,7 @@ index 2e4363e364f26445b9b30baab5515494e070390a..c62aa18eda0b1276903d2f30078f25cd
  		return stack;
  	}
  	/**
-@@ -6476,23 +6518,33 @@
+@@ -6476,23 +6521,33 @@
  	function parse$1(data, options = {}) {
  		const stack = base_parse(data, options);
  		const [root] = stack;

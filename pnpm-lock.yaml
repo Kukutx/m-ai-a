@@ -10,7 +10,7 @@ overrides:
 
 patchedDependencies:
   node-html-parser@9.0.22:
-    hash: 5d2744a139202e9f7990a192ae65f5e9148ca2f1b7ddc96fface2d78505ef076
+    hash: e802fa1235b3ced56e835bfda7bddc770b3a33b76bf509c9a347d5f5073931d5
     path: patches/node-html-parser@9.0.22.patch
 
 importers:
@@ -149,7 +149,7 @@ importers:
         version: 1.13.1
       node-html-parser:
         specifier: ^9.0.22
-        version: 9.0.22(patch_hash=5d2744a139202e9f7990a192ae65f5e9148ca2f1b7ddc96fface2d78505ef076)
+        version: 9.0.22(patch_hash=e802fa1235b3ced56e835bfda7bddc770b3a33b76bf509c9a347d5f5073931d5)
       nodemailer:
         specifier: ^10.6.4
         version: 10.6.4
@@ -5233,7 +5233,7 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
-  node-html-parser@9.0.22(patch_hash=5d2744a139202e9f7990a192ae65f5e9148ca2f1b7ddc96fface2d78505ef076):
+  node-html-parser@9.0.22(patch_hash=e802fa1235b3ced56e835bfda7bddc770b3a33b76bf509c9a347d5f5073931d5):
     dependencies:
       css-select: 7.0.0
       entities: 8.1.0

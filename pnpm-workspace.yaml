@@ -21,6 +21,8 @@ overrides:
 # same options, the end tag of a heading ends the innermost open heading of its table or page, whatever its level,
 # and a </p> whose paragraph a start tag has already ended is an empty paragraph (else the text after them joins the
 # heading or the words before).
+# With blockTextElements given, a <title/>, <textarea/>, <xmp/>, <iframe/> or <noembed/> whose own tag ends with a slash
+# is empty and the page is read on (an inline SVG has such titles), not taken as text up to the next end tag.
 # It lays out the elements left open at the end in one pass (moved one level at a time, they took time proportional to
 # their number squared: minutes for 100,000 <font> left open); it counts the open elements of each name, so that an end
 # tag that closes none needs no search through every open element (minutes for many end tags after many open elements);

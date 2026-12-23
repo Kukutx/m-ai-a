@@ -9,7 +9,7 @@ import * as imported from "node-html-parser";
 const required = createRequire(import.meta.url)("node-html-parser") as typeof imported;
 
 /** The page reader's options (BROWSER_LIKE in html.ts), and those of its flat layout. */
-const flat = { blockTextElements: { script: false, style: false, noscript: false, pre: true } };
+const flat = { blockTextElements: { script: false, style: false, noscript: false, iframe: false, noembed: false, pre: true, title: true, textarea: true, xmp: true } };
 const browserLike = { ...flat, closeAllByClosing: true, parseNoneClosedTags: true };
 
 describe.each([
@@ -42,6 +42,17 @@ describe.each([
       expect(parse(html!, browserLike).toString()).toBe(tree);
     // The other options are as the package has them.
     expect(parse("<p>a<div>b</p>c</div><h1><h2>a</h1>b</h2>", { ...flat, closeAllByClosing: true }).toString()).toBe("<p>a</p><div>bc</div><h1></h1><h2>ab</h2>");
+  });
+
+  it("reads on after a text element whose own tag ends with a slash", () => {
+    for (const [html, tree] of [
+      ["<svg><title/><g></g></svg><title>a<b></title>", "<svg><title></title><g></g></svg><title>a<b></title>"],
+      ['<p>a<iframe src="/x"/>b</p>', '<p>a<iframe src="/x"></iframe>b</p>'],
+      ["<TEXTAREA/>a<b>c</b>", "<TEXTAREA></TEXTAREA>a<b>c</b>"],
+    ])
+      for (const options of [browserLike, flat]) expect(parse(html!, options).toString()).toBe(tree);
+    // Without the list of text elements, as the package has it.
+    expect(parse("<title/>a<b>c</b>").toString()).toBe("<title>a<b>c</b></title>");
   });
 
   it("lays out the elements left open in the flat layout, and keeps those the parser keeps to the end", () => {
