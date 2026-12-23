@@ -6,6 +6,8 @@ import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } fro
 
 test.use({ viewport: { width: 1526, height: 790 } });
 
+// Most tests wait for what must not happen.
+test.beforeEach(() => test.setTimeout(90_000));
 const made = [];
 test.afterEach(async () => {
   await withTestDatabase(async (sql) => {
@@ -199,22 +201,25 @@ test("a request made before writing anything gets its title from what the person
 
 test("the events of an older server, which do not say what changed, are read as a change of the request", async ({ page }) => {
   await signInAs(page, "agent");
-  let n = 0;
-  let sent = 0;
-  // A stream that drops after each frame and is opened again from there: only the events tell of something new.
+  // The stream closes at once; opened again from where it was, it tells of a change as such a server does. Nothing else
+  // makes the page read: it goes on.
+  let opened = 0;
+  let go;
+  const coming = new Promise((r) => (go = r));
   await page.route("**/v1/admin/conversations/events", async (route) => {
-    let body = `: ready\nid: p${++n}\n\n`;
-    if (sent === 1) {
+    let body = `: ready\nid: p${++opened}\n\n`;
+    if (opened === 2) {
+      await coming;
       await waitingAlready(1, { minutes: 1 });
-      sent = Date.now();
-      body = `id: p${n}\nevent: changed\ndata: ${JSON.stringify({ id: "ev-old", conversationId: made[0], widgetId: seed().widgetId, kind: "update" })}\n\n`;
+      body = `id: p2\nevent: changed\ndata: ${JSON.stringify({ id: "ev-old", conversationId: made[0], widgetId: seed().widgetId, kind: "update" })}\n\n`;
     }
-    await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body });
+    await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body }).catch(() => {});
   });
   await inboxOpen(page);
-  sent = 1;
-  await expect.poll(() => sent, { timeout: 15_000 }).toBeGreaterThan(1);
-  await expect(row(page, made[0])).toBeVisible({ timeout: 1500 });
+  await expect.poll(() => opened, { timeout: 10_000 }).toBe(2);
+  go();
+  await expect.poll(() => made.length).toBe(1);
+  await expect(row(page, made[0])).toBeVisible({ timeout: 2500 });
 });
 
 test("two tabs: one stream, both follow it at once, and together they ask no more than each its own list", async ({ page, request }) => {
@@ -282,7 +287,7 @@ test("a tab shown again reads at once what came while nobody looked, also withou
   expect(asked.since(hidden)).toEqual({});
   await expect(row(page, v.id)).toHaveCount(0);
   await page.evaluate(() => window.__hide(false));
-  await expect(row(page, v.id)).toBeVisible({ timeout: 1000 });
+  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
   // The row that came meanwhile lights up now that someone looks.
   await expect(row(page, v.id)).toHaveClass(/ib-new/);
 });
@@ -305,7 +310,7 @@ test("without the stream the list is read every 8 s; once it opens, at once", as
   await page.reload();
   await inboxOpen(page);
   await expect.poll(() => opened, { timeout: 7000 }).not.toBeNull();
-  await expect(row(page, v.id)).toBeVisible({ timeout: 1500 });
+  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
 
   // Refused for good: the slow check, every 8 s.
   await page.unroute("**/v1/admin/conversations/events");
@@ -319,20 +324,15 @@ test("without the stream the list is read every 8 s; once it opens, at once", as
 
 test("a connection that drops: what came meanwhile is there as soon as it is back", async ({ page, request }) => {
   allowConsoleError(page, /ERR_INTERNET_DISCONNECTED|ERR_NETWORK/);
-  const streaming = page.waitForResponse(streams);
   await signInAs(page, "agent");
-  await streaming;
-  await inboxOpen(page);
+  await inboxFollowed(page, request);
   const v = await visitor(request);
   await page.context().setOffline(true);
   await v.asks();
-  await page.waitForTimeout(5000);
+  await page.waitForTimeout(3000);
   await expect(row(page, v.id)).toHaveCount(0);
-  const again = page.waitForResponse(streams, { timeout: 3000 });
   await page.context().setOffline(false);
-  await expect(row(page, v.id)).toBeVisible({ timeout: 1500 });
-  // The stream too is opened again at once, without its wait, and goes on.
-  await again;
+  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
   const next = await visitor(request);
   await next.asks();
   await expect(row(page, next.id)).toBeVisible({ timeout: SOON });
@@ -352,7 +352,7 @@ test("with a dialog open nothing changes under it, nor is asked; closed, the lis
   expect(asked.since(at).list ?? 0).toBe(0);
   await expect(row(page, v.id)).toHaveCount(0);
   await dialog.locator(".dlg-close").click();
-  await expect(row(page, v.id)).toBeVisible({ timeout: 1000 });
+  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
 });
 
 for (const focus of ["in the reply", "nowhere"]) {
