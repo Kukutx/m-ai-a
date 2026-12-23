@@ -206,10 +206,10 @@ organisation if it works with any accent; the contrast test runs every pair with
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
   switches with the room (cards or a table, a title beside its actions or above them) reads the page's own width
-  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. Words people
-  typed (a visitor's question, a name that is an address) break anywhere (`wrap-anywhere`; `break-words` does not
-  narrow a column), and a grid names its columns (`grid-cols-1`), so one long word never widens a card, a table or
-  the page.
+  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. A word longer
+  than its line goes on under it everywhere (the body's `overflow-wrap`); where such a word sets the width of a column (a
+  table, a row, a grid's track), words people typed also say `wrap-anywhere`, which narrows it, and a grid names its
+  columns (`grid-cols-1`), so one long word never widens a card, a table or the page.
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.

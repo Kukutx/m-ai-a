@@ -9,13 +9,17 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 const at = (days) => new Date(Date.UTC(2026, 10, 28, 9, 41) - days * 86_400_000).toISOString();
 const source = (id, over) => ({ id: `src_small_${id}`, name: "Sito del Comune", type: "website", description: null, url: "https://www.example.org/", access: ["public"], status: "succeeded", lastError: null, syncError: null, documentCount: 138, maxPages: 500, syncIntervalHours: 24, config: null, feed: null, shorterList: null, syncNotes: [], lastIngestedAt: at(id), revision: 1, createdAt: at(90), ...over });
 const ANSWERS = "Risposte dell'anagrafe";
+// Longer than any line, with nothing in them where a line may end.
+const ADDRESS = "https://forms.example.org/registry/forms-and-documents/index.html";
+const FILE = "Deliberazione_della_Giunta_comunale_numero_214_del_18_novembre_2026_approvazione_tariffe.pdf";
 
-/** Signed in, in Italian, on `path` of the new console, with a site and a source of verified answers. */
+/** Signed in, in Italian, on `path` of the new console, with a site whose list became shorter and a source of verified answers. */
 async function open(page, path, { width, height, text }) {
   await page.setViewportSize({ width, height });
   if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
-  const items = [source(0, {}), source(1, { name: ANSWERS, type: "answers", url: null, syncIntervalHours: null, documentCount: 4 })];
+  const shorterList = { id: "list_small", items: 12, lastComplete: 61, held: true, toRemove: 3, titles: ["Orari", FILE], listedBy: "sitemap" };
+  const items = [source(0, { type: "sitemap", url: "https://www.example.org/sitemap.xml", shorterList }), source(1, { name: ANSWERS, type: "answers", url: null, syncIntervalHours: null, documentCount: 4 })];
   await page.route(/\/v1\/admin\/sources(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: items }) : route.fallback()));
   const answers = ["Come si rinnova la carta d'identità?\nRinnovo CIE", "Quanto costa la mensa scolastica?", "Dove si paga la TARI?", "Quando apre la biblioteca?"];
   await page.route(/\/v1\/admin\/sources\/[^/]+\/answers(\?|$)/, (route) =>
@@ -30,6 +34,17 @@ async function open(page, path, { width, height, text }) {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
 }
+
+/** The Overview of a period with many conversations, and a source without a name of its own that failed. */
+const busyOverview = (page) =>
+  page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const current = { ...body.current, conversations: 12_480, handoffs: 7_120 };
+    const daily = body.daily.map((d, i) => ({ ...d, conversations: 380 + ((i * 97) % 160), handoffs: 90 + (i % 9) }));
+    const attention = { ...body.attention, failedSources: [{ id: "src_small_9", name: ADDRESS, error: "getaddrinfo ENOTFOUND" }] };
+    await route.fulfill({ response: res, json: { ...body, current, daily, attention } });
+  });
 
 /** The words of `area` that run past the inner edge of the block they stand in, with how far. */
 const past = (area) =>
@@ -102,3 +117,53 @@ test("844 × 390, text at 125 %: the answers' search and buttons share one line,
   const foot = await box(dialog.locator("[data-slot=dialog-footer]"));
   expect((await box(list)).y).toBeLessThan(foot.y);
 });
+
+for (const [width, height, text] of [
+  [390, 844, 1.25],
+  [844, 390, 1.25],
+  [1366, 700, 1],
+  [1526, 780, 1],
+]) {
+  test(`${width} × ${height}, text at ${text * 100} %: Overview's mini lines stay in their figures, and an address in its card`, async ({ page }) => {
+    await busyOverview(page);
+    await open(page, "/console/overview", { width, height, text });
+    const figures = page.getByRole("region", { name: "I dati del periodo" });
+    await expect(figures.getByText("12.480")).toBeVisible();
+    // Each beside its number, drawn, and inside the card's own margin.
+    const lines = await figures.locator("[data-slot=sparkline]").evaluateAll((all) =>
+      all.map((svg) => {
+        const head = svg.closest("[data-slot=card-header]");
+        const r = svg.getBoundingClientRect();
+        const value = head.querySelector("[data-slot=card-title]").getBoundingClientRect();
+        return { left: Math.round(head.getBoundingClientRect().right - parseFloat(getComputedStyle(head).paddingRight) - r.right), after: Math.round(r.left - value.right), wide: Math.round(r.width), drawn: svg.querySelectorAll("path").length };
+      }),
+    );
+    expect(lines).toHaveLength(2);
+    for (const l of lines) {
+      expect(l.left, JSON.stringify(lines)).toBeGreaterThanOrEqual(0);
+      expect(l.after, JSON.stringify(lines)).toBeGreaterThan(0);
+      expect(l.wide, JSON.stringify(lines)).toBeGreaterThanOrEqual(24);
+      expect(l.drawn, JSON.stringify(lines)).toBeGreaterThan(1);
+    }
+    const failed = page.locator('li[data-kind="sources"]');
+    await expect(failed).toContainText(ADDRESS);
+    expect(await past(failed)).toEqual([]);
+    expect(await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth)).toBe(0);
+  });
+}
+
+for (const [width, height] of [
+  [390, 844],
+  [844, 390],
+])
+  test(`${width} × ${height}, text at 125 %: a file's long name goes on under itself in the window that asks before removing it`, async ({ page }) => {
+    await open(page, "/console/knowledge", { width, height, text: 1.25 });
+    const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: "Sito del Comune" }).filter({ visible: true }).first();
+    const folded = row.locator("button[aria-labelledby][aria-expanded=false]");
+    if (await folded.count()) await folded.click();
+    await page.getByRole("button", { name: /^Accetta l'elenco più corto/ }).filter({ visible: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Conferma l'operazione" });
+    await expect(dialog.getByRole("listitem").filter({ hasText: FILE })).toBeVisible();
+    expect(await past(dialog.getByRole("list", { name: "Documenti da rimuovere" }))).toEqual([]);
+    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
+  });

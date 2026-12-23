@@ -214,6 +214,9 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    /* An address or a file's name longer than its line goes on under it: never past the edge of a card or of the page.
+       Every other word stays whole (wrap-anywhere also lets a box be narrower than its words: only where asked for). */
+    overflow-wrap: break-word;
   }
 }
 

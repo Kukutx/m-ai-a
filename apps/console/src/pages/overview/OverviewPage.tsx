@@ -267,7 +267,8 @@ function Figure(props: { title: string; value: string; detail: string; change: D
               title
             )}
           </CardDescription>
-          <div className="flex min-h-12 items-center justify-between gap-3">
+          {/* Narrower than the two of them when it must be: the mini line gives way to a long number. */}
+          <div className="flex min-h-12 min-w-0 items-center justify-between gap-3">
             <CardTitle variant="figure">{value}</CardTitle>
             {visual}
           </div>

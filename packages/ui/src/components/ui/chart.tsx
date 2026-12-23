@@ -92,21 +92,46 @@ function AreaFade({ id, from }: { id: string; from: number }) {
   )
 }
 
-/** The mini line of a figure's card (96 × 38 in her spec): the line, the area under it, a dot on the last value. */
+/** The mini line's size, and the narrowest it is drawn. */
+const SPARK = { w: 96, h: 38, least: 24 }
+
+/**
+ * The mini line of a figure's card (96 × 38 in her spec): the line, the area under it, a dot on the last value. Beside a
+ * long number it takes the room that is left, as tall and with strokes as thick, so it never runs past the card.
+ */
 function Sparkline({ values, className }: { values: readonly number[]; className?: string }) {
   const id = React.useId()
-  if (values.length < 2) return null
-  const W = 96
-  const H = 38
+  const ref = React.useRef<SVGSVGElement>(null)
+  const [W, setW] = React.useState(SPARK.w)
+  const drawn = values.length > 1
+  React.useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => {
+      const box = el.getBoundingClientRect()
+      if (box.height) setW(Math.round((box.width / box.height) * SPARK.h))
+    }
+    read()
+    if (typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [drawn])
+  if (!drawn) return null
+  const H = SPARK.h
   const pts = scale(values, W, H, 3, 1)
   const line = monotonePath(pts)
   const last = pts[pts.length - 1]!
   return (
-    <svg aria-hidden="true" data-slot="sparkline" viewBox={`0 0 ${W} ${H}`} className={cn("h-9.5 w-24 shrink-0 overflow-visible text-chart-1", className)}>
-      <AreaFade id={id} from={0.28} />
-      <path d={`${line}L${last.x},${H}L${pts[0]!.x},${H}Z`} fill={`url(#${CSS.escape(id)})`} />
-      <path d={line} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx={last.x} cy={last.y} r={3.6} className="fill-card" stroke="currentColor" strokeWidth={2} />
+    <svg ref={ref} aria-hidden="true" data-slot="sparkline" viewBox={`0 0 ${Math.max(W, 1)} ${H}`} className={cn("h-9.5 w-24 min-w-0 overflow-visible text-chart-1", className)}>
+      {W < SPARK.least ? null : (
+        <>
+          <AreaFade id={id} from={0.28} />
+          <path d={`${line}L${last.x},${H}L${pts[0]!.x},${H}Z`} fill={`url(#${CSS.escape(id)})`} />
+          <path d={line} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx={last.x} cy={last.y} r={3.6} className="fill-card" stroke="currentColor" strokeWidth={2} />
+        </>
+      )}
     </svg>
   )
 }
