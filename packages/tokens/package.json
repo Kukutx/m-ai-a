@@ -1,6 +1,6 @@
 {
   "name": "@m-ai-a/tokens",
-  "version": "1.0.56",
+  "version": "1.0.57",
   "private": true,
   "description": "Design tokens of m-ai-a as data: roles, the widget's values and profiles, the console's theme, colour functions, the generator of the console's CSS, and the brand's fonts (OFL).",
   "license": "Apache-2.0",

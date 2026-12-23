@@ -20,6 +20,11 @@ Docker gives a container 64 MB there. Both compose files give the database
 more slowly, and logs a warning saying how much shared memory the build asked
 for.
 
+**A limit on address space** (`ulimit -v`, on some shared hosts): leave the
+server at least 8 GB. With all the threads that read files running it reserves
+about 5 GB of addresses, many times the memory it uses; with less, it may not
+run. To limit memory, use the container's memory limit instead.
+
 **One VM with HTTPS** (a free Oracle Cloud Arm instance, any VPS):
 [`deploy/single-server`](../deploy/single-server/) installs Docker, Postgres,
 the server and Caddy (automatic certificates), opens the firewall and

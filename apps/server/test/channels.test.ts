@@ -448,6 +448,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
 
     await admin("POST", `/conversations/${conv}/release`, { resolve: true }, 200);
     await waitFor(() => sentTo("+390005").length === 5);
+    // A text is marked as sent once the provider has answered.
+    await s.channels!.idle();
     expect(sentTo("+390005")[4]).toBe(T.closed);
     const states = await admin("GET", `/conversations/${conv}/channel`, undefined, 200);
     expect(states.items.map((o: { kind: string; state: string }) => [o.kind, o.state])).toEqual([
@@ -978,6 +980,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     const write = async (p: Awaited<ReturnType<typeof silent>>, n: number) => {
       await play([msg(p.from, "Hello?")], { widget: p.w.id, secret: p.w.secret });
       const sent = await waitFor(() => sentTo(p.from, p.w.id).length >= p.before + n && sentTo(p.from, p.w.id), 10_000, "sent");
+      // Marked as sent as well: the pass is over.
+      await s.channels!.idle();
       return sent.slice(p.before);
     };
     try {

@@ -335,7 +335,7 @@ if ("serviceWorker" in navigator) {
 // ------------------------------------------------------------------ the switch (Inbox and My account)
 
 /** Why it cannot be turned on, in words; null when it can. */
-function blockedText() {
+export function blockedText() {
   if (!notificationsSupported()) return tx("This browser cannot show notifications.");
   if (Notification.permission === "denied") return tx("The browser blocks notifications for this site: allow them in the browser's site settings, then try again.");
   return null;

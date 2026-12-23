@@ -13,7 +13,7 @@ const REST = 200
 /** An entry the keyboard reached while the page moved is looked at again until this long after: ms. */
 const SETTLED = 350
 
-/** `menu` is the only child of its column. */
+/** `menu` is alone in its column, but for its edge, which takes no room there. */
 export function moveWithPage(menu: HTMLElement): () => void {
   const column = menu.parentElement!
   const stop = new AbortController()

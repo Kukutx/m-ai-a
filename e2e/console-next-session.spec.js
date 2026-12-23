@@ -171,7 +171,7 @@ test("another person signing in on it starts afresh: nothing of the last one's p
   const { key: second, apiKey } = await made.json();
   const calls = [];
   page.on("request", (r) => {
-    if (new URL(r.url()).pathname.startsWith("/v1/")) calls.push({ method: r.method(), path: new URL(r.url()).pathname, theirs: (r.headers().authorization ?? "").includes(second) });
+    if (new URL(r.url()).pathname.startsWith("/v1/")) calls.push({ method: r.method(), path: new URL(r.url()).pathname, session: r.headers()["x-m-ai-a-session"] });
   });
 
   // The second admin types a note; their key is revoked elsewhere, so the server refuses their Confirm.
@@ -180,6 +180,8 @@ test("another person signing in on it starts afresh: nothing of the last one's p
   await page.getByRole("button", { name: "Confirm…" }).first().click();
   const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
   await confirm.getByRole("textbox", { name: "Note (optional)", exact: true }).fill(NOTE);
+  const theirs = calls.at(-1).session;
+  expect(theirs).toMatch(/^ses_/);
   expect((await request.delete(`/v1/admin/keys/${apiKey.id}`, { headers: admin })).status()).toBe(204);
   allowConsoleError(page, /status of 401/);
   await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
@@ -195,9 +197,9 @@ test("another person signing in on it starts afresh: nothing of the last one's p
   const typed = () => page.evaluate((note) => Array.from(document.querySelectorAll("input, textarea"), (el) => el.value).some((v) => v.includes(note)), NOTE);
   expect(await typed()).toBe(false);
   await expect(page.getByText(PROMPT)).toHaveCount(0);
-  // Nothing of theirs is sent again: not their Confirm, not their key.
+  // Nothing of theirs is sent again: not their Confirm, nothing on their session.
   await drawn(page);
   const since = calls.slice(from);
-  expect(since.filter((c) => c.theirs).map((c) => `${c.method} ${c.path}`)).toEqual([]);
+  expect(since.filter((c) => c.session === theirs).map((c) => `${c.method} ${c.path}`)).toEqual([]);
   expect(since.filter((c) => c.method === "POST" && c.path.endsWith("/readiness/confirm"))).toEqual([]);
 });

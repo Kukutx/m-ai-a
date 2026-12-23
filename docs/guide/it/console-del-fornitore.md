@@ -109,7 +109,8 @@ ricevono un'e-mail quando entri, e quando la gestione inizia e finisce, e se dis
 entra più. Se un suo proprietario o amministratore revoca un nostro ingresso, gli ingressi senza richiesta si fermano:
 la finestra lo dice, e solo un suo proprietario può consentirli di nuovo dalle sue Impostazioni. Un cliente sospeso non
 si può aprire. Una sessione di assistenza che resta senza uso per 30 minuti si chiude: la scheda lo dice e si può
-chiudere.
+chiudere. Se ricarichi la scheda resti nella console del cliente; un link aperto da lì in un'altra scheda porta invece
+alla tua console. Se esci dalla tua console, si chiudono anche quelle dei clienti che hai aperto.
 
 Se il browser blocca la nuova scheda, non si apre nessun accesso: consenti le finestre pop-up per il sito e riprova.
 

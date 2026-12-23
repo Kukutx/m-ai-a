@@ -143,7 +143,7 @@ export function plainText(fragment: string): string {
 export function withoutMarks(text: string): string {
   return text
     .replace(/\(\(\s*/g, "")
-    .replace(/\s*\)\)/g, "")
+    .replace(/(?<!\s)\s*\)\)/g, "")
     .replace(/[ \t\u00A0]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{2,}/g, "\n")

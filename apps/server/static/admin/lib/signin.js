@@ -48,7 +48,8 @@ export const passkeyCancelText = (err) =>
 
 /** The sign-in failures this page explains itself; others go to errorNotice. */
 export function signInErrorText(err) {
-  switch (reason(err)) {
+  // An action confirmed with a code names what is wrong with it as the refusal's cause.
+  switch (reason(err) === "step_up" ? err.details.cause : reason(err)) {
     case "sign_in_failed":
       return tx("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.");
     // Only after the right password (the server says so for no one else).
@@ -72,6 +73,8 @@ export function signInErrorText(err) {
       return tx("The code is wrong. Check that your phone's time is correct.");
     case "code_used":
       return tx("This code was already used. Wait for the next code (at most 30 seconds).");
+    case "code_limit":
+      return tx("Too many codes or passwords in a short time. Wait a few minutes and try again.");
     case "too_many_codes":
       return tx("Too many wrong codes. For your safety, sign in again from the start.");
     case "held":
@@ -380,9 +383,9 @@ const PAGE = {
     prefillEmail = typedEmail;
     render();
   },
-  async done() {
+  async done(address) {
     history.replaceState(null, "", "/admin/#/");
-    await signedIn();
+    await signedIn(address);
     announce(tx("Signed in."));
   },
 };
@@ -393,10 +396,11 @@ export async function continueSignIn(step, flow = PAGE) {
     sessionStorage.setItem(KEY, step.token);
     sessionStorage.setItem(WAY_KEY, "password");
     typedEmail = "";
+    const opened = location.hash;
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
     const finish = async () => {
       const address = location.hash;
-      await flow.done();
+      await flow.done(opened);
       if (step.recoveryCodesLeft === undefined) return;
       // Opening the console may have moved to its first page: a dialog opened before that move would close with it.
       if (location.hash !== address) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
@@ -780,7 +784,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
   const text = [tx("Recovery codes for {0}", email ?? ""), ...codes, ""].join("\n");
   const saved = h("input", { type: "checkbox" });
   const go = h("button", { class: "btn primary block", type: "button", text: tx("Continue"), disabled: true, onclick: (e) => busy(e.currentTarget, onDone) });
-  saved.onchange = () => (go.disabled = !saved.checked);
+  saved.onchange = () => {
+    go.disabled = !saved.checked;
+    if (saved.checked) delete panel.dataset.uncopied;
+    else panel.dataset.uncopied = question;
+  };
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = h("a", { href: url, download: "recovery-codes.txt" });
@@ -789,9 +797,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return h(
+  // Until they are said to be saved, leaving them asks first (lib/ui.js mayLeave).
+  const question = tx("Close without saving the recovery codes? They are not shown again.");
+  const panel = h(
     "div",
-    { class: "recovery-codes" },
+    { class: "recovery-codes", "data-uncopied": question },
     heading ? h("h2", { text: tx("Recovery codes") }) : null,
     h("p", { text: tx("Each code works once. Keep them somewhere safe: they are shown only now.") }),
     h("ol", { class: "mono codes" }, codes.map((c) => h("li", { text: c }))),
@@ -799,6 +809,7 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     h("label", { class: "check" }, saved, tx("I have saved them")),
     go,
   );
+  return panel;
 }
 
 /**

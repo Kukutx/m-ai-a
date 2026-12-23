@@ -145,5 +145,5 @@ export async function answerHelp(
   if (r.text === null) return { answer: null, reason: r.reason, sources: [], more: found };
   const sources = citedParts(r.text, given);
   if (!sources.length) return { answer: null, reason: "not_in_guide", sources: [], more: found };
-  return { answer: renumber(r.text, given, sources).replace(/[ \t]+\n/g, "\n").trim(), sources, more: found.filter((s) => !sources.includes(s)) };
+  return { answer: renumber(r.text, given, sources).replace(/(?<![ \t])[ \t]+\n/g, "\n").trim(), sources, more: found.filter((s) => !sources.includes(s)) };
 }

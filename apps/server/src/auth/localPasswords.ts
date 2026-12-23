@@ -136,7 +136,7 @@ export async function passwordsTurnedOff(s: Services, tenantId: string, route: s
   const at = new Date();
   inBackground(s.log, "passwords-off notice", async () => {
     const zone = await teamTimeZone(s.sql, tenantId);
-    const organisation = owners[0] ? await organizationForPeople(s.sql, { id: tenantId, name: owners[0].name }, s.cfg) : "";
+    const organisation = owners[0] ? await organizationForPeople(s.sql, { id: tenantId, name: owners[0].name }) : "";
     for (const o of owners) await trySend(s.mailer, s.log, "passwords-off", { to: o.email, ...mailText({ kind: "passwords-off", organisation, at, zone }) });
   });
 }
