@@ -376,7 +376,7 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
   const current = conv.team?.id ?? null;
   const queues = [...list.teams.map((t) => ({ id: t.id, name: t.name, open: t.status.open })), { id: null, name: tx("General queue"), open: true }].filter((t) => t.id !== current);
   const colleagues = people.filter((p) => p.id !== conv.assignee?.id);
-  const options = [...queues.map((t) => ({ ...t, body: { teamId: t.id, fromTeamId: current } })), ...colleagues.map((p) => ({ ...p, person: true, body: { userId: p.id } }))];
+  const options = [...queues.map((t) => ({ ...t, body: { teamId: t.id } })), ...colleagues.map((p) => ({ ...p, person: true, body: { userId: p.id } }))];
   // The first group, as before; a colleague is never chosen for one.
   const radios = options.map((o, i) => h("input", { type: "radio", name: "to", value: String(i), required: true, checked: i === 0 && !o.person }));
   const picked = () => options[radios.findIndex((r) => r.checked)];
@@ -395,6 +395,7 @@ export async function transferDialog(conv, done, move = (send) => send(), until 
           if (!to) return;
           const body = {
             ...to.body,
+            fromTeamId: current,
             ...(note.value.trim() ? { note: note.value.trim() } : {}),
             // As the caller saw it: nobody (waiting) or the person handling it; an API key's request is not checked. And the
             // group it was in: a colleague's move meanwhile stands.

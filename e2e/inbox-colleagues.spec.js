@@ -97,7 +97,7 @@ test("a request is told by its number, passes to a colleague with a note, and th
     // The one who passed it sees whose it is now, and that it is not open yet.
     await expect(page).toHaveURL(/tab=active/);
     await expect(row.locator(".ib-by")).toHaveText("Bruno");
-    await expect(row.locator(".ib-line2")).toContainText("Non ancora aperta");
+    await expect(row.locator(".ib-line2")).toContainText("Non aperta");
     // The note among the messages, where the header is short; on a wide screen in the header, said once.
     const [passed, onTop] = [shownAt(page).locator(".ib-thread .ib-passed"), shownAt(page).locator(".ib-team-note:visible")];
     await expect(passed).toContainText(`${annaIs} l'ha passata a ${brunoIs}`);
@@ -120,11 +120,39 @@ test("a request is told by its number, passes to a colleague with a note, and th
     await bruno.bringToFront();
     await read;
     await readAgain(page);
-    await expect(row).not.toContainText("Non ancora aperta");
+    await expect(row).not.toContainText("Non aperta");
     await readAgain(bruno);
     await expect(rowOf(bruno, "Rinnovo della carta d'identità")).not.toContainText("Da leggere");
   } finally {
     await other.close();
+  }
+});
+
+test("a request a colleague moved meanwhile stays where they put it", async ({ page, browser, request }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 860 });
+  const admin = api(request);
+  const group = await admin("POST", "/teams", { name: `Anagrafe ${randomBytes(3).toString("hex")}`, description: "", hours: null, contacts: null, memberIds: [] });
+  const other = await browser.newContext({ baseURL: `http://localhost:${process.env.E2E_PORT ?? 8788}` });
+  try {
+    const surname = randomBytes(3).toString("hex");
+    await operator(await other.newPage(), `Elena ${surname}`);
+    await operator(page, `Fabio ${surname}`);
+    const cid = await add("Certificato di residenza", 5);
+    await open(page, `#/inbox?tab=waiting&c=${cid}`);
+    await shownAt(page).locator(".ib-head").getByRole("button", { name: "Trasferisci a…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Trasferisci la richiesta" });
+    await dialog.getByRole("radio", { name: new RegExp(`^Elena ${surname}`) }).check();
+    // While the choice is open, a colleague moves it to its group.
+    await admin("POST", `/conversations/${cid}/transfer`, { teamId: group.id });
+    const refused = page.waitForResponse((r) => r.url().endsWith(`/conversations/${cid}/transfer`));
+    await dialog.getByRole("button", { name: "Trasferisci" }).click();
+    expect((await refused).status()).toBe(409);
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    expect(await admin("GET", `/conversations/${cid}`)).toMatchObject({ mode: "assistant", assignee: null, team: { id: group.id } });
+  } finally {
+    await other.close();
+    await admin("DELETE", `/teams/${group.id}`);
   }
 });
 

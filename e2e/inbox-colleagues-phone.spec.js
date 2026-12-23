@@ -62,6 +62,32 @@ test("the number, the marks, passing to a colleague and a note fit a phone with 
   expect(await fitsWidth(page)).toBe(true);
   await expectAccessible(page, { include: ".ib-page" });
 
+  // On one line, under a title of two, with a long name before it, on a smaller phone too: a mark is there to be seen.
+  const passed = id("conv");
+  await withTestDatabase(async (sql) => {
+    const [w] = await sql`SELECT tenant_id, assistant_id FROM widgets WHERE id = ${seed().widgetId}`;
+    made.conversations.push(passed);
+    await sql`INSERT INTO conversations ${sql({ id: passed, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: seed().widgetId, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title: "Orari della biblioteca e dello sportello durante le feste", created_at: minutes(5), updated_at: minutes(5), handoff_at: minutes(5), handoff_notified_at: minutes(5), handoff_reason: "Vorrei parlare con una persona" })}`;
+    await sql`UPDATE request_numbers SET number = 12345 WHERE conversation_id = ${passed}`;
+    await sql`UPDATE conversations SET mode = 'human', assignee_id = ${made.people[0]}, assignee_name = 'Massimiliano Alessandro', assigned_at = ${minutes(1)} WHERE id = ${passed}`;
+    await sql`INSERT INTO team_events (id, tenant_id, conversation_id, kind, actor_name, to_user_id, to_user_name, created_at) SELECT ${id("tev")}, tenant_id, id, 'passed', 'Elena', assignee_id, assignee_name, assigned_at FROM conversations WHERE id = ${passed}`;
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/admin/#/inbox?tab=active");
+  const drawn = (loc) =>
+    loc.evaluate((el) => {
+      el.scrollIntoView({ block: "center" });
+      const b = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+    });
+  const theirs = shownAt(page).locator(`.ib-item[data-id="${passed}"]`);
+  await expect(theirs.locator(".ib-mark")).toHaveText("Non aperta");
+  for (const part of [".ib-no", ".ib-by", ".ib-mark"]) expect(await drawn(theirs.locator(part)), part).toBe(true);
+  for (const part of [".ib-no", ".ib-by", ".ib-unread"]) expect(await drawn(row.locator(part)), part).toBe(true);
+  expect(await fitsWidth(page)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/#/inbox?tab=mine");
+
   await row.locator(".ib-open").click();
   await expect(shownAt(page).locator(".ib-conv")).toBeVisible();
   expect(await fitsWidth(page)).toBe(true);

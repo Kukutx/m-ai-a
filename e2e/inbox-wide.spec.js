@@ -956,7 +956,7 @@ test("on a phone a request opens at its newest message under a row that stays in
     // The other buttons and the name under the row, scrolling with who asks and why.
     const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${ids.two}`);
     await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
-    await expect(shown.locator(".ib-head-rest .btn")).toHaveText(["Segna come risolta"]);
+    await expect(shown.locator(".ib-head-rest .btn")).toHaveText(["Trasferisci a…", "Segna come risolta"]);
     await expect(shown.locator(".ib-head-rest .ib-as")).toBeVisible();
   } finally {
     await drop(Object.values(ids));

@@ -213,6 +213,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Who handles it and what is to read, before what was asked: no taller than the line they are on, cut with «…» (whole in
    the tip). */
 .ib-line2>:is(.ib-by,.ib-mark){display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Side by side on one line after the number, also on a phone with larger text: a mark that does not fit whole is not drawn. */
+.ib-line2>.ib-mark{max-width:45%}
+.ib-line2>.ib-by:has(~.ib-mark){max-width:34%}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
