@@ -790,7 +790,7 @@ Copies sent elsewhere (a help desk, an export) are not reached: erase them there
 
 **What it is for.** A record of every change made through the console or the admin interface, every conversation export and erasure, every console sign-in and refused sign-in. Entries cannot be edited or deleted; they are kept 400 days by default (a server setting). Only **Owner** and **Admin** see it.
 
-The table shows **When**, **Action**, **What** (the name or id of what changed) and **By**; **not done** marks a refused attempt. **Details** opens the entry with the IP address and, under **Technical details**, everything recorded (secrets hidden). Narrow the list with **What was changed** (a kind of change, or **Everything**), **From** and **To**, or type the id of what was changed (for example `wgt_…`) in the search box.
+The table shows **When**, **Action**, **What** (the name or id of what changed) and **By**; **not done** marks a refused attempt. **Details** opens the entry with the IP address and, under **Technical details**, everything recorded (secrets hidden). Type the name or the id of what was changed (for example `wgt_…`) in the search box, or narrow the list with **What was changed** (a kind of change, or **Everything**), **From** and **To**; on a phone these three are under **Filters**.
 
 Use it to find who changed an assistant and when, to check exports and erasures, or to see what changed just before a problem began. Reading a conversation is not recorded: only changes, exports and erasures.
 

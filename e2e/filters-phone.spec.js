@@ -89,7 +89,7 @@ test("each filter's name over its field, every field as wide as the list, nothin
     await expect(page.locator("dialog[open] .filters")).toBeVisible();
   };
   const PAGES = {
-    audit: { fields: ["What was changed", "From", "To", "Name or ID of what was changed"] },
+    audit: { fields: ["Name or ID of what was changed", "What was changed", "From", "To"], open: () => shown(page).getByRole("button", { name: /^Filters/ }).click() },
     conversations: { fields: ["Search titles and people", "Channel", "Assistant", "Last activity"], open: () => shown(page).getByRole("button", { name: /^Filters/ }).click() },
     inbox: { fields: ["Channel", "Assistant"], open: () => shown(page).getByRole("button", { name: /^Filters/ }).click() },
     insights: { fields: ["Channel", "Assistant"] },
@@ -139,6 +139,15 @@ test("the audit log's two days share a line where both show whole, in equal colu
   const to = shown(page).getByLabel("To", { exact: true });
   await from.fill("2026-12-20");
   await to.fill("2026-12-22");
+  // On a phone they are behind «Filters», which says how many are on; the search stays in sight.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(from).toBeHidden();
+  await expect(shown(page).getByRole("searchbox", { name: "Name or ID of what was changed" })).toBeVisible();
+  const more = shown(page).getByRole("button", { name: "Filters (2)" });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(shown(page).getByLabel("What was changed", { exact: true })).toBeVisible();
   /** The two fields, and the width each needs for its date and its calendar mark. */
   const days = () =>
     Promise.all([from, to].map((f) => f.evaluate((el) => {
@@ -172,6 +181,7 @@ test("the audit log's two days share a line where both show whole, in equal colu
     const [a, b] = await days();
     expect(b.top, `${width} px`).toBeCloseTo(a.top, 0);
     await expect(shown(page).locator(".filter-name")).toBeHidden();
+    await expect(more).toBeHidden();
     expect(await search.evaluate((el) => getComputedStyle(el, "::placeholder").color)).not.toBe("rgba(0, 0, 0, 0)");
     const name = await shown(page).locator(".filter-days label").first().evaluate((el) => {
       const words = document.createRange();
