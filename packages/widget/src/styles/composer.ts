@@ -16,8 +16,8 @@ export const COMPOSER = /* css */ `
 
 /* composer */
 .ga-footer{padding:10px 14px calc(8px + env(safe-area-inset-bottom,0px));flex:none}
-/* A pill 48px high (1.0.54), the round send button in the theme colour; focused, a ring in the theme colour. */
-.ga-composer{display:flex;align-items:flex-end;gap:6px;min-height:48px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-input);padding-block:5px;padding-inline:18px 5px;
+/* A pill 48px high (1.0.54), with the same corners for several lines; the round send button in the theme colour; focused, a ring in it. */
+.ga-composer{display:flex;align-items:flex-end;gap:6px;min-height:48px;border:1px solid var(--ga-border);border-radius:min(24px,var(--ga-radius-input));padding-block:5px;padding-inline:18px 5px;
   background:var(--ga-bg);box-shadow:0 1px 3px rgba(16,24,40,.06);transition:border-color .12s,box-shadow .12s}
 .ga-composer:focus-within{border-color:var(--ga-composer-focus);box-shadow:0 0 0 1px var(--ga-composer-focus),0 0 0 4px color-mix(in srgb,var(--ga-composer-focus) 18%,transparent)}
 .ga-input{flex:1;min-width:0;border:0;outline:0;resize:none;background:transparent;color:var(--ga-fg);font:inherit;line-height:1.5;max-height:150px;padding:6px 0;margin:0}
