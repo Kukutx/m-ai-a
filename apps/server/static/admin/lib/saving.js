@@ -32,7 +32,7 @@ let watching = false;
 let changes = null;
 /** Where the focus was before it went into the toast: it goes back there when the toast closes. */
 let cameFrom = null;
-/** The toast shown ({ text, options }), and the alert another one took the place of for a while (toast's `onGone`). */
+/** The toast shown ({ text, options }), and the alert that waits until it is gone (toast's `onGone`); `unread`: not shown yet. */
 let shown = null;
 let aside = null;
 const isModal = (d) => {
@@ -52,12 +52,16 @@ const toastPlace = () => [...document.querySelectorAll("dialog[open]")].filter(i
  * in the open dialog when there is one). `tone`: ok (a check), warn (a mark that asks to look), info. `action`:
  * { label, run } for one button in it, such as «See the answer». A new message replaces the one shown, and the next
  * change in a form takes it away, so «Saved» never stands over a form changed again; one with a button stays.
- * `onGone`, for an alert, which comes by itself and not after what the person did: another toast takes its place only
- * for a while, and it is shown again after it; a newer alert takes it for good. Called once it is gone: pressed, closed,
- * or its time over.
+ * `onGone`, for an alert, which comes by itself and not after what the person did: it never takes the place of another
+ * toast (how a save went), but is shown after it; one that was shown before that toast is shown again. A newer alert takes
+ * an alert's place for good. Called once it is gone: pressed, closed, or its time over.
  */
 export function toast(text, options = {}) {
   const { tone = "ok", action = null, quiet = false, onGone = null } = options;
+  if (onGone && shown && !shown.options.onGone) {
+    aside = { text, options, unread: true };
+    return;
+  }
   if (!host) {
     // In the top layer (a popover), so it shows over an open dialog too.
     host = h("div", { class: "toast-host", popover: "manual" });
@@ -78,8 +82,7 @@ export function toast(text, options = {}) {
   // The focus on a button of the toast shown goes on one of the new toast's, and from there back where it was before.
   const held = host.contains?.(document.activeElement) ?? false;
   const back = cameFrom;
-  if (onGone) aside = null;
-  else if (shown?.options.onGone) aside = shown;
+  if (!onGone && shown?.options.onGone) aside = shown;
   shown = { text, options };
   settle();
   const close = h("button", { class: "toast-close", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => hide() });
@@ -182,8 +185,8 @@ function hide() {
   const [gone, again] = [shown, aside];
   shown = aside = null;
   gone?.options.onGone?.();
-  // Read out when it came.
-  if (again) toast(again.text, { ...again.options, quiet: true });
+  // Read out once: when it came, if it was shown then.
+  if (again) toast(again.text, { ...again.options, quiet: !again.unread });
 }
 // Someone else signs in, or nobody: nothing said to the one before stays.
 onIdentityChange(() => {
