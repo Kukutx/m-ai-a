@@ -57,7 +57,8 @@ export const consoleShape = {
    */
   targetTouch: "2.75rem",
   /**
-   * The side menu: open, folded to its icons, and as a drawer on phones (at most 85 % of the screen there).
+   * The side menu: open, folded to its icons, and as a drawer on phones (at most 85 % of the screen there). Its edge is
+   * pulled between `least` and `most`, in a window under 80rem up to a quarter of it (packages/ui/src/lib/menu-width.ts).
    * `breakpoint`: the screen width from which the menu stays beside the page; below it, a drawer opened from the bar
    * at the top. In rem, as the page's content, so the page keeps at least 44rem beside the menu at any text size:
    * 1024 px at 100 % text, 1280 px at 125 %. A tablet held upright, or sideways with large text, gets the drawer.
@@ -65,11 +66,12 @@ export const consoleShape = {
    * Its measures are the classic console's (admin.css, look.css), so both consoles have one menu: `width`, `text` (the
    * entries' size), `leading` (their line, and the account card's name) and `short`, the window's height (820 px at 100 % text) up to which the rows are closer (`short-menu:`).
    */
-  sidebar: { width: "15.5rem", widthIcon: "3rem", widthMobile: "18rem", breakpoint: "64rem", text: "0.8125rem", leading: "1.1375rem", short: "51.25rem" },
+  sidebar: { width: "15.5rem", least: "12.5rem", most: "20rem", widthIcon: "3.75rem", widthMobile: "18rem", breakpoint: "64rem", text: "0.8125rem", leading: "1.1375rem", short: "51.25rem" },
   /**
    * The page's content: at most `width`, and from a `wideFrom` screen at most `wideWidth`, so a wide screen is not left
    * empty on both sides. The classic console's rule (admin.css: 2400 px from 1600 px). The `wide-page:` variant and the
-   * `max-w-page` and `max-w-page-wide` widths read it.
+   * `max-w-page-wide` width read it, and `--container-page`, to which the page adds what a menu narrower than usual gives
+   * (`--menu-gives`: packages/ui/src/styles.css).
    */
   page: { width: "72rem", wideFrom: "100rem", wideWidth: "150rem" },
 } as const;

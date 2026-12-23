@@ -36,15 +36,20 @@ function showCurrent(menu: HTMLElement | null) {
   else if (at.bottom > within.bottom - shade) box.scrollTop += at.bottom - within.bottom + shade;
 }
 
-/** The pages by group, each group's list named by its title. `link` draws a page's link with the props it is given. */
+/**
+ * The pages by group, each group's list named by its title. `link` draws a page's link with the props it is given. In the
+ * menu folded to its icons a page's name shows beside its icon, with `note` under it.
+ */
 export function MenuPages<P extends MenuPage>({
   groups,
   current,
   link,
+  note,
 }: {
   groups: readonly { label: string | null; pages: readonly P[] }[];
   current: string | null;
   link: (page: P, props: LinkProps) => React.ReactElement;
+  note?: (page: P) => string | null;
 }) {
   const { t } = useI18n();
   const { setOpenMobile } = useSidebar();
@@ -61,7 +66,7 @@ export function MenuPages<P extends MenuPage>({
               <SidebarMenu aria-labelledby={label ? `${id}-${i}` : undefined}>
                 {pages.map((p) => (
                   <SidebarMenuItem key={p.id}>
-                    <SidebarMenuButton asChild isActive={current === p.id}>
+                    <SidebarMenuButton asChild isActive={current === p.id} tooltip={[t(p.title), note?.(p)].filter(Boolean).join("\n")}>
                       {link(p, {
                         "aria-current": current === p.id ? "page" : undefined,
                         onClick: () => setOpenMobile(false),

@@ -37,7 +37,11 @@ export function consoleCss(): string {
     `  --focus-halo: ${focus.halo};`,
     `  --target-min: ${consoleShape.targetMin};`,
     `  --target-touch: ${consoleShape.targetTouch};`,
-    `  --sidebar-width: ${consoleShape.sidebar.width};`,
+    `  --sidebar-usual: ${consoleShape.sidebar.width};`,
+    `  --sidebar-least: ${consoleShape.sidebar.least};`,
+    `  --sidebar-most: min(${consoleShape.sidebar.most}, max(var(--sidebar-usual), 25vw));`,
+    // --sidebar-set: as wide as it was pulled in this browser.
+    `  --sidebar-width: max(var(--sidebar-least), min(var(--sidebar-set, var(--sidebar-usual)), var(--sidebar-most)));`,
     `  --sidebar-width-icon: ${consoleShape.sidebar.widthIcon};`,
     `  --sidebar-width-mobile: ${consoleShape.sidebar.widthMobile};`,
     `  --sidebar-text: ${consoleShape.sidebar.text};`,

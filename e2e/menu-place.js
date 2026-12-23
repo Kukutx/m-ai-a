@@ -11,7 +11,7 @@ export const APP = {
   // The entry's own, not the sign beside the name of one that opens the classic console.
   icon: "svg:not(.lucide-arrow-up-right)",
   card: '[data-slot="sidebar-footer"] button[aria-haspopup]',
-  help: '[data-slot="sidebar-footer"] button:not([aria-haspopup])',
+  help: '[data-slot="sidebar-footer"] button:not([aria-haspopup], [data-slot="sidebar-fold"])',
   role: '[data-slot="sidebar-footer"] button[aria-haspopup] [dir="auto"] >> nth=0',
   lang: "m-ai-a-console-lang",
   box: ".cf-box",
@@ -412,7 +412,7 @@ export async function expectShortPageHoldsMenu(page, where) {
  */
 export async function expectCardWhole(page, where, { label }) {
   const seen = await page.locator(where.card).evaluate((card, [name, role]) => {
-    const [first, second] = card.querySelectorAll(".who-text > span, [data-slot=avatar] ~ span > span");
+    const [first, second] = card.querySelectorAll(".who-text > span, :has(> [data-slot=avatar]) + span > span");
     const read = () => {
       const c = card.getBoundingClientRect();
       const cut = [first, second].filter((el) => {

@@ -2158,9 +2158,6 @@ const ICONS = {
   copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
   power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
   tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.9 1.9 0 0 0 2.7 2.7l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.3-.2-.2-2.3z",
-  // The side menu folded to its icons, and open again: the panel, and where its edge goes.
-  fold: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4zM9 4v16M16.5 9.5L14 12l2.5 2.5",
-  unfold: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4zM9 4v16M14 9.5l2.5 2.5-2.5 2.5",
   // The sign-in steps: back, and the picture of each step.
   back: "M15 18l-6-6 6-6",
   phone: "M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2",

@@ -18,6 +18,10 @@ interface Who {
   place?: string | null;
 }
 
+/** The words beside a mark or a picture in the menu: they fade as it folds to its icons, and stay for screen readers. */
+export const MENU_WORDS =
+  "opacity-(--menu-words,1) motion-safe:transition-opacity motion-safe:duration-150 in-data-pulling:transition-none! group-data-[collapsible=icon]:h-0 group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:overflow-hidden group-data-[collapsible=icon]:whitespace-nowrap group-data-[collapsible=icon]:opacity-0";
+
 /** A «·» goes to the next line with its word, never left at a line's end. */
 export const DOT = " ·\u00a0";
 
@@ -48,13 +52,19 @@ export function AccountDetails({ name, email }: { name: string; email?: string |
   );
 }
 
-/** The card as the button of the account's menu: inside `<DropdownMenuTrigger asChild>`. `icon`: instead of the initial. */
+/**
+ * The card as the button of the account's menu: inside `<DropdownMenuTrigger asChild>`. `icon`: instead of the initial. In
+ * the menu folded to its icons it is the picture, with a dot for the person's state, and its words show beside it.
+ */
 export function AccountCard({ name, role, state, place, icon, ...props }: Who & { icon?: React.ReactNode } & Omit<React.ComponentProps<typeof SidebarMenuButton>, "name" | "role">) {
   return (
-    <SidebarMenuButton size="lg" variant="card" {...props}>
-      <Avatar aria-hidden="true" className="size-8">
-        <AvatarFallback variant="soft">{icon ?? (name.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}</AvatarFallback>
-      </Avatar>
+    <SidebarMenuButton size="lg" variant="card" tooltip={[name, [role, state].filter(Boolean).join(DOT), place].filter(Boolean).join("\n")} {...props}>
+      <span className="relative shrink-0" aria-hidden="true">
+        <Avatar className="size-8">
+          <AvatarFallback variant="soft">{icon ?? (name.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}</AvatarFallback>
+        </Avatar>
+        {state ? <span className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}
+      </span>
       <AccountText name={name} role={role} state={state} place={place} />
     </SidebarMenuButton>
   );

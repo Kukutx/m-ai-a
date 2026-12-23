@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { I18nProvider, initialLang } from "@m-ai-a/ui/i18n";
 import { TooltipProvider } from "@m-ai-a/ui/components/tooltip";
+import { applyMenuWidth } from "@m-ai-a/ui/lib/menu-width";
 import { applyTheme, savedTheme } from "@m-ai-a/ui/lib/theme";
 import { CATALOGS } from "./i18n";
 import { ThemeProvider } from "./prefs";
@@ -20,8 +21,9 @@ const atSupportEntry = () => /^\/console\/assistenza\/?$/.test(window.location.p
 const SupportEntry = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEntry })));
 const SupportEnded = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEnded })));
 
-// Before the first paint: light or dark as the person chose.
+// Before the first paint: light or dark as the person chose, and the menu as wide as they left it.
 applyTheme(savedTheme());
+applyMenuWidth();
 
 const queryClient = new QueryClient({
   defaultOptions: {

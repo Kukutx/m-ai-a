@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { useI18n } from "@m-ai-a/ui/i18n";
+import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
 import { bridgeSignedIn } from "./session/api";
@@ -82,17 +82,26 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
  */
 const sharedSession = (): boolean => !bridgeSignedIn();
 
-type EntryLinkProps = { page: Page } & Omit<React.ComponentProps<"a">, "href" | "target" | "rel" | "title">;
+/** Whether an entry leaves for the classic console: a page not built here yet, but never inside a support session. */
+export function useLeaves(): (page: Page) => boolean {
+  const { state } = useSession();
+  const support = state.status === "signed-in" && state.me.type === "support";
+  return (page) => !page.built && !support;
+}
+/** What an entry that leaves says of it. */
+export const LEAVES = msg("Opens in the classic console");
+
+/** `folded`: the menu shows only the icon, and beside it its own words, this one too (shell/menu.tsx). */
+type EntryLinkProps = { page: Page; folded?: boolean } & Omit<React.ComponentProps<"a">, "href" | "target" | "rel" | "title">;
 
 /**
  * An entry of the side menu or the account's menu: the page here once it is built (pages/registry.ts), until then the
  * classic console's page, in this tab, with a sign that it leaves (the way back is in the classic console's menu, and the
  * browser's Back). Inside a customer's console a support session is this console's alone: the page here says where it is.
  */
-export function EntryLink({ page, children, ...rest }: EntryLinkProps) {
+export function EntryLink({ page, folded = false, children, ...rest }: EntryLinkProps) {
   const { t } = useI18n();
-  const { state } = useSession();
-  if (page.built || (state.status === "signed-in" && state.me.type === "support")) {
+  if (!useLeaves()(page)) {
     return (
       <Link {...rest} to="/$pageId" params={{ pageId: page.id }}>
         {children}
@@ -100,9 +109,9 @@ export function EntryLink({ page, children, ...rest }: EntryLinkProps) {
     );
   }
   return (
-    <a {...rest} href={classicHref({ pageId: page.id })} {...(sharedSession() ? {} : { target: "_blank", rel: "noopener" })} title={t("Opens in the classic console")}>
+    <a {...rest} href={classicHref({ pageId: page.id })} {...(sharedSession() ? {} : { target: "_blank", rel: "noopener" })} title={folded ? undefined : t(LEAVES)}>
       {/* First in the text and last in the row: the entry's name stays the row's last word. */}
-      <ArrowUpRight className="order-last ms-auto size-3.5!" aria-hidden="true" />
+      {folded ? null : <ArrowUpRight className="order-last ms-auto size-3.5! opacity-(--menu-words,1)" aria-hidden="true" />}
       {children}
     </a>
   );
