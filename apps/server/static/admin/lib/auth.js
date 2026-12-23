@@ -4,32 +4,49 @@ import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
-import { WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
-import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
-import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, writing } from "./ui.js";
+import { WAY_KEY, passwordForm, signInCard, signInErrorText, stepHead } from "./signin.js";
+import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, uncopiedSecret, writing } from "./ui.js";
 
 export let me = null;
 export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm);
 /** Owner-only actions (retention, deleting assistants and widgets, admin keys); admin keys count as owners. */
 export const isOwner = () => me?.role === "owner";
+/** A person, with an account of their own: the provider's staff (`operator`) too; not an admin key or a support session. */
+export const isPerson = (who = me) => who?.type === "user" || who?.type === "operator";
 
-export async function signedIn() {
+/** The provider's console: the customers. `me.providerConsole` says whether it goes on with this sign-in or asks for its own. */
+export const PROVIDER_CONSOLE = "/console/platform";
+/** The page an address (its #/…) names, "" when it names none. */
+const pageIn = (address) => address.replace(/^#\//, "").split(/[/?]/)[0];
+/** Whether an address names a page of this console that this person may open. */
+const namesPage = (address) => {
+  const page = pageIn(address);
+  return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm);
+};
+
+/** `address`: what the person had opened when they signed in (the sign-in clears it before it ends). */
+export async function signedIn(address = location.hash) {
   // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
   changeIdentity();
   me = null;
   me = await api("GET", "/me");
-  // This browser chose the new console: what the address asked is done (a sign-in), so the sign-in moves there.
-  if (getKey() && prefersNew() && (await newConsoleOffered()) && (await handOver(getKey())).ok) {
+  // The provider's staff work in the provider's console: without a page of this one in the address, the sign-in moves
+  // there. So it does for a browser that chose the new console: what the address asked is done (a sign-in). A sign-in that
+  // cannot move (single sign-on, a passkey as the only second factor) goes on here.
+  const toProvider = me.providerConsole === "this-sign-in" && !namesPage(address);
+  if (getKey() && (toProvider || (prefersNew() && (await newConsoleOffered()))) && (await handOver(getKey())).ok) {
     sessionStorage.removeItem(KEY);
-    location.assign(`/console/${location.hash}`);
+    location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
     return;
   }
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
-  const current = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
+  // They asked for this page and not for the customers ("My account" of the provider's console opens it so): it opens.
+  if (me.providerConsole && namesPage(address) && location.hash !== address) location.hash = address;
   // An address without a page's name keeps what follows (the days: #/?days=30), as route() does (admin.js).
-  const rest = current ? "" : location.hash.replace(/^#?\/?/, "");
-  if (!Object.hasOwn(VIEWS, current) || !allowed(VIEWS[current].perm)) location.hash = `#/${first ? first[0] : "overview"}${rest}`;
+  const rest = pageIn(location.hash) ? "" : location.hash.replace(/^#?\/?/, "");
+  if (!namesPage(location.hash)) location.hash = `#/${first ? first[0] : "overview"}${rest}`;
   render();
 }
 
@@ -154,8 +171,10 @@ export function loginView(error) {
   };
   load();
   const old = tooOld() ? h("div", { class: "notice warn", text: tx("This browser is too old for the console: some pages will not work. Update it to Chrome or Edge 117, Firefox 128, Safari 17 or later.") }) : null;
-  return signInCard(null, lead, old, msg, methods, others);
+  return (signInPage = signInCard(null, lead, old, msg, methods, others));
 }
+/** The sign-in page shown last: on screen (isConnected) until a step after it, a set-password link or the console takes its place. */
+let signInPage = null;
 
 /** Single sign-on: one button, and the organization id when several organizations use it. */
 function ssoForm(o, { primary }) {
@@ -205,8 +224,11 @@ function toSignInPage(error) {
   render(error);
 }
 
+/** The browser's session this tab was signed out of on purpose. */
+let signedOutOf = null;
 export async function signOut() {
   if (!(await mayLeave())) return;
+  signedOutOf = cookieSession()?.id ?? null;
   // This browser keeps no push subscription of theirs (the server forgets its computer with the sign-in).
   await alertsSignedOut();
   const key = getKey();
@@ -250,6 +272,28 @@ export async function tryNewConsole() {
   location.assign("/console/");
 }
 
+/**
+ * "Customers", in the menu of the provider's staff: the provider's console, with this tab's sign-in moved there. No page
+ * of that console opens in a tab that still holds this one's credential: when the move fails this console stays, says
+ * why, and its menu has the way of a sign-in that cannot move (a link to another tab, admin.js).
+ */
+export async function openProviderConsole() {
+  if (!(await mayLeave())) return;
+  const key = getKey();
+  if (key) {
+    // As in tryNewConsole: nothing still on its way carries the credential the hand-over ends.
+    changeIdentity();
+    const r = await handOver(key);
+    if (!r.ok) {
+      me = { ...me, providerConsole: "own-sign-in" };
+      render();
+      return showError(r.status === 409 ? tx("This sign-in cannot move to the provider's console. Choose Customers again: that console opens in another tab, with a sign-in of its own.") : new ApiError(r.status, r.data));
+    }
+    sessionStorage.removeItem(KEY);
+  }
+  location.assign(PROVIDER_CONSOLE);
+}
+
 // ------------------------------------------------------------------ confirming again
 // On the browser's console session, a call that gives a way in (a key, an invitation, single sign-on...) asks the
 // person to confirm it: a code from the authenticator app, the password of a person without a second factor, or the
@@ -291,10 +335,12 @@ onConfirmRequired(({ method, path, body, methods }) => {
               dlg.close();
               return;
             }
-            const data = await res?.json().catch(() => null);
+            const err = new ApiError(res?.status ?? 0, await res?.json().catch(() => null));
             input.setAttribute("aria-invalid", "true");
             input.select();
-            msg.replaceChildren(res?.status === 403 && data?.error?.details?.reason === "step_up" ? notice(wrong, true) : errorNotice(new ApiError(res?.status ?? 0, data)));
+            // Why, when the server says it (a code already used, too many of them); else that it is wrong.
+            const why = err.details?.reason ? (signInErrorText(err) ?? (err.details.reason === "step_up" ? wrong : null)) : null;
+            msg.replaceChildren(why ? notice(why, true) : errorNotice(err));
           }),
       },
       notice(tx("This action gives access to the console or to restricted content: confirm it is you to go on.")),
@@ -323,22 +369,28 @@ let askedMeanwhile = false;
 let goTo = null;
 // A question that waits for the person to stop writing.
 let putOff = null;
-/** Asks, for a refused request: one the page made by itself never cuts into what is being written, and asks at the first pause. */
+/**
+ * Asks, for a refused request: one the page made by itself never cuts into what is being written, and asks at the first
+ * pause, unless they signed in again in another tab meanwhile (backAgain).
+ */
 const askFor = (person) => {
   clearTimeout(putOff);
   if (!me || (setAside && !person)) return;
-  if (person || !writing(3000)) signInAgain(person);
-  else putOff = setTimeout(() => !asking && !signedInHere() && askFor(false), 250);
+  if (person || !writing(3000)) return signInAgain(person);
+  const again = () => !asking && !signedInHere() && askFor(false);
+  putOff = setTimeout(() => (writing(3000) || asking ? again() : backAgain().finally(again)), 250);
 };
-/** The same once `ready`, and a turn later: what the request itself says of the refusal is there by then, and signInAgain takes it over. */
+/**
+ * The same once `ready`, unless this tab is signed in again by then, and a turn later: what the request itself says of the
+ * refusal is there by then, and signInAgain takes it over.
+ */
 function askOnce(ready, person) {
   asking = true;
   askedMeanwhile = person;
-  ready.then((session) =>
+  ready.then(() =>
     setTimeout(() => {
       asking = false;
-      if (session) resumed(me).catch(() => askFor(askedMeanwhile));
-      else askFor(askedMeanwhile);
+      if (!signedInHere()) askFor(askedMeanwhile);
     }),
   );
 }
@@ -369,28 +421,36 @@ function ended(key, sentOn = cookieSession()?.id ?? null, person = false) {
     askedMeanwhile ||= person;
     return true;
   }
-  // The sign-in of this tab may have moved into the browser's cookie (another tab of it opened the new console):
-  // then it goes on there.
-  askOnce(probe().catch(() => null), person);
+  // The sign-in of this tab may have moved into the browser's cookie (another tab of it opened the new console): then
+  // it goes on there. Someone else may be there as well, so whose session it is comes first (backAgain).
+  askOnce(backAgain().catch(() => {}), person);
   return true;
 }
 onSessionEnd(ended);
 // The keep-alive found the browser's console session ended: as a refused request.
 onSessionGone(() => ended(null));
-let looking = false;
+/** The question who the browser's session is, while it is on its way: asked once, however often the tab is looked at. */
+let looking = null;
 /**
- * A tab whose session ended is looked at again: the same person may have signed in again in another tab meanwhile, after
- * this one was refused. It goes on with that session by itself, with what was open and typed. Someone else's session, or
- * another organization's, is never taken: the page is not theirs, and "Sign in again" stays. So it does while the person
- * signs in there.
+ * A tab without its sign-in looks for the browser's session: when it is looked at again, since someone may have signed in
+ * again in another tab meanwhile, and once its own sign-in ended. The same person goes on where they were, with what was
+ * open and typed (drawn afresh when their role or sites changed), but not while they sign in in "Sign in again". For
+ * anyone else the page is loaded again, and whoever stays on it keeps being asked to sign in: this tab never runs on a
+ * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. One signed out on
+ * purpose stays so until another session than that one is there.
  */
 async function backAgain() {
   const before = me;
-  const signedInMeanwhile = () => me !== before || !!getKey() || !!cookieSession();
-  if (!before || looking || signedInMeanwhile() || signingInAgain()) return;
-  looking = true;
-  const session = await browserSession().finally(() => (looking = false));
-  if (!session || signedInMeanwhile() || signingInAgain() || session.tenantId !== before.tenantId || session.actor.id !== before.id) return;
+  if (signedInHere() || signingInAgain() || !(before || signInPage?.isConnected)) return;
+  const session = await (looking ??= browserSession().finally(() => (looking = null)));
+  // Signed in here meanwhile (another look may have been faster) or about to, or signed out.
+  if (!session || me !== before || signedInHere() || signingInAgain()) return;
+  if (!before) {
+    if (session.id === signedOutOf || !signInPage?.isConnected) return;
+    useSession(session);
+    return render();
+  }
+  if (session.tenantId !== before.tenantId || session.actor.id !== before.id) return void (await reloadFor(session));
   useSession(session);
   // Nothing is typed or sent in the dialog while the page asks who they are now.
   const dlg = againDialog;
@@ -457,16 +517,17 @@ async function resumed(before, close = () => {}, quiet = false) {
   const to = goTo;
   goTo = null;
   if (!sameIdentity(before, next)) {
-    // The same person whose role or sites changed, with something typed: the page reloads for them, as for a changed
-    // role found by a request, so the browser asks first and Stay keeps what was typed. What modules kept is forgotten;
-    // their requests on the way are theirs and go on, so a save already sent still answers after Stay.
-    if (samePerson(before, next) && hasUnsaved()) {
+    // The same person whose role or sites changed, with something typed or a secret shown once: the page reloads for
+    // them, as for a changed role found by a request, so the browser asks first and Stay keeps it. What modules kept is
+    // forgotten; their requests on the way are theirs and go on, so a save already sent still answers after Stay.
+    if (samePerson(before, next) && (hasUnsaved() || uncopiedSecret())) {
       close();
       forgetKept();
       location.reload();
       return;
     }
     // Someone else, another organization, or nothing typed: start afresh (signedIn forgets what was on screen first).
+    close();
     for (const d of document.querySelectorAll("dialog[open]")) d.close();
     // Not drawn for them after all: the sign-in page, not the page of the one before.
     return signedIn().catch((err) => toSignInPage(errorText(err)));
@@ -503,7 +564,7 @@ function signInAgain(person = false) {
   for (const el of document.querySelectorAll("dialog.shown-error [data-session-ended]")) el.closest("dialog").close();
   const before = me;
   // Signed in with a password: the same person signs in again here, with the second factor if they have one.
-  const withPassword = before.type === "user" && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
+  const withPassword = isPerson(before) && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
   const done = () => resumed(before, () => dlg.close());
   const body = h("div");
   // The steps after the password (a second factor, its setup) show in this dialog, not on the page.

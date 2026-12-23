@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CONSOLE_CSS_PATH, consoleCss } from "../src/generate.ts";
-import { consoleDark, consoleLight, consoleShape, knownBelow, measureAll, measureTheme, THEME_NAMES } from "../src/index.ts";
+import { consoleDark, consoleLight, consoleShape, contrast, FLOAT, FLOAT_BACKDROPS, filtered, floatColors, floatContrast, floatOver, knownBelow, measureAll, measureTheme, THEME_NAMES, THEMES } from "../src/index.ts";
 
 describe("contrast (WCAG 2.2 AA)", () => {
   const all = measureAll();
@@ -41,6 +41,41 @@ describe("contrast (WCAG 2.2 AA)", () => {
 
   it("has the same colour names in light and dark", () => {
     expect(Object.keys(consoleDark).sort()).toEqual(Object.keys(consoleLight).sort());
+  });
+});
+
+describe("what floats over the page", () => {
+  const schemes = THEME_NAMES.flatMap((name) => (["light", "dark"] as const).map((scheme) => ({ name, scheme, c: THEMES[name][scheme], own: floatColors(name, scheme) })));
+
+  it("reads at 4.5:1 over any colour behind it, in every theme and scheme: a tooltip's words, a menu's, its quiet and its dangerous ones", () => {
+    expect(FLOAT_BACKDROPS).toContain("#000000");
+    expect(FLOAT_BACKDROPS).toContain("#ffffff");
+    const texts = measureAll().filter((m) => /\|(tooltip|menu)$/.test(m.key));
+    expect(texts.length).toBe(schemes.length * 4);
+    expect(texts.filter((m) => m.ratio < 4.5).map((m) => `${m.key}: ${m.ratio}`)).toEqual([]);
+  });
+
+  it("moves a colour of the theme only where its own would not read there", () => {
+    for (const { name, scheme, c, own } of schemes)
+      for (const [moved, from] of [["popover-muted", "muted-foreground"], ["popover-destructive", "destructive"]] as const)
+        expect(own[moved] === c[from], `${name} ${scheme} ${moved}`).toBe(floatContrast(c[from], c.popover, "menu", scheme) >= 4.5);
+    // Without the move some would fail: the measure sees them.
+    expect(schemes.some(({ c, scheme }) => floatContrast(c["muted-foreground"], c.popover, "menu", scheme) < 4.5)).toBe(true);
+    expect(schemes.some(({ c, scheme }) => floatContrast(c.destructive, c.popover, "menu", scheme) < 4.5)).toBe(true);
+  });
+
+  it("lets the page show through, more in a tooltip than in a menu, and softens it first", () => {
+    for (const { name, scheme, c } of schemes) {
+      const spread = (kind: "tooltip" | "menu") => contrast(floatOver(c.popover, "#ffffff", kind, scheme), floatOver(c.popover, "#000000", kind, scheme));
+      expect(spread("tooltip"), `${name} ${scheme}`).toBeGreaterThan(spread("menu"));
+      expect(spread("menu"), `${name} ${scheme}`).toBeGreaterThan(1.1);
+    }
+    // contrast(0.4) brings black and white to 30 % and 70 %, then each scheme's brightness() to its own tones (in the
+    // light one 42 % and 98 %, in the dark one 13.5 % and 31.5 %); saturate() leaves a grey as it is.
+    for (const [scheme, from, to] of [["light", "#000000", "#6b6b6b"], ["light", "#ffffff", "#fafafa"], ["dark", "#000000", "#222222"], ["dark", "#ffffff", "#505050"]] as const)
+      expect(contrast(filtered(from, scheme), to), `${scheme} ${from}`).toBeLessThan(1.02);
+    for (const { name, scheme, own } of schemes)
+      expect(own["float-filter"], `${name} ${scheme}`).toBe(`blur(${FLOAT.blur}px) contrast(${FLOAT.contrast}) brightness(${FLOAT.brightness[scheme]}) saturate(${FLOAT.saturate})`);
   });
 });
 

@@ -239,8 +239,13 @@ export const SupportOverview = z.object({
 });
 export type SupportOverview = z.infer<typeof SupportOverview>;
 
-/** POST /v1/platform/support-grants/{id}/enter: the support session's token, shown once (a bearer for /v1/admin). */
-export const SupportSessionStarted = z.object({ token: z.string(), expiresAt: Timestamp, grant: SupportGrant });
+/**
+ * POST /v1/platform/support-grants/{id}/enter. `token`: the support session's, shown once (a bearer for /v1/admin), for an
+ * operator whose own session is in Authorization. `session`: its public id. An operator whose session is in the browser's
+ * cookie gets no token (1.0.57): the new tab names `session` in CONSOLE_SESSION_HEADER, which opens nothing without that
+ * operator's own cookie.
+ */
+export const SupportSessionStarted = z.object({ token: z.string().optional(), session: Id, expiresAt: Timestamp, grant: SupportGrant });
 export type SupportSessionStarted = z.infer<typeof SupportSessionStarted>;
 
 /** GET /v1/admin/me/support-session, inside a support session: what the console's banner says (leaving: POST /v1/admin/logout). */

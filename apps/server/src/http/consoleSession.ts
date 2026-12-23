@@ -1,15 +1,19 @@
 /**
- * The console's session in the browser, the HTTP side (ADR 0008; only with CONSOLE_PREVIEW): the cookie, the checks
- * every request with it passes, and confirming again. The rows are in auth/cookieSession.ts, the routes in
- * routes/consoleSession.ts.
+ * The console's session in the browser, the HTTP side (ADR 0008; only where the new console is served, newConsoleOn):
+ * the cookie, the checks every request with it passes, and confirming again. The rows are in auth/cookieSession.ts, the
+ * routes in routes/consoleSession.ts and, for a sign-in, routes/signIn.ts.
  *
  * - The cookie: `__Host-ga_console` on an https PUBLIC_BASE_URL (host-only, Secure, Path=/: no other host name of the
  *   domain can set it), `ga_console` over http; HttpOnly, SameSite=Strict, no Max-Age. The server reads only the name
- *   that fits its own address, and only where named here: /v1/admin without Authorization, the probe, the hand-over and
- *   the key sign-in. Two cookies of that name in one request are refused (which one is ours cannot be told).
+ *   that fits its own address, and only where named here: /v1/admin and /v1/platform without Authorization, the probe,
+ *   and the calls that set it (a sign-in from the new console, the hand-over, the key sign-in). Two cookies of that name
+ *   in one request are refused (which one is ours cannot be told).
  * - Every request with it: from the console's own pages (the console header; Sec-Fetch-Site same-origin and Origin
  *   equal to PUBLIC_BASE_URL's when sent), alive, and naming its session's public id (else 409 session_changed, so a
  *   tab left on one account cannot write into another). Its answers are never stored by a cache.
+ * - An operator's tab inside a customer's console names its support session there instead (`sps_`, a registered prefix):
+ *   the caller is then that support session, found from the name and the cookie's own session together. The name is not a
+ *   credential: with another person's cookie, or none, it opens nothing.
  * - Calls that set it are stricter: POST, JSON only, Origin present and equal. In production none is made on a plain
  *   http address other than this machine's (403 https_required): without Secure and the prefix, the cookie could be read
  *   on the network and set by another host of the same site.
@@ -23,6 +27,7 @@ import { bodyDigest, findCookieSession, proofTarget, restoreProof, takeProof, ty
 import type { AccountRow } from "../auth/signIn.js";
 import { ApiError, badRequest, forbidden } from "../lib/errors.js";
 import { keyActor, personActor } from "../auth/permissions.js";
+import { namedSessionFor } from "../platform/hooks.js";
 import { platformRoleOf } from "../platform/organization.js";
 import { isJsonType } from "./define.js";
 import type { AppEnv, Services } from "./env.js";
@@ -37,14 +42,27 @@ export const publicOrigin = (cfg: Pick<Config, "PUBLIC_BASE_URL">): string => ne
 export const cookieSessionsRefused = (cfg: Pick<Config, "PUBLIC_BASE_URL" | "NODE_ENV">): boolean =>
   cfg.NODE_ENV === "production" && !secureAddress(cfg) && !isLocalAddress(cfg.PUBLIC_BASE_URL);
 
+/**
+ * A part of a Cookie header without the white space around it: the space and the tab, as the standard writes it (RFC 6265,
+ * section 5.2). Every other character is part of the name or the value, unlike for `trim()`.
+ */
+function unspaced(part: string): string {
+  const space = (at: number) => part[at] === " " || part[at] === "\t";
+  let from = 0;
+  let to = part.length;
+  while (from < to && space(from)) from++;
+  while (to > from && space(to - 1)) to--;
+  return part.slice(from, to);
+}
+
 /** Every value of the cookie `name` in a Cookie header, in order (a planted second one included). */
 export function cookieValues(header: string | undefined, name: string): string[] {
   if (!header || !header.includes(name)) return [];
   const out: string[] = [];
   for (const part of header.split(";")) {
     const eq = part.indexOf("=");
-    if (eq < 0 || part.slice(0, eq).trim() !== name) continue;
-    let v = part.slice(eq + 1).trim();
+    if (eq < 0 || unspaced(part.slice(0, eq)) !== name) continue;
+    let v = unspaced(part.slice(eq + 1));
     if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
     out.push(v);
   }
@@ -131,7 +149,7 @@ export function confirmWith(session: Pick<CookieSession, "method">, account: Pic
   return account.password_hash ? ["password"] : [];
 }
 
-/** How the console describes a cookie session (probe, hand-over, key sign-in, session_changed). */
+/** How the console describes a cookie session (probe, sign-in, hand-over, key sign-in, session_changed). */
 export function sessionInfo(cfg: Pick<Config, "CONSOLE_IDLE_MINUTES">, s: CookieSession, account: Pick<AccountRow, "password_hash" | "totp_secret_enc" | "has_passkey"> | null): ConsoleSessionInfo {
   return {
     id: s.publicId,
@@ -154,7 +172,18 @@ export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: st
   fromConsolePage(c, publicOrigin(s.cfg));
   const session = await findCookieSession(s.sql, token, s.cfg.CONSOLE_IDLE_MINUTES);
   if (!session) throw sessionEnded();
-  if (c.req.header(CONSOLE_SESSION_HEADER) !== session.publicId) {
+  const name = c.req.header(CONSOLE_SESSION_HEADER);
+  const named = name ? namedSessionFor(name) : null;
+  if (name && named) {
+    // The caller is the support session alone: neither the operator's account nor their session (sign out, confirm).
+    const actor = await named(s, name, session);
+    c.set("tenantId", actor.tenantId);
+    c.set("actor", actor);
+    await next();
+    noStoreOnResponse(c);
+    return;
+  }
+  if (name !== session.publicId) {
     // Signed in again (another person or organization, or the same one) in another tab: this tab learns who is here now.
     const info = sessionInfo(s.cfg, session, session.userId ? await account(session.userId) : null);
     throw new ApiError(ErrorCode.Conflict, "this browser is signed in to another session now", { reason: "session_changed", session: info });

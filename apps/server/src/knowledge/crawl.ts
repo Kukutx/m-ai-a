@@ -107,13 +107,46 @@ export function robotsRuleMatches(rule: string, path: string): boolean {
   return anchored ? path.length - tail.length >= at && path.endsWith(tail) : path.indexOf(tail, at) >= 0;
 }
 
-/** Longest matching rule wins; Allow wins a tie (RFC 9309). */
+/** Each site's rules once, the longest first and Allow before a Disallow of the same length. */
+const ORDERED = new WeakMap<Robots, { rule: string; allow: boolean }[]>();
+function orderedRules(robots: Robots): { rule: string; allow: boolean }[] {
+  let rules = ORDERED.get(robots);
+  if (!rules) {
+    const of = (list: string[], allow: boolean) => [...new Set(list)].map((rule) => ({ rule, allow }));
+    // The sort keeps the order of rules of one length.
+    rules = [...of(robots.allow, true), ...of(robots.disallow, false)].sort((a, b) => b.rule.length - a.rule.length);
+    ORDERED.set(robots, rules);
+  }
+  return rules;
+}
+
+/** Longest matching rule wins; Allow wins a tie (RFC 9309). A path no rule matches is allowed. */
 export function robotsAllows(robots: Robots, pathAndQuery: string): boolean {
-  let best = -1;
-  let allowed = true;
-  for (const r of robots.disallow) if (r.length > best && robotsRuleMatches(r, pathAndQuery)) [best, allowed] = [r.length, false];
-  for (const r of robots.allow) if (r.length >= best && robotsRuleMatches(r, pathAndQuery)) [best, allowed] = [r.length, true];
-  return allowed;
+  return orderedRules(robots).find((r) => robotsRuleMatches(r.rule, pathAndQuery))?.allow ?? true;
+}
+
+/**
+ * For a long loop: a function that gives a promise to wait for when the loop has worked for `ms` since the last one
+ * (the event loop's turn), else null.
+ */
+export function pauses(ms = 20): () => Promise<void> | null {
+  let since = performance.now();
+  return () => {
+    if (performance.now() - since < ms) return null;
+    return new Promise((resolve) =>
+      setImmediate(() => {
+        since = performance.now();
+        resolve();
+      }),
+    );
+  };
+}
+
+/** Takes the query parameters whose name fits `names` out of an address; one without any keeps its exact spelling. */
+export function dropParams(u: URL, names: RegExp): void {
+  const params = [...u.searchParams];
+  const kept = params.filter(([k]) => !names.test(k));
+  if (kept.length < params.length) u.search = new URLSearchParams(kept).toString();
 }
 
 /** One spelling per page: no fragment, no tracking parameters. Null for non-web links. */
@@ -126,7 +159,7 @@ export function normalizeUrl(href: string, base?: string): string | null {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   u.hash = "";
-  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+  dropParams(u, TRACKING);
   return u.toString();
 }
 
@@ -251,26 +284,37 @@ export async function crawl(
 ): Promise<{ visited: number; more: boolean }> {
   const concurrency = o.concurrency ?? 4;
   const queued = new Set<string>();
+  const pause = pauses();
   /** The addresses of `urls` not queued yet that the crawl may visit, in order; at most 5 times maxPages are kept. */
-  const enqueue = (urls: (string | null)[]): string[] => {
+  const enqueue = async (urls: (string | null)[]): Promise<string[]> => {
     const level: string[] = [];
     for (const u of urls) {
+      const turn = pause();
+      if (turn) await turn;
       if (!u || queued.has(u) || queued.size >= o.maxPages * 5 || !o.accept(u)) continue;
       queued.add(u);
       level.push(u);
     }
     return level;
   };
-  let level = enqueue(seeds.map((s) => normalizeUrl(s)));
+  let level = await enqueue(seeds.map((s) => normalizeUrl(s)));
   let visited = 0;
   while (level.length) {
     const batch = level.slice(0, o.maxPages - visited);
     const links = await visitAll(batch, concurrency, visit);
     visited += batch.length;
     if (batch.length < level.length) return { visited, more: true };
+    const found = new Set<string>();
+    for (const [i, url] of batch.entries()) {
+      for (const l of links[i]!) {
+        const turn = pause();
+        if (turn) await turn;
+        const u = normalizeUrl(l, url);
+        if (u) found.add(u);
+      }
+    }
     // Code-unit order, the same on every server whatever its locale.
-    const found = [...new Set(batch.flatMap((url, i) => links[i]!.map((l) => normalizeUrl(l, url))))].filter((u): u is string => !!u).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    level = enqueue(found);
+    level = await enqueue([...found].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     if (visited >= o.maxPages) return { visited, more: level.length > 0 };
   }
   return { visited, more: false };

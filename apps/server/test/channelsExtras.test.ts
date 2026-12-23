@@ -1059,6 +1059,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       await admin("POST", `/conversations/${t.conv}/release`, { resolve: true }, 200);
       await during(w, t.id, [msg("+391096", "What does the permit cost?")]);
       await waitFor(() => t.texts().length >= 4, 10_000, "the answer");
+      // A text is marked as sent once the provider has answered.
+      await s.channels!.idle();
       expect(t.texts()).toEqual([...both, T.closed, "Answer to: What does the permit cost?"]);
       expect(await left(t.id)).toEqual([]);
     });

@@ -141,7 +141,7 @@ const LISTS = {
   assistants: ["Edit", "History", "Delete"],
   // Both lists begin with Edit (1.0.56).
   widgets: ["Edit", "Embed", "Pause"],
-  webhooks: ["Edit", "Send test", "Deliveries", "Delete"],
+  webhooks: ["Edit", "Send a test", "Deliveries", "Delete"],
 };
 
 for (const [width, height] of [

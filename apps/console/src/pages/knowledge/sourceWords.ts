@@ -5,6 +5,7 @@
  */
 import type { KnowledgeSource, SourceSyncError } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
+import { unparted } from "@m-ai-a/ui/lib/moment";
 import { isOne } from "../../words";
 
 type Words = Pick<I18n, "t" | "lang">;
@@ -65,7 +66,7 @@ export function shortWhen(lang: string, iso: string | null | undefined, now = ne
   const days = Math.round((dayOf(now) - dayOf(d)) / 86_400_000);
   if (days === 0 || days === 1) {
     const day = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-days, "day");
-    return `${day}, ${d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`;
+    return unparted(`${day}, ${d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`);
   }
   return d.toLocaleDateString(lang, { year: "numeric", month: "numeric", day: "numeric" });
 }

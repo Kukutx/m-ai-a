@@ -1,4 +1,5 @@
 {
+  "“{0}”": "«{0}»",
   "Group {0}": "Gruppo {0}",
   "{0} without an answer": "{0} senza risposta",
   "{0} rated down": "{0} valutate negativamente",
@@ -44,6 +45,7 @@
   "Top questions": "Domande più frequenti",
   "No questions yet.": "Ancora nessuna domanda.",
   "Add to suggested questions": "Aggiungi alle domande suggerite",
+  "A question added to the suggested ones shows on the chat's start screen.": "Una domanda aggiunta a quelle suggerite compare nella schermata iniziale della chat.",
   "Added to suggested questions": "Aggiunta alle domande suggerite",
   "Searches without results ({0} of {1} searches)": "Ricerche senza risultati ({0} su {1} ricerche)",
   "Queries typed in a search box using the search API that matched no knowledge.": "Ricerche fatte in un campo di ricerca collegato all'API di ricerca che non hanno trovato contenuti.",

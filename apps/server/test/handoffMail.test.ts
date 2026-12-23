@@ -255,6 +255,26 @@ describe.skipIf(!DB)("e-mail to the office (postgres)", () => {
     expect(mail.sent).toHaveLength(2);
   });
 
+  it("names the console while the organization still has the first setup's name: the test e-mail and the notice", async () => {
+    await sql`UPDATE tenants SET name = 'Default' WHERE id = ${tenantId}`;
+    try {
+      await setAddresses(["ufficio@example.org"]);
+      expect(await admin("POST", "/handoff-mail/test", undefined, 200)).toEqual({ sent: 1, failed: 0 });
+      await waiting();
+      await pass(GATHER_SECONDS + 1);
+      expect(await round()).toBe(1);
+      expect(mail.sent).toHaveLength(2);
+      for (const m of mail.sent) {
+        expect(`${m.subject}\n${m.text}`).toContain("M-AI-A");
+        expect(`${m.subject}\n${m.text}`).not.toContain("Default");
+      }
+    } finally {
+      await sql`UPDATE tenants SET name = 'Ufficio di prova' WHERE id = ${tenantId}`;
+      // This file's visitors share one address: this one does not count towards its hourly limit for the tests after.
+      await sql`DELETE FROM rate_limits`;
+    }
+  });
+
   it("sends nothing while someone who answers has the console open", async () => {
     await setAddresses(["ufficio@example.org"]);
     await online(true);

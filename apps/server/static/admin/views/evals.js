@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, helpLine, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -18,7 +18,7 @@ const OUTCOMES = { answer: tx("Answer"), refuse: tx("Refuse"), handoff: tx("Hand
 const CHECKS = { must_include: tx("Must include"), must_not_include: tx("Must not include"), sources: tx("Must cite"), outcome: tx("Expected behavior"), judge: tx("Reference answer") };
 
 export async function evals(main) {
-  const id = location.hash.split(/[/?]/)[2];
+  const id = encodeURIComponent(location.hash.split(/[/?]/)[2] ?? "");
   if (id) return evalSuite(main, id);
   const [suites, assistantsList] = await Promise.all([api("GET", "/evals"), api("GET", "/assistants")]);
   const names = new Map(assistantsList.map((a) => [a.id, a.name]));
@@ -383,7 +383,7 @@ async function evalSuite(main, id) {
                 })
               : null,
           ),
-          h("p", { class: "muted small", text: tx("Runs answer every question like a visitor would (no conversations are stored; actions, MCP and page tools never run) and use model tokens. Pick an earlier version to check whether a change helped, or another assistant to compare a changed copy on the same questions.") }),
+          helpLine(tx("A run answers every question as for a visitor and uses model tokens."), tx("No conversations are stored; actions, MCP and page tools never run. Pick an earlier version to check whether a change helped, or another assistant to compare a changed copy on the same questions.")),
           runMsg,
         )
       : "",

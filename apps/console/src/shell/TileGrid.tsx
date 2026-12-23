@@ -2,7 +2,7 @@
  * A row of figure tiles that never leaves an empty cell, as the classic console's rows of figures: as many tiles to a
  * row as fit at 11rem each in the grid's own width (the side menu, a dialog and the text size all count, not the
  * screen), at most eight, then rows as even as they can be with the fuller rows first (five where four fit: 3 + 2;
- * seven where three fit: 3 + 2 + 2). `least`: the fewest tiles to a row however narrow the grid. The tiles of a row are
+ * seven where three fit: 3 + 2 + 2). `least`: the fewest tiles to a row, unless their words would not fit. The tiles of a row are
  * equally tall (app.css, .tile-grid), and their names and values line up (evenTiles).
  */
 import * as React from "react";
@@ -20,9 +20,17 @@ export function tilePlan(n: number, fit: number): number[] {
   return Array.from({ length: n }, (_, i) => (i < fuller ? small + 1 : small));
 }
 
-/** How many tiles at least `tile` wide fit in `width` with `gap` between them: at least `least`, at most eight. */
+/** The part of its least width a tile keeps where `least` holds more to a row than fit: 7.25 of its 11rem, the room of a
+ *  long name («Soddisfazione») in the smaller padding (app.css). */
+const HELD = 7.25 / TILE;
+
+/**
+ * How many tiles at least `tile` wide fit in `width` with `gap` between them: at least `least` while each keeps the room
+ * of a long word (not on a phone with the text at 150 % or more), at most eight.
+ */
 export function tilesThatFit(width: number, tile: number, gap: number, least = 1): number {
-  return Math.max(1, least, Math.min(MOST, Math.floor((width + gap) / (tile + gap))));
+  const held = width >= least * tile * HELD + (least - 1) * gap ? least : 1;
+  return Math.max(1, held, Math.min(MOST, Math.floor((width + gap) / (tile + gap))));
 }
 
 /** Sets each tile's columns (--cols, app.css) from the grid's width, for tiles at least `tile` rem wide. */

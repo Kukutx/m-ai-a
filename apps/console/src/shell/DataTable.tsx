@@ -20,6 +20,7 @@ import * as React from "react";
 import { ChevronDown } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { cn } from "@m-ai-a/ui/lib/utils";
+import { AroundEnd } from "./AroundEnd";
 
 export interface Column<T> {
   head: string;
@@ -260,43 +261,54 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
       {c.cell(row)}
     </div>
   ));
+  const said = (className: string) => (
+    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground [&_:is(a,button)]:relative [&_:is(a,button)]:z-10", WRAPS, className)}>
+      {glances.map(({ c, node }) => (
+        <div key={c.head} className="min-w-0">
+          {node}
+        </div>
+      ))}
+    </div>
+  );
   return (
     <li>
-      {/* The name and the arrow or the menu on a line, what is said of the row under both, as wide as the row. */}
-      <div className={cn("relative isolate flex min-h-11 flex-wrap items-start gap-x-2 gap-y-1 px-4 py-3", folds && "has-[>button:active]:bg-muted/50")}>
-        <div
-          id={`${id}-name`}
-          className={cn(
-            "min-w-0 flex-1 break-words",
-            folds && "[&_:is(a,button)]:relative [&_:is(a,button)]:z-10",
-            folds && !open && "[&>:not(:first-child)]:hidden [&>div:first-child>:not(:first-child)]:hidden",
-          )}
-        >
-          {first.cell(row)}
-        </div>
-        {folds ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-labelledby={`${id}-name`}
-            onClick={() => setOpen(!open)}
-            className="-my-1.5 -me-2 grid size-9 shrink-0 place-items-center text-muted-foreground outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
-          >
-            <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
-          </button>
-        ) : (
-          menu
-        )}
-        {glances.length ? (
-          <div className={cn("flex min-w-0 basis-full flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground [&_:is(a,button)]:relative [&_:is(a,button)]:z-10", WRAPS)}>
-            {glances.map(({ c, node }) => (
-              <div key={c.head} className="min-w-0">
-                {node}
-              </div>
-            ))}
+      {/* The name and the arrow on a line, what is said of the row under both, as wide as the row. A menu stands beside
+          both (AroundEnd.tsx). */}
+      {!folds && menu.length && glances.length ? (
+        <AroundEnd className="relative isolate px-4 py-3" end={menu}>
+          <div id={`${id}-name`} className="break-words">
+            {first.cell(row)}
           </div>
-        ) : null}
-      </div>
+          {said("mt-1 w-max max-w-full")}
+        </AroundEnd>
+      ) : (
+        <div className={cn("relative isolate flex min-h-11 flex-wrap items-start gap-x-2 gap-y-1 px-4 py-3", folds && "has-[>button:active]:bg-muted/50")}>
+          <div
+            id={`${id}-name`}
+            className={cn(
+              "min-w-0 flex-1 break-words",
+              folds && "[&_:is(a,button)]:relative [&_:is(a,button)]:z-10",
+              folds && !open && "[&>:not(:first-child)]:hidden [&>div:first-child>:not(:first-child)]:hidden",
+            )}
+          >
+            {first.cell(row)}
+          </div>
+          {folds ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-labelledby={`${id}-name`}
+              onClick={() => setOpen(!open)}
+              className="-my-1.5 -me-2 grid size-9 shrink-0 place-items-center text-muted-foreground outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+            >
+              <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
+            </button>
+          ) : (
+            menu
+          )}
+          {glances.length ? said("min-w-0 basis-full") : null}
+        </div>
+      )}
       {(folds && open) || (!folds && shown.length) ? (
         <div className={cn("px-4 pb-4", folds && "animate-in duration-150 fade-in motion-reduce:animate-none")}>
           <dl className={cn("flex flex-col gap-1.5 text-sm", WRAPS)}>

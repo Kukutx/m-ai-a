@@ -13,12 +13,13 @@ import { SecondFactors } from "../../auth/secondFactor.js";
 import { requestMeta, secondFactorRequired, type AccountRow } from "../../auth/signIn.js";
 import { sha256 } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { iso, isoOrNull } from "../../lib/time.js";
 import { confirmWith } from "../consoleSession.js";
 import { actorName, param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { manageable, signInResetAllowed } from "./accounts.js";
-import { passwordsOff, signIns } from "./signIn.js";
+import { answerStep, NEW_CONSOLE, passwordsOff, signIns, signInMeta } from "./signIn.js";
 
 const TAG = "Console sign-in";
 const ME = "Admin: my account";
@@ -40,59 +41,59 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/auth/second-factor", tag: TAG, summary: "Finish a password sign-in with a code",
       description:
         "`code`: 6 digits from the authenticator app, or a recovery code (`xxxx-xxxx-xxxx`, used up). `401 code_wrong`; after 5 wrong codes, " +
-        "or 5 minutes, `410 pending_expired` (sign in again). `429 held` with Retry-After after too many wrong codes from this address.",
+        "or 5 minutes, `410 pending_expired` (sign in again). `429 held` with Retry-After after too many wrong codes from this address. " + NEW_CONSOLE,
       auth: "none", body: SecondFactorCode, response: { status: 200, schema: SignInStep },
     },
-    async (c, { body }) => c.json(await factors.secondFactor(body.pending, body.code, requestMeta(c))));
+    (c, { body }) => answerStep(c, s.cfg, (meta) => factors.secondFactor(body.pending, body.code, meta)));
 
   route(app, {
       method: "post", path: "/auth/setup/totp", tag: TAG, summary: "Start setting up an authenticator app at sign-in",
       description: "For a `setup` sign-in. Returns the secret (for typing), its `otpauth://` address and a QR code (SVG data URL); confirm with one code.",
       auth: "none", body: SetupPending, response: { status: 200, schema: TotpSetup },
     },
-    async (c, { body }) => c.json(await factors.setupTotp(body.pending, requestMeta(c))));
+    async (c, { body }) => c.json(await factors.setupTotp(body.pending, signInMeta(c, s.cfg))));
 
   route(app, {
       method: "post", path: "/auth/setup/totp/confirm", tag: TAG, summary: "Confirm the authenticator app and finish signing in",
       description: "Answers `next: done` with a session and `recoveryCodes` (shown once).",
       auth: "none", body: TotpConfirm.extend({ pending: SetupPending.shape.pending }), response: { status: 200, schema: SignInStep },
     },
-    async (c, { body }) => c.json(await factors.confirmSetupTotp(body.pending, body.code, requestMeta(c))));
+    (c, { body }) => answerStep(c, s.cfg, (meta) => factors.confirmSetupTotp(body.pending, body.code, meta)));
 
   route(app, {
       method: "post", path: "/auth/setup/postpone", tag: TAG, summary: "Set up the second factor later",
       description: "Only for a sign-in with `postponable: true` (an owner or admin promoted less than 7 days ago); `403 not_postponable` otherwise.",
       auth: "none", body: SetupPending, response: { status: 200, schema: SignInStep },
     },
-    async (c, { body }) => c.json(await factors.postpone(body.pending, requestMeta(c))));
+    (c, { body }) => answerStep(c, s.cfg, (meta) => factors.postpone(body.pending, meta)));
 
   route(app, {
       method: "post", path: "/auth/passkey/options", tag: TAG, summary: "A challenge for signing in with a passkey",
       description: "For a `second-factor` sign-in whose `methods` include `passkey`. Pass the answer to the browser's WebAuthn API (`navigator.credentials.get`).",
       auth: "none", body: SetupPending, response: { status: 200, schema: WebAuthnJSON },
     },
-    async (c, { body }) => c.json(await factors.passkeyOptions(body.pending, requestMeta(c))));
+    async (c, { body }) => c.json(await factors.passkeyOptions(body.pending, signInMeta(c, s.cfg))));
 
   route(app, {
       method: "post", path: "/auth/passkey", tag: TAG, summary: "Finish a password sign-in with a passkey",
       description: "`response`: the browser's answer as JSON. Each challenge works once. Counts like a code (`401 code_wrong`, `410 pending_expired`, `429 held`).",
       auth: "none", body: PasskeySignIn, response: { status: 200, schema: SignInStep },
     },
-    async (c, { body }) => c.json(await factors.passkeySignIn(body.pending, body.response as unknown as AuthenticationResponseJSON, requestMeta(c))));
+    (c, { body }) => answerStep(c, s.cfg, (meta) => factors.passkeySignIn(body.pending, body.response as unknown as AuthenticationResponseJSON, meta)));
 
   route(app, {
       method: "post", path: "/auth/setup/passkey/options", tag: TAG, summary: "Start setting up a passkey at sign-in",
       description: "For a `setup` sign-in. Pass the answer to `navigator.credentials.create`.",
       auth: "none", body: SetupPending, response: { status: 200, schema: WebAuthnJSON },
     },
-    async (c, { body }) => c.json(await factors.setupPasskeyOptions(body.pending, requestMeta(c))));
+    async (c, { body }) => c.json(await factors.setupPasskeyOptions(body.pending, signInMeta(c, s.cfg))));
 
   route(app, {
       method: "post", path: "/auth/setup/passkey", tag: TAG, summary: "Add the passkey and finish signing in",
       description: "Answers `next: done` with a session and `recoveryCodes` (shown once).",
       auth: "none", body: PasskeySetup, response: { status: 200, schema: SignInStep },
     },
-    async (c, { body }) => c.json(await factors.setupPasskey(body.pending, body.response as unknown as RegistrationResponseJSON, body.name, requestMeta(c))));
+    (c, { body }) => answerStep(c, s.cfg, (meta) => factors.setupPasskey(body.pending, body.response as unknown as RegistrationResponseJSON, body.name, meta)));
 
   // ------------------------------------------------------------------ My account
   /** The signed-in person's account; admin keys have none. */
@@ -166,7 +167,8 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const a = await withPassword(c);
-      await factors.changePassword(a, body.current, body.password, c.get("consoleToken"), requestMeta(c), (p) => passwordRule(p, { email: a.email, organisation: a.tenant_name }), {
+      const organisation = await organizationForPeople(s.sql, { id: a.tenant_id, name: a.tenant_name });
+      await factors.changePassword(a, body.current, body.password, c.get("consoleToken"), requestMeta(c), (p) => passwordRule(p, { email: a.email, organisation }), {
         code: body.code,
         ...strict(c, a),
       });
