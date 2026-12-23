@@ -173,6 +173,19 @@ The tests and the comparison with reference answers need a language model; with 
 | The person sees an odd name | **Your name in replies** was left with an unwanted value | Correct the field before the next reply; for a team name, set **Team name people see** in the assistant |
 | A resolved request is back in **Waiting** | The visitor asked for a person again, or someone pressed **Hand back to assistant** (which puts it back in the queue) | Normal; use **Resolve** to close |
 
+### I get no notifications
+
+This is about the notifications of the computer or the phone when a request comes. Send a test and see what happens:
+
+1. **Send the test.** Open **My account**, or the bell beside the list's title in the **Inbox**, and press **Send a test**. If you find **Turn on notifications** instead, they are off on this device: press it and allow them when the browser asks. They apply to that device and that browser only. If the panel is not there, your role does not answer requests.
+2. **The console says that the browser blocks notifications.** Press the icon beside the page's address, allow notifications for this site and try again.
+3. **The test was sent but you do not see it.** The computer holds it back. In Windows open **Settings → System → Notifications**: they must be on, for your browser too, and **Do not disturb** must be off. On a Mac open **System Settings → Notifications** and allow them for the browser, then check that no **Focus** (such as **Do Not Disturb**) is on.
+4. **The console says that the test did not reach the device.** The network may block the browser's notification service: ask the IT office. Meanwhile notifications come while the console is open in a tab.
+5. **The test arrives, but requests do not when the browser is closed.** You can close the console's tab, not the whole browser: in Windows, with Chrome or Edge closed completely the notifications stop, unless the browser's system settings let background apps keep running after it is closed. On a computer the organisation manages, the IT office may have locked that setting: it decides.
+6. **The test arrives, but some requests are missing.** You get only those of the channels you follow. While you look at the console, a short message at the bottom, or the list itself, says it instead of a notification.
+
+If you cannot keep the browser open, turn on **E-mail me about requests I have not opened** in **My account** (where the server sends e-mail).
+
 ## Console
 
 | Symptom | Likely cause | What to do |

@@ -173,6 +173,19 @@ I test e il confronto con le risposte di riferimento hanno bisogno di un modello
 | La persona vede un nome strano | In **Il tuo nome nelle risposte** è rimasto un valore indesiderato | Correggi il campo prima della risposta successiva; per un nome di ufficio, imposta **Nome del team mostrato alle persone** nell'assistente |
 | Una richiesta risolta è tornata in **In attesa** | Il visitatore ha chiesto di nuovo un operatore, oppure qualcuno ha premuto **Restituisci all'assistente** (che la rimette in coda) | È normale; per chiuderla usa **Segna come risolta** |
 
+### Non mi arrivano le notifiche
+
+Vale per le notifiche del computer o del telefono quando arriva una richiesta. Fai una prova e guarda che cosa succede:
+
+1. **Fai la prova.** Apri **Il mio account**, oppure la campanella accanto al titolo dell'elenco in **Richieste all'operatore**, e premi **Invia una prova**. Se al suo posto trovi **Attiva le notifiche**, su questo dispositivo sono spente: premilo e, quando il browser lo chiede, consenti. Valgono solo per quel dispositivo e per quel browser. Se il riquadro non c'è, il tuo ruolo non risponde alle richieste.
+2. **La console dice che il browser blocca le notifiche.** Premi l'icona accanto all'indirizzo della pagina, consenti le notifiche per questo sito e riprova.
+3. **La prova risulta inviata ma non la vedi.** La trattiene il computer. In Windows apri **Impostazioni → Sistema → Notifiche**: devono essere attive, anche per il tuo browser, e **Non disturbare** deve essere spento. Su un Mac apri **Impostazioni di Sistema → Notifiche** e consentile al browser, poi controlla che nessuna **Full immersion** (per esempio **Non disturbare**) sia attiva.
+4. **La console dice che la prova non ha raggiunto il dispositivo.** La rete può bloccare il servizio di notifiche del browser: chiedi all'ufficio informatico. Nel frattempo le notifiche arrivano finché la console è aperta in una scheda.
+5. **La prova arriva, ma le richieste no quando il browser è chiuso.** Puoi chiudere la scheda della console, non tutto il browser: in Windows, quando Chrome o Edge sono chiusi del tutto le notifiche si fermano, a meno che nelle impostazioni di sistema del browser sia attiva la voce che lascia le app in funzione in background dopo la chiusura. Su un computer dell'ente la può avere bloccata l'ufficio informatico: decide lui.
+6. **La prova arriva, ma mancano alcune richieste.** Ricevi solo quelle dei canali che segui. Mentre guardi la console lo dice un breve messaggio in basso, o l'elenco stesso, al posto della notifica.
+
+Se non puoi tenere aperto il browser, attiva **Inviami un'e-mail per le richieste che non ho aperto**, in **Il mio account** (se il server invia e-mail).
+
 ## Console
 
 | Sintomo | Causa probabile | Che cosa fare |

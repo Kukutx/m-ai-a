@@ -352,8 +352,8 @@ export function alertsPanel({ onChange = () => {} } = {}) {
     const on = alertsOn();
     const blocked = blockedText();
     const status = on
-      ? h("p", {}, h("strong", { text: tx("Notifications are on for this device.") }), " ", pushActive() ? tx("They come also with the console closed, while you stay signed in here.") : tx("They come while the console is open in a tab."))
-      : h("p", { class: "muted", text: tx("A notification on this device when a request comes, or the person writes in a request you handle, also with the console closed. It never shows what anyone wrote.") });
+      ? h("p", {}, h("strong", { text: tx("Notifications are on for this device.") }), " ", pushActive() ? tx("They come also with the console's tab closed, while you stay signed in here. With the browser closed they may not.") : tx("They come while the console is open in a tab."))
+      : h("p", { class: "muted", text: tx("A notification on this device when a request comes, or the person writes in a request you handle, also with the console's tab closed. It never shows what anyone wrote.") });
     const buttons = on
       ? h(
           "div",

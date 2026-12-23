@@ -174,7 +174,7 @@ test("with push registered but not arriving, the tab in the background still sho
   await signInAs(page, "agent");
   const site = await siteName(page);
   const dialog = await turnOn(page);
-  await expect(dialog.getByText("They come also with the console closed, while you stay signed in here.")).toBeVisible();
+  await expect(dialog.getByText("They come also with the console's tab closed, while you stay signed in here. With the browser closed they may not.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).first().click();
   await page.waitForTimeout(1500);
 
@@ -293,7 +293,7 @@ test("a subscription the browser replaced is registered again at once, though th
   await prepare(page, { push: "fake" });
   await signInAs(page, "agent");
   const dialog = await turnOn(page);
-  await expect(dialog.getByText("They come also with the console closed, while you stay signed in here.")).toBeVisible();
+  await expect(dialog.getByText("They come also with the console's tab closed, while you stay signed in here. With the browser closed they may not.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).first().click();
   const renewed = "https://push.invalid/e2e-alerts-renewed";
   const sent = [];
