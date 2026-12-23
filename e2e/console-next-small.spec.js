@@ -43,6 +43,19 @@ async function unfold(page, name) {
   if (await folded.count()) await folded.click();
 }
 
+/** The window of the verified answers, from the row's own button or, where the row has no room for it, from its menu. */
+async function openAnswers(page) {
+  await unfold(page, ANSWERS);
+  const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: ANSWERS }).filter({ visible: true }).first();
+  const button = row.getByRole("button", { name: /^Risposte: / });
+  if (await button.isVisible()) await button.click();
+  else {
+    await row.getByRole("button", { name: /^Altre azioni/ }).click();
+    await page.getByRole("menuitem", { name: "Risposte" }).click();
+  }
+  await expect(page.getByRole("dialog").getByRole("list", { name: "Risposte verificate" })).toBeVisible();
+}
+
 /** The Overview of a period with many conversations, and a source without a name of its own that failed. */
 const busyOverview = (page) =>
   page.route(/\/v1\/admin\/overview\?/, async (route) => {
@@ -105,10 +118,9 @@ for (const [width, height, text, across] of [
 
 test("844 × 390, text at 125 %: the answers' search and buttons share one line, and the list is in sight under them", async ({ page }) => {
   await open(page, "/console/knowledge", { width: 844, height: 390, text: 1.25 });
-  await page.getByRole("row").filter({ hasText: ANSWERS }).or(page.getByRole("listitem").filter({ hasText: ANSWERS })).filter({ visible: true }).first().getByRole("button", { name: /^Risposte: / }).click();
+  await openAnswers(page);
   const dialog = page.getByRole("dialog");
   const list = dialog.getByRole("list", { name: "Risposte verificate" });
-  await expect(list).toBeVisible();
   const box = async (at) => {
     const b = await at.boundingBox();
     return { ...b, middle: b.y + b.height / 2, right: b.x + b.width };
@@ -122,8 +134,39 @@ test("844 × 390, text at 125 %: the answers' search and buttons share one line,
   expect(search.width).toBeGreaterThan(220);
   expect(add.x).toBeGreaterThan(search.right + 4);
   expect(file.x).toBeGreaterThan(add.right + 4);
-  const foot = await box(dialog.locator("[data-slot=dialog-footer]"));
-  expect((await box(list)).y).toBeLessThan(foot.y);
+  // The first answer's question and its first line, at least.
+  const frame = await box(dialog);
+  expect((await box(list)).y + 60).toBeLessThan(frame.y + frame.height);
+});
+
+test("text at 125 %: the lone «Chiudi» of a window to read stands at its end on a low screen, and at its foot on a tall one", async ({ page }) => {
+  await open(page, "/console/knowledge", { width: 844, height: 390, text: 1.25 });
+  const dialog = page.getByRole("dialog");
+  const close = dialog.locator("[data-slot=dialog-footer]").getByRole("button", { name: "Chiudi", exact: true });
+  await openAnswers(page);
+  await expect(close).toBeAttached();
+  await expect(close).not.toBeInViewport();
+  await dialog.evaluate((d) => d.scrollTo(0, d.scrollHeight));
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  // The phone upright: the button is under the first rows all the while.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openAnswers(page);
+  expect(await dialog.evaluate((d) => d.scrollHeight - d.clientHeight)).toBeGreaterThan(0);
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  // Two buttons are what the window is for: in view on the low screen too.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => history.pushState({}, "", "/console/overview"));
+  await page.locator("main").getByRole("button", { name: "Esporta" }).first().click();
+  const save = dialog.getByRole("button", { name: "Scarica" });
+  await expect(save).toBeVisible();
+  expect(await dialog.evaluate((d) => d.scrollHeight - d.clientHeight)).toBeGreaterThan(0);
+  await expect(save).toBeInViewport({ ratio: 1 });
 });
 
 for (const [width, height, text] of [

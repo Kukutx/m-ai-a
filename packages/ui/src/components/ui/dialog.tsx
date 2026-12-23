@@ -206,10 +206,13 @@ function DialogFooter({
     // transparent; while more content is below the footer it takes the border colour (where the browser has
     // scroll-state queries), so nothing moves. It stays above a focused item scrolled under it (toggle-group items
     // rise to z-10 on focus). It must be a direct child of DialogContent (DESIGN.md).
+    // With one button, the «Close» of a window opened to read, it stays in view only where the header does (roomy): on a
+    // shorter screen (a phone held sideways) it would take a third of the list for what the × at the top does already, so
+    // it stands at the list's end.
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 sm:pt-[calc(--spacing(6)-var(--focus-width)-var(--focus-offset))] tall:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
+        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 sm:pt-[calc(--spacing(6)-var(--focus-width)-var(--focus-offset))] roomy:sticky tall:has-[>:nth-child(2)]:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
         className
       )}
       {...props}

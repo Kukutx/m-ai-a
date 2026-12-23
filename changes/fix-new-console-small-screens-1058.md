@@ -17,7 +17,8 @@
   line (six tiles on a laptop, two on a phone) the ring goes beside the number.
 - **The new console (preview): Knowledge's words under a figure stay inside its card** on a phone with the text at 125 %.
 - **The new console (preview): the window of verified answers on a phone held sideways** has the search and its two
-  buttons on one line, and the list in sight under them.
+  buttons on one line, and the list in sight under them. There a window's lone «Close» stands at the end of what it
+  shows, and no longer over it; the × at the top closes it too.
 - **The new console (preview): in the provider's operators an operator's two kinds of verification are read whole** on a
   phone held sideways with large text, and the roles under the list are no longer pushed down when the list arrives.
 - **The new console (preview): a window opens at its start, its title in sight,** on a phone held sideways too. The export,

@@ -352,6 +352,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
   dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
   keep it after the form and link its submit button with `form="…"`.
+- A footer with one button, the «Close» of a window opened to read, stays in view only on a screen with room for the
+  header too (`roomy`, 30rem); on a lower one it stands at the end of what is read, and the × at the top closes too.
 - A window opens at its start, its name in sight (`lib/open-focus.ts`): on a low screen the focus that its first field
   would take goes to the title when the field is further down. Only a window opened to type (`autoFocus`) opens on the
   field.
