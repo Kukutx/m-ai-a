@@ -20,6 +20,7 @@ import { BookOpen, Check, FileText, Globe, Lock, Plus, RefreshCw, Search, Users 
 import { formats } from "../../format";
 import { intoView } from "../../inView";
 import { partialRead, listWords } from "../../knowledge/syncWords";
+import { useSupport } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
@@ -50,6 +51,8 @@ export function KnowledgePage() {
   const { t } = useI18n();
   const key = useQueryKey();
   const rights = useKnowledgeRights();
+  // The test search answers as a visitor: the provider's support access does not run it.
+  const support = useSupport();
   const sources = useQuery({
     queryKey: key("sources"),
     queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }),
@@ -81,7 +84,7 @@ export function KnowledgePage() {
         actions={
           <>
             {/* Their words wrap where the screen is narrower than one (a phone at 200 % text): never wider than the page. */}
-            {assistants.data?.length ? (
+            {assistants.data?.length && !support ? (
               <Button variant="outline" wrap className="max-w-full" onClick={(e) => show({ kind: "search" }, e.currentTarget)}>
                 <Search aria-hidden="true" />
                 {t("Test search")}

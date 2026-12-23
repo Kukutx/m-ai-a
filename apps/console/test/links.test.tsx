@@ -85,6 +85,40 @@ describe("page links", () => {
   });
 });
 
+describe("inside a customer's console, with support access", () => {
+  it("links the pages it opens, without their item, says the words of the others, and shows no button that leads nowhere", async () => {
+    me.type = "support";
+    const closed = PAGES.find((p) => p.noSupport)!;
+    const root = createRootRoute({
+      component: () => (
+        <>
+          <PageLink pageId="knowledge" open="src_1">
+            The source
+          </PageLink>
+          <p>
+            <PageLink pageId={closed.id} className="underline">
+              The settings
+            </PageLink>
+          </p>
+          <PageLink pageId={closed.id} data-slot="button">
+            Open the settings
+          </PageLink>
+        </>
+      ),
+    });
+    const router = createRouter({ routeTree: root, basepath: "/console", history: createMemoryHistory({ initialEntries: ["/console/"] }) });
+    render(
+      <I18nProvider initial="en" catalogs={CATALOGS}>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
+    expect((await screen.findByRole("link", { name: "The source" })).getAttribute("href")).toBe("/console/knowledge");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByText("The settings").className).toBe("");
+    expect(screen.queryByText("Open the settings")).toBeNull();
+  });
+});
+
 describe("the menu's entries", () => {
   /** Every page of the menu and the account page, each drawn as its entry. */
   async function entries() {

@@ -34,7 +34,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
-import { EntryLink, LEAVES, useLeaves } from "../links";
+import { EntryLink, LEAVES, useLeaves, useOpens } from "../links";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
@@ -169,9 +169,12 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
       <Brand me={me} compact />
       <FrameBarLogo frame={frame} />
       <UpdateInBar />
-      <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
-        <HelpIcon className="size-4.5" aria-hidden="true" />
-      </IconButton>
+      {/* The provider's support access asks nothing of the help. */}
+      {me.type === "support" ? null : (
+        <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
+          <HelpIcon className="size-4.5" aria-hidden="true" />
+        </IconButton>
+      )}
     </header>
   );
 }
@@ -179,7 +182,7 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
 function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
   const { t } = useI18n();
   const { open, isMobile, setOpenMobile } = useSidebar();
-  const { can } = useSession();
+  const opens = useOpens();
   const leaves = useLeaves();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
@@ -189,7 +192,7 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
       </SidebarHeader>
       <SidebarContent>
         <MenuPages
-          groups={GROUPS.map((group) => ({ ...group, pages: group.pages.filter((p) => can(p.perm)) }))}
+          groups={GROUPS.map((group) => ({ ...group, pages: group.pages.filter(opens) }))}
           current={currentPageId(pathname)}
           link={(p, link) => <EntryLink page={p} folded={!open && !isMobile} {...link} />}
           note={(p) => (leaves(p) ? t(LEAVES) : null)}
@@ -197,20 +200,22 @@ function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
       </SidebarContent>
       <SidebarFooter>
         <MenuFoot className="flex-row items-stretch justify-end group-data-[collapsible=icon]:flex-col">
-          <SidebarMenuItem className="min-w-0 grow">
-            <SidebarMenuButton
-              type="button"
-              tooltip={t("Help")}
-              aria-expanded={help}
-              onClick={() => {
-                setOpenMobile(false);
-                onHelp();
-              }}
-            >
-              <HelpIcon aria-hidden="true" />
-              <span>{t("Help")}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          {me.type === "support" ? null : (
+            <SidebarMenuItem className="min-w-0 grow">
+              <SidebarMenuButton
+                type="button"
+                tooltip={t("Help")}
+                aria-expanded={help}
+                onClick={() => {
+                  setOpenMobile(false);
+                  onHelp();
+                }}
+              >
+                <HelpIcon aria-hidden="true" />
+                <span>{t("Help")}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
         </MenuFoot>
         <AccountMenu me={me} />
       </SidebarFooter>
@@ -243,7 +248,8 @@ function AccountMenu({ me }: { me: Me }) {
             <DropdownMenuLabel>
               <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
-            {!key ? (
+            {/* A key has no account of its own, and support access opens no person's. */}
+            {!key && me.type !== "support" ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>

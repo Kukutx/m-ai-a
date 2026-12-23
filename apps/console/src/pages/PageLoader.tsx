@@ -10,7 +10,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { NotLoaded } from "../lazyFile";
 import { useSessionIfAny } from "../session/session";
-import { GROUPS, currentPageId, type Page } from "../shell/nav";
+import { GROUPS, closedToSupport, currentPageId, type Page } from "../shell/nav";
 import { PageHeading } from "../shell/PageHeading";
 import { PageLoadError, loadPage, loadedPage, prefetchPage } from "./registry";
 
@@ -64,8 +64,9 @@ function PrefetchOthers() {
   React.useEffect(() => {
     if (prefetched || !session) return;
     prefetched = true;
+    const support = session.state.status === "signed-in" && session.state.me.type === "support";
     const ids = GROUPS.flatMap((g) => g.pages)
-      .filter((p) => p.built && session.can(p.perm))
+      .filter((p) => p.built && session.can(p.perm) && !(support && closedToSupport(p)))
       .map((p) => p.id);
     window.setTimeout(() => ids.forEach(prefetchPage), PREFETCH_MS);
   }, [session]);

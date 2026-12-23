@@ -107,7 +107,7 @@ describe("the menu", () => {
   it("marks built exactly the pages whose folder is there, and opens on the first built one in its own order", () => {
     for (const page of [...GROUPS.flatMap((g) => g.pages), ACCOUNT_PAGE]) expect(page.built, page.id).toBe(PAGES.has(page.id));
     // The registry lists its folders by name (insights before overview); the start page follows the menu.
-    expect(homePage((perm) => perm === "analytics:read")?.id).toBe("overview");
+    expect(homePage((page) => page.perm === "analytics:read")?.id).toBe("overview");
   });
 });
 

@@ -16,9 +16,17 @@ export interface Page {
   title: string;
   icon: LucideIcon;
   perm: string | null;
+  /** The provider's support access reads none of what it shows (the server's list, support/scopes.ts). */
+  noSupport?: boolean;
   /** Its folder is in pages/: found, not written here. */
   built: boolean;
 }
+
+/**
+ * Whether the page is closed to the provider's support access, whatever its scope: the server refuses what it reads, or it
+ * is still in the classic console, which that access does not open.
+ */
+export const closedToSupport = (page: Page): boolean => page.noSupport === true || !page.built;
 
 export interface Group {
   /** English label; null for the group without a heading. */
@@ -68,12 +76,12 @@ export const GROUPS: readonly Group[] = withBuilt([
       { id: "team", title: msg("Team and sign-in"), icon: menuIcon("team"), perm: "security:manage" },
       { id: "audit", title: msg("Audit log"), icon: menuIcon("audit"), perm: "security:manage" },
       { id: "usage", title: msg("Usage"), icon: menuIcon("usage"), perm: "analytics:read" },
-      { id: "settings", title: msg("Settings"), icon: menuIcon("settings"), perm: "security:manage" },
+      { id: "settings", title: msg("Settings"), icon: menuIcon("settings"), perm: "security:manage", noSupport: true },
     ],
   },
 ]);
 
-export const ACCOUNT_PAGE: Page = { id: "account", title: msg("My account"), icon: Activity, perm: null, built: PAGES.has("account") };
+export const ACCOUNT_PAGE: Page = { id: "account", title: msg("My account"), icon: Activity, perm: null, noSupport: true, built: PAGES.has("account") };
 
 /** The page id of an address inside the console ("/console/widgets" or the router's "/widgets"). */
 export function currentPageId(pathname: string): string {
@@ -91,9 +99,9 @@ export function findPage(id: string): { page: Page; group: Group | null } | null
   return outside ? { page: { id, ...outside, built: true }, group: null } : null;
 }
 
-/** The first page the caller may open, built pages first. */
-export function homePage(can: (perm: string | null) => boolean): Page | null {
-  const all = GROUPS.flatMap((g) => g.pages).filter((p) => can(p.perm));
+/** The first page the caller may open, built pages first (`opens`: useOpens). */
+export function homePage(opens: (page: Page) => boolean): Page | null {
+  const all = GROUPS.flatMap((g) => g.pages).filter(opens);
   return all.find((p) => p.built) ?? all[0] ?? null;
 }
 

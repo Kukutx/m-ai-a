@@ -32,6 +32,7 @@ import { csvSemicolon, formats } from "../../../format";
 import { intoView } from "../../../inView";
 import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
 import { VisitorWords } from "../../../knowledge/VisitorWords";
+import { useSupport } from "../../../links";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
@@ -366,8 +367,10 @@ function useExport(s: KnowledgeSource, disabled: boolean): { button: React.React
       return download(`/v1/admin/sources/${s.id}/answers/export?${query}`, "answers.csv");
     },
   });
+  // The provider's support access saves no file.
+  const support = useSupport();
   return {
-    button: (
+    button: support ? null : (
       <Button variant="outline" disabled={disabled || save.isPending} onClick={() => save.mutate()}>
         {save.isPending ? <Spinner aria-hidden="true" /> : <Download aria-hidden="true" />}
         {t("Export CSV")}

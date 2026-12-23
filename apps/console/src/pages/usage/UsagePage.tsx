@@ -20,6 +20,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Download } from "lucide-react";
 import { csvSemicolon, dayInZone, formats, type Formats } from "../../format";
 import { DEFAULT_PERIOD, type Period } from "../../period";
+import { useSupport } from "../../links";
 import { api, download } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
@@ -281,6 +282,7 @@ export function ExportDialog({ days }: { days: Period }) {
   const hourly = days <= USAGE_EXPORT_MAX_DAYS.hour;
   const rows = bucket === "hour" && !hourly ? "day" : bucket;
   const id = React.useId();
+  const support = useSupport();
 
   const save = async () => {
     setBusy(true);
@@ -299,6 +301,8 @@ export function ExportDialog({ days }: { days: Period }) {
     }
   };
 
+  // The provider's support access saves no file.
+  if (support) return null;
   return (
     <Dialog
       open={open}
