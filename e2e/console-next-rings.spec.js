@@ -1,6 +1,5 @@
-// Analisi's rings: small at the top right by the figure's name (as the classic tiles' icons), by its value in a tile too
-// narrow for a long word, its «?» and a ring beside them (two to a row on a phone, six on a laptop); never hidden, never
-// over the name, whose words stay whole, and never against its «?»; none on a share of 0, which reads as a radio button
+// Analisi's rings: small, at the right by the figure's value at every width, as Overview's; never hidden, never over the
+// name, whose words stay whole, and never against its «?»; none on a share of 0, which reads as a radio button
 // (pages/insights/InsightsPage.tsx).
 import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
@@ -47,8 +46,8 @@ const shares = (page) =>
   });
 
 /** What is off with each ringed figure's ring, and with the «?» after its name. */
-const rings = (page, names, byValue) =>
-  page.evaluate(({ names, byValue }) => {
+const rings = (page, names) =>
+  page.evaluate((names) => {
     const wrong = [];
     let seen = 0;
     for (const card of document.querySelectorAll("main .tile-grid [data-slot=card]")) {
@@ -76,9 +75,9 @@ const rings = (page, names, byValue) =>
           range.setEnd(n, m.index + m[0].length);
           words.push({ word: m[0], rects: [...range.getClientRects()].filter((x) => x.width) });
         }
-      const beside = byValue ? card.querySelector("[data-slot=card-title]").getBoundingClientRect() : words[0]?.rects[0];
+      const value = card.querySelector("[data-slot=card-title]").getBoundingClientRect();
       if (Math.abs(r.right - right) > 2) wrong.push(`«${title}»: ring ${Math.round(right - r.right)} px from the right`);
-      if (beside && (r.top > beside.bottom || r.bottom < beside.top)) wrong.push(`«${title}»: ring not beside ${byValue ? "the value" : "the name's first line"}`);
+      if (Math.abs((r.top + r.bottom) / 2 - (value.top + value.bottom) / 2) > 2) wrong.push(`«${title}»: ring not beside the value`);
       if (r.width > 32) wrong.push(`«${title}»: ring ${Math.round(r.width)} px wide`);
       for (const w of words) {
         if (new Set(w.rects.map((x) => Math.round(x.top))).size > 1) wrong.push(`«${title}»: «${w.word}» broken inside`);
@@ -92,22 +91,22 @@ const rings = (page, names, byValue) =>
       if (help.right > right + 0.5) wrong.push(`«${title}»: its «?» ${Math.round(help.right - right)} px over the tile's margin`);
     }
     return { seen, wrong };
-  }, { names, byValue });
+  }, names);
 
-for (const [width, height, text, by, lang] of [
-  [390, 844, 1.25, "value", "en"],
-  [360, 780, 1, "value", "it"],
-  [390, 844, 1, "value", "it"],
-  [390, 844, 1.25, "value", "it"],
-  [768, 1024, 1, "name", "en"],
-  [950, 700, 1, "name", "it"],
-  [1024, 768, 1, "name", "en"],
-  [1366, 768, 1, "name", "it"],
-  [1526, 780, 1, "value", "it"],
-  [1920, 1080, 1, "name", "en"],
-  [2576, 1354, 1, "name", "en"],
+for (const [width, height, text, lang] of [
+  [390, 844, 1.25, "en"],
+  [360, 780, 1, "it"],
+  [390, 844, 1, "it"],
+  [390, 844, 1.25, "it"],
+  [768, 1024, 1, "en"],
+  [950, 700, 1, "it"],
+  [1024, 768, 1, "en"],
+  [1366, 768, 1, "it"],
+  [1526, 780, 1, "it"],
+  [1920, 1080, 1, "en"],
+  [2576, 1354, 1, "en"],
 ]) {
-  test(`${width} px, text at ${text * 100} %, ${lang}: Analisi's rings at the right, by the ${by}`, async ({ page }) => {
+  test(`${width} px, text at ${text * 100} %, ${lang}: Analisi's rings at the right, by the value`, async ({ page }) => {
     test.setTimeout(120_000);
     const { ringed, empty: none } = WORDS[lang];
     await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
@@ -117,7 +116,7 @@ for (const [width, height, text, by, lang] of [
     await signIn(page);
     await shares(page);
     await openFromMenu(page, "insights");
-    const { seen, wrong } = await rings(page, ringed, by === "value");
+    const { seen, wrong } = await rings(page, ringed);
     expect(seen, "ringed figures were measured").toBe(ringed.length);
     expect(wrong).toEqual([]);
     const empty = page.locator("main .tile-grid [data-slot=card]").filter({ hasText: none });

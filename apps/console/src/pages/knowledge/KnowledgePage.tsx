@@ -26,6 +26,7 @@ import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { MomentText } from "../../shell/MomentText";
 import { PageHeading } from "../../shell/PageHeading";
+import { LongText } from "../../shell/LongText";
 import { actionName, dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
 import { AcceptListDialog } from "./AcceptListDialog";
@@ -260,13 +261,13 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
   const rights = useKnowledgeRights();
   const access = accessChoice(s.access);
   return (
-    // The name is the address until someone writes one: a long word breaks anywhere, so it never sets the table's width.
+    // The name is the address until someone writes one: a long word breaks, so it never sets the table's width.
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="font-medium wrap-anywhere text-heading" dir="auto">
-        {s.name}
+        <LongText>{s.name}</LongText>
       </span>
       <span className="text-sm wrap-anywhere text-muted-foreground">
-        {s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}
+        <LongText>{s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}</LongText>
       </span>
       {isFeed(s.type) ? null : (
         <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -333,7 +334,7 @@ function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }
       {s.status === "failed" ? (
         <div className="text-sm">
           {problem ? <p>{sentences(lang, problem.said, problem.todo)}</p> : null}
-          {problem?.url ? <p className="break-all text-muted-foreground">{problem.url}</p> : null}
+          {problem?.url ? <p className="wrap-anywhere text-muted-foreground"><LongText>{problem.url}</LongText></p> : null}
           <p className="text-muted-foreground">
             {s.lastIngestedAt
               ? t("Assistants use the copy read on {0}.", dateTime(lang, s.lastIngestedAt))
@@ -345,9 +346,9 @@ function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }
         <div key={l.said} className="text-sm">
           <p>{sentences(lang, l.said, l.todo)}</p>
           {l.url ? (
-            <p className="break-all text-muted-foreground">
+            <p className="wrap-anywhere text-muted-foreground">
               {l.urlLabel ? `${l.urlLabel}${l.urlLabel.endsWith("：") ? "" : " "}` : null}
-              {l.url}
+              <LongText>{l.url}</LongText>
             </p>
           ) : null}
         </div>
@@ -434,7 +435,9 @@ function DeleteDialog({ source: s, onClose, onCloseAutoFocus }: { source: Knowle
       <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("Please confirm")}</DialogTitle>
-          <DialogDescription>{t("Delete \"{0}\" and all its documents?", s.name)}</DialogDescription>
+          <DialogDescription>
+            <LongText>{t("Delete \"{0}\" and all its documents?", s.name)}</LongText>
+          </DialogDescription>
         </DialogHeader>
         {remove.isError ? (
           <div ref={intoView}>

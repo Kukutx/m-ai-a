@@ -10,6 +10,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
 import { useSession } from "./session/session";
+import { linePieces, Pieces } from "./shell/LongText";
 import { findPage, type Page } from "./shell/nav";
 
 export interface PageRef {
@@ -51,15 +52,16 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
   }
   // Centred on the text's middle: on the baseline it stood higher than the words and, in a button, pushed them down.
   const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
-  // The icon stays with the last word: a line never starts with it alone. Of a longer one (an address) with its end,
-  // so the rest goes on under itself. One outer span, so a flex parent (a button) sees one item and adds no gap inside
-  // the label.
-  const words = typeof children === "string" ? /^([\s\S]*?)(\S{1,12})\s*$/u.exec(children) : null;
+  // The icon stays with the last word: a line never starts with it alone. Of a longer one (an address, shell/LongText.tsx)
+  // with its end, so the rest goes on under itself. One outer span, so a flex parent (a button) sees one item and adds no
+  // gap inside the label.
+  const pieces = typeof children === "string" ? linePieces(children.trimEnd()) : [];
+  const words = /^([\s\S]*?)(\S{1,12})$/u.exec(pieces.at(-1) ?? "");
   return (
     <a ref={ref} {...rest} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener">
       {words ? (
         <span>
-          {words[1]}
+          <Pieces of={[...pieces.slice(0, -1), words[1]!]} />
           <span className="whitespace-nowrap">
             {words[2]}
             {icon}

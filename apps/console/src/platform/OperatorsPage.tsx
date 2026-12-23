@@ -13,9 +13,9 @@ import { UserCog } from "lucide-react";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
-import { EmailText } from "../shell/EmailText";
 import { LoadError } from "../shell/ErrorNotice";
 import { Section } from "../shell/Section";
+import { LongText } from "../shell/LongText";
 import { PlatformHeading } from "./PlatformHeading";
 import { ago, fullTime, PLATFORM_ROLE, PLATFORM_ROLE_HINT } from "./words";
 
@@ -79,10 +79,10 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       head: t("Operator"),
       cell: (o) => (
         <div className="flex min-w-0 flex-col">
-          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? <EmailText email={o.email} />}</span>
+          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? <LongText>{o.email}</LongText>}</span>
           {o.name ? (
             <span className="text-sm wrap-anywhere text-muted-foreground">
-              <EmailText email={o.email} />
+              <LongText>{o.email}</LongText>
             </span>
           ) : null}
         </div>

@@ -210,7 +210,9 @@ organisation if it works with any accent; the contrast test runs every pair with
   (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. A word longer
   than its line goes on under it everywhere (the body's `overflow-wrap`); where such a word sets the width of a column (a
   table, a row, a grid's track), words people typed also say `wrap-anywhere`, which narrows it, and a grid names its
-  columns (`grid-cols-1`), so one long word never widens a card, a table or the page.
+  columns (`grid-cols-1`), so one long word never widens a card, a table or the page. A text that may hold a file's
+  name, an address or another name without spaces goes through `LongText` (`src/shell/LongText.tsx`): it breaks first
+  after a `/ . _ -`, an e-mail address from its `@`, and what is copied is the text as it is.
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.
@@ -354,6 +356,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   keep it after the form and link its submit button with `form="…"`.
 - A footer with one button, the «Close» of a window opened to read, stays in view only on a screen with room for the
   header too (`roomy`, 30rem); on a lower one it stands at the end of what is read, and the × at the top closes too.
+- In every window the × is on the title's first line and its icon ends where the content does. `DialogContent` finds its
+  `DialogHeader` among its children, in a fragment too; a window without one has the × in the same place.
 - A window opens at its start, its name in sight (`lib/open-focus.ts`): on a low screen the focus that its first field
   would take goes to the title when the field is further down. Only a window opened to type (`autoFocus`) opens on the
   field.

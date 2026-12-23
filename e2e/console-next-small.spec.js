@@ -13,13 +13,13 @@ const ANSWERS = "Risposte dell'anagrafe";
 const ADDRESS = "https://forms.example.org/registry/forms-and-documents/index.html";
 const FILE = "Deliberazione_della_Giunta_comunale_numero_214_del_18_novembre_2026_approvazione_tariffe.pdf";
 
-/** Signed in, in Italian, on `path` of the new console, with a site whose list became shorter and a source of verified answers. */
-async function open(page, path, { width, height, text }) {
+/** Signed in, in Italian, on `path` of the new console, with a site whose list became shorter, a source of verified answers and `more` ones. */
+async function open(page, path, { width, height, text, more = [] }) {
   await page.setViewportSize({ width, height });
   if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
   const shorterList = { id: "list_small", items: 12, lastComplete: 61, held: true, toRemove: 3, titles: ["Orari", FILE], listedBy: "sitemap" };
-  const items = [source(0, { type: "sitemap", url: "https://www.example.org/sitemap.xml", shorterList }), source(1, { name: ANSWERS, type: "answers", url: null, syncIntervalHours: null, documentCount: 4 })];
+  const items = [source(0, { type: "sitemap", url: "https://www.example.org/sitemap.xml", shorterList }), source(1, { name: ANSWERS, type: "answers", url: null, syncIntervalHours: null, documentCount: 4 }), ...more];
   await page.route(/\/v1\/admin\/sources(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: items }) : route.fallback()));
   const answers = ["Come si rinnova la carta d'identità?\nRinnovo CIE", "Quanto costa la mensa scolastica?", "Dove si paga la TARI?", "Quando apre la biblioteca?"];
   await page.route(/\/v1\/admin\/sources\/[^/]+\/answers(\?|$)/, (route) =>
@@ -65,6 +65,24 @@ const busyOverview = (page) =>
     const daily = body.daily.map((d, i) => ({ ...d, conversations: 380 + ((i * 97) % 160), handoffs: 90 + (i % 9) }));
     const attention = { ...body.attention, failedSources: [{ id: "src_small_9", name: ADDRESS, error: "getaddrinfo ENOTFOUND" }] };
     await route.fulfill({ response: res, json: { ...body, current, daily, attention } });
+  });
+
+/** The words of `area` that a line's end cuts in their middle: not where a line may end, after a sign (shell/LongText.tsx). */
+const midWord = (area) =>
+  area.evaluate((area) => {
+    const out = [];
+    const texts = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (texts.nextNode()) {
+      const node = texts.currentNode;
+      if (!node.data.trim() || node.parentElement.closest(".sr-only") || !node.parentElement.checkVisibility()) continue;
+      for (const { 0: word, index } of node.data.matchAll(/[^\s/-]+/g)) {
+        range.setStart(node, index);
+        range.setEnd(node, index + word.length);
+        if (new Set([...range.getClientRects()].filter((r) => r.width).map((r) => Math.round(r.top))).size > 1) out.push(word);
+      }
+    }
+    return out;
   });
 
 /** The words of `area` that run past the inner edge of the block they stand in, with how far. */
@@ -243,25 +261,38 @@ test("844 × 390, text at 125 %: a window opens at its start, its title in sight
   }
 });
 
-test("390 × 844, text at 125 %: with nothing to check in Overview, the words that do not fit beside «tutto a posto» go under it", async ({ page }) => {
-  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
-    const res = await route.fetch();
-    const body = await res.json();
-    const attention = Object.fromEntries(Object.entries(body.attention).map(([k, v]) => [k, Array.isArray(v) ? [] : typeof v === "number" ? 0 : typeof v === "boolean" ? false : v]));
-    await route.fulfill({ response: res, json: { ...body, attention } });
+for (const [width, height, text, under] of [
+  [390, 844, 1.25, true],
+  [1526, 780, 1, false],
+])
+  test(`${width} × ${height}, text at ${text * 100} %: with nothing to check in Overview, the words stand ${under ? "under «tutto a posto», none alone on the last line" : "beside «tutto a posto»"}`, async ({ page }) => {
+    await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const attention = Object.fromEntries(Object.entries(body.attention).map(([k, v]) => [k, Array.isArray(v) ? [] : typeof v === "number" ? 0 : typeof v === "boolean" ? false : v]));
+      await route.fulfill({ response: res, json: { ...body, attention } });
+    });
+    await page.route(/\/v1\/admin\/readiness\?/, (route) => route.fulfill({ json: { items: [] } }));
+    await open(page, "/console/overview", { width, height, text });
+    // The greeting above says the same words.
+    const words = page.locator("main p").filter({ has: page.locator("[data-slot=badge]"), hasText: "Al momento non c'è nulla che richieda un intervento." });
+    await expect(words).toBeVisible();
+    const at = await words.evaluate((p) => {
+      const badge = p.querySelector("[data-slot=badge]").getBoundingClientRect();
+      const node = [...p.childNodes].findLast((n) => n.nodeType === Node.TEXT_NODE);
+      const range = document.createRange();
+      const tops = [...node.data.matchAll(/\S+/g)].map((m) => {
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        return Math.round(range.getBoundingClientRect().top);
+      });
+      range.selectNodeContents(node);
+      const text = range.getBoundingClientRect();
+      return { under: text.top >= badge.bottom, start: Math.abs(text.left - badge.left) < 1.5, lines: new Set(tops).size, last: tops.filter((top) => top === tops.at(-1)).length };
+    });
+    expect(at).toMatchObject(under ? { under: true, start: true } : { under: false, start: false, lines: 1 });
+    expect(at.last, "words on the last line").toBeGreaterThan(1);
   });
-  await page.route(/\/v1\/admin\/readiness\?/, (route) => route.fulfill({ json: { items: [] } }));
-  await open(page, "/console/overview", { width: 390, height: 844, text: 1.25 });
-  const words = page.getByText("Al momento non c'è nulla che richieda un intervento.");
-  await expect(words).toBeVisible();
-  const at = await words.evaluate((p) => {
-    const range = document.createRange();
-    range.selectNodeContents([...p.childNodes].findLast((n) => n.nodeType === Node.TEXT_NODE));
-    const [badge, text] = [p.querySelector("[data-slot=badge]").getBoundingClientRect(), range.getBoundingClientRect()];
-    return { under: text.top >= badge.bottom, start: Math.abs(text.left - badge.left) < 1.5 };
-  });
-  expect(at).toEqual({ under: true, start: true });
-});
 
 for (const [width, height] of [
   [390, 844],
@@ -275,6 +306,95 @@ for (const [width, height] of [
     await expect(dialog.getByRole("listitem").filter({ hasText: FILE })).toBeVisible();
     expect(await past(dialog.getByRole("list", { name: "Documenti da rimuovere" }))).toEqual([]);
     expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
+  });
+
+for (const [width, height, text] of [
+  [390, 844, 1.25],
+  [844, 390, 1.25],
+  [1526, 780, 1],
+])
+  test(`${width} × ${height}, text at ${text * 100} %: in every window the × is on the title's first line and ends where the content ends`, async ({ page }) => {
+    await open(page, "/console/overview", { width, height, text });
+    for (const [path, opener, title] of [
+      ["overview", "Esporta", "Esporta"],
+      ["overview", /widget non pront/, "Widget non pronti"],
+      // Its header is in a fragment: the window shows the question or, after it, what happened.
+      ["knowledge", /^Accetta l'elenco/, "Conferma l'operazione"],
+    ]) {
+      await page.evaluate((to) => history.pushState({}, "", to), `/console/${path}`);
+      if (path === "knowledge") await unfold(page, "Sito del Comune");
+      await page.locator("main").getByRole("button", { name: opener }).filter({ visible: true }).first().click();
+      const dialog = page.getByRole("dialog", { name: title });
+      await expect(dialog).toBeVisible();
+      await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+      await expect(dialog.locator("[data-slot=dialog-close]")).toHaveCount(1);
+      const at = await dialog.evaluate((d) => {
+        const style = getComputedStyle(d);
+        const range = document.createRange();
+        range.selectNodeContents(d.querySelector("[data-slot=dialog-title]"));
+        const [line, cross] = [range.getClientRects()[0], d.querySelector("[data-slot=dialog-close] svg").getBoundingClientRect()];
+        const end = d.getBoundingClientRect().left + d.clientLeft + d.clientWidth - parseFloat(style.paddingRight);
+        return { above: line.top + line.height / 2 - cross.top - cross.height / 2, short: end - cross.right };
+      });
+      expect(Math.abs(at.above), `${title}: px above the title's line`).toBeLessThan(2);
+      expect(Math.abs(at.short), `${title}: px from where the content ends`).toBeLessThan(1);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+
+for (const [width, height, text] of [
+  [390, 844, 1.25],
+  [844, 390, 1.25],
+  [1366, 700, 1],
+])
+  test(`${width} × ${height}, text at ${text * 100} %: a long name or address goes on under itself after one of its signs, and is copied and read as it is`, async ({ page }) => {
+    await busyOverview(page);
+    await open(page, "/console/overview", { width, height, text, more: [source(2, { name: ADDRESS, url: ADDRESS })] });
+    const failed = page.locator('li[data-kind="sources"]');
+    await expect(failed).toContainText(ADDRESS);
+    expect(await midWord(failed)).toEqual([]);
+    const cdp = await page.context().newCDPSession(page);
+    const { root } = await cdp.send("DOM.getDocument");
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'li[data-kind="sources"]' });
+    const { nodes } = await cdp.send("Accessibility.queryAXTree", { nodeId, role: "link" });
+    expect(nodes[0].name.value, "as a screen reader has it").toContain(ADDRESS);
+
+    await page.evaluate(() => history.pushState({}, "", "/console/knowledge"));
+    const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: ADDRESS }).filter({ visible: true }).first();
+    await expect(row).toBeVisible();
+    expect(await midWord(row)).toEqual([]);
+
+    await unfold(page, "Sito del Comune");
+    await page.getByRole("button", { name: /^Accetta l'elenco più corto/ }).filter({ visible: true }).first().click();
+    const file = page.getByRole("dialog").getByRole("listitem").filter({ hasText: FILE });
+    await expect(file).toBeVisible();
+    expect(await midWord(file)).toEqual([]);
+    const copied = await file.evaluate((li) => {
+      getSelection().selectAllChildren(li);
+      return String(getSelection());
+    });
+    expect(copied).toBe(FILE);
+  });
+
+for (const [width, height] of [
+  [390, 844],
+  [844, 390],
+])
+  test(`${width} × ${height}, text at 125 %: the export of Usage opens with the row chosen in sight, «Ora», «Giorno» and «Mese» side by side`, async ({ page }) => {
+    await open(page, "/console/usage", { width, height, text: 1.25 });
+    await page.locator("main").getByRole("button", { name: "Esporta" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Esporta" });
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+    const rows = dialog.getByRole("group", { name: "Una riga per" });
+    const seen = await rows.getByRole("radio").evaluateAll((all) => all.map((r) => ({ top: Math.round(r.getBoundingClientRect().top), left: r.getBoundingClientRect().left })));
+    expect(seen).toHaveLength(3);
+    expect(new Set(seen.map((r) => r.top)).size, JSON.stringify(seen)).toBe(1);
+    const chosen = await rows.getByRole("radio", { checked: true }).boundingBox();
+    const foot = await dialog.locator("[data-slot=dialog-footer]").boundingBox();
+    expect(chosen.y).toBeGreaterThan((await dialog.boundingBox()).y);
+    expect(chosen.y + chosen.height).toBeLessThan(foot.y);
   });
 
 test.describe("a finger", () => {

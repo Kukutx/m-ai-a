@@ -44,6 +44,7 @@ import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
 import { MomentText } from "../../shell/MomentText";
 import { TileGrid } from "../../shell/TileGrid";
+import { LongText } from "../../shell/LongText";
 
 export function InsightsPage() {
   const { t, lang } = useI18n();
@@ -143,36 +144,23 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
     <div className="@container/figure">
       <Card size="sm" className="h-full">
         <CardHeader>
-          {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
-              at the top right by the name (as the classic tiles' icons), in a column of its own, so neither the name nor
-              its «?» meets it on a next line. None at 0 or with nothing to share: an empty ring reads as a radio button.
-              In a tile where a long word and its «?» leave it no column (slim-figure: six to a row on a laptop, two on a
-              phone) the ring goes by the value; where they do not fit even alone (narrow-figure: a phone with large
-              text) the «?», after the name elsewhere, goes to the top right. */}
-          <div className="flex items-start justify-between gap-2">
-            <CardDescription className="relative min-w-0 flex-1">
-              {/* The «?»'s place at the top right, kept free of the name. */}
-              {help ? <span aria-hidden="true" className="float-end ms-2 hidden size-5 narrow-figure:block" /> : null}
-              <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
-              {help ? (
-                <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
-                  <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} />
-                </span>
-              ) : null}
-            </CardDescription>
-            {ring ? (
-              <span className="flex slim-figure:hidden">
-                <ProgressRing value={ring} className="size-5" />
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. The «?» follows the name; where a long
+              word leaves it no room (narrow-figure: a phone with large text) it goes to the top right. */}
+          <CardDescription className="relative">
+            {/* The «?»'s place at the top right, kept free of the name. */}
+            {help ? <span aria-hidden="true" className="float-end ms-2 hidden size-5 narrow-figure:block" /> : null}
+            <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
+            {help ? (
+              <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
+                <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} />
               </span>
             ) : null}
-          </div>
+          </CardDescription>
+          {/* The ring repeats the share, by the number at every width (as Overview's figures), so the name has its whole line.
+              None at 0 or with nothing to share: an empty ring reads as a radio button. */}
           <div className="flex items-center justify-between gap-2">
             <CardTitle variant="figure">{value}</CardTitle>
-            {ring ? (
-              <span className="hidden slim-figure:flex">
-                <ProgressRing value={ring} className="size-5" />
-              </span>
-            ) : null}
+            {ring ? <ProgressRing value={ring} className="size-5" /> : null}
           </div>
           {/* Two counts («Utili: 13 · non utili: 3») break between them, never before a number. */}
           {detail ? (
@@ -660,13 +648,7 @@ function Tools({ ins, f }: { ins: Insights; f: Formats }) {
       {ins.tools.map((x) => (
         <li key={x.name} className={BARS.names.row}>
           <code className="min-w-0 flex-1 basis-40 font-mono text-sm wrap-anywhere">
-            {/* A long name goes to a new line after one of its underscores. */}
-            {x.name.split(/(?<=_)/).map((part, i) => (
-              <React.Fragment key={i}>
-                {i ? <wbr /> : null}
-                {part}
-              </React.Fragment>
-            ))}
+            <LongText>{x.name}</LongText>
           </code>
           <Bar share={barShare(x.calls, most)} className={BARS.names.bar} />
           <span className="text-sm tabular-nums @lg/list:text-right">{isOne(lang, x.calls) ? t("{0} call", f.num(x.calls)) : t("{0} calls", f.num(x.calls))}</span>

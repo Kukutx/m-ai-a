@@ -26,6 +26,7 @@ import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
 import { FORM_STACK, FormRow } from "../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf, TextField } from "../../shell/formFields";
+import { LongText } from "../../shell/LongText";
 import { useKnowledgeRights } from "./rights";
 
 const PAGE = 500;
@@ -98,7 +99,7 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
         <DialogContent size="reader" opensOn="title" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
-              {s.name}
+              <LongText>{s.name}</LongText>
             </DialogTitle>
             <DialogDescription>
               {s.type === "manual" ? t("Files uploaded and documents pushed through the API or written here.") : t("The pages and items read at the last sync.")}
@@ -162,13 +163,15 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                       name={
                         d.url ? (
                           <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium wrap-anywhere text-primary underline-offset-4 hover:underline" dir="auto">
-                            {d.title}
+                            <span>
+                              <LongText>{d.title}</LongText>
+                            </span>
                             <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
                             <span className="sr-only">{t("(opens in a new tab)")}</span>
                           </a>
                         ) : (
                           <span className="font-medium wrap-anywhere" dir="auto">
-                            {d.title}
+                            <LongText>{d.title}</LongText>
                           </span>
                         )
                       }
@@ -259,9 +262,11 @@ function DeleteDocument({
           <DialogTitle>{t("Please confirm")}</DialogTitle>
           <DialogDescription>
             {/* An uploaded file is gone for good; a page read from a site comes back at the next sync. */}
-            {s.type === "manual"
-              ? t("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.", d.title)
-              : t("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.", d.title)}
+            <LongText>
+              {s.type === "manual"
+                ? t("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.", d.title)
+                : t("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.", d.title)}
+            </LongText>
           </DialogDescription>
         </DialogHeader>
         {remove.isError ? (

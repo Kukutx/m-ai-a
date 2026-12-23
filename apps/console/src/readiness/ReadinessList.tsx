@@ -23,6 +23,7 @@ import { useQueryKey, useSession } from "../session/session";
 import { ErrorNotice } from "../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../shell/form";
 import { useUnsavedGuard } from "../shell/unsaved";
+import { LongText } from "../shell/LongText";
 import { dateTime, sentences } from "../words";
 import { withZone } from "../zone";
 import { confirmText, confirmTitle } from "./confirmText";
@@ -150,7 +151,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
         {/* A long web address or name in these lines wraps: on a phone it was cut at the card's edge. */}
         {found ? (
           <p className="text-sm wrap-anywhere" dir="auto">
-            {found}
+            <LongText>{found}</LongText>
           </p>
         ) : null}
         {c && item.state === "confirmed" ? (

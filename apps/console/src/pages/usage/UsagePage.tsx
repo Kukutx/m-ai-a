@@ -362,7 +362,8 @@ export function ExportDialog({ days }: { days: Period }) {
         <FieldGroup>
           <FieldSet>
             <FieldLegend variant="label">{t("One row per")}</FieldLegend>
-            <RadioGroup value={rows} onValueChange={(v) => setBucket(v as UsageBucket)}>
+            {/* Three short words: one row, so the chosen one is in sight when the window opens on a low screen too. */}
+            <RadioGroup value={rows} onValueChange={(v) => setBucket(v as UsageBucket)} className="flex flex-wrap gap-x-6">
               {BUCKETS.map(([value, label]) => {
                 const off = value === "hour" && !hourly;
                 return (

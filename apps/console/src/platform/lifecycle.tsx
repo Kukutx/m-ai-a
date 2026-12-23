@@ -28,6 +28,7 @@ import { useQueryKey } from "../session/session";
 import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
+import { LongText } from "../shell/LongText";
 import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import { type Customer, SUSPENSION_REASON, StatusBadge } from "./health";
 import { usePlatformCan } from "./platformSession";
@@ -543,14 +544,14 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
             <li key={r.id} className="flex flex-col gap-2 p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <RecoveryBadge r={r} />
-                <span className="font-medium wrap-anywhere">{r.email}</span>
+                <span className="font-medium wrap-anywhere"><LongText>{r.email}</LongText></span>
                 {r.newAddress ? <Badge variant="neutral">{t("New address")}</Badge> : null}
               </div>
               <p className="text-muted-foreground wrap-anywhere">
-                {t("Started by {0} on {1}, ticket {2}: {3}", r.requestedBy, day(lang, r.requestedAt), r.ticket, r.reason)}
+                <LongText>{t("Started by {0} on {1}, ticket {2}: {3}", r.requestedBy, day(lang, r.requestedAt), r.ticket, r.reason)}</LongText>
               </p>
               {r.writtenRequest ? <p className="text-muted-foreground wrap-anywhere">{t("Written request: {0}", r.writtenRequest)}</p> : null}
-              {r.cancelledBy ? <p className="text-muted-foreground wrap-anywhere">{t("Cancelled by {0}", r.cancelledBy)}</p> : null}
+              {r.cancelledBy ? <p className="text-muted-foreground wrap-anywhere"><LongText>{t("Cancelled by {0}", r.cancelledBy)}</LongText></p> : null}
               {r.status === "waiting" || r.status === "awaiting_approval" ? (
                 <div className="flex flex-wrap gap-2">
                   {r.status === "awaiting_approval" ? (

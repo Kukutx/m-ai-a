@@ -23,6 +23,7 @@ import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
+import { LongText } from "../shell/LongText";
 import { FilterBar, type SelectFilter } from "../sites";
 import { type Customer, ShareBar, StatusBadge, signals } from "./health";
 import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
@@ -323,7 +324,7 @@ function Labels({ customer }: { customer: Customer }) {
   if (!customer.externalId && !labels.length) return null;
   return (
     <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-      {customer.externalId ? <span className="font-mono wrap-anywhere">{customer.externalId}</span> : null}
+      {customer.externalId ? <span className="font-mono wrap-anywhere"><LongText>{customer.externalId}</LongText></span> : null}
       {labels.slice(0, 3).map(([k, v]) => (
         <span key={k} className="wrap-anywhere">
           {k}: {v}

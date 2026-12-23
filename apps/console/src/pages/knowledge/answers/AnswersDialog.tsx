@@ -40,6 +40,7 @@ import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf, shortQuestion } from "../../../words";
 import { FORM_STACK, HelpLine } from "../../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
+import { LongText } from "../../../shell/LongText";
 import { useKnowledgeRights } from "../rights";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
@@ -139,7 +140,7 @@ export function AnswersDialog({
       <Dialog open onOpenChange={(o) => o || guard.leave(finish)}>
         <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{s.name}</DialogTitle>
+            <DialogTitle><LongText>{s.name}</LongText></DialogTitle>
             <HelpLine
               id="answers-about"
               line={DialogDescription}

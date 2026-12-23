@@ -14,6 +14,7 @@ import { FileText } from "lucide-react";
 import { formats } from "../../format";
 import { blob, download } from "../../session/api";
 import { attachmentName } from "./conversationText";
+import { LongText } from "../../shell/LongText";
 
 const path = (conversationId: string, a: Attachment) => `/v1/admin/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`;
 
@@ -126,7 +127,7 @@ function Picture({ path, attachment: a }: { path: string; attachment: Attachment
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle dir="auto">
-              <span className="break-words">{name}</span>
+              <span className="break-words"><LongText>{name}</LongText></span>
             </DialogTitle>
             <DialogDescription className="sr-only">{t("Attached image")}</DialogDescription>
           </DialogHeader>

@@ -21,6 +21,7 @@ import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
+import { LongText } from "../shell/LongText";
 import { GrantsList } from "./GrantsPage";
 import { Half, Halves } from "./Halves";
 import { type Customer, ShareBar, StatusBadge, signals } from "./health";
@@ -94,7 +95,7 @@ export function CustomerPage() {
           <>
             <StatusBadge customer={c} />
             <ManagementBadge value={c.management} />
-            {c.externalId ? <span className="font-mono text-sm wrap-anywhere text-muted-foreground">{c.externalId}</span> : null}
+            {c.externalId ? <span className="font-mono text-sm wrap-anywhere text-muted-foreground"><LongText>{c.externalId}</LongText></span> : null}
             <span className="text-sm text-muted-foreground">{t("Customer since {0}", day(lang, c.createdAt))}</span>
           </>
         }
@@ -367,7 +368,7 @@ function SettingsTab({ customer: c }: { customer: Customer }) {
   const labels = Object.entries(c.metadata);
   const facts: Fact[] = [
     { name: t("Name"), value: <span className="wrap-anywhere">{c.name}</span> },
-    { name: t("Your identifier"), value: c.externalId ? <span className="font-mono wrap-anywhere">{c.externalId}</span> : t("None") },
+    { name: t("Your identifier"), value: c.externalId ? <span className="font-mono wrap-anywhere"><LongText>{c.externalId}</LongText></span> : t("None") },
     {
       name: t("Labels"),
       value: labels.length ? (

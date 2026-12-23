@@ -36,6 +36,7 @@ import { alertText } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
+import { LongText } from "../../shell/LongText";
 
 /** The classic Overview opens on a week. */
 const OVERVIEW_PERIOD: Period = 7;
@@ -425,23 +426,23 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                         setOpen(true);
                       }}
                     >
-                      {l.text}
+                      <LongText>{l.text}</LongText>
                     </button>
                   ) : l.link ? (
                     <PageLink {...l.link} className="font-medium text-primary underline-offset-4 hover:underline">
                       {l.text}
                     </PageLink>
                   ) : (
-                    <span className="font-medium">{l.text}</span>
+                    <span className="font-medium"><LongText>{l.text}</LongText></span>
                   )}
-                  {l.detail ? <p className="text-sm text-muted-foreground">{l.detail}</p> : null}
+                  {l.detail ? <p className="text-sm text-muted-foreground"><LongText>{l.detail}</LongText></p> : null}
                   <TechnicalDetails text={l.technical} />
                 </div>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="flex flex-wrap items-center gap-2 text-pretty text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-2 text-balance text-muted-foreground">
             <Badge variant="success">
               <CircleCheck aria-hidden="true" />
               {t("all good")}
@@ -567,7 +568,7 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
           })}
         </ul>
       ) : (
-        <p className="flex flex-wrap items-center gap-2 text-pretty text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-2 text-balance text-muted-foreground">
           <Badge variant="success">
             <CircleCheck aria-hidden="true" />
             {t("all good")}

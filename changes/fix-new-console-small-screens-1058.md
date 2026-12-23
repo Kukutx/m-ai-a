@@ -3,7 +3,12 @@
 - **The new console (preview): Knowledge's four figures stand in one row on a laptop,** as they were meant to. They were two
   by two on every screen. On a phone with large text they are one under the other, each with its icon beside its words.
 - **The new console (preview): a word longer than its line goes on under it, everywhere.** An address or a file's name with
-  no space in it no longer runs past its card; on a phone it made the whole page scroll sideways.
+  no space in it no longer runs past its card; on a phone it made the whole page scroll sideways. It breaks after a «/»,
+  a dot, a «_» or a «-» («del_» and not «del_1»), and what is copied is the name as it is.
+- **The new console (preview): Insights' rings stand by the number at every width,** as Overview's. In a tile with room
+  they were in its corner, by the name.
+- **The new console (preview): the export of the figures has «Hour», «Day» and «Month» on one row.** On a phone held
+  sideways the chosen one was out of sight when the window opened.
 - **The new console (preview): on a phone every window with a form or a list takes the whole screen,** as the export of
   the conversations and the sources already did: the export of the figures, the widgets not ready and, in the provider's
   pages, the windows that enter a customer's console, change its management, its ceiling or its state, and edit the
@@ -13,8 +18,7 @@
 
 - **The new console (preview): in Overview the small line beside a number stays inside its tile.** Beside five figures or
   more it ran over the next tile; it takes the room that is left, as tall as before.
-- **The new console (preview): in Insights a tile's «?» no longer touches the ring.** Where the two have no room on one
-  line (six tiles on a laptop, two on a phone) the ring goes beside the number.
+- **The new console (preview): in Insights a tile's «?» no longer touches the ring,** which is beside the number now.
 - **The new console (preview): Knowledge's words under a figure stay inside its card** on a phone with the text at 125 %.
 - **The new console (preview): the window of verified answers on a phone held sideways** has the search and its two
   buttons on one line, and the list in sight under them. There a window's lone «Close» stands at the end of what it
@@ -24,7 +28,10 @@
 - **The new console (preview): a window opens at its start, its title in sight,** on a phone held sideways too. The export,
   the widgets not ready and the question before a source loses documents opened further down, without their name.
 - **The new console (preview): a tick or a label no longer stands in the middle of several lines of words.** For a customer
-  in order the tick is on the first line; in Overview, with nothing to check, the words go under «all good».
+  in order the tick is on the first line; in Overview, with nothing to check, the words that do not fit beside «all good»
+  go under it, and no word stands alone on the last line.
+- **The new console (preview): the × of the question before a source loses documents is on the title's line,** as in every
+  other window; it stood higher and further out.
 - **The new console (preview): «Advanced settings» and «Model types» answer a finger over 44 px** on a touch screen.
 
 ## Per i clienti
@@ -34,14 +41,16 @@
 - **Nuova console (anteprima): in Base di conoscenza i quattro numeri in alto stanno su una riga sola** sullo schermo di un
   portatile. Su un telefono con il testo ingrandito stanno uno sotto l'altro, ognuno con la sua icona accanto.
 - **Nuova console (anteprima): sul telefono le finestre con un modulo o un elenco occupano tutto lo schermo:** anche
-  «Esporta» in Panoramica e in Consumi, e l'elenco dei widget non pronti.
+  «Esporta» in Panoramica e in Consumi, e l'elenco dei widget non pronti. In «Esporta» ora, giorno e mese stanno su una
+  riga.
 
 ### Correzioni
 
 - **Nuova console (anteprima): indirizzi e nomi di file lunghi non escono più dal loro riquadro.** Vanno a capo; prima, su
-  un telefono, tutta la pagina scorreva di lato.
+  un telefono, tutta la pagina scorreva di lato. Si spezzano dopo una barra, un punto o un trattino, non a metà parola.
 - **Nuova console (anteprima): in Panoramica la piccola linea accanto a un numero resta nel suo riquadro,** anche con
   numeri di cinque cifre o più.
-- **Nuova console (anteprima): in Analisi il «?» di «Risolte dall'assistente» non tocca più il cerchio della percentuale.**
+- **Nuova console (anteprima): in Analisi il cerchio della percentuale sta sempre accanto al numero,** come in Panoramica, e
+  non tocca più il «?» di «Risolte dall'assistente».
 - **Nuova console (anteprima): sul telefono con il testo ingrandito ogni parola resta intera e nel suo riquadro,** e con il
   telefono in orizzontale nella finestra delle risposte verificate ricerca e pulsanti stanno su una riga e l'elenco si vede.
