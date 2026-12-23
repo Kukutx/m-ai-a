@@ -135,8 +135,44 @@ for (const [name, viewport] of [["a phone", { width: 390, height: 844 }], ["a ph
         await page.keyboard.press("Escape");
         await expect(page.getByRole("menu")).toHaveCount(0);
       }
+      // Once done, no menu opens on a grey entry: the row says it in words, and has the focus.
+      await page.route("**/v1/admin/assistants/*/suggestions", (route) => route.fulfill({ json: {} }));
+      const frequent = buttons(FREQUENT);
+      await frequent.click();
+      await page.getByRole("menuitem").click();
+      await page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" }).getByRole("button", { name: "Aggiungi", exact: true }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(frequent).toHaveCount(1);
+      await expect(frequent).toHaveText("Aggiunta alle domande suggerite");
+      await expect(frequent).toBeFocused();
     });
   });
+
+test("a touch screen that says it hovers, as some phones do, has the menu of the others", async ({ page, request, baseURL }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await open(page, request, baseURL, "insights");
+  const names = async (question) => page.getByRole("listitem").filter({ hasText: question }).getByRole("button").evaluateAll((all) => all.filter((b) => b.checkVisibility()).map((b) => b.getAttribute("aria-label")));
+  expect(await names(FREQUENT)).toEqual([`Aggiungi alle domande suggerite: ${FREQUENT}`]);
+  // Chromium cannot emulate a finger that hovers: the page's rules are read as on one, those on hovering left as they are.
+  const rules = await page.evaluate(() => {
+    let n = 0;
+    const read = (list) => {
+      for (const rule of list) {
+        if (rule instanceof CSSMediaRule && /\(pointer: (coarse|fine)\)/.test(rule.media.mediaText)) {
+          rule.media.mediaText = rule.media.mediaText.replaceAll("(pointer: coarse)", "(min-width: 0px)").replaceAll("(pointer: fine)", "(max-width: 0px)");
+          n++;
+        }
+        if (rule.cssRules) read(rule.cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) read(sheet.cssRules);
+    return n;
+  });
+  expect(rules).toBeGreaterThan(0);
+  expect(await page.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(true);
+  expect(await names(FREQUENT)).toEqual([`Altre azioni per ${FREQUENT}`]);
+  expect(await names(QUESTION)).toEqual([`Scrivi la risposta: ${QUESTION}`, `Altre azioni per ${QUESTION}`]);
+});
 
 test("Export is a window of its size on a computer, and the whole screen on a phone", async ({ page, request, baseURL }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -187,10 +223,11 @@ test("Insights: a name that covers the button of the row above gives way to it, 
   await open(page, request, baseURL, "insights");
   const [above, below] = ["Come pago la mensa?", "Dove si buttano gli ingombranti?"].map((q) => page.getByRole("button", { name: `Scrivi la risposta: ${q}`, exact: true }));
   await below.scrollIntoViewIfNeeded();
-  // As close as rows get: 45 px from one to the next, where the lower name covers the middle of the button above.
+  // As close as rows get: 45 px from one to the next, where the lower name covers the middle of the button above. The
+  // last one too has a line under it here: its button would stand half a pixel lower.
   await below.evaluate((el) => {
     const list = el.closest("ul");
-    for (const li of list.children) Object.assign(li.style, { paddingBlock: "0", height: "45px" });
+    for (const li of list.children) Object.assign(li.style, { paddingBlock: "0", height: "45px", borderBottomWidth: "1px" });
   });
   const [a, b] = [await above.boundingBox(), await below.boundingBox()];
   expect(Math.round(b.y - a.y)).toBe(45);
@@ -198,6 +235,7 @@ test("Insights: a name that covers the button of the row above gives way to it, 
   const over = async (box) => {
     await page.waitForTimeout(100);
     await expect(shown(page)).toHaveCount(1);
+    await shown(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
     const words = await shown(page).boundingBox();
     return Math.round(box.y - words.y - words.height);
   };

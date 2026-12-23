@@ -594,6 +594,31 @@ test.describe("Knowledge, phone", () => {
       }
     });
 
+  test("a document's title longer than the screen, with no space in it, breaks inside its row, the bin beside it", async ({ page }) => {
+    await page.route("**/v1/admin/sources/*/documents?*", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: (await res.json()).map((d) => ({ ...d, title: "Deliberazione_della_Giunta_comunale_".repeat(5) })) });
+    });
+    await openKnowledge(page);
+    await (await openedRow(page, "Getting started (demo)")).getByRole("button", { name: "More actions for Getting started (demo)" }).click();
+    await page.getByRole("menuitem", { name: "Documents" }).click();
+    const dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
+    const rows = dialog.getByRole("list", { name: "Documents" }).getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    const seen = await rows.evaluateAll((all) =>
+      all.map((li) => {
+        const [row, bin] = [li, li.querySelector("[data-slot=row-actions] button")].map((x) => x.getBoundingClientRect());
+        const range = document.createRange();
+        range.selectNodeContents(li.querySelector("[data-slot=row-actions]").previousElementSibling);
+        const words = Math.max(...[...range.getClientRects()].filter((r) => r.width && r.top < bin.bottom).map((r) => r.right));
+        return { bin: bin.right <= row.right + 0.5, words: words <= bin.left };
+      }),
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    for (const x of seen) expect(x, JSON.stringify(seen)).toEqual({ bin: true, words: true });
+    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
+  });
+
   test("a verified answer keeps Edit outside its menu, which says every action in words, however wide the touch screen", async ({ page, request }) => {
     const s = await admin(request, "POST", "/sources", { name: "E2E phone row", type: "answers", url: null, access: ["public"], maxPages: 1 });
     await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });

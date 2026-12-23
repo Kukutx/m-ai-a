@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A row's actions: an icon each with its name, the menu of the others, and the tooltip they show it in.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOAT } from "@m-ai-a/tokens";
 import type { ActionName } from "../src/components/ui/action-icons";
@@ -238,11 +239,12 @@ describe("a row's action", () => {
     fireEvent.click(sync);
     expect(click).toHaveBeenCalledTimes(1);
     act(() => sync.blur());
+    // For a screen reader the reason, after the button's name, with no tooltip open; in sight, the name and the reason.
+    expect(tip()).toBeNull();
+    expect(document.getElementById(sync.getAttribute("aria-describedby")!)!.textContent).toBe("A sync is already under way");
     act(() => sync.focus());
-    // In sight the name and the reason; for a screen reader the reason, after the button's name.
     expect(words().textContent).toContain("Sync");
     expect(words().textContent).toContain("A sync is already under way");
-    expect(document.getElementById(sync.getAttribute("aria-describedby")!)!.textContent).toBe("A sync is already under way");
     rerender(at(null));
     expect([sync.getAttribute("aria-disabled"), sync.getAttribute("aria-describedby")]).toEqual([null, null]);
   });
@@ -278,7 +280,7 @@ describe("the icon of an action", () => {
 describe("a row's other actions", () => {
   const actions = (onSelect = vi.fn()): RowMenuAction[] => [
     { id: "sync", action: "sync", name: "Sync", onSelect },
-    { id: "edit", action: "edit", name: "Edit", disabled: true, onSelect },
+    { id: "edit", action: "edit", name: "Edit", off: "Someone else is editing it", onSelect },
     { id: "delete", action: "delete", name: "Delete", danger: true, onSelect },
   ];
   const open = () => fireEvent.keyDown(button("More actions for Site"), { key: "Enter" });
@@ -297,10 +299,14 @@ describe("a row's other actions", () => {
     open();
     const menu = screen.getByRole("menu");
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["Sync", "Edit", "Delete"]);
+    // One that cannot be used says why, under its word.
+    expect(items.map((i) => [...i.querySelectorAll("span span")].map((s) => s.textContent))).toEqual([[], ["Edit", "Someone else is editing it"], []]);
+    expect([items[0]!.textContent, items[2]!.textContent]).toEqual(["Sync", "Delete"]);
     for (const i of items) expect(i.querySelectorAll("svg[aria-hidden=true]")).toHaveLength(1);
     expect(within(menu).getByRole("separator").nextElementSibling).toBe(items[2]);
     expect(items[1]!.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(items[1]!);
+    expect(run).not.toHaveBeenCalled();
     expect(items[2]!.getAttribute("data-variant")).toBe("destructive");
     fireEvent.click(items[2]!);
     expect(run).toHaveBeenCalledTimes(1);
@@ -353,6 +359,23 @@ describe("a button that is only an icon, outside a row", () => {
     fireEvent.click(button("Send"));
     expect(click).not.toHaveBeenCalled();
     expect(button("Send").getAttribute("aria-disabled")).toBe("true");
-    expect(tip()).toBe("Write a question first");
+    expect(tip()).toBe("SendWrite a question first");
+  });
+
+  it("does not send its form while it is off", () => {
+    const send = vi.fn((e: React.FormEvent) => e.preventDefault());
+    const at = (off: string | null) => (
+      <form onSubmit={send}>
+        <IconButton name="Send" type="submit" off={off}>
+          <svg />
+        </IconButton>
+      </form>
+    );
+    const { rerender } = render(at("Write a question first"));
+    fireEvent.click(button("Send"));
+    expect(send).not.toHaveBeenCalled();
+    rerender(at(null));
+    fireEvent.click(button("Send"));
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
