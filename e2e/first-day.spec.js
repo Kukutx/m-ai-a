@@ -161,9 +161,8 @@ test("the classic console deletes the examples in one go, after saying what goes
   await expect(dialog).toContainText("Widget (13)");
   expect(await call(request, "GET", "/widgets")).toHaveLength(15);
   await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
-  await expect(dialog).toHaveCount(0);
-
+  // The page is read again once they are gone.
+  await expect(shown(page).getByRole("button", { name: "Elimina gli esempi" })).toHaveCount(0);
   expect((await call(request, "GET", "/widgets")).map((w) => w.name).sort()).toEqual(["Il nostro negozio", "Il nostro sito"]);
   await expect(steps(page)).toHaveText(NOTHING_DONE);
-  await expect(shown(page).getByRole("button", { name: "Elimina gli esempi" })).toHaveCount(0);
 });

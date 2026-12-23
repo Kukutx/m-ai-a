@@ -132,7 +132,8 @@ for (const [locale, words] of [
           }),
         );
         const rem = 16 * text;
-        expect(new Set(rows.map((r) => Math.round(r.left))).size, "the titles start on one line").toBe(1);
+        // Two by two where the card has room for it.
+        expect(new Set(rows.map((r) => Math.round(r.left))).size, "the titles of a column start on one line").toBe(width === 1366 ? 2 : 1);
         expect(Math.max(...rows.map((r) => r.cut)), "nothing leaves its row").toBeLessThanOrEqual(0);
         // The widest state is 0.75rem from the titles' column; the shorter ones leave a little more.
         if (beside) expect(Math.min(...rows.map((r) => r.across))).toBeCloseTo(0.75 * rem, 0);
