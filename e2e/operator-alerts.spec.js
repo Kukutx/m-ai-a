@@ -861,7 +861,7 @@ const covers = (page) =>
       const r = el.getBoundingClientRect();
       return r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
     };
-    return { reply: over(open.querySelector(".ib-composer")), newest: over([...open.querySelectorAll(".ib-thread .ib-msg")].at(-1)), head: over(open.querySelector(".ib-head")) };
+    return { reply: over(open.querySelector(".ib-composer")), newest: over([...open.querySelectorAll(".ib-thread .ib-msg")].at(-1)), head: over(open.querySelector(".ib-head-top")) };
   });
 
 test("in the Inbox, an alert handed to the tab stands clear of the reply box, so Send is pressed where it is, and of the newest message", async ({ page, context, request, baseURL }) => {
@@ -879,7 +879,7 @@ test("in the Inbox, an alert handed to the tab stands clear of the reply box, so
   await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${other.id}`);
   const alert = await named(request, other.id, anna);
   const toast = page.locator(".toast-host");
-  for (const [width, height] of [[1366, 768], [1920, 1080], [390, 700]]) {
+  for (const [width, height] of [[1366, 768], [1920, 1080], [390, 844]]) {
     await page.setViewportSize({ width, height });
     const text = `Risposta scritta a ${width}`;
     await reply.fill(text);

@@ -126,8 +126,9 @@ function watchBars() {
 }
 /**
  * The toast covers no bar (BARS): where it would, it goes to the lowest place over none, its own (admin.css) or above a
- * bar; in an open request, one that leaves its newest message and its head in sight too, where there is one. It moves for
- * nothing else.
+ * bar; in an open request, one that leaves in sight the newest message, the one being answered, and its head too, where
+ * there is one (on a phone with its keyboard open there is not: over the head's button, not over the message). It moves
+ * for nothing else.
  */
 function keepOffBars() {
   const over = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
