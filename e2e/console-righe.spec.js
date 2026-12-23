@@ -1592,3 +1592,48 @@ test.describe("on a tablet, upright and sideways", () => {
     }
   });
 });
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+  test("MCP servers on a touch tablet: the list does not scroll sideways and no tool name passes under the row's pinned buttons, 1024x768 and 820x1180, text 100 and 125 %", async ({ page, request }) => {
+    const names = ["prenota_appuntamento_cie", "richiedi_certificato_di_residenza", "verifica_stato_pagamento_tassa_rifiuti_online"];
+    const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `touch${stamp().slice(-6)}`, title: "Righe touch desk", url: "http://127.0.0.1:9/mcp" } })).json();
+    try {
+      expect(names.map((n) => n.length)).toEqual([24, 33, 45]);
+      // The server's tools as the list would show them once connected (nothing to reach at its address).
+      await page.route("**/v1/admin/mcp-servers", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const tools = names.map((name) => ({ name, description: "", approval: "approved", confirm: true }));
+        await route.fulfill({ response: res, json: (await res.json()).map((x) => (x.id === server.id ? { ...x, lastError: null, tools, allowedTools: null } : x)) });
+      });
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await signIn(page);
+      const cdp = await page.context().newCDPSession(page);
+      // By its address: an upright tablet hides the side menu.
+      await page.evaluate(() => (location.hash = "#/mcp"));
+      await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/mcp/);
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      const row = shownPage(page).locator("tr", { hasText: "Righe touch desk" });
+      for (const [width, height] of [[1024, 768], [820, 1180]])
+        for (const text of [16, 20]) {
+          await page.setViewportSize({ width, height });
+          await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+          await expect(row).toBeVisible();
+          const at = await row.evaluate((tr) => {
+            const card = tr.closest(".card");
+            const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect().left;
+            const ends = [...tr.querySelectorAll("td[data-label] code")].map((c) => Math.max(...[...c.getClientRects()].map((r) => r.right)));
+            return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned) };
+          });
+          const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
+          expect(at.coarse, where).toBe(true);
+          expect(at.sideways, where).toBeLessThanOrEqual(0);
+          expect(at.under, where).toBeLessThanOrEqual(0);
+        }
+    } finally {
+      await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
+    }
+  });
+});

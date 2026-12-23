@@ -55,7 +55,7 @@ export async function mcpServers(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked mcp-list" },
             headRow(tx("Server"), tx("Tools"), tx("Status"), ""),
             h(
               "tbody",
