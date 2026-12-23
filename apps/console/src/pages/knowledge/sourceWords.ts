@@ -243,6 +243,8 @@ export function uploadProblem(t: I18n["t"], r: { code?: string | null; limit?: n
     case "file_too_large":
       if (r.pageLimits) return t("The file has too much content to read whole: split it into smaller files.");
       return r.limit ? t("The file is too large (at most {0}).", bytes(r.limit)) : t("The file is too large.");
+    case "busy":
+      return t("The server is busy. Try again in a moment.");
     default:
       return null;
   }
