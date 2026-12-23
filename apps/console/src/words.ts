@@ -18,6 +18,10 @@ export const COMMON_WORDS = [
   msg("optional"), msg("No"), msg("Loading…"), msg("More actions for {0}"),
 ] as const;
 
+/** A model type by the name people see (the classic console's lib/ui.js typeName); one an installation added, as it is stored. */
+const MODEL_TYPES: Record<string, string> = { standard: msg("Standard"), fast: msg("Fast"), private: msg("Private") };
+export const modelTypeName = (t: I18n["t"], alias: unknown): string => (MODEL_TYPES[String(alias ?? "")] ? t(MODEL_TYPES[String(alias)]!) : String(alias ?? ""));
+
 /** The server's markers for masked personal data, in words. */
 const MASKED: Record<string, string> = {
   email: msg("[e-mail hidden]"),

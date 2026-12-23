@@ -6,7 +6,7 @@
 import { AssistantInput, type AdminDefaults, type ReadinessItem } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import { languageName } from "../languages/installation";
-import { calendarDay, dateTime, isOne, listOf, pauseText, sentences } from "../words";
+import { calendarDay, dateTime, isOne, listOf, modelTypeName, pauseText, sentences } from "../words";
 
 export type Words = Pick<I18n, "t" | "plural" | "lang">;
 
@@ -65,6 +65,10 @@ const CHANNEL_FIELDS: Record<string, string> = {
   appSecret: msg("App secret"),
   botToken: msg("Bot token"),
 };
+
+/** The setting whoever runs the server looks for, under «Technical details»: the sentence itself names none. */
+const SERVER_SETTING: Record<string, string> = { "channel:not_https": "PUBLIC_BASE_URL", "security_contact:not_https": "PUBLIC_BASE_URL" };
+export const technicalOf = (item: Pick<ReadinessItem, "id" | "reason">): string | undefined => SERVER_SETTING[`${item.id}:${item.reason}`];
 
 export const SAFEGUARDS: Record<string, string> = {
   moderation: msg("refuse harmful requests"),
@@ -159,9 +163,9 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "allowed_websites:ok":
       return t("Websites allowed: {0}.", str(p.count));
     case "model:quotes_only":
-      // The alias is named only when the assistant uses another one than the one every assistant starts with.
+      // The type is named only when the assistant uses another one than the one every assistant starts with.
       return str(p.alias) && str(p.alias) !== DEFAULT_ALIAS
-        ? t("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", str(p.alias))
+        ? t("No AI model answers for the type \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", modelTypeName(t, p.alias))
         : t("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok":
       return t("A language model writes the answers.");
@@ -227,7 +231,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "safeguards:ok":
       return t("On, as the template sets them.");
     case "handoff:nobody":
-      return t("Handoff to a person is on, but nobody receives the requests: no contact page, nobody in the team who answers in the Inbox, no webhook for handoff.requested.");
+      return t("Handoff to a person is on, but nobody receives the requests: no contact page, nobody in the team who answers in the Inbox, no webhook that receives them.");
     case "handoff:contact_page":
       return t("Visitors are given the contact page.");
     case "handoff:operators":
@@ -261,10 +265,10 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "official_sources:no_search_model":
       return t(
         "The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.",
-        str(p.alias),
+        modelTypeName(t, p.alias),
       );
     case "official_sources:private":
-      return t("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", str(p.alias));
+      return t("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", modelTypeName(t, p.alias));
     case "official_sources:ok":
       return t("A model of the assistant searches the official websites when its knowledge does not answer.");
     case "quality_tests:no_suite":
@@ -285,7 +289,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "quality_tests:model_not_recorded":
       return t("The last run of \"{0}\" does not record which model answered it: run it again.", str(p.suite));
     case "quality_tests:alias_changed":
-      return t("The assistant now answers with the alias \"{1}\", not \"{2}\" as at the last run of \"{0}\": run it again.", str(p.suite), str(p.to), str(p.from));
+      return t("The assistant now answers with the model type \"{1}\", not \"{2}\" as at the last run of \"{0}\": run it again.", str(p.suite), modelTypeName(t, p.to), modelTypeName(t, p.from));
     case "quality_tests:ok":
       return t("The last runs passed.");
     case "assistant_languages:ok":
@@ -337,7 +341,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "channel:missing_fields":
       return t("Fields of the channel still to fill in: {0}.", strs(p.fields).map((f) => (CHANNEL_FIELDS[f] ? t(CHANNEL_FIELDS[f]) : f)).join(", "));
     case "channel:not_https":
-      return t("The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.");
+      return t("The provider can call only a public https:// address: ask whoever manages the server to give it one.");
     case "channel:off":
       return t("The channel is off: people who write are told it is paused. Switch it on under Messaging when it is ready.");
     case "channel:not_registered":
@@ -354,7 +358,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "security_contact:not_set":
       return t("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
     case "security_contact:not_https":
-      return t("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
+      return t("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address.");
     case "security_contact:ok":
       return t("Published in security.txt and on the page /security.");
     default:

@@ -20,13 +20,13 @@ import { useInstallation } from "../languages/installation";
 import { PageLink } from "../links";
 import { api, ApiError } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
-import { ErrorNotice } from "../shell/ErrorNotice";
+import { ErrorNotice, TechnicalDetails } from "../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../shell/form";
 import { useUnsavedGuard } from "../shell/unsaved";
 import { dateTime, sentences } from "../words";
 import { withZone } from "../zone";
 import { confirmText, confirmTitle } from "./confirmText";
-import { checkTitle, describeItem, FIX_PAGES } from "./readinessText";
+import { checkTitle, describeItem, FIX_PAGES, technicalOf } from "./readinessText";
 
 /** The readiness of every widget the person may see, or of one assistant's, in the viewer's time zone. */
 export function useReadinessList(enabled = true) {
@@ -153,6 +153,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
             {found}
           </p>
         ) : null}
+        <TechnicalDetails text={technicalOf(item)} />
         {c && item.state === "confirmed" ? (
           <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
             {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Something in the chat has changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null)}

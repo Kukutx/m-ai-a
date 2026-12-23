@@ -163,6 +163,18 @@ describe("readiness list", () => {
     expect(within(items[1]!).queryByRole("button")).toBeNull();
   });
 
+  it("names the server's setting folded under «Technical details», never in the sentence", async () => {
+    show(<ReadinessList readiness={readiness([{ id: "security_contact", severity: "advice", manual: false, reason: "not_https", fingerprint: null }, { id: "retention", manual: false, reason: "forever", fingerprint: null }])} />);
+    const [contact, other] = await screen.findAllByRole("listitem");
+    const details = contact!.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("PUBLIC_BASE_URL");
+    details.remove();
+    expect(contact!.textContent).toMatch(/not https/);
+    expect(contact!.textContent).not.toMatch(/PUBLIC_BASE_URL/);
+    expect(other!.querySelector("details")).toBeNull();
+  });
+
   it("lists what is for later in a group of its own, after the things to do, and never counts it", async () => {
     const outdated = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
     const items = [{ id: "retention", manual: false, reason: "forever", fingerprint: null }, { severity: "advice" as const, later: true }];

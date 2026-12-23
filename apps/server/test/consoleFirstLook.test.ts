@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+/**
+ * The classic console for someone who opens it for the first time (1.0.59), on happy-dom, in English: the check at the end
+ * of Quick setup lists only what is still missing; what the server's manager looks for is folded under «Technical
+ * details», never in the sentence; a daily limit in tokens is told in answers only from a true average.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { rights, api } = vi.hoisted(() => ({ rights: { analytics: true }, api: vi.fn() }));
+vi.mock("../static/admin/lib/auth.js", () => ({ allowed: (p: string) => p !== "analytics:read" || rights.analytics }));
+vi.mock("../static/admin/lib/ui.js", async (original) => ({ ...(await original<Record<string, unknown>>()), api }));
+vi.mock("../static/admin/views/channels.js", () => ({ channelName: (id: string) => id, fieldLabel: (id: string) => id }));
+
+let readinessPanel: (r: unknown, refresh: () => void, options?: Record<string, unknown>) => HTMLElement;
+let estimate: {
+  tokensPerAnswer: () => Promise<number | null>;
+  answersText: (limit: number | null, perAnswer: number | null) => string;
+  tellAnswers: (label: HTMLElement, input: HTMLInputElement, otherwise: number | null, hint?: string) => HTMLElement;
+};
+let field: (label: string, input: HTMLElement, hint?: string | null) => HTMLElement;
+beforeAll(async () => {
+  localStorage.setItem("m-ai-a-admin-lang", "en");
+  ({ readinessPanel } = (await import("../static/admin/lib/readiness.js")) as never);
+  estimate = (await import("../static/admin/lib/tokenEstimate.js")) as never;
+  ({ field } = (await import("../static/admin/lib/form.js")) as never);
+});
+beforeEach(() => void (rights.analytics = true));
+afterEach(() => {
+  api.mockReset();
+  document.body.replaceChildren();
+});
+
+const item = (over: Record<string, unknown>) => ({ severity: "blocking", state: "todo", manual: false, confirmable: false, tags: [], reason: null, params: {}, fix: { page: "widgets", id: null }, confirmation: null, fingerprint: null, revision: 0, ...over });
+const websites = item({ id: "allowed_websites", reason: "none" });
+const model = item({ id: "model", state: "ok" });
+const review = item({ id: "privacy_review", manual: true, later: true });
+const panel = (items: unknown[], options?: Record<string, unknown>) => readinessPanel({ widgetId: "wgt_1", ready: false, open: { blocking: 1, advice: 0 }, items }, () => {}, options);
+const checks = (el: Element) => [...el.querySelectorAll("[data-check]")].map((x) => x.getAttribute("data-check"));
+
+describe("classic console: the check at the end of Quick setup", () => {
+  it("lists only what is still to do, with a link to the whole check of that widget", () => {
+    const p = panel([model, websites, review], { openOnly: true });
+    expect(checks(p)).toEqual(["allowed_websites"]);
+    expect([...p.querySelectorAll("a")].find((a) => a.textContent === "See the whole check")!.getAttribute("href")).toBe("#/widgets?readiness=wgt_1");
+  });
+
+  it("everywhere else lists what is done and what is for later too, with no such link", () => {
+    const p = panel([model, websites, review]);
+    expect(checks(p)).toEqual(["model", "allowed_websites", "privacy_review"]);
+    expect(p.textContent).not.toContain("See the whole check");
+  });
+
+  it("shows no empty list when nothing is missing", () => {
+    expect(panel([model], { openOnly: true }).querySelector("ul")).toBeNull();
+  });
+});
+
+describe("classic console: what whoever manages the server looks for", () => {
+  it.each([
+    ["channel", "not_https"],
+    ["security_contact", "not_https"],
+  ])("%s: %s names the setting under «Technical details» only", (id, reason) => {
+    const row = panel([item({ id, reason })]).querySelector(`[data-check="${id}"]`)!;
+    const details = row.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("code")!.textContent).toBe("PUBLIC_BASE_URL");
+    details.remove();
+    expect(row.textContent).toMatch(/https/);
+    expect(row.textContent).not.toMatch(/[A-Z]+_[A-Z]+/);
+  });
+
+  it("no other item has an empty «Technical details»", () => {
+    expect(panel([websites]).querySelector("details")).toBeNull();
+  });
+});
+
+const used = (answers: Record<string, number>, inputTokens: number, outputTokens: number) => ({ current: { byKind: { cloud: 0, local: 0, extractive: 0, other: 0, ...answers }, inputTokens, outputTokens } });
+
+describe("classic console: a daily limit in tokens, in answers", () => {
+  it("averages the tokens over the answers a model wrote, those with quotes only left out", async () => {
+    api.mockResolvedValue(used({ cloud: 30, local: 10, extractive: 500 }, 50_000, 10_000));
+    expect(await estimate.tokensPerAnswer()).toBe(1500);
+    expect(api).toHaveBeenCalledWith("GET", "/capacity?days=30&tz=UTC");
+  });
+
+  it("says nothing without a true average: too few answers, none, a report that cannot be read, no right to read it", async () => {
+    api.mockResolvedValueOnce(used({ cloud: 19 }, 50_000, 10_000));
+    expect(await estimate.tokensPerAnswer()).toBeNull();
+    api.mockResolvedValueOnce(used({ extractive: 100 }, 900, 100));
+    expect(await estimate.tokensPerAnswer()).toBeNull();
+    api.mockRejectedValueOnce(new Error("no report"));
+    expect(await estimate.tokensPerAnswer()).toBeNull();
+    rights.analytics = false;
+    api.mockClear();
+    expect(await estimate.tokensPerAnswer()).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+    expect(estimate.answersText(200_000, null)).toBe("");
+  });
+
+  it("rounds down to two figures, and says one and less than one in words", () => {
+    expect(estimate.answersText(200_000, 1500)).toBe("About 130 answers a day, by the average of the last 30 days.");
+    expect(estimate.answersText(10_000_000, 1500)).toBe("About 6,600 answers a day, by the average of the last 30 days.");
+    expect(estimate.answersText(25_000, 1500)).toBe("About 16 answers a day, by the average of the last 30 days.");
+    expect(estimate.answersText(2_000, 1500)).toBe("About one answer a day, by the average of the last 30 days.");
+    expect(estimate.answersText(1_000, 1500)).toBe("Less than one answer a day, by the average of the last 30 days.");
+    // No limit: nothing to tell.
+    expect(estimate.answersText(null, 1500)).toBe("");
+    expect(estimate.answersText(0, 1500)).toBe("");
+  });
+
+  it("tells it under the field, after the field's own line, as the limit is typed; empty, the limit that applies then", async () => {
+    api.mockResolvedValue(used({ cloud: 40 }, 50_000, 10_000));
+    const input = document.createElement("input");
+    input.value = "200000";
+    const label = estimate.tellAnswers(field("Daily limit", input, "For each widget."), input, 30_000, "For each widget.");
+    document.body.append(label);
+    const line = () => document.getElementById(input.getAttribute("aria-describedby")!)!.textContent;
+    await vi.waitFor(() => expect(line()).toBe("For each widget. About 130 answers a day, by the average of the last 30 days."));
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    await vi.waitFor(() => expect(line()).toBe("For each widget. About 20 answers a day, by the average of the last 30 days."));
+    // Read once for the field, however much is typed.
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for no average while the field is empty and unused", () => {
+    const input = document.createElement("input");
+    estimate.tellAnswers(field("Daily limit", input), input, null);
+    expect(api).not.toHaveBeenCalled();
+  });
+});
