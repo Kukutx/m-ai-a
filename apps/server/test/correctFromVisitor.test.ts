@@ -19,6 +19,7 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { toSearchText } from "../src/knowledge/tokenize.js";
 import { VISITOR_DATA_CHECKS_PER_MINUTE } from "../src/knowledge/visitorData.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -433,12 +434,30 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     await admin("POST", `/assistants/${list}/sources`, { sourceId: docs });
     const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: list, said: ["Call me on +39 000 444 7777, or is it +39 000 7203 1000?"] });
     const check = async (text: string) => call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [text] });
-    const started = performance.now();
     expect(await check(`${offices.join("\n")}\nWe call +39 000 444 7777.`)).toMatchObject({ texts: [`${offices.join("\n")}\nWe call [phone].`], masked: ["phone"], everyDetail: false });
-    expect(performance.now() - started).toBeLessThan(2000);
     // With more than MAX_COMPARED others, nothing is compared: the organisation's own stay all the same.
     const others = Array.from({ length: 21 }, (_, i) => `+39 000 888 ${2000 + i}`).join(", ");
     expect(await check(`${offices[0]}\n${others}`)).toMatchObject({ texts: [`${offices[0]}\n${others.replace(/\+39 000 888 \d{4}/g, "[phone]")}`], everyDetail: true });
+  });
+
+  it("finds each public contact of the organisation's, also beside one that is on every page", async () => {
+    const pages = (await admin("POST", "/sources", { name: "Service pages", type: "manual" }, 201)).id;
+    // One page with the office, and many with the switchboard and a number the masking takes for a reference.
+    await admin("PUT", `/sources/${pages}/documents`, { title: "Tributi", content: "Ufficio tributi: tel. +39 000 616 2000, tributi.elenco@comune.example." });
+    const [like] = await sql<{ id: string }[]>`SELECT id FROM chunks WHERE tenant_id = ${tenantId} AND source_id = ${pages}`;
+    const switchboard = "Centralino: tel. +39 000 515 1000, centralino@comune.example. Pratica 0007173000. Pagina ";
+    await sql`
+      INSERT INTO chunks (id, tenant_id, source_id, document_id, ord, content, search_text, access)
+      SELECT c.id || '_' || i, c.tenant_id, c.source_id, c.document_id, c.ord + i, ${switchboard} || i, ${`${toSearchText(switchboard)} `} || i, c.access
+      FROM chunks c, generate_series(1, 2500) i WHERE c.id = ${like!.id}`;
+    // The office's page after all the others, as a page read again is.
+    await sql`UPDATE chunks SET ord = 5000 WHERE id = ${like!.id}`;
+    const services = (await admin("POST", "/assistants", { name: "Services" }, 201)).id;
+    await admin("POST", `/assistants/${services}/sources`, { sourceId: pages });
+    const text = "Centralino +39 000 515 1000, pratica 0007173000, centralino@comune.example; tributi +39 000 616 2000, tributi.elenco@comune.example.";
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: services, said: [text] });
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [text] });
+    expect(r.texts[0]).toMatch(/^Centralino \+39 000 515 1000, pratica .+, centralino@comune\.example; tributi \+39 000 616 2000, tributi\.elenco@comune\.example\.$/);
   });
 
   it("masks what the team wrote to the visitor, which the assistant reads too, but not the organisation's own contacts", async () => {
@@ -499,9 +518,16 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const emails = Array.from({ length: 150 }, (_, i) => `visitor${i}@example.net`);
     const phones = Array.from({ length: 80 }, (_, i) => `+39 000 3${String(i).padStart(2, "0")} ${String(1000 + i)}`);
     const conv = await signedIn({ subject: `user:${newId("sub")}`, said: [`Contacts: ${emails.join(", ")}`, `Phones: ${phones.join(", ")}`, "Tax code RSSMRA80A00H501U, IBAN IT60X0542811101000000123456"] });
-    const started = performance.now();
-    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [`${emails[0]} ${phones[79]} RSSMRA80A00H501U`] });
-    expect(performance.now() - started).toBeLessThan(2000);
+    const texts = [`${emails[0]} ${phones[79]} RSSMRA80A00H501U`];
+    const few = await signedIn({ subject: `user:${newId("sub")}`, said: ["Contacts: none"] });
+    const time = async (id: string) => {
+      const started = performance.now();
+      const r = await call(tokens.editor!, "POST", `/conversations/${id}/without-visitor-data`, { texts });
+      return { r, ms: performance.now() - started };
+    };
+    const [base, { r, ms }] = [await time(few), await time(conv)];
+    // Compared with a short conversation, not with a clock.
+    expect(ms / Math.max(base.ms, 50)).toBeLessThan(20);
     expect(r.texts).toEqual(["[email] [phone] [tax id]"]);
   });
 

@@ -123,6 +123,8 @@ interface Detail extends Span {
   keys: string[];
   /** Found by redactPii; else a number it takes for something else here, masked only when it is a detail where the visitor gave it. */
   found: boolean;
+  /** Hours of the same digits as a phone number: masked only when the visitor gave them as a number, not as hours. */
+  hours?: true;
 }
 /** The shortest number compared: shorter ones are years, articles, house numbers. */
 const MIN_DIGITS = 6;
@@ -148,31 +150,43 @@ function numberKeys(digits: string): string[] {
   return forms.filter((f) => f.length >= MIN_DIGITS);
 }
 const TIME = "(?:[01]?\\d|2[0-4])\\.[0-5]\\d";
-const HOUR = `(?:${TIME}|[01]?\\d|2[0-4])`;
-/** What a row of numbers may be made of that is no detail: dates, references as number/year ("241/1990"), times ("9.00-12.30"). */
-const NO_DETAIL = [
-  /(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d{1,2}[./-]\d{4})(?!\d)/y,
-  /[1-9]\d{0,4}\/(?:19|20)\d\d(?!\d)/y,
-  new RegExp(`(?:${TIME} ?- ?${HOUR}|${HOUR} ?- ?${TIME}|${TIME})(?!\\d)`, "y"),
-];
-/** Whether a row holds only dates, references and times, one after the other. */
-function isNoDetail(row: string): boolean {
-  if (isDate(row)) return true;
-  const tried = new Set<number>();
-  const from = (i: number): boolean => {
-    if (tried.has(i)) return false;
-    tried.add(i);
-    return NO_DETAIL.some((re, k) => {
-      re.lastIndex = i;
-      const m = re.exec(row)?.[0];
-      if (!m || (k === 0 && !isDate(m))) return false;
-      const end = i + m.length;
-      const gap = /^[\s/-]{1,3}/.exec(row.slice(end, end + 3))?.[0].length ?? 0;
-      return end === row.length || (gap > 0 && from(end + gap));
-    });
+const HOUR = "(?:[01]?\\d|2[0-4])";
+const TO = " ?[-÷] ?";
+const TIMES = `(?:${TIME}${TO}(?:${TIME}|${HOUR})|${HOUR}${TO}${TIME})(?!\\d)`;
+/** Hours: a range with minutes in it ("9.00-12.30", "9-12.30") or a time. */
+const HOURS = new RegExp(`${TIMES}|${TIME}(?!\\d)`, "y");
+/** The same in a row that has such a range: also whole hours ("8.30-12.30/14-17"). */
+const HOURS_TOO = new RegExp(`${HOURS.source}|${HOUR}${TO}${HOUR}(?!\\d)`, "y");
+const HAS_TIMES = new RegExp(`(?<!\\d)${TIMES}`);
+const DATES = /(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d{1,2}[./-]\d{4})(?!\d)/y;
+/** A reference as number/year ("241/1990"). */
+const REFERENCES = /[1-9]\d{0,4}\/(?:19|20)\d\d(?!\d)/y;
+/** What may stand between two of them. */
+const APART = /[\s/()[\]-]{1,3}/y;
+/** Whether a row of numbers holds only hours, one after the other, or also dates and references: no detail. */
+function isMadeOf(row: string, what: "hours" | "any"): boolean {
+  if (what === "any" && isDate(row)) return true;
+  const kinds = [HAS_TIMES.test(row) ? HOURS_TOO : HOURS, ...(what === "any" ? [DATES, REFERENCES] : [])];
+  const at = (re: RegExp, i: number) => {
+    re.lastIndex = i;
+    return re.exec(row)?.[0] ?? "";
   };
-  return from(0);
+  // Every place one of them may start at, each looked at once.
+  const starts = new Set([0]);
+  for (const i of starts) {
+    for (const re of kinds) {
+      const m = at(re, i);
+      if (!m || (re === DATES && !isDate(m))) continue;
+      const end = i + m.length;
+      if (end === row.length) return true;
+      const gap = at(APART, end).length;
+      if (gap) starts.add(end + gap);
+    }
+  }
+  return false;
 }
+/** Whether a row that is made of them holds a range of hours: no phone number is written so, also where the masking takes it for one. */
+const holdsHours = (row: string): boolean => HAS_TIMES.test(row) && isMadeOf(row, "any");
 const digitsOf = (s: string) => s.replace(/\D/g, "");
 
 /** Whether a character is one of `re`: the plain ones from a list, as a long conversation holds many. */
@@ -183,10 +197,12 @@ const oneOf = (re: RegExp) => {
 const isNameChar = oneOf(/[\p{L}\p{N}._%+'&-]/u);
 const isDomainChar = oneOf(/[\p{L}\p{N}.-]/u);
 const isSpace = oneOf(/\s/);
+/** How many invisible characters are looked at in the name of an address, and in its domain. */
+const MAX_CUTS = 10;
 /**
  * The e-mail address around the "@" at `at`, and its keys: lower case, without a "+tag", the spaces or line break beside
- * the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also from or up to each of them, and
- * from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's).
+ * the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also from or up to those nearest to
+ * the "@", and from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's).
  */
 function emailAt(p: Plain, at: number): { start: number; end: number; keys: string[] } | null {
   const t = p.text;
@@ -199,12 +215,13 @@ function emailAt(p: Plain, at: number): { start: number; end: number; keys: stri
   let end = domain;
   while (end < t.length && end - domain < 253 && isDomainChar(t[end]!)) end++;
   while (end > domain && /[.-]/.test(t[end - 1]!)) end--;
-  const cuts = p.cuts.size ? [...p.cuts] : [];
+  const cuts = (places: number[]) => (p.cuts.size ? places.filter((c) => p.cuts.has(c)).slice(0, MAX_CUTS) : []);
+  const between = (a: number, b: number) => Array.from({ length: Math.max(0, b - a - 1) }, (_, i) => a + 1 + i);
   const apostrophe = t.slice(start, nameEnd).lastIndexOf("'") + 1;
-  const names = [start, ...(apostrophe ? [start + apostrophe] : []), ...cuts.filter((c) => c > start && c < nameEnd)].map((s) =>
+  const names = [start, ...(apostrophe ? [start + apostrophe] : []), ...cuts(between(start, nameEnd).reverse())].map((s) =>
     t.slice(s, nameEnd).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
   );
-  const domains = [end, ...cuts.filter((c) => c > domain && c < end)].map((e) => t.slice(domain, e).toLowerCase()).filter((d) => d.includes("."));
+  const domains = [end, ...cuts(between(domain, end))].map((e) => t.slice(domain, e).toLowerCase()).filter((d) => d.includes("."));
   const keys = names.filter(Boolean).flatMap((n) => domains.map((d) => `${n}@${d}`));
   return keys.length ? { start, end, keys: [...new Set(keys)] } : null;
 }
@@ -247,7 +264,11 @@ function* numbersIn(text: string, row: readonly Digits[]): Generator<{ start: nu
   if (row.at(-1)!.end - row[0]!.start < MIN_DIGITS) return;
   /** Whether a date starts at a group. */
   const dated = row.map((g, i) => i + 2 < row.length && row[i + 2]!.end - g.start <= 10 && isDate(text.slice(g.start, row[i + 2]!.end)));
-  const dates = dated.includes(true);
+  /** Whether [i, j] holds a part of a date, not the whole of it: only the dates that begin near it are looked at. */
+  const cutsDate = (i: number, j: number): boolean => {
+    for (let k = Math.max(0, i - 2); k <= j; k++) if (dated[k] && (i > k || j < k + 2)) return true;
+    return false;
+  };
   for (let i = 0; i < row.length; i++) {
     let digits = "";
     for (let j = i; j < row.length; j++) {
@@ -256,7 +277,7 @@ function* numbersIn(text: string, row: readonly Digits[]): Generator<{ start: nu
       if (digits.length < MIN_DIGITS) continue;
       const [start, end] = [row[i]!.start, row[j]!.end];
       if (isDate(text.slice(start, end))) continue;
-      if (dates && dated.some((d, k) => d && i <= k + 2 && k <= j && (i > k || j < k + 2))) continue;
+      if (cutsDate(i, j)) continue;
       yield { start, end, digits };
     }
   }
@@ -272,13 +293,15 @@ interface Read {
   /** What redactPii masks. */
   spans: Span[];
   details: Detail[];
+  /** What it masks, less the hours it takes for a number. */
+  sure: Span[];
   /** The addresses the masking does not take for one. */
   loose: Span[];
   /** What counts towards MAX_COMPARED: every detail and every other number of six or more digits. */
   items: { weight: number; detail: Detail | undefined }[];
 }
-/** An IBAN written with dots or slashes between its groups: spaces for redactPii, which checks it. */
-const IBAN_GROUPS = /\b[A-Z]{2}\d{2}(?:[./][A-Z0-9]{1,4}){3,8}\b/gi;
+/** An IBAN written with dots or slashes between its groups ("IT60/X/05428/…"): spaces for redactPii, which checks it. */
+const IBAN_GROUPS = /\b[A-Z]{2}\d{2}(?:[./][A-Z0-9]{1,12}){2,8}\b/gi;
 
 function read(written: string): Read {
   const p = plain(written);
@@ -301,10 +324,18 @@ function read(written: string): Read {
     details.push({ ...address, found: true, keys: e.keys });
     loose.push(address);
   }
+  const hours: Span[] = [];
   const textOf = (row: readonly Digits[]) => t.slice(row[0]!.start, row.at(-1)!.end);
   for (const row of digitRows(t, others)) {
-    // One the masking takes for a detail is one, whatever it looks like.
-    if (isNoDetail(textOf(row)) && !numbers.some((s) => s.start < row.at(-1)!.end && row[0]!.start < s.end)) continue;
+    const [first, last] = [row[0]!.start, row.at(-1)!.end];
+    const there = numbers.filter((s) => s.start < last && first < s.end);
+    // Any other the masking takes for a detail is one, whatever it looks like.
+    if (holdsHours(textOf(row)) || (!there.length && isMadeOf(textOf(row), "any"))) {
+      hours.push(...there);
+      const digits = digitsOf(textOf(row));
+      if (digits.length >= 8 && digits.length <= 11 && isMadeOf(textOf(row), "hours")) details.push({ start: first, end: last, kind: "phone", found: false, keys: numberKeys(digits), hours: true });
+      continue;
+    }
     for (const n of numbersIn(t, row)) {
       const whole = numbers.find((s) => s.start <= n.start && n.end <= s.end && digitsOf(t.slice(s.start, s.end)) === n.digits);
       // "+" or "(+" before a number goes with it.
@@ -312,15 +343,16 @@ function read(written: string): Read {
       details.push({ ...(whole ?? { start, end: n.end, kind: "phone" as const }), found: !!whole, keys: numberKeys(n.digits) });
     }
   }
-  const items: Read["items"] = [...spans, ...loose].map((s) => ({ weight: 1, detail: details.find((d) => d.start === s.start && d.end === s.end) }));
-  for (const row of digitRows(t, spans)) {
+  const sure = spans.filter((s) => !hours.includes(s));
+  const items: Read["items"] = [...sure, ...loose].map((s) => ({ weight: 1, detail: details.find((d) => d.start === s.start && d.end === s.end) }));
+  for (const row of digitRows(t, sure)) {
     const [start, end] = [row[0]!.start, row.at(-1)!.end];
     const n = digitsOf(t.slice(start, end)).length;
-    if (n < MIN_DIGITS || isNoDetail(textOf(row))) continue;
+    if (n < MIN_DIGITS || isMadeOf(textOf(row), "any")) continue;
     // A long row holds more than one guess.
     items.push({ weight: Math.max(1, Math.floor(n / 12)), detail: details.find((d) => d.start <= start && start - d.start <= 2 && d.end === end) });
   }
-  return { written, plain: p, spans, details, loose, items };
+  return { written, plain: p, spans, sure, details, loose, items };
 }
 /** The texts of one check, read once. */
 export const readTexts = (texts: readonly string[]): Read[] => texts.map(read);
@@ -339,11 +371,13 @@ function kindThere(text: string, start: number, end: number, keys: readonly stri
 }
 /** How many numbers of a check are looked at where they were given (kindThere). */
 const MAX_LOOKED_AT = 300;
+/** The same for each number looked for in the organisation's own passages: one on many pages leaves the others theirs. */
+const MAX_LOOKED_AT_EACH = 20;
 
 /**
  * Which of `details` are in `texts`. `asDetail`: a number counts only where redactPii takes it for a detail there too,
- * for every number (`all`) or for those it did not find in the text to save (`unfound`). Past MAX_LOOKED_AT a number is
- * taken for the visitor's, never for the organisation's own.
+ * for every number (`all`) or for those it did not find in the text to save (`unfound`). Past MAX_LOOKED_AT, or
+ * MAX_LOOKED_AT_EACH, a number is taken for the visitor's, never for the organisation's own.
  */
 function givenIn(details: readonly Detail[], texts: readonly Plain[], asDetail: "all" | "unfound" | "no"): Set<Detail> {
   const given = new Set<Detail>();
@@ -360,9 +394,15 @@ function givenIn(details: readonly Detail[], texts: readonly Plain[], asDetail: 
     for (const k of d.keys) by.set(k, [...(by.get(k) ?? []), d]);
   }
   let looked = 0;
+  const lookedAt = new Map<Detail, number>();
   const isGiven = (d: Detail, text: string, n: { start: number; end: number }): boolean => {
     if (asDetail === "no" || (asDetail === "unfound" && d.found)) return true;
-    if (++looked > MAX_LOOKED_AT) return asDetail === "unfound";
+    if (asDetail === "unfound" && ++looked > MAX_LOOKED_AT) return true;
+    if (asDetail === "all") {
+      const n = (lookedAt.get(d) ?? 0) + 1;
+      if (n > MAX_LOOKED_AT_EACH) return false;
+      lookedAt.set(d, n);
+    }
     const kind = kindThere(text, n.start, n.end, d.keys);
     if (kind && !d.found) d.kind = kind;
     return kind !== null;
@@ -371,8 +411,14 @@ function givenIn(details: readonly Detail[], texts: readonly Plain[], asDetail: 
     if (emails.size) for (const e of emailsIn(p)) for (const k of e.keys) for (const d of emails.get(k) ?? []) given.add(d);
     if (numbers.size) {
       for (const row of digitRows(p.text)) {
+        let hours: boolean | undefined;
         for (const n of numbersIn(p.text, row)) {
-          for (const k of numberKeys(n.digits)) for (const d of numbers.get(k) ?? []) if (!given.has(d) && isGiven(d, p.text, n)) given.add(d);
+          for (const k of numberKeys(n.digits)) {
+            for (const d of numbers.get(k) ?? []) {
+              if (given.has(d) || (d.hours && (hours ??= holdsHours(p.text.slice(row[0]!.start, row.at(-1)!.end))))) continue;
+              if (isGiven(d, p.text, n)) given.add(d);
+            }
+          }
         }
       }
     }
@@ -433,7 +479,7 @@ export function masked(c: Compared, o: { own?: ReadonlySet<Detail>; fromVisitor?
     const always = o.fromVisitor && i === 0 ? r.spans : r.spans.filter((s) => NEVER_OWN.has(s.kind));
     // The longest first: a whole detail before a part of it.
     const ours = r.details.filter((d) => o.own?.has(d));
-    const found = c.everyDetail ? [...r.spans, ...r.loose].filter((s) => !ours.some((d) => d.start === s.start && d.end === s.end)) : given.filter((d) => !o.own?.has(d));
+    const found = c.everyDetail ? [...r.sure, ...r.loose].filter((s) => !ours.some((d) => d.start === s.start && d.end === s.end)) : given.filter((d) => !o.own?.has(d));
     const picks = [...always, ...found].toSorted((a, b) => b.end - b.start - (a.end - a.start));
     const taken: Span[] = [];
     for (const s of picks) if (!taken.some((x) => s.start < x.end && x.start < s.end)) taken.push(s);
@@ -450,8 +496,9 @@ export function masked(c: Compared, o: { own?: ReadonlySet<Detail>; fromVisitor?
   return { texts, masked: [...kinds], everyDetail: c.everyDetail };
 }
 
-/** How many passages of the knowledge that may hold the details are read. */
+/** How many passages of the knowledge that may hold a detail are read, and at most for all the details of a check. */
 const MAX_OWN_PASSAGES = 500;
+const MAX_OWN_PASSAGES_IN_ALL = 2000;
 /** The full-text query for a passage that may hold a detail: an address's words in a row; a number whole, or as a group of its first digits and one of its last. */
 function passageQuery(d: Detail): string {
   const q = (w: string) => `'${w.replace(/'/g, "''")}'`;
@@ -479,15 +526,18 @@ async function ownDetails(sql: Sql, tenantId: string, assistantId: string, detai
     SELECT unnest(ARRAY[handoff->>'phone', handoff->>'email']) AS value FROM assistants WHERE tenant_id = ${tenantId}
     UNION SELECT unnest(ARRAY[contacts->>'phone', contacts->>'email']) FROM teams WHERE tenant_id = ${tenantId} AND contacts IS NOT NULL`;
   const own = givenIn(asked, contacts.flatMap((c) => (c.value ? [plain(c.value)] : [])), "no");
-  const query = asked.filter((d) => !own.has(d)).map(passageQuery).filter(Boolean).join(" | ");
-  if (!query) return own;
+  const queries = [...new Set(asked.filter((d) => !own.has(d)).map(passageQuery).filter(Boolean))];
+  if (!queries.length) return own;
+  // Each detail its own passages: one that is on every page leaves the others theirs.
+  const each = Math.max(1, Math.min(MAX_OWN_PASSAGES, Math.floor(MAX_OWN_PASSAGES_IN_ALL / queries.length)));
   const passages = await sql<{ content: string }[]>`
-    SELECT c.content FROM chunks c JOIN knowledge_sources s ON s.id = c.source_id AND s.tenant_id = c.tenant_id
-    WHERE c.tenant_id = ${tenantId} AND ${ACCESS_PUBLIC} = ANY(c.access) AND s.type NOT IN ('answers', 'suggestions')
-      AND c.source_id IN (SELECT unnest(source_ids) FROM assistants WHERE tenant_id = ${tenantId} AND id = ${assistantId})
-      AND c.tsv @@ to_tsquery('simple', ${query})
-    LIMIT ${MAX_OWN_PASSAGES}`;
-  for (const d of givenIn(asked, passages.map((p) => plain(p.content)), "all")) own.add(d);
+    SELECT p.content FROM unnest(${queries}::text[]) AS q(query) CROSS JOIN LATERAL (
+      SELECT c.content FROM chunks c JOIN knowledge_sources s ON s.id = c.source_id AND s.tenant_id = c.tenant_id
+      WHERE c.tenant_id = ${tenantId} AND ${ACCESS_PUBLIC} = ANY(c.access) AND s.type NOT IN ('answers', 'suggestions')
+        AND c.source_id IN (SELECT unnest(source_ids) FROM assistants WHERE tenant_id = ${tenantId} AND id = ${assistantId})
+        AND c.tsv @@ to_tsquery('simple', q.query)
+      LIMIT ${each}) p`;
+  for (const d of givenIn(asked, [...new Set(passages.map((p) => p.content))].map(plain), "all")) own.add(d);
   return own;
 }
 

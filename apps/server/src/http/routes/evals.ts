@@ -105,8 +105,9 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/evals/{id}/cases", tag: T, summary: "Add cases (one or an import of up to 500)",
       description:
         "A case with `conversationId` (1.0.59) is saved without what that conversation's visitor gave about themselves, in all its texts, as a verified answer is, " +
-        "and once: the same question and expected answer already in the suite are returned. Each such case counts as one check of " +
-        "POST /v1/admin/conversations/{id}/without-visitor-data.",
+        "and once: a case already in the suite, every field the same, is returned. A phrase that is such a detail becomes its marker (`[phone]`), which no answer holds. The cases count together with the checks of " +
+        "POST /v1/admin/conversations/{id}/without-visitor-data, by conversation: one check, and one more for every 20 details in them; " +
+        `a request that needs more than ${VISITOR_DATA_CHECKS_PER_MINUTE} checks is refused with 400, \`details.reason\` \`too_many_checks\`.`,
       auth: "admin", body: EvalCasesInput, response: { status: 201, schema: EvalCaseList },
     },
     async (c, { body }) => {

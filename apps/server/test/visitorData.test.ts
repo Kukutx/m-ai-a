@@ -120,12 +120,14 @@ describe("a reply's text without the visitor's personal data", () => {
     }
     expect(one("Write to o'neil@example.org.", said("I am o'neil@example.org")).text).toBe("Write to o'[email].");
     expect(one("Scriveremo all'anna@example.org.", said("bea@example.org")).masked).toEqual([]);
+    expect(one("Scriveremo a anna@example.org.", said("'anna'@example.org")).text).toBe("Scriveremo a [email].");
   });
 
   it("takes what a page, a link or Markdown writes another way for the same detail, and an IBAN with dots or glued to a word", () => {
     const v = said("luca_verdi@example.org, +39 000 000 4321, contoIT60X0542811101000000123456");
     expect(one("[Scrivi](mailto:luca_verdi%40example.org) a luca\\_verdi@example.org", v).text).toBe("[Scrivi](mailto:[email]) a [email]");
     expect(one("Tel. +39&nbsp;000&nbsp;000&nbsp;4321.", v).text).toBe("Tel. [phone].");
+    for (const iban of ["IT60/X/05428/11101/000000123456", "IT60.X.05428.11101.000000123456", "IT60/X054/2811/1010/0000/0123/456"]) expect(one(`Su ${iban}.`, v).text, iban).toBe("Su [iban].");
     expect(one("Su IT60.X054.2811.1010.0000.0123.456 o IT60 X054 2811 1010 0000 0123 456.", v).text).toBe("Su [iban] o [iban].");
     expect(one("Orari&nbsp;e contatti: 100%40, a\\_b", v)).toEqual({ text: "Orari&nbsp;e contatti: 100%40, a\\_b", masked: [] });
   });
@@ -136,10 +138,51 @@ describe("a reply's text without the visitor's personal data", () => {
     const laws = "L. 241/1990, D.Lgs. 33/2013, D.P.R. 445/2000 - 380/2001, D.Lgs. 82/2005, L. 160/2019, D.Lgs. 267/2000, L. 127/1997, anno 2026/2027, dal 01/02/2027 al 31/03/2027 9.00-12.30";
     const text = `${hours}\n${laws}\n${laws}\nTel. +39 000 000 4321, uffici +39 000 111 2222.`;
     expect(one(text, said("Il mio numero: +39 000 000 4321"))).toEqual({ text: text.replace("+39 000 000 4321", "[phone]"), masked: ["phone"] });
+    expect(one("Vedi L. 12241/1990.", said("Il mio telefono è 122411990")).masked).toEqual([]);
     // One written so that the masking takes it for a number is one.
     expect(one("Tel. 09.12.15.30", said("Il mio numero: 09121530")).text).toBe("Tel. [phone]");
     // A number the visitor gave stays one beside a time.
     expect(one("Chiamiamo il 000 000 4321 9.00-12.30.", said("Il mio numero: 000 000 4321")).text).toBe("Chiamiamo il [phone] 9.00-12.30.");
+  });
+
+  it("takes hours however an office lists them for hours, also those the masking takes for a number", () => {
+    const days = Array.from({ length: 30 }, (_, i) => `giorno ${"abcdefghijklmnopqrstuvwxyzabcd"[i]}`);
+    for (const hours of ["8.30-12.30/14-17", "9-12/14.30-17", "9.00-12.30 (15.00-17.30)", "9.00÷12.30", "8.30-12.30 / 14-17", "9.00-12.30/14-18", "(9.00-12.30) (14.30-17)"]) {
+      const text = days.map((d) => `${d}: ${hours}`).join("\n");
+      expect(one(text, said("Buongiorno")), hours).toEqual({ text, masked: [] });
+      expect(compare([text], said("Buongiorno")).everyDetail, hours).toBe(false);
+      // Also when the visitor asks about the same hours.
+      expect(one(`Aperto ${hours}.`, said(`Siete aperti ${hours}?`)).text, hours).toBe(`Aperto ${hours}.`);
+    }
+    // A number the visitor gave is one, also in pairs.
+    expect(one("Chiamiamo lo 06.30.12.45.", said("Il mio numero è 06301245")).text).toBe("Chiamiamo lo [phone].");
+    expect(one("Chiamiamo lo 06.30 12.45.", said("Il mio numero è 06301245")).text).toBe("Chiamiamo lo [phone].");
+    expect(one("Aperto 06.30 12.45.", said("Il mio numero è 000 000 4321")).text).toBe("Aperto 06.30 12.45.");
+  });
+
+  it("reads files of dates, and addresses among invisible characters, in the time of any other text", () => {
+    const reply = readTexts(["We call +39 000 000 4321 and write to anna@example.org, 9.00-12.30/14-18."]);
+    const time = (line: string) => {
+      const file = line.repeat(Math.ceil(60_000 / line.length)).slice(0, 60_000);
+      const files = Array.from({ length: Math.floor(MAX_SCANNED / 60_000) }, (_, i) => `${file.slice(0, -2)}${i}\n`);
+      const started = performance.now();
+      compareRead(reply, visitorOf(files));
+      return performance.now() - started;
+    };
+    // Compared with a text of the same length, not with a clock: a second time when another program slowed one down.
+    const ratio = (line: string, base: string) => {
+      const once = () => time(line) / Math.max(time(base), 100);
+      const first = once();
+      return first < 12 ? first : Math.min(first, once());
+    };
+    for (const dates of ["01/02/2026\n", "1/1/26 ", "2026-12-16 ", "9.00-12.30/14-18 "]) expect(ratio(dates, "12 45 78 (90) "), dates).toBeLessThan(12);
+    for (const marked of ["a\u200b.b\u200b@\u200bc.e\u200b", "@\u200b", `${"a\u200b".repeat(90)}@${"b\u200b.".repeat(80)} `]) expect(ratio(marked, "a.b@c.example ")).toBeLessThan(12);
+  }, 120_000);
+
+  it("masks every address past MAX_COMPARED, also one the masking does not take for one", () => {
+    const names = Array.from({ length: MAX_COMPARED + 1 }, (_, i) => `anna${"abcdefghijklmnopqrstuvwxyz"[i]}`);
+    const r = one(names.map((n) => `${n} @ example.org`).join(", "), said("Buongiorno"));
+    expect(r).toEqual({ text: names.map(() => "[email]").join(", "), masked: ["email"] });
   });
 
   it("counts one check for a conversation's texts, and one more for every MAX_COMPARED details in them", () => {
