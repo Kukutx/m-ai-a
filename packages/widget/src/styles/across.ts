@@ -37,13 +37,14 @@ export const ACROSS = /* css */ `
    Keep the full-screen query in sync with FULLSCREEN in app.ts. */
 @media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
 @media (max-width:640px),(max-height:500px){
-  ${F}{height:100dvh;transition-property:opacity,transform}
-  ${F} .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
+  ${F}{transition-property:opacity,transform}
+  @supports (height:1dvh){${F}{height:var(--ga-vh)}}
+  ${F} .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,var(--ga-vh)) - 160px)))}
   ${F} .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px)}
   ${F} .ga-composer{position:sticky;bottom:0;z-index:1}
-  .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
+  .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,var(--ga-vh))}
   /* Short of room: one line of what is being written at least, at any text size. */
-  ${S} .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,100vh) - 180px))}
+  ${S} .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,var(--ga-vh)) - 180px))}
   @supports selector(:has(a)){${F}:has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
     ${F}:has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}
     ${F} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}

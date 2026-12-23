@@ -35,7 +35,7 @@ Che cosa vede il visitatore: una risposta come «Non ho trovato nulla su questo 
 
 ### Risposte lente
 
-Che cosa vede il visitatore: «Preparo la risposta…» a lungo, prima delle prime parole.
+Che cosa vede il visitatore: «Cerco nelle fonti…» o «Preparo la risposta…» a lungo, prima delle prime parole; dopo 15 secondi, «Ancora in attesa della risposta…». Può sempre interrompere l'attesa con il pulsante accanto alla casella.
 
 | Causa probabile | Che cosa fare |
 | --- | --- |
@@ -61,7 +61,7 @@ Che cosa vede il visitatore: «Ecco cosa ho trovato nelle fonti disponibili:» s
 | Nessun modello ha potuto rispondere e non è prevista la modalità «Solo citazioni» | **Modelli di IA → Prova**; risolvi il problema di chiave o di credito |
 | Il server o il database non funzionano | Se dura più di qualche minuto, avvisa l'assistenza tecnica |
 
-Altri messaggi che il visitatore può vedere: «La risposta ha richiesto troppo tempo. Riprovare.» (modello troppo lento), «La risposta si è interrotta. Riprovare.» (riavvio del server durante la risposta), «Troppi messaggi in poco tempo…» (limite per visitatore, passa da solo), «Problema di rete…» (la connessione del visitatore).
+Altri messaggi che il visitatore può vedere: «La risposta ha richiesto troppo tempo. Riprovare.» (il server ha ricevuto la domanda, ma il modello è troppo lento), «La risposta non è arrivata in tempo. Riprovare.» (il server non ha risposto alla chat: è sovraccarico o non raggiungibile, oppure la connessione del visitatore si è bloccata; riprovando, la domanda non viene registrata due volte), «Il messaggio potrebbe non essere arrivato. Riprovare.» (lo stesso per un messaggio scritto a un operatore, che torna nella casella; se succede a più visitatori, avvisa l'assistenza tecnica), «La risposta si è interrotta. Riprovare.» (riavvio del server durante la risposta), «Troppi messaggi in poco tempo…» (limite per visitatore, passa da solo), «Problema di rete…» (la connessione del visitatore).
 
 «L'assistente è sospeso per il momento. Riprovare più tardi.»: qualcuno del team ha sospeso il widget. In **Widget** la riga mostra **Sospeso**, da quando e chi l'ha sospeso; **Riprendi** lo riattiva ([sospendere la chat](guida-amministratori.md#sospendere-la-chat)).
 
