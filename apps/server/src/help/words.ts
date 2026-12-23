@@ -56,6 +56,10 @@ export const ASKS = /(?:^|[^\p{L}])(?:come(?!\s+(?:va|stai|sta|state)(?!\p{L}))|
 /** A question about what something is or is for, not how to do it. */
 export const WHAT_IS = /(?:^|[^\p{L}])(?:(?:che\s+)?cos(?:'|’|a\s+)è|cosa\s+(?:serv(?:e|ono)|indica(?:no)?)|(?:vuol|vogliono)\s+dire|significa(?:no)?|differenz[ae]|what(?:'s|’s|\s+is|\s+are)|meaning|means?|difference)(?=[^\p{L}]|$)|是什么|什么是|意思|区别/iu;
 
+/** How a question begins that asks where a thing is, or how it works («dove sono…?», "take me to…"). */
+export const WHERE_IS =
+  /^\s*(?:dove\s+(?:sono|trovo|troviamo|si\s+trova(?:no)?|sta(?:nno)?)|dov['’]è|(?:come\s+(?:si\s+)?)?apr(?:o|e|i|ire|imi)|portami|vai|come\s+funziona(?:no)?|where(?:['’]s|\s+(?:is|are|do\s+(?:i|we)\s+find|can\s+(?:i|we)\s+find))|(?:how\s+do\s+i\s+)?(?:open|go\s+to)|take\s+me\s+to)(?=[^\p{L}])|(?:在哪里?|怎么打开|怎么用)\s*[？?]?\s*$/iu;
+
 /** How a question that goes on from the one before begins («e per il telefono?», "and on the phone?"). */
 export const GOES_ON = /^\s*(?:(?:e|ed|ma|poi|oppure|invece|and|but|or|then|what\s+about|how\s+about)(?=[\s,])|那|还有|如果)/iu;
 

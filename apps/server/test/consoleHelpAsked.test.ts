@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { askedFor, measuresOf, NOT_ABOUT, phrasesOf } from "../src/help/asked.js";
 import { guideLanguage, loadGuide, resolveGuideDir } from "../src/help/guide.js";
-import type { Asker } from "../src/help/pages.js";
+import { HELP_PAGES, namesOf, type Asker } from "../src/help/pages.js";
 import { PARTS } from "../src/help/parts.js";
 import { findParts } from "../src/help/search.js";
 import { starterPart } from "../src/help/starters.js";
@@ -97,6 +97,63 @@ describe("questions as people ask them, without a model", () => {
     for (const q of ["Come sospendo la chat?", "sospendere la chat", "la chat va sospesa per un mese"]) expect(gives(q, "widgets"), q).toBe(partOfTask("pause", "it"));
     for (const q of ["Come invito una persona?", "invitare una persona", "vorrei invitare delle persone"]) expect(gives(q, "overview"), q).toBe(partOfTask("colleague", "it"));
     for (const q of ["chi ha modificato l'assistente?", "chi modifica l'assistente?"]) expect(gives(q, "audit"), q).toBe(partOfTask("who", "it"));
+  });
+
+  it("in a word or two, mistyped or in the other language, are understood; an entry and its chapter are one answer", () => {
+    const gives = (question: string, lang: "it" | "en" = "it") => {
+      const { fit, hits } = ask([question, "overview", "admin", "", lang]);
+      return `${fit} ${hits[0]?.section.id}`;
+    };
+    // The steps and the chapter that says more of them are both likely: together they are sure.
+    expect(gives("sospendi")).toBe(`clear ${partOfTask("pause", "it")}`);
+    expect(gives("e-mail to the office", "en")).toBe(`clear ${partOfTask("waiting", "en")}`);
+    // A letter too few, two swapped, one too many, another one.
+    for (const q of ["agiungere un colega", "aggiugnere un collega", "aggiungere un colllega", "aggiumgere un collega"]) expect(gives(q), q).toBe(`clear ${partOfTask("colleague", "it")}`);
+    expect(gives("carciare un pdf")).toBe(`clear ${partOfTask("file", "it")}`);
+    expect(gives("add coleague", "en")).toBe(`clear ${partOfTask("colleague", "en")}`);
+    // Of the words a slip away, the most used one; a short word of something else («lago», «logo») stays itself.
+    expect(gives("aggiorare il sito")).toBe(`clear ${partOfTask("update", "it")}`);
+    expect(ask(["il lago è balneabile?", "overview", "admin", ""]).fit).toBe("none");
+    // An Italian console asked in English, and the other way round.
+    expect(gives("how do I upload a document")).toBe(`clear ${partOfTask("file", "it")}`);
+    expect(gives("come aggiungo un collega", "en")).toBe(`clear ${partOfTask("colleague", "en")}`);
+  });
+
+  it("that are only a name, or where it is, open what has that name: a page as the menu calls it, or a heading", () => {
+    const pages = new Set(HELP_PAGES.flatMap((p) => ["it", "en"].flatMap((l) => namesOf(p, l))));
+    for (const lang of ["it", "en"] as const) {
+      const titles = [...PARTS[lang].values()].map((id) => ({ id, title: guide.sections[lang].find((s) => s.id === id)!.path.at(-1) ?? "" })).filter((x) => x.title && !pages.has(x.title));
+      const once = titles.filter((x) => titles.filter((y) => y.title === x.title).length === 1);
+      expect(once.length).toBeGreaterThan(120);
+      const other = once.filter(({ id, title }) => {
+        const { fit, hits } = ask([title, "overview", "admin", "", lang]);
+        // A chapter by itself, or the steps it says more of.
+        const task = taskOf(hits[0]?.section.id ?? "");
+        return fit !== "clear" || (hits[0]!.section.id !== id && `${lang}/${task?.chapter[lang]}` !== id);
+      });
+      expect(other, lang).toEqual([]);
+    }
+    const gives = (question: string, lang: "it" | "en" | "zh" = "it", role: Role = "admin") => {
+      const { fit, hits, others } = ask([question, "overview", role, "", lang]);
+      return others ? `not for the role: ${others.id}` : `${fit} ${hits[0]?.section.id}`;
+    };
+    for (const q of ["Impostazioni", "dove sono le impostazioni?", "vai alle impostazioni", "come si apre la pagina Impostazioni?"]) expect(gives(q), q).toBe("clear it/guida-amministratori#impostazioni");
+    // By the name it had before too, and in Chinese by the menu's.
+    for (const q of ["Canali", "dove trovo la messaggistica?"]) expect(gives(q), q).toBe("clear it/guida-amministratori#canali");
+    expect(gives("where are the settings", "en")).toBe("clear en/admin-guide#settings");
+    expect(gives("知识库在哪里？", "zh")).toBe("clear en/admin-guide#knowledge");
+    expect(gives("dov'è il registro delle attività?", "it", "agent")).toBe("not for the role: it/guida-amministratori#registro-delle-attività");
+    // More than its name: not what the page is for.
+    for (const q of ["le conversazioni non funzionano", "chi può usare i widget?"]) expect(gives(q), q).not.toMatch(/^clear it\/guida-amministratori#(?:conversazioni|widget)$/);
+  });
+
+  it("told as a story that ends in who it was, are the log's; a greeting is nothing", () => {
+    const gives = (question: string, lang: "it" | "en" = "it") => ask([question, "assistants", "admin", "", lang]).hits[0]?.section.id;
+    for (const q of ["ieri hanno tolto una fonte, vorrei sapere chi è stato", "Il saluto è stato modificato: chi l'ha fatto?", "hanno cambiato i colori della chat e voglio capire chi"]) expect(gives(q), q).toBe(partOfTask("who", "it"));
+    for (const q of ["a source was deleted this morning, who did it?", "Somebody edited the greeting and I need to find out who"]) expect(gives(q, "en"), q).toBe(partOfTask("who", "en"));
+    // Who, but not who changed something.
+    for (const q of ["un cittadino ha scritto e voglio sapere chi è", "chi è stato in ferie ad agosto?"]) expect(gives(q), q).not.toBe(partOfTask("who", "it"));
+    for (const q of ["ciao, come va?", "buongiorno, come stai", "good morning, how are you?"]) expect(ask([q, "assistants", "admin", "", q.startsWith("good") ? "en" : "it"]), q).toMatchObject({ fit: "none", others: null });
   });
 });
 

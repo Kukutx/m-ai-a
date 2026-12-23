@@ -120,7 +120,7 @@ describe.skipIf(!DB)("console help (postgres)", () => {
   it("answers from the guide only with the organisation's own connection, never the server's", async () => {
     const before = await call(tokens.viewer!, "POST", "/help/ask", { question: "Come aggiungo un sito web?", lang: "it", page: "Base di conoscenza" });
     expect(before.status).toBe(200);
-    expect(before.body).toMatchObject({ answer: null, reason: "no_model", found: "answer", sources: [], starters: [], other: null });
+    expect(before.body).toMatchObject({ answer: null, reason: "no_model", found: "near", sources: [], starters: [], other: null });
     expect(before.body.more[0].id).toBe("it/guida#aggiungere-un-sito-web");
     expect(server.calls).toHaveLength(0);
 

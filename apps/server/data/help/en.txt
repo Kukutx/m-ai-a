@@ -21,7 +21,7 @@ do they see my words in the chat or by email when I respond
 a lady is asking about her bill in the chat and it's my turn to talk to her
 pick up a request from the list
 how do I start chatting with the user who needs assistance from staff
-send my anwser to a user
+send my answer to a user
 how do I reply to a request
 answer a message
 write to the person who is waiting
@@ -105,7 +105,7 @@ should I say goodbye before shutting the request
 problem sorted, take it off the queue
 what happens after I press resolve
 I settled the matter over the phone, how do I clear the open item
-tidy up everything I've already answerd
+tidy up everything I've already answered
 close a request
 how do I resolve a chat
 resolve button
@@ -211,7 +211,7 @@ is it still visible to them if I cancel what I typed
 I quoted last year's deadline to a parent I was talking to and need to put it right
 retract a reply
 I included a broken link in my answer, how to swap it
-change a mesage that has gone out already
+change a message that has gone out already
 correct a message I sent
 delete a sent message
 I made a mistake in my reply
@@ -387,6 +387,11 @@ change when operators answer
 we're closed over Easter
 bank holiday, we are closed
 holidays
+the office closes two weeks for the summer
+mark the summer closure
+we are closed for the holidays, where do I write it
+close the office for the holidays
+enter the days the office is closed
 
 [waiting]
 a customer waited and we only found out the next day
@@ -406,7 +411,7 @@ several recipients for the waiting notice, one per line
 remind our department by electronic mail about abandoned requests
 the secretary wants a mail each time a citizen is left without a reply
 safety net when all operators are offline: write to the office
-emial when nobody is answering the chat
+email when nobody is answering the chat
 get an email when someone is waiting
 email notification to the office
 send us an email if nobody answers
@@ -444,7 +449,7 @@ who belongs to the maintenance crew, where do I set it
 rename the customer care office
 a colleague is listed under the wrong department, move them
 define areas of responsibility so requests go to the right people
-delete a departmant that no longer exists
+delete a department that no longer exists
 create an office
 add a new office
 new team
@@ -485,7 +490,7 @@ open a past exchange with a patient
 does the search box look only at titles
 check what the robot said to a citizen when I wasn't there
 track down the discussion about a lost parking ticket
-serch the archive of chats
+search the archive of chats
 search a conversation
 read old conversations
 where can I see the conversations
@@ -631,6 +636,8 @@ what do these numbers show
 where are the stats
 stats
 how many questions do we get
+ratings
+helpful ratings
 
 [cost]
 how much does the AI cost us
@@ -787,7 +794,7 @@ use the courtesy form with citizens
 too many exclamation marks, tone it down
 adapt the way it talks to teenagers
 a parent found the bot abrupt
-set the stile to warm and relaxed
+set the style to warm and relaxed
 change the tone
 make the answers shorter
 more friendly
@@ -858,7 +865,7 @@ secret code from the AI supplier, where does it go
 no model configured, what does that mean
 hook up a language model hosted in Europe
 is the AI engine responding
-conect gpt to the console
+connect gpt to the console
 connect ChatGPT
 connect an AI model
 how do I add Claude
@@ -901,7 +908,7 @@ check with one click that a saved model still replies
 the list of models stays empty since I changed the server
 swap an expired key without disconnecting the model
 same site, different path, does the key stay
-it says this key belongs to the previous adress
+it says this key belongs to the previous address
 model being discontinued, note its last day
 replace the model's key
 the key has expired
@@ -924,7 +931,7 @@ automatic check of the answers
 how reliable is it, can I measure that
 my manager wants proof that the replies are right
 rehearsal with typical patient questions
-put together a test set with our most frequent qestions
+put together a test set with our most frequent questions
 check if the assistant answers well
 test the assistant
 test questions
@@ -1019,6 +1026,8 @@ put the application form in as a document
 add a file
 upload a word document
 upload file
+word
+word file
 
 [update]
 we changed prices on the site but the bot still says the old ones
@@ -1113,7 +1122,7 @@ see a preview of the new tint
 purple for the shop's chat, teal for the blog's
 our website was redesigned and the chat no longer fits the palette
 the webmaster gave me a color code for the chat, where does it go
-chnage the bubble's colour
+change the bubble's colour
 change the color of the chat
 chat button color
 use our colors
@@ -1176,7 +1185,7 @@ shrink the chat button
 where on the page does the bubble sit
 bigger font for visitors
 it blocks the menu of our site
-reposition the widegt
+reposition the widget
 change the size of the chat
 move the chat
 chat too small
@@ -1235,6 +1244,9 @@ embed the widget
 add the bot to my website
 code for the website
 embed the bot
+joomla
+drupal
+wordpress
 
 [missing]
 the bubble vanished
@@ -1339,8 +1351,7 @@ the connection test for whatsapp fails
 be reachable where young people chat
 social messaging integration
 use the whatsapp line we already have
-conect watsapp
-connect WhatsApp
+connect whatsapp
 connect Telegram
 use the assistant on WhatsApp
 how do I add WhatsApp
@@ -1376,7 +1387,7 @@ send the invitation again
 sign up a coworker
 the volunteer helping at the front desk needs credentials
 bring in an outside consultant for a few weeks
-ad a collegue
+ad a colleague
 add a colleague
 invite a colleague
 add a new user
@@ -1479,7 +1490,7 @@ disable or remove a user, what's the difference
 cut off the login of an ex staff member
 she works for another department now and doesn't need the console
 offboarding checklist
-cancel the acount of someone who quit
+cancel the account of someone who quit
 remove a colleague
 someone left
 delete a user
@@ -1517,7 +1528,7 @@ a staff member mistyped it five times and is blocked
 an employee broke the smartphone used for the second step
 the password email never reaches my colleague
 a teacher who could always enter now gets access denied
-collegue cant get into the console
+colleague cant get into the console
 a colleague can't sign in
 my colleague forgot their password
 reset a colleague's password
@@ -1596,7 +1607,7 @@ change the accent of the management pages, not the chat
 the badge on the left menu is the old one
 make the back office look like ours
 remove our old trademark from the working screens
-chnge the consoles logo
+change the consoles logo
 change the logo
 put our logo in the console
 upload a logo
@@ -1673,7 +1684,7 @@ the subject id, what is it and where do I find it
 purge one person's chats for good
 client demands removal of their records
 make the bot forget a single person
-delet data of one visitor on request
+delete data of one visitor on request
 delete a person's data
 delete the data of a user
 a person wants their data deleted
@@ -1710,7 +1721,6 @@ how many characters must my password have
 make my own account safer
 choose something easier to remember than what the computer guys gave me to log in
 I can't remember what I use to sign in
-chnage my pasword
 change my password
 new password
 I forgot my password
@@ -1746,7 +1756,7 @@ go from dark to light
 glare on my monitor, something more restful
 foreign coworker doesn't read Italian, how do they set theirs
 set the display to english
-langauge setting
+language setting
 change the language
 change the theme
 put the console in English
@@ -1797,7 +1807,7 @@ I left a field empty in the Spanish version, what do visitors read there
 many families here don't speak the local language, can the chat talk to them
 what is the "main texts" tab for
 translate the disclaimer and the handoff message for English speakers
-add a langauge to the assistant
+add a language to the assistant
 our leaflets are in four languages, can the assistant's texts be too
 a Ukrainian mother asks for a person, in which language is the message she gets
 it wants the language of the main texts before I can add another
@@ -1808,6 +1818,8 @@ Chinese customers read the refusal message in our language
 tabs above the texts for visitors
 bilingual town, two versions of the assistant's texts
 greeting for forein patients in their own words
+translation
+translations
 
 [suggested]
 hidden when no AI model answers
@@ -2259,6 +2271,7 @@ does the first sign-in with a work account create a user by itself
 what do I have to ask IT for, so we can use the central login
 OIDC settings
 sign in with our work account
+sso
 
 [login-page]
 texts on the sign-in page
@@ -2701,7 +2714,7 @@ a chat on our website that replies by itself?
 the local paper asks what this assistant is
 how reliable is it
 what kind of questions can people put to it
-I've never heard of it, what is this assistent
+I've never heard of it, what is this assistant
 what is this console
 what is the assistant
 what is this for
@@ -3239,6 +3252,8 @@ make the chat look like our website
 title and subtitle at the top of the chat
 add buttons to the start screen
 logo in the chat header
+picture
+the assistant's picture
 
 [assistant]
 grey placeholder text
@@ -3425,6 +3440,9 @@ does the chat name the colleagues who are online
 how long before a new timetable shows in the chat
 leave my request for the team
 line above the list with the next opening
+shifts
+set the operators' shifts
+who is on duty
 
 [office-mail]
 reminder after fifteen minutes
@@ -3450,7 +3468,7 @@ what counts as nobody available, for the mail to go out
 we no longer want the mails to the office
 who may change the mailboxes that get the warning
 only a colleague of another website is online, does the office still get a mail
-link in the mail that opens the reqest
+link in the mail that opens the request
 
 [inbox-settings]
 what must be in place before operators start
@@ -3616,6 +3634,8 @@ turn on two-step verification for my account
 set up two-step verification
 set up the app with the codes
 where do I change my profile
+account
+my account settings
 
 [locked-out]
 too many attempts message
@@ -3733,7 +3753,7 @@ switch from hidden to notice without restarting it
 write the reason and a phone number before stopping the chat
 our own link still opens the chat while it is suspended
 "stopped by the pause"
-an answer was half writen when I pressed pause
+an answer was half written when I pressed pause
 does the ai spending stop during a pause
 the search on the site stopped working as well, since we paused
 I resumed it an hour ago, some visitors still read that it's paused
@@ -4034,7 +4054,7 @@ visitors do ask for a person, but requests never reach the operators
 she asked for a person again after I had closed it
 who put it back in waiting
 the inbox behaves oddly, list of causes
-their chat is frozen on waiting for an operater
+their chat is frozen on waiting for an operator
 
 [site-needs]
 what to give the webmaster
@@ -4525,6 +4545,96 @@ lucky lottery numbers for tonight
 what day is easter next year
 good conversation topics for a first date
 who had the lead role in the new space film
+my back hurts
+my son has a fever
+which doctor is on duty tonight
+i need a dentist
+how do i cook rice
+boil an egg
+cake for a birthday party
+where can i buy firewood
+the street light is broken
+there is rubbish on my street
+collect an old sofa
+which bin does plastic go in
+bus timetable
+train tickets to london
+is the train late
+book a flight
+cheap hotel near the sea
+drive to the airport
+parking fine
+pay a parking ticket
+my car won't start
+change a tyre
+car insurance
+driving test date
+get married at the town hall
+birth certificate copy
+proof of residence
+apply for a school place
+school lunch menu
+school holidays
+sign up for swimming lessons
+yoga class near me
+play the piano
+learn spanish
+learn to dance
+guitar chords
+football results
+who is winning the race
+what is on tv tonight
+best book to read
+good songs for a party
+how old is the castle
+how high is the mountain
+who painted this picture
+who is the mayor
+when was the bridge built
+is it raining
+will it be sunny on sunday
+snow this week
+how cold is it outside
+my dog is lost
+feed the cat
+grow tomatoes
+water the garden
+paint the kitchen
+fix the washing machine
+the tap is leaking
+wash a wool jumper
+iron a shirt
+haircut near me
+buy new shoes
+how much is a cinema ticket
+lottery results
+my horoscope
+tell me a story
+sing a song
+what do you think of the government
+who should i vote for
+what is the meaning of life
+convert euros to pounds
+how many ounces in a pound
+what is twelve times nine
+write me a poem
+write a birthday card for my aunt
+translate this letter into french
+plan my holiday
+lose weight
+sleep better
+i feel tired today
+do you like pizza
+are you a robot
+what is your favourite colour
+how do i request annual leave
+who approves my days off
+deadline to ask for summer leave
+when do we get paid
+claim travel expenses
+how many days can i work from home
+i forgot to clock in this morning
+parental leave, who do i ask
 how much is the bus ticket
 how much does a certificate cost
 how much is lunch
@@ -4545,7 +4655,6 @@ change my doctor
 change my address
 book an appointment
 book the meeting room
-bus timetable
 library opening times
 is the office open on monday
 is the pool open on sundays
@@ -4578,7 +4687,6 @@ I lost my polling card
 licence to run a market stall
 when does the summer fair start
 my neighbour is noisy at night
-who is the mayor
 how is the patient in room 12
 how are you today
 what day is it

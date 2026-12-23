@@ -92,13 +92,13 @@ export function helpSystem(lang: string, page: string | null, who: Asker & { rol
 
 /**
  * How much the call may take for a connection whose window is `contextTokens` (null: not set, the usual sizes): the
- * answer's tokens, then the characters left for the guide's parts once the instructions and the question are in.
+ * answer's tokens, then the characters left for the guide once the instructions and the question are in.
  */
-export function helpBudget(contextTokens: number | null, system: string, question: string): { maxOutputTokens: number; partChars: number } {
-  if (!contextTokens) return { maxOutputTokens: OUTPUT_TOKENS, partChars: MAX_CHARS };
+export function helpBudget(contextTokens: number | null, system: string, question: string): { maxOutputTokens: number; guideChars: number } {
+  if (!contextTokens) return { maxOutputTokens: OUTPUT_TOKENS, guideChars: Infinity };
   const maxOutputTokens = Math.min(OUTPUT_TOKENS, Math.max(MIN_OUTPUT_TOKENS, Math.floor(contextTokens / 4)));
   const room = (contextTokens - maxOutputTokens - tokensOf(system) - tokensOf(question) - PROMPT_FRAME_TOKENS) * CHARS_PER_TOKEN;
-  return { maxOutputTokens, partChars: Math.max(0, Math.min(MAX_CHARS, room)) };
+  return { maxOutputTokens, guideChars: Math.max(0, room) };
 }
 
 /** A text's tokens, estimated on the safe side: ASCII at CHARS_PER_TOKEN characters a token, any other character one. */
@@ -130,15 +130,15 @@ export function ownLabels(text: string, lang: string): string {
 }
 
 /**
- * The parts numbered for the model, in at most `maxChars` (headings included): the best part cut to fit, the next ones
- * only whole; none when not even the least of a part fits. Then the names of the other `entries` of «How to», where there
- * is room: the search may not have understood what the model does.
+ * The guide for the model, in at most `chars`: its parts numbered, the best one cut to fit, the next ones only whole; none
+ * when not even the least of a part fits. Then the names of the other `entries` of «How to», where there is room for them
+ * beside the parts: the search may not have understood what the model does.
  */
-export function helpPrompt(question: string, hits: GuideHit[], maxChars = MAX_CHARS, opts: { history?: string; lang?: string; entries?: readonly GuideSection[] } = {}): { prompt: string; given: GuideHit[]; titles: GuideSection[] } {
+export function helpPrompt(question: string, hits: GuideHit[], chars = Infinity, opts: { history?: string; lang?: string; entries?: readonly GuideSection[] } = {}): { prompt: string; given: GuideHit[]; titles: GuideSection[] } {
   const others = (opts.entries ?? []).filter((s) => !hits.some((h) => h.section.id === s.id));
   const list = others.map((s, i) => `T${i + 1} ${s.path.at(-1)}`).join("\n");
-  const titles = list && maxChars - list.length >= PARTS_WITH_TITLES ? others : [];
-  if (titles.length && maxChars < MAX_CHARS) maxChars -= list.length;
+  const titles = list && chars - list.length >= PARTS_WITH_TITLES ? others : [];
+  const maxChars = Math.min(MAX_CHARS, titles.length ? chars - list.length : chars);
   const given: GuideHit[] = [];
   const parts: string[] = [];
   let total = 0;
@@ -211,8 +211,8 @@ export async function answerHelp(
   const history = helpHistory(q.history);
   const call = (entries: GuideSection[]) => {
     const system = helpSystem(q.lang, q.page ?? (page ? label(page.title, q.lang) : null), q.who, entries.length > 0);
-    const { maxOutputTokens, partChars } = helpBudget(models.contextTokens(HELP_ALIAS), system, q.question + history);
-    return { system, maxOutputTokens, ...helpPrompt(q.question, hits, partChars, { history, lang: q.lang, entries }) };
+    const { maxOutputTokens, guideChars } = helpBudget(models.contextTokens(HELP_ALIAS), system, q.question + history);
+    return { system, maxOutputTokens, ...helpPrompt(q.question, hits, guideChars, { history, lang: q.lang, entries }) };
   };
   const all = call(entriesOf(guide, language));
   // No room for the other titles beside the parts: not a word of them.

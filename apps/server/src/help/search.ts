@@ -6,11 +6,12 @@
 import { foldLanguage, isTopicWord, searchTokens, stripAccents } from "../knowledge/tokenize.js";
 import { askedFor, NOT_ABOUT, type Likely } from "./asked.js";
 import type { Guide, GuideLanguage, GuideSection } from "./guide.js";
-import { HELP_PAGES, helpPage, mayRead, namesOf, partOfPage, type Asker, type HelpPage } from "./pages.js";
+import { HELP_PAGES, helpPage, mayRead, namesOf, pageTitles, partOfPage, type Asker, type HelpPage } from "./pages.js";
 import { PARTS } from "./parts.js";
 import { rootOf } from "./roots.js";
+import { plain } from "./starters.js";
 import { partOfTask, TASKS, taskOf } from "./tasks.js";
-import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, POINTS_HERE, WHAT_IS, WHAT_TIME, WHO_DID } from "./words.js";
+import { ABOUT_HELP, ASKS, BY_WHOM, COMMON, GOES_ON, HELP_PART, POINTS_HERE, WHAT_IS, WHAT_TIME, WHERE_IS, WHO_DID } from "./words.js";
 
 /** A found part: its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -293,6 +294,26 @@ function pageAsked(question: string, language: GuideLanguage): HelpPage | null {
   return HELP_PAGES.find((p) => namesOf(p, language).some((name) => topics(name) === asked)) ?? null;
 }
 
+const ARTICLE = /^(?:il|lo|la|i|gli|le|l|al|allo|alla|ai|agli|alle|all|the) /;
+const THE_PAGE = /^\s*(?:(?:al)?la\s+|the\s+)?(?:pagina|page)\s+/i;
+/** The part a question is only the name of, or where it is («dove sono i canali?»): a page as the menu calls it, or a heading that one part has. */
+function named(index: Index, question: string, language: GuideLanguage): GuideSection | null {
+  const pages = [...pageTitles(HAN.test(question) ? "zh" : language)].map(([title, page]) => ({ title: plain(title), page }));
+  const bare = question.replace(WHERE_IS, "");
+  for (const text of [question, bare, bare.replace(THE_PAGE, "")]) {
+    const name = plain(text).replace(ARTICLE, "");
+    const page = pages.find((x) => x.title === name)?.page;
+    if (page) return index.byId.get(`${language}/${page.guide[language][0]!}`)?.section ?? null;
+    const titled = index.entries.filter((e) => plain(e.section.path.at(-1) ?? "").replace(ARTICLE, "") === name);
+    if (titled.length !== 1) continue;
+    // Of a chapter, the one entry of «How to» it says more of: the steps come first.
+    const { section } = titled[0]!;
+    const steps = TASKS.filter((t) => `${language}/${t.chapter[language]}` === section.id);
+    return (steps.length === 1 && index.byId.get(partOfTask(steps[0]!.key, language))?.section) || section;
+  }
+  return null;
+}
+
 const EVERYONE: Asker = { can: () => true, provider: true };
 
 /** How much the page open says of what is asked, beside the words (asked.ts): as much as breaks a tie. */
@@ -348,9 +369,13 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   /** The parts of the page open, what it is for first. */
   const ofPage = index.entries.filter((e) => aboutPage(e.section) && readable(e.section)).sort((x, y) => aboutPage(y.section) - aboutPage(x.section));
 
-  // What needs no guessing: a question offered by the help, who did it, the help itself, what a page is for.
+  // What needs no guessing: a question offered by the help, a name and nothing else, who did it, the help itself, what a page is for.
+  const at = (id: string | null | undefined): GuideSection | null => (id && index.byId.get(id)?.section) || null;
   const asked = WHAT_IS.test(question) && !here ? pageAsked(question, language) : null;
-  const known = index.byId.get(opts.part ?? (WHO_DID.test(question) || BY_WHOM.test(question) ? partOfTask("who", language) : ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked ? `${language}/${asked.guide[language][0]!}` : ""))?.section;
+  const known =
+    at(opts.part) ??
+    named(index, question, language) ??
+    at(WHO_DID.test(question) || BY_WHOM.test(question) ? partOfTask("who", language) : ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked?.guide[language].map((id) => `${language}/${id}`)[0]);
   if (known && (readable(known) || !asked)) {
     if (!readable(known)) return found("clear", known);
     add(known, 1);
@@ -377,7 +402,7 @@ export function findParts(guide: Guide, question: string, language: GuideLanguag
   }
   if (top && top.key === NOT_ABOUT && top.p >= SURE_NOT) return found("none");
   const about = likely.filter((x) => x.section !== null);
-  const mine = stepsFirst(about.filter((x) => readable(x.section!)));
+  const mine = about.filter((x) => readable(x.section!));
   const other = about.filter((x) => !readable(x.section!));
 
   if (other[0] && other[0].p >= (mine[0]?.p ?? 0) && other.reduce((x, y) => x + y.p, 0) >= KNOWN) return found("clear", other[0].section);
@@ -407,16 +432,6 @@ function chapterOf(part: string): string {
   const task = taskOf(part);
   const language = part.slice(0, 2) as GuideLanguage;
   return task ? `${language}/${task.chapter[language]}` : part;
-}
-
-/** How likely, beside its chapter, an entry of «How to» is for being given before it: the short steps, with the chapter under them. */
-const STEPS_FIRST = 0.25;
-
-/** The list with the entry of «How to» before its chapter, when that is the likeliest and the entry may be meant as well. */
-function stepsFirst(list: LikelyPart[]): LikelyPart[] {
-  const [first] = list;
-  const entry = first && list.find((x) => x.p >= first.p * STEPS_FIRST && x !== first && chapterOf(x.part!) === first.part);
-  return entry ? [entry, ...list.filter((x) => x !== entry)] : list;
 }
 
 /** Two readings of the same thing as one. */

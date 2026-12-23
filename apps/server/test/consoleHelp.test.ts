@@ -16,6 +16,7 @@ import { createApp } from "../src/http/app.js";
 import { createLogger } from "../src/lib/log.js";
 import { findParts, leadOf, type SearchOptions } from "../src/help/search.js";
 import { partOfTask, TASKS } from "../src/help/tasks.js";
+import { entriesOf } from "../src/help/topics.js";
 import { topicsFor } from "../src/help/topics.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -499,9 +500,30 @@ describe("the prompt and the connection's context window", () => {
     // The lines that fit, not whole chapters: half of what was sent before 1.0.59.
     expect(wide.own.calls[0]!.messages[0]!.content.length).toBeGreaterThan(3_000);
     expect(wide.own.calls[0]!.messages[0]!.content.length).toBeLessThan(6_500);
-    expect(helpBudget(null, "s", "q")).toEqual({ maxOutputTokens: 1_500, partChars: 6_000 });
+    expect(helpBudget(null, "s", "q")).toEqual({ maxOutputTokens: 1_500, guideChars: Infinity });
     // A window that cannot hold the instructions, the question and a part: no call, the parts shown.
     expect(helpPrompt(q.question, searchGuide(guide, q.question, "it"), 300).given).toEqual([]);
+  });
+
+  it("sends the other titles only where there is room beside the parts, and never more than the room", () => {
+    const guide = longGuide();
+    const entries = entriesOf(shipped, "it");
+    const list = entries.map((s, i) => `T${i + 1} ${s.path.at(-1)}`).join("\n");
+    const hits = searchGuide(guide, q.question, "it");
+    const sent = (chars?: number) => {
+      const { prompt, given, titles } = helpPrompt(q.question, hits, chars, { entries });
+      return { titles: titles.length, of: prompt.slice(prompt.indexOf("[1]"), prompt.indexOf("Question:")).length, given: given.length };
+    };
+    for (const chars of [2_000, list.length + 2_400]) expect(sent(chars), `${chars}`).toMatchObject({ titles: 0, given: expect.any(Number) });
+    for (const chars of [list.length + 2_600, list.length + 5_000, 6_000 + list.length / 2]) {
+      const { titles, of, given } = sent(chars);
+      expect(titles, `${chars}`).toBe(entries.length);
+      expect(given).toBeGreaterThan(0);
+      // The heading of the list and the blank lines aside.
+      expect(of, `${chars}`).toBeLessThanOrEqual(chars + 60);
+    }
+    expect(sent()).toMatchObject({ titles: entries.length });
+    expect(helpPrompt(q.question, hits, undefined, { entries: [] }).prompt).not.toContain("TITLE");
   });
 });
 

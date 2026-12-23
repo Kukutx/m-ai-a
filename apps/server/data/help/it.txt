@@ -29,7 +29,7 @@ dialogare dal vivo con chi è sul portale
 uno studente aspetta me, come gli do l'informazione
 posso ribattere io alla persona senza telefonarle?
 ci sono tre utenti in coda, come inizio a servirli
-come rispodere a chi ha chiesto di noi
+come rispondere a chi ha chiesto di noi
 la dirigente mi ha messa a seguire la chat ma nessuno mi ha fatto vedere come si scrive ai cittadini
 entrare nella chiacchierata e dire la mia al cliente
 accogliere una persona che il bot ha mandato da noi
@@ -62,7 +62,7 @@ come entro in chat con una persona
 aiutare di persona un cittadino che non ha trovato la risposta
 mi hanno assegnato una richiesta, cosa faccio adesso
 il messaggio non parte quando premo invio
-rispondre a un messaggio arrivato dal sito
+rispondere a un messaggio arrivato dal sito
 rispondere a un cittadino
 rispondere al visitatore
 scrivere al visitatore
@@ -133,7 +133,7 @@ come faccio arrivare questa richiesta all'ufficio giusto
 vado via e questa richiesta la deve continuare un altro ufficio
 far rispondere un altro ufficio al posto mio
 la segreteria ha ricevuto una richiesta per la biblioteca
-trasferire la richesta a un altro servizio
+trasferire la richiesta a un altro servizio
 passare la richiesta
 passare una richiesta
 girare la richiesta a un collega
@@ -171,7 +171,7 @@ ho chiuso troppo presto, il paziente aveva un altro dubbio
 dopo che ho terminato il robot riprende a occuparsene?
 chiudere questa e andare alla successiva
 dichiarare conclusa la faccenda
-vorrei liberarmi delle richeste già a posto
+vorrei liberarmi delle richieste già a posto
 tutto sistemato con la signora, le ho spiegato i documenti e lei è contenta: come faccio sparire la riga?
 chiudere una richiesta
 segna come risolta
@@ -273,7 +273,7 @@ il pop up nell'angolo dello schermo non esce più
 ho cliccato blocca quando mi chiedeva il permesso di mostrare gli avvisi
 ho cambiato computer e non mi segnala più nulla
 il volume è alto ma non sento nulla all'arrivo di una richiesta
-le notifche non funzionano
+le notifiche non funzionano
 notifiche non arrivano
 nessun avviso sonoro
 non ricevo le notifiche delle nuove richieste
@@ -303,7 +303,7 @@ impostazioni del computer che nascondono gli avvisi
 ho detto no al permesso del browser, come rimedio
 avvisi spenti dopo l'aggiornamento del browser
 da quando ho il portatile nuovo nessuna notifica
-telefono aziendale, gli avisi non arrivano
+telefono aziendale, gli avvisi non arrivano
 niente riquadro in basso a destra quando arriva una richiesta
 non trovo il pulsante attiva le notifiche
 pc in modalità concentrazione
@@ -341,7 +341,7 @@ sostituire il testo che la persona ha già ricevuto da me
 ho detto lunedì invece di martedì, e adesso?
 correggermi con l'utente senza fare brutta figura
 ripensamento dopo aver premuto invia
-far sparire un messagio mio
+far sparire un messaggio mio
 mandare una precisazione subito dopo
 ho messo nella chat del cliente un commento che era per i colleghi
 rispedire la versione giusta al posto di quella che ho scritto prima io
@@ -375,7 +375,7 @@ perché non posso cancellare i miei messaggi
 devo mandare un altro messaggio per correggere il primo?
 ho spedito il link sbagliato a un utente
 ho scritto al cliente una cosa non vera, come la correggo
-ho sbagliato mesaggio, come lo tolgo
+ho sbagliato messaggio, come lo tolgo
 correggere un messaggio già mandato
 modificare un messaggio inviato
 ho mandato un messaggio sbagliato
@@ -443,7 +443,7 @@ sono da solo in ufficio e devo andare via un'ora
 non posso rispondere ai clienti per mezz'ora
 vado a pranzo e non voglio lasciare un paziente ad aspettare me
 devo uscire dalla console quando vado via?
-non sono disponibbile per un po
+non sono disponibile per un po
 segnare che non ci sono
 mettermi assente
 faccio una pausa
@@ -457,7 +457,7 @@ salvare una frase da riusare
 creare un modello di messaggio per gli operatori
 copio e incollo da word ogni volta, c'è un modo migliore
 testi preconfezionati da inserire
-agiungere una risposta pronta
+aggiungere una risposta pronta
 vorrei inserire con un clic l'elenco dei documenti necessari
 formule standard da usare mentre rispondo
 ritoccare una risposta rapida che avevo fatto
@@ -511,7 +511,7 @@ un modo veloce per rispondere agli studenti senza scrivere tutto
 saluti e frasi di cortesia già pronti per chi risponde
 la risposta rapida ha un errore, devo sistemarla
 cercare una risposta rapida tra quelle salvate
-agiungere testi pronti per i pazienti
+aggiungere testi pronti per i pazienti
 creare una risposta rapida
 preparare le risposte pronte
 salvare una risposta che uso spesso
@@ -578,7 +578,7 @@ aggiungere il titolo davanti al mio nome
 il nome che ho salvato non si vede in chat
 correggere un errore nel mio nome
 gli studenti vedono il mio nome vero?
-cambiare il nome che apare quando rispondo
+cambiare il nome che appare quando rispondo
 il nome che vede il visitatore
 mostrare solo il nome di battesimo
 cambiare il nome mostrato in chat
@@ -659,6 +659,14 @@ capodanno chiuso
 ferie
 giorni festivi
 ufficio chiuso, dove lo segno
+l'ufficio chiude due settimane per le ferie
+segnare la chiusura estiva
+siamo chiusi per ferie, dove lo scrivo
+inserire il periodo di ferie dell'ufficio
+chiudiamo ad agosto
+chiusura dell'ufficio per ferie
+ad agosto siamo tutti in ferie, la chat deve saperlo
+mettere i giorni in cui l'ufficio è chiuso
 
 [waiting]
 mandare una mail all'ufficio se nessuno risponde
@@ -720,7 +728,7 @@ smettere di ricevere le email sulle persone in attesa
 lavoriamo più con la posta che con la console, come restiamo informati
 controllare che la mail di avviso funzioni
 gli studenti aspettano un operatore e noi lo scopriamo il giorno dopo, meglio una mail
-ricevere un e-mail se nesuno è collegato
+ricevere un e-mail se nessuno è collegato
 ricevere un'e-mail se qualcuno aspetta
 mandare una mail all'ufficio quando arriva una richiesta
 avvisare l'ufficio per e-mail
@@ -755,7 +763,7 @@ suddividere il personale in squadre
 organigramma degli sportelli dentro la console
 a cosa serve la descrizione dell'ufficio
 togliere una persona dal gruppo manutenzioni
-un nuovo uficio con tre persone dentro
+un nuovo ufficio con tre persone dentro
 istituire il punto informazioni per gli studenti con i suoi addetti
 creare un ufficio
 aggiungere un ufficio
@@ -856,7 +864,7 @@ aprire la conversazione di un utente
 posso leggere anche le chat dove non è intervenuto nessuno di noi
 vedere le ultime conversazioni
 cercare una chat con il nome o con il titolo
-dove sono le conversazoni di settimana scorsa
+dove sono le conversazioni di settimana scorsa
 trovare una conversazione
 leggere le conversazioni
 rivedere una vecchia chat
@@ -899,7 +907,7 @@ completare una risposta lasciata a metà dal bot
 ho letto una chat e il robot raccontava una sciocchezza
 vorrei che a quella domanda rispondesse con le mie parole
 dare la precedenza a quanto scritto da noi
-risposta sbaliata dell'assistente
+risposta sbagliata dell'assistente
 risposta sbagliata
 correggere una risposta
 l'assistente sbaglia
@@ -996,7 +1004,7 @@ dobbiamo consegnare le chat a chi fa i controlli
 cosa c'è dentro il file scaricato delle conversazioni
 perché non posso scaricare le conversazioni
 portare le domande degli studenti in excel per lavorarci
-scaricare le conversazini sul pc
+scaricare le conversazioni sul pc
 scaricare le chat in excel
 salvare le conversazioni in un file
 esportazione delle conversazioni
@@ -1213,7 +1221,6 @@ fabbricare un chatbot da sola, è difficile?
 allestire un assistente per la fiera di primavera
 partire da un esempio già compilato invece che dal foglio bianco
 il museo civico vuole un bot tutto suo dentro la nostra console
-crare un asistente
 creare un assistente
 nuovo chatbot
 nuovo assistente
@@ -1243,7 +1250,7 @@ vogliamo un assistente separato per i pazienti
 l'ufficio turismo ha chiesto un suo chatbot
 un assistente in inglese per gli studenti stranieri
 ho appena aperto la console e non c'è nessun assistente
-creare un asistente nuovo
+creare un assistente nuovo
 un nuovo assistente
 creare un secondo chatbot
 fare un assistente per un altro ufficio
@@ -1278,7 +1285,7 @@ nel buongiorno iniziale c'è un errore di ortografia
 personalizzare la prima cosa che dice il robot
 quando uno studente entra, che cosa gli appare scritto?
 nel periodo delle bollette vorrei far comparire altre domande da cliccare, per esempio come leggere il contatore
-messagio di benvenuto da rifare
+messaggio di benvenuto da rifare
 messaggio di benvenuto
 cambiare il saluto
 domande suggerite
@@ -1308,7 +1315,6 @@ suggerire ai pazienti cosa chiedere
 nel saluto vorrei mettere gli orari dello sportello
 all'inizio la chat dice una cosa che non va più bene
 far vedere agli studenti delle domande di esempio
-cambiare il mesaggio di benvenuto
 modificare il saluto
 cambiare il testo di apertura
 mettere un messaggio di benvenuto
@@ -1346,7 +1352,7 @@ passare da serio a informale
 risponde a monosillabi, vorrei che approfondisse
 voce dell'assistente in linea con la nostra comunicazione
 deve andare dritto al punto, senza tanti giri di parole
-il bot è tropo rigido quando scrive
+il bot è troppo rigido quando scrive
 cambiare il tono
 tono formale
 dare del lei
@@ -1376,7 +1382,7 @@ i genitori dicono che le risposte sono fredde
 può usare le faccine quando risponde?
 con i pazienti ci vuole più delicatezza
 il bot risponde in modo scortese
-risposte tropo formali
+risposte troppo formali
 cambiare il modo di rispondere
 modificare il tono delle risposte
 risposte più semplici
@@ -1505,7 +1511,7 @@ il credito di openai è finito, come passo a un altro fornitore
 il modello dice errore di connessione
 passare a un modello più veloce
 che cosa serve per collegare l'intelligenza artificiale
-collegare chat gpt con la ciave api
+collegare chat gpt con la chiave api
 collegare il modello di ia
 scegliere il modello
 aggiungere un modello
@@ -1612,7 +1618,7 @@ misurare quanto è bravo l'assistente virtuale
 test di regressione
 scoprire gli errori noi prima che se ne accorgano i cittadini
 metterlo in difficoltà con domande trabocchetto
-verifca che dia sempre l'importo giusto della mensa
+verifica che dia sempre l'importo giusto della mensa
 la serie di controllo è fallita, dove leggo i motivi
 siamo pronti per pubblicarlo o prende ancora cantonate?
 l'assistente risponde bene?
@@ -1682,7 +1688,7 @@ quale pagina di partenza metto perché legga tutto il resto
 la fonte web appena inserita è ancora in lettura, quanto ci mette la prima volta
 il sito della piscina comunale non è fra quelli consultati
 dargli in pasto il nostro sito
-agigungere un indirizo internet da cui attingere
+aggiungere un indirizzo internet da cui attingere
 come gli insegno quello che c'è scritto nella pagina trasporti
 usare la sitemap per fargli conoscere tutto il portale
 aggiungere un sito
@@ -1714,7 +1720,7 @@ la pagina dei servizi sociali non è mai stata aggiunta
 acquisire i contenuti dal portale
 il sito è in più lingue, aggiungo tutte le versioni?
 aggiungere le domande frequenti pubblicate sul sito
-agiungere sito internet
+aggiungere sito internet
 aggiungere il nostro sito
 collegare un sito
 inserire le pagine del sito
@@ -1752,7 +1758,7 @@ come si carica il menù della mensa
 usare un nostro documento interno per rispondere
 portare un file dal desktop alla base di conoscenza
 mi rifiuta il pdf, cosa sbaglio
-cariccare un documeto
+cariccare un documento
 il capitolato l'ho in digitale, può impararlo?
 dargli da leggere gli atti protocollati
 caricare un pdf
@@ -1791,6 +1797,8 @@ caricare un documento
 mettere un file
 caricare un file word
 inserire un regolamento
+word
+caricare un documento word
 
 [update]
 continua a dare l'indirizzo della vecchia sede
@@ -1852,7 +1860,7 @@ come controllo che abbia preso la versione nuova della pagina
 ha ancora le date dell'anno passato
 aggiornare tutte le fonti insieme
 il modulo da compilare sul sito adesso è un altro, lui manda ancora al vecchio
-agiornare informazioni
+aggiornare informazioni
 aggiornare una pagina
 aggiornare un documento
 le informazioni sono vecchie
@@ -1887,7 +1895,7 @@ togliere la spunta a una fonte per un solo assistente
 ritirare un documento messo per errore
 materiale obsoleto da buttare via
 fare in modo che ignori una parte del portale
-eliminre una fonte
+eliminare una fonte
 disattivare una sorgente che crea confusione
 due documenti si contraddicono, ne tengo uno solo
 basta risposte prese dal sito del vecchio fornitore
@@ -1923,7 +1931,6 @@ per errore ho aggiunto un sito che non c'entra
 rimuovre pagina
 togliere una fonte
 cancellare un documento
-eliminare una fonte
 togliere un file
 rimuovere una pagina dalle risposte
 cancellare un file caricato
@@ -1954,7 +1961,7 @@ vedere in anteprima come viene la bolla in bordeaux
 il celeste non c'entra niente con l'ospedale, sul sito ci vuole il verde
 ricolorare la chat
 rendere il chatbot coerente con le cromie del sito nuovo
-colroe del widget sbagliato
+colore del widget sbagliato
 la bolla nera mi sembra funebre
 la verifica di accessibilità segnala poco contrasto nella chat
 a natale la finestrella la vorrei dorata
@@ -2165,6 +2172,9 @@ mettere il bot sul nostro sito
 codice da mettere nel sito
 mettere la chat in wordpress
 aggiungere la chat alla pagina
+joomla
+mettere la chat su joomla
+drupal
 
 [missing]
 ho messo il codice ma non appare nulla
@@ -2337,7 +2347,7 @@ che dati servono dal fornitore di whatsapp per collegarsi
 affiancare un altro servizio alla chat del sito
 stampare un qr code che apre whatsapp con l'assistente
 aprire un bot su telegram per il comune
-watsapp con il bot come si fa
+whatsapp con il bot come si fa
 id del numero whatsapp, dove lo leggo
 raggiungere chi non ha il computer
 un assistente diverso per il canale telegram
@@ -2371,7 +2381,6 @@ mettere un numero whatsapp con l'assistente che risponde da solo
 il canale telegram è acceso ma non arriva niente
 chi ci scrive su whatsapp può parlare anche con un operatore?
 usare lo stesso assistente del sito anche su whatsapp
-colegare whatsap
 collegare telegram
 attivare whatsapp
 usare la chat su whatsapp
@@ -2403,7 +2412,7 @@ allargare la squadra
 link di invito scaduto
 anche il mio capo vorrebbe vedere i dati ma non è registrato
 inserire la mail di una dipendente
-aggiunegre un utente
+aggiungere un utente
 account per chi fa il turno del pomeriggio
 un professore vuole collaborare, come lo attivo
 primo ingresso di una neoassunta
@@ -2439,14 +2448,13 @@ ho sbagliato l'email dell'invito
 accesso per un insegnante
 il collega dell'altro turno non è ancora nell'elenco degli utenti
 chi può invitare nuove persone
-agiungere collega
+aggiungere collega
 inserire un collega
 aggiungere un operatore
 inserire un operatore
 creare un operatore
 aggiungere una persona alla console
 creare un account per un collega
-aggiungere un utente
 invitare qualcuno
 aggiungi utente
 
@@ -2578,7 +2586,7 @@ pulizia degli utenti che non ci sono più
 ex dipendente
 abbiamo cambiato ditta esterna, quelli di prima vanno tagliati fuori
 buttare fuori una persona dal programma
-toliere l'accesso a un'ex impiegata
+togliere l'accesso a un'ex impiegata
 ha restituito il badge, manca solo questo programma
 uscita del personale: procedura
 un volontario ha smesso, non gli serve più entrare
@@ -2648,7 +2656,7 @@ assistenza accessi per il personale
 qualcuno del team non riesce più a collegarsi
 lo respinge anche se scrive tutto giusto
 il dottore ha dimenticato come si entra
-colega bloccato fuori
+collega bloccato fuori
 rimettere al lavoro chi ha l'utenza bloccata
 ha il telefono nuovo e la conferma va su quello vecchio
 dopo la pausa estiva metà ufficio non riesce ad autenticarsi
@@ -2681,7 +2689,7 @@ ha un cellulare nuovo e l'app di verifica non va più
 non riesce ad accedere con la sua email
 login collega non funziona
 la mail per la nuova password non arriva alla collega
-colega non riesce acedere
+collega non riesce acedere
 un collega non riesce a entrare
 un utente ha dimenticato la password
 un collega non trova l'invito
@@ -2716,7 +2724,7 @@ mi accusano ma non sono stata io a cambiarlo
 verificare se il tecnico esterno è intervenuto
 chi è stato
 mi ritrovo un ufficio rinominato e non so da chi
-resgistro modifiche
+registro modifiche
 sorvegliare quello che fanno gli altri amministratori
 indagare su una configurazione alterata
 lasciano traccia le operazioni dei colleghi?
@@ -2821,7 +2829,7 @@ la console ha ancora i colori standard
 vorrei l'icona del nostro ente vicino al nome, nella console
 il colore della console è uguale a quello di un altro ente, vorrei cambiarlo
 togliere il logo e lasciare solo il nome
-logo consolle
+logo console
 cambiare il logo
 mettere il nostro logo
 mettere il logo nella console
@@ -2922,7 +2930,7 @@ far sparire un'unica persona senza toccare il resto
 ha scritto l'iban in chat e si è pentito
 eliminare una conversazione con dati sanitari
 minaccia un reclamo al garante se non eliminiamo i suoi messaggi
-cancelare i dati di un utente
+cancellare i dati di un utente
 un cliente non vuole più risultare da nessuna parte
 il bot si ricorda di un signore che ci ha chiesto di no
 istanza di eliminazione di un interessato
@@ -2958,7 +2966,7 @@ che cosa viene eliminato quando cancello i dati di qualcuno
 l'avvocato di un cliente chiede di eliminare i suoi dati
 cancellare la cronologia di una persona
 eliminare i dati di chi ha scritto per sbaglio alla nostra chat
-canccellare dati persona
+cancellare dati persona
 eliminare i dati di un cittadino
 cancellare le conversazioni di una persona
 eliminare tutto quello che ha scritto una persona
@@ -2977,7 +2985,7 @@ temo che qualcuno sia entrato col mio account
 ho usato la stessa dappertutto e voglio rimediare
 dove si trova cambia password
 mi dice che la password vecchia è errata
-aggiornare la pasword del mio profilo
+aggiornare la password del mio profilo
 ho preso un virus, meglio cambiare le mie credenziali
 password compromessa
 metterne una che ricordo meglio
@@ -3024,7 +3032,6 @@ cambiare la password dopo il primo accesso
 ho ricevuto una mail sospetta e ci ho scritto la password
 posso riusare la password di prima?
 mi conviene cambiare la password ogni tanto?
-cambiare pasword
 cambiare la password
 cambiare la mia password
 aggiornare la password
@@ -3057,7 +3064,7 @@ impostare l'idioma
 leggere la console in cinese
 di notte in guardia medica il bianco abbaglia
 rimettere l'italiano
-ligua della console
+lingua della console
 è possibile avere il pannello in francese o tedesco?
 giorno e notte: temi disponibili
 la scelta della lingua vale solo su questo computer?
@@ -3091,7 +3098,6 @@ impostare la lingua solo per me
 passare da chiaro a scuro
 scegliere un'altra lingua per la console
 vedo metà pagina in inglese e metà in italiano
-cambiare linuga
 cambiare la lingua della console
 mettere la console in italiano
 cambiare il tema
@@ -3164,6 +3170,8 @@ la dicitura del pulsante per l'operatore in spagnolo
 da noi vengono studenti stranieri e leggono il benvenuto solo in italiano
 da una scheda all'altra posso avere domande suggerite diverse?
 la direttrice del museo vuole gli stessi testi in quattro lingue
+traduzioni
+traduzione
 
 [suggested]
 cosa significa nascosta quando nessun modello di ia risponde
@@ -3804,6 +3812,8 @@ la scuola ha già un account per ogni docente, usiamo quello?
 accedere con l'account dell'ente
 single sign-on
 entrare con la password dell'ufficio
+sso
+accesso unico
 
 [login-page]
 personalizzare la pagina di accesso
@@ -5267,6 +5277,8 @@ titolo e sottotitolo in cima alla chat
 schermata di partenza della chat, che cosa ci si può mettere
 aggiungere pulsanti alla schermata iniziale
 logo nell'intestazione della chat
+foto
+foto dell'assistente
 
 [assistant]
 quale modello di partenza va bene per una scuola
@@ -5519,6 +5531,11 @@ vigilia di natale solo al mattino, giorno particolare
 il sito promette una persona ma a quell'ora non c'è nessuno
 quando torna il team, lo dice la chat da sola?
 turni degli operatori
+turni
+gestire i turni
+inserire i turni degli operatori
+chi è di turno
+turni di sportello in chat
 
 [office-mail]
 promemoria dopo 15 minuti
@@ -5702,6 +5719,9 @@ vedere chi ha accesso
 elenco degli utenti
 stato di un utente
 obbligare tutti alla verifica in due passaggi
+colleghi
+i colleghi
+elenco dei colleghi
 
 [invite]
 quante ore vale l'invito
@@ -5864,7 +5884,7 @@ la tinta scelta è troppo chiara sul fondo bianco
 riquadro bianco intorno al logo
 il nome è troppo lungo, massimo quante lettere?
 far sapere ai colleghi chi chiamare quando la console ha un problema
-la nuova grafica la vedono anche gli opertori?
+la nuova grafica la vedono anche gli operatori?
 nella pagina di login resta il marchio di un altro
 logo rettangolare
 dare alla console l'immagine dell'ente
@@ -6033,7 +6053,7 @@ che account deve aprire l'ente prima di attivare whatsapp
 
 [channel-inbox]
 non consegnato sotto la mia risposta
-dopo 24 ore whatsap non fa più arrivare la risposta
+dopo 24 ore whatsapp non fa più arrivare la risposta
 ritira la risposta
 cercare una persona dal numero di telefono
 accendi rifiutato
@@ -6471,7 +6491,7 @@ z-index più basso del banner
 quando stampo la pagina esce anche la chat?
 copre gli strumenti per l'accessibilità
 spostare il pulsante solo sugli schermi larghi
-cosa resta salvato nel compiuter di chi visita il sito
+cosa resta salvato nel computer di chi visita il sito
 sul telefono il pulsante finisce in mezzo allo schermo
 strumenti tecnici strettamente necessari
 distanza dal fondo in pixel
@@ -7216,6 +7236,19 @@ conversazione in francese, cerco un compagno per esercitarmi
 le risposte del quiz della patente
 pagina 40 del libro di storia, esercizio 3
 i ruoli della recita di natale
+come chiedo le ferie estive
+quante settimane di ferie posso prendere ad agosto
+entro che data si presentano le richieste di ferie
+mi hanno rifiutato le ferie
+chi approva i giorni di permesso
+ho ancora ferie arretrate da smaltire
+il piano ferie del personale
+timbratura dimenticata stamattina
+come segno le ore di straordinario
+quando arriva lo stipendio
+congedo parentale, a chi lo chiedo
+rimborso della trasferta
+giorni di smart working a settimana
 quanto costa il pulmino
 quanto costa un certificato
 quanto costa iscriversi al corso
