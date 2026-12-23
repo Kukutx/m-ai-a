@@ -30,8 +30,8 @@
 
 ### Correzioni
 
-- **Finestre aperte:** l'avviso di una nuova richiesta sta fuori dai pulsanti della finestra, come **Sospendi** o
-  **Elimina**; in una finestra senza posto libero copre il meno possibile.
+- **Finestre aperte:** l'avviso di una nuova richiesta non copre più i pulsanti della finestra, come **Sospendi** o
+  **Elimina**; se non c'è un posto libero, copre il meno possibile.
 - **Server MCP e Azioni:** i nomi lunghi restano dentro il riquadro anche sul computer; con il testo al 200 % l'elenco dei
   server MCP non scorre più di lato.
 - **Finestre:** passando con Tab a una casella di testo più alta della finestra, la finestra resta ferma quando il nome e
