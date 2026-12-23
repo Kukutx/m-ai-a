@@ -146,16 +146,16 @@ describe.skipIf(!DB)("what people write in a conversation is not in the audit lo
     const [kept, byVisitor, byAdmin, old] = [await request(), await request(), await request(), await request()];
     const all = [kept, byVisitor, byAdmin, old];
     for (const conv of all)
-      for (const [action, changes] of [["reply", { content: WORDS, displayName: "Ufficio" }], ["transfer", { teamId: null, note: WORDS }], ["reply", { characters: 23 }], ["release", { note: "resta" }]] as const)
+      for (const [action, changes] of [["reply", { content: WORDS, displayName: "Ufficio" }], ["transfer", { teamId: null, note: WORDS }], ["reply", { content: WORDS, note: WORDS }], ["reply", { characters: 23 }], ["release", { note: "resta" }]] as const)
         await insertAudit(sql, { tenant_id: tenantId, actor_type: "user", actor_id: "usr_x", actor_name: "Anna", action: `conversations.${action}`, method: "POST", route: `/v1/admin/conversations/:id/${action}`, target_type: "conversations", target_id: conv, status: 200, ip: null, user_agent: null, request_id: null, trace_id: null, changes });
     const entries = async (conv: string) => (await sql<{ changes: unknown }[]>`SELECT changes FROM audit_log WHERE target_id = ${conv} AND actor_name = 'Anna' ORDER BY id`).map((r) => r.changes);
     const before = await entries(kept);
-    expect(before).toHaveLength(4);
+    expect(before).toHaveLength(5);
     await sql`DELETE FROM conversations WHERE id = ${byVisitor}`;
     await admin("DELETE", `/conversations/${byAdmin}`, undefined, 204);
     await sql`UPDATE conversations SET updated_at = now() - interval '40 days' WHERE id = ${old}`;
     expect(await purgeExpired(sql, 30)).toBe(1);
-    for (const conv of [byVisitor, byAdmin, old]) expect(await entries(conv)).toEqual([{ content: "[redacted]", displayName: "Ufficio" }, { teamId: null, note: "[redacted]" }, { characters: 23 }, { note: "resta" }]);
+    for (const conv of [byVisitor, byAdmin, old]) expect(await entries(conv)).toEqual([{ content: "[redacted]", displayName: "Ufficio" }, { teamId: null, note: "[redacted]" }, { content: "[redacted]", note: "[redacted]" }, { characters: 23 }, { note: "resta" }]);
     expect(await entries(kept)).toEqual(before);
     // More than one batch, and nothing left to do after.
     await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status, changes) SELECT 'aud_many_' || g, ${tenantId}, 'user', 'conversations.reply', 'POST', '/', 'conversations', 'conv_gone', 201, ${sql.json({ content: WORDS })} FROM generate_series(1, 1100) g`;

@@ -2966,8 +2966,8 @@ export const AdminConversation = z.object({
   /**
    * While a person handles it: since when the visitor has waited for an answer, from the request until the team answers
    * it, then from their oldest message nobody has answered. A move, a pass or a return to the queue does not start it
-   * again; the greeting a take-over sends by itself is no answer; what was asked before the request was last closed no
-   * longer waits. null: nothing waits. Null in other states.
+   * again; moved or returned while nothing waited, it waits from then. The greeting a take-over sends by itself is no
+   * answer; what was asked before the request was last closed no longer waits. null: nothing waits. Null in other states.
    */
   unansweredSince: Timestamp.nullable().optional(),
   /**
