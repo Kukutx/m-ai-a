@@ -246,6 +246,26 @@ test("whoever is signed in changes without a question: what waited is forgotten"
   expect(await titles()).toEqual([]);
 });
 
+test("whoever is signed in changes while it is asked whether to take the request from a colleague: what was being sent is not kept", async ({ page }) => {
+  allowConsoleError(page, /status of 409/);
+  await fromSources(page);
+  await signInAs(page, "agent", { lang: "it" });
+  const a = await add("Richiesta prima", 30);
+  await open(page, a);
+  await page.route(`**/v1/admin/conversations/${a}/reply`, (r) => r.fulfill({ status: 409, json: { error: { code: "conflict", message: "conflict", details: { reason: "already_handled", assignee: "Collega Example" } } } }));
+  await box(page).fill("Per la prima");
+  await send(page).click();
+  await expect(dialog(page)).toContainText("Collega Example");
+  // As the sign-in page does it: first the person changes, then the dialogs close.
+  await page.evaluate(async () => {
+    (await import("/admin/lib/session.js")).changeIdentity();
+    for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  });
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => import("/admin/lib/drafts.js").then((d) => d.draftTitles()))).toEqual([]);
+  await expect(dialog(page)).toHaveCount(0);
+});
+
 test("a request closed together with others takes its unsent reply with it, said in the question", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
   const [a, b, c] = [await add("Richiesta prima", 30), await add("Richiesta seconda", 29), await add("Richiesta terza", 28)];

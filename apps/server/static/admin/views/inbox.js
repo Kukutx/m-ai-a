@@ -20,7 +20,7 @@ import { teamEventsOf, teamHistory, teamWords, transferDialog } from "./teams.js
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
-import { onIdentityChange } from "../lib/session.js";
+import { identitySignal, onIdentityChange } from "../lib/session.js";
 import { filterPanel } from "../lib/filters.js";
 import { CHANNELS_FEW, channelOrder, channelRail, fromText, siteDot, sitesNamed, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
@@ -971,7 +971,7 @@ export async function inbox(main) {
     const age = since ? Date.now() - Date.parse(since) : null;
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
     const late = age !== null && age > staleMs ? tx("Unanswered over {0} h", fmtNumber(hours)) : null;
-    const handled = c.assignee?.name ? tx("Handled by {0}", c.assignee.name) : tx("Handled by someone on the team");
+    const handledBy = c.assignee?.name ? tx("Handled by {0}", c.assignee.name) : tx("Handled by someone on the team");
     // In the list's short form (a time today, a day this year), as the row's time: with who closed it, the whole date
     // would be cut; the whole text is its tip.
     const ended = since ? null : endedText(c, shortWhen);
@@ -1011,7 +1011,7 @@ export async function inbox(main) {
         draft ? h("span", { class: "badge warn as-is ib-draft", title: tx("Your reply, not sent yet. It is kept while this page is open."), text: tx("Draft") }) : null,
         // Who handles it, or how it ended while it was open here, before what was asked: on a line of its own it would make
         // the row taller than the others, and the rows under it would move. Not in Mine, where it is always you.
-        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: handled }, sign("account", handled), h("span", { "aria-hidden": "true", text: c.assignee?.name ?? tx("person") })) : null,
+        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok as-is ib-by", dir: "auto", title: handledBy }, sign("account", handledBy), h("span", { "aria-hidden": "true", text: c.assignee?.name ?? tx("person") })) : null,
         endsHere ? h("span", { class: `${endedBadge(c)} ib-by`, title: endedText(c), text: ended }) : null,
         // The channel's mark before what they asked: the name above keeps the whole width.
         c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
@@ -2614,6 +2614,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             }
             draftNote.replaceChildren();
             const routeAtSend = pane.closest(".page")?.dataset.route;
+            const theirs = identitySignal();
             wrote++;
             // A reply to a request nobody handles takes it over: one's own action too, until the page shows it.
             const takes = human ? 0 : 1;
@@ -2635,6 +2636,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               if (input.isConnected && (!active || active === document.body || form.contains(active))) input.focus({ preventScroll: true });
             } catch (err) {
               wrote--;
+              // Whoever wrote it is no longer signed in (the question above closes with the console): not for the next one.
+              if (theirs.aborted) return;
               // Give the text back to this conversation's composer, or the one that replaced it during a
               // refresh of the same route; if that conversation is no longer open, show it in the message.
               const composer = boxNow() ?? (routeAtSend && document.querySelector(`main > .page[data-route="${CSS.escape(routeAtSend)}"] .ib-pane textarea`));
