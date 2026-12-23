@@ -26,6 +26,8 @@ export interface ChatView {
   showChat(): void;
   /** The conversation is the view on screen. */
   inChat(): boolean;
+  /** Where the visitor is now: another number once they opened another view. */
+  place(): number;
   /** The conversation is gone: the list of conversations, if on screen, is loaded again. */
   refreshHistory(): void;
   /** An answer started or ended (the send button turns into stop, and back). */
@@ -423,8 +425,9 @@ export class ChatController {
       this.unaskAll();
     } catch (err) {
       if (seq !== this.loadSeq) return;
-      // Slower than a request waits: shown all the same once it is here, if nothing else happened.
-      void (err as ApiError).late?.then((came) => came && seq === this.loadSeq && this.load(id, show));
+      // Slower than a request waits: shown all the same once it is here, if nothing else happened (only kept ready where the visitor opened another view).
+      const place = view.place();
+      void (err as ApiError).late?.then((came) => came && seq === this.loadSeq && this.load(id, show === true ? () => view.place() === place || view.inChat() : show));
       if (err instanceof ApiError && err.status === 404) {
         // Gone (deleted, or past the server's retention): nothing on this device leads to it any more. Said when the
         // visitor opened it.
@@ -487,7 +490,7 @@ export class ChatController {
     for (let n = 0, cursor: string | null | undefined; at < 0; n++) {
       if (n === CATCH_UP_PAGES || cursor === null) return;
       const page = await this.d.client.listMessages(id, cursor).catch((err: ApiError) => {
-        void err.late?.then((came) => came && this.catchUp());
+        void err.late?.then((came) => came && seq === this.loadSeq && this.catchUp());
         return null;
       });
       if (!page || seq !== this.loadSeq || id !== this.conversationId || busy()) return;

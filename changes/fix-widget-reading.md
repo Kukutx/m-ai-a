@@ -1,12 +1,15 @@
 ### Changed
 
-- **A message from the team no longer moves who is reading further up.** The place stays, and the round button to the newest
-  content says how many came («1 new message») and goes to the first of them. At the end of the conversation a new message
-  comes into view as before, and the visitor's own message always goes to the end.
+- **A message from the team no longer moves who is reading further up, or a long answer from its start.** The place stays, and
+  the round button to the newest content says how many came («1 new message») and goes to the first of them. At the end of the
+  conversation a new message comes into view as before, and the visitor's own message always goes to the end. An answer that
+  goes on by itself after a slow server moves nobody either.
 - **A long conversation can be read from its beginning.** After a reload the chat had the last 50 messages only; the earlier
-  ones now come as the visitor scrolls up, and what is in view stays where it is.
-- **What another tab asked shows when this one is shown again.** One read of the conversation; it comes at the end and moves
-  nothing.
+  ones now come as the visitor scrolls up, and what is in view stays where it is. While the server cannot give them, they are
+  asked for again after a pause of at least 5 seconds.
+- **What another tab asked shows when this one is shown again, or its chat is opened.** It comes at the end and moves nothing.
+- **An answer whose connection was lost while the page was hidden shows when the page is shown again**, in place of the
+  error, if the server has it.
 
 ### Fixes
 
@@ -28,7 +31,8 @@
   «1 nuovo messaggio», porta a quello che è arrivato.
 - **Una conversazione lunga si può rileggere dall'inizio.** Scorrendo verso l'alto arrivano anche i messaggi più vecchi, senza spostare
   quello che si sta leggendo.
-- **Le domande fatte in un'altra scheda compaiono quando si torna su questa.**
+- **Le domande fatte in un'altra scheda compaiono quando si torna su questa o si riapre la chat.**
+- **Una risposta persa mentre la pagina era nascosta compare quando si torna sulla pagina**, al posto dell'errore.
 
 ### Correzioni
 

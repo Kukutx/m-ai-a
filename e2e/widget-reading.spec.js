@@ -321,6 +321,24 @@ test("after a short message of another tab the end is still in view: the team's 
   await expect(panel.locator(".ga-to-latest")).toBeHidden();
 });
 
+test("a window made taller brings the end into view: the team's next message comes into view", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await addMessages(id, 20);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect(panel.getByText("Messaggio 20 della")).toBeVisible();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  await scrollTo(page, await bodyOf(page).evaluate((b) => b.scrollHeight - b.clientHeight - 100));
+  await expect(panel.locator(".ga-to-latest")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Una riga della risposta.\n\n".repeat(6) });
+  await expect(panel.locator(".ga-msg-person")).toBeAttached();
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+});
+
 test("what another tab asked while the chat was closed shows when it is opened again", async ({ page, request }) => {
   w = await handoffWidget(request, {}, { theme: { resumeConversation: "continue" } });
   const { panel, id } = await talk(page, w);
@@ -330,6 +348,67 @@ test("what another tab asked while the chat was closed shows when it is opened a
   await openChat(page, w.widget.id, { goto: false });
   await expect(panel.getByText("La risposta nell'altra scheda")).toBeAttached();
   await expect(panel.locator(".ga-msg")).toHaveCount(4);
+});
+
+for (const up of [true, false])
+  test(`an answer that comes after the time a question waits goes on by itself: ${up ? "who reads further up stays there" : "at the end it comes into view"}`, async ({ page, request }) => {
+    await page.clock.install();
+    w = await handoffWidget(request);
+    const { panel, id } = await talk(page, w);
+    await addMessages(id, 30);
+    await page.reload();
+    await openChat(page, w.widget.id, { goto: false });
+    await expect(panel.getByText("Messaggio 30 della")).toBeVisible();
+    await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+    let answer;
+    let asked = 0;
+    const held = new Promise((r) => (answer = r));
+    await page.route(/\/conversations\/[^/]+\/runs$/, async (route) => (asked++, await held, route.fallback().catch(() => {})));
+    await panel.getByRole("textbox").fill("Quando apre l'ufficio?");
+    await panel.getByRole("textbox").press("Enter");
+    await expect.poll(() => asked).toBe(1);
+    await page.clock.fastForward(31_000);
+    await expect.poll(() => asked).toBe(2);
+    await page.clock.fastForward(41_000);
+    const again = panel.getByRole("button", { name: "Riprova" });
+    await expect(again).toBeVisible();
+    if (up) await scrollTo(page, 300);
+    const reading = up && (await topOf(page, "Messaggio 8 della"));
+    answer();
+    await expect(again).toHaveCount(0);
+    const last = panel.locator(".ga-msg-assistant").last();
+    await expect(last.locator(".ga-meta time")).toBeAttached({ timeout: 15_000 });
+    await expect(panel.locator(".ga-msg-user", { hasText: "Quando apre l'ufficio?" })).toHaveCount(1);
+    if (up) {
+      expect(await topOf(page, "Messaggio 8 della")).toBe(reading);
+      await expect(panel.getByRole("button", { name: "Vai all'ultimo messaggio" })).toBeVisible();
+    } else await expect(panel.locator(".ga-msg-user", { hasText: "Quando apre l'ufficio?" })).toBeInViewport();
+  });
+
+test("New conversation while a person is waited for and a question waits for its answer: the way back has the question once, nothing turns", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await panel.getByRole("button", { name: "Parla con un operatore" }).first().click();
+  await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
+  await expect(panel.locator(".ga-wait")).toBeVisible();
+  // The server has the question; its answer never comes to this page.
+  let asked = 0;
+  await page.route(/\/conversations\/[^/]+\/runs$/, async (route) => (await route.fetch(), asked++, new Promise(() => {})));
+  await panel.getByRole("textbox").fill("Quando apre l'ufficio?");
+  await panel.getByRole("textbox").press("Enter");
+  await expect.poll(() => asked).toBe(1);
+  await page.unroute(/\/conversations\/[^/]+\/runs$/);
+  await panel.locator("[aria-haspopup=menu]").click();
+  await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+  await panel.getByRole("button", { name: "Continua la conversazione precedente" }).click();
+  await expect(panel.locator(".ga-msg-user", { hasText: "Quando apre l'ufficio?" })).toHaveCount(1);
+  await expect(panel.locator(".ga-wait")).toBeVisible();
+  await expect(panel.locator(".ga-dots")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Interrompi" })).toHaveCount(0);
+  await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
+  await expect(panel.locator(".ga-msg-person", { hasText: "Buongiorno, la aiuto io." })).toBeInViewport({ timeout: 15_000 });
+  expect(await w.conversation(page)).toBe(id);
 });
 
 test("New conversation while a person is waited for, with History off: the start screen leads back to it and to the person's reply", async ({ page, request }) => {

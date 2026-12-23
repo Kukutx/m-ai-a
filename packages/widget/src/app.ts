@@ -446,6 +446,7 @@ class App {
       },
       showChat: () => this.renderChat(),
       inChat: () => this.nav.view === "chat",
+      place: () => this.nav.moves,
       refreshHistory: () => {
         if (this.nav.view === "history") void showHistory(this.screen, this.chat);
       },

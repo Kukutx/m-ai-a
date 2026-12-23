@@ -22,6 +22,7 @@ interface Seen {
   token: string | null;
   /** The position a stream goes on from. */
   last: number;
+  query: string;
 }
 /** What becomes of a request: "lost" on its way; "mute": the server handles it and its answer never comes; a promise: answered once it settles, with what it gives if that is an answer. */
 type Fate = "lost" | "mute" | Promise<unknown> | undefined;
@@ -46,6 +47,7 @@ class Server {
       body: typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null,
       token: new Headers(init.headers).get("authorization"),
       last: Number(new Headers(init.headers).get("last-event-id")),
+      query: new URL(url).search,
     };
     this.seen.push(r);
     const fate = this.fate(r);
@@ -164,11 +166,11 @@ async function ends(call: Promise<unknown>, max = 200) {
 function page() {
   const client = newClient();
   const calls: [string, unknown[]][] = [];
-  const answers: Record<string, unknown> = { inChat: true, ackNeeded: false, ackGiven: false, ackVersion: null, pausedOnScreen: false };
+  const answers: Record<string, unknown> = { inChat: true, ackNeeded: false, ackGiven: false, ackVersion: null, pausedOnScreen: false, place: 0 };
   const view = new Proxy({}, { get: (_, k: string) => (...a: unknown[]) => (calls.push([k, a]), k in answers ? answers[k] : undefined) }) as ChatView;
   const ctx = { emit: () => {}, options: {}, tools: new Map() } as unknown as ChatDeps["ctx"];
   const chat = new ChatController({ client, ctx, env: { t: T }, ready: async () => {}, view }, {});
-  return { client, chat, calls, told: (k: string) => calls.filter(([x]) => x === k).map(([, a]) => a[0]), last: () => chat.messages[chat.messages.length - 1]! };
+  return { client, chat, calls, answers, told: (k: string) => calls.filter(([x]) => x === k).map(([, a]) => a[0]), last: () => chat.messages[chat.messages.length - 1]! };
 }
 
 beforeEach(() => {
@@ -678,6 +680,21 @@ describe("a server that takes long for every answer", () => {
     expect(p.told("banner")).toEqual([T.errorNoAnswer]);
     await after(30_000);
     expect(p.chat.messages.map((m) => m.content)).toEqual(["Hello"]);
+    expect(p.told("showChat")).toHaveLength(1);
+  });
+
+  it("a stored conversation that comes past the limit takes nobody away from another view they opened", async () => {
+    const p = page();
+    await p.chat.ensureConversation();
+    const conv = p.chat.conversationId!;
+    server.said.push({ conv, id: "p_1", content: "Hello" });
+    server.fate = (r) => (r.method === "GET" ? wait(90) : undefined);
+    void p.chat.load(conv);
+    await after(ANSWER_MS + 1000);
+    Object.assign(p.answers, { place: 1, inChat: false });
+    await after(30_000);
+    expect(p.chat.messages.map((m) => m.content)).toEqual(["Hello"]);
+    expect(p.told("showChat")).toEqual([]);
   });
 
   it("during a step nothing is said of the wait: the step says what is done", async () => {
@@ -1122,5 +1139,171 @@ describe("a message to a person without an answer", () => {
       expect(p.told("filesBack"), `${taken}`).toEqual([files[1 - taken]]);
       expect(p.chat.messages.map((m) => m.id)).toEqual([server.said[0]!.id]);
     }
+  });
+});
+
+describe("reading back in the chat while the server is slow or silent", () => {
+  const item = (id: string, role: Message["role"], content: string, status: Message["status"] = "complete") => ({ id, conversationId: "conv_9", role, content, citations: [], status, feedback: null, createdAt: NOW });
+  const history = Array.from({ length: 8 }, (_, i) => item(`h${i + 1}`, i % 2 ? "assistant" : "user", `Text ${i + 1}`));
+  const isRead = (r: Seen) => r.method === "GET" && r.path.endsWith("/messages");
+  /** conv_9 loaded: its last four messages, with four before them; `added`: what the server has after those. */
+  let added: ReturnType<typeof item>[];
+  const pages = (r: Seen) => json(r.query.includes("cursor=") ? { items: history.slice(0, 4), nextCursor: null } : { items: [...history.slice(4), ...added], nextCursor: "h5" });
+  /** What becomes of the requests besides: reads wait for `reads` first, the rest is up to `other`. */
+  let reads: () => Promise<unknown>;
+  let other: Server["fate"];
+  const texts = (p: ReturnType<typeof page>) => p.chat.messages.map((m) => m.content);
+  const loaded = async () => {
+    added = [];
+    reads = () => Promise.resolve();
+    other = () => undefined;
+    server.fate = (r) => (isRead(r) ? reads().then(() => pages(r)) : other(r));
+    const p = page();
+    void p.chat.load("conv_9");
+    await after(100);
+    expect(texts(p)).toEqual(["Text 5", "Text 6", "Text 7", "Text 8"]);
+    return p;
+  };
+
+  it("Stop, the next question and Try again while earlier messages load: each does its own, and they come above", async () => {
+    const p = await loaded();
+    const slow = deferred();
+    reads = () => slow.promise;
+    void p.chat.older();
+    server.hold = true;
+    void p.chat.send("Q1");
+    await after(100);
+    void p.chat.stop();
+    await after(100);
+    expect(p.last().status).toBe("cancelled");
+    server.hold = false;
+    let n = 0;
+    other = (r) => (r.path.endsWith("/runs") && !n++ ? Promise.resolve(refusal(500, "internal_error")) : undefined);
+    void p.chat.send("Q2");
+    await after(100);
+    expect(p.last()).toMatchObject({ status: "failed", retryText: "Q2" });
+    p.chat.retry(p.last());
+    await after(1000);
+    slow.done();
+    await after(100);
+    expect(texts(p)).toEqual([...history.map((m) => m.content), "Q1", "", "Q2", "Answer to Q2"]);
+    expect(p.told("earlier")).toEqual([4]);
+    expect(server.questions.map((q) => q.status)).toEqual(["cancelled", "completed"]);
+  });
+
+  it("earlier messages that come past the limit show by themselves, once, without another request at every scroll", async () => {
+    const p = await loaded();
+    reads = () => wait(90);
+    const from = server.seen.length;
+    void p.chat.older();
+    for (let s = 0; s < 89; s++) {
+      await after(1000);
+      if (s < 69 || s > 70) void p.chat.older();
+    }
+    // Past the limit it is asked for again after a pause: one request more, its answer the first one's.
+    expect(server.seen.slice(from).filter(isRead).length).toBeLessThanOrEqual(3);
+    expect(p.told("earlier")).toEqual([]);
+    await after(2000);
+    expect(texts(p)).toEqual(history.map((m) => m.content));
+    await after(5 * 60_000);
+    expect(p.told("earlier")).toEqual([4]);
+  });
+
+  it("earlier messages past the limit, and nobody scrolls again: they show all the same; not in another conversation", async () => {
+    for (const leaves of [false, true]) {
+      const p = await loaded();
+      reads = () => wait(90);
+      void p.chat.older();
+      await after(80_000);
+      if (leaves) p.chat.reset(false);
+      await after(20_000);
+      expect(texts(p)).toEqual(leaves ? [] : history.map((m) => m.content));
+    }
+  });
+
+  it("what another tab added shows also when its read comes past the limit; not once something was asked here", async () => {
+    for (const asks of [false, true]) {
+      const p = await loaded();
+      reads = () => wait(90);
+      added = [item("t1", "user", "Asked there"), item("t2", "assistant", "Answered there")];
+      void p.chat.catchUp();
+      await after(80_000);
+      if (asks) void p.chat.send("Q1");
+      await after(60_000);
+      expect(texts(p).slice(4)).toEqual(asks ? ["Q1", "Answer to Q1"] : ["Asked there", "Answered there"]);
+      server.questions = [];
+    }
+  });
+
+  /** Q1 taken, its stream lost for good; `named`: its answer had begun. */
+  const lost = async (named: boolean) => {
+    const p = await loaded();
+    server.hold = true;
+    let told = 0;
+    other = (r) => (r.path.includes("/v1/runs/") && r.path.endsWith("/events") && (!named || told++) ? "lost" : undefined);
+    void p.chat.send("Q1");
+    await after(100);
+    const q = server.questions[0]!;
+    if (named) server.event(q.run, "message.started", { messageId: `a_${q.run}` });
+    await after(RUN_MS * 2);
+    expect(p.last()).toMatchObject({ role: "assistant", status: "failed", retryText: "Q1" });
+    return { p, q };
+  };
+  for (const named of [false, true])
+    it(`an answer given up while the page was hidden (${named ? "begun" : "not begun"}) is there when it is shown again: once, not asked anew`, async () => {
+      const { p, q } = await lost(named);
+      const asked = server.asked("/runs").length;
+      added = [item(`u_${q.run}`, "user", "Q1"), item(`a_${q.run}`, "assistant", "The whole answer"), item("t1", "user", "Asked there")];
+      await p.chat.catchUp();
+      expect(texts(p).slice(4)).toEqual(["Q1", "The whole answer", "Asked there"]);
+      expect(p.chat.messages[5]).toMatchObject({ status: "complete", error: null, retryText: undefined });
+      expect(p.told("announce").some((x) => String(x).includes("The whole answer"))).toBe(true);
+      expect(server.asked("/runs")).toHaveLength(asked);
+    });
+
+  it("given up here, still being written there: followed to its end; failed there too: Try again stays", async () => {
+    for (const end of ["complete", "failed"] as const) {
+      const { p, q } = await lost(false);
+      const now = (status: Message["status"], content = "") => (added = [item(`u_${q.run}`, "user", "Q1"), item(`a_${q.run}`, "assistant", content, status)]);
+      now(end === "failed" ? "failed" : "streaming");
+      await p.chat.catchUp();
+      expect(p.last().status).toBe(end === "failed" ? "failed" : "streaming");
+      now(end, end === "failed" ? "" : "The whole answer");
+      await after(10_000);
+      expect(p.last()).toMatchObject(end === "failed" ? { status: "failed", retryText: "Q1" } : { status: "complete", content: "The whole answer" });
+      p.chat.destroy();
+      server = new Server();
+      vi.stubGlobal("fetch", server.fetch);
+    }
+  });
+
+  it("an answer that goes on by itself stays where the failed one stood: nothing is added or taken away, and only the end is followed", async () => {
+    const p = await loaded();
+    other = (r) => (r.path.endsWith("/runs") ? wait(90) : undefined);
+    void p.chat.send("Q1");
+    await after(ANSWER_MS + 1000);
+    const failed = p.last();
+    expect(failed.status).toBe("failed");
+    await after(30_000);
+    expect(p.last()).toBe(failed);
+    expect(failed).toMatchObject({ content: "Answer to Q1", status: "complete", error: null });
+    expect([p.told("added").length, p.told("removed").length, p.told("follow")]).toEqual([2, 0, [false, true]]);
+    // The question has its id: what another tab adds after it is found.
+    added = [item(p.chat.messages[4]!.id!, "user", "Q1"), item(failed.id!, "assistant", "Answer to Q1"), item("t1", "user", "Asked there")];
+    await p.chat.catchUp();
+    expect(texts(p).slice(4)).toEqual(["Q1", "Answer to Q1", "Asked there"]);
+  });
+
+  it("a question whose personal data was masked shows once after Try again", async () => {
+    const p = await loaded();
+    const masked = (q: { run: string }) => json({ run: { id: q.run, conversationId: "conv_9", status: "running", createdAt: NOW }, userMessage: item(`u_${q.run}`, "user", "My mail is [email]") }, 202);
+    other = (r) => (r.path.endsWith("/runs") ? Promise.resolve().then(() => masked(server.questions[0]!)) : server.asked("/runs").length < 2 && r.path.endsWith("/events") && r.path.includes("/runs/") ? "lost" : undefined);
+    void p.chat.send("My mail is a@example.com");
+    await after(RUN_MS * 2);
+    expect(p.last().status).toBe("failed");
+    p.chat.retry(p.last());
+    await after(1000);
+    expect(texts(p).slice(4)).toEqual(["My mail is [email]", "Answer to My mail is a@example.com"]);
+    expect(server.questions).toHaveLength(1);
   });
 });

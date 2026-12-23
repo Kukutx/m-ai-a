@@ -151,6 +151,15 @@ describe("what another tab added", () => {
     expect(ids().slice(-2)).toEqual(["m10", "On its way"]);
   });
 
+  it("an older question stopped before the server had it holds nothing back", async () => {
+    const { chat, ids } = await chatOn();
+    const at = (n: number) => ({ ...chat.messages[0]!, key: `k${n}`, id: `m${n}`, role: n % 2 ? ("user" as const) : ("assistant" as const) });
+    chat.messages.push({ ...at(1), key: "x", id: null, content: "Stopped" }, at(11), at(12));
+    stored.push(...range(11, 14));
+    await chat.catchUp();
+    expect(ids().slice(-4)).toEqual(["m11", "m12", "m13", "m14"]);
+  });
+
   it("a question sent here while it is read: nothing is added under it", async () => {
     const { chat, ids } = await chatOn();
     stored.push(msg(11), msg(12));
