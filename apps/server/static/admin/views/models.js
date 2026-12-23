@@ -197,7 +197,7 @@ const LOCATION = () => ({
   external: { text: tx("external service"), title: tx("The questions and the passages from your knowledge go to this outside service.") },
   trusted: {
     text: tx("external service, approved for confidential data"),
-    title: tx("An outside service approved for confidential data by your data protection officer: it may answer for Private."),
+    title: tx("An outside service approved for confidential data: it may answer for Private."),
   },
   network: { text: tx("on your network"), title: tx("Its address is on your own network: what this model receives stays there, unless that server passes it on.") },
 });
@@ -368,7 +368,7 @@ function aliasChain(m, write, connections, first) {
           ? h("p", { class: "small notice", role: "status", text: tx("This server never calls the address of a model marked \"cannot be called\" (for example a cloud metadata service): give it another address.") })
           : null,
         info.problems?.some((p) => p.code === "private_outside_first")
-          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service approved for confidential data answers this type first. Put a model on your network first, unless your data protection officer wants otherwise.") })
+          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service approved for confidential data answers this type first. To have a model on your network answer first, move it to the top.") })
           : null,
         searchModels(info.search),
         write && info.ordered
@@ -643,8 +643,9 @@ function modelForm(x, names, markings, first, taken = []) {
     regionNote.hidden = (f.region.value || autoRegion) !== "non_eu";
   };
   const regionNote = note(
-    tx("Processes the data outside the EU: check with your data protection officer that the provider's contract allows it."),
+    tx("Processes the data outside the EU. Remember to say so in your privacy notice."),
     tx("Where it processes the data is under Advanced settings: Automatic works it out from the model's address. Choose another value when the provider's contract says otherwise."),
+    { plain: true },
   );
   const askPlace = async () => {
     const q = new URLSearchParams({ provider: preset.provider });
@@ -683,8 +684,8 @@ function modelForm(x, names, markings, first, taken = []) {
   const trusted = check(
     f.trusted,
     tx("Approved for confidential data"),
-    tx("Only with your data protection officer's approval."),
-    tx("For services outside your network: it lets this model answer for Private. The change is recorded in the audit log."),
+    tx("Lets this outside service answer for Private too."),
+    tx("If ticked, this service may also receive the conversations of assistants on Private (questions, attachments, page address) and the passages from their knowledge. The change is recorded in the audit log."),
   );
   const syncPrivate = () => {
     const out = outside();

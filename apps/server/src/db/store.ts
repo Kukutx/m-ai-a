@@ -1062,11 +1062,36 @@ export async function detachTeam(sql: Tx, tenantId: string, teamId: string, meta
   for (const r of rows.sort((x, y) => (x.id < y.id ? -1 : 1))) await recordVersion(sql, r, meta);
 }
 
+/** Times a deletion is tried while the database stops it for others (retryDeletion). */
+const DELETE_TRIES = 4;
+
+/**
+ * Runs `once`, a deletion in a transaction of its own. What is written at that moment in a conversation it takes with it
+ * (an answer or a chat's text being stored, a visitor ending or keeping it) can deadlock with the cascade: Postgres stops
+ * one side, and this is tried again, unless it is part of a wider transaction, which is over then.
+ */
+export async function retryDeletion<T>(sql: Tx, once: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await once();
+    } catch (err) {
+      if ((err as { code?: string }).code !== "40P01" || "savepoint" in sql || tries === DELETE_TRIES) throw err;
+    }
+  }
+}
+
+/** A deletion that takes conversations with it, however many, in one transaction. */
+const deleteWithAll = (sql: Tx, remove: (tx: Tx) => Promise<boolean>): Promise<boolean> =>
+  retryDeletion(sql, () =>
+    inTransaction(sql, async (tx) => {
+      await liftStatementLimit(tx);
+      return remove(tx);
+    }),
+  );
+
 export async function deleteAssistant(sql: Tx, tenantId: string, id: string): Promise<boolean> {
-  // Its widgets go with it (foreign key): their readiness confirmations too, in the same transaction. And all their
-  // conversations, however many.
-  return inTransaction(sql, async (tx) => {
-    await liftStatementLimit(tx);
+  // Its widgets go with it (foreign key): their readiness confirmations too, in the same transaction.
+  return deleteWithAll(sql, async (tx) => {
     const rows = await tx`DELETE FROM assistants WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
     if (rows.length) await dropOrphanConfirmations(tx, tenantId);
     return rows.length > 0;
@@ -1221,34 +1246,12 @@ export async function resumeWidget(sql: Tx, tenantId: string, id: string): Promi
 }
 
 export async function deleteWidget(sql: Tx, tenantId: string, id: string): Promise<boolean> {
-  // With its readiness confirmations, in the same transaction, and all its conversations, however many.
-  const once = () =>
-    inTransaction(sql, async (tx) => {
-      await liftStatementLimit(tx);
-      const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
-      if (rows.length) await dropOrphanConfirmations(tx, tenantId);
-      return rows.length > 0;
-    });
-  // A visitor ending or keeping a conversation of it at that moment (closed_identities) can deadlock with the cascade.
-  return retryDeletion(sql, once);
-}
-
-/** Times a deletion is tried while the database stops it for others (retryDeletion). */
-const DELETE_TRIES = 4;
-
-/**
- * Runs `once`, a deletion in a transaction of its own. Its cascade can deadlock with what is written at that moment (an
- * answer being stored, say): Postgres stops one side, and this is tried again, unless it is part of a wider transaction,
- * which is over then.
- */
-export async function retryDeletion<T>(sql: Tx, once: () => Promise<T>): Promise<T> {
-  for (let tries = 1; ; tries++) {
-    try {
-      return await once();
-    } catch (err) {
-      if ((err as { code?: string }).code !== "40P01" || "savepoint" in sql || tries === DELETE_TRIES) throw err;
-    }
-  }
+  // With its readiness confirmations, in the same transaction.
+  return deleteWithAll(sql, async (tx) => {
+    const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
+    if (rows.length) await dropOrphanConfirmations(tx, tenantId);
+    return rows.length > 0;
+  });
 }
 
 // ---------------------------------------------------------------------------

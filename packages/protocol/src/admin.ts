@@ -1333,7 +1333,7 @@ export const PrivacyAckSettings = z.object({
   /**
    * What else waits for the acknowledgement (1.0.46), besides questions, requests for a person, messages to them and
    * uploads, which always do: `conversation` (starting one), `search` (POST /v1/search and the help center's search).
-   * Absent or empty = neither; the data protection officer decides. Not part of the version: visitors are not asked again.
+   * Absent or empty = neither. Not part of the version: visitors are not asked again.
    */
   alsoBefore: z
     .array(z.enum(PRIVACY_ACK_ALSO_BEFORE))
@@ -2720,8 +2720,8 @@ export const ModelConnection = z.object({
   contextTokens: z.number().int().nullable(),
   enabled: z.boolean(),
   /**
-   * An outside service trusted with the data of `private` assistants: a contracted provider your
-   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
+   * An outside service trusted with the data of `private` assistants: a contracted provider that
+   * may receive them. Without it, a model outside this network cannot serve `private`. It holds for
    * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
    * the key saved then: a change that sends another key (a new one, or `null` to remove it) drops it too, unless it sets it again; the
    * key stored sent again changes nothing (1.0.55).
@@ -3068,15 +3068,15 @@ export const PushSubscriptionInput = z.object({
 });
 export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
 
-/** Alerts on this computer for the signed-in person (1.0.55). */
+/** Alerts on this device for the signed-in person (1.0.55). */
 export const MyAlerts = z.object({
   /** Whether the server sends alerts while the console is closed (Web Push); false: only while a console tab is open. */
   push: z.boolean(),
   /** The server's public key, for PushManager.subscribe; null without push. */
   publicKey: z.string().nullable(),
-  /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
+  /** Whether this sign-in has a device registered (this browser, as far as the server knows). */
   device: z.boolean(),
-  /** When the push service last accepted an alert for that computer; null: none yet, or none registered. */
+  /** When the push service last accepted an alert for that device; null: none yet, or none registered. */
   lastSentAt: Timestamp.nullable(),
   /** Alerts in a row its push service did not accept (unreachable from the server, or refused); 0 after one it accepts. */
   failures: z.number().int(),
@@ -4223,7 +4223,7 @@ export const Overview = z.object({
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
     /**
      * A request for a person made now, within the operator hours, would be heard by nobody with the console closed
-     * (1.0.56): no alert on a computer, no webhook, no e-mail. Always false outside the hours and while requests are off.
+     * (1.0.56): no alert on a device, no webhook, no e-mail. Always false outside the hours and while requests are off.
      * Only for those who manage people, never through support access; absent for others and when the server sends no alerts.
      */
     nobodyAlerted: z.boolean().optional(),
@@ -4597,7 +4597,7 @@ export const ConsoleUser = z.object({
    */
   widgetScope: z.array(Id).nullable().optional(),
   /**
-   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a computer
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a device
    * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
    * there arrived). Never through support access; absent when the server sends no alerts.
    */
@@ -5392,7 +5392,8 @@ export const ReadinessConfirmation = z.object({
   /**
    * True when what it confirmed has changed since (the notice's text, the privacy address, the models the
    * assistant uses…, as each check lists in docs/operations.md): the item is open again until a person confirms it
-   * again. Absent before 1.0.43.
+   * again; one for later (`later`) stays confirmed and can be confirmed again as it is now. A confirmation from before
+   * 1.0.43 does not say what it covered: true, except for one for later (1.0.57). Absent before 1.0.43.
    */
   outdated: z.boolean().optional(),
 });
@@ -5415,11 +5416,17 @@ export const ReadinessItem = z.object({
   params: z.record(z.string(), z.unknown()),
   /** Where it is fixed: a console page (`#/<page>`) and the item to open there, if any. */
   fix: z.object({ page: z.string(), id: z.string().nullable() }),
+  /**
+   * For later (1.0.57): nothing waits for it. Shown apart from the rest, never counted in `open`, and once confirmed it
+   * stays `confirmed` (`confirmation.outdated` still says when what it covered has changed since). Absent: an ordinary item.
+   */
+  later: z.boolean().optional(),
   /** The confirmation that holds (state `confirmed`), or one that no longer does (`outdated: true`, state `todo`); null otherwise. */
   confirmation: ReadinessConfirmation.nullable(),
   /**
-   * What a confirmation given now would cover, for an item a person can confirm now (open, manual or
-   * confirmable); null otherwise. Send it back with the confirmation: it then covers what was shown.
+   * What a confirmation given now would cover, for an item a person can confirm now (manual or confirmable, and open; one
+   * for later also while its confirmation is `outdated`, 1.0.57); null otherwise. Send it back with the confirmation: it
+   * then covers what was shown.
    */
   fingerprint: z.string().nullable(),
   /**
@@ -5440,7 +5447,7 @@ export const WidgetReadiness = z.object({
   /** No blocking item is open. */
   ready: z.boolean(),
   open: z.object({ blocking: z.number().int(), advice: z.number().int() }),
-  /** Open blocking items first, then open advice, then the rest; each group in the checks' order. */
+  /** Open blocking items first, then open advice, then the rest, then those for later; each group in the checks' order. */
   items: z.array(ReadinessItem),
   checkedAt: Timestamp,
 });

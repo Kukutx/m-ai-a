@@ -348,7 +348,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "channel:ok":
       return t("Connected to {0} and on.", provider(p.provider));
     case "privacy_review:":
-      return t("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
+      return t("Note here who reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:":
       return t("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
     case "security_contact:not_set":

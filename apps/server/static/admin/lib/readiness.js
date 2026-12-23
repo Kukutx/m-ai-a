@@ -409,7 +409,7 @@ function describe(item) {
       return tx("While answers are only quotes, no suggested question is left in {0}: the sources do not answer them with quotes, also when searching by words alone. Add their answers to the knowledge, for example as verified answers.", languageList(p.languages));
     case "suggestions_quotes:not_checked": return tx("While answers are only quotes, no suggested question shows yet in {0}: they have not been checked against the sources yet. The check runs in the background after each change: open this list again in a minute.", languageList(p.languages));
     case "suggestions_quotes:ok": return tx("While answers are only quotes, each language keeps suggested questions the sources answer.");
-    case "privacy_review:": return tx("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
+    case "privacy_review:": return tx("Note here who reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:": return tx("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
     case "security_contact:not_set": return tx("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
     case "security_contact:not_https": return tx("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
@@ -423,6 +423,7 @@ const STATE = () => ({
   confirmed: ["ok", tx("Confirmed")],
   blocking: ["bad", tx("To do")],
   advice: ["warn", tx("Advice")],
+  later: ["", tx("For later")],
 });
 
 /** The category of the widget editor where an item is fixed (its key in views/widgets.js): the link opens it there. */
@@ -470,7 +471,13 @@ function confirmDialog(widgetId, item) {
               // Still open: shown as it is now, to read before confirming.
               shown = now;
               text.textContent = describe(now);
-              msg.replaceChildren(notice(tx("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")));
+              const again = notice(tx("This item changed while you were reading it. It is shown again as it is now: read it, then confirm."));
+              // Someone else's note since this opened: confirming replaces it, so it is read first.
+              const c = now.confirmation;
+              if (c?.note && c.note !== item.confirmation?.note) again.append(h("div", { dir: "auto", text: tx("Note saved meanwhile by {0} on {1}: {2}", c.by ?? "—", fmtDate(c.at), c.note) }));
+              msg.replaceChildren(again);
+              // On a phone it opens below the fold, with Confirm still in reach.
+              again.scrollIntoView({ block: "nearest" });
             }
           }),
       },
@@ -499,8 +506,8 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null } = {})
   const summary = r.ready
     ? h("p", { class: "rd-summary ok" }, h("strong", { text: tx("Ready: nothing blocking is open.") }), advice)
     : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
-  const rows = r.items.map((item) => {
-    const [cls, label] = item.state === "todo" ? states[item.severity] : states[item.state];
+  const row = (item) => {
+    const [cls, label] = item.state === "todo" ? states[item.later ? "later" : item.severity] : states[item.state];
     const href = fixHref(item.fix, item.id);
     const c = item.confirmation;
     const actions = [];
@@ -509,6 +516,10 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null } = {})
     else if (item.state === "todo" && href && item.fix.page !== here) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
     if (canWrite && item.state === "todo" && (item.manual || item.confirmable)) {
       actions.push(h("button", { class: "btn", type: "button", text: item.manual ? tx("Confirm…") : tx("Confirm as intended…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
+    }
+    // Confirmed, and what it covered has changed since (one for later stays confirmed): given again in place, with its note.
+    if (canWrite && c?.outdated && item.state === "confirmed" && item.fingerprint) {
+      actions.push(h("button", { class: "btn", type: "button", text: tx("Update the confirmation…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
     }
     if (canWrite && c && item.state === "confirmed") {
       const withdraw = async () => {
@@ -526,20 +537,24 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null } = {})
       };
       actions.push(h("button", { class: "btn", type: "button", text: tx("Withdraw"), onclick: safely(withdraw) }));
     }
+    // What to note is said while it is asked, here and in the dialog, not under a confirmation.
+    const found = item.id === "privacy_review" && item.state === "confirmed" ? "" : describe(item);
     return h(
       "li",
-      { class: `rd-item rd-${item.state === "todo" ? item.severity : item.state}`, "data-check": item.id },
-      h("span", { class: `badge ${cls}`, text: label }),
+      { class: `rd-item rd-${item.state === "todo" ? (item.later ? "later" : item.severity) : item.state}`, "data-check": item.id },
+      h("span", { class: `badge ${cls}`.trim(), text: label }),
       h(
         "div",
         { class: "rd-body" },
         h("strong", { text: titles[item.id] ?? item.id }),
         // Kept on one line: the dot never ends a line on its own.
         item.manual ? h("span", { class: "muted small rd-who", text: `· ${tx("decided by a person")}` }) : null,
-        h("p", { class: "small", dir: "auto", text: describe(item) }),
+        found ? h("p", { class: "small", dir: "auto", text: found }) : null,
         c && item.state === "confirmed"
-          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.scope === "tenant" ? tx("Applies to every widget.") : null, c.note) })
+          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.outdated ? tx("Something in the chat has changed since.") : null, c.scope === "tenant" ? tx("Applies to every widget.") : null) })
           : null,
+        // The person's own words, apart from the console's.
+        c?.note && item.state === "confirmed" ? h("p", { class: "small muted", dir: "auto", text: tx("Note: {0}", c.note) }) : null,
         // What it confirmed has changed since: open again until confirmed again.
         c?.outdated && item.state === "todo"
           ? h("p", { class: "small rd-outdated", dir: "auto", text: tx("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", fmtDate(c.at)) })
@@ -547,8 +562,28 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null } = {})
         actions.length ? h("div", { class: "row" }, actions) : null,
       ),
     );
-  });
-  return h("section", { class: "readiness", "aria-label": tx("Readiness check") }, summary, h("ul", { class: "rd-list" }, rows));
+  };
+  const later = r.items.filter((item) => item.later);
+  return h(
+    "section",
+    { class: "readiness", "aria-label": tx("Readiness check") },
+    summary,
+    h("ul", { class: "rd-list" }, r.items.filter((item) => !item.later).map(row)),
+    later.length ? laterGroup(later.map(row)) : null,
+  );
+}
+
+let laterIds = 0;
+/** What nothing waits for (ReadinessItem.later): under its own words after the list, never among the things to do. */
+function laterGroup(rows) {
+  const id = `rd-later-${++laterIds}`;
+  return h(
+    "div",
+    { class: "rd-later-group", role: "group", "aria-labelledby": id },
+    h("p", { id }, h("strong", { text: tx("When you sign the contract") })),
+    h("p", { class: "small muted", text: tx("For the contract's documents: the chat works without it.") }),
+    h("ul", { class: "rd-list" }, rows),
+  );
 }
 
 /**
