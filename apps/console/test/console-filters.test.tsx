@@ -211,7 +211,7 @@ describe("readiness: the confirmation's title", () => {
     const manual = item({ id: "privacy_review", manual: true, confirmable: false, reason: null, params: {}, fix: null });
     const { title, text } = await opened([manual], "Conferma…");
     expect(title).toBe("Conferma: Verifica del responsabile della protezione dei dati (DPO)");
-    expect(text).toMatch(/^Una persona conferma/);
+    expect(text).toMatch(/^Annota qui chi ha verificato l'informativa privacy/);
   });
 });
 

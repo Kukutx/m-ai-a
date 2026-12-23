@@ -316,7 +316,8 @@ label.check.parts > code{overflow-wrap:anywhere}
 /* On a phone a pill may take two lines, so it cannot grow upwards over the one before. */
 @media (max-width:760px){:is(td,li,p,h1,h2,h3,.chain-name)>.badge+.badge:is(.badge){margin-top:0}}
 /* A state beside the name it speaks of. */
-td>strong+.badge{margin-inline-start:2px}
+/* The room after a title, not before its badge: a badge that wraps starts where the title does. */
+td>strong:has(+.badge){margin-inline-end:2px}
 .badge.ok{color:var(--ok);background:var(--ok-soft)}
 .badge.bad{color:var(--danger);background:var(--danger-soft)}
 .badge.warn{color:var(--warn);background:var(--warn-soft)}
@@ -354,10 +355,15 @@ dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
 .dlg-body{--dlg-pad-x:var(--space-5);--dlg-pad-b:var(--space-5);flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-4) var(--dlg-pad-x) var(--dlg-pad-b)}
+/* A field the browser or the console focuses (a refused save) stops with its name above it, not right under the
+   dialog's head with its name hidden; a field already in view stays where it is, and a heading brought to the top
+   stays at the top. The settings window keeps its own room (sf-main). */
+dialog:not(.sf-dialog)>.dlg-body :is(input,select,textarea){scroll-margin-top:2.25rem}
 fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:var(--space-3);display:grid;gap:10px}
 fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
 /* Several controls under one name, shown like a single field: name on top, no box, so it lines up with the fields beside it. */
-fieldset.field{border:0;padding:0;margin:0;min-width:0;display:grid;gap:5px;align-content:start}
+/* One column as wide as the field: a long word in a hint (an address, a header's name) wraps instead of widening it. */
+fieldset.field{border:0;padding:0;margin:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-content:start}
 fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.8125rem}
 .link-rows{display:grid;gap:8px}.link-rows:empty{display:none}
 /* The start-screen links: column headings over the rows, in the rows' own grid (widgets.js keeps the last cell as wide as
@@ -1025,6 +1031,8 @@ fieldset.aliases legend{font-size:.8125rem;font-weight:600;padding:0 4px}
 fieldset.qs{border:0;padding:0;margin:0 0 16px}
 fieldset.qs legend{font-weight:600;margin-bottom:8px;padding:0}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:8px}
+/* A refusal of the choice (none picked) on a line of its own above the cards, not a cell among them that moves each card. */
+.choices>[data-field-error]{grid-column:1/-1;order:-1}
 label.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--radius-control);padding:10px 12px;cursor:pointer;font-weight:400}
 label.choice:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
 label.choice input{flex:none;margin-top:3px}
@@ -1060,6 +1068,9 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .tool-text{white-space:pre-wrap;background:var(--code);border-radius:var(--radius-small);padding:6px 8px}
 .rd-body li .tool-text{margin:3px 0 4px}
 .ws-fold{color:var(--muted);font-style:italic;white-space:nowrap}
+.rd-later-group{display:grid;gap:4px;margin-top:8px}
+.rd-later-group>p{margin:0}
+.rd-later-group>.rd-list{margin-top:4px}
 .rd-widget+.rd-widget{margin-top:18px}
 .rd-widget h3{margin:0 0 8px;font-size:.9375rem}
 .rd-box{margin-top:8px}
