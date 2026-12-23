@@ -9,6 +9,7 @@ import { catalog } from "./dictionary.js";
 import type { GuideLanguage, GuideSection } from "./guide.js";
 import { FILES, refs } from "./refs.js";
 import { taskOf } from "./tasks.js";
+import { otherNames } from "./words.js";
 
 export interface HelpPage {
   id: string;
@@ -121,12 +122,20 @@ export function linkTo(page: HelpPage, who: Asker): HelpPageLink {
 /** Pages with another name on some installations. */
 const ALSO: Readonly<Record<string, string>> = { Offices: "teams", "General hours": "hours" };
 
+/** A page's names in a console language: the menu's, and the one it had before or has since. */
+export function namesOf(page: HelpPage, lang: string): string[] {
+  const names = [page.title, ...otherNames("en", page.title)];
+  const own = names.flatMap((n) => catalog(lang)[n] ?? []);
+  return [...new Set([...own, ...(lang === "it" ? own.flatMap((n) => otherNames("it", n)) : []), ...(lang === "it" ? [] : names)])];
+}
+
 /** The pages by their names in a console language, English ones too, in lower case. */
 export function pageTitles(lang: string): ReadonlyMap<string, HelpPage> {
-  const own = catalog(lang.toLowerCase().split(/[-_]/)[0]!);
+  const language = lang.toLowerCase().split(/[-_]/)[0]!;
+  const own = catalog(language);
   const out = new Map<string, HelpPage>();
-  for (const [title, page] of [...HELP_PAGES.map((p) => [p.title, p] as const), ...Object.entries(ALSO).map(([title, id]) => [title, helpPage(id)!] as const)])
-    for (const name of [title, own[title]]) if (name) out.set(name.toLowerCase(), page);
+  for (const page of HELP_PAGES) for (const name of [...namesOf(page, "en"), ...namesOf(page, language)]) out.set(name.toLowerCase(), page);
+  for (const [title, id] of Object.entries(ALSO)) for (const name of [title, own[title]]) if (name) out.set(name.toLowerCase(), helpPage(id)!);
   return out;
 }
 

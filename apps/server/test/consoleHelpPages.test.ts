@@ -5,9 +5,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
-import { loadGuide, resolveGuideDir } from "../src/help/guide.js";
+import { loadGuide, resolveGuideDir, type GuideSection } from "../src/help/guide.js";
 import { HELP_PAGES, helpPage, linkTo, mayRead, pagesNamed, pageTitles, type Asker } from "../src/help/pages.js";
+import { findParts } from "../src/help/search.js";
 import { HOW_TO, partOfTask, TASKS } from "../src/help/tasks.js";
+import { RENAMED } from "../src/help/words.js";
 
 const guide = loadGuide(resolveGuideDir(undefined));
 const who = (role: Role, provider = false): Asker => ({ can: (p) => ROLE_PERMISSIONS[role].includes(p), provider });
@@ -59,6 +61,34 @@ describe("the console's pages as the help knows them", () => {
     const provider = guide.sections.it.find((s) => s.id.startsWith("it/console-del-fornitore"))!;
     expect(mayRead("it", provider, who("owner"))).toBe(false);
     expect(mayRead("it", provider, who("owner", true))).toBe(true);
+  });
+});
+
+describe("names the console changed", () => {
+  const swap = (s: GuideSection, from: string, to: string): GuideSection => {
+    const said = (text: string) => text.replaceAll(from, to);
+    return { ...s, path: s.path.map(said), content: said(s.content) };
+  };
+  /** The guide with one of each pair's names everywhere: 0 the one before, 1 the one now. */
+  const written = (side: 0 | 1) => {
+    const sections = (lang: "it" | "en") => guide.sections[lang].map((s) => RENAMED[lang].reduce((x, pair) => swap(x, pair[1 - side]!, pair[side]!), s));
+    return { ...guide, sections: { it: sections("it"), en: sections("en") } };
+  };
+  const first = (g: typeof guide, question: string, lang: "it" | "en", page: string) => findParts(g, question, lang, lang, { page, who: who("admin") }).hits[0]?.section.id;
+
+  it("are found by the one before and the one now, whichever the guide has", () => {
+    for (const g of [guide, written(0), written(1)]) {
+      for (const name of ["canali", "messaggistica"]) {
+        expect(first(g, `A cosa serve la pagina ${name}?`, "it", "overview"), name).toBe("it/guida-amministratori#canali");
+        expect(first(g, `come collego ${name}?`, "it", "channels"), name).toBe(partOfTask("channel", "it"));
+      }
+      for (const name of ["channels", "messaging"]) expect(first(g, `What is the page ${name} for?`, "en", "overview"), name).toBe("en/admin-guide#channels");
+      for (const name of ["soddisfazione", "valutazioni positive"]) expect(["it/guida-amministratori#analisi", "it/guida-amministratori#panoramica"], name).toContain(first(g, `Che cosa indica ${name}?`, "it", "insights"));
+    }
+  });
+
+  it("are both the page's in an answer", () => {
+    for (const [lang, name] of [["it", "Canali"], ["it", "Messaggistica"], ["en", "Channels"], ["en", "Messaging"]] as const) expect(pagesNamed(`Apri **${name}**.`, pageTitles(lang)).map((p) => p.id), name).toEqual(["channels"]);
   });
 });
 

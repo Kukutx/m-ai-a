@@ -86,12 +86,23 @@ export const SYNONYMS: Readonly<Record<string, readonly Synonym[]>> = {
 };
 
 /**
+ * Names the console changed (1.0.59), the one before and the one now: the only place that knows both. A question, an
+ * answer or a note may say either, and the guide have either.
+ */
+export const RENAMED: Readonly<Record<GuideLanguage, readonly Synonym[]>> = {
+  it: [["Canali", "Messaggistica"], ["Soddisfazione", "Valutazioni positive"], ["Risposte basate sulle fonti", "Domande senza risposta"]],
+  en: [["Channels", "Messaging"], ["Satisfaction", "Helpful ratings"], ["Answered from knowledge", "Questions without an answer"]],
+};
+/** What else a name is or was called. */
+export const otherNames = (language: GuideLanguage, name: string): string[] => RENAMED[language].flatMap(([before, now]) => (name === before ? [now] : name === now ? [before] : []));
+
+/**
  * Words that say nothing of what a question is about, beside the stop words of every language (knowledge/stopwords.ts):
  * speaking of the page open, asking to be helped, doing as such.
  */
 export const COMMON: ReadonlySet<string> = new Set(
   (
-    "pagina qui qua funziona funzionano funzionare serve servono servire significa vuol vedo vedere vede trovo trovare usare uso usa metto mettere bene " +
+    "cos pagina qui qua funziona funzionano funzionare serve servono servire significa vuol vedo vedere vede trovo trovare usare uso usa metto mettere bene " +
     "riesco riesce riuscire capisco capire spiega spiegami spiegare aiuto aiutami aiutare schermata prima ora adesso qualcuno nessuno cose cosa parte modo troppo troppa sempre far aiuta differenza mostra mostrare ad ed ogni vado va vai andare andato andata messo fatto farlo farla " +
     "page here work works working mean means see show use using screen thing things way explain someone something put too always difference"
   ).split(" "),
@@ -116,8 +127,8 @@ export const POINTS_HERE = /(?:^|[^\p{L}])(?:quest[aoei]?|qui|qua|this|these|her
 /** A question about something that does not work. */
 export const PROBLEM = /(?:^|[^\p{L}])(?:non|errore|errori|perché|not|error|why|won't|can't|doesn't|don't|dont|cannot|isn't|wrong|sbagliat[oaei])(?=[^\p{L}]|$)|不|没|错|为什么/iu;
 
-/** A question about what something is, not how to do it. */
-export const WHAT_IS = /(?:^|[^\p{L}])(?:(?:che\s+)?cos(?:'|’|a\s+)è|(?:vuol|vogliono)\s+dire|significa(?:no)?|differenz[ae]|what(?:'s|’s|\s+is|\s+are)|meaning|means?|difference)(?=[^\p{L}]|$)|是什么|什么是|意思|区别/iu;
+/** A question about what something is or is for, not how to do it. */
+export const WHAT_IS = /(?:^|[^\p{L}])(?:(?:che\s+)?cos(?:'|’|a\s+)è|cosa\s+(?:serv(?:e|ono)|indica(?:no)?)|(?:vuol|vogliono)\s+dire|significa(?:no)?|differenz[ae]|what(?:'s|’s|\s+is|\s+are)|meaning|means?|difference)(?=[^\p{L}]|$)|是什么|什么是|意思|区别/iu;
 
 /** How a question that goes on from the one before begins («e per il telefono?», "and on the phone?"). */
 export const GOES_ON = /^\s*(?:(?:e|ed|ma|poi|oppure|invece|and|but|or|then|what\s+about|how\s+about)(?=[\s,])|那|还有|如果)/iu;

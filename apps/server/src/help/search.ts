@@ -7,9 +7,9 @@
 import { foldLanguage, isTopicWord, searchTokens, stem, stripAccents } from "../knowledge/tokenize.js";
 import { catalog, labelsIn } from "./dictionary.js";
 import type { Guide, GuideLanguage, GuideSection } from "./guide.js";
-import { HELP_PAGES, helpPage, mayRead, neededFor, partOfPage, type Asker, type HelpPage } from "./pages.js";
+import { HELP_PAGES, helpPage, mayRead, namesOf, neededFor, partOfPage, type Asker, type HelpPage } from "./pages.js";
 import { taskOf } from "./tasks.js";
-import { ABOUT_HELP, COMMON, GOES_ON, HELP_PART, POINTS_HERE, PROBLEM, SYNONYMS, WHAT_IS, WHAT_TIME, WHEN } from "./words.js";
+import { ABOUT_HELP, COMMON, GOES_ON, HELP_PART, POINTS_HERE, PROBLEM, RENAMED, SYNONYMS, WHAT_IS, WHAT_TIME, WHEN } from "./words.js";
 
 /** A found part: how well it fits (higher is better), its text by the lines that fit (all of it when short), and the few to show first. */
 export interface GuideHit {
@@ -180,10 +180,10 @@ export function rootOf(word: string, language: string | null): string {
 
 /**
  * What else an Italian word may be a form of: «modificato», «cambiando» of a verb, as «modifica» and «cambio» are. Not from
- * a short one: «invito» is no form of «inviare», nor «sospendo» a gerund.
+ * a short one: «invito» is no form of «inviare», nor «sospendo» a gerund; nor from a noun such as «attività».
  */
 function verbOf(word: string): string | null {
-  const m = /^(.{4,}?)(?:[aiu]t[oaei]|[ae]ndo)$/.exec(stripAccents(word));
+  const m = /t[àù]$/.test(word) ? null : /^(.{4,}?)(?:[aiu]t[oaei]|[ae]ndo)$/.exec(stripAccents(word));
   return m && (m[1]!.length > 4 || /(?:at[oaei]|ando)$/.test(word)) ? m[1]! : null;
 }
 
@@ -251,6 +251,20 @@ export function termsOf(question: string, lang: string, guideLang: GuideLanguage
     const root = rootOf(w, language);
     const verb = language === "it" ? verbOf(w) : null;
     if (!terms.has(root)) terms.set(root, { forms: [{ root, weight: 1 }, ...(verb ? [{ root: verb, weight: 0.9 }] : [])], weight: 1 });
+  }
+  // A name that heads no part of the guide may be the one from before a change, or from after it: the other counts for it.
+  for (const pair of index ? RENAMED[guideLang] : []) {
+    const [before, now] = pair.map((name) => searchTokens(name.toLowerCase()).filter(isTopicWord).map(stripAccents));
+    // One or several of it; «messaging» is not «message».
+    const same = (a: string, b: string) => (guideLang === "it" ? rootOf(a, "it") === rootOf(b, "it") : a.replace(/s$/, "") === b.replace(/s$/, ""));
+    for (const [name, other] of [[before!, now!], [now!, before!]] as const) {
+      const own = name.map((word) => plain.find((w) => same(w, word)));
+      if (own.some((w) => !w) || index!.entries.some((e) => e.about.length === name.length && name.every((word) => e.about.some((w) => same(w, word))))) continue;
+      for (const w of own) {
+        const term = terms.get(rootOf(w!, language));
+        if (term) term.forms = [...term.forms.map((f) => ({ ...f, weight: f.weight / 2 })), ...other.map((word) => ({ root: rootOf(word, guideLang), weight: 1 }))];
+      }
+    }
   }
   const said = (list: string, weight: number): Term["forms"] => list.split(" ").map((w) => ({ root: rootOf(w.toLowerCase(), guideLang), weight }));
   const own = String(lang).toLowerCase().split(/[-_]/)[0]!;
@@ -489,6 +503,13 @@ const PROBLEMS = /\/(?:problemi-e-soluzioni|troubleshooting)|#(?:domande-frequen
 
 const pageWords = (page: HelpPage, language: GuideLanguage): string[] => searchTokens(catalog(language)[page.title] ?? page.title).filter(isTopicWord).map(stripAccents);
 
+/** «What is the page … for?»: the page a question names and asks nothing else about. */
+function pageAsked(question: string, language: GuideLanguage): HelpPage | null {
+  const topics = (text: string) => [...new Set(searchTokens(text.toLowerCase()).filter((w) => isTopicWord(w) && !COMMON.has(w)).map(stripAccents))].sort().join(" ");
+  const asked = topics(question);
+  return HELP_PAGES.find((p) => namesOf(p, language).some((name) => topics(name) === asked)) ?? null;
+}
+
 const EVERYONE: Asker = { can: () => true, provider: true };
 
 /** The parts that answer `question`, best first, with the lines of each that fit. */
@@ -508,7 +529,6 @@ export function findParts(guide: Guide, question: string, lang: string | null | 
   // «And then?»: only the question before says what it is about, on whatever page that was.
   const goesOn = !terms.length && before.length > 0;
   const problem = PROBLEM.test(question);
-  const task = WHAT_IS.test(question) ? 1 : TASK;
   const aboutPage = (s: GuideSection) => (page ? partOfPage(page, language, s) : 0);
   const readable = (s: GuideSection) => mayRead(language, s, who);
   const hit = (entry: Entry, score: number, fits: number[] | null, rank = 0, headed = 1): GuideHit => ({
@@ -518,6 +538,8 @@ export function findParts(guide: Guide, question: string, lang: string | null | 
     lead: leadOf(entry.section, headed < HEADING_SAYS ? fits : null),
   });
 
+  const task = WHAT_IS.test(question) ? 1 : TASK;
+
   // The parts of the page open, what it is for first: for a question with no subject of its own, or about «this».
   const ofPage = (count: number): GuideHit[] =>
     index.entries
@@ -526,7 +548,8 @@ export function findParts(guide: Guide, question: string, lang: string | null | 
       .slice(0, count)
       .map((e, i) => hit(e, 0, null, i));
 
-  const known = opts.part ?? (ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : null);
+  const asked = task === 1 && !here ? pageAsked(question, language) : null;
+  const known = opts.part ?? (ABOUT_HELP.some((re) => re.test(question)) ? HELP_PART[language] : asked && `${language}/${asked.guide[language][0]!}`);
   const own = known ? index.entries.find((e) => e.section.id === known && readable(e.section)) : undefined;
   if (own) {
     const fits = terms.length ? scored(index, terms).find((s) => s.entry === own)!.passages : null;
