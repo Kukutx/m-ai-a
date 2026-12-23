@@ -775,21 +775,38 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
-  // The focus scrolls a control half in sight by the least, or not at all: its message in sight, then the control's top,
-  // from its name when they fit together (see shownPart). Where nothing is laid out (tests without a browser), the focus
-  // is all.
-  if (typeof getComputedStyle === "function" && el.getBoundingClientRect) {
-    const scroller = scrollerOf(el);
-    // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
-    const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
-    const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-    const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
-    said?.scrollIntoView?.({ block: "nearest" });
-    (name ?? el).scrollIntoView?.({ block: "nearest" });
-  }
+  inSight(el);
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
   nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
 }
+
+/**
+ * After the focus's own scroll (by the least, or none for a control in sight; for a text field only its caret): its
+ * message in sight, then the control's top, from its name when they fit together (see shownPart), each by the least.
+ * Where nothing is laid out (tests without a browser), nothing moves.
+ */
+function inSight(el) {
+  if (typeof getComputedStyle !== "function" || !el.getBoundingClientRect) return;
+  const scroller = scrollerOf(el);
+  // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
+  const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
+  const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
+  const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+  said?.scrollIntoView?.({ block: "nearest" });
+  (name ?? el).scrollIntoView?.({ block: "nearest" });
+}
+
+// Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
+// stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
+// refused field is shown; a click leaves the window where it is.
+let tabbing = false;
+document.addEventListener("keydown", (e) => (tabbing = e.key === "Tab"), true);
+document.addEventListener("pointerdown", () => (tabbing = false), true);
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!tabbing || !el?.matches?.("input:not([type=checkbox],[type=radio]), select, textarea") || !el.closest?.("dialog .dlg-body")) return;
+  nextFrame(() => document.activeElement === el && inSight(el));
+});
 
 /**
  * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it

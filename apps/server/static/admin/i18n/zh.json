@@ -2631,6 +2631,7 @@
 "not connected": "未连接",
 "secrets to enter again": "需重新输入密钥",
 "Off: fields to fill in": "已关闭：有字段待填写",
+"Switched off": "已关闭",
 "Last message received: {0}": "最近收到的消息：{0}",
 "Waiting for the first message: write to the channel from a phone.": "等待第一条消息：请用手机向该渠道发一条消息。",
 "Waiting for the first message (after switching on).": "等待第一条消息（开启之后）。",
