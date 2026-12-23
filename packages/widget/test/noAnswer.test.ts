@@ -1186,10 +1186,10 @@ describe("a message to a person without an answer", () => {
     await c.canStart();
     server.fate = () => wait(90);
     expect((await ends(c.sendMessage("conv_1", "ok")))?.err).toMatchObject({ code: "timeout" });
-    server.fate = () => undefined;
-    const second = await c.sendMessage("conv_1", "ok");
-    expect(server.said.map((m) => m.content)).toEqual(["ok", "ok"]);
-    expect(second.id).toBe(server.said[1]!.id);
+    // The first one's answer comes at 90 s: it says nothing of the second, which is lost.
+    server.fate = () => "lost";
+    expect(await ends(c.sendMessage("conv_1", "ok"))).toMatchObject({ ms: ANSWER_MS, err: { code: "timeout" } });
+    expect(server.said.map((m) => m.content)).toEqual(["ok"]);
   });
 
   const withPerson = async () => {
