@@ -701,7 +701,8 @@ test("a host that refuses is asked less and less, whatever happens; back, the pa
   const n = asked.since(at);
   // Three rounds: at once, after about 8 s and after about 12 s more.
   expect(n.list, JSON.stringify(n)).toBeLessThanOrEqual(3);
-  expect(n.counts).toBe(n.list);
+  // One thing at a time: with the list refused, the numbers beside the views are not asked for.
+  expect(n.counts ?? 0, JSON.stringify(n)).toBe(0);
   expect(n.number ?? 0).toBeLessThanOrEqual(3);
   refuses = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
