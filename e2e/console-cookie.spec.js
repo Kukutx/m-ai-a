@@ -346,6 +346,7 @@ test("a sign-in that moves to the new console: no answer opens this one, and a p
   await expect(title(page)).toHaveText(/Conversations/);
   expect(await kept()).toMatch(/^ga_cs_/);
   expect(moves).toBe(0);
+  await page.evaluate(() => sessionStorage.clear());
 
   // The browser stays where it is, as when the load is stopped.
   const loads = page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname.startsWith("/console/"));

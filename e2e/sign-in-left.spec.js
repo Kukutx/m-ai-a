@@ -580,7 +580,8 @@ test("a right sign-in while the server is busy: it goes on by itself or once the
 test("a password chosen from an invitation while the server is busy: the page loaded again goes on, and says nothing of the used link", async ({ page, request, baseURL }) => {
   const who = await person(request, baseURL, { password: false });
   await open(page);
-  await expect(emailField(page)).toBeVisible();
+  // Also with nobody who has a password yet, when the page offers the admin key first.
+  await expect(page.locator(".login")).toBeVisible();
   const server = await busyServer(page);
   await page.evaluate((h) => void (location.hash = h), await linkFor(request, who.id));
   await page.locator('input[name="password"]').fill(PW);
