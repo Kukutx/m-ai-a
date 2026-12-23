@@ -46,11 +46,11 @@ const shownPage = (page) => page.locator("section.page:not(.pending):not([aria-b
 /** The request `cid` open in a window of `width` × `height`, with the text at `px`. */
 async function open(page, cid, { width, height, px = 16 }) {
   await page.setViewportSize({ width, height });
+  if (px !== 16) await page.addInitScript((px) => document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = `${px}px`)), px);
   await page.goto("about:blank");
   await page.goto(`/admin/#/inbox?tab=${cid.tab ?? "waiting"}&site=${made.widget.id}&groups=all&c=${cid.id ?? cid}`);
   const shown = shownPage(page);
   await expect(shown.locator(".ib-input")).toBeVisible();
-  if (px !== 16) await page.evaluate((px) => (document.documentElement.style.fontSize = `${px}px`), px);
   await page.evaluate(() => document.fonts.ready);
   // At the newest message, as every request opens.
   await expect.poll(() => gapOf(page)).toBeGreaterThanOrEqual(0);
@@ -62,12 +62,13 @@ const gapOf = (page) =>
     const p = document.querySelector("section.page:not(.pending)");
     return Math.round(p.querySelector(".ib-composer").getBoundingClientRect().top - [...p.querySelectorAll(".ib-thread .ib-msg")].at(-1).getBoundingClientRect().bottom);
   });
-/** The box in lines of text: how many it shows, how many are above what it shows, what is left under it; its part of the window. */
+/** The box in lines of text: how many it shows, how many are above, what is left under; its part of the window. */
 const inLines = (box) =>
   box.evaluate((el) => {
     const line = parseFloat(getComputedStyle(el).lineHeight);
-    const round = (n) => Math.round(n * 20) / 20;
-    return { shows: round(el.clientHeight / line), above: round(el.scrollTop / line), under: round((el.scrollHeight - el.clientHeight - el.scrollTop) / line), part: el.offsetHeight / innerHeight };
+    // A line, give or take the two pixels a scroll is rounded by.
+    const whole = (n) => (Math.abs(n - Math.round(n)) * line <= 2 ? Math.round(n) : Math.round(n * 100) / 100);
+    return { shows: whole(el.clientHeight / line), above: whole(el.scrollTop / line), under: whole((el.scrollHeight - el.clientHeight - el.scrollTop) / line), part: el.offsetHeight / innerHeight };
   });
 
 /** On every painted frame from now on: the room between the newest message and the box, the header, the box's lower edge, and the message `reading`. */
@@ -110,7 +111,9 @@ for (const screen of SCREENS) {
     const shown = await open(page, { id: await add(mine), tab: "mine" }, screen);
     const box = shown.locator(".ib-input");
     await box.click();
+    // A phone keeps the room of the longest hint, three lines there.
     const least = (await inLines(box)).shows;
+    expect(least).toBe(screen.width > 480 ? 2 : 3);
     await watch(page);
     const grown = [];
     for (let n = 1; n <= 16; n++) {
@@ -127,7 +130,7 @@ for (const screen of SCREENS) {
     // Each line as it is written, all of them until the limit; past it, whole lines, the last one written in sight.
     expect(grown.map((g) => g.shows), said).toEqual(grown.map((_, i) => Math.min(limit, Math.max(least, i + 1))));
     expect(grown.map((g) => g.above), said).toEqual(grown.map((_, i) => Math.max(0, i + 1 - limit)));
-    expect(Math.max(...grown.map((g) => g.under)), said).toBeLessThan(0.1);
+    expect(Math.max(...grown.map((g) => g.under)), said).toBe(0);
     // On no frame does the newest message go under the box, nor anything else move.
     expect(Math.min(...was.gap), said).toBeGreaterThanOrEqual(0);
     for (const what of ["gap", "bottom", ...(screen.width > 900 ? ["head"] : [])]) expect(spread(was[what]), `${what}: ${said}`).toBeLessThanOrEqual(1);

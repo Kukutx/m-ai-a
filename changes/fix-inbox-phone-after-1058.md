@@ -24,7 +24,8 @@
 - **Who handles a request, and that one is over its time, are said by a sign too**, with its words for a screen reader and in the
   tip, not by the colour alone.
 - **A double click on the button of the views opens their panel once.** The second click used to close it.
-- **«Send» ends the row of the reply box at every width.** What the row says about delivery gives way.
+- **«Send» ends the row of the reply box at every width.** What the row says about delivery takes two lines at most: in a narrower
+  box the tools beside it show as icons.
 - **Under the notice of a new version the Inbox ends inside the window**, with its reply box whole.
 - **A request with one button has it beside its title**, which takes two lines, and the facts under it are whole.
 - **The reply box is as tall as what is written**, up to a third of the window (six lines on a phone), then it scrolls by whole

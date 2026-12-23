@@ -380,8 +380,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-tool .icon{width:17px;height:17px}
 /* It takes the room the buttons leave, on two lines when it needs them, and «Send» stays at the row's end. */
 .ib-hint{flex:1 1 0;min-width:0;font-size:.75rem;line-height:1.35;color:var(--muted);padding:0 6px;text-align:end}
-/* Three tools leave a sentence too little: as icons, until the box is wide enough for their names. */
+/* Three tools leave a sentence too little, and so do two in a narrower box: as icons, until there is room for their names. */
 @container (max-width:46rem){.ib-tool~.ib-tool~.ib-tool>.ib-tool-text,.ib-tool:has(~.ib-tool~.ib-tool)>.ib-tool-text,.ib-tool+.ib-tool:has(+.ib-tool)>.ib-tool-text{display:none}}
+@container (max-width:40rem){.ib-tool:has(~.ib-sentence)>.ib-tool-text{display:none}}
 /* A narrow reply box: the actions as icons (their names stay for screen readers and as tips), Send on the same row. */
 @container (max-width:420px){.ib-hint,.ib-tool-text{display:none}.ib-tools{flex-wrap:nowrap}.ib-tool{padding:6px 10px}.ib-tools>[type=submit]{margin-left:auto}}
 .ib-pane{container:ib-pane / inline-size}

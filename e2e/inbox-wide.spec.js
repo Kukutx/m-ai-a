@@ -306,7 +306,9 @@ test("a filter chosen moves nothing: its panel stays where it was, «Filters (1)
   await signIn(page);
   for (const [width, height] of [[1024, 768], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    const shown = await inboxAt(page, "#/inbox?tab=waiting");
+    await inboxAt(page, "#/inbox?tab=waiting");
+    // Whichever page is on screen: a choice draws another.
+    const shown = page.locator("section.page:not(.pending):not([aria-busy])");
     await shown.getByRole("button", { name: "Filters", exact: true }).click();
     const panel = shown.locator(".ib-filters");
     const channel = panel.getByRole("combobox", { name: "Channel" });
@@ -333,7 +335,8 @@ test("a link to a channel shows «Filters (1)» and lets it go also where there 
   await page.route(/\/v1\/admin\/(widgets|assistants)(\?.*)?$/, (r) => r.fulfill({ json: [] }));
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[10].id}`);
+  await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[10].id}`);
+  const shown = page.locator("section.page:not(.pending):not([aria-busy])");
   await shown.getByRole("button", { name: "Filters (1)", exact: true }).click();
   await shown.locator(".ib-filters").getByRole("button", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);

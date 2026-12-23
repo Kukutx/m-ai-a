@@ -1896,10 +1896,14 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const gap = parseFloat(getComputedStyle(thread).rowGap) || 0;
     return Math.max(0, Math.min(max, Math.round(s.scrollTop + last.getBoundingClientRect().top - viewTop(s) - gap)));
   };
+  // Where the page itself put it: that scroll is heard a frame later, when the reply box may have grown again, and is no
+  // move of the reader's.
+  let placedAt = null;
   const toNewest = () => {
     const s = scroller();
-    if (s === thread) return toThreadEnd();
-    s.scrollTop = newestAt(s);
+    if (s === thread) toThreadEnd();
+    else s.scrollTop = newestAt(s);
+    placedAt = s.scrollTop;
   };
   const atNewest = () => {
     const s = scroller();
@@ -1918,7 +1922,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (!live() || !pane.isConnected) return;
     seeUnseen();
     const s = scroller();
-    if (atNewest()) return (anchor = { newest: true });
+    if (atNewest() || (anchor.newest && s.scrollTop === placedAt)) return (anchor = { newest: true });
     if (s.scrollTop < 2) return (anchor = { top: true });
     // The first message that starts in the room, else the one that fills it (a long one, partly above).
     const top = viewTop(s);
@@ -1987,6 +1991,11 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (provider) return tx("Ctrl+Enter to send. The person gets your reply {0}.", onChannel(provider));
     // On a website, a person who no longer waits (the request ended) follows the conversation only while their chat is open.
     return conv.handoffEnded ? tx("The person sees it only if their chat is still open.") : tx("Ctrl+Enter to send");
+  };
+  /** A sentence takes the room of the tools' names in a narrow box (inbox.css), the shortcut alone does not. */
+  const drawHint = () => {
+    sendHint.textContent = hintText();
+    sendHint.classList.toggle("ib-sentence", sendHint.textContent !== tx("Ctrl+Enter to send"));
   };
   /**
    * The focus on what became of text `id` (after «Try again» or «Withdraw reply»): its delivery line, or the channel's own
@@ -2074,7 +2083,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // A text's line with the focus (after «Try again» or «Withdraw reply») keeps it when drawn again; a new state is read out.
     const had = document.activeElement?.matches?.("[data-out]") && thread.contains(document.activeElement) ? document.activeElement : null;
     const focused = had ? { id: had.dataset.out.split(" ")[0], said: had.classList.contains("delivery") ? had.textContent : tx("Sent") } : null;
-    sendHint.textContent = hintText();
+    drawHint();
     // The person asks for no more messages (STOP, or blocked the channel): nothing is offered to send again.
     const stopped = !!chan.thread?.optedOutAt;
     // The counts are of replies, one each (a long one goes in several texts); the channel's own lines show theirs in place.
@@ -2704,7 +2713,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form?.requestSubmit();
   });
-  sendHint.textContent = hintText();
+  drawHint();
   // Over the reply box, or at the end of the conversation for who may not reply.
   if (form) form.append(newButton);
   pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, thread, form ?? h("div", { class: "ib-newmsg-at" }, newButton))), details));

@@ -175,7 +175,7 @@ test("«Invia» ends the row of the reply box, beside its other buttons, at ever
     const fold = page.locator(".side").getByRole("button", { name: "Riduci il menu" });
     if (folded && (await fold.isVisible())) await fold.click();
     if (hash === resolved) await expect(at(page).locator(".ib-hint")).toHaveText("La persona la vede solo se ha ancora la chat aperta.");
-    for (const width of [950, 1100, 1280, 1366, 1440, 1509, 1600, 1920]) {
+    for (const width of [950, 1100, 1200, 1280, 1366, 1375, 1400, 1441, 1509, 1600, 1680, 1920]) {
       const what = `${hash === resolved ? "resolved" : "waiting"}, ${width} px, menu ${folded ? "folded" : "open"}`;
       await page.setViewportSize({ width, height: 768 });
       const seen = await at(page).locator(".ib-tools").evaluate((row) => {
@@ -183,10 +183,14 @@ test("«Invia» ends the row of the reply box, beside its other buttons, at ever
         const parts = [...row.children].filter((el) => el.checkVisibility());
         const send = row.querySelector("[type=submit]");
         const hint = row.querySelector(".ib-hint");
+        // The longest it says, of a reply on a messaging channel, where it says a sentence.
+        if (hint.classList.contains("ib-sentence")) hint.textContent = "Ctrl+Invio per inviare. La persona riceve la tua risposta su WhatsApp.";
+        // Two lines of what the row says are as tall as its buttons.
+        const tall = hint?.checkVisibility() ? Math.round(hint.getBoundingClientRect().height / parseFloat(getComputedStyle(hint).lineHeight)) : 0;
         return {
           lines: parts.some((el) => Math.abs(middle(el) - middle(send)) > 3),
           end: Math.round(row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - send.getBoundingClientRect().right),
-          cut: !!hint?.checkVisibility() && (hint.scrollWidth > hint.clientWidth + 1 || hint.scrollHeight > hint.clientHeight + 1 || hint.getBoundingClientRect().height > send.getBoundingClientRect().height + 1),
+          cut: !!hint?.checkVisibility() && (hint.scrollWidth > hint.clientWidth + 1 || hint.scrollHeight > hint.clientHeight + 1 || tall > 2),
         };
       });
       expect(seen, what).toEqual({ lines: false, end: 0, cut: false });
