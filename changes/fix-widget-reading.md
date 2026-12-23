@@ -14,6 +14,10 @@
   high its start was cut off at the left, out of reach.
 - **The chat stays inside the window on a site that uses CSS `zoom`.** The header or the message box went off the screen
   already at 1.1. The page may also change its zoom with the chat open. Browsers without `currentCSSZoom` stay as they were.
+- **«New conversation» no longer loses the one a person will answer in.** While a person is asked for or answers, the start
+  screen leads back to it («Continue the previous conversation»), also with History off, until the visitor uses another
+  conversation; also once the request is closed, as the reply is there. Delete conversation, and No to keeping it, leave no
+  way back, as before.
 - **Words selected in an answer still being written stay selected**, while it grows and once it is complete.
 
 ## Per i clienti
@@ -31,4 +35,6 @@
 - **Sui telefoni con lo schermo basso la prima domanda suggerita si legge per intero.** Con l'aspetto istituzionale l'inizio restava
   tagliato a sinistra.
 - **La chat resta tutta visibile nei siti che ingrandiscono la pagina con lo zoom CSS.**
+- **Chi apre una nuova conversazione mentre aspetta un operatore ritrova quella di prima.** La schermata iniziale mostra «Continua la
+  conversazione precedente», anche quando la cronologia è disattivata.
 - **Il testo selezionato in una risposta che si sta ancora scrivendo resta selezionato.**

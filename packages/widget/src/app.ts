@@ -1204,15 +1204,16 @@ class App {
       apiBase: ctx.options.apiBase,
       showChat: () => this.showChat(),
       search: (q) => help.open(q),
-      // Only while History would list it, on an empty chat.
+      // Only while History would list it, on an empty chat; one with a person asked for also with History off (1.0.58).
       previous: () => {
         const id = this.previous;
-        return id && env.cfg?.features.history && !chat.conversationId && !chat.isHeld && client.listed(id) ? id : null;
+        return id && (env.cfg?.features.history || client.previousAsked) && !chat.conversationId && !chat.isHeld && client.listed(id) ? id : null;
       },
       openPrevious: (id) => {
         // Checked again now: gone from this device meanwhile (here, in History, in another tab), or someone else's.
         const still = this.home.previous() === id;
-        this.previous = null;
+        // One with a person asked for: until it is open or gone, so a load that fails can be tried again.
+        if (!still || !client.previousAsked) this.previous = null;
         if (still) void chat.load(id);
         else this.syncPrevious();
       },
@@ -2028,7 +2029,7 @@ class App {
   private leave(close: boolean) {
     const { chat, client } = this;
     const id = chat.conversationId;
-    const go = () => (close ? this.close() : this.newChat());
+    const go = (back = true) => (close ? this.close() : this.newChat(back));
     const seq = ++this.leaving;
     // Pressed again while the server is asked: goes on, nothing asked.
     if (this.leaveWaits) {
@@ -2069,7 +2070,7 @@ class App {
   }
 
   /** The card of leave(): `go` closes the chat (`close`) or starts the new conversation. */
-  private askKeep(id: string, close: boolean, go: () => void) {
+  private askKeep(id: string, close: boolean, go: (back?: boolean) => void) {
     const { chat, client } = this;
     // Asked from another view (History's or an article's New conversation): the chat first, as drawing it drops the
     // banners of the view left, a card already made with them.
@@ -2138,7 +2139,7 @@ class App {
       // As it is now (1.0.56), whatever the card said when it was drawn: another tab may have asked, or cancelled. The
       // conversation ends in no tab then, as the reply comes into it: it stays here too, with its request on screen.
       // Nothing is kept, and the server ends its id after the same days.
-      if (human.elsewhere || (this.personHere() && !human.requesting)) return client.endLater(id), go();
+      if (human.elsewhere || (this.personHere() && !human.requesting)) return client.endLater(id), go(false);
       // A person was asked for from here meanwhile, also in vain or still on its way: it stays, on screen after New conversation.
       if (human.began === began && chat.conversationId === id) this.clearChat();
       else client.endLater(id);
@@ -2156,9 +2157,14 @@ class App {
     card.focus({ preventScroll: true });
   }
 
-  private newChat() {
+  /** `back`: the visitor's own New conversation; from one with a person asked for or answering, the start screen leads back (1.0.58). */
+  private newChat(back = false) {
     this.dropKeepCard();
-    this.previous = null;
+    const { chat, client } = this;
+    const id = chat.conversationId ?? chat.heldId;
+    const asked = !!id && (this.personHere() || chat.human.note()?.c === id);
+    // Pressed again on the empty start: that way back stays.
+    if (!back || id || !client.previousAsked) this.previous = back && asked ? `${id} p` : null;
     if (this.chat.running) void this.chat.stop();
     this.nav.view = "chat";
     this.chat.reset();
@@ -2363,7 +2369,7 @@ class App {
     // As the menu's New chat: a conversation kept on this device stays in History (Delete conversation removes it).
     fresh.addEventListener("click", () => {
       card.remove();
-      this.newChat();
+      this.newChat(true);
       this.markActive(!this.opened);
     });
     // One start at a time (1.0.54): the greeting, then the question; the lists once the visitor chose.

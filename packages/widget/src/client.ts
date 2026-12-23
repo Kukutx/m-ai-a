@@ -585,6 +585,11 @@ export class Client {
     this.set("previous", id && `${this.get("who") ?? ""} ${id}`);
   }
 
+  /** The visitor left `previous` themselves while a person was asked for or answered there (1.0.58): kept as "<id> p". */
+  get previousAsked(): boolean {
+    return !!this.get("previous")?.endsWith(" p");
+  }
+
   /** Until when (ms) this device keeps conversation `id`; null: it does not. */
   keptUntil(id: string): number | null {
     const k = this.kept().find((k) => k.c === id);

@@ -261,3 +261,39 @@ test("what another tab asked shows when this one is shown again, and moves nothi
   await expect(panel.locator(".ga-msg-user", { hasText: "Domanda nell'altra scheda" })).toHaveCount(1);
   await expect(panel.locator(".ga-msg")).toHaveCount(24);
 });
+
+test("New conversation while a person is waited for, with History off: the start screen leads back to it and to the person's reply", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { features } = await w.admin("GET", `/widgets/${w.widget.id}`);
+  await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { ...features, history: false } });
+  const { panel, id } = await talk(page, w);
+  const back = panel.getByRole("button", { name: "Continua la conversazione precedente" });
+  const fresh = async () => {
+    await panel.locator("[aria-haspopup=menu]").click();
+    await panel.getByRole("menuitem", { name: "Nuova conversazione" }).click();
+    await expect(panel.locator(".ga-welcome")).toBeVisible();
+  };
+  // Nobody asked for: nothing leads back, as before.
+  await fresh();
+  await expect(back).toHaveCount(0);
+
+  await panel.getByRole("textbox").fill("Vorrei rinnovare la carta d'identità.");
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.locator(".ga-msg-assistant .ga-meta time")).toBeAttached({ timeout: 15_000 });
+  const waiting = await w.conversation(page);
+  expect(waiting).not.toBe(id);
+  await panel.getByRole("button", { name: "Parla con un operatore" }).first().click();
+  await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
+  await expect(panel.locator(".ga-wait")).toBeVisible();
+  await fresh();
+  await expect(back).toBeVisible();
+
+  await w.admin("POST", `/conversations/${waiting}/assign`, { displayName: "Maria Rossi" });
+  await w.admin("POST", `/conversations/${waiting}/reply`, { content: "Buongiorno, la aiuto io." });
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await back.click();
+  await expect(panel.locator(".ga-msg-person", { hasText: "Buongiorno, la aiuto io." })).toBeVisible({ timeout: 15_000 });
+  expect(await w.conversation(page)).toBe(waiting);
+  await expect(back).toHaveCount(0);
+});
