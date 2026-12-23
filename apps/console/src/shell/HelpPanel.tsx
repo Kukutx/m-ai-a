@@ -7,6 +7,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import type { HelpAnswer, HelpGuidePart, HelpNoAnswer, HelpSearchResult } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
+import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
@@ -191,9 +192,9 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
           <HelpIcon className="size-4.5 text-primary" aria-hidden="true" />
           {t("Help")}
         </h2>
-        <Button type="button" variant="ghost" size="icon" className="pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-label={t("Close")} title={t("Close")} onClick={onClose}>
+        <IconButton name={t("Close")} className="pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" onClick={onClose}>
           <X aria-hidden="true" />
-        </Button>
+        </IconButton>
       </div>
       <form
         className="grid gap-2 border-b px-4 py-3"

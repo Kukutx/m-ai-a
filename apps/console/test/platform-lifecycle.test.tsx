@@ -23,9 +23,11 @@ vi.mock("../src/platform/platformSession", () => ({
 }));
 const { ApiError } = await import("../src/session/api");
 const { CeilingDialog, DeleteDialog, LifecycleSection, SuspendDialog } = await import("../src/platform/lifecycle");
+const { forgetUsedCodes } = await import("../src/shell/codes");
 
 afterEach(() => {
   cleanup();
+  forgetUsedCodes();
   api.mockReset();
   perms.list = [];
 });

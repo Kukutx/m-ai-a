@@ -81,7 +81,7 @@ function SheetContent({
         {recordOpener}
         {children}
         {showCloseButton && (
-          <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
+          <SheetPrimitive.Close className="absolute touch-target touch-icon top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
             <XIcon className="size-4" />
             <span className="sr-only">{kitText("Close")}</span>
           </SheetPrimitive.Close>

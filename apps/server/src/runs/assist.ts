@@ -217,14 +217,17 @@ const opens = (word: string, before: string, language: string | null) =>
   !(COUNTING.has(before) && (word === "de" || word === "d"));
 
 
-/** Whether a clause has a negation or a privative word before "and" or a question word ("non ha", "n'a pas", "lacks"). */
+/**
+ * Whether a clause has a negation or a word like "lacks" ("non ha", "n'a plus") before "and", a question word or a
+ * condition of its own ("chi paga la TARI se non è residente?" asks who pays). The privative phrases ("falta de") open a
+ * condition themselves (askedIn).
+ */
 const negated = (words: string[], language: string | null) => {
   const no = inLanguage(NEGATIONS, language);
-  const privative = inLanguage(PRIVATIVE_PHRASES, language);
-  for (const [j, token] of words.entries()) {
-    const w = stripAccents(token);
-    if (no.includes(w) || privative.includes(`${w} ${stripAccents(words[j + 1] ?? "")}`)) return true;
-    if (AND.has(w) || QUESTION_WORD_KINDS[w]) return false;
+  const conditional = inLanguage(CONDITIONAL_CONJUNCTIONS, language);
+  for (const w of words.map(stripAccents)) {
+    if (no.includes(w)) return true;
+    if (AND.has(w) || QUESTION_WORD_KINDS[w] || conditional.includes(w)) return false;
   }
   return false;
 };
@@ -296,7 +299,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
       continue;
     }
     if (condition) {
-      if (queryParts(token, language).words.length && !forms.get(plain)) conditions.push(plain);
+      if (queryParts(token, language).words.length && !forms.get(plain) && !WITH_PRONOUN.test(token)) conditions.push(plain);
       continue;
     }
     if (WITH_PRONOUN.test(token) || /^\d+$/.test(token)) {
@@ -405,6 +408,36 @@ const titleAbout = (t: string, words: string[]) => {
   return halfIn(searchTokens(t))(words) && 2 * own.filter((w) => words.some((k) => sameWord(w, k))).length > own.length;
 };
 /**
+ * Whether a long title is about `words`, two or more things a follow-up names ("e il permesso ZTL?"): it has them all,
+ * one in its head and one in its last noun phrase ("Richiedere permesso di accesso ad area ZTL"), and they are at least
+ * half of its own words. Its other words say how, not what; with more of them it may be about another matter ("Permit
+ * to film a commercial inside the library" for "and the permit for the library?"). Not one that has them in passing
+ * ("Certificato medico per attività sportiva" for "e il certificato medico?"), and never by one word: "e il rimborso?"
+ * may ask about the earlier service.
+ */
+const titleSpans = (t: string, words: string[]) => {
+  const { subject, kinds } = askedIn(t);
+  const own = ownSubject(subject);
+  // What it says besides, except that it is requested ("Tessera sconto…", not "Richiedere…"), is its own too.
+  const besides = [...kinds].filter((k) => k !== "application").length;
+  const phrases: string[][] = [[]];
+  for (const token of searchTokens(t).map(stripAccents)) {
+    if (ANY_OPENER.has(token)) phrases.push([]);
+    else if (own.includes(token)) phrases.at(-1)!.push(token);
+  }
+  const filled = phrases.filter((x) => x.length);
+  const names = (phrase: string[]) => words.some((w) => phrase.some((d) => sameWord(w, d)));
+  const asked = own.filter((d) => words.some((w) => sameWord(w, d)));
+  return (
+    words.length > 1 &&
+    filled.length > 1 &&
+    2 * asked.length >= own.length + besides &&
+    words.every((w) => own.some((d) => sameWord(w, d))) &&
+    names(filled[0]!) &&
+    names(filled.at(-1)!)
+  );
+};
+/**
  * Whether a title or section heading is about `words`: whole, or by its head ("TARI - Tassa sui rifiuti"). One whose
  * own subject is a single word ("Certificati", "Refunds", "RIMBORSI - Ufficio tributi") says nothing of which service:
  * it counts only when the follow-up itself writes that word as a name, in capitals ("e la TARI?").
@@ -413,7 +446,7 @@ const titledBy = (words: string[], names: ReadonlySet<string>) => (x: SourcePass
   [x.title, x.heading ?? ""].some((t) => {
     const head = t.split(/\s[-–—|]\s|\s?:\s|\s?\(/)[0]!.trim();
     return [t, head].some((part, i) => {
-      if ((i === 1 && head === t.trim()) || !titleAbout(part, words)) return false;
+      if ((i === 1 && head === t.trim()) || !(titleAbout(part, words) || titleSpans(part, words))) return false;
       const own = ownSubject(askedIn(part).subject);
       return own.length > 1 || own.some((w) => names.has(stripAccents(w)));
     });

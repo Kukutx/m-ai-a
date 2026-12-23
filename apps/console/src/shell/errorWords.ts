@@ -5,7 +5,9 @@
  */
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import { formats } from "../format";
+import { PLATFORM_ROLE } from "../platform/words";
 import { ApiError } from "../session/api";
+import { CODE_WORDS, codeRefusal } from "./codes";
 
 type Words = Pick<I18n, "t" | "lang">;
 
@@ -21,6 +23,7 @@ export interface ErrorWords {
 export const changedMeanwhile = (err: unknown): boolean => err instanceof ApiError && err.status === 409 && err.reason === "changed";
 
 const ROLES: Record<string, string> = {
+  ...PLATFORM_ROLE,
   owner: msg("Owner"),
   admin: msg("Admin"),
   editor: msg("Editor"),
@@ -96,6 +99,9 @@ const OWNER_ONLY: Record<string, string> = {
   "settings.local-passwords": msg("Only an Owner can turn passwords on or off."),
   "users.sign-in-reset": msg("Only an Owner can send a set-password link to an Owner or Admin, or reset their two-step verification."),
 };
+
+/** The refusals (403 `details.reason`) that are about what the person may do; without a reason, a refusal is one of these too. */
+const MISSING_RIGHT: readonly string[] = ["platform_permission", "cannot_answer", "team_reply", "security_manage", "site_scope"];
 
 /** What the console calls a value, by its API path, when the form does not say it. */
 const FIELD_LABELS: Record<string, string> = {
@@ -298,13 +304,22 @@ export function errorWords({ t, lang }: Words, err: unknown, labels: Readonly<Re
     return { text: [...new Set(fields.map((x) => x.text))].join("\n"), technical: unknown.join("\n") || null, fields: fields.map(({ path, text }) => ({ path, text })) };
   }
   if (err.code === "bad_request" && err.reason && REFUSALS[err.reason]) return only(t(REFUSALS[err.reason]!));
-  // Approving MCP tools: a person, not an admin key.
-  if (err.code === "forbidden" && err.reason === "person_only") return only(t("Only a person signed in to the console can do this, not an admin key."));
+  const code = codeRefusal(err);
+  if (code) return only(t(CODE_WORDS[code]));
+  if (err.code === "forbidden" && err.reason === "step_up") return only(t("The current password or code is wrong."));
+  // Approving MCP tools, entering a customer's console: a person, not an admin key.
+  if (err.code === "forbidden" && (err.reason === "person_only" || err.reason === "operator_required")) {
+    return only(t("Only a person signed in to the console can do this, not an admin key."));
+  }
   if (err.code === "forbidden" && err.reason === "owner_only") {
     const action = typeof detail.action === "string" ? detail.action : "keys.admin";
     return only(OWNER_ONLY[action] ? t(OWNER_ONLY[action]!) : t("Only an Owner can do this."));
   }
-  if (err.code === "forbidden" && typeof detail.role === "string") return only(t("Your role ({0}) does not allow this. Ask an administrator.", ROLES[detail.role] ? t(ROLES[detail.role]!) : detail.role));
+  if (err.code === "forbidden" && typeof detail.role === "string") {
+    return only(t("Your role ({0}) does not allow this. Ask an administrator.", ROLES[detail.role] ? t(ROLES[detail.role]!) : detail.role));
+  }
+  // Refused for something else than the role: no advice that would send the person to an administrator for nothing.
+  if (err.code === "forbidden" && err.reason && !MISSING_RIGHT.includes(err.reason)) return only(t("The server refused this step. The technical details say why."), raw);
   if (err.code === "conflict" && err.reason && CONFLICTS[err.reason]) return only(t(CONFLICTS[err.reason]!));
   if (err.code === "file_too_large" && typeof detail.limit === "number") {
     return only(t("The file is too large (at most {0}).", formats(lang).bytes(detail.limit)));

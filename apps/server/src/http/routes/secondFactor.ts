@@ -185,7 +185,7 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/me/totp/confirm", tag: ME, summary: "Confirm the new authenticator app",
-      description: "Ends my other sessions. `recoveryCodes` come back (once) when I had none left.",
+      description: "Ends my other sessions. `recoveryCodes` come back (once) when I had none left. A wrong code: `401 code_wrong` with `checksLeft`, my checks left before `429 code_limit`.",
       auth: "admin", body: TotpConfirm, response: { status: 200, schema: z.object({ recoveryCodes: z.array(z.string()).optional() }) },
     },
     async (c, { body }) => c.json(await factors.confirmAddTotp(await withPassword(c), body.code, c.get("consoleToken"))));

@@ -11,9 +11,9 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
+import { RowAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { ExternalLink, Plus, Search } from "lucide-react";
 import { formats } from "../../format";
@@ -21,7 +21,7 @@ import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
-import { DELETE_WORD } from "../../shell/IconTip";
+import { ListRow } from "../../shell/ListRow";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
 import { FORM_STACK, FormRow } from "../../shell/form";
@@ -156,29 +156,28 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
               {shown.length ? (
                 <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("Documents")}>
                   {shown.map((d) => (
-                    <li key={d.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        {d.url ? (
-                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium break-words text-primary underline-offset-4 hover:underline" dir="auto">
+                    <ListRow
+                      key={d.id}
+                      className="px-3 py-3"
+                      name={
+                        d.url ? (
+                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium wrap-anywhere text-primary underline-offset-4 hover:underline" dir="auto">
                             {d.title}
                             <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
                             <span className="sr-only">{t("(opens in a new tab)")}</span>
                           </a>
                         ) : (
-                          <span className="font-medium break-words" dir="auto">
+                          <span className="font-medium wrap-anywhere" dir="auto">
                             {d.title}
                           </span>
-                        )}
-                        <span className="text-sm text-muted-foreground">
-                          {t("{0} · updated {1}", isOne(lang, d.chunkCount) ? t("1 passage") : t("{0} passages", f.num(d.chunkCount)), dateTime(lang, d.updatedAt))}
-                        </span>
-                      </div>
-                      {rights.edit ? (
-                        <Button variant="outline" size="sm" aria-label={t("Delete {0}", d.title)} className={cn("self-start", DELETE_WORD)} onClick={() => setDeleting(d)}>
-                          {t("Delete")}
-                        </Button>
-                      ) : null}
-                    </li>
+                        )
+                      }
+                      actions={rights.edit ? <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)} /> : null}
+                    >
+                      <p className="text-sm text-muted-foreground">
+                        {t("{0} · updated {1}", isOne(lang, d.chunkCount) ? t("1 passage") : t("{0} passages", f.num(d.chunkCount)), dateTime(lang, d.updatedAt))}
+                      </p>
+                    </ListRow>
                   ))}
                 </ul>
               ) : null}

@@ -54,7 +54,7 @@ import { ApiError, badRequest, conflictBecause, forbidden, notFound, requestWait
 import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
-import { lostRunMessage, pausedRunMessage, type EndedRun } from "../../runs/executor.js";
+import { lostRunMessage, lostRunSteps, pausedRunMessage, type EndedRun } from "../../runs/executor.js";
 import { postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
 import { RunEventInbox } from "../../runs/events.js";
 import { answerQuestion } from "../../runs/inputs.js";
@@ -806,11 +806,13 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       SELECT r.error_code, (SELECT content FROM messages WHERE id = r.user_message_id) AS question, r.context->>'locale' AS locale,
         (SELECT default_locale FROM widgets WHERE id = r.widget_id) AS default_locale,
         (SELECT w.answer_languages FROM widgets w WHERE w.id = r.widget_id) AS answer_languages,
-        (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = r.widget_id) AS address
+        (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = r.widget_id) AS address,
+        (SELECT m.tool_calls FROM messages m WHERE m.id = r.assistant_message_id AND m.status <> 'complete') AS tool_calls
       FROM runs r WHERE r.id = ${runId}`;
+    const steps = r ? lostRunSteps(r) : "";
     if (status === "cancelled") {
       // Cut off by a pause of the widget: said as its executor says it, so the widget shows the paused screen.
-      const data = r?.error_code === "widget_paused" ? { reason: "widget_paused", message: pausedRunMessage(r) } : {};
+      const data = r?.error_code === "widget_paused" ? { reason: "widget_paused", message: pausedRunMessage(r) } : steps ? { message: steps } : {};
       return { seq, runId, type: "run.cancelled", data, ts } as RunEvent;
     }
     s.log.warn({ runId, status }, "run ended without a final event; the stream ends it as executor_lost");

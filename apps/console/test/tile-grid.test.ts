@@ -29,6 +29,10 @@ describe("a row of tiles", () => {
     expect(tilesThatFit(358, 176, 16)).toBe(1);
     expect(tilesThatFit(358, 176, 16, 2)).toBe(2);
     expect(tilesThatFit(368, 176, 16)).toBe(2);
+    // Unless a long word would not fit: two to a row at 125 % text on a phone 360 wide, one at 150 % and at 200 % on 320.
+    expect(tilesThatFit(320, 220, 20, 2)).toBe(2);
+    expect(tilesThatFit(312, 264, 24, 2)).toBe(1);
+    expect(tilesThatFit(256, 352, 32, 2)).toBe(1);
     expect(tilesThatFit(1046, 176, 16)).toBe(5);
     expect(tilesThatFit(2256, 176, 16)).toBe(8);
     expect(tilesThatFit(0, 176, 16)).toBe(1);
