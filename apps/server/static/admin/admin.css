@@ -8,8 +8,13 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  /* 248 px up to text of 125 %; with larger text the menu widens with it, so its words stay whole. */
-  --side-w:max(248px,min(12.4rem,30vw));
+  /* The side menu beside the page (1.0.57, lib/side.js): --side-usual, as it always was, 248 px and with text larger than
+     125 % a little more, so its words stay whole; or as wide as it was pulled in this browser (--side-set), from 210 px,
+     where the longest name still stands on one line, to 320. These two grow with the person's text: the smallest up to the
+     usual width, the largest up to a quarter of the window. Folded it is a rail of its icons (--rail-w). */
+  --side-usual:max(248px,min(12.4rem,30vw));--side-least:min(13.125rem,var(--side-usual));
+  --side-most:max(var(--side-usual),min(20rem,25vw));--rail-w:max(60px,3.125rem);
+  --side-w:max(var(--side-least),min(var(--side-set,var(--side-usual)),var(--side-most)));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
@@ -20,6 +25,11 @@
   /* The main column's padding; the Inbox's height counts its top (28 px, 24 below 1100 px). */
   --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
 }
+/* Registered as lengths, so lib/side.js reads them worked out, in pixels. */
+@property --side-least{syntax:"<length>";inherits:true;initial-value:210px}
+@property --side-most{syntax:"<length>";inherits:true;initial-value:320px}
+@property --side-w{syntax:"<length>";inherits:true;initial-value:248px}
+@property --rail-w{syntax:"<length>";inherits:true;initial-value:60px}
 *{box-sizing:border-box}
 /* The scroll bar keeps its room, so nothing moves sideways when a page grows past the
    window or gets shorter, nor from one page to another. */
@@ -107,12 +117,14 @@ select{text-overflow:ellipsis;max-width:100%}
 .account-menu .btn{justify-content:flex-start;margin-inline:-11px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 0 0;font-size:.75rem}
 main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
-.page{max-width:1200px}
+/* What a menu narrower than usual gives (1.0.57) goes to the page, while its edge is pulled too, so no more of the window
+   than before stays empty beside it. */
+.page{max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
 /* A newer console on the server (lib/update.js): a calm line above the page with Reload and ×. Its place takes no room
    while empty; flow-root keeps the line's margins in its height, which the Inbox takes off its own (inbox.css). */
-.update-slot{display:flow-root;max-width:1200px}
+.update-slot{display:flow-root;max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
 .update{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-3);margin-top:var(--space-3);padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4);border-radius:var(--radius-control);background:var(--tint);box-shadow:inset 3px 0 0 var(--accent);overflow-wrap:anywhere}
 .update-text{flex:1 1 16rem;min-width:0}
 .update-actions{display:flex;align-items:center;gap:var(--space-1);margin-left:auto}
@@ -915,7 +927,9 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 @media (max-width:900px){
   .split{grid-template-columns:minmax(0,1fr)}
   .layout{grid-template-columns:minmax(0,1fr)}
-  .side-col{display:contents}
+  /* The landmark that holds the drawer: none while it is closed. */
+  .side-col{display:contents;visibility:hidden}
+  .nav-open .side-col{visibility:visible}
   .side{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);overflow:hidden auto;border-right:1px solid var(--border);transform:translateX(-100%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s;box-shadow:var(--shadow-lg)}
   .nav-open .side{transform:none;visibility:visible;transition:transform .2s ease}
   .nav-open .backdrop{display:block;position:fixed;inset:0;background:var(--overlay);z-index:15}

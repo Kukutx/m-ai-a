@@ -2258,7 +2258,14 @@ export function brand(subtitle, b = currentBrand()) {
   };
   const mark = markOf(brandLogos(b));
   const sub = subtitle ? b.subtitle || subtitle : null;
-  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, brandName(b), sub ? h("small", { text: sub }) : null));
+  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text", title: [brandName(b), sub].filter(Boolean).join("\n") }, keeps("span", {}, brandName(b)), sub ? keeps("small", {}, sub) : null));
+}
+/** Words of the side menu, which stay on the lines they take in one of the usual width (look.css). */
+export function keeps(tag, attrs, ...words) {
+  const el = h(tag, attrs, h("span", {}, h("span", {}, ...words)));
+  el.classList.add("keeps");
+  el.dataset.text = el.textContent;
+  return el;
 }
 
 /** "Need help? …" with the support contact set in Settings; empty and hidden without one. */
