@@ -173,6 +173,9 @@ export async function adoptBrowserName() {
   }
 }
 
+/** The request the address names, on the Inbox; null on any other page. */
+const addressId = () => (location.hash.startsWith("#/inbox?") ? new URLSearchParams(location.hash.split("?")[1]).get("c") : null);
+
 /** Whether the Inbox's filters are open: kept while the console is open, so choosing in them does not close them. */
 let filtersOpen = false;
 /** The channels' order in the column of views: set when the Inbox first opens in this console, then kept (channelOrder). */
@@ -212,8 +215,13 @@ let listRead = null;
 let listTall = null;
 // Requests left out of a bulk «Resolve» because a colleague took them over during its question: named once above the list.
 let bulkSkipped = null;
+/** What has or last had the focus, and what had it just before. */
 let lastFocused = null;
-document.addEventListener("focusin", (e) => (lastFocused = e.target));
+let focusedBefore = null;
+document.addEventListener("focusin", (e) => {
+  focusedBefore = e.relatedTarget;
+  lastFocused = e.target;
+});
 // Someone else signs in in this tab: the Inbox opens for them as for anyone new (filters closed, the channels' order set
 // from their own requests, no focus left to move from the one before). Where it was goes too (replies.js).
 onIdentityChange(() => {
@@ -223,6 +231,7 @@ onIdentityChange(() => {
   openRow = null;
   listRead = null;
   paneNow = null;
+  heldPlace = null;
 });
 /** Focuses `el` once its page is on screen (a page is drawn hidden, then shown), then runs `done`. */
 function focusWhenShown(el, done, tries = 60) {
@@ -489,9 +498,27 @@ export async function inbox(main) {
   const state = { tab, c: openId, site, assistant, q, team };
   /**
    * One's own actions on the open request: how many are running, and whether one changed it. Until the page is drawn again
-   * with what it changed, what the server tells of the request is no news (checkOnce, the conversation's events).
+   * with what it changed, what the server tells of the request is no news (checkOnce, the conversation's events), and its
+   * other buttons are off (`tell`, conversationPane).
    */
-  const own = { acts: 0, changed: false };
+  const running = { acts: 0, changed: false };
+  const own = {
+    tell: () => {},
+    get acts() {
+      return running.acts;
+    },
+    set acts(n) {
+      running.acts = n;
+      own.tell();
+    },
+    get changed() {
+      return running.changed;
+    },
+    set changed(on) {
+      running.changed = on;
+      own.tell();
+    },
+  };
   /** The page drawn again with what one's own action changed. */
   const drawAgain = async () => {
     own.changed = true;
@@ -1046,13 +1073,18 @@ export async function inbox(main) {
     filtersOpen = open;
     filtersButton?.setAttribute("aria-expanded", String(open));
   };
+  // A press that begins in the panel (a name selected with the mouse) is no click outside it, wherever it ends.
+  let pressedIn = false;
+  const pressFrom = (e) => (pressedIn = filters.contains(e.target));
   const outsideFilters = (e) => {
     if (!filters.isConnected) {
       document.removeEventListener("click", outsideFilters, true);
+      document.removeEventListener("mousedown", pressFrom, true);
       return document.removeEventListener("keydown", outsideFilters);
     }
     if (filters.hidden || filters.closest(".pending")) return;
-    if (e.type === "click" ? filters.contains(e.target) || filtersButton?.contains(e.target) || e.target.closest?.("dialog") : e.key !== "Escape" || e.defaultPrevented) return;
+    if (e.target.closest?.("dialog")) return;
+    if (e.type === "click" ? filters.contains(e.target) || filtersButton?.contains(e.target) || (e.detail && pressedIn) : e.key !== "Escape" || e.defaultPrevented) return;
     const inside = filters.contains(document.activeElement);
     showFilters(false);
     if (inside && e.type === "keydown") filtersButton?.focus({ preventScroll: true });
@@ -1196,6 +1228,7 @@ export async function inbox(main) {
     true,
   );
   main.append(box);
+  document.addEventListener("mousedown", pressFrom, true);
   document.addEventListener("click", outsideFilters, true);
   document.addEventListener("keydown", outsideFilters);
   // What was chosen or typed on the page before: the focus stays there, and what was typed since goes on.
@@ -1216,9 +1249,12 @@ export async function inbox(main) {
     });
   // On a phone the page scrolls, not the list: back from a request, the list is where it was left, its row in sight.
   const phone = matchMedia("(max-width:900px)");
+  const left = paneNow?.id;
   if (!openId && phone.matches && document.querySelector("main > .page:not(.pending) .ib.has-open"))
     whenShown(box, () => {
       scrollTo(0, listRead?.key === listKey ? (listRead.page ?? 0) : 0);
+      // The browser's own Back too: the focus on the row of the request left.
+      if (left && !focusNext && !resolvedBox) nodes.get(left)?.querySelector(".ib-open").focus({ preventScroll: true });
       const row = list.querySelector(".ib-item:focus-within") ?? null;
       if (row && !inSight(row)) row.scrollIntoView({ block: "center" });
     });
@@ -1365,18 +1401,29 @@ export async function inbox(main) {
   // Refresh the queue and the counts while the page is open, without redrawing what someone is using.
   const stateOf = (c) => JSON.stringify([c.mode ?? null, c.assignee?.id ?? null, c.assignee?.name ?? null, c.handoffRequestedAt ?? null, c.handoffResolvedAt ?? null, c.handoffReleasedAt ?? null, c.handoffEnded ?? null]);
   let stale = null;
+  // What the page shows of the request, or was told and put away.
+  let told = conv && stateOf(conv);
   let lastWaiting = (counts?.everywhere ?? counts)?.waiting;
   /**
    * The open request changed (taken over, handed back, resolved, the wait ended): drawn again when nobody is working on
    * the page, else said above it with a way to the latest. Asked by the list's refresh and, at once, by the open
    * request's events; one at a time. True when the page is drawn again.
    */
+  const waits = new WeakSet();
   const checkOnce = async () => {
     // One's own action changes it, or just did (own): the page is drawn again with that, and it is no news.
     const quiet = () => stale || own.acts > 0 || own.changed || !list.isConnected;
     if (!conv || quiet()) return false;
     const latest = await api("GET", `/conversations/${encodeURIComponent(openId)}`);
-    if (quiet() || stateOf(latest) === stateOf(conv)) return false;
+    if (quiet() || stateOf(latest) === told) return false;
+    // Nothing changes under an open dialog, nor while the address is another page's already: looked at again once it closes.
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog) {
+      if (!waits.has(dialog)) dialog.addEventListener("close", () => setTimeout(() => (waits.delete(dialog), checkOpen().catch(() => {}))), { once: true });
+      waits.add(dialog);
+      return false;
+    }
+    if (addressId() !== openId) return false;
     const active = document.activeElement;
     if (!active || active === document.body || active === main || !main.contains(active)) {
       route();
@@ -1386,7 +1433,22 @@ export async function inbox(main) {
     // a messaging channel it goes out there, as the line above the reply box says.
     const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
     // Under the header, over the messages: nothing on the page moves (inbox.css).
-    stale = h("div", { class: "notice warn row ib-stale", role: "status" }, h("span", { text: said }), h("button", { class: "btn", type: "button", text: tx("Show the latest"), onclick: () => route() }));
+    stale = h(
+      "div",
+      { class: "notice warn row ib-stale", role: "status" },
+      h("span", { text: said }),
+      h("button", {
+        class: "btn",
+        type: "button",
+        text: tx("Show the latest"),
+        onclick: () => {
+          // Back to what one was writing.
+          if (pane.querySelector(".ib-input")?.value.trim()) wantFocus("reply");
+          route();
+        },
+      }),
+      h("button", { class: "ib-x", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => (stale.remove(), (stale = null), (told = stateOf(latest))) }),
+    );
     (pane.querySelector(".ib-head-top") ?? pane).append(stale);
     return false;
   };
@@ -1630,7 +1692,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    */
   const unseen = new Set();
   let shownMsgs = [];
-  const ours = (m) => !!m.author && m.author.name === visitorName();
+  // The name alone would take a colleague of the same name for oneself: only what comes with one's own action.
+  const ours = (m) => (ctx.own.acts > 0 || ctx.own.changed || acted) && !!m.author && m.author.name === visitorName();
+  let acted = false;
   const msgOf = (mid) => thread.querySelector(`.ib-msg[data-id="${CSS.escape(mid)}"]`);
   const newButton = h("button", { class: "btn ib-newmsg", type: "button", hidden: true, onclick: () => toUnseen() });
   const drawUnseen = () => {
@@ -1660,8 +1724,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const gap = parseFloat(getComputedStyle(thread).rowGap) || 0;
     const at = first ? Math.round(s.scrollTop + first.getBoundingClientRect().top - viewTop(s) - gap) : Infinity;
     s.scrollTop = Math.min(newestAt(s), Math.max(0, at));
-    unseen.clear();
-    drawUnseen();
+    // Those still further down stay counted, and the button leads to them.
+    seeUnseen();
     if (!first) return;
     first.tabIndex = -1;
     first.focus({ preventScroll: true });
@@ -1903,14 +1967,15 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const redraw = async (nextTab, toList = false) => {
     // The change one's own action made, heard on the stream, is not news on this page.
     own.changed = true;
-    const [where, query] = location.hash.split("?");
-    if (where !== "#/inbox" || new URLSearchParams(query ?? "").get("c") !== id) {
-      // Not for the request the person went to.
+    // Once a dialog open meanwhile is closed, the question about leaving too: its answer puts the address back, or goes there.
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog) return void dialog.addEventListener("close", () => setTimeout(() => redraw(nextTab, toList)), { once: true });
+    if (addressId() !== id) {
+      // Not for the request the person went to. Whoever is still on this page goes on with it.
+      own.changed = false;
       if (focusNext?.to === "reply") focusNext = null;
       return;
     }
-    const dialog = document.querySelector("dialog[open]");
-    if (dialog) return void dialog.addEventListener("close", () => redraw(nextTab, toList), { once: true });
     // Left and opened again meanwhile: what is written is in the reply box on screen now, not in this one.
     const shown = pane.isConnected ? input : document.querySelector(`main > .page[data-route="${CSS.escape(location.hash)}"] .ib-pane .ib-input`);
     // Resolved with nothing being written: back to the list, which says so (resolvedNote).
@@ -1920,7 +1985,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       await ctx.drawAgain();
       return true;
     }
-    carried = { id, from: form ? shown : null, toFill: pane.isConnected ? toFill : [], reading: pane.isConnected ? readAt : null };
+    const latest = pane.isConnected ? carry() : paneNow?.id === id ? paneNow.carry() : null;
+    carried = latest && { ...latest, acted: true };
     ctx.follow(nextTab, true);
     await ctx.drawAgain();
     return true;
@@ -1956,6 +2022,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     wantFocus("reply");
     return redraw();
   };
+  /** What the page that takes this one's place needs of it: the reply box, the draft's parts still to fill in and where it is read. */
+  const carry = () => ({ id, from: form ? input : null, toFill: () => toFill, reading: readAt });
+  /** The reply box of this request on screen: this one, or the one of the page drawn again meanwhile. */
+  const boxNow = () => (pane.isConnected ? input : paneNow?.id === id && paneNow.pane.isConnected ? paneNow.pane.querySelector(".ib-input") : null);
   const human = state?.mode === "human";
   /**
    * Someone else is handling it (409 `already_handled`, with their name): asks before taking it from
@@ -2138,10 +2208,18 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         }),
     });
   const moves = canReply && openRequest && me?.teams?.count ? [transferButton()] : [];
-  const [mainButton, ...others] = !canReply ? [] : human ? [resolveButton(), handBackButton(), ...moves] : [takeButton(), ...moves, ...(state?.handoffResolvedAt ? [] : [resolveButton()])];
-  // In the order a laptop shows them, the same before and after taking over: Take over or Hand back, Transfer, Resolve.
-  const allButtons = human ? [...others, mainButton] : [mainButton, ...others];
+  const taking = !canReply ? null : human ? handBackButton() : takeButton();
+  const closing = canReply && (human || !state?.handoffResolvedAt) ? resolveButton() : null;
+  // One order before and after taking over: Take over or Hand back, Transfer, Resolve. On a phone the next step stands
+  // beside the title (Take over, then Resolve), and Transfer comes first under it, so it keeps its place there too.
+  const allButtons = present([taking, ...moves, closing]);
+  const mainButton = human ? closing : taking;
+  const others = present([...moves, human ? taking : closing]);
   const buttons = canReply ? h("div", { class: "ib-buttons" }, ...allButtons) : null;
+  // While one's own action is on its way the others would do nothing: off until the page shows what it changed.
+  own.tell = () => {
+    for (const b of allButtons) if (!b.hasAttribute("aria-busy")) b.disabled = own.acts > 0 || own.changed;
+  };
   mainButton?.classList.add("ib-main");
   // Under the buttons, who the person will meet before taking over: the name of My account, changed in a dialog
   // without leaving («· Change» never apart from the name).
@@ -2273,9 +2351,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               return;
             }
             // Emptied while sending, so a refresh meanwhile cannot carry the sent text into a new composer.
-            input.value = "";
-            // Also counts as an edit (a draft still being written is dropped) and clears the unsaved mark.
-            input.dispatchEvent(new Event("input", { bubbles: true }));
+            // Also in the box that took this one's place meanwhile (the page drawn again under the question).
+            const shown = boxNow();
+            for (const box of shown && shown !== input && shown.value.trim() === content ? [input, shown] : [input]) {
+              box.value = "";
+              // Also counts as an edit (a draft still being written is dropped) and clears the unsaved mark.
+              box.dispatchEvent(new Event("input", { bubbles: true }));
+            }
             draftNote.replaceChildren();
             const routeAtSend = pane.closest(".page")?.dataset.route;
             wrote = true;
@@ -2329,7 +2411,22 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
           { class: "ib-tools" },
           replies?.button,
           draftButton,
-          mailReplyButton(id, state, input),
+          mailReplyButton(id, state, input, {
+            boxNow,
+            // One's own reply, as one written in the box: in sight, and not counted as new.
+            sending: async (send) => {
+              own.acts++;
+              try {
+                const sent = await send();
+                wrote = true;
+                await Promise.resolve(refresh()).catch(() => {});
+                return sent;
+              } finally {
+                wrote = false;
+                own.acts--;
+              }
+            },
+          }),
           sendHint,
           h("button", { class: "btn primary", type: "submit", text: tx("Send") }),
         ),
@@ -2380,14 +2477,21 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // and where the conversation was read stay, as the page before had them when this one took its place.
   const kept = ctx.carried;
   const place = () => {
+    // Left before it was drawn: another request is on screen.
+    if (!pane.isConnected) return;
     const from = kept?.from;
-    if (form && from?.value && !input.value) {
-      input.value = from.value;
+    // As it is now, typed while this page was read too. Not what was given up on leaving, opened again before the page left
+    // is gone (no longer marked as unsaved, lib/ui.js mayLeave).
+    const text = from?.closest("form")?.dataset.dirty ? from.value : "";
+    // The draft's parts still to fill in are asked about when sending, as on the page before, also where the shell gave the
+    // text back first (admin.js keepDrafts).
+    if (form && text && (!input.value || input.value === text)) toFill = kept.toFill();
+    if (form && text && !input.value) {
+      input.value = text;
       // An edit, as typed: the reply box counts as unsaved, so leaving still asks.
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      // The draft's parts still to fill in are asked about when sending, as on the page before.
-      toFill = kept.toFill ?? [];
-      if (lastFocused === from) input.focus({ preventScroll: true });
+      // The title has it when the shell found no such field on this page (admin.js keepFocus).
+      if (lastFocused === from || (focusedBefore === from && lastFocused?.id === "page-title")) input.focus({ preventScroll: true });
       input.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
     }
     const was = kept?.reading?.();
@@ -2397,11 +2501,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
     if (was) anchor = was.anchor;
     toAnchor();
+    acted = !!kept?.acted;
     if (was && !anchor.newest) missed(shownMsgs.filter((m) => was.unseen.has(m.id) || !was.known.has(m.id)));
+    acted = false;
     // Also what is being written: the reply box of a request that changed meanwhile has another hint, so the shell does not
-    // take it for the same field (admin.js keepDrafts). Not what was given up on leaving, opened again before the page left
-    // is gone (no longer marked as unsaved, lib/ui.js mayLeave).
-    paneNow = { id, pane, carry: () => ({ id, from: form?.dataset.dirty ? input : null, toFill, reading: readAt }) };
+    // take it for the same field (admin.js keepDrafts).
+    paneNow = { id, pane, carry };
   };
   if (ready()) place();
   else if (page) {

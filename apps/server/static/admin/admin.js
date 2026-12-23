@@ -119,6 +119,8 @@ async function route() {
   clearTimeout(slow);
   loading.remove();
   page.removeAttribute("aria-busy");
+  // The question about leaving opened while this was read: the page under it stays as it is until the answer.
+  while (leaving) await leaving.catch(() => {});
   if (seq === routeSeq) show();
   else if (!shown) page.remove();
 }
@@ -421,20 +423,43 @@ document.addEventListener("click", (e) => {
   const open = document.querySelector("details.account[open]");
   if (open && !open.contains(e.target)) open.removeAttribute("open");
 });
-registerShell({ route, render });
+/**
+ * What pages call to be drawn again (lib/nav.js). While the question about leaving is open the address is already that of
+ * the page one may go to: nothing is drawn until the answer. Who stays has the page on screen drawn again; who leaves gets
+ * the other one.
+ */
+let wanted = null;
+const drawAgain = () => {
+  if (!leaving) return route();
+  const answered = leaving.catch(() => false);
+  return (wanted ??= answered.then((left) => {
+    wanted = null;
+    return left ? undefined : drawAgain();
+  }));
+};
+registerShell({ route: drawAgain, render });
 startTips();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
 foldRows();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
+/** Asks about leaving for the address just opened: true to go there. Staying puts `back`, the page's own, in its place first. */
+const askLeave = (back) => {
+  leaving = mayLeave()
+    .then((ok) => {
+      if (!ok) history.pushState(null, "", back);
+      return ok;
+    })
+    .finally(() => (leaving = null));
+  return leaving;
+};
 /** The page an address names, without its filters. */
 const pageOf = (url) => (url.split("#")[1] ?? "").split("?")[0];
 window.addEventListener("hashchange", async (e) => {
   // A set-password link opened in a tab that already shows the console (signed in or not).
   if (location.hash.startsWith("#/set-password?")) {
-    if (await mayLeave()) void setPasswordView();
-    else history.pushState(null, "", e.oldURL);
+    if (await askLeave(e.oldURL)) void setPasswordView();
     return;
   }
   if (!me) return;
@@ -451,12 +476,7 @@ window.addEventListener("hashchange", async (e) => {
   if (leaving) return;
   // Before the question: what a save made on the way out says is told on the next page.
   if (pageOf(e.oldURL) !== pageOf(location.href)) leaveToast();
-  leaving = mayLeave();
-  const ok = await leaving.finally(() => (leaving = null));
-  if (!ok) {
-    history.pushState(null, "", e.oldURL);
-    return;
-  }
+  if (!(await askLeave(e.oldURL))) return;
   // Dialogs kept open for the question belong to the page being left.
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   route();
