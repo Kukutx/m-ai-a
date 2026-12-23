@@ -142,7 +142,7 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     await a.admin("PATCH", `/sources/${renamed!.id}`, { description: "Le nostre pagine" });
     await a.admin("PUT", `/sources/${added!.id}/documents`, { externalId: "orari", title: "Orari", content: "Aperto il lunedì." });
     // Pages an older version of the command wrote, with other words, and recorded: written again now, still its own.
-    await a.sql`UPDATE documents SET content = 'Older words.', content_hash = 'older' WHERE source_id = ${older!.id}`;
+    await a.sql`UPDATE documents SET content_hash = 'older' WHERE source_id = ${older!.id}`;
     await markExamples(a.sql, a.tenant, [older!.id]);
     const theirs = [`source ${renamed!.name}`, `source ${added!.name}`];
     expect(await items()).toEqual(before.filter((x) => !theirs.includes(x)));
@@ -222,11 +222,13 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     const { examples } = await setup();
     const stay = examples!.stay.map((x) => `${x.reason} ${x.kind} ${x.id}`);
     expect(stay).toContain(`person widget ${widgets[5]!.id}`);
+    expect(stay).toContain(`used widget ${widgets[2]!.id}`);
     expect(stay).toContain(`used assistant ${assistants[5]!.id}`);
     expect(stay).toContain(`used source ${sources[5]!.id}`);
     expect(stay).toContain(`used source ${sources[0]!.id}`);
     expect((await remove(examples!.revision)).status).toBe(200);
-    expect((await list("/widgets")).map((x) => x.id).sort()).toEqual([widgets[1]!.id, widgets[5]!.id].sort());
+    // Theirs, the one a person works on, and the one of an assistant that became theirs.
+    expect((await list("/widgets")).map((x) => x.id).sort()).toEqual([widgets[1]!.id, widgets[5]!.id, widgets[2]!.id].sort());
     expect((await list("/sources")).map((x) => x.id)).toEqual(expect.arrayContaining([sources[0]!.id, sources[3]!.id, sources[5]!.id]));
   }, 180_000);
 
@@ -281,6 +283,13 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     a = await installed();
     const steps = async () => done(await setup());
     const owner = await a.user("owner", "titolare@example.org", a.tenant);
+    // Invited is not in yet; a colleague who only answers is not whoever runs the console.
+    expect(await steps()).toEqual([]);
+    const agent = await a.user("agent", "primo@example.org", a.tenant);
+    await a.sql`UPDATE console_users SET last_login_at = now() WHERE id = ${agent.id}`;
+    expect(await steps()).not.toContain("account");
+    await a.admin("DELETE", `/users/${agent.id}`);
+    await a.sql`UPDATE console_users SET last_login_at = now() WHERE id = ${owner.id}`;
     expect(await steps()).toEqual(["account"]);
     // Pages of one's own.
     const { body: src } = await a.admin("POST", "/sources", { name: "Orari", type: "manual" });

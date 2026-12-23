@@ -2,7 +2,7 @@
 // figures (Shopify's admin home, Stripe's dashboard); Getting started's card is not mostly empty (on a wide page its
 // steps sit side by side in even rows); and one gutter separates the page's blocks, as its tiles. Both with steps to
 // do and with every step done (the card is then left out).
-import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, setupAs, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -31,14 +31,8 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-/**
- * No Getting started card, as once every step is done: the card shows nothing until all its reads have answered, so one
- * read left unanswered gives the same page (the fresh test database has more steps to do than a real installation).
- */
-async function allDone(page) {
-  allowConsoleError(page, /usage\?days=30|Failed to load resource|Failed to fetch/);
-  await page.route(/\/v1\/admin\/usage\?days=30$/, (route) => route.abort());
-}
+/** No Getting started card, as once every step is done (the fresh test database has steps to do). */
+const allDone = (page) => setupAs(page, () => true, false);
 
 /** What is wrong with the page's blocks: the greeting in a card, a card mostly empty, gutters that differ. */
 const layout = (page) =>
@@ -107,16 +101,8 @@ for (const [width, height] of [
   }
 }
 
-/** Getting started with a step done and the last one to do, whatever this database holds. */
-async function someDone(page) {
-  await page.route(/\/v1\/admin\/(models|usage\?days=30)$/, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    if (Array.isArray(json)) json[0].deployments = [{ ...json[0].deployments[0], model: "example", available: true }];
-    else json.runs = 0;
-    await route.fulfill({ response, json });
-  });
-}
+/** Getting started with steps done, one of them with something left to do outside the console, and the last one to do. */
+const someDone = (page) => setupAs(page, (id) => id === "model" || id === "website");
 
 for (const [locale, words] of [
   ["it-IT", ["completato", "da fare"]],
@@ -137,7 +123,7 @@ for (const [locale, words] of [
         await signIn(page);
         await openFromMenu(page, "overview");
         const steps = page.locator("main .setup-steps > li");
-        await expect(steps).toHaveCount(5);
+        await expect(steps).toHaveCount(8);
         for (const word of words) await expect(steps.getByText(word, { exact: true }).first()).toBeVisible();
         const rows = await steps.evaluateAll((all) =>
           all.map((li) => {

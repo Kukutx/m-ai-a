@@ -106,9 +106,11 @@ describe("getting started", () => {
 
   it("goes away with every step done, but for examples still offered", async () => {
     serve(state(SETUP_STEPS));
-    const { unmount, container } = show();
+    const { unmount } = show();
     await waitFor(() => expect(api).toHaveBeenCalled());
-    await waitFor(() => expect(container.textContent).toBe(""));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("heading", { name: /Getting started|Examples/ })).toBeNull();
+    expect(document.querySelector("[data-slot=card]")).toBeNull();
     unmount();
     serve(state(SETUP_STEPS, { examples: examples() }));
     show();

@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
+import { allowConsoleError, consolePages, expect, nextKeyField, seed, setupAs, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -305,7 +305,7 @@ test.describe("the Overview in the new console", () => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     // No website allowed yet: Getting started offers Quick setup, which is still the classic console's.
-    await page.route("**/v1/admin/widgets", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+    await setupAs(page, () => false);
     await signIn(page);
     const quick = page.getByRole("main").getByRole("link", { name: /^Quick setup/ });
     await expect(quick).toHaveAttribute("href", "/admin/#/overview?open=quick-setup");

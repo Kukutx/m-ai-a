@@ -195,6 +195,14 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
   return id;
 }
 
+/** Getting started as this page reads it, whatever this database holds: `done(id)` says which steps are done; Quick setup offered or not. */
+export const setupAs = (page, done, quickSetup = true) =>
+  page.route("**/v1/admin/setup", async (route) => {
+    const response = await route.fetch();
+    const { steps } = await response.json();
+    await route.fulfill({ response, json: { steps: steps.map((s) => ({ ...s, done: done(s.id) })), quickSetup, examples: null } });
+  });
+
 /** The heading of the page on screen (the next page is built off screen while it loads). */
 export const title = (page) => page.locator("section.page:not(.pending) #page-title");
 

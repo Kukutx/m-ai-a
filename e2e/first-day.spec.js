@@ -1,0 +1,152 @@
+// The first day of whoever installs the product on a server of their own: the server as install.sh leaves it (an address
+// on https, the first setup's own assistant, widget and source, the notes of the releases as they are), the sign-in with
+// the key it printed, and the first page read in Italian. What the installation made by itself is never counted as
+// theirs, the lists say it is an example, and all of it goes in one go: the list shown, or nothing.
+import { execFileSync, spawn } from "node:child_process";
+import { join } from "node:path";
+import { adminKeyForm, clearSignInLimits, expect, nextKeyField, openPage, seed, settled, test, title } from "./helpers.js";
+import { httpsDoor } from "./https-door.js";
+import { installed } from "./preview.js";
+
+const { origin, port, doorPort, database } = installed;
+const { hostname } = new URL(origin);
+const server = `http://localhost:${port}`;
+
+// One day, in its order: each part finds what the one before left.
+test.describe.configure({ mode: "serial" });
+test.use({
+  baseURL: origin,
+  locale: "it-IT",
+  ignoreHTTPSErrors: true,
+  launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined, args: [`--host-resolver-rules=MAP ${hostname} 127.0.0.1:${doorPort}`] },
+});
+
+let child;
+let closeDoor = async () => {};
+test.beforeAll(async ({ playwright }) => {
+  test.setTimeout(120_000);
+  child = spawn(process.execPath, [join(import.meta.dirname, "start-server.mjs")], {
+    env: {
+      ...process.env, E2E_PORT: String(port), E2E_DATABASE_URL: database, E2E_STATE: installed.state, E2E_AS_INSTALLED: origin, CONSOLE_PREVIEW: "true",
+      // A mail port of its own: the preview's server, still running, holds the one a runner set for it.
+      E2E_PREVIEW_MAIL_PORT: process.env.E2E_FIRST_DAY_MAIL_PORT ?? "0",
+    },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  const api = await playwright.request.newContext();
+  await expect.poll(() => api.get(`${server}/healthz`).then((r) => r.ok(), () => false), { timeout: 90_000 }).toBe(true);
+  await api.dispose();
+  closeDoor = await httpsDoor(hostname, doorPort, port);
+});
+test.afterAll(async () => {
+  await closeDoor();
+  const gone = new Promise((r) => child.once("exit", r));
+  child.kill("SIGTERM");
+  await gone;
+});
+test.beforeEach(() => clearSignInLimits(database));
+
+/** The admin API with the installation's key, past the browser. */
+const call = async (request, method, path, data) => {
+  const res = await request.fetch(`${server}/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed(installed.state).adminKey}` }, data });
+  expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+};
+async function signIn(page) {
+  await page.goto("/admin/");
+  const form = await adminKeyForm(page);
+  await form.locator("input").fill(seed(installed.state).adminKey);
+  await form.locator('button[type="submit"]').click();
+  await expect(title(page)).toBeVisible();
+}
+const shown = (page) => page.locator("section.page:not(.pending)");
+const steps = (page) => shown(page).getByRole("heading", { name: /^Primi passi/ });
+const NOTHING_DONE = /^Primi passi · 0 su \d+ completati$/;
+
+test("the first page after the first sign-in counts nothing as done, offers Quick setup and has nothing of the examples to check", async ({ page }) => {
+  await signIn(page);
+  const first = page.getByRole("region", { name: "Configura questa installazione" });
+  await first.locator('select[name="installationLanguage"]').selectOption("it");
+  await first.locator('input[name="organization"]').fill("Ente di esempio");
+  await first.getByRole("button", { name: "Salva e inizia" }).click();
+  await expect(first).toHaveCount(0);
+
+  await expect(steps(page)).toHaveText(NOTHING_DONE);
+  await expect(shown(page).getByRole("button", { name: "Configurazione rapida" })).toBeVisible();
+  const rows = shown(page).locator(".steps > li");
+  await expect(rows.first()).toContainText("Crea il tuo account");
+  for (const row of await rows.all()) await expect(row).toContainText("da fare");
+  await expect(shown(page).getByText(/widget da completare prima/)).toHaveCount(0);
+
+  for (const view of ["knowledge", "assistants", "widgets"]) {
+    await openPage(page, view);
+    const items = shown(page).locator("tbody tr");
+    await expect(items).toHaveCount(1);
+    await expect(items.getByText("Esempio", { exact: true })).toBeVisible();
+  }
+});
+
+test("the new console reads the same", async ({ page }) => {
+  await page.goto("/console/overview");
+  const field = await nextKeyField(page);
+  await field.fill(seed(installed.state).adminKey);
+  await field.press("Enter");
+  await expect(page.getByRole("heading", { name: NOTHING_DONE })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: /^Configurazione rapida/ })).toBeVisible();
+  await expect(page.getByRole("main").getByText(/widget non pront/)).toHaveCount(0);
+  for (const id of ["widgets", "knowledge"]) {
+    await settled(page, () => page.getByRole("navigation", { name: "Pagine" }).locator(`a[href="/console/${id}"]`).click());
+    await expect(page.getByRole("main").getByText("Esempio", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  }
+});
+
+test("the example sites added later are examples too; a list that changed under the question deletes nothing", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  execFileSync(process.execPath, [join(import.meta.dirname, "..", "apps", "server", "dist", "cli", "seed.js"), "--demo-gallery"], {
+    env: { ...process.env, NODE_ENV: "production", DATABASE_URL: database, PUBLIC_BASE_URL: origin, SECRET_KEY: "e2e-only-secret-key-not-for-real-use-0123456789" },
+    stdio: "pipe",
+  });
+  await page.goto("/console/overview");
+  const field = await nextKeyField(page);
+  await field.fill(seed(installed.state).adminKey);
+  await field.press("Enter");
+  await expect(page.getByRole("heading", { name: NOTHING_DONE })).toBeVisible();
+  await expect(page.getByRole("main").getByText(/widget non pront/)).toHaveCount(0);
+  await expect(page.getByText("Esempi per provare il prodotto: 15 widget, 15 assistenti, 15 fonti e 14 serie di test.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Elimina gli esempi" }).click();
+  const dialog = page.getByRole("dialog", { name: "Eliminare gli esempi?" });
+  await expect(dialog.getByText("Widget (15)")).toBeVisible();
+  // Somebody makes one of them theirs while the question is open.
+  const widgets = await call(request, "GET", "/widgets");
+  await call(request, "PATCH", `/widgets/${widgets[3].id}`, { name: "Il nostro sito" });
+  await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
+  await expect(dialog.getByText("Nel frattempo qualcosa è cambiato, quindi non è stato eliminato nulla. Ecco l'elenco aggiornato.")).toBeVisible();
+  await expect(dialog.getByText("Widget (14)")).toBeVisible();
+  expect(await call(request, "GET", "/widgets")).toHaveLength(15);
+  await dialog.getByRole("button", { name: "Annulla" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("the classic console deletes the examples in one go, after saying what goes; what somebody made theirs stays", async ({ page, request }) => {
+  await signIn(page);
+  await expect(steps(page)).toHaveText(NOTHING_DONE);
+  await shown(page).getByRole("button", { name: "Elimina gli esempi" }).click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog).toContainText("Eliminare gli esempi?");
+  await expect(dialog).toContainText("Widget (14)");
+  await expect(dialog).toContainText("Questi restano, perché in uso:");
+  // Changed meanwhile here too: it asks again, with the list as it is now.
+  const widgets = await call(request, "GET", "/widgets");
+  await call(request, "PATCH", `/widgets/${widgets[4].id}`, { name: "Il nostro negozio" });
+  await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
+  await expect(dialog).toContainText("Nel frattempo qualcosa è cambiato");
+  await expect(dialog).toContainText("Widget (13)");
+  expect(await call(request, "GET", "/widgets")).toHaveLength(15);
+  await dialog.getByRole("button", { name: "Elimina gli esempi" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  expect((await call(request, "GET", "/widgets")).map((w) => w.name).sort()).toEqual(["Il nostro negozio", "Il nostro sito"]);
+  await expect(steps(page)).toHaveText(NOTHING_DONE);
+  await expect(shown(page).getByRole("button", { name: "Elimina gli esempi" })).toHaveCount(0);
+});
