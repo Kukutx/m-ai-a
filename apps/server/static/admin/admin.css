@@ -1270,7 +1270,9 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .hint-line>:first-child{flex:1;min-width:0}
 .one-line:not(.open){display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 :is(label,div):focus-within>.hint-line>.one-line,label:focus-within>.hint-line>.one-line{display:block}
-.hint-more{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 .75rem/1rem var(--font-text);padding:0;cursor:pointer;text-align:center}
+/* The small circle answers on 24 × 24 px around it, on a touch screen on 44 × 44 (below). */
+.hint-more{position:relative;flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 .75rem/1rem var(--font-text);padding:0;cursor:pointer;text-align:center}
+.hint-more::after{content:"";position:absolute;inset:-4px}
 .hint-more:hover{color:var(--fg);border-color:var(--muted)}
 .hint-more[aria-expanded=true]{background:var(--fill-active);color:var(--active-fg);border-color:transparent}
 /* A short line with its details behind «?» (helpLine); the details open under it. */
@@ -1433,8 +1435,7 @@ tbody tr td{transition:background-color .1s}
   .btn.icon-btn{min-width:44px;justify-content:center}
   .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
-  .hint-more{position:relative}
-  .hint-more::after{content:"";position:absolute;inset:-14px}
+  .hint-more::after{inset:-14px}
   /* Beside a field's name its target grows upwards, under a field downwards: the field keeps every tap on it. With small
      text two fields leave less than 44 px between them, and the target ends where the field above does. */
   .label-line>.hint-more::after{inset:max(-21px,8.5px - 1.625rem) -14px -7px}

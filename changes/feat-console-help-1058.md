@@ -36,6 +36,8 @@
 
 - **A question the guide only names in an example is not taken for one it answers.** «When is the waste tax due?» got a
   part of the guide that used it as an example.
+- **The «?» beside a field answers on 24 × 24 px with a mouse too**, not only on its circle of 18; on a touch screen it
+  has 44 × 44 since 1.0.56. The circle and the text beside it stay as they were.
 
 ## Per i clienti
 
@@ -60,3 +62,4 @@
 
 - **Aiuto non risponde più a sproposito alle domande sui servizi dell'ente**, per esempio una scadenza: spiega come si
   usa la console e lo dice.
+- **Il «?» accanto ai campi si preme più facilmente con il mouse**: basta avvicinarsi al cerchietto.

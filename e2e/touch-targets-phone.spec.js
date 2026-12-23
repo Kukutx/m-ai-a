@@ -1,81 +1,14 @@
 // What a finger presses on a phone (1.0.56): a «?» keeps its small circle in a target of 44 × 44 px that takes no tap
 // from the field, button or link beside it; the «Disponibile» switch of the Inbox answers on a row of 44 px, as the
 // views beside it, which open by the list's title.
-import { expect, showCategories, signIn, signInAs, test } from "./helpers.js";
+import { everyTarget, open } from "./hint-targets.js";
+import { expect, signIn, signInAs, test } from "./helpers.js";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
 /** The text at `px` instead of 16, as a phone's larger text setting gives it to the browser. */
 async function text(page, px) {
   await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round((13 * px) / 16) } });
-}
-
-/** An address of the console, drawn whole. */
-async function open(page, view) {
-  await page.goto(`/admin/#/${view}`);
-  const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/${view}"]`);
-  await expect(shown).toBeVisible();
-  // What a page adds after it shows; a page may ask again now and then, so no longer than this.
-  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
-  return shown;
-}
-
-/** Every «?» on screen (of the dialog, when one is open): the size of its target, and what it takes taps from. */
-const targets = () => {
-  const scope = document.querySelector("dialog[open]") ?? document.querySelector("section.page:not(.pending)");
-  const seen = (el) => el.getClientRects().length > 0 && el.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true });
-  const controls = [...scope.querySelectorAll("a[href],button,input:not([type=hidden]),select,textarea,summary")].filter(seen);
-  return controls
-    .filter((el) => el.matches(".hint-more"))
-    .map((q) => {
-      q.scrollIntoView({ block: "center" });
-      const b = q.getBoundingClientRect();
-      const [x, y] = [b.left + b.width / 2, b.top + b.height / 2];
-      const own = (dx, dy) => q.contains(document.elementFromPoint(x + dx, y + dy));
-      const reach = (dx, dy) => {
-        let n = 0;
-        while (n < 60 && own(dx * (n + 1), dy * (n + 1))) n++;
-        return n;
-      };
-      const taken = controls
-        .filter((el) => el !== q && !el.contains(q))
-        .filter((el) => {
-          const r = el.getBoundingClientRect();
-          for (let dx = Math.max(Math.ceil(r.left - x) + 1, -40); dx < Math.min(r.right - x - 1, 40); dx += 2)
-            for (let dy = Math.max(Math.ceil(r.top - y) + 1, -40); dy < Math.min(r.bottom - y - 1, 40); dy++) if (own(dx, dy)) return true;
-          return false;
-        })
-        .map((el) => `${el.tagName.toLowerCase()} ${el.className}`);
-      return { of: q.parentElement.textContent.trim().slice(0, 50), circle: Math.round(b.width), width: reach(-1, 0) + reach(1, 0) + 1, height: reach(0, -1) + reach(0, 1) + 1, taken };
-    });
-};
-
-/** The «?» of the pages with most of them, and of the widget editor's sections. */
-async function everyTarget(page) {
-  const all = [];
-  for (const view of ["settings", "hours", "actions", "playbooks", "webhooks", "knowledge", "audit"]) {
-    await open(page, view);
-    all.push(...(await page.evaluate(targets)));
-  }
-  for (const [view, name] of [
-    ["actions", "Nuova azione"],
-    ["widgets", /Nuovo widget/],
-  ]) {
-    const shown = await open(page, view);
-    await shown.getByRole("button", { name }).first().click();
-    const dialog = page.locator("dialog[open]");
-    await expect(dialog).toBeVisible();
-    const sections = dialog.locator(".sf-nav [role=tab]");
-    for (let i = 0; i < Math.max(1, await sections.count()); i++) {
-      if (await sections.count()) {
-        await showCategories(dialog);
-        await sections.nth(i).click();
-      }
-      await dialog.locator("details").evaluateAll((els) => els.forEach((el) => (el.open = true)));
-      all.push(...(await page.evaluate(targets)));
-    }
-  }
-  return all;
 }
 
 test("with the text at 125 % every «?» answers on 44 × 44 px and takes no tap from what is beside it", async ({ page }) => {
