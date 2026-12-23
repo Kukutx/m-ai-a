@@ -59,7 +59,7 @@ test("a question whose answer never comes: said after a while, sent once more by
   await ask("How do I add the assistant to my website?");
   await expect.poll(() => keys.length).toBe(1);
   await page.clock.fastForward(16_000);
-  await expect(answers.last()).toContainText("This is taking longer than usual…");
+  await expect(answers.last()).toContainText("Still waiting for the answer…");
   await expect(stop).toBeVisible();
   await page.clock.fastForward(15_000);
   await expect.poll(() => keys.length).toBe(2);

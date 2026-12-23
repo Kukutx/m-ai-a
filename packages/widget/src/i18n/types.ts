@@ -83,6 +83,8 @@ export interface Strings {
   errorNetwork: string;
   /** The server did not answer within the time a request waits (1.0.58). */
   errorNoAnswer: string;
+  /** The same for a message to a person, back in the box: whether it arrived is not known (1.0.58). */
+  messageNoAnswer: string;
   errorUnavailable: string;
   stopped: string;
   untitled: string;
@@ -256,8 +258,8 @@ export interface Strings {
   stillWriting: string;
   /** A question waiting for the answer being written before it. */
   waitingPrevious: string;
-  /** In place of "searching" or "thinking" once a question has waited long for its first words (1.0.58). */
-  takingLonger: string;
+  /** In place of "searching" or "thinking" once a question has waited a while for its first words (1.0.58); true also where every answer takes that long. */
+  stillWaiting: string;
   /** A stored file that cannot be downloaded. */
   fileUnavailable: string;
   /** In place of a stored image that cannot be shown. */

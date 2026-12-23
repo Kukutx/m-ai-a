@@ -204,15 +204,15 @@ export class Composer {
       }
     });
     // The button is Send, then Stop: a second press of a double click or tap would do the other thing (cancel the question
-    // just asked, or send what was typed meanwhile). Such a press does nothing; Stop meant as such comes later than that.
+    // just asked, or send what was typed meanwhile). Such a press does nothing, and the time counts from the one before it:
+    // pressed again and again, it stops. Nor do the presses of an Enter key held down (keydown).
     let pressed = { at: -DOUBLE_PRESS_MS, stop: false };
     this.sendBtn.addEventListener("click", (ev) => {
-      const again = ev.timeStamp - pressed.at < DOUBLE_PRESS_MS && pressed.stop !== chat.answering;
-      pressed = { at: ev.timeStamp, stop: again ? pressed.stop : chat.answering };
-      if (again) return;
+      if (ev.timeStamp - pressed.at < DOUBLE_PRESS_MS && pressed.stop !== chat.stoppable) return;
+      pressed = { at: ev.timeStamp, stop: chat.stoppable };
       // Turned off while it had the focus (syncSendButton): a press does nothing, not even stop a dictation (submit would).
       if (this.sendBtn.getAttribute("aria-disabled") === "true") return;
-      if (chat.answering) void chat.stop();
+      if (chat.stoppable) void chat.stop();
       else this.submit();
     });
     this.sendBtn.addEventListener("focus", () => (this.sendFocused = true));
@@ -223,7 +223,10 @@ export class Composer {
       this.sendBtn.classList.remove("ga-quiet");
       this.syncSendButton();
     });
-    this.sendBtn.addEventListener("keydown", () => this.sendBtn.classList.remove("ga-quiet"));
+    this.sendBtn.addEventListener("keydown", (e) => {
+      if (e.repeat && e.key === "Enter") e.preventDefault();
+      this.sendBtn.classList.remove("ga-quiet");
+    });
     this.micBtn.addEventListener("click", () => this.toggleVoice());
     this.dictDiscard.addEventListener("click", () => this.endVoice(false));
     this.dictKeep.addEventListener("click", () => this.endVoice(true));
@@ -417,7 +420,7 @@ export class Composer {
   syncSendButton() {
     const t = this.d.env.t;
     const btn = this.sendBtn;
-    const busy = this.d.chat.answering;
+    const busy = this.d.chat.stoppable;
     btn.innerHTML = busy ? I.stop : I.send;
     // Nothing to send, a file still on its way (sent once it is on the server), or Continue loading its conversation.
     const off =

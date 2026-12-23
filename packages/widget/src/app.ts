@@ -450,7 +450,7 @@ class App {
         if (this.nav.view === "history") void showHistory(this.screen, this.chat);
       },
       busy: () => this.composer.syncSendButton(),
-      follow: () => (this.list.following = true),
+      follow: (itself) => this.list.follow(itself),
       earlier: (n) => this.built && this.list.earlier(n),
       restore: (text) => this.composer.restore(text),
       sendDraft: () => this.composer.sendDraft(),
@@ -514,7 +514,11 @@ class App {
   private identify(p: UserTokenProvider | null) {
     // Signing out, or in after a session in use (also after a refused token): start from a clean slate. Otherwise
     // the session decides (see Client.setTokenProvider): the same user keeps what they had.
-    if (this.client.setTokenProvider(p)) this.newVisitor(false);
+    if (this.client.setTokenProvider(p)) {
+      // An answer still waited for is stopped, as who asked it: nobody sees it here any more.
+      void this.chat.stop();
+      this.newVisitor(false);
+    }
     // Signed-in users only: signing in opens the chat, signing out shows the sign-in screen.
     if (this.built && this.client.signInOnly) void this.checkAccess();
     // A request for a person kept for this identity can be followed now.
@@ -2164,7 +2168,7 @@ class App {
     this.dropKeepCard();
     const { chat, client } = this;
     const id = chat.conversationId ?? chat.heldId;
-    const asked = !!id && (this.personHere() || chat.human.note()?.c === id);
+    const asked = !!id && (chat.isHeld ? this.heldAsked : this.personHere());
     // Pressed again on the empty start: that way back stays.
     if (!back || id || !client.previousAsked) this.previous = back && asked ? `${id} p` : null;
     if (this.chat.running) void this.chat.stop();
@@ -2326,10 +2330,16 @@ class App {
     return true;
   }
 
+  /** A person was asked for or answers in the conversation held: the browser's note of it goes as it is put aside. */
+  private heldAsked = false;
+
   /** "Continue your previous conversation?" over the start screen; nothing of it shows (or is followed) until Continue. */
   private askResume(desktop: boolean) {
     const { chat, nav } = this;
-    if (!chat.isHeld) chat.putAside();
+    if (!chat.isHeld) {
+      this.heldAsked = this.personHere();
+      chat.putAside();
+    }
     // The last answer read out stays in the live region's text: it goes too, also one about to be read out.
     clearTimeout(this.announcing);
     this.live.textContent = "";

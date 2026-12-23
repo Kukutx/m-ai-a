@@ -421,9 +421,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // in the order they were sent, with the caret and the files kept.
 // App 309 KB (2026-12-23, 1.0.58; measured 315,463 B): the words that come back, a silent connection, the contact form kept and
 // the double tap together 71 B over 308 KB.
-// App 312 KB (2026-12-23, 1.0.58; measured 318,748 B, 3,285 B more than 315,463): reading in the chat: earlier messages on scrolling
-// up, new ones counted instead of moving the reader, what another tab added, words drawn again in place, CSS zoom.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 312 * 1024, look: 27.5 * 1024 };
+// App 317 KB (2026-12-23, 1.0.58), both lines together. 4,848 B: the second request beside the first, answers that come
+// late, a stop that finds its question again, and messages to a person told apart. About 4 KB: reading in the chat: earlier messages on
+// scrolling up, new ones counted instead of moving the reader, what another tab added, words drawn again in place, CSS zoom.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 317 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

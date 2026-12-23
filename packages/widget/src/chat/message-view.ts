@@ -232,6 +232,11 @@ export class MessageView {
     scrollAt(body, body.scrollHeight - below);
   }
 
+  /** The new answer is kept in view; one that goes on by itself (`itself`) only where the visitor is at the end. */
+  follow(itself?: boolean) {
+    this.following = !itself || (this.atEnd && !this.reading);
+  }
+
   /** To the first of the new messages, else to the end, which an answer being written then keeps in view. */
   toNewest() {
     const [first] = this.news;
@@ -273,11 +278,12 @@ export class MessageView {
       const left = b.scrollHeight - b.scrollTop - b.clientHeight;
       // Where the visitor was before this frame's change: at the end, a card drawn now comes fully into view.
       const atEnd = this.atEnd || left < 80;
-      const answer = this.following || running;
       // An answer written in full (its icons, rating and quick replies coming) is followed while the view still follows it,
       // else only from the end of the conversation (also where the panel grew meanwhile): never from where the visitor
       // reads, so a long answer does not move when it ends.
-      const written = !!this.written();
+      const last = this.written();
+      const written = !!last;
+      const answer = this.following || running || (last && !last.author);
       const stick = written ? this.following || left <= 1 : running ? this.following : atEnd;
       for (const m of this.queued) {
         const el = this.els.get(m);
@@ -522,7 +528,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
-    const phase = { searching: vm.slow ? t.takingLonger : t.searching, thinking: vm.slow ? t.takingLonger : t.thinking, elsewhere: t.stillWriting, queued: t.waitingPrevious };
+    const phase = { searching: vm.slow ? t.stillWaiting : t.searching, thinking: vm.slow ? t.stillWaiting : t.thinking, elsewhere: t.stillWriting, queued: t.waitingPrevious };
     content.appendChild(h("div", { class: "ga-status" }, h("span", { class: "ga-dots", html: DOTS }), h("span", { text: vm.phase ? phase[vm.phase] : t.thinking })));
   }
   if (streaming && vm.offline) content.appendChild(h("div", { class: "ga-status ga-offline", text: t.reconnecting }));
