@@ -26,30 +26,137 @@
    the header, the same phone at 200 % text (960 px) and a short window do not. */
 @custom-variant roomy (@media (min-height: 30rem));
 
-/* touch-target: on a touch screen a button also answers a finger just outside it, by half of gap-1: the smallest gap
-   the kit and the pages put between two controls, so the areas of two neighbours never meet (e2e touch check). It
-   looks the same. Its box must be positioned (relative). Rows and segments are taller there instead (min-h of
-   --target-touch: menus, tabs, the side menu). */
+/* What a finger presses answers over --target-touch or more (44 px at 100 % text), and never where a neighbour does
+   (e2e touch check). A control with words, a field, a row and a segment are that tall on a touch screen (min-h).
+   touch-target: a button also answers just outside its box, by half of gap-1: the smallest gap between two controls.
+   touch-icon, with it: a small one without words keeps its look and answers over the whole size, centred on it, so its
+   neighbours keep that much room. Both need a positioned box (relative) and look the same. */
 @utility touch-target {
   @media (pointer: coarse) {
     &::after {
       content: "";
       position: absolute;
-      inset: calc(var(--spacing) * -0.5);
+      inset: var(--touch-reach, calc(var(--spacing) * -0.5));
+    }
+  }
+}
+@utility touch-icon {
+  --touch-reach: min(calc((100% - var(--target-touch)) / 2), calc(var(--spacing) * -0.5));
+}
+
+/* hovers: a mouse or a trackpad, which can rest on an icon to read its name, on a screen wider than a phone. The pointer
+   counts too: some phones say that they hover. */
+@custom-variant hovers (@media (width >= 40rem) and (hover: hover) and (pointer: fine));
+
+/* row-actions: where nothing hovers (a touch screen of any size) or the screen is a phone's, no icon says its name. A row
+   whose menu names its actions in words keeps outside it only the first one clear alone (action-icons.ts). */
+@utility row-actions {
+  @media (width < 40rem), (hover: none), (pointer: coarse) {
+    &:has(> [data-row-menu]) > :is([data-row-action=""], [data-row-action="clear"] ~ [data-row-action="clear"]) {
+      display: none;
     }
   }
 }
 
-/* scroll-cue: a popover list that scrolls shows a soft shade at an edge where more of it is hidden (a long menu cut
-   by the screen), and none at an end it has reached: covers in the popover's colour move with the list and hide
-   each shade at its own end. */
+/* touch-option: the row of a tick box, a radio or a switch and what stands beside it, two children. On a touch screen
+   it is as tall as a finger needs, a single line in its middle, and answers all over: its label covers it. A link or a
+   button in it keeps its own press. ([class]: over the row's own display.) */
+@utility touch-option {
+  @media (pointer: coarse) {
+    &[class] {
+      position: relative;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-content: center;
+      min-height: var(--target-touch);
+    }
+    & label::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    & :is(a, button) {
+      position: relative;
+    }
+  }
+}
+
+/* scroll-cue: a list on a floating surface shows a soft shade at an edge where more of it is hidden (a long menu cut by
+   the screen), and none at an end it has reached (the menu marks which). */
 @utility scroll-cue {
+  --cue: color-mix(in srgb, var(--foreground) 24%, transparent);
   background:
-    linear-gradient(var(--popover) 30%, transparent) top / 100% 2.5rem no-repeat local,
-    linear-gradient(transparent, var(--popover) 70%) bottom / 100% 2.5rem no-repeat local,
-    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--foreground) 24%, transparent), transparent) top / 100% 0.75rem no-repeat scroll,
-    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--foreground) 24%, transparent), transparent) bottom / 100% 0.75rem no-repeat scroll,
-    var(--popover);
+    radial-gradient(farthest-side at 50% 0, var(--cue), transparent) top / 100% var(--cue-above, 0) no-repeat,
+    radial-gradient(farthest-side at 50% 100%, var(--cue), transparent) bottom / 100% var(--cue-below, 0) no-repeat;
+  &[data-above] {
+    --cue-above: 0.75rem;
+  }
+  &[data-below] {
+    --cue-below: 0.75rem;
+  }
+}
+
+/* float-surface: what floats over the page (a tooltip, a menu, a chart's box): the panel's colour with the page showing
+   through a little, blurred and evened out, a thin edge and the theme's large shadow. Its values, and the colours that
+   read on it whatever lies behind, are the tokens' (packages/tokens/src/float.ts). Solid where the browser cannot blur
+   and where the person asks for less transparency, more contrast or their own colours. As see-through as a menu;
+   float-tooltip: as a tooltip, which is a few words. */
+@utility float-surface {
+  @apply border shadow-lg;
+  --muted-foreground: var(--popover-muted);
+  --destructive: var(--popover-destructive);
+  border-color: color-mix(in srgb, var(--input) var(--float-edge), transparent);
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+  @supports ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0))) {
+    background-color: color-mix(in srgb, var(--popover) var(--float-share, var(--float-menu)), transparent);
+    -webkit-backdrop-filter: var(--float-filter);
+    backdrop-filter: var(--float-filter);
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    border-color: var(--input);
+    background-color: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* The gap between a tooltip and its button (--float-gap, tooltip.tsx) is the tooltip's too: the pointer crosses it. */
+@utility float-tooltip {
+  --float-share: var(--float-tooltip);
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  &[data-side="top"]::before {
+    bottom: calc(var(--float-gap) * -1);
+  }
+  &[data-side="bottom"]::before {
+    top: calc(var(--float-gap) * -1);
+  }
+  &[data-side="left"]::before {
+    right: calc(var(--float-gap) * -1);
+  }
+  &[data-side="right"]::before {
+    left: calc(var(--float-gap) * -1);
+  }
+}
+
+/* float-in: it comes in from a little lower, and is gone at once; still for people who ask for less motion. No movement
+   once closed: Radix would keep what closes in its first moment until that ended, and a press there would be lost. */
+@utility float-in {
+  &:not([data-state="closed"]) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: float-in var(--float-enter) ease-out;
+    }
+  }
+}
+@keyframes float-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--spacing) * 0.5);
+  }
 }
 
 /* menu-column: the side menu's column, as tall as the page (sidebar.tsx). In it the menu is at least as tall as the window

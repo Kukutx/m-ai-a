@@ -11,12 +11,12 @@ import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card } from "@m-ai-a/ui/components/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
+import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { BookOpen, Check, Ellipsis, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
+import { BookOpen, Check, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
 import { partialRead, listWords } from "../../knowledge/syncWords";
@@ -24,9 +24,9 @@ import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
-import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
+import { MomentText } from "../../shell/MomentText";
 import { PageHeading } from "../../shell/PageHeading";
-import { dateTime, sentences } from "../../words";
+import { actionName, dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
 import { AcceptListDialog } from "./AcceptListDialog";
 import { DocumentsDialog } from "./DocumentsDialog";
@@ -183,7 +183,9 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
                   <it.icon className="size-5" />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">{it.value}</p>
+                  <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">
+                    <MomentText>{it.value}</MomentText>
+                  </p>
                   <p className="text-sm text-muted-foreground">{it.label}</p>
                 </div>
               </div>
@@ -242,7 +244,7 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
           cell: (s) => <LastUpdate source={s} />,
         },
         { head: t("Frequency"), cell: (s) => <Frequency source={s} /> },
-        { head: t("Actions"), corner: true, cell: (s) => <RowActions source={s} show={show} /> },
+        { head: t("Actions"), corner: true, cell: (s) => <SourceActions source={s} show={show} /> },
       ]}
     />
   );
@@ -364,74 +366,46 @@ function StatusCell({ source: s, show }: { source: KnowledgeSource; show: Show }
 }
 
 /**
- * One visible action per source, the one used most (her screen: "Sync" for sources the server reads; their answers or
- * documents for the others and for those who only read), and the rest in a "More" menu, dangerous ones last (plan §6).
+ * One icon per source, for what is used most (her screen: "Sync" for sources the server reads; their answers or documents
+ * for the others and for those who only read), and a menu that names all that can be done, dangerous ones last (plan §6).
  */
-function RowActions({ source: s, show }: { source: KnowledgeSource; show: Show }) {
+function SourceActions({ source: s, show }: { source: KnowledgeSource; show: Show }) {
   const { t } = useI18n();
   const rights = useKnowledgeRights();
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const trigger = React.useRef<HTMLButtonElement>(null);
-  const syncButton = React.useRef<HTMLButtonElement>(null);
   const sync = useMutation({
     mutationFn: () => api(`/v1/admin/sources/${s.id}/sync`, { method: "POST" }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: key("sources") }),
   });
-  const crawled = !isPushed(s.type);
-  const canSync = crawled && rights.edit;
-  const documents = s.type !== "answers" && !isFeed(s.type);
-  const main = canSync ? "sync" : s.type === "answers" ? "answers" : documents ? "documents" : null;
-  const syncOff = busy(s) || sync.isPending;
-  // Sync switched off while it has the focus (pressed, or a sync seen under way): the row's other control takes it.
-  React.useLayoutEffect(() => {
-    if (syncOff && document.activeElement === syncButton.current) trigger.current?.focus();
-  }, [syncOff]);
-  const menu: { id: string; label: string; danger?: boolean; run: () => void }[] = [
-    ...(main !== "documents" && documents ? [{ id: "documents", label: t("Documents"), run: () => show({ kind: "documents", source: s }, trigger.current) }] : []),
-    ...(s.type === "manual" && rights.edit ? [{ id: "upload", label: t("Upload files"), run: () => show({ kind: "upload", source: s }, trigger.current) }] : []),
-    ...(rights.editSource(s) ? [{ id: "edit", label: t("Edit"), run: () => show({ kind: "edit", source: s }, trigger.current) }] : []),
-    ...(rights.edit ? [{ id: "delete", label: t("Delete"), danger: true, run: () => show({ kind: "delete", source: s }, trigger.current) }] : []),
+  const syncOff = busy(s) || sync.isPending ? t("A sync is already under way") : null;
+  const fromMenu = (kind: "documents" | "answers" | "upload" | "edit" | "delete") => show({ kind, source: s }, trigger.current);
+  // What reads the source comes first: it is the icon outside.
+  const actions: RowMenuAction[] = [
+    ...(!isPushed(s.type) && rights.edit ? [{ id: "sync", action: "sync" as const, name: t("Sync"), off: syncOff, onSelect: () => sync.mutate() }] : []),
+    ...(s.type === "answers" ? [{ id: "answers", action: "answers" as const, name: t("Answers"), onSelect: () => fromMenu("answers") }] : []),
+    ...(s.type !== "answers" && !isFeed(s.type) ? [{ id: "documents", action: "documents" as const, name: t("Documents"), onSelect: () => fromMenu("documents") }] : []),
+    ...(s.type === "manual" && rights.edit ? [{ id: "upload", action: "upload" as const, name: t("Upload files"), onSelect: () => fromMenu("upload") }] : []),
+    ...(rights.editSource(s) ? [{ id: "edit", action: "edit" as const, name: t("Edit"), onSelect: () => fromMenu("edit") }] : []),
+    ...(rights.edit ? [{ id: "delete", action: "delete" as const, name: t("Delete"), danger: true, onSelect: () => fromMenu("delete") }] : []),
   ];
+  const main = ["sync", "answers", "documents"].includes(actions[0]?.id ?? "") ? actions[0] : undefined;
   return (
     <div className="flex shrink-0 flex-col items-end gap-1">
-      <div className="flex items-center justify-end gap-1">
-        {main === "sync" ? (
-          <Button ref={syncButton} variant="outline" size="sm" disabled={syncOff} onClick={() => sync.mutate()}>
-            {sync.isPending ? <Spinner aria-hidden="true" /> : null}
-            {t("Sync")}
-          </Button>
-        ) : main === "answers" ? (
-          <Button variant="outline" size="sm" onClick={(e) => show({ kind: "answers", source: s }, e.currentTarget)}>
-            {t("Answers")}
-          </Button>
-        ) : main === "documents" ? (
-          <Button variant="outline" size="sm" onClick={(e) => show({ kind: "documents", source: s }, e.currentTarget)}>
-            {t("Documents")}
-          </Button>
+      <RowActions className="justify-end">
+        {main ? (
+          <RowAction
+            action={main.action}
+            name={main.name}
+            aria-label={actionName(main.name, s.name)}
+            off={main.off}
+            busy={main.id === "sync" && sync.isPending}
+            onClick={(e) => (main.id === "sync" ? sync.mutate() : show({ kind: main.id as "answers" | "documents", source: s }, e.currentTarget))}
+          />
         ) : null}
-        {menu.length ? (
-          <DropdownMenu>
-            <IconTip name={t("More actions for {0}", s.name)}>
-              <DropdownMenuTrigger asChild>
-                <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={t("More actions for {0}", s.name)} className={TOUCH_ICON}>
-                  <Ellipsis aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-            </IconTip>
-            <DropdownMenuContent align="end">
-              {menu.map((m, i) => (
-                <React.Fragment key={m.id}>
-                  {m.danger && i > 0 ? <DropdownMenuSeparator /> : null}
-                  <DropdownMenuItem variant={m.danger ? "destructive" : "default"} onSelect={m.run}>
-                    {m.label}
-                  </DropdownMenuItem>
-                </React.Fragment>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-      </div>
+        <RowMenu ref={trigger} touchOnly={Boolean(main) && actions.length === 1} label={t("More actions for {0}", s.name)} actions={actions} />
+      </RowActions>
       {sync.isError ? (
         <div className="max-w-72 text-left whitespace-normal">
           <ErrorNotice error={sync.error} />

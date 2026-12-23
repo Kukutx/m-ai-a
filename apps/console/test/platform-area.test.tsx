@@ -141,7 +141,7 @@ describe("the card at the foot of the menu", () => {
   it("opens My account in the classic console, in a new tab", async () => {
     await open("/console/platform");
     fireEvent.keyDown(await screen.findByRole("button", { name: /Example Operator/ }), { key: "Enter" });
-    const link = await screen.findByRole("menuitem", { name: "My account" });
+    const link = await screen.findByRole("menuitem", { name: "My account", description: "Opens in the classic console, which may ask you to sign in again." });
     expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual(["/admin/#/account", "_blank"]);
   });
 });

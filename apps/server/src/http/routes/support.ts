@@ -38,11 +38,11 @@ import {
   PlatformTenant,
   TenantManagementInput,
 } from "@m-ai-a/protocol";
-import type { Actor } from "../../auth/permissions.js";
+import type { Actor, PlatformActor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { ApiError, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
 import { readVendor } from "../../lib/vendor.js";
-import { onOperatorEnded, registerAdminBearer } from "../../platform/hooks.js";
+import { onOperatorEnded, registerAdminBearer, registerNamedSession } from "../../platform/hooks.js";
 import { recordPlatformLog } from "../../platform/log.js";
 import { platformOrganizationId } from "../../platform/organization.js";
 import { getTenant, isManaged, setManagement, toPlatformTenant } from "../../platform/tenants.js";
@@ -74,7 +74,7 @@ import {
 import { copyToPlatformLog, entryFor } from "../../support/log.js";
 import { mailManagement, mailOwners, type SupportMailKind } from "../../support/mail.js";
 import { scopeRoutes } from "../../support/scopes.js";
-import { authenticateSupport, openSession, sessionInfo } from "../../support/session.js";
+import { authenticateNamedSupport, authenticateSupport, openSession, sessionInfo, SUPPORT_SESSION_ID_PREFIX } from "../../support/session.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -116,14 +116,15 @@ async function askingOperators(sql: Tx): Promise<{ name: string; role: PlatformR
 
 let hooked = false;
 /**
- * Once per process: support sessions in Authorization on /v1/admin (never the cookie), and the end of an operator's
- * grants and sessions in the same transaction as the operator's removal, disabling or demotion. Both read only what
- * they are given (the server's services, the caller's transaction).
+ * Once per process: support sessions on /v1/admin, by their token in Authorization or named by a tab on the operator's own
+ * cookie session, and the end of an operator's grants and sessions in the same transaction as the operator's removal,
+ * disabling or demotion. All read only what they are given (the server's services, the caller's transaction).
  */
 function hookOnce(): void {
   if (hooked) return;
   hooked = true;
   registerAdminBearer(SUPPORT_SESSION_PREFIX, (s, token) => authenticateSupport(s.sql, token, s.cfg, s.cfg.SUPPORT_ACCESS));
+  registerNamedSession(SUPPORT_SESSION_ID_PREFIX, (s, id, cookie) => authenticateNamedSupport(s.sql, id, cookie, s.cfg, s.cfg.SUPPORT_ACCESS));
   onOperatorEnded(async (tx, operatorId, reason) => {
     for (const g of await endOperatorSupport(tx, operatorId, `operator_${reason}`)) await logEnded(tx, g);
   });
@@ -273,12 +274,25 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(toGrant(g));
     });
 
+  /**
+   * What the operator's page gets: a token only when their own session is in Authorization. On the browser's cookie the
+   * page gets the session's name; the token made for the row is dropped here, so nothing that opens it leaves the server.
+   */
+  const started = async (op: Pick<PlatformActor, "session">, opened: { token: string; expiresAt: Date; id: string }, grantId: string): Promise<SupportSessionStarted> => ({
+    ...(op.session?.kind === "cookie" ? {} : { token: opened.token }),
+    session: opened.id,
+    expiresAt: opened.expiresAt.toISOString(),
+    grant: toGrant((await getGrant(sql, grantId))!),
+  });
+
   route(app, {
       method: "post", path: "/v1/platform/support-grants/{id}/enter", confirm: { action: "platform.support", when: "always" }, tag: P,
       summary: "Enter the customer's console with an active grant",
       description:
         "Opens a support session: a bearer token (`ga_sp_…`, shown once) for the customer's `/v1/admin`, within the grant's scope, until the " +
-        "grant ends or your own session does, whichever is first. Only the grant's own operator, on their own session. Leave with " +
+        "grant ends or your own session does, whichever is first. Called on your session in the browser's cookie (the new console), there is no " +
+        "`token`: the customer's tab names `session` in `x-m-ai-a-session` beside that cookie, and the name alone opens nothing (`401 support_ended`). " +
+        "Only the grant's own operator, on their own session. Leave with " +
         "POST /v1/admin/logout inside the session (the operator's own session stays). " + SCOPES_TEXT,
       auth: "platform", permission: "platform:support", response: { status: 201, schema: SupportSessionStarted },
     },
@@ -294,7 +308,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         return { grant: g, opened: session };
       });
       mail("started", grant);
-      return c.json({ token: opened.token, expiresAt: opened.expiresAt.toISOString(), grant: toGrant((await getGrant(sql, grant.id))!) }, 201);
+      return c.json(await started(op, opened, grant.id), 201);
     });
 
   route(app, {
@@ -370,7 +384,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         return { grant: g, opened: session };
       });
       mail("started", grant);
-      return c.json({ token: opened.token, expiresAt: opened.expiresAt.toISOString(), grant: toGrant((await getGrant(sql, grant.id))!) }, 201);
+      return c.json(await started(op, opened, grant.id), 201);
     });
 
   // ------------------------------------------------------------------ the customer's side

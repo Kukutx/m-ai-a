@@ -68,7 +68,7 @@ export function Topics({ days }: { days: number }) {
             {t("Topics")}
           </CardTitle>
           {can("knowledge:write") ? (
-            <Button ref={start} type="button" disabled={busy || reports.isPending} onClick={() => analyze.mutate()}>
+            <Button ref={start} type="button" wrap disabled={busy || reports.isPending} onClick={() => analyze.mutate()}>
               {busy ? <Spinner aria-hidden="true" /> : null}
               {busy ? t("Analyzing…") : t("Analyze the last {0} days", days)}
             </Button>

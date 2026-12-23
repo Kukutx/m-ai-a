@@ -6,7 +6,6 @@
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
 import type { Me } from "@m-ai-a/protocol";
-import { Button } from "@m-ai-a/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@m-ai-a/ui/components/dropdown-menu";
+import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import {
   Sidebar,
@@ -164,9 +164,9 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
       <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-1" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
       <FrameBarLogo frame={frame} />
-      <Button id={HELP_BUTTON} type="button" variant="ghost" size="icon" className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-label={t("Help")} title={t("Help")} aria-expanded={help} onClick={onHelp}>
+      <IconButton id={HELP_BUTTON} name={t("Help")} className="pointer-coarse:-mx-1.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-expanded={help} onClick={onHelp}>
         <HelpIcon className="size-4.5" aria-hidden="true" />
-      </Button>
+      </IconButton>
     </header>
   );
 }

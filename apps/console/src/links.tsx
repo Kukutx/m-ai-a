@@ -9,7 +9,6 @@ import { Link } from "@tanstack/react-router";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { PERIODS, type Period } from "./period";
-import { bridgeSignedIn } from "./session/api";
 import { useSession } from "./session/session";
 import { findPage, type Page } from "./shell/nav";
 
@@ -76,12 +75,6 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
   );
 });
 
-/**
- * Whether the classic console opens signed in as this one: the session is in the browser's cookie. While it is kept in
- * this page alone (session/api.ts's bridge), a classic page opens in a new tab, or going there would sign the person out.
- */
-const sharedSession = (): boolean => !bridgeSignedIn();
-
 /** Whether an entry leaves for the classic console: a page not built here yet, but never inside a support session. */
 export function useLeaves(): (page: Page) => boolean {
   const { state } = useSession();
@@ -109,7 +102,7 @@ export function EntryLink({ page, folded = false, children, ...rest }: EntryLink
     );
   }
   return (
-    <a {...rest} href={classicHref({ pageId: page.id })} {...(sharedSession() ? {} : { target: "_blank", rel: "noopener" })} title={folded ? undefined : t(LEAVES)}>
+    <a {...rest} href={classicHref({ pageId: page.id })} title={folded ? undefined : t(LEAVES)}>
       {/* First in the text and last in the row: the entry's name stays the row's last word. */}
       {folded ? null : <ArrowUpRight data-slot="sidebar-menu-sign" className="order-last ms-auto size-3.5! opacity-(--menu-words,1)" aria-hidden="true" />}
       {children}

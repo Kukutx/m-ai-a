@@ -43,6 +43,8 @@ html:has(.signin-page) body[data-scroll-locked] {
 }
 
 .signin-page {
+  /* What a finger presses is as tall as in the classic sign-in, which grows it with the text. */
+  --target-touch: 2.75rem;
   position: relative;
   display: grid;
   min-height: 100vh;

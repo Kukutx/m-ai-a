@@ -52,10 +52,11 @@ export const consoleShape = {
   /** The smallest a control can be, at any density: 24 CSS px at 100 % text (WCAG 2.5.8). */
   targetMin: "1.5rem",
   /**
-   * How tall a row or a segment is on a touch screen (menu items, tabs, the side menu's entries): 44 CSS px at 100 %
-   * text, as Apple's 44 pt and Material's 48 dp. Buttons keep their size there (the kit's touch-target, styles.css).
+   * The room of a finger on a touch screen (buttons, fields, rows, segments): 44 CSS px, as Apple's 44 pt and Material's
+   * 48 dp. A finger does not grow with the text, so it is no more at a larger text size, only never less than the
+   * controls themselves (2.25rem).
    */
-  targetTouch: "2.75rem",
+  targetTouch: "max(44px, 2.25rem)",
   /**
    * The side menu: open, folded to its icons, and as a drawer on phones (at most 85 % of the screen there). Its edge is
    * pulled between `least` and `most`, in a window under 80rem up to a quarter of it (packages/ui/src/lib/menu-width.ts).

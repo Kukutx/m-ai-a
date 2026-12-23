@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../src/components/ui/dialog";
+import { RowAction, RowActions, RowMenu } from "../src/components/ui/row-actions";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../src/components/ui/sheet";
 
 afterEach(cleanup);
@@ -97,6 +98,85 @@ describe("focus after a dialog closes", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(button("Cancel"));
     await waitFor(() => expect(document.activeElement).toBe(button("Actions")));
+  });
+
+  it("stays in the row when its menu went with the last thing to do there: on what the row says is done", async () => {
+    function Row() {
+      const [open, setOpen] = React.useState(false);
+      const [done, setDone] = React.useState<string | null>(null);
+      return (
+        <main>
+          <h1 tabIndex={-1}>Page</h1>
+          <RowActions>
+            <RowAction action="edit" name="Write" />
+            <RowAction action="suggest" name="Suggest" done={done} />
+            <RowMenu label="More" actions={done ? [] : [{ id: "suggest", action: "suggest", name: "Suggest", onSelect: () => setOpen(true) }]} />
+          </RowActions>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Suggest</DialogTitle>
+              <DialogDescription>The question.</DialogDescription>
+              <button
+                onClick={() => {
+                  setDone("Suggested");
+                  setOpen(false);
+                }}
+              >
+                Add
+              </button>
+            </DialogContent>
+          </Dialog>
+        </main>
+      );
+    }
+    render(<Row />);
+    button("More").focus();
+    fireEvent.keyDown(button("More"), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Suggest" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    await waitFor(() => expect(document.activeElement).toBe(button("Suggested")));
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  });
+
+  it("goes to what the row says is done beside its actions, not to the button left there", async () => {
+    function Reply() {
+      const [open, setOpen] = React.useState(false);
+      const [done, setDone] = React.useState(false);
+      return (
+        <main>
+          <h1 tabIndex={-1}>Page</h1>
+          <div>
+            {done ? (
+              <span data-done="" tabIndex={-1}>
+                Corrected
+              </span>
+            ) : null}
+            <RowActions>
+              {done ? null : <RowAction action="edit" name="Correct" onClick={() => setOpen(true)} />}
+              <RowAction action="see" name="See" />
+            </RowActions>
+          </div>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Correct</DialogTitle>
+              <DialogDescription>The answer.</DialogDescription>
+              <button
+                onClick={() => {
+                  setDone(true);
+                  setOpen(false);
+                }}
+              >
+                Save
+              </button>
+            </DialogContent>
+          </Dialog>
+        </main>
+      );
+    }
+    render(<Reply />);
+    open("Correct");
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Corrected")));
   });
 
   it("stays where the closing moved it", async () => {

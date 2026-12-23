@@ -14,7 +14,7 @@ async function setFrame(request, enabled) {
   const res = await request.fetch(`${origin}/v1/admin/settings/console-frame`, { method: "PATCH", headers: { authorization: `Bearer ${key()}`, origin }, data: { enabled } });
   expect(res.status(), await res.text()).toBe(200);
 }
-/** `choice`: what is kept in the browser from another time (a page loaded again signs the key out). */
+/** `choice`: what is kept in the browser from another time. */
 async function signIn(page, choice) {
   await page.goto(`${origin}/console/overview`);
   if (choice) {
