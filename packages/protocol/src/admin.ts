@@ -652,7 +652,7 @@ export const TeamEvent = z.object({
   /** With `chosen`: the group proposed then, if any. */
   proposedTeamId: Id.nullable(),
   actor: z.object({ id: Id.nullable(), name: z.string() }).nullable(),
-  /** With `passed` and `returned`: the person it was passed to, or who had it. */
+  /** With `passed` and `returned`: the person it was passed to, or who had it (a person's or a key's id). */
   to: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
   note: z.string().nullable(),
   at: Timestamp,
@@ -2964,9 +2964,10 @@ export const AdminConversation = z.object({
    */
   requestNumber: z.number().int().positive().nullable().optional(),
   /**
-   * While a person handles it: since when the visitor has waited for an answer of the team, their oldest message
-   * after the team's last one, or the request when nobody has written since; the greeting a take-over sends by itself is no
-   * answer. null: the team wrote last. Null in other states.
+   * While a person handles it: since when the visitor has waited for an answer, from the request until the team answers
+   * it, then from their oldest message nobody has answered. A move, a pass or a return to the queue does not start it
+   * again; the greeting a take-over sends by itself is no answer; what was asked before the request was last closed no
+   * longer waits. null: nothing waits. Null in other states.
    */
   unansweredSince: Timestamp.nullable().optional(),
   /**

@@ -62,9 +62,9 @@ export async function returnLeftRequests(deps: { sql: Sql; bus: ConversationEven
       FOR NO KEY UPDATE OF c SKIP LOCKED`;
     if (!found.length) return [];
     // Read again now that they are held: one taken over in between has somebody.
-    const rows = await tx<(ConversationRow & { was: string | null; quiet: boolean })[]>`
+    const rows = await tx<(ConversationRow & { was: string | null; was_id: string | null; quiet: boolean })[]>`
       WITH left_ones AS (
-        SELECT c.id, c.assignee_name AS was,
+        SELECT c.id, c.assignee_name AS was, coalesce(c.assignee_id, c.assignee_key_id) AS was_id,
           GREATEST(c.assigned_at, (SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id)) < now() - make_interval(hours => ${QUIET_HOURS}) AS quiet
         FROM conversations c WHERE c.id = ANY(${found.map((f) => f.id)}) AND ${nobodyLeft(tx)}
       )
@@ -75,14 +75,14 @@ export async function returnLeftRequests(deps: { sql: Sql; bus: ConversationEven
         handoff_notified_at = CASE WHEN l.quiet THEN handoff_notified_at ELSE now() END,
         updated_at = CASE WHEN l.quiet THEN updated_at ELSE now() END
       FROM left_ones l WHERE conversations.id = l.id
-      RETURNING conversations.*, l.was, l.quiet, ${tx.unsafe(teamColumn("conversations"))}`;
+      RETURNING conversations.*, l.was, l.was_id, l.quiet, ${tx.unsafe(teamColumn("conversations"))}`;
     for (const r of rows) {
       await endWait(tx, r.id);
-      await logTeamEvent(tx, { tenantId: r.tenant_id, conversationId: r.id, kind: "returned", team: r.team ?? null, to: { id: null, name: r.was ?? "" } });
+      await logTeamEvent(tx, { tenantId: r.tenant_id, conversationId: r.id, kind: "returned", team: r.team ?? null, to: { id: r.was_id, name: r.was ?? "" } });
       await recordAudit(tx, {
         tenant_id: r.tenant_id, actor_type: "system", actor_id: null, actor_name: "inbox", action: "conversations.release", method: "POST",
         route: "/v1/admin/conversations/:id/release", target_type: "conversations", target_id: r.id, status: 200, ip: null, user_agent: null,
-        request_id: null, trace_id: null, changes: { resolve: false, reason: "whoever had it may no longer answer" },
+        request_id: null, trace_id: null, changes: { resolve: false, reason: "whoever had it may no longer answer", hadBy: r.was_id },
       });
     }
     return rows;

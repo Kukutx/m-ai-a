@@ -11,6 +11,9 @@ import { badRequest, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
+/** Notes one person or key may write in ten minutes: far above what work needs, each may alert twenty colleagues. */
+const NOTES = { limit: 120, seconds: 600 };
+
 export function noteRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
   const A = "Admin: inbox";
@@ -35,7 +38,7 @@ export function noteRoutes(app: Hono<AppEnv>, s: Services): void {
         "At any time, whoever has the request and also without one; it changes nothing else. `mentionIds` names colleagues who may answer on the " +
         "conversation's site (GET …/colleagues; 400 `person_cannot_answer` for others): each is alerted that a note names them, never with its text, and " +
         "their list marks the conversation (`mentioned`) until their console has shown it. An assistant that masks personal data masks it in notes too. The " +
-        "audit log keeps the note's length, not its text. Deleted with the conversation.",
+        "audit log keeps the note's length, not its text. Deleted with the conversation. At most 120 in ten minutes for each person or key, then 429 with `Retry-After`.",
       auth: "admin", body: ConversationNoteInput, response: { status: 201, schema: ConversationNote },
     },
     async (c, { body }) => {
@@ -46,19 +49,23 @@ export function noteRoutes(app: Hono<AppEnv>, s: Services): void {
         const may = new Set(await eligibleUsers(sql, conv));
         if (body.mentionIds.some((id) => !may.has(id))) throw badRequest("a note names only people who may answer on this site", { reason: "person_cannot_answer" });
       }
+      await s.limiter.hit(`note:by:${actor.id}`, NOTES.limit, NOTES.seconds);
       const note = await addNote(sql, conv, { id: actor.id, name: actor.name?.trim() || actor.email || actor.id }, body, can(actor, "config:write"));
+      if (!note) throw notFound("conversation");
       if (note.mentions.some((m) => m.id !== actor.id)) await queueOperatorAlert(sql, conv, "mention", s.log, { noteId: note.id, except: actor.id });
       return c.json(note, 201);
     });
 
   route(app, {
       method: "delete", path: "/v1/admin/conversations/{id}/notes/{noteId}", tag: A, summary: "Delete a note",
-      description: "One's own; anybody's for those who change the settings. 404 for another's.",
+      description: "One's own; anybody's for those who change the settings. 404 for another's. The audit log says of which conversation it was and who had written it (`author`, their id).",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {
       const actor = c.get("actor");
-      if (!(await deleteNote(sql, c.get("tenantId"), param(c, "id"), param(c, "noteId"), can(actor, "config:write") ? null : actor.id))) throw notFound("note");
+      const author = await deleteNote(sql, c.get("tenantId"), param(c, "id"), param(c, "noteId"), can(actor, "config:write") ? null : actor.id);
+      if (author === null) throw notFound("note");
+      c.set("auditChanges", { conversationId: param(c, "id"), author });
       return c.body(null, 204);
     });
 }

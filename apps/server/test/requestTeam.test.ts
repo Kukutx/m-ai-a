@@ -20,6 +20,7 @@ import { returnLeftRequests } from "../src/inbox/leavers.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { expireWaits } from "../src/runs/handoffWaits.js";
 import { createServices } from "../src/services.js";
 import { browser } from "./fixtures/browserPush.js";
@@ -28,6 +29,23 @@ const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.example.org";
 /** What only colleagues may read: looked for in everything that leaves the team. */
 const SECRET = "ZAFFERANO";
+
+/** Goes on answering until somebody stops it. */
+class EndlessModel implements ChatModel {
+  readonly id = "endless";
+  readonly provider = "test";
+  readonly model = "endless";
+  available() {
+    return true;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    for (let i = 0; i < 400; i++) {
+      if (req.signal.aborted) throw req.signal.reason;
+      yield { type: "text", text: `parte${i} ` };
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+}
 
 describe("a request's number as people write it", () => {
   it("is found with and without a sign before it, and nothing else is one", () => {
@@ -141,6 +159,7 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
     await migrate(sql);
     const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assist.example.org", DEFAULT_LANGUAGE: "it", HANDOFFS_PER_HOUR_IP: "10000", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    models.register(new EndlessModel(), ["endless"]);
     s = createServices(cfg, { sql, log, models });
     await s.bus.listen();
     app = createApp(s);
@@ -393,6 +412,13 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       await told();
       await closes(anna, w.conv);
       expect(await told()).toEqual([]);
+      // Moved to a group by a colleague: told as well.
+      const team = await admin("POST", "/teams", { name: "Anagrafe", description: "", hours: null, contacts: null, memberIds: [carla.id] }, 201);
+      const y = await inCharge(anna);
+      await told();
+      await admin("POST", `/conversations/${y.conv}/transfer`, { teamId: team.id }, 200, bruno.token);
+      expect((await told()).filter((a) => a.kind === "taken").map((a) => [a.who, a.conversationId])).toEqual([["Anna", y.conv]]);
+      await admin("DELETE", `/teams/${team.id}`, undefined, 204);
       // Taken back before the alert went: it does not say that it is theirs.
       const x = await inCharge(anna);
       await told();
@@ -422,6 +448,32 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       expect(await shown(v.conv)).toMatchObject({ mode: "human", assignee: { id: anna.id } });
     });
 
+    it("while the assistant is answering: that answer stops", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await request();
+      await admin("PATCH", `/assistants/${org.assistantId}`, { modelAlias: "endless" });
+      try {
+        const { run } = await json(req("POST", `/v1/conversations/${v.conv}/runs`, v.token, { content: "Che orari avete?" }), 202);
+        const status = async () => (await sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${run.id}`)[0]!.status;
+        await expect.poll(status).toBe("running");
+        await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+        await expect.poll(status, { timeout: 5000 }).toBe("cancelled");
+      } finally {
+        await admin("PATCH", `/assistants/${org.assistantId}`, { modelAlias: "standard" });
+      }
+    });
+
+    it("the row says it was passed only while it is that person's by that pass", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await inCharge(anna);
+      await admin("POST", `/conversations/${v.conv}/transfer`, { userId: bruno.id }, 200, anna.token);
+      expect((await shown(v.conv)).passed).toMatchObject({ by: "Anna" });
+      // Handed back, and taken by the same person: theirs by themselves.
+      await admin("POST", `/conversations/${v.conv}/release`, { resolve: false, ifAssignment: (await shown(v.conv)).assignment }, 200, bruno.token);
+      expect((await admin("POST", `/conversations/${v.conv}/assign`, {}, 200, bruno.token)).passed).toBeUndefined();
+      expect((await listed(v.conv, bruno.token))!.passed).toBeUndefined();
+    });
+
     it("«No reminder»: nobody is told that it is not open; the row still says so", async () => {
       const [anna, bruno] = [await person("Anna"), await person("Bruno")];
       for (const p of [anna, bruno]) await computer(p);
@@ -446,7 +498,12 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
         await leave(who.id);
         expect(await returnLeftRequests({ sql, bus: s.bus, log })).toBe(1);
         expect(await shown(v.conv)).toMatchObject({ mode: "assistant", assignee: null });
-        expect((await admin("GET", `/conversations/${v.conv}/teams`)).map((e: { kind: string; to?: { name: string } }) => [e.kind, e.to?.name])).toEqual([["passed", who.name], ["returned", who.name]]);
+        expect((await admin("GET", `/conversations/${v.conv}/teams`)).map((e: { kind: string; to?: { id: string | null; name: string } }) => [e.kind, e.to?.name, e.to?.id])).toEqual([
+          ["passed", who.name, who.id],
+          // By id too, as two people may have one name; a removed person has none.
+          ["returned", who.name, who === bruno ? bruno.id : null],
+        ]);
+        expect((await audit(v.conv)).find((e) => e.action === "conversations.release")!.changes).toMatchObject({ resolve: false, hadBy: who === bruno ? bruno.id : null });
       }
     });
 
@@ -458,6 +515,8 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       await sql`UPDATE console_sessions SET last_seen_at = now() - interval '3 hours' WHERE user_id = ${anna.id}`;
       const v = await inCharge(bruno);
       await inCharge(bruno);
+      // Not one that earlier versions closed without taking it from who had it.
+      await sql`UPDATE conversations SET mode = 'assistant', handoff_resolved_at = now() WHERE id = ${(await inCharge(bruno)).conv}`;
       expect(await admin("GET", `/conversations/${v.conv}/colleagues`)).toEqual([
         { id: carla.id, name: "Carla", state: "available", handling: 0 },
         { id: bruno.id, name: "Bruno", state: "away", handling: 2 },
@@ -528,6 +587,14 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       const notes = async (conv: string, format = "ndjson") =>
         (await req("GET", `/v1/admin/conversations/export?format=${format}&subjectId=${encodeURIComponent((await shown(conv)).subjectId)}`, org.key)).headers.get("internal-notes");
       expect([await notes(v.conv), await notes(v.conv, "csv"), await notes(w.conv), await notes((await request()).conv)]).toEqual(["2", "2", "1", "0"]);
+      // Those on the sites the caller works on.
+      const second = await request(sites.second);
+      await admin("POST", `/conversations/${second.conv}/notes`, { content: "Sentito al telefono" }, 201, anna.token);
+      await sql`UPDATE conversations SET subject_id = (SELECT subject_id FROM conversations WHERE id = ${v.conv}) WHERE id = ${second.conv}`;
+      const limited = await person("Lina", "analyst", { sites: [org.widgetId] });
+      const about = async (token: string) =>
+        (await req("GET", `/v1/admin/conversations/export?format=ndjson&subjectId=${encodeURIComponent((await shown(v.conv)).subjectId)}`, token)).headers.get("internal-notes");
+      expect([await about(org.key), await about(limited.token)]).toEqual(["3", "2"]);
       // Only for one visitor's data.
       expect((await req("GET", "/v1/admin/conversations/export?days=30", org.key)).headers.get("internal-notes")).toBeNull();
     });
@@ -554,6 +621,42 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       await admin("DELETE", `/conversations/${v.conv}/notes/${second.id}`, undefined, 204, anna.token);
       expect(await told()).toEqual([]);
       expect((await listed(v.conv, carla.token))!.mentioned).toBeUndefined();
+      // Somebody who may no longer answer when the alert goes is not told.
+      await admin("POST", `/conversations/${v.conv}/notes`, { content: "E voi?", mentionIds: [bruno.id, carla.id] }, 201, anna.token);
+      await admin("PATCH", `/users/${carla.id}`, { role: "viewer" });
+      expect((await told()).map((a) => [a.who, a.kind])).toEqual([["Bruno", "mention"]]);
+    });
+
+    it("beside a conversation being deleted: not there any more, never a server error", async () => {
+      const v = await request();
+      let commit!: () => void;
+      const held = new Promise<void>((ok) => (commit = ok));
+      let deleted!: () => void;
+      const started = new Promise<void>((ok) => (deleted = ok));
+      const deletion = sql.begin(async (tx) => {
+        await tx`DELETE FROM conversations WHERE id = ${v.conv}`;
+        deleted();
+        await held;
+      });
+      await started;
+      const writing = json(req("POST", `/v1/admin/conversations/${v.conv}/notes`, org.key, { content: "una" }), 404);
+      await new Promise((ok) => setTimeout(ok, 300));
+      commit();
+      await deletion;
+      expect((await writing).error.code).toBe("not_found");
+    });
+
+    it("as many as work needs: 120 in ten minutes for each person, then the time to wait", async () => {
+      const [anna, bruno] = [await person("Anna"), await person("Bruno")];
+      const v = await request();
+      const path = `/v1/admin/conversations/${v.conv}/notes`;
+      for (let i = 0; i < 120; i++) await s.limiter.hit(`note:by:${anna.id}`, 120, 600);
+      const refused = await req("POST", path, anna.token, { content: "ancora" });
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+      // A colleague writes all the same.
+      await json(req("POST", path, bruno.token, { content: "una" }), 201);
+      expect(await admin("GET", `/conversations/${v.conv}/notes`)).toHaveLength(1);
     });
 
     it("mask personal data when the assistant does, and hold at most 2000 characters", async () => {
@@ -593,6 +696,11 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       await admin("DELETE", `${path}/${one.id}`, undefined, 204, anna.token);
       await admin("DELETE", `${path}/${two.id}`, undefined, 204, boss.token);
       expect(await admin("GET", path)).toEqual([]);
+      // The log says of which conversation each was, and whose.
+      expect((await sql`SELECT target_id, actor_id, changes FROM audit_log WHERE action = 'notes.delete' AND target_id IN ${sql([one.id, two.id])} ORDER BY at, id`).map((r) => ({ ...r }))).toEqual([
+        { target_id: one.id, actor_id: anna.id, changes: { conversationId: v.conv, author: anna.id } },
+        { target_id: two.id, actor_id: boss.id, changes: { conversationId: v.conv, author: anna.id } },
+      ]);
       // A removed person's notes stay, under their name.
       await admin("POST", path, { content: "quattro", mentionIds: [bruno.id] }, 201, anna.token);
       await admin("DELETE", `/users/${anna.id}`, undefined, 204);
@@ -621,6 +729,91 @@ describe.skipIf(!DB)("a team that answers people (postgres)", { timeout: 60_000 
       expect((await shown(v.conv)).unansweredSince).toBe(since);
       await closes(bruno, v.conv);
       expect((await shown(v.conv)).unansweredSince).toBeNull();
+    });
+
+    describe("since when the visitor waits, whatever happened to the request", () => {
+      type V = { token: string; conv: string };
+      let anna: Person;
+      let bruno: Person;
+      let teamId: string;
+      beforeEach(async () => {
+        [anna, bruno] = [await person("Anna"), await person("Bruno")];
+        teamId = (await admin("POST", "/teams", { name: `Ufficio ${Math.random()}`, description: "", hours: null, contacts: null, memberIds: [anna.id, bruno.id] }, 201)).id;
+        return async () => void (await admin("DELETE", `/teams/${teamId}`, undefined, 204));
+      });
+      /** `hours` go by: everything about the conversation is that much older. */
+      const later = async (conv: string, hours: number) => {
+        const back = (table: string, key: string, ...columns: string[]) =>
+          sql.unsafe(`UPDATE ${table} SET ${columns.map((c) => `${c} = ${c} - interval '${hours} hours'`).join(", ")} WHERE ${key} = $1`, [conv]);
+        await back("messages", "conversation_id", "created_at");
+        await back("request_numbers", "conversation_id", "closed_at");
+        await back("team_events", "conversation_id", "created_at");
+        await back("handoff_waits", "conversation_id", "requested_at", "expires_at");
+        await back("conversations", "id", "handoff_at", "handoff_asked_at", "handoff_notified_at", "handoff_transferred_at", "handoff_released_at", "handoff_resolved_at",
+          "handoff_expired_at", "handoff_cancelled_at", "handoff_wait_ended_at", "assigned_at");
+      };
+      const assistantAnswers = async (v: V) => {
+        const { run } = await json(req("POST", `/v1/conversations/${v.conv}/runs`, v.token, { content: "Che orari avete?" }), 202);
+        await expect.poll(async () => (await sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${run.id}`)[0]!.status, { timeout: 10_000 }).toBe("completed");
+      };
+      const release = async (v: V, resolve: boolean) => void (await admin("POST", `/conversations/${v.conv}/release`, { resolve }));
+      let holder: Person;
+      const takes = (v: V, who: Person) => admin("POST", `/conversations/${v.conv}/assign`, {}, 200, (holder = who).token);
+      /** What can happen; a number: that many hours go by. */
+      const steps: Record<string, (v: V) => Promise<unknown>> = {
+        asks: ask,
+        "Anna takes it": (v) => takes(v, anna),
+        "Bruno takes it": (v) => takes(v, bruno),
+        "the team answers": (v) => admin("POST", `/conversations/${v.conv}/reply`, { content: "Ecco" }, 201, holder.token),
+        "the visitor writes": (v) => says(v, "E il modulo?"),
+        "the assistant answers": assistantAnswers,
+        "moved to a group": (v) => admin("POST", `/conversations/${v.conv}/transfer`, { teamId }),
+        "moved to the general queue": (v) => admin("POST", `/conversations/${v.conv}/transfer`, { teamId: null }),
+        "Anna may no longer answer": async () => {
+          await admin("PATCH", `/users/${anna.id}`, { disabled: true });
+          expect(await returnLeftRequests({ sql, bus: s.bus, log })).toBe(1);
+        },
+        "handed back": (v) => release(v, false),
+        closed: (v) => release(v, true),
+        "the visitor gives up": (v) => json(req("POST", `/v1/conversations/${v.conv}/handoff/cancel`, v.token, {}), 200),
+        "nobody comes in time": async (v) => {
+          await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${v.conv}`;
+          await expireWaits({ sql, bus: s.bus, log });
+          expect((await shown(v.conv)).handoffEnded).toBe("expired");
+        },
+      };
+      const answered = ["asks", "Anna takes it", "the team answers"];
+      const writtenAgain = [...answered, "the visitor writes", 3];
+      it.each<[string, (string | number)[], number | null]>([
+        ["from the request, whatever the assistant says meanwhile", ["asks", 1, "the assistant answers", 1, "Anna takes it"], 2],
+        ["after the team's answer, from the visitor's oldest message", [...writtenAgain, "the visitor writes", 1], 4],
+        ["moved to a group: still from that message", [...writtenAgain, "moved to a group", 1, "Bruno takes it"], 4],
+        ["back in its queue by itself: still from that message", [...writtenAgain, "Anna may no longer answer", 1, "Bruno takes it"], 4],
+        ["moved before anybody answered: still from the request", ["asks", 2, "Anna takes it", 1, "moved to a group", 1, "Bruno takes it"], 4],
+        ["moved again while it waits: still from the request", ["asks", 2, "Anna takes it", 1, "moved to a group", 1, "moved to the general queue", 1, "Bruno takes it"], 5],
+        ["asked again after a hand-back, moved while it waits: from the new request", [...answered, "handed back", 5, "asks", 1, "moved to a group", 1, "Bruno takes it"], 2],
+        ["answered, then moved: from the move", ["asks", 2, "Anna takes it", "the team answers", 1, "moved to a group", 1, "Bruno takes it"], 1],
+        ["handed back and answered by the assistant: nobody waits", [...answered, "handed back", 1, "the assistant answers", 5, "Bruno takes it"], null],
+        ["handed back without a word, then answered by the assistant: nobody waits", ["asks", 1, "Anna takes it", "handed back", 1, "the assistant answers", 5, "Bruno takes it"], null],
+        ["handed back without a word: from the request", ["asks", 1, "Anna takes it", "handed back", 1, "Bruno takes it"], 2],
+        ["closed, the assistant answered since: nobody waits", [...answered, "closed", 48, "the assistant answers", 240, "Bruno takes it"], null],
+        ["closed after a thank you: nobody waits", [...answered, "the visitor writes", "closed", 48, "Bruno takes it"], null],
+        ["closed without an answer: nobody waits", ["asks", "Anna takes it", "closed", 48, "Bruno takes it"], null],
+        ["closed, joined again, the visitor writes: from that message", ["asks", "Anna takes it", "closed", 48, "Bruno takes it", "the visitor writes", 1], 1],
+        ["closed, joined again and moved: from the move", ["asks", "Anna takes it", "closed", 48, "Bruno takes it", 2, "moved to a group", 1, "Anna takes it"], 1],
+        ["closed after a thank you and asked for again: from the new request", [...answered, "the visitor writes", "closed", 30, "asks", 1, "Bruno takes it"], 1],
+        ["given up: nobody waits", ["asks", 1, "the visitor gives up", 1, "Bruno takes it"], null],
+        ["nobody came in time: from the request", ["asks", 1, "nobody comes in time", 1, "Bruno takes it"], 2],
+        ["joined unasked: nobody waits", ["the assistant answers", 2, "Anna takes it"], null],
+        ["joined unasked, the visitor writes: from that message", ["the assistant answers", 2, "Anna takes it", "the visitor writes", 1], 1],
+      ])("%s", async (_, what, hours) => {
+        const v = await conversation();
+        for (const w of what) await (typeof w === "number" ? later(v.conv, w) : steps[w]!(v));
+        const { mode, unansweredSince } = await shown(v.conv);
+        expect(mode).toBe("human");
+        expect(unansweredSince && Math.round((Date.now() - Date.parse(unansweredSince)) / 36e5)).toBe(hours);
+        expect((await listed(v.conv, org.key))!.unansweredSince).toBe(unansweredSince);
+      });
     });
 
     it("tells only the person who has it that there is something they have not read", async () => {

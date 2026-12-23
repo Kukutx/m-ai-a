@@ -27,7 +27,10 @@ CREATE TABLE IF NOT EXISTS request_counters (
 CREATE TABLE IF NOT EXISTS request_numbers (
   conversation_id text PRIMARY KEY,
   tenant_id       text NOT NULL,
-  number          integer NOT NULL
+  number          integer NOT NULL,
+  -- When it was closed, once a person joins again and nobody asked: conversations forgets it then, and what the visitor
+  -- wrote before is no longer waiting for an answer.
+  closed_at       timestamptz
 );
 
 -- The requests there are, oldest first, without holding anyone. Run again, an organization already counted keeps its

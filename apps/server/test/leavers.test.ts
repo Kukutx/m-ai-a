@@ -138,7 +138,7 @@ describe.skipIf(!DB)("requests of people who may no longer answer (postgres)", (
       expect((await updates(v.conv)).at(-1), what).toMatchObject({ mode: "assistant", handoffTransfer: { team: null } });
       // Once: the next round finds nothing.
       expect(await round(), what).toBe(0);
-      expect((await sql`SELECT changes FROM audit_log WHERE target_id = ${v.conv} AND actor_type = 'system' AND action = 'conversations.release'`).map((r) => r.changes)).toEqual([{ resolve: false, reason: "whoever had it may no longer answer" }]);
+      expect((await sql`SELECT changes FROM audit_log WHERE target_id = ${v.conv} AND actor_type = 'system' AND action = 'conversations.release'`).map((r) => r.changes)).toMatchObject([{ resolve: false, reason: "whoever had it may no longer answer" }]);
       await admin("POST", `/conversations/${v.conv}/release`, { resolve: true });
     }
   });
