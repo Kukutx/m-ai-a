@@ -4,7 +4,7 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, pageWidth, placeMenu, present, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, pageWidth, placeMenu, present, safely, showError, whenShown } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
@@ -19,6 +19,7 @@ import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onCh
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { mailReplyButton, mailReplyMark } from "./inboxMailReply.js";
 import { onIdentityChange } from "../lib/session.js";
+import { filterPanel } from "../lib/filters.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 import { loadMarkdown } from "../lib/markdown.js";
 import { followEvents } from "../lib/follow.js";
@@ -241,17 +242,6 @@ function focusWhenShown(el, done, tries = 60) {
     el.focus({ preventScroll: true });
     done();
   });
-}
-/** Runs `fn` once the page `el` is in takes the place of the one before, before it is painted. */
-function whenShown(el, fn) {
-  const page = el.closest(".page");
-  if (!page?.classList.contains("pending")) return fn();
-  const shown = new MutationObserver(() => {
-    if (page.classList.contains("pending")) return;
-    shown.disconnect();
-    fn();
-  });
-  shown.observe(page, { attributes: true, attributeFilter: ["class"] });
 }
 /**
  * A second press on the place of a button already pressed: a double press, or one made because nothing seemed to happen.
@@ -746,7 +736,7 @@ export async function inbox(main) {
       ? tx("Nobody is waiting. Requests appear here as soon as someone asks for a person.")
       : view.id === "unanswered"
         ? tx("Every request has been taken within {0} hours.", fmtNumber(hours))
-        : tx("Nothing here.");
+        : tx("No requests here.");
   // Nobody waits for the caller's groups (1.0.56), or nobody for that long, while others do elsewhere: said, with the way there.
   // The same in every view and with filters: an empty list says that only the caller's groups were looked at. «Mine» has
   // every request the caller handles, whatever its group, so nothing is left out there.
@@ -1127,37 +1117,8 @@ export async function inbox(main) {
     go({ ...change, c: null });
   };
   const filterCount = [site, assistant].filter(Boolean).length;
-  const filtersButton =
-    widgets.length > 1 || assistants.length > 1
-      ? h("button", {
-          class: `btn ghost ib-filters-btn${filterCount ? " on" : ""}`,
-          type: "button",
-          "aria-expanded": String(!filters.hidden),
-          text: filterCount ? tx("Filters ({0})", fmtNumber(filterCount)) : tx("Filters"),
-          onclick: () => showFilters(filters.hidden),
-        })
-      : null;
-  const showFilters = (open) => {
-    filters.hidden = !open;
-    filtersOpen = open;
-    filtersButton?.setAttribute("aria-expanded", String(open));
-  };
-  // A press that begins in the panel (a name selected with the mouse) is no click outside it, wherever it ends.
-  let pressedIn = false;
-  const pressFrom = (e) => (pressedIn = filters.contains(e.target));
-  const outsideFilters = (e) => {
-    if (!filters.isConnected) {
-      document.removeEventListener("click", outsideFilters, true);
-      document.removeEventListener("mousedown", pressFrom, true);
-      return document.removeEventListener("keydown", outsideFilters);
-    }
-    if (filters.hidden || filters.closest(".pending")) return;
-    if (e.target.closest?.("dialog")) return;
-    if (e.type === "click" ? filters.contains(e.target) || filtersButton?.contains(e.target) || (e.detail && pressedIn) : e.key !== "Escape" || e.defaultPrevented) return;
-    const inside = filters.contains(document.activeElement);
-    showFilters(false);
-    if (inside && e.type === "keydown") filtersButton?.focus({ preventScroll: true });
-  };
+  const filtersControl = filterPanel(filters, { count: filterCount, open: filtersOpen, onShow: (open) => (filtersOpen = open), cls: "ib-filters-btn" });
+  const filtersButton = widgets.length > 1 || assistants.length > 1 ? filtersControl.button : null;
   const listTitle = h("h2", { text: view.heading ?? view.label });
   const n = countOf(view);
   const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
@@ -1299,9 +1260,7 @@ export async function inbox(main) {
     true,
   );
   main.append(box);
-  document.addEventListener("mousedown", pressFrom, true);
-  document.addEventListener("click", outsideFilters, true);
-  document.addEventListener("keydown", outsideFilters);
+  filtersControl.listen();
   // What was chosen or typed on the page before: the focus stays there, and what was typed since goes on.
   const wanted = focusNext?.find && Date.now() - focusNext.at < 5000 ? focusNext : null;
   if (wanted)
