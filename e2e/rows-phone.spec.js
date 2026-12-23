@@ -177,7 +177,8 @@ test("in a dialog too, a row opens under its title: the dialog keeps its place",
   const sources = await rowSources(request);
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.route(/\/v1\/admin\/sources\/[^/]+\/documents\?/, (route) => route.fulfill({ json: ["Opening hours", "School canteen"].map((title, i) => ({ id: `doc_${i}`, title, url: null, chunkCount: 3, updatedAt: "2026-01-20T10:08:00Z" })) }));
+    const items = ["Opening hours", "School canteen"].map((title, i) => ({ id: `doc_${i}`, externalId: `doc_${i}`, title, url: null, updatedAt: "2026-01-20T10:08:00Z", addedAt: "2026-01-20T10:08:00Z", leftOut: null, folder: null, movedFrom: null, citedBy: null, lastCitedAt: null }));
+    await page.route(/\/v1\/admin\/sources\/[^/]+\/pages\?/, (route) => route.fulfill({ json: { items, total: 2, pages: 2, leftOut: 0, hasFolders: false, canChange: true, cited: null } }));
     // Only the list, so that the dialog is less tall than the screen.
     await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "dialog form{display:none!important}" }))));
     await signIn(page);
@@ -200,7 +201,7 @@ test("in a dialog too, a row opens under its title: the dialog keeps its place",
   }
 });
 
-test("a name that is a link keeps its link, and a wider screen shows the table as it was drawn", async ({ page, request }) => {
+test("a link in a row opens from the row, and a wider screen shows the table as it was drawn", async ({ page, request }) => {
   const sources = await rowSources(request);
   try {
     const put = await request.put(`/v1/admin/sources/${sources.manual.id}/documents`, { headers: headers(), data: { title: "Opening hours", url: "https://www.example.com/opening-hours", content: "Monday to Friday, 9 to 12." } });
@@ -215,11 +216,11 @@ test("a name that is a link keeps its link, and a wider screen shows the table a
     await expect(link).toHaveCount(0);
     await doc.locator("button.row-head").click();
     await expect(link).toHaveAttribute("href", "https://www.example.com/opening-hours");
-    await expect(link).toHaveText("www.example.com/opening-hours");
+    await expect(link).toHaveText("/opening-hours");
     await page.setViewportSize({ width: 1200, height: 844 });
     await expect(page.locator(".row-head, .row-fold, .row-plain, .row-said")).toHaveCount(0);
-    await expect(link).toHaveText("Opening hours");
-    await expect(doc.locator("td").first()).toHaveText("Opening hours");
+    await expect(link).toHaveText("/opening-hours");
+    await expect(doc.locator("td").first()).toHaveText("Opening hours/opening-hours");
   } finally {
     await sources.remove();
   }

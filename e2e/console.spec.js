@@ -1339,11 +1339,11 @@ test("accepts a shorter API list after showing what it removes", async ({ page, 
     delay = 3000;
     await dialog.getByRole("button", { name: "Accept and sync" }).click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    await expect(row.locator('td[data-label="Status"] .badge')).toHaveText(/^(queued|updating)$/);
+    await expect(row.locator('td[data-label="Status"] > .badge')).toHaveText(/^(queued|updating)$/);
     expect(await accept.count()).toBe(0);
     await expect(row.locator('td[data-label="Status"]')).not.toContainText("nothing was removed");
     await expect(row.locator('td[data-label="Documents"]')).toHaveText("2", { timeout: 20_000 });
-    await expect(row.locator('td[data-label="Status"] .badge')).toHaveText("up to date");
+    await expect(row.locator('td[data-label="Status"] > .badge')).toHaveText("up to date");
     await expect(accept).toHaveCount(0);
     expect(await read(id)).toMatchObject({ status: "succeeded", lastError: null, documentCount: 2, shorterList: null });
   } finally {
@@ -1429,7 +1429,7 @@ test("counts a refused API list in the singular and the plural, in the console's
         const row = p.locator("tr", { hasText: `Plurals ${key} ${stamp}` });
         const status = row.locator("td").nth(2);
         await expect(status).toContainText(line);
-        await status.locator("button").click();
+        await status.locator("button.status-line").click();
         const dialog = p.locator("dialog[open]");
         await expect(dialog.locator("p").first()).toContainText(headline);
         await expect(dialog).toContainText(count);
@@ -1579,10 +1579,10 @@ test("words a sitemap's shorter list and a read stopped at the page limit in the
       // The pages read in part, with the address of one of them, so that the site can be asked about that page.
       await expect(p.getByRole("row").filter({ hasText: services })).toContainText(`${t.cut}${t.one}${base}/servizi/`);
       // Synced, but not all of it: amber, as Overview says, not the green of a complete sync.
-      await expect(p.getByRole("row").filter({ hasText: news }).locator(".badge.warn")).toHaveText(t.badges[0]);
-      await expect(p.getByRole("row").filter({ hasText: held }).locator(".badge.warn")).toHaveText(t.badges[0]);
-      await expect(row.locator(".badge.warn")).toHaveText(t.badges[1]);
-      await expect(p.getByRole("row").filter({ hasText: services }).locator(".badge.warn")).toHaveText(t.badges[1]);
+      await expect(p.getByRole("row").filter({ hasText: news }).locator("td > .badge.warn")).toHaveText(t.badges[0]);
+      await expect(p.getByRole("row").filter({ hasText: held }).locator("td > .badge.warn")).toHaveText(t.badges[0]);
+      await expect(row.locator("td > .badge.warn")).toHaveText(t.badges[1]);
+      await expect(p.getByRole("row").filter({ hasText: services }).locator("td > .badge.warn")).toHaveText(t.badges[1]);
       if (lang === "it") {
         // Wide windows too: the lines under Status keep a reading width, and the names whole words (Arial, as on every machine).
         await p.addStyleTag({ content: "body{font-family:Arial,'Liberation Sans',sans-serif}" });
@@ -1641,7 +1641,7 @@ test("words a sitemap's shorter list and a read stopped at the page limit in the
     expect(await read(heldId)).toMatchObject({ status: "failed", shorterList: { items: 2 } });
     await openPage(page, "knowledge");
     await expect(page.getByRole("row").filter({ hasText: held }).locator(".badge.bad")).toHaveText("update failed");
-    await expect(page.getByRole("row").filter({ hasText: held }).locator(".badge.warn")).toHaveCount(0);
+    await expect(page.getByRole("row").filter({ hasText: held }).locator("td > .badge.warn")).toHaveCount(0);
 
     // Accepted after reading what it removes: the sitemap's own words, then exactly the four pages it no longer lists go.
     await openPage(page, "knowledge");
@@ -1660,7 +1660,7 @@ test("words a sitemap's shorter list and a read stopped at the page limit in the
     await page.reload();
     await openPage(page, "knowledge");
     await expect(page.getByRole("row").filter({ hasText: news }).locator(".badge.ok")).toHaveText("up to date");
-    await expect(page.getByRole("row").filter({ hasText: news }).locator(".badge.warn")).toHaveCount(0);
+    await expect(page.getByRole("row").filter({ hasText: news }).locator("td > .badge.warn")).toHaveCount(0);
     // One page read in part: its address alone, without "One of them".
     await withTestDatabase((sql) => sql`UPDATE knowledge_sources SET sync_state = jsonb_set(sync_state, '{partial,notes}', ${sql.json([{ code: "pages_cut", params: { count: 1, linked: 1, url: `${base}/servizi/albo` } }])}) WHERE id = ${servicesId}`);
     await page.reload();
