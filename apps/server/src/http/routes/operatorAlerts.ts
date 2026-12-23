@@ -151,7 +151,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
         "handles (with its `messageId` since 1.0.56 and the request's `requestNumber` since 1.0.58) and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). 1.0.58: `request` false for a message only, " +
         "which leaves the requests waiting, handled and closed as they were; a conversation deleted is told of too, and the stream ends within " +
-        "seconds when the caller's role or sites change. No text of the conversation. Each frame's " +
+        "seconds when the caller's role or sites change; the X-Stream-Rights header is another one then. No text of the conversation. Each frame's " +
         "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
         "(from the last 5 minutes at most). A change written earlier but seen later comes after newer ones: keep each `data.id` once. The server " +
         "closes the stream after a minute; reconnect to continue. 429 with more than " +
@@ -180,6 +180,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         let last = await resumeAfter(sql, ids.read(tenantId, c.req.header("last-event-id")), await newestEventId(sql));
         c.header("Cache-Control", "no-store");
         c.header("X-Accel-Buffering", "no");
+        c.header("X-Stream-Rights", ids.rights(tenantId, actor.role, scope));
         return streamSSE(c, async (stream) => {
           let wake: (() => void) | null = null;
           let dirty = false;

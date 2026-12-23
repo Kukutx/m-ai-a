@@ -17,6 +17,8 @@ const keys: (string | undefined)[] = [];
 let accepted: string | null = null;
 /** The next openings: a stream that stays open, where the test writes (`open`), or no network (`down`). */
 let net: "closes" | "open" | "down" = "closes";
+/** The mark of the role and the sites the server sees this person with (X-Stream-Rights); null: an older server. */
+let rights: string | null = null;
 const streams: { write: (text: string) => void; end: () => void; closed: boolean }[] = [];
 /** What the browser tells the page. */
 const heard = new Map<string, Set<() => void>>();
@@ -59,7 +61,7 @@ beforeAll(async () => {
         cancel: () => void (stream.closed = true),
       });
       if (frames.length) stream.write(frames.join(""));
-      return { ok: true, status: 200, body };
+      return { ok: true, status: 200, headers: new Headers(rights ? { "x-stream-rights": rights } : {}), body };
     }
     const body = frames.join("");
     return { ok: true, status: 200, body: new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(body)), c.close()) }) };
@@ -172,6 +174,7 @@ describe("the console's stream reader", () => {
       followed.stop();
       vi.useRealTimers();
       net = "closes";
+      rights = null;
       (document as unknown as { visibilityState: string }).visibilityState = "visible";
     });
     const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -191,25 +194,42 @@ describe("the console's stream reader", () => {
       return { f, told };
     };
 
-    it("closed by the server at the end of its minute, it goes on; closed before, anything may have changed", async () => {
+    it("goes on for the same role and sites; with others anything may have changed, however the last one ended", async () => {
+      rights = "a";
       const { told } = await start();
-      await pass(30_000);
-      streams[0]!.write(": keepalive\n\n");
-      await pass(29_000);
-      streams[0]!.end();
-      await pass(1000);
-      expect(streams).toHaveLength(2);
-      expect(told).toEqual(["open", "resumed"]);
-      // This person's sites or role changed: the server ends it (http/streamAccess.ts).
-      await pass(20_000);
-      streams[1]!.end();
-      await pass(1000);
-      expect(streams).toHaveLength(3);
-      expect(told).toEqual(["open", "resumed", "open"]);
+      /** The server closes it after `ms`, its whole minute or not, and it is opened again. */
+      const ends = async (ms: number) => {
+        const n = streams.length;
+        for (let at = 0; at < ms; at += 10_000) {
+          streams[n - 1]!.write(": keepalive\n\n");
+          await pass(Math.min(10_000, ms - at));
+        }
+        streams[n - 1]!.end();
+        await pass(1500);
+        expect(streams).toHaveLength(n + 1);
+        return told.at(-1);
+      };
+      expect(await ends(60_000)).toBe("resumed");
+      expect(await ends(20_000)).toBe("resumed");
+      // Changed in the last seconds of the minute, after the server looked last: the stream ends as always.
+      rights = "b";
+      expect(await ends(60_000)).toBe("open");
+      expect(await ends(60_000)).toBe("resumed");
+      // Changed, and the next one ends before a word of the server: the one after it says so.
+      rights = "c";
+      frames = [];
+      streams.at(-1)!.end();
+      await pass(1500);
+      expect(told.at(-1)).toBe("resumed");
+      frames = [": ready\nid: p1\n\n"];
+      await pass(5000);
+      streams.at(-1)!.end();
+      await pass(1500);
+      expect(told.at(-1)).toBe("open");
       // Closed by this side (silent), it goes on from where it was.
       await pass(47_000);
-      expect(streams).toHaveLength(4);
       expect(told.at(-1)).toBe("resumed");
+      expect(told.filter((x) => x === "open")).toHaveLength(3);
     });
 
     it("opened without a word from the server, it is not taken for one that goes on", async () => {

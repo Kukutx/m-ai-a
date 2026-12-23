@@ -575,10 +575,12 @@ export async function inbox(main) {
     if (team && !everyTeam) p.set("team", team);
     return p.toString();
   };
-  // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`).
+  // The counts beside the views; with only the caller's groups shown, those of every group too (`everywhere`). By the
+  // page itself (`background`) asked one after the other (readAgain).
   const readCounts = async (background = null) => {
     const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`, undefined, false, background).catch(() => null);
-    const [own, all] = await Promise.all([read(filterQuery()), team === "mine" ? read(filterQuery(true)) : null]);
+    const mine = read(filterQuery());
+    const [own, all] = await Promise.all([mine, team === "mine" ? (background ? mine.then((n) => n && read(filterQuery(true))) : read(filterQuery(true))) : null]);
     return own && { ...own, everywhere: all };
   };
   /** Whether every number had an answer. */
@@ -1584,15 +1586,17 @@ export async function inbox(main) {
   let above = [];
   /** New ones said to a screen reader already. */
   const announced = new Set();
+  /** Someone is at the rows, or at a question about them: a dialog over the page, their own action on its way. */
+  const atRows = () => handAt(list) || !!document.querySelector("dialog[open]") || own.acts > 0;
   /**
-   * The latest list takes its place. While someone's hand is at the rows none of them moves: what changed in a row shows
+   * The latest list takes its place. While someone is at the rows (atRows) none of them moves: what changed in a row shows
    * in it, one no longer in the list stays there, pale, and new ones come in only after the last; a button says how many
    * others there are. `asked`: the button, or «Load more».
    */
   const arrange = (asked) => {
     clearTimeout(arranging);
     if (!latest || !list.isConnected) return;
-    const free = asked === true || !handAt(list);
+    const free = asked === true || !atRows();
     if (!free && laid === latest) return void (arranging = setTimeout(arrange, HAND_LOOK));
     const fresh = keepOpen(latest.fresh);
     const now = new Map(fresh.map((c) => [c.id, c]));
@@ -1642,15 +1646,18 @@ export async function inbox(main) {
   };
   /** One round of the page's refresh (lib/live.js): the list, the numbers beside the views, the menu's and the title's, drawn at once. */
   const readAgain = async ({ at, all, request, ids, signal, current }) => {
-    // The number of requests waiting and those beside the views change with a request, not with a message in one.
-    const numbers = request ? readCounts({ signal }) : null;
     // «Mine» and «Active» hold what people handle: a request that is not in them changes them only with their number.
     const theirs = all || !request || (view.id !== "mine" && view.id !== "active") || items.some((c) => ids.has(c.id));
-    const rows = theirs ? readList({ signal }) : numbers.then((now) => (now && countOf(view, now) === countOf(view, listed) ? null : readList({ signal })));
+    // One thing asked at a time: every console reads at about the same moment, and holds one place on the server at most.
+    // The number of requests waiting and those beside the views change with a request, not with a message in one.
+    const list = theirs ? readList({ signal }) : null;
+    const numbers = request ? Promise.resolve(list).then(() => readCounts({ signal })) : null;
+    const rows = list ?? numbers.then((now) => (now && countOf(view, now) === countOf(view, listed) ? null : readList({ signal })));
     const lent = everyWaiting ? { at: Date.now(), items: rows.then((r) => (r.next ? null : r.fresh)), signal } : null;
     lent?.items.catch(() => {});
-    const number = request ? countSince(at, lent, true) : null;
     const read = Promise.all([rows, numbers]);
+    // The menu's number: from the list, when every request waiting is in it.
+    const number = !request ? null : lent ? countSince(at, lent, true) : read.then(() => countSince(at, null, true), () => {});
     if (request) showWith(Promise.allSettled([read, number]), 1500);
     const [found, now] = await read;
     // Another tab may be asking for it: the list does not wait for long.
@@ -1784,6 +1791,9 @@ function nameLine() {
   );
   return line;
 }
+
+/** An open request follows its own stream for this long in a tab nobody looks at. */
+const UNSEEN_MS = 60_000;
 
 async function conversationPane(pane, id, conv, canReply, ctx) {
   const thread = h("div", { class: "ib-thread", "aria-live": "off" });
@@ -2762,7 +2772,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // the server's stream (lib/follow.js), each read at once. Read again every 2.5 s while the stream is not open (an older
   // server, a drop), while the assistant answers (its answers are not on the stream), or while a channel's texts are on
   // their way (what became of them is not on the stream), and every 15 s otherwise, in case. Everything stops once the
-  // page goes.
+  // page goes, and in a tab nobody has looked at for a minute until someone does (1.0.58): each stream takes a place on the
+  // server, and what comes is told by the inbox's own, one for all tabs (lib/waiting.js).
   let reading = null;
   let following = null;
   // One read at a time, in order: one asked during a read follows it (a newer answer never drawn over by an older one). Each
@@ -2777,15 +2788,17 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   let due = 0;
   // A channel text queued, kept or being sent, or a reply just written: its delivery line follows within seconds.
   const textsMoving = () => !!provider && (!chan || chan.kept || chan.waiting || Date.now() < chanUntil);
-  const next = () => (events.live() && mode === "human" && !textsMoving() ? 15_000 : 2500);
+  const next = () => (events?.live() && mode === "human" && !textsMoving() ? 15_000 : 2500);
   // The next read in `ms` at the latest: one already due sooner stays.
   const plan = (ms) => {
-    if (timer && due <= Date.now() + ms) return;
+    if (!events || (timer && due <= Date.now() + ms)) return;
     clearTimeout(timer);
     due = Date.now() + ms;
     timer = setTimeout(check, ms);
   };
-  const events = followEvents(`/conversations/${encodeURIComponent(id)}/events`, {
+  /** The stream; null while nobody looks. */
+  let events = null;
+  const listen = () => (events = followEvents(`/conversations/${encodeURIComponent(id)}/events`, {
     onOpen: refresh,
     onEvent: (e) => {
       if (!pane.isConnected) return;
@@ -2798,10 +2811,27 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         .catch(() => {})
         .finally(() => pane.isConnected && plan(next()));
     },
-  });
-  const stop = () => {
+  }));
+  let away = null;
+  const letGo = () => {
     clearTimeout(timer);
-    events.stop();
+    timer = null;
+    events?.stop();
+    events = null;
+  };
+  const onSight = () => {
+    clearTimeout(away);
+    if (!pane.isConnected) return stop();
+    if (document.visibilityState === "hidden") away = setTimeout(letGo, UNSEEN_MS);
+    else if (!events) {
+      listen();
+      check();
+    }
+  };
+  const stop = () => {
+    clearTimeout(away);
+    document.removeEventListener("visibilitychange", onSight);
+    letGo();
     gone.disconnect();
     stopWatching();
   };
@@ -2811,7 +2841,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     refresh();
     plan(next());
   };
-  plan(2500);
   const gone = new MutationObserver(() => pane.isConnected || stop());
   gone.observe(page?.parentElement ?? document.body, { childList: true });
+  listen();
+  plan(2500);
+  document.addEventListener("visibilitychange", onSight);
+  onSight();
 }

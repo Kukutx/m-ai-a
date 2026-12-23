@@ -177,7 +177,7 @@ export async function conversations(main) {
           : null,
       ),
     );
-  const readPage = (after, background = null) => api("GET", `/conversations?limit=50${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
+  const readPage = (after, background = null, limit = 50) => api("GET", `/conversations?limit=${limit}${f.query ? `&${f.query}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`, undefined, false, background);
   /** A conversation with its row. */
   const entry = (c) => {
     const x = { c };
@@ -188,7 +188,11 @@ export async function conversations(main) {
     let added = 0;
     // Past the ones already here: one that changed since goes to the top, and the next ones are asked for from there.
     for (let i = 0; i < 5 && !added; i++) {
-      const page = await readPage(cursor);
+      const after = cursor;
+      const page = await readPage(after);
+      // The list started again meanwhile (comeIn): from its end, then.
+      if (cursor !== after) continue;
+      if (!after) top = page.items[0] ?? null;
       for (const c of page.items) {
         if (deleted.has(c.id) || loaded.some((x) => x.c.id === c.id)) continue;
         const x = entry(c);
@@ -202,13 +206,17 @@ export async function conversations(main) {
     more.hidden = !cursor;
     filter();
   };
+  /** The newest one when the list was last put in place: the list is whole from it down. Null: there was none. */
+  let top = null;
   /** Deleted here: a list asked for before does not bring them back. */
   const deleted = new Set();
   more.onclick = safely(load);
 
   // ---- the list keeps up by itself (1.0.58, lib/live.js)
-  /** The first page as last read, with what is not in the list yet or stands elsewhere in it. */
+  /** The first page as last read, with what is not in the list yet or stands elsewhere in it. `meets`: nothing is missing between it and the list. */
   let latest = null;
+  /** Whether a first page reaches down to where the list is whole. One of the list on it says nothing: it may have changed since. */
+  const meets = ({ items, nextCursor }) => !nextCursor || (!!top && (Date.parse(items.at(-1).updatedAt) < Date.parse(top.updatedAt) || items.some((c) => c.id === top.id && c.updatedAt === top.updatedAt)));
   const newPill = h("button", { class: "btn cv-new", type: "button", hidden: true, onclick: () => comeIn(true) });
   /** Those of the first page not in the list (not one as old as its last, in the place of one deleted). */
   const newOnes = () => {
@@ -260,12 +268,13 @@ export async function conversations(main) {
     }
     if (asked !== true && atRows()) {
       const n = fresh.length;
-      if (n && newPill.hidden) announce(plural(n, tx("{0} new conversation in this list.", fmtNumber(n)), tx("{0} new conversations in this list.", fmtNumber(n))));
+      const said = `${fmtNumber(n)}${latest.meets ? "" : "+"}`;
+      if (n && newPill.hidden) announce(plural(n, tx("{0} new conversation in this list.", said), tx("{0} new conversations in this list.", said)));
       newPill.hidden = !n;
       // Under the page's own heading, which stays at the top while one scrolls (not on a phone).
       const head = main.closest(".page")?.querySelector(".page-head");
       newPill.parentElement.style.setProperty("--head-h", head && getComputedStyle(head).position === "sticky" ? `${head.offsetHeight}px` : "0px");
-      if (n) newPill.textContent = plural(n, tx("{0} new conversation ↑", fmtNumber(n)), tx("{0} new conversations ↑", fmtNumber(n)));
+      if (n) newPill.textContent = plural(n, tx("{0} new conversation ↑", said), tx("{0} new conversations ↑", said));
       // As soon as nobody is at a row any more.
       looking = setTimeout(comeIn, HAND_LOOK);
       return;
@@ -273,15 +282,19 @@ export async function conversations(main) {
     const here = new Map(loaded.filter((x) => table.contains(x.row)).map((x) => [x.c.id, x]));
     const first = latest.items.filter((c) => !deleted.has(c.id)).map((c) => here.get(c.id) ?? entry(c));
     for (const x of lost) x.row.remove();
-    // The others after them.
-    loaded = [...first, ...[...here.values()].filter((x) => !first.includes(x) && table.contains(x.row))];
+    // The others after them; not when some between were never read: the list starts again from here, and «Load more» goes on.
+    const others = [...here.values()].filter((x) => !first.includes(x) && table.contains(x.row));
+    if (!latest.meets) for (const x of others) x.row.remove();
+    loaded = latest.meets ? [...first, ...others] : first;
     let at = table.firstElementChild;
     for (const { row: tr } of loaded) {
       if (tr === at) at = at.nextElementSibling;
       else table.insertBefore(tr, at);
     }
     // The older ones go on after the last row.
-    if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
+    if (!latest.meets) cursor = latest.nextCursor;
+    else if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
+    top = latest.items[0] ?? null;
     more.hidden = !cursor;
     latest = null;
     newPill.hidden = true;
@@ -296,9 +309,15 @@ export async function conversations(main) {
     (rows[0]?.querySelector(".cell-btn") ?? search).focus({ preventScroll: true });
   };
   const readAgain = async ({ current, signal }) => {
-    const page = await readPage(null, { signal });
+    let page = await readPage(null, { signal });
+    // More came than a page holds, as in a tab nobody saw for hours: once more, for up to 200 of them.
+    if (!meets(page)) {
+      const { items, nextCursor } = await readPage(page.nextCursor, { signal }, 200);
+      const ids = new Set(page.items.map((c) => c.id));
+      page = { items: [...page.items, ...items.filter((c) => !ids.has(c.id))], nextCursor };
+    }
     if (!current()) return false;
-    latest = page;
+    latest = { ...page, meets: meets(page) };
     for (const x of loaded) {
       const c = page.items.find((y) => y.id === x.c.id);
       if (c) update(x, c);

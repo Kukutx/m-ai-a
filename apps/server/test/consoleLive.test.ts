@@ -36,6 +36,7 @@ vi.mock("../static/admin/lib/ui.js", () => ({ signedInHere: () => state.signedIn
 class Dialog {}
 let keepCurrent: (root: unknown, read: (why: Why) => unknown, options?: Options) => { drop: () => void };
 let handAt: (box: unknown) => boolean;
+let session: { changeIdentity: () => void };
 let pause: { pausedUntil: () => number; answerWithin: () => number; askedFor: () => void; forgetPause: () => void; refused: (at: number, how?: object) => void; answered: (at: number, how?: object) => void };
 
 beforeAll(async () => {
@@ -60,6 +61,8 @@ beforeAll(async () => {
   ({ keepCurrent, handAt } = await import("../static/admin/lib/live.js"));
   // @ts-expect-error plain browser module without types
   pause = await import("../static/admin/lib/pause.js");
+  // @ts-expect-error plain browser module without types
+  session = await import("../static/admin/lib/session.js");
 });
 
 const T0 = Date.UTC(2026, 11, 23, 9);
@@ -70,7 +73,10 @@ beforeEach(() => {
   state.on.get("close")?.clear();
   pause.forgetPause();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const event = (conversationId: string, request = true) => {
@@ -124,7 +130,7 @@ function page({ takes = 50, ...options }: Options & { takes?: number } = {}) {
 }
 
 describe("a page that keeps up by itself", () => {
-  it("reads at once after a change, and once for a burst; then at most once a second", async () => {
+  it("reads at once after a change, and once for a burst; less often while changes keep coming, and the last one soon", async () => {
     const p = page();
     await pass(10_000);
     for (let i = 0; i < 20; i++) event(`conv_${i}`);
@@ -132,16 +138,123 @@ describe("a page that keeps up by itself", () => {
     expect(p.rounds).toHaveLength(1);
     expect(p.rounds[0]! - 10_000).toBeLessThanOrEqual(600);
     expect(p.whys[0]!.ids.size).toBe(20);
-    // One change every 100 ms for five seconds: a round a second, and one after the last.
-    for (let i = 0; i < 50; i++) {
+    // One change every 100 ms for twenty seconds: from a second between two rounds to two and a half, more or less.
+    for (let i = 0; i < 200; i++) {
       event("conv_x");
       await pass(100);
     }
-    await pass(2000);
+    const last = Date.now() - T0;
+    await pass(4000);
     const gaps = p.rounds.slice(1).map((at, i) => at - p.rounds[i]!);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000);
-    expect(p.rounds.length).toBeGreaterThanOrEqual(5);
-    expect(p.rounds.length).toBeLessThanOrEqual(7);
+    expect(gaps[1]!).toBeGreaterThan(gaps[0]! + 200);
+    for (const gap of gaps.slice(3, -1)) {
+      expect(gap).toBeGreaterThanOrEqual(2100);
+      expect(gap).toBeLessThanOrEqual(2900);
+    }
+    expect(p.rounds.at(-1)! - last).toBeLessThanOrEqual(2900);
+    // Quiet again: the next two, one after the other, as at first.
+    await pass(6000);
+    const n = p.rounds.length;
+    event("conv_y");
+    await pass(700);
+    event("conv_z");
+    await pass(1100);
+    expect(p.rounds).toHaveLength(n + 2);
+  });
+
+  it("does not make someone who looks again wait as long as the changes do", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    const p = page();
+    for (let i = 0; i < 80; i++) {
+      event("conv_x");
+      await pass(100);
+    }
+    // 2.2 s after the last of them, and nothing read since: by itself the page would wait for almost three.
+    for (let n = 0; n !== p.rounds.length; ) {
+      n = p.rounds.length;
+      await pass(Math.max(0, T0 + p.rounds.at(-1)! + 2200 - Date.now()));
+    }
+    const n = p.rounds.length;
+    again();
+    await pass(50);
+    expect(p.rounds).toHaveLength(n + 1);
+  });
+
+  it("each console after a moment of its own, one for all that changes until then, and longer where a round takes long", async () => {
+    const random = vi.spyOn(Math, "random");
+    const p = page();
+    const reads = async (moment: number) => {
+      await pass(20_000);
+      const n = p.rounds.length;
+      random.mockReturnValue(moment);
+      const at = Date.now() - T0;
+      event("conv_1");
+      // Others come with it: the soonest of many moments would be the same one everywhere.
+      random.mockReturnValue(0);
+      for (let i = 0; i < 9; i++) event("conv_2");
+      await pass(3000);
+      expect(p.rounds).toHaveLength(n + 1);
+      return p.rounds[n]! - at;
+    };
+    expect([await reads(0), await reads(0.5), await reads(1)]).toEqual([80, 340, 600]);
+    p.takes = 700;
+    await reads(0);
+    expect([await reads(0), await reads(1)]).toEqual([80, 1750]);
+    p.takes = 5000;
+    await reads(0);
+    await pass(5000);
+    expect(await reads(1)).toBe(2500);
+  });
+
+  it("draws nothing while a button is held down, wherever: what is pressed would be gone before it is let go", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    const p = page({ takes: 300 });
+    await pass(3000);
+    event("conv_1");
+    await pass(700);
+    expect(p.rounds).toHaveLength(1);
+    expect(p.drawn).toEqual([]);
+    type("pointerdown", { pointerType: "mouse" });
+    await pass(1000);
+    expect(p.drawn).toEqual([]);
+    type("pointerup", { pointerType: "mouse" });
+    await pass(1500);
+    expect(p.drawn).toHaveLength(1);
+    // A press on a scroll bar does not say when it ends: the pointer that moves with no button down does, or a while.
+    type("pointerdown", { pointerType: "mouse" });
+    type("pointermove", { pointerType: "mouse", buttons: 1 });
+    event("conv_2");
+    await pass(1500);
+    expect(p.drawn).toHaveLength(1);
+    type("pointermove", { pointerType: "mouse", buttons: 0 });
+    await pass(1500);
+    expect(p.drawn).toHaveLength(2);
+    type("pointerdown", { pointerType: "mouse" });
+    event("conv_3");
+    await pass(1900);
+    expect(p.drawn).toHaveLength(2);
+    await pass(3000);
+    expect(p.drawn).toHaveLength(3);
+    type("pointerup", { pointerType: "mouse" });
+  });
+
+  it("ends when someone else signs in: nothing of the one before is drawn, nor asked for the next one", async () => {
+    const p = page({ takes: 2000 });
+    await pass(3000);
+    event("conv_1");
+    await pass(700);
+    expect(p.rounds).toHaveLength(1);
+    session.changeIdentity();
+    pause.forgetPause();
+    await pass(1000);
+    event("conv_2");
+    again();
+    await pass(10 * 60_000);
+    expect(p.rounds).toHaveLength(1);
+    expect(p.drawn).toEqual([]);
+    expect(pause.pausedUntil()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("reads once more after a change that came during a round, and never leaves it out", async () => {
@@ -288,8 +401,8 @@ describe("a page that keeps up by itself", () => {
 
     // Asked and answered within the 2 s after a round: read again all the same.
     await pass(3000);
-    event("conv_A");
-    await pass(700);
+    again();
+    await pass(100);
     expect(p.rounds).toHaveLength(4);
     goTo("#/overview");
     state.dialog = true;
@@ -429,6 +542,17 @@ describe("a page that keeps up by itself", () => {
     expect(p.rounds.at(-1)! - failed).toBeLessThanOrEqual(9700);
   });
 
+  it("asks again apart from the other consoles that were refused with it", async () => {
+    const random = vi.spyOn(Math, "random");
+    const waits = [0, 0.5, 1].map((moment) => {
+      pause.forgetPause();
+      random.mockReturnValue(moment);
+      pause.refused(Date.now());
+      return pause.pausedUntil() - Date.now();
+    });
+    expect(waits.map(Math.round)).toEqual([6400, 8000, 9600]);
+  });
+
   it("asks sooner for a person who comes back to the page, though not at each look", async () => {
     const p = page();
     await pass(5000);
@@ -465,7 +589,7 @@ describe("a page that keeps up by itself", () => {
     expect(p.drawn).toEqual(["slow"]);
     // It waits as long the next time.
     event("conv_1");
-    await pass(27_000);
+    await pass(28_000);
     expect(p.drawn).toEqual(["slow", "slow"]);
   });
 

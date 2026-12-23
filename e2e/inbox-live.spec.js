@@ -66,6 +66,8 @@ const COUNTS = "**/v1/admin/conversations/counts*";
  * as after the conversations of the test before were deleted. Far less than the slow check (60 s).
  */
 const SOON = 6000;
+/** And with no number missing: a moment of its own, longer on a machine that answers slowly (lib/pause.js), and the round. */
+const FAST = 4000;
 
 const shownIn = (page) => page.locator("section.page:not(.pending)");
 const row = (page, id) => shownIn(page).locator(`.ib-item[data-id="${id}"]`);
@@ -146,7 +148,7 @@ test("a request is in the Inbox within a second or so, and every number with it,
   await noteChanges(page);
   const at = Date.now();
   await v.asks();
-  await expect(row(page, v.id)).toBeVisible({ timeout: 2500 });
+  await expect(row(page, v.id)).toBeVisible({ timeout: FAST });
   await expect.poll(() => page.evaluate(() => Object.keys(window.__changes).sort())).toEqual(["list", "menu", "rows", "title", "view"]);
   const changes = await page.evaluate(() => window.__changes);
   // Each once, and all within a frame or two.
@@ -164,7 +166,7 @@ test("a burst is one or two rounds, not one each, and the last request of it is 
   for (let i = 0; i < 10; i++) people.push(await visitor(request));
   const at = Date.now();
   await Promise.all(people.map((v) => v.asks()));
-  for (const v of people) await expect(row(page, v.id)).toBeVisible({ timeout: 4000 });
+  for (const v of people) await expect(row(page, v.id)).toBeVisible({ timeout: SOON });
   await page.waitForTimeout(1500);
   const n = asked.since(at);
   expect(n.list, JSON.stringify(n)).toBeLessThanOrEqual(4);
@@ -584,6 +586,59 @@ test("rows stay where they are under a resting pointer: one that is gone stays, 
   await expect(row(page, ids[1])).toHaveCount(0, { timeout: 2500 });
 });
 
+test("the rows wait also while the question about the ticked ones is open, though the pointer has left them for it", async ({ page, request }) => {
+  const ids = await waitingAlready(5);
+  await signInAs(page, "agent");
+  await inboxOpen(page);
+  await row(page, ids[2]).locator(".ib-check").check();
+  await row(page, ids[3]).locator(".ib-check").check();
+  await page.mouse.move(...(await middle(row(page, ids[2]))));
+  await takenBy(request, ids[0]);
+  await expect(row(page, ids[0])).toHaveClass(/is-gone/, { timeout: SOON });
+  await shownIn(page).locator(".ib-bulk").getByRole("button", { name: "Resolve" }).click();
+  const question = page.getByRole("dialog");
+  await expect(question).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(row(page, ids[0])).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => document.activeElement.blur());
+  await expect(row(page, ids[0])).toHaveCount(0, { timeout: FAST });
+});
+
+/** Presses `link` while the answer to `url` comes in, which changes its number: the button is let go after it was read. */
+async function pressedMeanwhile(page, link, url, happens) {
+  await page.mouse.move(...(await middle(link)));
+  let down;
+  const pressed = new Promise((done) => (down = done));
+  await page.route(url, async (route) => (await page.mouse.down(), down(), route.continue()), { times: 1 });
+  await happens();
+  await pressed;
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+}
+
+test("a press on a view counts also when its number changes before the button is let go", async ({ page, request }) => {
+  const [id] = await waitingAlready(3);
+  await signInAs(page, "agent");
+  await inboxOpen(page);
+  await pressedMeanwhile(page, shownIn(page).locator('.ib-view[data-view="active"]'), COUNTS, () => takenBy(request, id));
+  await expect(page).toHaveURL(/tab=active/);
+  await expect(row(page, id)).toBeVisible();
+});
+
+test("a press on a figure of Overview counts also when it changes before the button is let go", async ({ page, request }) => {
+  await waitingAlready(1, { minutes: 90 });
+  await signInAs(page, "analyst");
+  await page.goto("/admin/#/overview");
+  const handed = shownIn(page).locator('.figures a.kpi[href="#/inbox"]');
+  await expect(handed).toBeVisible();
+  await page.waitForTimeout(2200);
+  await pressedMeanwhile(page, handed, "**/v1/admin/overview?*", async () => (await visitor(request)).asks());
+  await expect(page).toHaveURL(/#\/inbox/);
+});
+
 test("where new ones come in at the top, a button says how many while the pointer is on the rows, and brings them in", async ({ page, request }) => {
   const ids = await waitingAlready(5);
   for (const id of ids) await takenBy(request, id);
@@ -615,7 +670,7 @@ test("a conversation somebody deletes leaves the list at once", async ({ page, r
   await signInAs(page, "agent");
   await inboxFollowed(page, request);
   expect((await colleague(request, "DELETE", `/conversations/${ids[1]}`)).status()).toBe(204);
-  await expect(row(page, ids[1])).toHaveCount(0, { timeout: 2500 });
+  await expect(row(page, ids[1])).toHaveCount(0, { timeout: FAST });
   await expect(shownIn(page).locator('.ib-view[data-view="waiting"] .ib-count')).toHaveText("3");
 });
 
@@ -916,6 +971,23 @@ test.describe("Conversations", () => {
     await expect(rows(page)).toHaveCount(1);
     await expect(shownIn(page).locator(".cv-new")).toBeHidden();
     await expect(search).toHaveValue("Residenza");
+  });
+
+  test("more than a page came while nobody looked: none between them and the list is missing", async ({ page }) => {
+    await waitingAlready(60, { handoff: false, minutes: 3000 });
+    await signInAs(page, "agent");
+    await open(page);
+    await waitingAlready(120, { handoff: false, minutes: 200 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const more = shownIn(page).getByRole("button", { name: "Load more" });
+    const listed = async () => (await rows(page).locator(".cv-title").allTextContents()).filter((t) => t.startsWith("Richiesta in lista")).length;
+    await expect.poll(listed, { timeout: SOON }).toBeGreaterThan(120);
+    while (await more.isVisible()) {
+      const n = await rows(page).count();
+      await more.click();
+      await expect.poll(async () => (await rows(page).count()) > n || !(await more.isVisible())).toBe(true);
+    }
+    expect(await listed()).toBe(180);
   });
 
   test("«Load more» goes on after the last row while new ones come in: none is missing and none is twice", async ({ page, request }) => {

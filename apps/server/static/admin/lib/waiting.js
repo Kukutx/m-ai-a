@@ -12,7 +12,7 @@ import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
 import { followEvents, signedInAgain } from "./follow.js";
 import { numberText, plural, tx } from "./i18n.js";
-import { answerWithin, answered, askedFor, forgetPause, pausedUntil, refused } from "./pause.js";
+import { answerWithin, answered, askedFor, forgetPause, moment, pausedUntil, refused } from "./pause.js";
 import { toast } from "./saving.js";
 import { identitySignal, onIdentityChange } from "./session.js";
 import { announce, api, fmtNumber, h, signedInHere, srOnly } from "./ui.js";
@@ -286,7 +286,10 @@ let running = null;
  * refused; `signal`: aborted when the page dropped it). `byPage`: with a page's own numbers, which knows when to ask.
  */
 async function check(since = null, { lent = null, byPage = false } = {}) {
+  const signedIn = identitySignal();
   while (running && since !== null && running.at < since) await running.done;
+  // Someone else signed in meanwhile: neither the question nor what was lent is theirs.
+  if (signedIn.aborted) return;
   if (!running) {
     const mine = (running = { at: Date.now() });
     mine.done = runCheck(mine, since, lent, byPage)
@@ -361,10 +364,12 @@ async function runCheck(mine, since, lent, byPage) {
     const began = Date.now();
     try {
       await alone(async () => {
-        if (known()) return;
+        if (signedIn.aborted || known()) return;
         let at = (mine.at = lent?.at ?? Date.now());
         const items = lent ? await inTime(() => lent.items) : null;
         const { all, more } = items ? { all: items, more: false } : ((at = mine.at = Date.now()), await inTime(readWaiting));
+        // Read for the one before: nothing of it is shown or kept for whoever is signed in now.
+        if (signedIn.aborted) return;
         answered(at);
         if (!watching()) return show(null);
         // Read again: another tab may have answered meanwhile, and told about the same requests.
@@ -381,6 +386,8 @@ async function runCheck(mine, since, lent, byPage) {
       if (!signedIn.aborted && signedInHere() && !lent?.signal.aborted) refused(lent?.at ?? began, { late: !!err?.late });
       owed = true;
     }
+    // Whoever is signed in now has checks of their own.
+    if (signedIn.aborted) return;
   } else owed = Date.now() < pausedUntil();
   // A little random, so tabs opened together do not ask together. With the stream open, it says what changed. A change
   // without an answer is asked again as soon as the pause is over, by the page before all if it can.
@@ -412,6 +419,9 @@ export const countSince = (since, lent = null, byPage = false) => (watching() ? 
 // ------------------------------------------------------------------ the inbox's stream (1.0.55)
 let stream = null;
 let soon = null;
+/** The count is asked again for a change: no sooner than this after the last time, and when that was. */
+const COUNT_MS = 500;
+let countedAt = 0;
 /**
  * A change: told to the page on screen, and the count asked again shortly (changes come in bursts) by the tab that follows
  * the stream; the others (`told`) read it from what that one keeps, and ask when it did not. A visitor's message to this
@@ -424,8 +434,9 @@ function changed(e, told = false) {
   if (tellPages(e) || e?.request === false) return;
   soon ??= setTimeout(() => {
     soon = null;
+    countedAt = Date.now();
     check(changedAt);
-  }, told ? 1500 : 400);
+  }, told ? 1500 : Math.max(moment(600), countedAt + COUNT_MS - Date.now()));
 }
 /**
  * One tab of this person follows the stream and tells the others (BroadcastChannel): a browser opens only a few
