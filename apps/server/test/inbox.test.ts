@@ -236,6 +236,50 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     expect(model.requests.at(-1)!.system).toContain(messages("zh").draftPlaceholder);
   });
 
+  describe("an answer cut short after it did something (1.0.58)", () => {
+    const BOOKED = "Already done: Book an appointment. To have it done again, ask in other words.";
+    const NOTE = "[This answer was cut short before it was finished. Already done: lookup, book.]";
+    /** A question whose answer booked and was cut, then one cut with nothing done. */
+    const booked = async () => {
+      const c = await fresh("Book me an appointment for the identity card, please.");
+      const cut = async (content: string, calls: object[]) => {
+        const m = await insertMessage(sql, { tenantId, conversationId: c, role: "assistant", content, status: "failed" });
+        await sql`UPDATE messages SET tool_calls = ${sql.json(calls as never)} WHERE id = ${m.id}`;
+        return m.id;
+      };
+      const id = await cut(`I have found a free\n\n${BOOKED}`, [{ name: "lookup", isError: false, outcome: "done" }, { name: "book", isError: false, outcome: "done", title: "Book an appointment", args: "0".repeat(64) }]);
+      await cut("The office is", [{ name: "lookup", isError: false, outcome: "done" }, { name: "cancel", isError: true, outcome: "not_done", title: "Cancel an appointment" }]);
+      return { c, id };
+    };
+
+    it("is in the draft of a reply as what it did, not as an answer", async () => {
+      const { c } = await booked();
+      await json(req("POST", `/v1/admin/conversations/${c}/draft`, { token: adminKey }), 200);
+      const { question } = model.requests.at(-1)!;
+      expect(question).toContain(`Assistant (AI): ${NOTE}`);
+      expect(question).not.toContain("I have found a free");
+      expect(question).not.toContain("The office is");
+      expect(question.split("Assistant (AI):")).toHaveLength(2);
+    });
+
+    it("is in the webhook of a request for a person as the line the visitor got, and the summary's model is told that it was cut", async () => {
+      await json(req("POST", "/v1/admin/webhooks", { token: adminKey, body: { url: "https://hooks.example.com/handoff", events: ["handoff.requested"] } }), 201);
+      const { c, id } = await booked();
+      const asked = model.requests.length;
+      await json(req("POST", `/v1/conversations/${c}/handoff`, { token, body: {} }), 200);
+      const [job] = await sql<{ payload: { body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' AND payload->>'event' = 'handoff.requested' AND payload->>'body' LIKE ${`%${c}%`}`;
+      const { data } = JSON.parse(job!.payload.body) as { data: { transcript: Record<string, unknown>[] } };
+      expect(data.transcript).toEqual([
+        { id: expect.any(String), role: "user", content: "Book me an appointment for the identity card, please.", sources: [], createdAt: expect.any(String) },
+        { id, role: "assistant", content: BOOKED, sources: [], createdAt: expect.any(String) },
+      ]);
+      const summary = model.requests.slice(asked).find((r) => /Summarize a support conversation/.test(r.system))!;
+      expect(summary.question).toContain(`Assistant: ${NOTE}`);
+      expect(summary.question).not.toContain("I have found a free");
+      expect(summary.question.split("Assistant:")).toHaveLength(2);
+    });
+  });
+
   it("lists the parts of a draft still to fill in, and after the team's reply drafts only a follow-up", async () => {
     // The test model writes back its prompt, so the draft holds what the visitor wrote.
     const c = await fresh("Il pacco arriva [da verificare: data]? Scrivete a [email] o a [email]. Vedi [la pagina](https://example.com/p) e la nota [1].");

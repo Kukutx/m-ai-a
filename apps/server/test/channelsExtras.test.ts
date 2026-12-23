@@ -2614,6 +2614,75 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       expect(await conversationsOf(gone.t.id)).toBe(0);
     }, 90_000);
 
+    it("and while it waits for the reply window the minute sweep leaves the chat alone, until a pass can do something (1.0.58)", async () => {
+      const w = await channelWidget("Waiting question desk", { dataCommands: true });
+      const channels = s.channels as unknown as { context(t: { id: string }): Promise<unknown> };
+      const looked = vi.spyOn(channels, "context");
+      /** Whether a sweep has a pass look at the chat. */
+      const swept = async (id: string) => {
+        await s.channels!.idle();
+        looked.mockClear();
+        await s.channels!.sweep();
+        await s.channels!.idle();
+        return looked.mock.calls.some(([t]) => t.id === id);
+      };
+      try {
+        // Nothing to do: not even with an answer sent and everything told.
+        await play(w, [msg("+391390", "When is the office open?")]);
+        await waitFor(() => sentTo(w, "+391390").length === 1, 10_000, "answer");
+        expect(await swept((await threadOf(w, "+391390"))!.id)).toBe(false);
+
+        const { t, go } = await answering(w, "+391391", "Slow until the window closes");
+        await closeWindow(t.id);
+        go();
+        await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t.id} AND kind = 'answer' AND state = 'kept'`).length === 1, 10_000, "the answer kept");
+        // A reply kept is looked at: a request to write again may be due.
+        expect(await swept(t.id)).toBe(true);
+        // Withdrawn by the team, so that only the question is left.
+        await sql`UPDATE channel_outbound SET state = 'cancelled' WHERE thread_id = ${t.id} AND state = 'kept'`;
+        expect(await owed(t)).toBe(1);
+        expect(await swept(t.id)).toBe(false);
+
+        // With the commands switched off, and for a person silent for too long, it is forgotten.
+        const settings = (on: boolean) => sql`UPDATE channel_connections SET settings = settings || ${sql.json({ dataCommands: on })} WHERE widget_id = ${w.id}`;
+        await settings(false);
+        expect(await swept(t.id)).toBe(true);
+        expect(await owed(t)).toBe(0);
+        await settings(true);
+        const other = await answering(w, "+391392", "Slow until the window closes again");
+        await closeWindow(other.t.id);
+        other.go();
+        await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${other.t.id} AND kind = 'answer' AND state = 'kept'`).length === 1, 10_000, "the answer kept");
+        await sql`UPDATE channel_outbound SET state = 'cancelled' WHERE thread_id = ${other.t.id} AND state = 'kept'`;
+        expect(await swept(other.t.id)).toBe(false);
+        expect(await owed(other.t)).toBe(1);
+        await sql`UPDATE channel_threads SET last_in_at = now() - interval '8 days' WHERE id = ${other.t.id}`;
+        expect(await swept(other.t.id)).toBe(true);
+        expect(await owed(other.t)).toBe(0);
+
+        // Within the window the sweep finds it, and it comes.
+        const open = await answering(w, "+391394", "Slow until the window opens");
+        await closeWindow(open.t.id);
+        open.go();
+        await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${open.t.id} AND kind = 'answer' AND state = 'kept'`).length === 1, 10_000, "the answer kept");
+        await sql`UPDATE channel_outbound SET state = 'cancelled' WHERE thread_id = ${open.t.id} AND state = 'kept'`;
+        expect(await swept(open.t.id)).toBe(false);
+        await sql`UPDATE channel_threads SET last_in_at = now() WHERE id = ${open.t.id}`;
+        expect(await swept(open.t.id)).toBe(true);
+        expect(sentTo(w, "+391394").at(-1)).toBe(T.more.eraseConfirm);
+        // So it does when they write again after the window had closed.
+        const back = await answering(w, "+391393", "Slow until they are back");
+        await closeWindow(back.t.id);
+        back.go();
+        await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${back.t.id} AND kind = 'answer' AND state = 'kept'`).length === 1, 10_000, "the answer kept");
+        await play(w, [msg("+391393", "Hello again")]);
+        expect(await lines(w, "+391393", 4)).toEqual([T.more.eraseKept, "Answer to: Slow until they are back", "Answer to: Hello again", T.more.eraseConfirm]);
+        await lastYesErases(w, "+391393", back.t);
+      } finally {
+        looked.mockRestore();
+      }
+    }, 60_000);
+
     it("beside an operator who deletes the conversation or erases the person as it is put: neither ends the other", async () => {
       const w = await channelWidget("Operator meanwhile desk", { dataCommands: true });
       for (const [address, erased] of [["+391375", false], ["+391376", true]] as const) {

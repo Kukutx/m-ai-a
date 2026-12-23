@@ -7,7 +7,7 @@
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { simulatorLog } from "../src/channels/adapters/simulator.js";
@@ -96,6 +96,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
   let actionServer: Server;
   let actionBase: string;
   const actionCalls: string[] = [];
+  /** What happens while an action is at work, before its site answers. `closed`: the server no longer waits for it. */
+  let whileActing: ((closed: Promise<unknown>) => Promise<unknown>) | null = null;
   const model = new ScriptModel();
   /** A model that fails: its own alias, so failures do not pause the others. */
   const flaky = new ScriptModel("flaky");
@@ -167,8 +169,9 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     actionServer = createServer((r, res) => {
       let body = "";
       r.on("data", (c) => (body += c));
-      r.on("end", () => {
+      r.on("end", async () => {
         actionCalls.push(`${r.url} ${JSON.stringify(r.headers)} ${body}`);
+        await whileActing?.(new Promise((ok) => res.on("close", ok)));
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, status: "Booked" }));
       });
     });
@@ -1797,6 +1800,160 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     };
     return { w, booked: () => actionCalls.filter((c) => c.startsWith(`/${path} `)).length };
   };
+
+  describe("a person is told what the assistant did for them also when its answer does not come (1.0.58)", () => {
+    const BOOKED = "Already done: Book. To have it done again, ask in other words.";
+    const MAYBE = "It is not known whether this was done: Book; please check. To have it done again, ask in other words.";
+    /** A desk that books with an action, begins to answer and never ends: `fail` has its model fail there. */
+    const cutDesk = async (path: string, settings: Record<string, unknown> = {}, timeoutMs = 10_000) => {
+      const action = await admin("POST", "/actions", { name: `cut_${path}`, title: "Book", description: "Book a slot", method: "POST", url: `${actionBase}/cut-${path}`, confirm: false, timeoutMs }, 201);
+      const cut = new ScriptModel(`cut-${path}`);
+      const at = { fail: () => {}, began: false };
+      cut.handler = async function* (r) {
+        if (!r.question.startsWith("Book")) return yield { type: "text", text: `Answer to: ${r.question}` };
+        if (r.messages.at(-1)?.role !== "tool") return yield { type: "tool_call", call: { id: "c1", name: `cut_${path}`, input: {} } };
+        yield { type: "text", text: "Half a sentence" };
+        at.began = true;
+        await new Promise((_, no) => {
+          at.fail = () => no(new ModelError("down", "x", false));
+          if (r.signal.aborted) no(r.signal.reason);
+          r.signal.addEventListener("abort", () => no(r.signal.reason));
+        });
+      };
+      s.models.register(cut, [`cut-${path}`]);
+      const a = await admin("POST", "/assistants", { name: `Cut ${path}`, modelAlias: `cut-${path}`, actionIds: [action.id], handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null }, followUps: false, queryRewrite: false }, 201);
+      const w = await channelWidget(`Cut ${path}`, settings, a.id);
+      return { w, at, to: { widget: w.id, secret: w.secret } };
+    };
+    const cutAnswer = async (address: string, widget: string) =>
+      (await sql<{ status: string; content: string }[]>`SELECT status, content FROM messages WHERE conversation_id = ${(await threadOf(address, widget))!.conversation_id} AND status IN ('failed', 'cancelled')`)[0];
+    const quiet = async (address: string, widget: string) => {
+      s.channels!.wake((await threadOf(address, widget))!.id);
+      await sleep(100);
+      await s.channels!.idle();
+    };
+
+    it("when its run has ended and its last event is not stored yet, or never will be", async () => {
+      /** The last event of a run is held back until `store`. */
+      const append = s.bus.appendNext.bind(s.bus);
+      let store!: () => void;
+      const held = new Promise<void>((ok) => (store = ok));
+      const spy = vi.spyOn(s.bus, "appendNext").mockImplementation(async (...args) => {
+        if (args[1] === "run.failed" || args[1] === "run.cancelled") await held;
+        return append(...args);
+      });
+      try {
+        const failed = await cutDesk("failed");
+        await play([msg("+390880", "Book a slot")], failed.to);
+        await waitFor(() => failed.at.began, 10_000, "the answer to begin");
+        failed.at.fail();
+        await waitFor(() => cutAnswer("+390880", failed.w.id), 10_000, "the answer to end");
+        s.channels!.wake((await threadOf("+390880", failed.w.id))!.id);
+        await waitFor(() => sentTo("+390880", failed.w.id).length === 1, 10_000, "its line");
+        expect(sentTo("+390880", failed.w.id)).toEqual([`${EN.failed.model_error} ${BOOKED}`]);
+
+        // Cut by a pause, after its action.
+        const paused = await cutDesk("paused");
+        whileActing = () => admin("POST", `/widgets/${paused.w.id}/pause`, { mode: "notice" }, 200);
+        await play([msg("+390881", "Book a slot")], paused.to);
+        await waitFor(() => cutAnswer("+390881", paused.w.id), 10_000, "the answer to end");
+        s.channels!.wake((await threadOf("+390881", paused.w.id))!.id);
+        await waitFor(() => sentTo("+390881", paused.w.id).length === 1, 10_000, "its line");
+        expect(sentTo("+390881", paused.w.id)).toEqual([`${EN.paused} ${BOOKED}`]);
+
+        store();
+        await sleep(200);
+        for (const [address, w] of [["+390880", failed.w], ["+390881", paused.w]] as const) {
+          await quiet(address, w.id);
+          expect(sentTo(address, w.id)).toHaveLength(1);
+        }
+      } finally {
+        store();
+        whileActing = null;
+        spy.mockRestore();
+      }
+    }, 60_000);
+
+    it("when the channel is switched off without a notice: what it did, and nothing else", async () => {
+      const { w, to } = await cutDesk("hidden");
+      whileActing = () => admin("POST", `/widgets/${w.id}/pause`, { mode: "hide" }, 200);
+      try {
+        await play([msg("+390882", "Book a slot")], to);
+        await waitFor(() => cutAnswer("+390882", w.id), 10_000, "the answer to end");
+        await waitFor(() => sentTo("+390882", w.id).length === 1, 10_000, "its line");
+        await quiet("+390882", w.id);
+        expect(sentTo("+390882", w.id)).toEqual([BOOKED]);
+      } finally {
+        whileActing = null;
+      }
+    });
+
+    it("when a colleague takes the chat over: after its action, while it runs; nothing for an answer that did nothing", async () => {
+      const { w, at, to } = await cutDesk("taken");
+      const joined = T.joined.replace("{name}", "Marco");
+      const reply = async (address: string, widget = w.id) => admin("POST", `/conversations/${(await threadOf(address, widget))!.conversation_id}/reply`, { content: "I will look into it.", displayName: "Marco" }, 201);
+      const all = async (address: string, n: number, widget = w.id) => {
+        await waitFor(() => sentTo(address, widget).length >= n, 10_000, `${n} texts to ${address}`);
+        await quiet(address, widget);
+        return sentTo(address, widget);
+      };
+      try {
+        await play([msg("+390883", "Book a slot")], to);
+        await waitFor(() => at.began, 10_000, "the answer to begin");
+        await reply("+390883");
+        expect(await all("+390883", 3)).toEqual([joined, BOOKED, "Marco: I will look into it."]);
+        expect((await cutAnswer("+390883", w.id))!).toMatchObject({ status: "cancelled", content: expect.stringContaining("Half a sentence") });
+
+        // The site has the request: its answer is waited for, and says what was done.
+        whileActing = () => reply("+390884");
+        await play([msg("+390884", "Book a slot")], to);
+        expect(await all("+390884", 3)).toEqual([joined, BOOKED, "Marco: I will look into it."]);
+        // It never answers.
+        const mute = await cutDesk("mute", {}, 1000);
+        whileActing = async (closed) => {
+          await reply("+390889", mute.w.id);
+          await closed;
+        };
+        await play([msg("+390889", "Book a slot")], mute.to);
+        expect(await all("+390889", 3, mute.w.id)).toEqual([joined, MAYBE, "Marco: I will look into it."]);
+      } finally {
+        whileActing = null;
+      }
+      // Stopped as it began, with nothing done.
+      const slow = new ScriptModel("slow-start");
+      let started = false;
+      slow.handler = async function* (r) {
+        yield { type: "text", text: "Half" };
+        started = true;
+        await new Promise((_, no) => r.signal.addEventListener("abort", () => no(r.signal.reason)));
+      };
+      s.models.register(slow, ["slow-start"]);
+      const a = await admin("POST", "/assistants", { name: "Slow start", modelAlias: "slow-start", followUps: false, queryRewrite: false }, 201);
+      const plain = await channelWidget("Slow start", {}, a.id);
+      await play([msg("+390885", "When do you open?")], { widget: plain.id, secret: plain.secret });
+      await waitFor(() => started, 10_000, "the answer to begin");
+      await admin("POST", `/conversations/${(await threadOf("+390885", plain.id))!.conversation_id}/reply`, { content: "At nine.", displayName: "Marco" }, 201);
+      await waitFor(() => sentTo("+390885", plain.id).length >= 2, 10_000, "the reply");
+      await quiet("+390885", plain.id);
+      expect(sentTo("+390885", plain.id)).toEqual([joined, "Marco: At nine."]);
+    }, 60_000);
+
+    it("in the copy of their chat: what it did, without the words that were never sent", async () => {
+      const { w, at, to } = await cutDesk("copied", { dataCommands: true });
+      await play([msg("+390886", "Book a slot")], to);
+      await waitFor(() => at.began, 10_000, "the answer to begin");
+      at.fail();
+      await waitFor(() => sentTo("+390886", w.id).length === 1, 10_000, "its line");
+      // One that did nothing left nothing to copy.
+      await insertMessage(sql, { tenantId, conversationId: (await threadOf("+390886", w.id))!.conversation_id!, role: "assistant", content: "Another half", status: "failed" });
+      await play([msg("+390886", T.more.exportWords[0]!)], to);
+      const copy = await waitFor(() => sentTo("+390886", w.id).slice(1).find((x) => x.includes(T.more.exportHeader.replace("{days}", "30").replace("{count}", "2"))), 10_000, "the copy");
+      const lines = copy.split("\n").filter((x) => / (You|Assistant): /.test(x)).map((x) => x.replace(/^.*?(You|Assistant): /, "$1: "));
+      expect(lines).toEqual(["You: Book a slot", `Assistant: ${BOOKED}`]);
+      expect(copy).not.toContain("half");
+      expect(copy).not.toContain("Half a sentence");
+    });
+  });
 
   it("the same words sent again before the first answer arrived do their action once", async () => {
     let release!: () => void;
