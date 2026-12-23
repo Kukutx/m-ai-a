@@ -63,7 +63,7 @@ Ognuno accede con un account personale: con e-mail e password (proprietari e amm
 
 Il menu a sinistra raggruppa le pagine: **Panoramica**; **Attività** (Richieste all'operatore, Conversazioni, Analisi); **Configurazione** (Assistenti, Modelli di IA, Base di conoscenza, Azioni, Procedure, Server MCP, Test di qualità); **Pubblicazione** (Widget, Webhook); **Amministrazione** (Utenti e accesso, Registro delle attività, Impostazioni).
 
-Su un computer puoi dare più spazio alla pagina. Trascina il bordo del menu per allargarlo o restringerlo; un doppio clic sul bordo ripristina la larghezza iniziale. Il pulsante accanto ad **Aiuto** (**Riduci il menu**) lascia solo le icone: il nome di ognuna compare quando ci passi sopra con il mouse, e lo stesso pulsante riapre il menu. Il menu si riduce anche trascinando il bordo fino in fondo verso sinistra. Con la tastiera, arriva al bordo con Tab: le frecce cambiano la larghezza, Invio riduce ed espande. La scelta resta in quel browser.
+Su un computer puoi dare più spazio alla pagina. Trascina il bordo del menu per allargarlo o restringerlo; un doppio clic sul bordo ripristina la larghezza iniziale. Se hai ingrandito il testo del browser, la larghezza iniziale può essere già la minima: puoi allargare il menu o ridurlo alle icone. Il pulsante accanto ad **Aiuto** (**Riduci il menu**) lascia solo le icone: il nome di ognuna compare quando ci passi sopra con il mouse, e lo stesso pulsante riapre il menu. Il menu si riduce anche trascinando il bordo fino in fondo verso sinistra. Con la tastiera, arriva al bordo con Tab: le frecce cambiano la larghezza, Invio riduce ed espande. La scelta resta in quel browser.
 
 ## Primi passi dopo l'installazione
 

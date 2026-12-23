@@ -29,15 +29,15 @@ export const DOT = " ·\u00a0";
 function AccountText({ name, role, state, place }: Who) {
   return (
     <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 text-left wrap-anywhere [--words-room:calc(var(--sidebar-usual)-(--spacing(21.25)))]">
-      <SidebarWords className="text-sm leading-(--sidebar-leading) font-semibold text-heading [--words-room:calc(var(--sidebar-usual)-(--spacing(28.25)))]" title={name}>
-        {name}
-      </SidebarWords>
+      <span className="text-sm leading-(--sidebar-leading) font-semibold text-heading [--words-room:calc(var(--sidebar-usual)-(--spacing(28.25)))]" title={name}>
+        <SidebarWords>{name}</SidebarWords>
+      </span>
       <ChevronUp className="size-4.5 text-muted-foreground transition-transform group-data-[state=open]/card:rotate-180" aria-hidden="true" />
       {[[role, state].filter(Boolean).join(DOT), place].map((line, i) =>
         line ? (
-          <SidebarWords key={i} className="col-span-full text-xs font-normal text-muted-foreground" dir="auto" title={line}>
-            {line}
-          </SidebarWords>
+          <span key={i} className="col-span-full text-xs font-normal text-muted-foreground" dir="auto" title={line}>
+            <SidebarWords>{line}</SidebarWords>
+          </span>
         ) : null,
       )}
     </span>

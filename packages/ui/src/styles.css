@@ -221,12 +221,15 @@
     container-type: size;
   }
   & > span > span {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
+    display: block;
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     @container (height > 2em) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
+      white-space: normal;
     }
     @container (height > 3.4em) {
       -webkit-line-clamp: 3;
@@ -242,7 +245,7 @@
 /* In a menu too narrow for its longest name and a sign after it, the signs give way: names stay on one line. */
 [data-slot="sidebar-container"] nav {
   container-type: inline-size;
-  @container (width < 14.125rem) {
+  @container (width < 15rem) {
     & [data-slot="sidebar-menu-sign"] {
       display: none;
     }

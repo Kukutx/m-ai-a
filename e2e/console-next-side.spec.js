@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, withLongNames } from "./menu-place.js";
+import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, textAt, withLongNames } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -314,6 +314,19 @@ for (const long of [false, true]) {
       await button(page).click();
       expect(await width(page)).toBe(USUAL);
     }
+  });
+}
+
+for (const text of [1, 1.25]) {
+  test(`a menu nobody has pulled is as wide as before 1.0.57: text of ${text * 100} %`, async ({ page, request }) => {
+    await setFrame(request, false);
+    await textAt(page, text);
+    await signIn(page);
+    for (const [w, h] of [[1526, 790], [1366, 768]]) {
+      await page.setViewportSize({ width: w, height: h });
+      expect(await width(page), `${w}x${h}`).toBe(text * USUAL);
+    }
+    expect(await kept(page)).toBeNull();
   });
 }
 

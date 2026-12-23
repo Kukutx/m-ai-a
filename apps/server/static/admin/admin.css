@@ -8,11 +8,11 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  /* The side menu beside the page (1.0.57, lib/side.js): 248 px (--side-usual), or as wide as it was pulled in this browser
-     (--side-set), from 210 px, where the longest name still stands on one line, to 320. All grow with the person's text, up
-     to a quarter of the window; with text larger than 125 % a little more, so its words stay whole. Folded it is a rail of
-     its icons (--rail-w). */
-  --side-usual:max(248px,min(12.4rem,30vw),min(15.5rem,25vw));--side-least:min(13.125rem,var(--side-usual));
+  /* The side menu beside the page (1.0.57, lib/side.js): --side-usual, as it always was, 248 px and with text larger than
+     125 % a little more, so its words stay whole; or as wide as it was pulled in this browser (--side-set), from 210 px,
+     where the longest name still stands on one line, to 320. These two grow with the person's text: the smallest up to the
+     usual width, the largest up to a quarter of the window. Folded it is a rail of its icons (--rail-w). */
+  --side-usual:max(248px,min(12.4rem,30vw));--side-least:min(13.125rem,var(--side-usual));
   --side-most:max(var(--side-usual),min(20rem,25vw));--rail-w:max(60px,3.125rem);
   --side-w:max(var(--side-least),min(var(--side-set,var(--side-usual)),var(--side-most)));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of

@@ -1,7 +1,7 @@
 // The classic console's side menu made narrower, wider and folded to its icons (1.0.57): by its edge with a pointer, by its
 // button and with the keyboard; kept in the browser and there before the first paint; the page beside it never scrolls
 // sideways, with the installation's frame on and off.
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
+import { expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
 import { CLASSIC, expectNothingMoves, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames } from "./menu-place.js";
 
 const KEPT = "m-ai-a-admin-side";
@@ -280,6 +280,8 @@ for (const frame of [true, false]) {
       const entry = page.locator(".side .nav .nav-item, .side .help-open").nth(i);
       await entry.hover();
       await expect(tip).toHaveText(name);
+      // Once it has slid in.
+      await tip.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
       const [t, e] = [await tip.boundingBox(), await entry.boundingBox()];
       const end = await page.locator(".side-col").evaluate((el) => el.getBoundingClientRect().right);
       expect(t.x, name).toBeGreaterThan(end);
@@ -439,21 +441,45 @@ test("a hand that trembles near the middle neither folds the menu nor opens it",
   await expectNoTrembling(page, CLASSIC);
 });
 
-test("with the browser's text at 125 % the menu grows with it, and can be made narrower with its names on one line", async ({ page, request }) => {
+for (const text of [1, 1.25]) {
+  test(`a menu nobody has pulled is 248 px wide, as before 1.0.57, its number at the row's end: text of ${text * 100} %`, async ({ page, request }) => {
+    await setFrame(request, false);
+    await textAt(page, text);
+    await withWaiting(page, 3);
+    await signIn(page, { lang: "it" });
+    await expect(page.locator(".side .nav-count")).toBeVisible();
+    for (const [w, h] of [[1526, 790], [1366, 768]]) {
+      await page.setViewportSize({ width: w, height: h });
+      expect(await width(page), `${w}x${h}`).toBe(USUAL);
+      expect(await page.locator('.side [data-view="inbox"]').evaluate((el) => Math.round(el.getBoundingClientRect().right - el.querySelector(".nav-count").getBoundingClientRect().right))).toBe(8);
+    }
+    expect(await kept(page)).toBeNull();
+  });
+}
+
+test("with the browser's text at 125 % the usual width is the smallest one: the menu is widened, further than at 100 %, or folded", async ({ page, request }) => {
   await setFrame(request, false);
   await textAt(page, 1.25);
   await signIn(page, { lang: "it" });
-  expect(await width(page)).toBeCloseTo(1.25 * USUAL, 0);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  const { rows } = await menuRows(page, CLASSIC);
   await edge(page).press("Home");
-  expect(await width(page)).toBeCloseTo(1.25 * NARROW, 0);
-  expect(await kept(page), "kept as at 100 %").toEqual({ width: NARROW });
-  expect((await menuRows(page, CLASSIC)).broken).toEqual([]);
+  expect(await width(page)).toBe(USUAL);
+  expect((await menuRows(page, CLASSIC)).rows).toEqual(rows);
   await edge(page).press("ArrowRight");
-  expect(await width(page)).toBeCloseTo(1.25 * (NARROW + 10), 0);
+  expect(Math.abs((await width(page)) - USUAL - 12.5)).toBeLessThanOrEqual(1);
+  await edge(page).press("End");
+  expect(Math.abs((await width(page)) - 1526 / 4)).toBeLessThanOrEqual(1);
+  expect((await menuRows(page, CLASSIC)).broken).toEqual([]);
+  expect(await kept(page), "kept as at 100 %").toEqual({ width: Math.round(1526 / 4 / 1.25) });
+  await edge(page).press("Enter");
+  expect(await width(page)).toBe(62.5);
 });
 
 test("Escape gives a pull up, and the console drawn again under a held edge lets go of it", async ({ page, request }) => {
   await setFrame(request, false);
+  // Its modules, not the bundle: the test draws the console again itself.
+  await fromSources(page);
   await signIn(page);
   for (const to of [300, 90]) {
     await pull(page, to, { hold: true });

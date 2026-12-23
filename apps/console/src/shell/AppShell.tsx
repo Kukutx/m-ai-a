@@ -126,19 +126,16 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
     <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2.5" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)] [--words-room:calc(var(--sidebar-usual)-(--spacing(17.75)))]"}`}>
       <BrandMark sources={brandMarks(me.brand)} className={compact ? "size-6.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
-        {compact ? (
-          <span className="line-clamp-2 font-heading text-base leading-tight font-bold wrap-anywhere text-heading" title={name}>
-            {name}
+        <span
+          className={`font-heading text-base font-bold text-heading wrap-anywhere ${compact ? "line-clamp-2 leading-tight" : "leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
+          title={name}
+        >
+          {compact ? name : <SidebarWords>{name}</SidebarWords>}
+        </span>
+        {compact ? null : (
+          <span className="text-2xs leading-snug wrap-anywhere text-muted-foreground" title={subtitle}>
+            <SidebarWords>{subtitle}</SidebarWords>
           </span>
-        ) : (
-          <>
-            <SidebarWords className="pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))] font-heading text-base leading-snug font-bold wrap-anywhere text-heading" title={name}>
-              {name}
-            </SidebarWords>
-            <SidebarWords className="text-2xs leading-snug wrap-anywhere text-muted-foreground" title={subtitle}>
-              {subtitle}
-            </SidebarWords>
-          </>
         )}
       </div>
     </div>

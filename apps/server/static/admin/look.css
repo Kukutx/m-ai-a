@@ -39,8 +39,9 @@
   .nav-item[aria-current="page"]>.nav-count{background:HighlightText;color:Highlight}
 }
 .nav-count{min-width:1.125rem;padding:0 .375rem;font-size:var(--text-2xs);line-height:1.125rem;font-weight:600}
-/* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. In a menu too narrow for its
-   name and that room the number stands on its icon, as on the rail. */
+/* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. In a menu narrower than the
+   usual one (231 px inside; with text of 118 % and more it cannot be made so) the name needs that room, and the number stands on its
+   icon, as on the rail. */
 .nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
 .nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}
 /* A laptop's short window (1366×768 and the like): closer rows. */
@@ -93,7 +94,7 @@
   .side-fold{display:flex}
   .help-entry>.nav-item:not(.help-open,.side-fold){flex:1 0 100%}
   .nav{container-type:inline-size}
-  @container (width<14.125rem){
+  @container (width<231px){
     .nav-item[data-view="inbox"]{padding-inline-end:8px}
     .nav-item[data-view="inbox"]>.nav-count{inset-inline:auto calc(100% - 13px - 1.125rem);top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
   }
@@ -108,8 +109,8 @@
   .side .keeps{display:grid;grid-template-columns:minmax(0,max-content)}
   .side .keeps::before{content:attr(data-text);grid-area:1/1;width:var(--keeps);white-space:normal;visibility:hidden}
   .side .keeps>span{grid-area:1/1;container-type:size}
-  .side .keeps>span>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}
-  @container (height>2em){.side .keeps>span>span{-webkit-line-clamp:2}}
+  .side .keeps>span>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  @container (height>2em){.side .keeps>span>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}}
   @container (height>3.4em){.side .keeps>span>span{-webkit-line-clamp:3}}
   @container (height>4.9em){.side .keeps>span>span{-webkit-line-clamp:4}}
   @container (height>6.2em){.side .keeps>span>span{-webkit-line-clamp:none}}

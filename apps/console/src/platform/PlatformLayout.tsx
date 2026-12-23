@@ -184,18 +184,17 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
   const name = brandName({ page: me.brand.page ?? null });
   const subtitle = t("Provider console");
-  const Words = compact ? "span" : SidebarWords;
   const line = compact ? "truncate" : "wrap-anywhere";
   return (
     <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--words-room:calc(var(--sidebar-usual)-(--spacing(16.75)))]"}`}>
       <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
       <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
-        <Words className={`${line} font-heading text-lg font-bold text-heading`} title={name}>
-          {name}
-        </Words>
-        <Words className={`${line} text-xs font-semibold tracking-label text-primary uppercase`} title={subtitle}>
-          {subtitle}
-        </Words>
+        <span className={`${line} font-heading text-lg font-bold text-heading`} title={name}>
+          {compact ? name : <SidebarWords>{name}</SidebarWords>}
+        </span>
+        <span className={`${line} text-xs font-semibold tracking-label text-primary uppercase`} title={subtitle}>
+          {compact ? subtitle : <SidebarWords>{subtitle}</SidebarWords>}
+        </span>
       </div>
     </div>
   );

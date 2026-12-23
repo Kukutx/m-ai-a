@@ -527,18 +527,18 @@ export async function expectShortPageHoldsMenu(page, where) {
  */
 export async function expectCardWhole(page, where, { label }) {
   const seen = await page.locator(where.card).evaluate((card, [name, role]) => {
-    const [first, second] = card.querySelectorAll(".who-text > span, :has(> [data-slot=avatar]) + span > span");
+    const [first, second] = card.querySelectorAll(".keeps, [data-slot=sidebar-words]");
     const read = () => {
       const c = card.getBoundingClientRect();
       const cut = [first, second].filter((el) => {
         const r = el.getBoundingClientRect();
-        const words = el.querySelector("span > span");
-        return words.scrollHeight > words.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || r.left < c.left || r.right > c.right || r.top < c.top || r.bottom > c.bottom;
+        const words = el.querySelector(":scope > span > span");
+        return words.scrollHeight > words.clientHeight + 1 || words.scrollWidth > words.clientWidth + 1 || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || r.left < c.left || r.right > c.right || r.top < c.top || r.bottom > c.bottom;
       });
       return { height: c.height, cut: cut.map((el) => el.textContent) };
     };
     // The words, and the copy beside them that keeps their lines (`data-text`).
-    const say = (el, text) => ((el.dataset.text = text), (el.querySelector("span > span").textContent = text));
+    const say = (el, text) => ((el.dataset.text = text), (el.querySelector(":scope > span > span").textContent = text));
     say(first, "Sam"), say(second, "Owner");
     const short = read();
     say(first, name), say(second, role);

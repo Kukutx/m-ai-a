@@ -364,9 +364,9 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
  * keep the lines they take at its usual width, so nothing under them moves as it is made narrower (styles.css). A parent
  * says how much room they have there: --words-room.
  */
-function SidebarWords({ children, ...props }: Omit<React.ComponentProps<"span">, "children"> & { children: string }) {
+function SidebarWords({ children }: { children: string }) {
   return (
-    <span data-slot="sidebar-words" data-text={children} {...props}>
+    <span data-slot="sidebar-words" data-text={children}>
       <span>
         <span>{children}</span>
       </span>
