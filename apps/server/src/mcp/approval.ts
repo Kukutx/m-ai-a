@@ -5,7 +5,8 @@
  * annotations). A person approves exact tool names at the digests they were shown; the approval keeps
  * the definition, and that is what the model sees. A tool the server adds, or changes after its approval,
  * is off until a person approves it as listed now. The server's hints, such as `readOnlyHint`, are kept and
- * shown, never trusted: each approved tool has its own "ask the visitor" setting.
+ * shown, never trusted: each approved tool has its own "ask the visitor" setting. Only once a person let a tool the
+ * server marks read-only run without asking does a failed call of it count as a read, which may be made again (1.0.57).
  */
 import { createHash } from "node:crypto";
 import type { McpApprovedTool, McpRemoteTool, McpToolAnnotations, McpToolStatus } from "@m-ai-a/protocol";

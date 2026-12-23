@@ -3068,15 +3068,15 @@ export const PushSubscriptionInput = z.object({
 });
 export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
 
-/** Alerts on this computer for the signed-in person (1.0.55). */
+/** Alerts on this device for the signed-in person (1.0.55). */
 export const MyAlerts = z.object({
   /** Whether the server sends alerts while the console is closed (Web Push); false: only while a console tab is open. */
   push: z.boolean(),
   /** The server's public key, for PushManager.subscribe; null without push. */
   publicKey: z.string().nullable(),
-  /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
+  /** Whether this sign-in has a device registered (this browser, as far as the server knows). */
   device: z.boolean(),
-  /** When the push service last accepted an alert for that computer; null: none yet, or none registered. */
+  /** When the push service last accepted an alert for that device; null: none yet, or none registered. */
   lastSentAt: Timestamp.nullable(),
   /** Alerts in a row its push service did not accept (unreachable from the server, or refused); 0 after one it accepts. */
   failures: z.number().int(),
@@ -3272,7 +3272,11 @@ export const ActionInput = z.object({
   method: ActionFields.method.default("POST"),
   url: ActionFields.url,
   headers: ActionFields.headers.default({}),
-  confirm: ActionFields.confirm.default(false),
+  /**
+   * Ask the visitor before each call. Left out, it follows the method (1.0.57): an action that writes (POST, PUT, PATCH,
+   * DELETE) asks, a GET does not. An administrator may still turn it off, such as for a POST that only reads.
+   */
+  confirm: ActionFields.confirm.optional(),
   requireUser: ActionFields.requireUser.default(false),
   timeoutMs: ActionFields.timeoutMs.default(10_000),
   enabled: ActionFields.enabled.default(true),
@@ -3585,13 +3589,19 @@ export const BRAND_LOGO_MAX_BYTES = 200 * 1024;
 /** One line of visible text (see VisibleLine). */
 const BrandText = (max: number) => VisibleLine().min(1).max(max);
 
+/** An e-mail address after `before`: one @, and a dot inside its host. Read in one pass, however long the text. */
+const isMailbox = (value: string, before: RegExp, name: RegExp): boolean => {
+  const [user, host, ...rest] = value.replace(before, "").split("@");
+  return !rest.length && name.test(user!) && host !== undefined && /^[^\s/?#]+$/.test(host) && /.\../.test(host);
+};
+
 /**
  * A contact that looks like a link must be safe to open: https:// or mailto: (or a bare e-mail address).
  * Any other text (an office, a phone extension) is kept as plain text.
  */
 export function isSafeContact(value: string): boolean {
   if (/\s/.test(value)) return true;
-  if (/^mailto:/i.test(value)) return /^mailto:[^\s@/?#]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value);
+  if (/^mailto:/i.test(value)) return isMailbox(value, /^mailto:/i, /^[^\s/?#]+$/);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^(javascript|vbscript|data|file|blob):/i.test(value)) return true;
   return /^https:\/\//i.test(value) && isWebUrl(value);
 }
@@ -3992,7 +4002,7 @@ export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
 
 /** A security contact for security.txt (RFC 9116): an e-mail address (optionally `mailto:`) or an https:// page. */
 export const isSecurityContact = (value: string): boolean =>
-  /^(?:mailto:)?[^\s@/?#:]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
+  isMailbox(value, /^mailto:/i, /^[^\s/?#:]+$/) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
 
 /**
  * The vendor's identity and commitments, for the documents a data-protection officer or a tender asks for
@@ -4219,7 +4229,7 @@ export const Overview = z.object({
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
     /**
      * A request for a person made now, within the operator hours, would be heard by nobody with the console closed
-     * (1.0.56): no alert on a computer, no webhook, no e-mail. Always false outside the hours and while requests are off.
+     * (1.0.56): no alert on a device, no webhook, no e-mail. Always false outside the hours and while requests are off.
      * Only for those who manage people, never through support access; absent for others and when the server sends no alerts.
      */
     nobodyAlerted: z.boolean().optional(),
@@ -4593,7 +4603,7 @@ export const ConsoleUser = z.object({
    */
   widgetScope: z.array(Id).nullable().optional(),
   /**
-   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a computer
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a device
    * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
    * there arrived). Never through support access; absent when the server sends no alerts.
    */
@@ -5260,6 +5270,8 @@ export const RunTrace = z.object({
     startedMs: z.number().int(),
     durationMs: z.number().int().nullable(),
     isError: z.boolean().nullable(),
+    /** The step may have been done, but no clear answer came back (1.0.57); `isError` is true too. Absent otherwise. */
+    outcome: z.literal("unknown").optional(),
   })),
   handoff: z.boolean(),
   /** The run offered the visitor a person (the Yes/No card, 1.0.47) instead of handing over. Absent otherwise. */

@@ -16,6 +16,15 @@ export interface Messages {
   /** run.cancelled of a question cut off by a pause of the widget (reason `widget_paused`): not a failure. */
   paused: string;
   /**
+   * Under an answer that no model finished after it acted elsewhere (1.0.57): the steps done, and those that may have
+   * been, by title in {steps}; then how to have one done again: the same words sent again do not (callsBefore).
+   */
+  stepsDone: string;
+  stepsUnknown: string;
+  stepsAgain: string;
+  /** On the card, when the conversation already sent the same service a request that was done or may have been, the same one or another (1.0.57; `note` of tool.input_required). */
+  stepMaybeDone: string;
+  /**
    * The question the model gets for files sent without words (1.0.50): the visitor's message stays empty, showing the
    * files alone, and the answer comes in the visitor's language.
    */

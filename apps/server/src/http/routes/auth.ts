@@ -381,7 +381,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/admin/users", tag: A, summary: "List console users",
       description:
-        "`alertsOn` (1.0.56), for people who may answer requests and have signed in: whether alerts reach a computer of theirs now with the console closed. " +
+        "`alertsOn` (1.0.56), for people who may answer requests and have signed in: whether alerts reach a device of theirs now with the console closed. " +
         "Left out through support access, and when the server sends no alerts.",
       auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) },
     },

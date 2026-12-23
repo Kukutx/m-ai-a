@@ -38,12 +38,14 @@ async function tabFor(who) {
   return tabs.find((_, i) => said[i] === null) ?? tabs.find((_, i) => said[i] === "out") ?? null;
 }
 /**
- * Whether a console tab in front says an alert for `who` itself: only one where that person is signed in, and says so in
- * time. Any tab in front for a push that does not say who it is for (a server before 1.0.56).
+ * The console tab in front an alert for `who` is left to: only one where that person is signed in, and says so in time.
+ * Any tab in front for a push that does not say who it is for (a server before 1.0.56). Null: none.
  */
-async function saidInFront(who) {
+async function tabInFront(who) {
   const front = (await consoleTabs()).filter((tab) => tab.focused);
-  return who ? (await Promise.all(front.map((tab) => ask(tab, who)))).includes("mine") : front.length > 0;
+  if (!who) return front[0] ?? null;
+  const answers = await Promise.all(front.map((tab) => ask(tab, who)));
+  return front[answers.indexOf("mine")] ?? null;
 }
 
 self.addEventListener("push", (event) => {
@@ -58,26 +60,30 @@ self.addEventListener("push", (event) => {
     (async () => {
       const kind = ["request", "message", "test"].includes(p.kind) ? p.kind : "request";
       const who = typeof p.who === "string" ? p.who : "";
-      // The person's console tab in front already says it (its own stream): no second alert on top of it. Chromium asks
+      const id = typeof p.conversationId === "string" ? p.conversationId : "";
+      const about = typeof p.event === "string" ? p.event : "";
+      const body = typeof p.body === "string" ? p.body : "";
+      // The person's console tab in front says it: no second alert on top of it. By itself it knows only of messages and
+      // of requests new to its list, so it is handed the alert, and says it unless it has (lib/waiting.js). Chromium asks
       // for no notification while a tab of the site is in view; other browsers may end a subscription whose pushes show
       // none, so they get one that goes at once, without a sound. A test always shows.
-      if (kind !== "test" && (await saidInFront(who))) {
+      const front = kind === "test" ? null : await tabInFront(who);
+      if (front) {
+        if (who && about) front.postMessage({ type: "m-ai-a-say", alert: { kind, conversationId: id, event: about, who, title: p.title, body } });
         if (self.navigator.userAgentData) return;
         await self.registration.showNotification(p.title, { tag: "m-ai-a-quiet", silent: true });
         for (const n of await self.registration.getNotifications({ tag: "m-ai-a-quiet" })) n.close();
         return;
       }
-      const id = typeof p.conversationId === "string" ? p.conversationId : "";
       // One notification per request: a newer one replaces it and alerts again. The same alert still on screen (its
       // `event`), from the person's tab in the background or an earlier push, is replaced without a second sound; so are
-      // several messages in a row, and what a server before 1.0.56 sends (it names no event), within 20 s.
+      // several messages in a row to the same person, and what a server before 1.0.56 sends (it names no event), within 20 s.
       const tag = id ? `m-ai-a-${id}` : "m-ai-a-test";
-      const about = typeof p.event === "string" ? p.event : "";
       const same = ({ data: d }) => about && d?.event === about && d.who === who;
-      const recent = ({ data: d }) => (kind === "message" || !about || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
+      const recent = ({ data: d }) => (kind === "message" || !about || !d?.event) && d?.kind === kind && (!who || !d.who || d.who === who) && Date.now() - (d.at ?? 0) < 20_000;
       const shown = kind !== "test" && (await self.registration.getNotifications({ tag })).some((n) => same(n) || recent(n));
       await self.registration.showNotification(p.title, {
-        body: typeof p.body === "string" ? p.body : "",
+        body,
         tag,
         renotify: !shown,
         silent: shown,
