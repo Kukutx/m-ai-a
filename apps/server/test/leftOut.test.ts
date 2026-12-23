@@ -284,8 +284,8 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     await admin("GET", `/sources/${id}/documents/doc_none`, undefined, 404);
     // How many verified answers send people there.
     const answers = await create("Risposte", "answers", "");
-    await admin("PUT", `/sources/${answers}/answers`, { questions: ["Quando si paga la tari?"], answer: `A giugno: [Tari](${at("/tari")}).` });
-    await admin("PUT", `/sources/${answers}/answers`, { questions: ["Quali rate?"], answer: `Vedi ${at("/tari-2024")}.` });
+    await admin("PUT", `/sources/${answers}/answers`, { question: "Quando si paga la tari?", answer: `A giugno: [Tari](${at("/tari")}).` });
+    await admin("PUT", `/sources/${answers}/answers`, { question: "Quali rate?", answer: `Vedi ${at("/tari-2024")}.` });
     expect((await admin("GET", `/sources/${id}/documents/${doc.id}`)).verifiedAnswers).toBe(1);
     await leaveOut(answers, { documentId: doc.id }, 400);
     await drop(answers);
@@ -749,7 +749,11 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
   // ------------------------------------------------------------------ the ways without an access list
 
   it("does not give an earlier answer back to the model once a page it cites is left out; the visitor's chat keeps it", async () => {
-    site.pages = { "/tari": page("Tari", "La tassa sui rifiuti costa 120 euro."), "/orari": page("Orari", "Gli uffici aprono alle 9."), "/v/imu": page("Imu", "La vecchia imposta costa 77 euro.") };
+    site.pages = {
+      "/tari": page("Tari", "La tassa comunale sui rifiuti per una famiglia di quattro persone costa 120 euro all'anno."),
+      "/orari": page("Orari", "Gli uffici comunali aprono al pubblico ogni mattina feriale alle 9 precise."),
+      "/v/imu": page("Imu", "La vecchia imposta municipale sugli immobili del centro storico ammonta a 77 euro."),
+    };
     site.sitemap = Object.keys(site.pages);
     const src = await create("Sito", "sitemap", "/sm.xml");
     const a = await admin("POST", "/assistants", { name: "Comune", modelAlias: "standard", sourceIds: [src], followUps: false, queryRewrite: false }, 201);
@@ -767,21 +771,21 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
       }
       return model.requests.at(-1)!.messages.slice(0, -1).map((m) => ("content" in m ? String(m.content) : ""));
     };
-    await ask("Quanto costa la tassa sui rifiuti?");
-    await ask("Quanto costa la vecchia imposta imu?");
-    expect((await ask("Quando aprono gli uffici?")).join("\n")).toMatch(/120 euro[\s\S]*77 euro/);
+    await ask("Quanto costa la tassa comunale sui rifiuti per una famiglia di quattro persone?");
+    await ask("A quanto ammonta la vecchia imposta municipale sugli immobili del centro storico?");
+    expect((await ask("Quando aprono al pubblico ogni mattina feriale gli uffici comunali?")).join("\n")).toMatch(/120 euro[\s\S]*77 euro/);
     await leaveOut(src, { externalId: at("/tari") });
     await leaveOut(src, { folder: "/v/" });
-    let given = await ask("E il sabato gli uffici?");
+    let given = await ask("Quando aprono al pubblico gli uffici comunali ogni mattina feriale di agosto?");
     expect(given.join("\n")).not.toMatch(/120 euro|77 euro/);
     // The turn stays: a question without an answer would be answered again.
     expect(given.filter((t) => t === LEFT_OUT_ANSWER)).toHaveLength(2);
-    expect(given.join("\n")).toContain("aprono alle 9");
+    expect(given.join("\n")).toContain("alle 9 precise");
     // Also once the pages are gone from the source: by their address.
     site.sitemap = ["/orari"];
     await sync(src);
     expect(await state(src)).toEqual({ "/orari": "used" });
-    given = await ask("E la domenica gli uffici?");
+    given = await ask("Quando aprono al pubblico gli uffici comunali ogni mattina feriale di luglio?");
     expect(given.join("\n")).not.toMatch(/120 euro|77 euro/);
     // The visitor's own chat is as it was.
     const seen = (await call(visitor, "GET", `/v1/conversations/${conv}/messages`)).items.map((m: { content: string }) => m.content).join("\n");
@@ -797,29 +801,29 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     const src = await create("Sito", "website", "/", { url: undefined }).catch(() => null);
     expect(src).toBeNull();
     const [row] = await sql<{ id: string }[]>`
-      INSERT INTO knowledge_sources (id, tenant_id, name, type, url, left_out_folders) VALUES ('src_official', ${tenantId}, 'Sito', 'website', 'https://www.comune.example/', '{/archivio/}') RETURNING id`;
-    await sql`INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url) VALUES (${row!.id}, 'https://www.comune.example/tari', ${tenantId}, 'Tari', 'https://www.comune.example/tari')`;
+      INSERT INTO knowledge_sources (id, tenant_id, name, type, url, left_out_folders) VALUES ('src_official', ${tenantId}, 'Sito', 'website', 'https://www.example.it/', '{/archivio/}') RETURNING id`;
+    await sql`INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url) VALUES (${row!.id}, 'https://www.example.it/tari', ${tenantId}, 'Tari', 'https://www.example.it/tari')`;
     const out = (await leftOutAddresses(sql, tenantId, [row!.id]))!;
-    for (const url of ["https://www.comune.example/tari", "https://comune.example/tari/", "http://www.comune.example/tari?utm_source=x", "https://comune.example/archivio/2019/a"]) expect(out(url), url).toBe(true);
-    for (const url of ["https://www.comune.example/tari/rate", "https://www.comune.example/tari?id=3", "https://altro.example/archivio/a", "https://www.comune.example/archivi"]) expect(out(url), url).toBe(false);
+    for (const url of ["https://www.example.it/tari", "https://example.it/tari/", "http://www.example.it/tari?utm_source=x", "https://example.it/archivio/2019/a"]) expect(out(url), url).toBe(true);
+    for (const url of ["https://www.example.it/tari/rate", "https://www.example.it/tari?id=3", "https://altro.it/archivio/a", "https://www.example.it/archivi"]) expect(out(url), url).toBe(false);
     const read: string[] = [];
     const found = await officialPassages(
-      ["tari", "archivio/x", "vai", "buona"].map((p) => ({ url: `https://www.comune.example/${p}`, title: p })),
+      ["tari", "archivio/x", "vai", "buona"].map((p) => ({ url: `https://www.example.it/${p}`, title: p })),
       "tassa rifiuti",
       {
-        domains: ["comune.example"],
+        domains: ["example.it"],
         signal: AbortSignal.timeout(5000),
         leftOut: out,
         read: async (url) => {
           read.push(url);
-          const to = url.endsWith("/vai") ? "https://www.comune.example/tari" : url;
+          const to = url.endsWith("/vai") ? "https://www.example.it/tari" : url;
           const bytes = Buffer.from(`<html><head><title>Tassa rifiuti</title></head><body><main><p>La tassa sui rifiuti, da ${to}, si paga in due rate all'anno.</p></main></body></html>`);
           return { status: 200, url: to, contentType: "text/html", bytes, body: bytes.toString(), headers: {} } as never;
         },
       },
     );
-    expect(read).toEqual(["https://www.comune.example/vai", "https://www.comune.example/buona"]);
-    expect(found.map((f) => f.url)).toEqual(["https://www.comune.example/buona"]);
+    expect(read).toEqual(["https://www.example.it/vai", "https://www.example.it/buona"]);
+    expect(found.map((f) => f.url)).toEqual(["https://www.example.it/buona"]);
     expect(await leftOutAddresses(sql, tenantId, [])).toBeNull();
     await sql`DELETE FROM knowledge_sources WHERE id = ${row!.id}`;
   });
