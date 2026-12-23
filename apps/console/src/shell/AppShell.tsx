@@ -28,6 +28,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
+  SidebarWords,
   useSidebar,
 } from "@m-ai-a/ui/components/sidebar";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
@@ -42,7 +43,7 @@ import { SupportBanner } from "../platform/SupportBanner";
 import { AccountCard, AccountDetails, DOT, MENU_WORDS } from "./AccountCard";
 import { useAway } from "./presence";
 import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
-import { MenuPages } from "./menu";
+import { MENU_KEPT, MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
@@ -79,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const shell = (
     // In the frame the box around it (cf-box) sets the height: the menu and the page fill it, not the whole window.
-    <SidebarProvider kept className={frame ? "min-h-0 grow" : undefined}>
+    <SidebarProvider kept={MENU_KEPT} className={frame ? "min-h-0 grow" : undefined}>
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2"
@@ -93,7 +94,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's; what a
               narrower menu gives goes to it. */}
-          <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 wide-page:max-w-page-wide wide-page:transition-none">{children}</div>
+          <div className="mx-auto w-full max-w-[calc(var(--container-page)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">{children}</div>
         </main>
       </SidebarInset>
       {help !== null ? <HelpPanel open={help} onClose={() => setHelp(false)} /> : null}
@@ -122,16 +123,23 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   return (
     // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
     // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it.
-    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2.5" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)]"}`}>
+    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2.5" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)] [--words-room:calc(var(--sidebar-usual)-(--spacing(17.75)))]"}`}>
       <BrandMark sources={brandMarks(me.brand)} className={compact ? "size-6.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
-        <span
-          className={`font-heading text-base font-bold text-heading wrap-anywhere ${compact ? "line-clamp-2 leading-tight" : "leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
-          title={compact ? name : undefined}
-        >
-          {name}
-        </span>
-        {compact ? null : <span className="text-2xs leading-snug wrap-anywhere text-muted-foreground">{subtitle}</span>}
+        {compact ? (
+          <span className="line-clamp-2 font-heading text-base leading-tight font-bold wrap-anywhere text-heading" title={name}>
+            {name}
+          </span>
+        ) : (
+          <>
+            <SidebarWords className="pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))] font-heading text-base leading-snug font-bold wrap-anywhere text-heading" title={name}>
+              {name}
+            </SidebarWords>
+            <SidebarWords className="text-2xs leading-snug wrap-anywhere text-muted-foreground" title={subtitle}>
+              {subtitle}
+            </SidebarWords>
+          </>
+        )}
       </div>
     </div>
   );

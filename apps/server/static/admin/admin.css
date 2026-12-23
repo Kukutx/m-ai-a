@@ -8,11 +8,13 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  /* The side menu beside the page (1.0.57, lib/side.js): 248 px, or as wide as it was pulled in this browser (--side-set),
-     from 200 to 320 px and, in a window under 1280 px, to a quarter of it. With text larger than 125 % it widens with it,
-     so its words stay whole. Folded it is a rail of its icons (--rail-w). */
-  --side-least:max(200px,min(12.4rem,30vw));--side-most:max(var(--side-least),min(320px,max(248px,25vw)));--rail-w:max(60px,3.125rem);
-  --side-w:max(var(--side-least),min(var(--side-set,248px),var(--side-most)));
+  /* The side menu beside the page (1.0.57, lib/side.js): 248 px (--side-usual), or as wide as it was pulled in this browser
+     (--side-set), from 210 px, where the longest name still stands on one line, to 320. All grow with the person's text, up
+     to a quarter of the window; with text larger than 125 % a little more, so its words stay whole. Folded it is a rail of
+     its icons (--rail-w). */
+  --side-usual:max(248px,min(12.4rem,30vw),min(15.5rem,25vw));--side-least:min(13.125rem,var(--side-usual));
+  --side-most:max(var(--side-usual),min(20rem,25vw));--rail-w:max(60px,3.125rem);
+  --side-w:max(var(--side-least),min(var(--side-set,var(--side-usual)),var(--side-most)));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
@@ -24,7 +26,7 @@
   --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
 }
 /* Registered as lengths, so lib/side.js reads them worked out, in pixels. */
-@property --side-least{syntax:"<length>";inherits:true;initial-value:200px}
+@property --side-least{syntax:"<length>";inherits:true;initial-value:210px}
 @property --side-most{syntax:"<length>";inherits:true;initial-value:320px}
 @property --side-w{syntax:"<length>";inherits:true;initial-value:248px}
 @property --rail-w{syntax:"<length>";inherits:true;initial-value:60px}
@@ -115,13 +117,14 @@ select{text-overflow:ellipsis;max-width:100%}
 .account-menu .btn{justify-content:flex-start;margin-inline:-11px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 0 0;font-size:.75rem}
 main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
-/* What a menu narrower than usual gives (1.0.57) goes to the page, so no more of the window than before stays empty beside it. */
-.page{max-width:calc(1200px + max(0px,248px - var(--side-w)))}
+/* What a menu narrower than usual gives (1.0.57) goes to the page, while its edge is pulled too, so no more of the window
+   than before stays empty beside it. */
+.page{max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
 /* A newer console on the server (lib/update.js): a calm line above the page with Reload and ×. Its place takes no room
    while empty; flow-root keeps the line's margins in its height, which the Inbox takes off its own (inbox.css). */
-.update-slot{display:flow-root;max-width:calc(1200px + max(0px,248px - var(--side-w)))}
+.update-slot{display:flow-root;max-width:calc(1200px + max(0px,var(--side-usual) - var(--side-w)))}
 .update{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-3);margin-top:var(--space-3);padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4);border-radius:var(--radius-control);background:var(--tint);box-shadow:inset 3px 0 0 var(--accent);overflow-wrap:anywhere}
 .update-text{flex:1 1 16rem;min-width:0}
 .update-actions{display:flex;align-items:center;gap:var(--space-1);margin-left:auto}

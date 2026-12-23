@@ -3,10 +3,12 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", edge: ".side-edge", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", edge: ".side-edge", fold: ".side .side-fold", column: ".side-col", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
   edge: '[data-slot="sidebar-edge"]',
+  fold: '[data-slot="sidebar-fold"]',
+  column: '[data-slot="sidebar"]:not([data-mobile])',
   head: "[data-sidebar=header]",
   entries: '[data-slot="sidebar-container"] nav a',
   // The entry's own, not the sign beside the name of one that opens the classic console.
@@ -21,6 +23,96 @@ export const APP = {
 
 /** Makes the page, and those opened after it, 2400 px longer, so it scrolls at every window size. */
 export const longPage = (page, { main }) => page.locator(main).last().evaluate((el) => void (el.style.paddingBottom = "2400px"));
+
+/** Before the sign-in: a person and an organisation with long names, as the server could send them. */
+export const withLongNames = (page) =>
+  page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    const brand = { ...me.brand, name: "Comune di Esempio della Val Lunga", subtitle: "Portale dei servizi digitali al cittadino" };
+    await route.fulfill({ response: res, json: { ...me, type: "user", name: "Maria Antonietta Example", email: "maria@example.com", tenantName: "Unione dei Comuni della Val Lunga", tenantNameFromSetup: false, brand } });
+  });
+
+/** Where every row of the menu stands in the window and how tall it is, and the entries whose name is not whole on one line. */
+export const menuRows = (page, where) =>
+  page.evaluate((at) => {
+    const half = (n) => Math.round(n * 2) / 2;
+    const all = [...document.querySelectorAll(`${at.entries}, ${at.help}, ${at.fold}, ${at.card}`)];
+    const rows = Object.fromEntries(all.map((el, i) => { const r = el.getBoundingClientRect(); return [i, `${half(r.top)}, ${half(r.height)} high`]; }));
+    const range = document.createRange();
+    const count = document.querySelector(`${at.side} .nav-count`)?.getBoundingClientRect();
+    const broken = [...document.querySelectorAll(`${at.entries}, ${at.help}`)].flatMap((el) => {
+      const words = el.querySelector(":scope > span:not(.nav-count)");
+      range.selectNodeContents(words);
+      const [r, parts] = [range.getBoundingClientRect(), [...range.getClientRects()]];
+      const under = count && r.right > count.left && r.left < count.right && r.bottom > count.top && r.top < count.bottom;
+      const lines = new Set(parts.map((p) => Math.round(p.top))).size;
+      return lines > 1 || r.right > el.getBoundingClientRect().right - 4 || under ? [`${words.textContent}: ${lines} lines, to ${r.right}${under ? ", under the number" : ""}`] : [];
+    });
+    return { rows, broken };
+  }, where);
+
+/**
+ * The edge pulled from the largest width to near the rail: each name stays whole on one line, and no row of the menu moves or
+ * changes its height. Folding, the entries keep their height, and the last of them moves as little as the groups' titles ask.
+ */
+export async function expectRowsStay(page, where, { label }) {
+  const usual = await menuRows(page, where);
+  expect(usual.broken, label).toEqual([]);
+  const box = await page.locator(where.column).boundingBox();
+  const at = box.x + box.width - 1;
+  const hold = async (to) => {
+    await page.mouse.move(at + to - box.width, 500);
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+  };
+  await page.mouse.move(at, 500);
+  await page.mouse.down();
+  for (const to of [320, 290, 260, 247, 243, 240, 232, 226, 218, 211, 210, 209, 190, 160, 130]) {
+    await hold(to);
+    expect(await page.locator(where.column).evaluate((el) => Math.round(el.getBoundingClientRect().width)), `${label}, ${to} px`).toBe(to);
+    expect(await menuRows(page, where), `${label}, ${to} px`).toEqual(usual);
+  }
+  const entries = () => page.locator(where.entries).evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map(({ top, height }) => ({ top, height })));
+  const open = await entries();
+  await hold(110);
+  await expect(page.locator(where.fold)).toHaveAttribute("aria-expanded", "false");
+  await page.waitForTimeout(300);
+  const rail = await entries();
+  expect(rail.map((r) => Math.round(r.height)), `${label}, folded`).toEqual(open.map((r) => Math.round(r.height)));
+  expect(Math.abs(rail.at(-1).top - open.at(-1).top), `${label}, folded`).toBeLessThan(12);
+  await page.mouse.up();
+}
+
+/** Near the middle between the rail and the smallest width a hand that trembles neither folds the menu nor opens it. */
+export async function expectNoTrembling(page, where) {
+  const box = await page.locator(where.column).boundingBox();
+  const at = box.x + box.width - 1;
+  await page.mouse.move(at, 500);
+  await page.mouse.down();
+  const forms = [];
+  for (const to of [140, 128, 125, 128, 125, 120, 126, 130, 126, 130, 144, 150, 143, 130, 126]) {
+    await page.mouse.move(at + to - box.width, 500);
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    forms.push(`${to} ${(await page.locator(where.fold).getAttribute("aria-expanded")) === "true" ? "open" : "folded"}`);
+  }
+  await page.mouse.up();
+  expect(forms).toEqual(["140 open", "128 open", "125 open", "128 open", "125 open", "120 folded", "126 folded", "130 folded", "126 folded", "130 folded", "144 folded", "150 open", "143 open", "130 open", "126 open"]);
+}
+
+/** Text as large as the browser is told to make it: 1.25 for 125 %. */
+export async function textAt(page, scale) {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * scale), fixed: Math.round(13 * scale) } });
+}
+
+/** A finger on the page, moved in eight steps from `from` to `to`; `end`: how it leaves. */
+export async function finger(page, from, to, end = "touchEnd") {
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, at) => session.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+  await touch("touchStart", from);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", from.map((v, k) => v + ((to[k] - v) * i) / 8));
+  await touch(end, null);
+}
 
 /**
  * What a finger would miss: the menu's controls that are not 44 px each way, and the controls, the menu's and the page's,
@@ -440,13 +532,16 @@ export async function expectCardWhole(page, where, { label }) {
       const c = card.getBoundingClientRect();
       const cut = [first, second].filter((el) => {
         const r = el.getBoundingClientRect();
-        return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || r.left < c.left || r.right > c.right || r.top < c.top || r.bottom > c.bottom;
+        const words = el.querySelector("span > span");
+        return words.scrollHeight > words.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || r.left < c.left || r.right > c.right || r.top < c.top || r.bottom > c.bottom;
       });
       return { height: c.height, cut: cut.map((el) => el.textContent) };
     };
-    [first.textContent, second.textContent] = ["Sam", "Owner"];
+    // The words, and the copy beside them that keeps their lines (`data-text`).
+    const say = (el, text) => ((el.dataset.text = text), (el.querySelector("span > span").textContent = text));
+    say(first, "Sam"), say(second, "Owner");
     const short = read();
-    [first.textContent, second.textContent] = [name, role];
+    say(first, name), say(second, role);
     const long = read();
     return { short, long };
   }, ["Maria Example Long-Surname Of-The-Office", "Proprietario della piattaforma"]);

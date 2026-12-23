@@ -4,14 +4,15 @@
  * --sidebar-most: packages/tokens/src/console.ts); pulled well under the smallest, the menu folds to a rail of its icons, as
  * its button does without any pulling. On the way there the menu keeps its smallest width and the edge closes over it like a
  * curtain, its words fading: nothing in it is laid out again. A double click on the edge gives the usual width back.
- * The choice stays in this browser, one for both consoles; the width is kept in CSS px at a text of 100 % and set in rem, so
- * here the menu widens with the person's text.
+ * The choice stays in this browser under the name the app gives (SidebarProvider's `kept`), and only then; the width is kept
+ * in CSS px at a text of 100 % and set in rem, so the menu widens with the person's text.
  */
-const KEPT = "m-ai-a-admin-side"
 /** One press of an arrow key, in px at a text of 100 %. */
 const STEP = 10
 /** A press that moves less than this is no pull: px. */
 const STILL = 3
+/** How far beyond the middle between the rail and the smallest width the edge folds the menu, and opens it: a hand at rest there changes nothing. */
+const SWAY = 11
 /** The px of 1rem at a text of 100 %. */
 const REM = 16
 
@@ -21,53 +22,61 @@ interface Kept {
   rail?: true
 }
 
-function kept(): Kept {
+/** What is in the browser now, written by any tab. */
+function stored(key: string): Kept {
   try {
-    const { width, rail } = JSON.parse(localStorage.getItem(KEPT) ?? "{}") as { width?: unknown; rail?: unknown }
+    const { width, rail } = JSON.parse(localStorage.getItem(key) ?? "{}") as { width?: unknown; rail?: unknown }
     return { ...(Number.isFinite(width) ? { width: width as number } : {}), ...(rail === true ? { rail } : {}) }
   } catch {
     return {}
   }
 }
 
-function keep(choice: Kept) {
+/** Keeps what is changed, and only that: what another tab chose meanwhile stays. `undefined` takes it back. */
+export function keepMenu(key: string, change: { [K in keyof Kept]: Kept[K] | undefined }) {
+  const all = { ...stored(key), ...change }
   try {
-    if (choice.width || choice.rail) localStorage.setItem(KEPT, JSON.stringify(choice))
-    else localStorage.removeItem(KEPT)
+    if (all.width || all.rail) localStorage.setItem(key, JSON.stringify(all))
+    else localStorage.removeItem(key)
   } catch {}
-  apply(choice)
 }
 
-function apply({ width }: Kept) {
+function apply(width: number | undefined) {
   const { style } = document.documentElement
   if (width) style.setProperty("--sidebar-set", `${width / REM}rem`)
   else style.removeProperty("--sidebar-set")
 }
 
 /** The menu as wide as it was left in this browser: before the first paint. */
-export const applyMenuWidth = (): void => apply(kept())
+export const applyMenuWidth = (key: string): void => apply(stored(key).width)
 /** Whether it was left folded. */
-export const menuFolded = (): boolean => Boolean(kept().rail)
-export function keepMenuFolded(folded: boolean): void {
-  const { width } = kept()
-  keep({ ...(width ? { width } : {}), ...(folded ? { rail: true } : {}) })
-}
+export const menuFolded = (key: string): boolean => Boolean(stored(key).rail)
 
 const size = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name))
 
 /**
- * Watches the edge, whose only child is the `separator` the keyboard moves; `edge` stands in the menu's column. `folded` and
- * `turn`: the menu's form, and how to change it at once. `say` tells assistive technology how wide the menu is.
+ * Watches the edge, whose only child is the `separator` the keyboard moves; `edge` stands in the menu's column, beside the
+ * page. `key`: the name the width is kept under, if it is. `folded` and `turn`: the menu's form, and how to change it at once.
+ * `say` tells assistive technology how wide the menu is.
  */
-export function watchMenuEdge(edge: HTMLElement, { folded, turn, words }: { folded: () => boolean; turn: (folded: boolean) => void; words: () => string }): { say: () => void; stop: () => void } {
+export function watchMenuEdge(
+  edge: HTMLElement,
+  { key, folded, turn, words }: { key: string | undefined; folded: () => boolean; turn: (folded: boolean) => void; words: () => string }
+): { say: () => void; stop: () => void } {
   const column = edge.parentElement!
+  // The page reads where the edge is too (--menu-gives).
+  const both = column.parentElement!
   const bar = edge.firstElementChild!
   const root = document.documentElement
   const stop = new AbortController()
   const { signal } = stop
   const px = (at100: number) => (at100 * parseFloat(getComputedStyle(root).fontSize)) / REM
   /** Chosen in px as the screen shows it. */
-  const choose = (width: number) => keep({ ...kept(), width: Math.round(width / px(1)) })
+  const choose = (shown: number | undefined) => {
+    const width = shown && Math.round(shown / px(1))
+    apply(width)
+    if (key) keepMenu(key, { width })
+  }
 
   const say = (width = size(folded() ? "--sidebar-width-icon" : "--sidebar-width")) => {
     const rail = folded()
@@ -76,13 +85,16 @@ export function watchMenuEdge(edge: HTMLElement, { folded, turn, words }: { fold
     bar.setAttribute("aria-valuetext", rail ? words() : `${Math.round(width)} px`)
   }
 
-  let pull: AbortController | null = null
+  /** Lets go of the edge a pointer holds. */
+  let drop: (() => void) | null = null
   edge.addEventListener(
     "pointerdown",
     (e) => {
       if (e.button || !e.isPrimary) return
+      drop?.()
       const start = e.clientX
       const from = column.getBoundingClientRect().width
+      const before = folded()
       const [rail, least, most] = [size("--sidebar-width-icon"), size("--sidebar-least"), size("--sidebar-most")]
       const middle = (rail + least) / 2
       let [x, frame, pulled] = [start, 0, false]
@@ -91,26 +103,36 @@ export function watchMenuEdge(edge: HTMLElement, { folded, turn, words }: { fold
       const draw = () => {
         frame = 0
         const w = width()
-        const under = w < middle
+        const under = w < middle + (folded() ? SWAY : -SWAY)
         if (under !== folded()) turn(under)
-        column.style.setProperty("--menu-now", `${w}px`)
-        column.style.setProperty("--menu-words", String(under || w >= least ? 1 : (w - middle) / (least - middle)))
+        both.style.setProperty("--menu-now", `${w}px`)
+        both.style.setProperty("--menu-words", String(under || w >= least ? 1 : (w - middle + SWAY) / (least - middle + SWAY)))
         say(w)
       }
-      const end = () => {
-        pull?.abort()
+      const held = new AbortController()
+      // The menu goes from where the edge is now to the choice, in one move (sidebar.tsx).
+      drop = () => {
+        drop = null
+        held.abort()
         cancelAnimationFrame(frame)
+        root.removeAttribute("data-pulling")
+        both.style.removeProperty("--menu-now")
+        both.style.removeProperty("--menu-words")
+      }
+      const undo = () => {
+        if (pulled && before !== folded()) turn(before)
+        drop?.()
+        if (pulled) say()
+      }
+      const end = () => {
         if (pulled && edge.isConnected) {
           draw()
-          if (width() >= middle) choose(Math.max(least, width()))
+          if (!folded()) choose(Math.max(least, width()))
         }
-        // From where the edge is now to the choice, in one move (sidebar.tsx).
-        root.removeAttribute("data-pulling")
-        column.style.removeProperty("--menu-now")
-        column.style.removeProperty("--menu-words")
+        drop?.()
         if (pulled && edge.isConnected) say()
       }
-      pull = new AbortController()
+      const { signal } = held
       edge.setPointerCapture(e.pointerId)
       edge.addEventListener(
         "pointermove",
@@ -123,17 +145,28 @@ export function watchMenuEdge(edge: HTMLElement, { folded, turn, words }: { fold
           }
           frame ||= requestAnimationFrame(draw)
         },
-        { signal: pull.signal }
+        { signal }
       )
-      // However it ends: let go, taken by the system, or the page drawn again under it.
-      edge.addEventListener("lostpointercapture", end, { signal: pull.signal })
+      edge.addEventListener("lostpointercapture", end, { signal })
+      // Taken by the system (a finger that scrolls the page), or given up with Escape: as it was.
+      edge.addEventListener("pointercancel", undo, { signal })
+      window.addEventListener(
+        "keydown",
+        (k) => {
+          if (k.key !== "Escape") return
+          k.preventDefault()
+          k.stopPropagation()
+          undo()
+        },
+        { capture: true, signal }
+      )
     },
     { signal }
   )
   edge.addEventListener(
     "dblclick",
     () => {
-      keep({})
+      choose(undefined)
       if (folded()) turn(false)
       say()
     },
@@ -152,7 +185,8 @@ export function watchMenuEdge(edge: HTMLElement, { folded, turn, words }: { fold
       e.preventDefault()
       // Folded, the way out opens it as wide as it was.
       if (e.key === "Enter" || (folded() && e.key === "ArrowRight")) return turn(!folded())
-      if (folded() && e.key === "ArrowLeft") return
+      // The rail is as narrow as it gets.
+      if (folded() && e.key !== "End") return
       choose(Math.min(size("--sidebar-most"), Math.max(size("--sidebar-least"), to)))
       if (folded()) turn(false)
       say()
@@ -164,8 +198,7 @@ export function watchMenuEdge(edge: HTMLElement, { folded, turn, words }: { fold
     say,
     stop: () => {
       stop.abort()
-      pull?.abort()
-      root.removeAttribute("data-pulling")
+      drop?.()
     },
   }
 }

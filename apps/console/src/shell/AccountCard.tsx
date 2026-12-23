@@ -1,11 +1,11 @@
 /**
  * Who is signed in, at the foot of the menu: the same card in every console, the classic one too (admin.js there). The
  * picture, the name, the role with the person's state for visitors, and the organisation. The card grows with them:
- * nothing is cut; and it is as tall whether they are available or away.
+ * nothing is cut in a menu of the usual width; and it is as tall whether they are available or away.
  */
 import * as React from "react";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
-import { SidebarMenuButton } from "@m-ai-a/ui/components/sidebar";
+import { SidebarMenuButton, SidebarWords } from "@m-ai-a/ui/components/sidebar";
 import { ChevronUp, UserRound } from "lucide-react";
 
 interface Who {
@@ -20,7 +20,7 @@ interface Who {
 
 /** The words beside a mark or a picture in the menu: they fade as it folds to its icons, and stay for screen readers. */
 export const MENU_WORDS =
-  "opacity-(--menu-words,1) motion-safe:transition-opacity motion-safe:duration-150 in-data-pulling:transition-none! group-data-[collapsible=icon]:h-0 group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:overflow-hidden group-data-[collapsible=icon]:whitespace-nowrap group-data-[collapsible=icon]:opacity-0";
+  "opacity-(--menu-words,1) motion-safe:transition-opacity motion-safe:duration-150 in-data-pulling:transition-none! group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:overflow-hidden group-data-[collapsible=icon]:whitespace-nowrap group-data-[collapsible=icon]:opacity-0";
 
 /** A «·» goes to the next line with its word, never left at a line's end. */
 export const DOT = " ·\u00a0";
@@ -28,14 +28,16 @@ export const DOT = " ·\u00a0";
 /** The card's words beside the picture: the name with the arrow at its end; under them, as wide as both, the rest. */
 function AccountText({ name, role, state, place }: Who) {
   return (
-    <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 text-left wrap-anywhere">
-      <span className="text-sm leading-(--sidebar-leading) font-semibold text-heading">{name}</span>
+    <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 text-left wrap-anywhere [--words-room:calc(var(--sidebar-usual)-(--spacing(21.25)))]">
+      <SidebarWords className="text-sm leading-(--sidebar-leading) font-semibold text-heading [--words-room:calc(var(--sidebar-usual)-(--spacing(28.25)))]" title={name}>
+        {name}
+      </SidebarWords>
       <ChevronUp className="size-4.5 text-muted-foreground transition-transform group-data-[state=open]/card:rotate-180" aria-hidden="true" />
       {[[role, state].filter(Boolean).join(DOT), place].map((line, i) =>
         line ? (
-          <span key={i} className="col-span-full text-xs font-normal text-muted-foreground" dir="auto">
+          <SidebarWords key={i} className="col-span-full text-xs font-normal text-muted-foreground" dir="auto" title={line}>
             {line}
-          </span>
+          </SidebarWords>
         ) : null,
       )}
     </span>

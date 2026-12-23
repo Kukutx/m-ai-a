@@ -39,7 +39,8 @@
   .nav-item[aria-current="page"]>.nav-count{background:HighlightText;color:Highlight}
 }
 .nav-count{min-width:1.125rem;padding:0 .375rem;font-size:var(--text-2xs);line-height:1.125rem;font-weight:600}
-/* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. */
+/* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. In a menu too narrow for its
+   name and that room the number stands on its icon, as on the rail. */
 .nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
 .nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}
 /* A laptop's short window (1366×768 and the like): closer rows. */
@@ -60,6 +61,9 @@
 .account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2);z-index:1}
 /* As wide as in a menu of the usual width, however narrow the menu is. */
 .account-menu{right:auto;width:max(100% - 2 * var(--space-2),14.5rem)}
+/* Whose account it is, at its menu's head: only beside the rail, where the card does not say it. */
+.account-who{display:none;gap:2px;margin:0;font-size:.8125rem;overflow-wrap:anywhere}
+.account-who>span{font-size:.75rem;color:var(--muted)}
 /* The account card only: «.who» also names the speaker of a message in Conversations and in the assistant's test chat. */
 .account>.who{padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs)}
 .account>.who:hover,.account[open]>.who{background:var(--panel);border-color:var(--border-strong)}
@@ -72,7 +76,7 @@
 .side-edge,.side-fold{display:none}
 @media (min-width:901px){
   .side-col{position:relative}
-  .side-edge{--edge-in:5px;--edge-out:5px;display:block;position:absolute;inset-block:0;inset-inline-end:calc(0px - var(--edge-out));width:calc(var(--edge-in) + var(--edge-out));z-index:21;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none}
+  .side-edge{--edge-in:5px;--edge-out:5px;display:block;position:absolute;inset-block:0;inset-inline-end:calc(0px - var(--edge-out));width:calc(var(--edge-in) + var(--edge-out));z-index:21;cursor:col-resize;touch-action:pan-y;-webkit-user-select:none;user-select:none}
   .side-edge::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--edge-in) - 1px);width:2px;transition:background-color .12s}
   .side-edge:is(:hover,:has(:focus-visible))::before{background:color-mix(in srgb,var(--accent) 55%,transparent)}
   .side-edge>[role=separator]{position:sticky;top:0;display:grid;align-items:center;padding-inline-start:calc(var(--edge-in) - 1.5px);height:min(100dvh - var(--cf-top,0px),100%);border-radius:var(--radius-small)}
@@ -88,13 +92,33 @@
   .help-entry{flex-wrap:wrap}
   .side-fold{display:flex}
   .help-entry>.nav-item:not(.help-open,.side-fold){flex:1 0 100%}
+  .nav{container-type:inline-size}
+  @container (width<14.125rem){
+    .nav-item[data-view="inbox"]{padding-inline-end:8px}
+    .nav-item[data-view="inbox"]>.nav-count{inset-inline:auto calc(100% - 13px - 1.125rem);top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
+  }
   .nav-label{height:calc(1lh + 4px)}
+
+  /* The brand, and who is signed in: at any width on the lines they take in a menu of the usual width, so nothing under
+     them moves (::before is the text as it stands there, out of sight; --keeps, its room there). With less room the last
+     line ends in «…»: the tip has them whole. */
+  .side .brand{--keeps:calc(var(--side-usual) - 1px - 2 * var(--space-3) - var(--mark) - 10px)}
+  .side .who-text{--keeps:calc(var(--side-usual) - 1px - 2 * var(--space-2) - 2px - 2 * var(--space-3) - 32px - 10px)}
+  .side .who-text>.name{--keeps:calc(var(--side-usual) - 1px - 2 * var(--space-2) - 2px - 2 * var(--space-3) - 32px - 20px - 16px)}
+  .side .keeps{display:grid;grid-template-columns:minmax(0,max-content)}
+  .side .keeps::before{content:attr(data-text);grid-area:1/1;width:var(--keeps);white-space:normal;visibility:hidden}
+  .side .keeps>span{grid-area:1/1;container-type:size}
+  .side .keeps>span>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}
+  @container (height>2em){.side .keeps>span>span{-webkit-line-clamp:2}}
+  @container (height>3.4em){.side .keeps>span>span{-webkit-line-clamp:3}}
+  @container (height>4.9em){.side .keeps>span>span{-webkit-line-clamp:4}}
+  @container (height>6.2em){.side .keeps>span>span{-webkit-line-clamp:none}}
 
   /* On its way to the rail or back. The menu is cut where the edge is; until its words have gone it keeps its width. */
   [data-resize]>.side-col>.side{overflow-x:clip}
   [data-resize] .side .nav-label{overflow:hidden}
   [data-curtain]>.side>*{width:calc(var(--side-in) - 1px)}
-  [data-curtain] :is(.nav-item>span,.nav-label,.brand-text,.who-text,.side-fold){opacity:var(--side-words,1)}
+  [data-curtain] :is(.nav-item>span:not(.nav-count),.nav-label,.brand-text,.who-text,.side-fold){opacity:var(--side-words,1)}
 
   /* Folded: the icons, as high as the entries were, each group under a line; the names stay for screen readers and show
      beside the icon (lib/tip.js). The number of requests stands on the Inbox's icon. */
@@ -115,12 +139,13 @@
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar{position:relative}
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:.625rem;height:.625rem;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--menu-ground)}
   [data-side="rail"] .side .account-menu{left:calc(100% + var(--space-1));bottom:var(--space-2)}
+  [data-side="rail"] .side .account-who{display:grid}
 }
 @media (min-width:901px) and (pointer:coarse){
   .side-edge{--edge-in:8px;--edge-out:20px}
   .side-fold{min-width:44px;justify-content:center}
   /* The icons are as wide as a finger needs. */
-  :root{--rail-w:max(61px,3.125rem)}
+  :root{--rail-w:max(45px + 2 * var(--space-2),3.125rem)}
 }
 @media (min-width:901px) and (forced-colors:active){
   .side-edge::before,.side-edge>[role=separator]::before{forced-color-adjust:none}
@@ -129,7 +154,7 @@
 }
 @media (min-width:901px) and (prefers-reduced-motion:no-preference){
   [data-resize~="alone"]{transition:grid-template-columns .18s cubic-bezier(.2,.7,.3,1)}
-  [data-resize] :is(.page,.update-slot){transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
+  [data-resize~="alone"] :is(.page,.update-slot){transition:max-width .18s cubic-bezier(.2,.7,.3,1)}
   [data-resize] .side :is(.nav-item,.nav-item>span,.nav-label,.brand,.brand-text,.who,.who-text){transition:padding .18s ease-out,gap .18s ease-out,height .18s ease-out,margin .18s ease-out,opacity .15s,background-color .12s}
   [data-resize="pulled"] .side :is(.nav-item>span,.brand-text,.who-text){transition:none}
   [data-resize="pulled"] .side .nav-label{transition:height .18s ease-out,margin .18s ease-out}

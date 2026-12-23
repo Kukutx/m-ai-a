@@ -4,45 +4,62 @@
 // pulling. On the way there the menu keeps its smallest width and the edge closes over it like a curtain, its words fading:
 // nothing in it is laid out again. A double click on the edge gives the usual width back.
 // The choice stays in this browser, and is on the page as the menu is drawn, before it paints. look.css draws both forms.
+// Widths are kept in px at a text of 100 % and set in rem, so the menu widens with the person's text (as the new console's,
+// which keeps the same choice: packages/ui/src/lib/menu-width.ts).
 import { tx } from "./i18n.js";
 import { h, icon } from "./ui.js";
 
 const KEPT = "m-ai-a-admin-side";
-/** One press of an arrow key. */
+/** One press of an arrow key, in px at a text of 100 %. */
 const STEP = 10;
 /** Folding and opening by themselves (look.css), and a little more. */
 const MOVES = 200;
 /** A press that moves less than this is no pull. */
 const STILL = 3;
+/** How far beyond the middle between the rail and the smallest width the edge folds the menu, and opens it: a hand at rest there changes nothing. */
+const SWAY = 11;
+/** The px of 1rem at a text of 100 %. */
+const REM = 16;
 
 const root = document.documentElement;
 const beside = matchMedia("(min-width: 901px)");
-/** `width`: the one chosen, none for the usual one; it is kept while the menu is folded (`rail`). */
-const kept = {};
-try {
-  const { width, rail } = JSON.parse(localStorage.getItem(KEPT) ?? "{}");
-  if (Number.isFinite(width)) kept.width = width;
-  if (rail === true) kept.rail = true;
-} catch {}
-function keep() {
+/** What is in the browser now, written by any tab. `width`: the one chosen, none for the usual one; kept while the menu is folded (`rail`). */
+function stored() {
   try {
-    if (kept.width || kept.rail) localStorage.setItem(KEPT, JSON.stringify(kept));
+    const { width, rail } = JSON.parse(localStorage.getItem(KEPT) ?? "{}");
+    return { ...(Number.isFinite(width) && { width }), ...(rail === true && { rail }) };
+  } catch {
+    return {};
+  }
+}
+/** This tab's. */
+const kept = stored();
+/** Changes the choice; in the browser only what is changed, so another tab's fold or width stays. */
+function choose(change) {
+  Object.assign(kept, change);
+  const all = { ...stored(), ...change };
+  try {
+    if (all.width || all.rail) localStorage.setItem(KEPT, JSON.stringify(all));
     else localStorage.removeItem(KEPT);
   } catch {}
 }
 const onRail = (yes) => (yes && beside.matches ? (root.dataset.side = "rail") : delete root.dataset.side);
 /** The choice, on the page. */
 function put() {
-  if (kept.width) root.style.setProperty("--side-set", `${kept.width}px`);
+  if (kept.width) root.style.setProperty("--side-set", `${kept.width / REM}rem`);
   else root.style.removeProperty("--side-set");
   onRail(kept.rail);
 }
 /** A size of the stylesheet, in pixels (each is registered as a length: admin.css). */
 const px = (name) => parseFloat(getComputedStyle(root).getPropertyValue(name));
+/** A width the screen shows, as it is kept. */
+const at100 = (width) => Math.round((width * REM) / parseFloat(getComputedStyle(root).fontSize));
 
 /** What the menu drawn last does at a new window size, and its end. */
 let drawn = null;
 let life = null;
+/** Lets go of the edge a pointer holds, as if it had never been pulled. */
+let drop = null;
 beside.addEventListener("change", () => drawn?.());
 
 /** Gives the menu just drawn its edge and its button. */
@@ -51,6 +68,8 @@ export function mountSide() {
   const column = layout?.querySelector(".side-col");
   const menu = column?.querySelector(".side");
   if (!menu) return;
+  // Drawn again under a held edge: a node that is gone tells nobody that the pointer left it.
+  drop?.();
   life?.abort();
   life = new AbortController();
   menu.id = "side-menu";
@@ -79,7 +98,7 @@ export function mountSide() {
   const rest = () => {
     clearTimeout(timer);
     layout.removeAttribute("data-resize");
-    layout.style.gridTemplateColumns = "";
+    layout.style.removeProperty("--side-w");
     column.removeAttribute("data-curtain");
     column.style.removeProperty("--side-in");
     column.style.removeProperty("--side-words");
@@ -91,40 +110,41 @@ export function mountSide() {
     // changes its form on the way (let go after a pull it has it already).
     layout.dataset.resize = (root.dataset.side === "rail") === Boolean(kept.rail) ? "alone" : "alone folds";
     put();
-    keep();
     say();
     column.toggleAttribute("data-curtain", !kept.rail);
     column.style.setProperty("--side-in", `${px("--side-w")}px`);
     column.style.removeProperty("--side-words");
-    layout.style.gridTemplateColumns = "";
+    layout.style.removeProperty("--side-w");
     timer = setTimeout(rest, MOVES);
   };
   const fold = () => {
-    if (kept.rail) delete kept.rail;
-    else kept.rail = true;
+    choose({ rail: kept.rail ? undefined : true });
     settle();
   };
 
   // ---------------------------------------------------------------- pulled
   edge.addEventListener("pointerdown", (e) => {
     if (e.button || !e.isPrimary) return;
+    drop?.();
     const [start, from] = [e.clientX, now()];
     rest();
     const [rail, least, most] = ["--rail-w", "--side-least", "--side-most"].map(px);
     const middle = (rail + least) / 2;
-    let [x, frame, pulled] = [start, 0, false];
+    const folded = Boolean(kept.rail);
+    let [x, frame, pulled, under] = [start, 0, false, folded];
     const width = () => Math.round(Math.min(most, Math.max(rail, from + x - start)));
     // One write to the page for each frame it draws, however often the pointer tells where it is.
     const draw = () => {
       frame = 0;
       const w = width();
-      const under = w >= middle && w < least;
-      onRail(w < middle);
-      layout.style.gridTemplateColumns = `${w}px minmax(0,1fr)`;
-      column.toggleAttribute("data-curtain", under);
+      under = w < middle + (under ? SWAY : -SWAY);
+      const curtain = !under && w < least;
+      onRail(under);
+      layout.style.setProperty("--side-w", `${w}px`);
+      column.toggleAttribute("data-curtain", curtain);
       column.style.setProperty("--side-in", `${least}px`);
-      column.style.setProperty("--side-words", under ? String((w - middle) / (least - middle)) : "1");
-      say(w < middle, w);
+      column.style.setProperty("--side-words", curtain ? String((w - middle + SWAY) / (least - middle + SWAY)) : "1");
+      say(under, w);
     };
     const move = (m) => {
       x = m.clientX;
@@ -137,45 +157,61 @@ export function mountSide() {
       }
       frame ||= requestAnimationFrame(draw);
     };
-    const end = () => {
-      stop.abort();
+    const held = new AbortController();
+    drop = () => {
+      held.abort();
       cancelAnimationFrame(frame);
       root.removeAttribute("data-pulling");
-      if (!pulled || !edge.isConnected) return;
+      drop = null;
+    };
+    const undo = () => {
+      drop();
+      if (pulled) settle();
+    };
+    const end = () => {
+      drop();
+      if (!pulled) return;
       draw();
-      const w = width();
-      if (w < middle) kept.rail = true;
-      else {
-        delete kept.rail;
-        kept.width = Math.round(Math.max(least, w));
-      }
+      choose({ ...(under ? {} : { width: at100(Math.max(least, width())) }), ...(under === folded ? {} : { rail: under || undefined }) });
       settle();
     };
-    const stop = new AbortController();
+    const { signal } = held;
     edge.setPointerCapture(e.pointerId);
-    edge.addEventListener("pointermove", move, { signal: stop.signal });
-    // However it ends: let go, taken by the system, or the page drawn again under it.
-    edge.addEventListener("lostpointercapture", end, { signal: stop.signal });
+    edge.addEventListener("pointermove", move, { signal });
+    edge.addEventListener("lostpointercapture", end, { signal });
+    // Taken by the system (a finger that scrolls the page), or given up with Escape: as it was.
+    edge.addEventListener("pointercancel", undo, { signal });
+    addEventListener(
+      "keydown",
+      (k) => {
+        if (k.key !== "Escape") return;
+        k.preventDefault();
+        k.stopPropagation();
+        undo();
+      },
+      { capture: true, signal },
+    );
   });
   edge.addEventListener("dblclick", () => {
-    delete kept.width;
-    delete kept.rail;
+    choose({ width: undefined, rail: undefined });
     settle();
   });
 
   // ---------------------------------------------------------------- with the keys
   bar.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const to = { ArrowLeft: now() - STEP, ArrowRight: now() + STEP, Home: 0, End: Infinity, Enter: null }[e.key];
+    const step = (STEP * parseFloat(getComputedStyle(root).fontSize)) / REM;
+    const to = { ArrowLeft: now() - step, ArrowRight: now() + step, Home: 0, End: Infinity, Enter: null }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     // Folded, the way out opens it as wide as it was.
     if (e.key === "Enter" || (kept.rail && e.key === "ArrowRight")) return fold();
-    if (kept.rail && e.key === "ArrowLeft") return;
-    kept.width = Math.round(Math.min(px("--side-most"), Math.max(px("--side-least"), to)));
-    if (kept.rail) return delete kept.rail, settle();
+    // The rail is as narrow as it gets.
+    if (kept.rail && to < now()) return;
+    const opens = kept.rail;
+    choose({ width: at100(Math.min(px("--side-most"), Math.max(px("--side-least"), to))), ...(opens && { rail: undefined }) });
+    if (opens) return settle();
     put();
-    keep();
     say();
   });
 

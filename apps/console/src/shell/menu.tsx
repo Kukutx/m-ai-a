@@ -12,6 +12,9 @@ import {
 import { useI18n } from "@m-ai-a/ui/i18n";
 import type { LucideIcon } from "lucide-react";
 
+/** The menu's form and width in this browser: one choice for both consoles (the classic one's lib/side.js). */
+export const MENU_KEPT = "m-ai-a-admin-side";
+
 interface MenuPage {
   id: string;
   /** English title, translated here. */

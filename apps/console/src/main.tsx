@@ -12,6 +12,7 @@ import { ThemeProvider } from "./prefs";
 import { router } from "./router";
 import { ApiError } from "./session/api";
 import { SessionProvider, useSession } from "./session/session";
+import { MENU_KEPT } from "./shell/menu";
 import { holdMoves } from "./shell/unsaved";
 import { SignIn } from "./signin/SignIn";
 import { SignInAgain } from "./signin/SignInAgain";
@@ -23,7 +24,7 @@ const SupportEnded = React.lazy(() => import("./platform/SupportEntry").then((m)
 
 // Before the first paint: light or dark as the person chose, and the menu as wide as they left it.
 applyTheme(savedTheme());
-applyMenuWidth();
+applyMenuWidth(MENU_KEPT);
 
 const queryClient = new QueryClient({
   defaultOptions: {

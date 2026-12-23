@@ -4,7 +4,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { flushSync } from "react-dom"
 import { menuIcon } from "../../lib/menu-icon"
-import { keepMenuFolded, menuFolded, watchMenuEdge } from "../../lib/menu-width"
+import { keepMenu, menuFolded, watchMenuEdge } from "../../lib/menu-width"
 import { moveWithPage } from "../../lib/moving-menu"
 import { cn } from "../../lib/utils"
 import { kitText } from "../../i18n" // m-ai-a: the kit's few texts in the console's language
@@ -51,6 +51,8 @@ type SidebarContextProps = {
   toggleSidebar: () => void
   /** m-ai-a: the menu's id, for what changes its width. */
   menuId: string
+  /** m-ai-a: the name under which this browser keeps the menu's form and width, if it does. */
+  kept?: string
 }
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null)
@@ -65,7 +67,7 @@ function useSidebar() {
 }
 
 function SidebarProvider({
-  kept = false,
+  kept,
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
@@ -75,8 +77,11 @@ function SidebarProvider({
   ref,
   ...props
 }: React.ComponentProps<"div"> & {
-  /** m-ai-a: folded or open as it was left in this browser (lib/menu-width.ts), and kept there. */
-  kept?: boolean
+  /**
+   * m-ai-a: the name under which this browser keeps the menu, folded or open and how wide (lib/menu-width.ts; the app calls
+   * applyMenuWidth with it before the first paint). Without one nothing is read or written.
+   */
+  kept?: string
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -116,7 +121,7 @@ function SidebarProvider({
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
   const menuId = React.useId()
-  const [_open, _setOpen] = React.useState(() => (kept ? !menuFolded() : defaultOpen))
+  const [_open, _setOpen] = React.useState(() => (kept ? !menuFolded(kept) : defaultOpen))
   const open = openProp ?? _open
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
@@ -128,7 +133,7 @@ function SidebarProvider({
       }
 
       // m-ai-a: no cookie for the sidebar's state (the console's only cookie is its session). See DESIGN.md.
-      if (kept) keepMenuFolded(!openState)
+      if (kept) keepMenu(kept, { rail: openState ? undefined : true })
     },
     [setOpenProp, open, kept]
   )
@@ -170,8 +175,9 @@ function SidebarProvider({
       setOpenMobile,
       toggleSidebar,
       menuId,
+      kept,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, menuId]
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, menuId, kept]
   )
 
   return (
@@ -195,14 +201,12 @@ function SidebarProvider({
 }
 
 function Sidebar({
-  side = "left",
   variant = "sidebar",
   collapsible = "offcanvas",
   className,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
-  side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
@@ -242,7 +246,7 @@ function Sidebar({
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
-          side={side}
+          side="left"
           onOpenAutoFocus={(event) => {
             // m-ai-a: the keyboard starts at the page open now. (Radix passes over links and would start at the account.)
             const here = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[aria-current="page"]')
@@ -266,17 +270,16 @@ function Sidebar({
   // Folded to its icons (collapsible="icon") or open, its edge is pulled (SidebarEdge): --menu-now is where the edge is
   // meanwhile, and what is in an open menu keeps the width it has when the edge rests.
   // m-ai-a: the column is a landmark, named by the caller, so what is in the menu beside its list of pages, and its edge,
-  // have one too.
+  // have one too. It stands at the page's left: shadcn's `side` is not offered, as the edge is pulled from there.
   return (
     <aside
       className={cn(
-        "menu-column group peer relative hidden w-[var(--menu-now,var(--sidebar-width))] shrink-0 bg-(--menu-ground) text-sidebar-foreground side-menu:flex motion-safe:transition-[width] motion-safe:duration-180 motion-safe:ease-out in-data-pulling:transition-none! data-[collapsible=icon]:w-[var(--menu-now,var(--sidebar-width-icon))] data-[collapsible=offcanvas]:hidden",
-        side === "left" ? "border-r" : "order-last border-l"
+        "menu-column group peer relative hidden w-[var(--menu-now,var(--sidebar-width))] shrink-0 bg-(--menu-ground) text-sidebar-foreground side-menu:flex motion-safe:transition-[width] motion-safe:duration-180 motion-safe:ease-out in-data-pulling:transition-none! data-[collapsible=icon]:w-[var(--menu-now,var(--sidebar-width-icon))] data-[collapsible=offcanvas]:hidden border-r"
       )}
       data-state={state}
       data-collapsible={state === "collapsed" ? collapsible : ""}
       data-variant={variant}
-      data-side={side}
+      data-side="left"
       data-slot="sidebar"
       {...props}
     >
@@ -302,7 +305,7 @@ function Sidebar({
  * or wider and to fold it, and moved with the keyboard (lib/menu-width.ts).
  */
 function SidebarEdge() {
-  const { open, setOpen, menuId } = useSidebar()
+  const { open, setOpen, menuId, kept } = useSidebar()
   const edge = React.useRef<HTMLDivElement>(null)
   const now = React.useRef({ open, setOpen })
   const watch = React.useRef<ReturnType<typeof watchMenuEdge> | null>(null)
@@ -312,6 +315,7 @@ function SidebarEdge() {
   })
   React.useLayoutEffect(() => {
     watch.current = watchMenuEdge(edge.current!, {
+      key: kept,
       folded: () => !now.current.open,
       // At once: the edge is under the pointer, and its next step reads the menu's form.
       turn: (folded) => flushSync(() => now.current.setOpen(!folded)),
@@ -319,7 +323,7 @@ function SidebarEdge() {
     })
     watch.current.say()
     return () => watch.current?.stop()
-  }, [])
+  }, [kept])
   return (
     <div ref={edge} data-slot="sidebar-edge" className="menu-edge">
       <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={menuId} aria-label={kitText("Menu width")} />
@@ -352,6 +356,21 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
         <Icon aria-hidden="true" />
       </SidebarMenuButton>
     </SidebarMenuItem>
+  )
+}
+
+/**
+ * m-ai-a: words of the menu that may take more than one line, the brand's and those of who is signed in. In the side menu they
+ * keep the lines they take at its usual width, so nothing under them moves as it is made narrower (styles.css). A parent
+ * says how much room they have there: --words-room.
+ */
+function SidebarWords({ children, ...props }: Omit<React.ComponentProps<"span">, "children"> & { children: string }) {
+  return (
+    <span data-slot="sidebar-words" data-text={children} {...props}>
+      <span>
+        <span>{children}</span>
+      </span>
+    </span>
   )
 }
 
@@ -840,6 +859,7 @@ export {
   Sidebar,
   SidebarContent,
   SidebarFold,
+  SidebarWords,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupAction,

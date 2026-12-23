@@ -2,13 +2,13 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, expectOnePiece, fingerFaults, longPage } from "./menu-place.js";
+import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, withLongNames } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
 const key = () => seed(preview.state).adminKey;
 const KEPT = "m-ai-a-admin-side";
-const [USUAL, NARROW, WIDE, RAIL] = [248, 200, 320, 60];
+const [USUAL, NARROW, WIDE, RAIL] = [248, 210, 320, 60];
 const COLUMN = '[data-slot="sidebar"]:not([data-mobile])';
 async function setFrame(request, enabled) {
   const res = await request.fetch(`${origin}/v1/admin/settings/console-frame`, { method: "PATCH", headers: { authorization: `Bearer ${key()}`, origin }, data: { enabled } });
@@ -71,7 +71,7 @@ const sideways = (page) =>
   });
 
 for (const frame of [true, false]) {
-  test(`with the frame ${frame ? "on" : "off"}, the edge is pulled from 200 to 320 px, folds the menu well under that, and opens it again`, async ({ page, request }) => {
+  test(`with the frame ${frame ? "on" : "off"}, the edge is pulled from 210 to 320 px, folds the menu well under that, and opens it again`, async ({ page, request }) => {
     test.slow();
     await setFrame(request, frame);
     // Tall enough for the whole menu, folded too: there its button has a row of its own.
@@ -151,6 +151,7 @@ test("with the keyboard: arrows, Home and End set the width, Enter folds and ope
     ["ArrowLeft", NARROW, { width: NARROW }],
     ["Enter", RAIL, { width: NARROW, rail: true }],
     ["ArrowLeft", RAIL, { width: NARROW, rail: true }],
+    ["Home", RAIL, { width: NARROW, rail: true }],
     ["ArrowRight", NARROW, { width: NARROW }],
     ["Enter", RAIL, { width: NARROW, rail: true }],
     ["End", WIDE, { width: WIDE }],
@@ -255,6 +256,7 @@ for (const frame of [true, false]) {
     for (const [w, h, menus] of [[1024, 768, [WIDE, "rail"]], [1366, 768, [NARROW, WIDE, "rail"]], [2576, 1290, [WIDE, "rail"]]]) {
       await page.setViewportSize({ width: w, height: h });
       for (const menu of menus) {
+        if ((await button(page).getAttribute("aria-expanded")) === "false") await button(page).click();
         await edge(page).press({ [NARROW]: "Home", [WIDE]: "End", rail: "Enter" }[menu]);
         const hrefs = await page.locator(`${APP.entries}[href^="/console"]`).evaluateAll((els) => els.map((el) => el.getAttribute("href")));
         for (const href of hrefs) {
@@ -289,12 +291,60 @@ for (const frame of [true, false]) {
     };
     const usual = await empty();
     if (!frame) expect(usual, "the page is as wide as before beside the usual menu").toBeGreaterThan(0);
-    for (const to of [NARROW, RAIL]) {
-      await pull(page, to);
+    for (const to of [NARROW, 130, RAIL]) {
+      await pull(page, to, { hold: true });
+      expect(await empty(), `menu held at ${to} px`).toBeLessThanOrEqual(usual + 1);
+      await page.mouse.up();
       expect(await empty(), `menu of ${to} px`).toBeLessThanOrEqual(usual + 1);
     }
   });
 }
+
+for (const long of [false, true]) {
+  test(`in Italian every name is on one line at every width, and no row moves while the edge is pulled${long ? ", with a long name of the person and of the organisation" : ""}`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, false);
+    if (long) await withLongNames(page);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    for (const [w, h] of [[1526, 790], [1366, 768]]) {
+      await page.setViewportSize({ width: w, height: h });
+      expect(await width(page)).toBe(USUAL);
+      await expectRowsStay(page, APP, { label: `${w}x${h}` });
+      await button(page).click();
+      expect(await width(page)).toBe(USUAL);
+    }
+  });
+}
+
+test("a hand that trembles near the middle neither folds the menu nor opens it", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
+  await width(page);
+  await expectNoTrembling(page, APP);
+});
+
+test("Escape gives a pull up", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
+  for (const to of [300, 90]) {
+    await pull(page, to, { hold: true });
+    await page.keyboard.press("Escape");
+    expect(await width(page), `pulled to ${to}`).toBe(USUAL);
+    await page.mouse.move(400, 520);
+    await page.mouse.up();
+    expect(await width(page), `pulled to ${to}, let go`).toBe(USUAL);
+    expect(await kept(page)).toBeNull();
+    await expect(button(page)).toHaveAttribute("aria-expanded", "true");
+  }
+  await button(page).click();
+  expect(await width(page)).toBe(RAIL);
+  await pull(page, 260, { hold: true });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await width(page)).toBe(RAIL);
+  expect(await kept(page)).toEqual({ rail: true });
+});
 
 test("folding takes about 180 ms, and none for a person who asked for less motion", async ({ page, request }) => {
   await setFrame(request, false);
@@ -346,13 +396,7 @@ test.describe("with a finger", () => {
   test("the edge is pulled as with the mouse", async ({ page, request }) => {
     await setFrame(request, false);
     await signIn(page);
-    const session = await page.context().newCDPSession(page);
-    const touch = (type, x) => session.send("Input.dispatchTouchEvent", { type, touchPoints: x === null ? [] : [{ x, y: 420 }] });
-    const go = async (from, to) => {
-      await touch("touchStart", from);
-      for (let i = 1; i <= 8; i++) await touch("touchMove", from + ((to - from) * i) / 8);
-      await touch("touchEnd", null);
-    };
+    const go = (from, to, end) => finger(page, [from, 420], [to, 420], end);
     await go(USUAL + 3, 303);
     expect(await width(page)).toBe(300);
     await go(302, 80);
@@ -360,6 +404,16 @@ test.describe("with a finger", () => {
     await go(TOUCH_RAIL + 4, 284);
     expect(await width(page)).toBe(280);
     expect(await page.evaluate(() => scrollY)).toBe(0);
+    // Taken by the system meanwhile, the pull is undone.
+    await go(283, 230, "touchCancel");
+    expect(await width(page)).toBe(280);
+    expect(await kept(page)).toEqual({ width: 280 });
+    // Up and down on the edge the page scrolls, as beside it.
+    await longPage(page, APP);
+    await finger(page, [283, 600], [283, 300]);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
+    expect(await width(page)).toBe(280);
+    expect(await kept(page)).toEqual({ width: 280 });
   });
 
   test("everything in the menu is big enough, and the edge lies over no control, of the menu or of a page", async ({ page, request }) => {

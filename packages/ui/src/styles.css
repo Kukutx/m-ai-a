@@ -77,28 +77,6 @@
   }
 }
 
-/* The side menu's widths, registered as lengths, so lib/menu-width.ts reads them worked out, in pixels. */
-@property --sidebar-least {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0;
-}
-@property --sidebar-most {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0;
-}
-@property --sidebar-width {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0;
-}
-@property --sidebar-width-icon {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0;
-}
-
 /* On a touch screen the rail's icons are as wide as a finger needs. */
 @media (pointer: coarse) {
   :root {
@@ -118,7 +96,7 @@
   width: calc(var(--edge-in) + var(--edge-out));
   z-index: 20;
   cursor: col-resize;
-  touch-action: none;
+  touch-action: pan-y;
   user-select: none;
   @media (pointer: coarse) {
     --edge-in: calc(var(--spacing) * 2);
@@ -217,13 +195,58 @@
 [data-slot="sidebar-edge"] > :focus-visible:focus-visible {
   outline-offset: calc(var(--spacing) * -0.25);
 }
-/* What a menu narrower than usual gives goes to the page: each console adds it to its page's largest width, so no more of
-   the window than before stays empty beside it. */
+/* What a menu narrower than usual gives goes to the page, while its edge is pulled too (--menu-now): each console adds it to
+   its page's largest width, so no more of the window than before stays empty beside it. */
 [data-slot="sidebar-inset"] {
-  --menu-gives: max(0rem, var(--sidebar-usual) - var(--sidebar-width));
+  --menu-gives: max(0rem, var(--sidebar-usual) - var(--menu-now, var(--sidebar-width)));
 }
 [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
-  --menu-gives: calc(var(--sidebar-usual) - var(--sidebar-width-icon));
+  --menu-gives: max(0rem, var(--sidebar-usual) - var(--menu-now, var(--sidebar-width-icon)));
+}
+/* The menu's words that may take more than one line (SidebarWords): at any width on the lines they take in a menu of the
+   usual width, so nothing under them moves (::before is the text as it stands there, out of sight; --words-room, its room
+   there). With less room the last line ends in «…». The drawer has one width: there they are plain text. */
+[data-slot="sidebar-container"] [data-slot="sidebar-words"] {
+  display: grid;
+  grid-template-columns: minmax(0, max-content);
+  &::before {
+    content: attr(data-text);
+    grid-area: 1 / 1;
+    width: var(--words-room);
+    white-space: normal;
+    visibility: hidden;
+  }
+  & > span {
+    grid-area: 1 / 1;
+    container-type: size;
+  }
+  & > span > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+    @container (height > 2em) {
+      -webkit-line-clamp: 2;
+    }
+    @container (height > 3.4em) {
+      -webkit-line-clamp: 3;
+    }
+    @container (height > 4.9em) {
+      -webkit-line-clamp: 4;
+    }
+    @container (height > 6.2em) {
+      -webkit-line-clamp: none;
+    }
+  }
+}
+/* In a menu too narrow for its longest name and a sign after it, the signs give way: names stay on one line. */
+[data-slot="sidebar-container"] nav {
+  container-type: inline-size;
+  @container (width < 14.125rem) {
+    & [data-slot="sidebar-menu-sign"] {
+      display: none;
+    }
+  }
 }
 /* While the menu's edge is pulled the pointer keeps its look over the page, and no text is selected. */
 [data-pulling] {

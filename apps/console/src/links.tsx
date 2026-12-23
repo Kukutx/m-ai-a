@@ -111,7 +111,7 @@ export function EntryLink({ page, folded = false, children, ...rest }: EntryLink
   return (
     <a {...rest} href={classicHref({ pageId: page.id })} {...(sharedSession() ? {} : { target: "_blank", rel: "noopener" })} title={folded ? undefined : t(LEAVES)}>
       {/* First in the text and last in the row: the entry's name stays the row's last word. */}
-      {folded ? null : <ArrowUpRight className="order-last ms-auto size-3.5! opacity-(--menu-words,1)" aria-hidden="true" />}
+      {folded ? null : <ArrowUpRight data-slot="sidebar-menu-sign" className="order-last ms-auto size-3.5! opacity-(--menu-words,1)" aria-hidden="true" />}
       {children}
     </a>
   );

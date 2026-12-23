@@ -49,6 +49,12 @@ export function consoleCss(): string {
     vars(without(defaultShape)),
     "}",
     "",
+    "/* The side menu's widths, registered as lengths, so the kit's lib/menu-width.ts reads them worked out, in pixels. */",
+    ...Object.entries({ least: consoleShape.sidebar.least, most: consoleShape.sidebar.most, width: consoleShape.sidebar.width, "width-icon": consoleShape.sidebar.widthIcon }).map(
+      // An initial value takes no rem: its px at a text of 100 %.
+      ([k, rem]) => `@property --sidebar-${k} { syntax: "<length>"; inherits: true; initial-value: ${parseFloat(rem) * 16}px; }`,
+    ),
+    "",
     `/* The default theme, "${DEFAULT_THEME}". */`,
     ":root,",
     ".light {",

@@ -12,7 +12,7 @@ import { mountHelp } from "./lib/help.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
 import { mountSide } from "./lib/side.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -303,13 +303,14 @@ function render(error) {
             // The state for visitors («Away») is said on the role's line and the organization has its own, so the card is
             // as tall in both states.
             h("span", { class: "who-text" },
-              h("span", { class: "name", text: who }), icon("chevron"),
-              h("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
-              org ? h("span", { class: "place", dir: "auto", text: org }) : null),
+              keeps("span", { class: "name" }, who), icon("chevron"),
+              keeps("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
+              org ? keeps("span", { class: "place", dir: "auto" }, org) : null),
           ),
           h(
             "div",
             { class: "account-menu" },
+            h("p", { class: "account-who" }, h("b", { text: who }), h("span", { text: roleLine })),
             organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),
