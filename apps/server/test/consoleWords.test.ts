@@ -84,7 +84,7 @@ describe("console words", () => {
     const cases = [
       // A page title with a question in it.
       {
-        template: inEach("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync."),
+        template: inEach("Delete \"{0}\"? If it is still at its source, the next syncs read it again. To keep it out of the answers for good, choose «Do not use»."),
         values: ["How do I renew my ID card? | City of Example"],
       },
       // Questions listed in a message whose question comes last.

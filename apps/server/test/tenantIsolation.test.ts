@@ -83,7 +83,7 @@ const NOT_AN_ORGANISATIONS: Partial<Record<Kind, string>> = {
 /** Id-like fields of a query or body, by name (or `METHOD path field`), and what they name. */
 const FIELD: Record<string, Kind> = {
   assistantId: "assistant", widgetId: "widget", sourceId: "source", sourceIds: "source", feedSourceId: "source", actionIds: "action",
-  mcpServerIds: "mcp", playbookIds: "playbook", attachmentIds: "attachment", connectionId: "connection", targetId: "assistant", actorId: "user",
+  mcpServerIds: "mcp", playbookIds: "playbook", documentId: "document", attachmentIds: "attachment", connectionId: "connection", targetId: "assistant", actorId: "user",
   teamId: "team", teamIds: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
@@ -156,6 +156,7 @@ const NO_CONTROL: Record<string, string> = {
   "POST /v1/admin/mcp-servers/{id}/approve": "calls the MCP server for the tools it approves",
   "POST /v1/admin/widgets/{id}/channel/register": "calls the provider",
   "POST /v1/admin/widgets/{id}/channel/check": "calls the provider",
+  "POST /v1/admin/sources/{id}/left-out": "takes A's document out of the answers and the help center, whose routes then miss it (covered in leftOut.test.ts)",
   "POST /v1/runs/{id}/tool-results": "needs a question waiting for the visitor's answer (covered in agent.test.ts and mcpApproval.test.ts)",
   "POST /v1/conversations/{id}/close-identity": "A's visitor is signed in, whose id is never closed (403; covered in closedIdentity.test.ts)",
   "POST /v1/conversations/{id}/revoke-identity": "A's visitor is signed in, whose id is never ended (403; covered in closedIdentity.test.ts)",
@@ -172,6 +173,8 @@ const RECORDS_OF_CALLS = new Set(["audit_log"]);
 const BODY: Record<string, unknown> = {
   "POST /v1/conversations/{id}/handoff/contact": { email: "visitor@example.com" },
   "POST /v1/admin/widgets/{id}/channel/simulate": { from: "+390000000001", text: "Hello" },
+  // Exactly one of a page (by either id) and a folder.
+  "POST /v1/admin/sources/{id}/left-out": { documentId: "x" },
 };
 const QUERY: Record<string, Record<string, string>> = {
   "GET /v1/admin/usage/export": { from: "2026-01-01", to: "2026-01-31" },

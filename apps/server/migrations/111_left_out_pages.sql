@@ -8,6 +8,8 @@
 --   access back when its text changes, or when the source's access is saved, and read the folders again. Starting this
 --   version again takes them out again (repairLeftOut). Locks waited for at most 5 s, then nothing changes and the server
 --   stops, to be started again.
+-- On a very large documents table, add its column (the ALTER TABLE documents below, a moment's lock), then create the
+--   index by hand first with CREATE INDEX CONCURRENTLY under this name: both are then left as they are.
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE IF NOT EXISTS left_out_pages (
   source_id   text NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,
