@@ -109,7 +109,7 @@ const BODY_NOT_RECORDED = new Set([
 ]);
 
 /**
- * Bodies that hold what somebody wrote in or about a conversation, by route (1.0.58): the entry says how long it was,
+ * Bodies that hold what somebody wrote in or about a conversation, by route: the entry says how long it was,
  * never the text, which would stay for AUDIT_RETENTION_DAYS after the conversation or the person was deleted, and go
  * out with `audit.recorded`. PUT /sources/:id/answers does the same by itself: only it knows whose words a question is.
  */
@@ -136,7 +136,7 @@ export function withoutWords(body: object, fields: readonly string[]): Record<st
 }
 
 /**
- * What a server before 1.0.58 recorded of the replies and transfer notes in these conversations (up to 500 characters of
+ * What earlier versions recorded of the replies and transfer notes in these conversations (up to 500 characters of
  * each) goes when the person's data is erased. Every entry stays: who, when and that it was sent.
  */
 export async function eraseWords(sql: Tx, tenantId: string, conversationIds: string[]): Promise<void> {

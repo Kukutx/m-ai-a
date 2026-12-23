@@ -1,5 +1,5 @@
 /**
- * Notes colleagues write to each other beside a conversation (1.0.58), in a table of their own (migration 109) and never
+ * Notes colleagues write to each other beside a conversation, in a table of their own (migration 109) and never
  * among the messages: whatever reads messages (the visitor's page and its events, the model, the webhooks, the exports)
  * cannot meet one. They go with the conversation, by retention, erasure or hand. An assistant that masks personal data
  * masks it here too.

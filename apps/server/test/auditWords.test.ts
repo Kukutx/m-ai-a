@@ -1,5 +1,5 @@
 /**
- * The audit log keeps how long a text written in a conversation was, never the text (1.0.58): it outlives the
+ * The audit log keeps how long a text written in a conversation was, never the text: it outlives the
  * conversation and the person's erasure, and goes out with the `audit.recorded` webhook. Needs TEST_DATABASE_URL (the
  * schema is dropped and recreated).
  */

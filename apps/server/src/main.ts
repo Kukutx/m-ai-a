@@ -147,7 +147,7 @@ const mailDue = () => {
     .finally(() => (mailing = false));
 };
 
-/** Requests of people who may no longer answer (1.0.58): back in their queue, at start and then every 30 s; one round at a time here. */
+/** Requests of people who may no longer answer: back in their queue, at start and then every 30 s; one round at a time here. */
 let returning = false;
 const returnLeft = () => {
   if (returning) return;

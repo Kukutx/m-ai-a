@@ -13,7 +13,7 @@ export interface ExportedConversation {
   subjectId: string;
   subjectKind: string;
   title: string | null;
-  /** The request's number in the organization (1.0.58); null: no request. */
+  /** The request's number in the organization; null: no request. */
   requestNumber: number | null;
   createdAt: string;
   messages: readonly {

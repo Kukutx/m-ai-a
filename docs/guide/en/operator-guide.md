@@ -58,7 +58,7 @@ Press **Take over**. You can also simply send a reply: replying takes the conver
 
 If the green badge already shows a colleague's name, leave it to them. If a colleague took it over a moment before you, the console tells you who when you press **Take over** or send a reply, and asks whether to take it over anyway: choose **Cancel** unless you agreed with them (your reply stays in the box). **Take over anyway** takes the conversation and sends your reply.
 
-A request never stays with somebody who may no longer answer: when an administrator disables or removes a colleague, changes their role or takes the site away from them, the requests they were handling go back to **Waiting** within half a minute (from version 1.0.58). The visitor reads that their request was passed to someone else on the team, and those who may answer are alerted; those where nobody has written for three days go back without telling anyone.
+A request never stays with somebody who may no longer answer: when an administrator disables or removes a colleague, changes their role or takes the site away from them, the requests they were handling go back to **Waiting** within half a minute. The visitor reads that their request was passed to someone else on the team, and those who may answer are alerted; those where nobody has written for three days go back without telling anyone.
 
 ### 4. Reply
 

@@ -66,7 +66,7 @@ export const held = (sql: Sql, job: Pick<JobRow, "id" | "attempts">) =>
   sql`id = ${job.id} AND attempts = ${job.attempts} AND status IN ('running', 'queued')`;
 
 /**
- * SQL: what a job that ended keeps of its payload. A webhook delivery loses its body (1.0.58): it holds what people
+ * SQL: what a job that ended keeps of its payload. A webhook delivery loses its body: it holds what people
  * wrote, and nothing sends it any more, while its row stays 30 days for the list of deliveries.
  */
 const endedPayload = (sql: Sql) => sql`CASE WHEN type = 'deliver_webhook' THEN payload - 'body' ELSE payload END`;

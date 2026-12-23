@@ -127,7 +127,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     return toAdminConversation({ ...row, ...more }, contact);
   }
 
-  /** Whoever had the request and no longer has it is told, unless they did it themselves (1.0.58). */
+  /** Whoever had the request and no longer has it is told, unless they did it themselves. */
   async function tellWhoHadIt(before: ConversationRow, row: ConversationRow, actor: Actor): Promise<void> {
     if (before.mode !== "human" || !before.assignee_id || before.assignee_id === row.assignee_id || before.assignee_id === actor.id) return;
     await queueOperatorAlert(sql, row, "taken", s.log, { to: before.assignee_id });
@@ -305,7 +305,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined. A person who was not handling it " +
         "yet also greets the visitor by themselves (1.0.51), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off. " +
-        "1.0.58: with `force`, the colleague who was handling it is alerted that it is no longer theirs. " +
+        "1.0.59: with `force`, the colleague who was handling it is alerted that it is no longer theirs. " +
         "Not on a channel (1.0.52): there the person reads «<name> joined the conversation» from the channel itself.",
       auth: "admin", body: AssignRequest, response: { status: 200, schema: AdminConversation },
     },
@@ -442,7 +442,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/transfer", tag: A, summary: "Move a request to another group, or pass it to a colleague",
       description:
-        "1.0.58: with `userId` in place of `teamId` the request passes to that colleague: it is theirs at once, in the group it is in, with the note in its history; " +
+        "1.0.59: with `userId` in place of `teamId` the request passes to that colleague: it is theirs at once, in the group it is in, with the note in its history; " +
         "the visitor reads that they answer now, they are alerted, and so is whoever had it. Not opened within the reminder time, whoever passed it and those who may " +
         "answer it are alerted (`passed.opened`). 400 `person_cannot_answer` for somebody who may not answer on its site, `same_person` for who has it already and for the caller (`/assign`). " +
         "The note's length is recorded in the audit log, never its text. " +
@@ -526,7 +526,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   /**
-   * The locked open request becomes `userId`'s (1.0.58), handled from now: nobody accepts it first, so that it is always
+   * The locked open request becomes `userId`'s, handled from now: nobody accepts it first, so that it is always
    * somebody's. In the group it is in, and as they took it over themselves, without a greeting (they have not opened it).
    */
   async function passTo(tx: Tx, conv: ConversationRow, userId: string, by: { id: string | null; name: string }, note: string | null): Promise<ConversationRow> {
@@ -545,7 +545,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/colleagues", tag: A, summary: "The colleagues who may answer a request",
       description:
-        "1.0.58, for passing it to one of them (`/transfer` with `userId`) or naming them in a note: everyone who may answer visitors on its site, the caller " +
+        "For passing it to one of them (`/transfer` with `userId`) or naming them in a note: everyone who may answer visitors on its site, the caller " +
         "too, those available first. `state`: `available` (their console is open and they are not away), `away` (they said so) or `offline`; `handling`: how many " +
         "requests they have now. As things are now: nothing about it is stored.",
       auth: "admin", response: { status: 200, schema: z.array(Colleague) },

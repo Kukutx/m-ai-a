@@ -74,7 +74,7 @@ export async function purgeExpired(sql: Sql, defaultDays: number, opts: Retentio
   // Images uploaded but never sent with a question.
   await sql`DELETE FROM attachments WHERE message_id IS NULL AND created_at < now() - interval '24 hours'`;
   await sql`DELETE FROM jobs WHERE status IN ('succeeded', 'failed') AND updated_at < now() - interval '30 days'`;
-  // A delivery that ended holds no body (jobs.ts): those ended by a server before 1.0.58 lose it here.
+  // A delivery that ended holds no body (jobs.ts): those ended under an earlier version lose it here.
   for (let i = 0; i < PURGE_BATCHES; i++) {
     const { count } = await sql`
       UPDATE jobs SET payload = payload - 'body' WHERE id = ANY(ARRAY(

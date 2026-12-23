@@ -1,5 +1,5 @@
 /**
- * Requests in charge of somebody who may no longer answer them (1.0.58): the person was disabled or removed, their role
+ * Requests in charge of somebody who may no longer answer them: the person was disabled or removed, their role
  * or their sites changed, or the API key of a helpdesk bridge was revoked. Such a request had nobody: the list showed it
  * as handled, the visitor read that a person was there, and the alerts of their messages went to no one.
  *

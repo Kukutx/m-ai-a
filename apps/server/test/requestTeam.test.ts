@@ -1,5 +1,5 @@
 /**
- * A team that answers people (1.0.58): the request's number, a request passed to a colleague, notes among colleagues,
+ * A team that answers people: the request's number, a request passed to a colleague, notes among colleagues,
  * and what the list says of a request in charge (the visitor waits, something not read, not opened). Needs
  * TEST_DATABASE_URL (the schema is dropped and recreated).
  */

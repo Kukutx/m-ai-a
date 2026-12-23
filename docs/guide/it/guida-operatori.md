@@ -58,7 +58,7 @@ Premi **Prendi in carico**. Puoi anche inviare direttamente una risposta: rispon
 
 Se l'etichetta verde riporta già il nome di un collega, lascia la conversazione a chi la segue. Se un collega l'ha presa in carico un attimo prima di te, quando premi **Prendi in carico** o invii una risposta la console ti dice chi è e ti chiede se vuoi prenderla in carico comunque: scegli **Annulla**, a meno che non vi siate accordati (la tua risposta resta nel campo). **Prendi in carico comunque** prende la conversazione e invia la tua risposta.
 
-Una richiesta non resta mai a chi non può più rispondere: se un amministratore disattiva o rimuove un collega, gli cambia il ruolo o gli toglie il sito, le richieste che aveva in carico tornano in **In attesa** entro mezzo minuto (dalla versione 1.0.58). Il visitatore legge che la sua richiesta è stata passata a un'altra persona del team e chi può rispondere riceve l'avviso; quelle in cui nessuno scrive da tre giorni tornano senza dirlo a nessuno.
+Una richiesta non resta mai a chi non può più rispondere: se un amministratore disattiva o rimuove un collega, gli cambia il ruolo o gli toglie il sito, le richieste che aveva in carico tornano in **In attesa** entro mezzo minuto. Il visitatore legge che la sua richiesta è stata passata a un'altra persona del team e chi può rispondere riceve l'avviso; quelle in cui nessuno scrive da tre giorni tornano senza dirlo a nessuno.
 
 ### 4. Rispondi
 

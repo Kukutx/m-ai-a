@@ -3,7 +3,7 @@
  * request a person handles, on each computer where that person turned alerts on, also while the console is closed
  * (Web Push through the browser's own push service). Off until a person turns them on, per computer.
  *
- * 1.0.58, among colleagues: a request passed to a person (`passed`), and to those who may answer it when that person has
+ * Among colleagues: a request passed to a person (`passed`), and to those who may answer it when that person has
  * not opened it in the reminder time (`unopened`); one that left the person who had it, moved or taken over by somebody
  * else (`taken`); a note that names a colleague (`mention`).
  *
@@ -322,7 +322,7 @@ const WORDS = {
 export type AlertLanguage = keyof typeof WORDS;
 export const alertLanguage = (lang: string | null | undefined): AlertLanguage => (lang && lang in WORDS ? (lang as AlertLanguage) : "en");
 
-/** A request's number as each language writes it (1.0.58). */
+/** A request's number as each language writes it. */
 const NUMBER: Record<AlertLanguage, (n: number) => string> = { en: (n) => `#${n}`, it: (n) => `n. ${n}`, zh: (n) => `#${n}` };
 
 /** The notification an alert carries (the payload the browser's worker shows), with no visitor text. */

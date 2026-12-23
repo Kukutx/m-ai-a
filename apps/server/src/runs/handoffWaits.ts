@@ -50,7 +50,7 @@ export async function endWait(tx: Tx, conversationId: string): Promise<void> {
 
 /**
  * The `handoff.expired` and `handoff.cancelled` webhooks' data: the request (its time in the inbox, as in
- * handoff.requested), its number (1.0.58), its reason, and how long the visitor waited, from when they asked (askedAt).
+ * handoff.requested), its number, its reason, and how long the visitor waited, from when they asked (askedAt).
  */
 export async function endedPayload(tx: Tx, r: ConversationRow) {
   const requested = r.handoff_at!;

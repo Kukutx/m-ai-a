@@ -1,4 +1,4 @@
--- 1.0.58: a team that answers people: a short number for each request, notes among colleagues, a request passed to a person.
+-- A team that answers people: a short number for each request, notes among colleagues, a request passed to a person.
 -- New: request_numbers and request_counters; conversation_notes and note_mentions; takeover_greetings; team_events takes two more kinds,
 --   'passed' (to a colleague, to_user_id and to_user_name) and 'returned' (back to its queue, as whoever had it,
 --   to_user_name, may no longer answer); an index on the requests in charge.

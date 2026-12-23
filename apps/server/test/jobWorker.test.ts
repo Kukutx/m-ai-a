@@ -163,7 +163,7 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     expect([await state(again), await payload(again)]).toEqual([{ status: "queued", attempts: 1 }, delivery]);
     expect([await state(last), await payload(last)]).toEqual([{ status: "failed", attempts: 9 }, rest]);
 
-    // Another job's payload stays as it is; the clean-up takes the bodies left by a server before 1.0.58, not a waiting one's.
+    // Another job's payload stays as it is; the clean-up takes the bodies left by earlier versions, not a waiting one's.
     const other = await enqueueJob(sql, tenantId, "ingest_source", { sourceId: "src_x", body: "kept" });
     await w.tick(["ingest_source"]);
     const old = await enqueueJob(sql, tenantId, "deliver_webhook", delivery);
