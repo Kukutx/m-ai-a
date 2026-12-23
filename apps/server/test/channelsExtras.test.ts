@@ -602,7 +602,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(w, [msg("+391080", "When is the office open?")]);
     await waitFor(() => sentTo(w, "+391080").length === 1, 10_000, "answer");
     const t = (await threadOf(w, "+391080"))!;
-    // A reply as a server before 1.0.58 recorded it.
+    // A reply as earlier versions recorded it.
     await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status, changes)
       SELECT 'aud_old_reply', tenant_id, 'user', 'conversations.reply', 'POST', '/v1/admin/conversations/:id/reply', 'conversations', id, 201, '{"content":"your tax code"}'::jsonb FROM conversations WHERE id = ${t.conversation_id}`;
     await play(w, [msg("+391080", "delete my data")]);

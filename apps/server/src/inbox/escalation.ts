@@ -25,7 +25,7 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 /**
  * SQL on the conversations row: when its request came to the queue it waits in now (the request, its latest move to
- * another group, or 1.0.58 its return from somebody who may no longer answer, leavers.ts), as fixed text (UTC, to the
+ * another group, or its return from somebody who may no longer answer, leavers.ts), as fixed text (UTC, to the
  * microsecond), so every server reads the same value. A move writes the same time in both places.
  */
 const ARRIVED =
@@ -138,7 +138,7 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
 }
 
 /**
- * Queues the alert that a request passed to a colleague is still not open (1.0.58), due after the same reminder time,
+ * Queues the alert that a request passed to a colleague is still not open, due after the same reminder time,
  * counted within the hours of the request's group: to whoever passed it and to those who may answer it, so that one
  * passed to somebody who is not there is not lost. Nothing with «No reminder». Never throws.
  */

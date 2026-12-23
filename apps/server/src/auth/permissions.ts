@@ -161,12 +161,12 @@ export function routePermission(method: string, path: string): Permission | null
   if (ANALYTICS.has(first)) return "analytics:read";
   if (first === "conversations") {
     if (segs[1] === "export") return "conversations:export";
-    // Who is available and how much each one has in hand (1.0.58): only for those who may pass a request on.
+    // Who is available and how much each one has in hand: only for those who may pass a request on.
     if (segs[2] === "colleagues") return "conversations:reply";
     if (read) return "conversations:read";
     // Moving a request to another group (1.0.55) is part of answering it.
     if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve" || segs[2] === "transfer") return "conversations:reply";
-    // Notes among colleagues (1.0.58) are read with the conversation and written by those who answer.
+    // Notes among colleagues are read with the conversation and written by those who answer.
     if (segs[2] === "notes") return "conversations:reply";
     // Withdrawing a reply kept for a person on a channel (1.0.52) is part of replying.
     if (segs[2] === "channel") return "conversations:reply";

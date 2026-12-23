@@ -203,7 +203,7 @@ export interface TeamEventInput {
   proposedTeamId?: string | null;
   messageId?: string | null;
   actor?: { id: string | null; name: string } | null;
-  /** The colleague it was passed to, or who had it and may no longer answer (1.0.58). */
+  /** The colleague it was passed to, or who had it and may no longer answer. */
   to?: { id: string | null; name: string } | null;
   note?: string | null;
 }

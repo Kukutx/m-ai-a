@@ -1696,8 +1696,11 @@ export const channelProvider = (sql: Tx, table = "c") =>
       teamColumn(table),
   );
 
+/** Whether message `m` is a person of the team answering the visitor: the greeting a take-over sends by itself answers nothing. */
+export const TEAM_ANSWER = `(m.role = 'assistant' AND m.author_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id))`;
+
 /**
- * What the team sees of a request on conversation `table` (1.0.58): its number (request_number), since when the visitor
+ * What the team sees of a request on conversation `table`: its number (request_number), since when the visitor
  * has waited for an answer while a person handles it (unanswered_since: their oldest message after the team's last one,
  * or the request when nobody of the team has written since, the greeting a take-over sends by itself left out; null: the
  * team wrote last), and, when a colleague passed it to that person, who did and whether they opened it or answered since
@@ -1710,8 +1713,7 @@ export const requestColumns = (table: string) => `
       ELSE (SELECT min(m.created_at) FROM messages m WHERE m.conversation_id = ${table}.id AND m.role = 'user' AND m.created_at > coalesce(l.at, ${table}.assigned_at)) END
     FROM (SELECT CASE WHEN ${table}.handoff_asked_at >= ${table}.handoff_at THEN ${table}.handoff_asked_at WHEN ${table}.handoff_notified_at IS NOT NULL THEN ${table}.handoff_at END AS asked) q
     CROSS JOIN LATERAL (SELECT max(m.created_at) AS at FROM messages m
-      WHERE m.conversation_id = ${table}.id AND m.role = 'assistant' AND m.author_name IS NOT NULL AND m.created_at >= coalesce(q.asked, ${table}.assigned_at)
-        AND NOT EXISTS (SELECT 1 FROM takeover_greetings g WHERE g.message_id = m.id)) l
+      WHERE m.conversation_id = ${table}.id AND ${TEAM_ANSWER} AND m.created_at >= coalesce(q.asked, ${table}.assigned_at)) l
   ) END AS unanswered_since,
   CASE WHEN ${table}.mode = 'human' AND ${table}.assignee_id IS NOT NULL THEN (
     SELECT json_build_object('by', e.actor_name, 'opened',
@@ -1720,13 +1722,13 @@ export const requestColumns = (table: string) => `
     FROM team_events e WHERE e.tenant_id = ${table}.tenant_id AND e.conversation_id = ${table}.id AND e.created_at = ${table}.assigned_at AND e.kind = 'passed' AND e.to_user_id = ${table}.assignee_id LIMIT 1
   ) END AS passed`;
 
-/** A request's number in its organization (1.0.58, migration 109); null: no request yet. */
+/** A request's number in its organization (migration 109); null: no request yet. */
 export async function requestNumberOf(sql: Tx, conversationId: string): Promise<number | null> {
   const [r] = await sql<{ number: number }[]>`SELECT number FROM request_numbers WHERE conversation_id = ${conversationId}`;
   return r?.number ?? null;
 }
 
-/** Whether a note names console user `me` that their console has not shown them yet (1.0.58), as mentioned; null: nobody. */
+/** Whether a note names console user `me` that their console has not shown them yet, as mentioned; null: nobody. */
 export const mentionedColumn = (sql: Tx, me: string | null | undefined, table = "c") =>
   me
     ? sql`EXISTS (
@@ -1737,8 +1739,8 @@ export const mentionedColumn = (sql: Tx, me: string | null | undefined, table = 
     : sql`false AS mentioned`;
 
 /**
- * Whether the visitor of a request that console user `me` handles wrote something their console has not shown them yet
- * (1.0.58), as unread. Of what others have read nothing is said.
+ * Whether the visitor of a request that console user `me` handles wrote something their console has not shown them yet,
+ * as unread. Of what others have read nothing is said.
  */
 export const unreadColumn = (sql: Tx, me: string | null | undefined) =>
   me
@@ -1829,7 +1831,7 @@ export interface ConversationFilter {
   scope?: string[] | null | undefined;
   /** With the person's name and address on a channel and the contact a visitor left (toAdminConversation). */
   contact?: boolean | undefined;
-  /** The console user who reads the list (1.0.58): marks the requests where a note names them and those of theirs with something they have not read. */
+  /** The console user who reads the list: marks the requests where a note names them and those of theirs with something they have not read. */
   me?: string | null | undefined;
   /**
    * Only requests of these groups (1.0.55), and with `none` those of the general queue too. With `caller` (1.0.56, the
@@ -1846,7 +1848,7 @@ export async function staleHours(sql: Tx, tenantId: string): Promise<number> {
   return t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS;
 }
 
-/** A request's number as people write it (1.0.58): 128, #128, n. 128, n° 128, № 128; null: something else. */
+/** A request's number as people write it: 128, #128, n. 128, n° 128, № 128; null: something else. */
 export function numberSearched(q: string): number | null {
   const m = /^(?:#|№|n[.°º]?|nr\.?|no\.?)?\s*(\d{1,9})$/i.exec(q.trim());
   return m ? Number(m[1]) : null;

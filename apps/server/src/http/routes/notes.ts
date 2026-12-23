@@ -1,4 +1,4 @@
-/** Notes among colleagues beside a conversation (1.0.58): see inbox/notes.ts for what never reads them. */
+/** Notes among colleagues beside a conversation: see inbox/notes.ts for what never reads them. */
 import type { Hono } from "hono";
 import { ConversationNote, ConversationNoteInput } from "@m-ai-a/protocol";
 import { z } from "zod";
@@ -18,7 +18,7 @@ export function noteRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/notes", tag: A, summary: "Read the notes among colleagues",
       description:
-        "1.0.58. What the team wrote to each other beside the conversation, oldest first (the latest 500): never shown to the visitor, given to a model, sent to a " +
+        "What the team wrote to each other beside the conversation, oldest first (the latest 500): never shown to the visitor, given to a model, sent to a " +
         "webhook or put into an export. For those who read conversations.",
       auth: "admin", response: { status: 200, schema: z.array(ConversationNote) },
     },
@@ -32,7 +32,7 @@ export function noteRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/notes", tag: A, summary: "Write a note for colleagues",
       description:
-        "1.0.58. At any time, whoever has the request and also without one; it changes nothing else. `mentionIds` names colleagues who may answer on the " +
+        "At any time, whoever has the request and also without one; it changes nothing else. `mentionIds` names colleagues who may answer on the " +
         "conversation's site (GET …/colleagues; 400 `person_cannot_answer` for others): each is alerted that a note names them, never with its text, and " +
         "their list marks the conversation (`mentioned`) until their console has shown it. An assistant that masks personal data masks it in notes too. The " +
         "audit log keeps the note's length, not its text. Deleted with the conversation.",
@@ -53,7 +53,7 @@ export function noteRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "delete", path: "/v1/admin/conversations/{id}/notes/{noteId}", tag: A, summary: "Delete a note",
-      description: "1.0.58. One's own; anybody's for those who change the settings. 404 for another's.",
+      description: "One's own; anybody's for those who change the settings. 404 for another's.",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {

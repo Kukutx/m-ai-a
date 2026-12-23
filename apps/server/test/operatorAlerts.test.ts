@@ -68,7 +68,7 @@ describe("operator alerts: where they may go and what they say", () => {
     expect(alertPayload("request", "it", "Sportello online", "conv_1")).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sportello online", conversationId: "conv_1", view: "waiting" });
     expect(alertPayload("message", "en", "Shop", "conv_2")).toEqual({ v: 1, kind: "message", title: "New message in a request", body: "Shop", conversationId: "conv_2", view: "mine" });
     expect(alertPayload("request", "zh", "Shop", "c").title).toBe("新的请求");
-    // The number people say to each other (1.0.58), as each language writes it.
+    // The number people say to each other, as each language writes it.
     expect((["it", "en", "zh"] as const).map((l) => alertPayload("request", l, "Shop", "c", undefined, 128).body)).toEqual(["n. 128 · Shop", "#128 · Shop", "#128 · Shop"]);
     expect(alertPayload("test", "it", "ignored").conversationId).toBe("");
   });

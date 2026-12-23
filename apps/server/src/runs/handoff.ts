@@ -333,7 +333,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         RETURNING *`;
     } else if (from) {
       // The visitor's change (1.0.56): the same request, at its place, in the other group's queue; as after a move by a
-      // person, not closed from a page read before (assignment_rev, 1.0.58).
+      // person, not closed from a page read before (assignment_rev).
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET team_id = ${group?.id ?? null}, handoff_notified_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, assignment_rev = assignment_rev + 1, updated_at = now()
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
@@ -496,7 +496,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   await emitWebhook(sql, p.tenantId, "handoff.requested", {
     // The conversation's own, as its other webhooks and the Inbox: the site may have another assistant now.
     conversation: { id: p.conversationId, widgetId: open.widget_id, assistantId: open.assistant_id, title: open.title },
-    // Its number in the organization (1.0.58), as colleagues say it.
+    // Its number in the organization, as colleagues say it.
     requestNumber: await requestNumberOf(sql, p.conversationId),
     subject: p.subject,
     trigger: p.trigger,

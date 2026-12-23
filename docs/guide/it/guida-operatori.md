@@ -69,7 +69,7 @@ Premi **Prendi in carico**. Puoi anche inviare direttamente una risposta: rispon
 
 Se l'etichetta verde riporta già il nome di un collega, lascia la conversazione a chi la segue. Se un collega l'ha presa in carico un attimo prima di te, quando premi **Prendi in carico** o invii una risposta la console ti dice chi è e ti chiede se vuoi prenderla in carico comunque: scegli **Annulla**, a meno che non vi siate accordati (la tua risposta resta nel campo). **Prendi in carico comunque** prende la conversazione e invia la tua risposta; il collega che l'aveva riceve un avviso (dalla versione 1.0.58).
 
-Una richiesta non resta mai a chi non può più rispondere: se un amministratore disattiva o rimuove un collega, gli cambia il ruolo o gli toglie il sito, le richieste che aveva in carico tornano in **In attesa** entro mezzo minuto (dalla versione 1.0.58). Il visitatore legge che la sua richiesta è stata passata a un'altra persona del team e chi può rispondere riceve l'avviso; quelle in cui nessuno scrive da tre giorni tornano senza dirlo a nessuno.
+Una richiesta non resta mai a chi non può più rispondere: se un amministratore disattiva o rimuove un collega, gli cambia il ruolo o gli toglie il sito, le richieste che aveva in carico tornano in **In attesa** entro mezzo minuto. Il visitatore legge che la sua richiesta è stata passata a un'altra persona del team e chi può rispondere riceve l'avviso; quelle in cui nessuno scrive da tre giorni tornano senza dirlo a nessuno.
 
 ### 4. Rispondi
 
@@ -111,7 +111,7 @@ Dalla versione 1.0.58, anche se la tua organizzazione non ha uffici.
 - Finisce nel campo di risposta. **Non viene inviato né salvato nulla** finché non premi **Invia**.
 - Quando un solo dato deve venire da te, lascia un **segnaposto tra parentesi quadre**, ad esempio `[da verificare: data di consegna]` (nella lingua del visitatore: per un visitatore inglese sarà `[check: …]`). Sostituisci ogni segnaposto con l'informazione corretta oppure elimina la frase. **Non inviare mai una risposta che contiene ancora parentesi quadre.** Se ne restano quando premi **Invia**, ti chiede conferma (**Invia comunque**) e seleziona la prima.
 - Sotto il campo, **Fonti:** elenca i documenti usati: aprili per controllare. «Non sono stati trovati contenuti pertinenti.» significa che la bozza non si basa su nessuna fonte: verifica ogni affermazione.
-- Se l'ultimo messaggio è del tuo ufficio (per esempio «Verifico e ti rispondo»), il visitatore non ha scritto nulla di nuovo: ti chiede se preparare comunque il messaggio successivo (**Prepara il messaggio successivo**).
+- Se l'ultimo messaggio è del tuo ufficio (per esempio «Verifico e ti rispondo»), il visitatore non ha scritto nulla di nuovo: ti chiede se preparare comunque il messaggio successivo (**Prepara il messaggio successivo**). Il saluto inviato quando prendi in carico non conta: puoi chiedere la bozza subito dopo.
 - Se avevi già scritto qualcosa, ti chiede **Sostituire quello che hai scritto con una bozza?**. Se continui a scrivere mentre la bozza è in preparazione, la bozza viene scartata («La bozza non è stata usata…»), così il tuo testo non viene mai sovrascritto.
 - Serve un modello linguistico. Se non ce n'è uno collegato compare un errore: scrivi tu la risposta e avvisa l'amministratore.
 

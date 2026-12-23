@@ -682,7 +682,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
-  it("a page read before a move neither closes nor hands back the request, waiting or taken; read again, it does (1.0.58)", async () => {
+  it("a page read before a move neither closes nor hands back the request, waiting or taken; read again, it does", async () => {
     const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
     const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
     try {
@@ -1499,7 +1499,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const asked = (await sql<{ handoff_at: Date }[]>`SELECT handoff_at FROM conversations WHERE id = ${conv}`)[0]!.handoff_at;
       const seen = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.tributi.token)).assignment;
       const moved = await handoff(token, conv, { teamId: anagrafe.id });
-      // Closed from a page of the first group, read before: refused, as after a move by a person (1.0.58).
+      // Closed from a page of the first group, read before: refused, as after a move by a person.
       expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seen }, 409, people.tributi.token)).error.details).toMatchObject({ reason: "request_changed" });
       expect(moved).toMatchObject({ team: { id: anagrafe.id, name: "Anagrafe" }, message: "La richiesta è stata passata a: Anagrafe. La risposta arriverà qui appena possibile.", change: { teams: [{ id: tributi.id, name: "Tributi" }] } });
       expect(await teamOf(conv)).toBe(anagrafe.id);

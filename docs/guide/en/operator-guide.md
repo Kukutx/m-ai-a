@@ -69,7 +69,7 @@ Press **Take over**. You can also simply send a reply: replying takes the conver
 
 If the green badge already shows a colleague's name, leave it to them. If a colleague took it over a moment before you, the console tells you who when you press **Take over** or send a reply, and asks whether to take it over anyway: choose **Cancel** unless you agreed with them (your reply stays in the box). **Take over anyway** takes the conversation and sends your reply; the colleague who had it gets an alert (from version 1.0.58).
 
-A request never stays with somebody who may no longer answer: when an administrator disables or removes a colleague, changes their role or takes the site away from them, the requests they were handling go back to **Waiting** within half a minute (from version 1.0.58). The visitor reads that their request was passed to someone else on the team, and those who may answer are alerted; those where nobody has written for three days go back without telling anyone.
+A request never stays with somebody who may no longer answer: when an administrator disables or removes a colleague, changes their role or takes the site away from them, the requests they were handling go back to **Waiting** within half a minute. The visitor reads that their request was passed to someone else on the team, and those who may answer are alerted; those where nobody has written for three days go back without telling anyone.
 
 ### 4. Reply
 
@@ -111,7 +111,7 @@ From version 1.0.58, also when your organization has no groups.
 - It goes into the reply box. **Nothing is sent and nothing is stored** until you press **Send**.
 - When a single fact must come from you, it leaves a **placeholder in square brackets**, such as `[check: delivery date]` (in the visitor's language: an Italian draft says `[da verificare: …]`). Replace each placeholder with the right information, or delete the sentence. **Never send a reply that still contains square brackets.** If any are left when you press **Send**, it asks first (**Send anyway**) and selects the first one.
 - Under the box, **From:** lists the documents it used: open them to check. "No matching knowledge was found" means it had nothing to rely on: check every statement.
-- If your team wrote last (for example "Let me check"), the visitor has nothing new to answer: it asks whether to draft the next message anyway (**Draft a follow-up**).
+- If your team wrote last (for example "Let me check"), the visitor has nothing new to answer: it asks whether to draft the next message anyway (**Draft a follow-up**). The greeting sent when you take over does not count: you can ask for a draft right after it.
 - If you had already written something, it asks **Replace what you have written with a draft?**. If you keep typing while it works, the draft is dropped ("The draft was not used…") so your text is never overwritten.
 - It needs a language model. If none is connected you get an error: write the reply yourself and tell your administrator.
 

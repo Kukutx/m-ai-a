@@ -673,7 +673,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.49: `handoffContact`, what the visitor left with the leave-a-contact form (e-mail, phone, message, when); null when none. " +
         "1.0.52: `format=csv` gives a spreadsheet file instead, one row per message with its conversation (UTF-8 with a byte order mark; " +
         "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe. " +
-        "1.0.58: `requestNumber`, the number colleagues know the request by (null: no request), in CSV the last column `request_number`. Notes among colleagues " +
+        "1.0.59: `requestNumber`, the number colleagues know the request by (null: no request), in CSV the last column `request_number`. Notes among colleagues " +
         "are not exported: with `subjectId`, the `Internal-Notes` header says how many there are about that visitor, for whoever answers the request to assess " +
         "whether they too belong in it.",
       auth: "admin", query: ExportQuery,

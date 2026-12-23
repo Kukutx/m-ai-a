@@ -1082,7 +1082,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     /** One site (widget). */
     widgetId: z.string().max(64).optional(),
     assistantId: z.string().max(64).optional(),
-    /** Words in the title, the reason of the request or the visitor's id; a conversation id; or a request's number (1.0.58). */
+    /** Words in the title, the reason of the request or the visitor's id; a conversation id; or a request's number. */
     q: z.string().trim().max(200).optional(),
     /**
      * 1.0.55: `mine` (the caller's groups and the general queue; 1.0.56: also what the caller handles and the requests
@@ -1118,7 +1118,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
         "A person limited to some sites (`widgetScope`) gets only theirs. 1.0.55: `team` narrows it to `mine` (the caller's groups and the general queue), `none` or one group. " +
         "1.0.56: `mine` also has the requests the caller handles, whatever their group, and those of a group where nobody may answer, which alert everybody. " +
-        "1.0.58: `q` also finds a request by its number (`128`, `#128`, `n. 128`).",
+        "1.0.59: `q` also finds a request by its number (`128`, `#128`, `n. 128`).",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {

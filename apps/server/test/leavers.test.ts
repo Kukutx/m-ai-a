@@ -1,5 +1,5 @@
 /**
- * Requests in charge of somebody who may no longer answer them (1.0.58): disabled, removed, another role or other sites,
+ * Requests in charge of somebody who may no longer answer them: disabled, removed, another role or other sites,
  * a revoked key. They go back to their queue, the visitor reads it and those who may answer are told; one nobody wrote in
  * for days goes back quietly; those of people who are only away stay theirs. Needs TEST_DATABASE_URL (the schema is
  * dropped and recreated).

@@ -1,4 +1,4 @@
-/** The colleagues who may answer a request (1.0.58, eligible.ts), as somebody who passes it on needs them: who is there now and how many requests each one has. */
+/** The colleagues who may answer a request (eligible.ts), as somebody who passes it on needs them: who is there now and how many requests each one has. */
 import type { Colleague } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { ONLINE_WITHIN } from "../db/store.js";
