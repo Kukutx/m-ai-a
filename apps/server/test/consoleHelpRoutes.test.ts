@@ -101,6 +101,8 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     expect(it1.body.parts[0]).toMatchObject({ id: "it/guida#aggiungere-un-sito-web", guide: "Guida", path: ["Base di conoscenza", "Aggiungere un sito web"] });
     const zh = await call(tokens.viewer!, "POST", "/help/search", { q: "add website", lang: "zh" });
     expect(zh.body.parts[0].id).toBe("en/guide#add-a-website");
+    // Words in common are not an answer: what the search is not sure of is not given.
+    expect((await call(tokens.agent!, "POST", "/help/search", { q: "Chi ha cancellato la fonte del sito?", lang: "it" })).body.parts).toEqual([]);
     expect((await call(tokens.viewer!, "POST", "/help/search", { q: "" })).status).toBe(400);
     // The question goes only in the body: no address holds it.
     expect((await call(tokens.viewer!, "GET", "/help/search?q=aggiungere")).status).toBe(404);

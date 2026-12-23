@@ -55,6 +55,8 @@ describe("bold", () => {
     ];
     for (const [raw, said] of cases) expect(tidyLine(raw), raw).toBe(said);
     for (const [raw] of cases) expect((tidyLine(raw).match(/\*\*/g) ?? []).length % 2, raw).toBe(0);
+    // Every line of an answer.
+    expect(tidy("### Passi\n1. Premi **Aggiungi fonte.\n2. Scegli **Sito web**.\nPARTS: 1").text).toBe("**Passi**\n1. Premi Aggiungi fonte.\n2. Scegli **Sito web**.");
   });
 });
 

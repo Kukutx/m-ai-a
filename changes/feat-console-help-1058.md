@@ -1,0 +1,57 @@
+### New
+
+- **Help in both consoles is a conversation beside the page.** Three questions to start from, for the page open and what
+  the person's role does there; then as many as they like, each going on from the ones before. It stays open while the
+  person moves through the console, and opens over the page on a phone. The conversation lives only in the open tab and
+  is gone at sign-out; it is stored nowhere.
+- **Help gives the steps first.** The guide has a new chapter, **How to**, with a sentence and two to four steps for each
+  of 41 everyday tasks, in Italian and English. Help answers with them, with or without a model of the organisation's
+  own, with a button to the page they are done on and the guide's chapter one click away.
+- **Troubleshooting has a part on notifications that do not arrive**, step by step, on Windows and Mac too.
+
+### Changed
+
+- **Help finds what people mean by the words they use.** The question decides; the page open only settles a tie. It knows
+  everyday words for the console's own («chat window», «colleague»), inflected forms and small typing mistakes, and a
+  page or a figure by the name it had before as well as the one it has now.
+- **Help says when it is not sure, and when the guide has no answer.** It shows up to three parts to choose from, or says
+  so and offers questions to start again from, with the support contact of Settings. An answer of the model that rests
+  on none of the guide's parts is not shown.
+- **Help says who can do what the person's role cannot**, with no button to a page that would refuse them. No model is
+  asked for that.
+- **What goes to the model is little more than a third of what it was**, so a written answer comes sooner and costs less.
+- **`POST /v1/admin/help/ask`** takes `history` (up to three turns) and `pageId`, and returns `found`, `more`, `pages`,
+  `other` and `starters`; **`GET /v1/admin/help/starters`** gives the questions to start from. The question is still in no
+  address, log or audit entry.
+- **The notice of what changed is shown only on the page the console opens on**, never to an account created on the
+  version running, and without the points about pages the person's role does not open.
+- **The texts on notifications say that the browser has to be running**, also with the console closed.
+
+### Fixes
+
+- **A question the guide only names in an example is not taken for one it answers.** «When is the waste tax due?» got a
+  part of the guide that used it as an example.
+
+## Per i clienti
+
+### Novità
+
+- **Aiuto: una conversazione accanto alla pagina.** Si apre dal menu, propone tre domande per la pagina in cui sei e
+  risponde ad altre, una dopo l'altra, mentre continui a lavorare. La conversazione resta solo nella scheda aperta e
+  sparisce quando esci.
+- **Aiuto risponde con i passaggi da fare.** Prima una frase, poi due o quattro passaggi, con il pulsante che apre la
+  pagina giusta e, per chi vuole saperne di più, il capitolo della guida. Gli stessi passaggi sono nel nuovo capitolo
+  della guida **Come si fa**.
+- **Guida: che cosa controllare se le notifiche non arrivano**, passo per passo, anche su Windows e Mac.
+
+### Modifiche
+
+- **Aiuto dice quando non è sicuro.** Se la domanda può voler dire più cose propone fino a tre argomenti; se nella guida
+  non c'è una risposta lo dice, e indica da dove ripartire e il contatto di assistenza.
+- **Aiuto dice chi può fare ciò che il tuo ruolo non prevede.**
+- **L'avviso delle novità compare solo nella pagina iniziale**, e soltanto con ciò che riguarda le pagine che puoi aprire.
+
+### Correzioni
+
+- **Aiuto non risponde più a sproposito alle domande sui servizi dell'ente**, per esempio una scadenza: spiega come si
+  usa la console e lo dice.

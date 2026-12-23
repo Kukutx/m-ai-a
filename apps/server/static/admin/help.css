@@ -17,13 +17,13 @@
 .help-top h2{display:flex;align-items:center;gap:8px;margin:0;margin-inline-end:auto;font-size:1.0625rem;outline:none}
 .help-top h2 .icon{color:var(--accent)}
 .help-top .help-new{font-size:.8125rem}
-.help-out{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-4);overflow-wrap:anywhere;font-size:.875rem;line-height:1.55}
+.help-out{container-type:size;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-4);overflow-wrap:anywhere;font-size:.875rem;line-height:1.55}
 .help-start>p{margin:0 0 var(--space-3);color:var(--muted)}
 .help-starters{display:grid;gap:8px}
 .help-starter{justify-content:flex-start;width:100%;min-height:2.75rem;text-align:start;white-space:normal;font-weight:500;color:var(--accent)}
 .help-turn+.help-turn{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--border)}
 /* Room under the last question, so it can stand at the top while its answer comes. */
-.help-turn:last-child{min-height:calc(100% - 8px)}
+.help-turn:last-child{min-height:100cqh}
 .help-question{margin:0 0 var(--space-3);font-size:.9375rem;font-weight:600;line-height:1.4}
 .help-answer{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
 .help-answer>p{margin:0}
@@ -37,6 +37,7 @@
 .help-text table{font-size:.8125rem}
 .help-whole{margin-top:var(--space-2);padding-inline:0;font-size:.8125rem;color:var(--accent)}
 .help-first h4{margin:0 0 var(--space-2);font-size:.875rem;font-weight:600}
+.help-first>h4:last-child{margin-bottom:0}
 .help-pages{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .help-pages .btn{color:var(--accent);font-weight:600}
 .help-pages p{flex:1 1 100%;margin:0}
@@ -55,7 +56,7 @@
 .help-part>.help-text{padding:10px 12px}
 .help-ask{display:flex;align-items:flex-end;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-top:1px solid var(--border)}
 /* As tall as what is written, up to six lines. */
-.help-ask textarea{flex:1;min-width:0;min-height:2.75rem;max-height:9.5rem;resize:none;field-sizing:content;box-sizing:border-box}
+.help-ask textarea{flex:1;min-width:0;min-height:2.75rem;max-height:9.5rem;padding-block:calc(1.375rem - .5lh - var(--control-border));resize:none;field-sizing:content;box-sizing:border-box}
 .help-ask .btn{min-height:2.75rem;flex:none}
 
 /* Between a phone and a computer the panel is over the page's end, under the bar; the bar's «?» puts it aside and brings it back. */

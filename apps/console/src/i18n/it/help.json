@@ -18,5 +18,5 @@
   "This help explains how to use the console, and its guide has no answer to this question. You can start from here:": "Questo Aiuto spiega come si usa la console e nella sua guida non c'è una risposta a questa domanda. Puoi ripartire da qui:",
   "Today's written answers are used up.": "Le risposte scritte di oggi sono finite.",
   "Your question": "La tua domanda",
-  "Your role cannot do this. Ask someone who is: {0}.": "Il tuo ruolo non può farlo. Chiedi a chi è: {0}."
+  "Your role cannot do this. Ask someone with the role {0}.": "Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo {0}."
 }

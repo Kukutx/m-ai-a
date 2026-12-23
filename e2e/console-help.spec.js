@@ -10,6 +10,9 @@ const ask = async (page, question) => {
   await expect(page.locator(".help-panel .help-waiting")).toHaveCount(0);
 };
 
+/** A question just asked stands at the top, whatever is open above it, so its answer is read without scrolling. */
+const atTheTop = (turn, box) => expect.poll(async () => Math.round((await turn.boundingBox()).y - (await box.boundingBox()).y)).toBeLessThanOrEqual(24);
+
 test("Help answers from the guide beside the page, which stays usable", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInAs(page, "admin", { lang: "it" });
@@ -31,11 +34,12 @@ test("Help answers from the guide beside the page, which stays usable", async ({
   await expect(more.locator("> summary")).toHaveText("Leggi nella guida");
   await expect(more.locator(".help-part").first()).toBeHidden();
   await more.locator("> summary").click();
-  await expect(more.locator(".help-place small").first()).toHaveText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
+  await expect(more.locator(".help-place small").first()).toHaveText("Guida per gli amministratori › Base di conoscenza");
   await expectAccessible(page, { include: "aside.help-panel" });
   // The page beside it stays usable, the button opens the page meant, and the conversation goes on from there.
   await answer.getByRole("link", { name: "Apri Base di conoscenza" }).click();
-  await expect(page.locator("#page-title")).toHaveText("Base di conoscenza");
+  // The page before it stays until the new one is ready.
+  await expect(page.locator("section.page:not(.pending) #page-title")).toHaveText("Base di conoscenza");
   await openPage(page, "widgets");
   await expect(panel).toBeVisible();
   const asked = page.waitForRequest((r) => r.url().endsWith("/v1/admin/help/ask"));
@@ -43,6 +47,7 @@ test("Help answers from the guide beside the page, which stays usable", async ({
   expect((await asked).postDataJSON()).toMatchObject({ question: "Come sospendo la chat?", lang: "it", page: "Widget", pageId: "widgets", history: [{ question: "Come aggiungo un sito web alla base di conoscenza?" }] });
   await expect(panel.locator(".help-turn")).toHaveCount(2);
   await expect(answer.locator(".help-first h4")).toHaveText("Spegnere la chat per un periodo");
+  await atTheTop(answer, panel.locator(".help-out"));
   // Already on that page: no button to it.
   await expect(answer.locator(".help-pages a")).toHaveCount(0);
   await panel.getByRole("button", { name: "Nuova domanda" }).click();
@@ -76,7 +81,7 @@ test("Help says who does what this person's role cannot, with no button to a pag
   for (const [question, what] of [["come aggiungo un collega", "Aggiungere un collega"], ["Come cambio il colore della chat?", "Cambiare i colori della chat"]]) {
     await ask(page, question);
     await expect(answer.locator("h4")).toHaveText(what);
-    await expect(answer.locator(".help-why")).toHaveText("Il tuo ruolo non può farlo. Chiedi a chi è: Proprietario, Amministratore.");
+    await expect(answer.locator(".help-why")).toHaveText("Il tuo ruolo non può farlo. Chiedi a chi ha il ruolo Proprietario o Amministratore.");
     await expect(answer.locator("a, button, details")).toHaveCount(0);
   }
 });

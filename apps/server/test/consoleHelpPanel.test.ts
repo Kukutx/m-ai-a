@@ -243,7 +243,7 @@ describe("the conversation in the Help panel", () => {
     expect($(".help-pages p")!.textContent).toBe("Changes there are made by: Owner, Admin.");
     await askAndAnswer("How do I invite a colleague?", reply({ reason: "other_role", found: "nothing", other: { name: "Add a colleague", roles: ["owner", "admin"] } }));
     const last = document.querySelector(".help-turn:last-child .help-answer")!;
-    expect([...last.children].map((el) => el.textContent)).toEqual(["Add a colleague", "Your role cannot do this. Ask someone who is: Owner, Admin."]);
+    expect([...last.children].map((el) => el.textContent)).toEqual(["Add a colleague", "Your role cannot do this. Ask someone with the role Owner or Admin."]);
     expect(last.querySelector("a, button")).toBeNull();
   });
 });

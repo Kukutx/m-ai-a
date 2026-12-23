@@ -19,7 +19,8 @@ const NEW_ICON = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6h.01";
 const pageOpen = () => ({ page: document.querySelector("#page-title")?.textContent?.trim().slice(0, 120) || null, pageId: currentPage().slice(0, 40) || null });
 
 /** Text of a part's place in the guide: «Guida per gli amministratori › Base di conoscenza › Caricare file». */
-const placeOf = (part) => [part.guide, ...part.path].join(" › ");
+/** Where a part is, under its name. */
+const placeOf = (part) => [part.guide, ...part.path].slice(0, -1).join(" › ");
 const nameOf = (part) => part.path.at(-1) ?? part.guide;
 
 // ------------------------------------------------------------------ the help panel
@@ -149,7 +150,7 @@ const starterButtons = (questions) => questions.map((q) => h("button", { class: 
 /** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
 function answered(r, md) {
   if (r.answer) return [h("div", { class: "help-text" }, answerNode(r.answer, md)), pageLinks(r.pages), sources(r.sources, md)];
-  if (r.other) return [h("div", { class: "help-first" }, h("h4", { text: r.other.name })), said(tx("Your role cannot do this. Ask someone who is: {0}.", r.other.roles.map(roleName).join(", ")))];
+  if (r.other) return [h("div", { class: "help-first" }, h("h4", { text: r.other.name })), said(tx("Your role cannot do this. Ask someone with the role {0}.", new Intl.ListFormat(LANG, { type: "disjunction" }).format(r.other.roles.map(roleName))))];
   const why = said(whyNot(r.reason));
   // The support contact of Settings, where the guide has nothing to say.
   if (r.found === "nothing")
@@ -169,7 +170,7 @@ function answered(r, md) {
 /** Brings a question to the top of the conversation, so its answer grows under it and nothing moves while it is read. */
 function toTop(el) {
   const out = panel?.querySelector(".help-out");
-  if (out) out.scrollTop += el.getBoundingClientRect().top - out.getBoundingClientRect().top - 12;
+  if (out) out.scrollTop += el.getBoundingClientRect().top - out.getBoundingClientRect().top - 16;
 }
 
 async function ask(question) {

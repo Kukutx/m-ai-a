@@ -316,6 +316,11 @@ describe("the help assistant's answer", () => {
     const viewer = await answerHelp(shipped, view, { ...q, question: "Che cos'è un widget?", who: who("viewer") }, { timeoutMs: 5000 });
     expect(viewer.pages).toEqual([{ page: "widgets", open: true, roles: ["owner", "admin"] }]);
     expect(own.calls.at(-1)!.system).toContain("This role opens but cannot change:");
+    // And the model is told of the pages the role does not open, so that it sends nobody there.
+    const agent = await answerHelp(shipped, view, { question: "Come rispondo a una richiesta?", lang: "it", page: null, pageId: "inbox", who: who("agent") }, { timeoutMs: 5000 });
+    expect(agent.answer).toBeTruthy();
+    expect(own.calls.at(-1)!.system).toMatch(/This role does not open: .*Utenti e accesso/);
+    expect(own.calls.at(-2)!.system).not.toMatch(/This role does not open: .*Widget/);
   });
 
   it("says what it is and who can do it, without asking a model or a link, when the person's role cannot", async () => {

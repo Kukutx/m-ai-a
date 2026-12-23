@@ -176,11 +176,11 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   await expect(panel.getByRole("status")).toHaveText("Risposta pronta");
   const answer = panel.locator("[data-turn]").last();
   await expect(answer.getByRole("heading", { level: 4 })).toHaveText("Aggiungere un sito alle fonti");
-  await expect(answer.locator("ol > li")).toHaveCount(4);
+  await expect(answer.locator("ol > li").filter({ visible: true })).toHaveCount(4);
   const more = answer.locator("details").first();
   await expect(more.locator("> summary")).toHaveText("Leggi nella guida");
   await more.locator("> summary").click();
-  await expect(more.locator("details > summary").first()).toContainText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
+  await expect(more.locator("details > summary").first()).toHaveText("Aggiungere un sito webGuida per gli amministratori › Base di conoscenza");
   await expectAccessible(page, { include: "#help-panel" });
   // The page beside it stays usable; the panel keeps the conversation and goes on with it.
   await answer.getByRole("link", { name: "Apri Base di conoscenza" }).click();
@@ -193,6 +193,9 @@ test("Help answers from the guide beside the page, which stays usable, as in the
   expect((await asked).postDataJSON()).toMatchObject({ pageId: "widgets", history: [{ question: "Come aggiungo un sito web alla base di conoscenza?" }] });
   // Not the guide's subject: said so, with the questions to start again from.
   await expect(panel.locator("[data-turn]")).toHaveCount(2);
+  // At the top, whatever is open above it.
+  const log = panel.getByRole("log");
+  await expect.poll(async () => Math.round((await answer.boundingBox()).y - (await log.locator("..").boundingBox()).y)).toBeLessThanOrEqual(24);
   await expect(answer).toContainText("nella sua guida non c'è una risposta a questa domanda");
   await expect(answer.getByRole("button")).toHaveCount(3);
   await panel.getByRole("button", { name: "Nuova domanda" }).click();
@@ -322,11 +325,13 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: "Open the menu" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Help" }).click();
     const panel = page.getByRole("complementary", { name: "Help" });
-    await expect(panel.getByLabel("Your question")).toBeFocused();
+    // On the panel's title: in the field, a phone's keyboard would cover the questions to start from.
+    const title = panel.getByRole("heading", { name: "Help", exact: true });
+    await expect(title).toBeFocused();
     expect(await panel.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390 });
     // The drawer is gone and has not taken the focus back.
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(panel.getByLabel("Your question")).toBeFocused();
+    await expect(title).toBeFocused();
     expect((await panel.getByRole("button", { name: "Ask" }).boundingBox()).height).toBeGreaterThanOrEqual(44);
     // Closed, the focus is on the bar's button: the entry that opened it is in the drawer, closed too.
     const bar = page.locator("header").getByRole("button", { name: "Help" });
@@ -334,8 +339,8 @@ test.describe("on a phone", () => {
     await expect(panel).toBeHidden();
     await expect(bar).toBeFocused();
     await bar.click();
-    await expect(panel.getByLabel("Your question")).toBeFocused();
-    await panel.getByLabel("Your question").press("Escape");
+    await expect(title).toBeFocused();
+    await title.press("Escape");
     await expect(bar).toBeFocused();
   });
 });

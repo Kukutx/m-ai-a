@@ -95,7 +95,7 @@ function Parts({ parts }: { parts: readonly HelpGuidePart[] }) {
           <summary className={`flex min-h-(--target-touch) items-center px-3 py-2 hover:bg-accent ${DISCLOSE}`}>
             <span className="grid min-w-0 wrap-anywhere">
               <span className="text-sm font-semibold">{nameOf(p)}</span>
-              <span className="text-xs text-muted-foreground">{[p.guide, ...p.path].join(" › ")}</span>
+              <span className="text-xs text-muted-foreground">{[p.guide, ...p.path].slice(0, -1).join(" › ")}</span>
             </span>
           </summary>
           <div className="border-t px-3 py-2">
@@ -174,7 +174,7 @@ const Said = ({ children }: { children: React.ReactNode }) => <p className="text
 
 /** What is under a question: the written answer with its pages and its source, or what the guide says, as sure as it is. */
 function Answer({ turn: { answer, early, error, page }, onAsk }: { turn: Turn; onAsk: (question: string) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { state } = useSession();
   if (error) return <ErrorNotice error={error} />;
   if (!answer)
@@ -200,7 +200,7 @@ function Answer({ turn: { answer, early, error, page }, onAsk }: { turn: Turn; o
     return (
       <>
         <h4 className="text-sm font-semibold">{answer.other.name}</h4>
-        <Said>{t("Your role cannot do this. Ask someone who is: {0}.", answer.other.roles.map((r) => t(ROLE_NAMES[r])).join(", "))}</Said>
+        <Said>{t("Your role cannot do this. Ask someone with the role {0}.", new Intl.ListFormat(lang, { type: "disjunction" }).format(answer.other.roles.map((r) => t(ROLE_NAMES[r]))))}</Said>
       </>
     );
   const why = answer.reason && WHY[answer.reason] ? <Said>{t(WHY[answer.reason]!)}</Said> : null;
@@ -312,7 +312,7 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
   React.useLayoutEffect(() => {
     const box = out.current;
     const turn = box?.querySelector("[data-turn]:last-child");
-    if (box && turn) box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+    if (box && turn) box.scrollTop += turn.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
   }, [last]);
 
   async function ask(question: string) {
@@ -386,17 +386,17 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
           <X aria-hidden="true" />
         </IconButton>
       </div>
-      <div ref={out} className="min-h-0 grow overflow-y-auto overscroll-contain p-4">
+      <div ref={out} className="[container-type:size] min-h-0 grow overflow-y-auto overscroll-contain p-4">
         {fresh ? (
           <div className="grid gap-3">
             <p className="text-sm text-muted-foreground">{t("How to use the console, from the guide of this version. Write it in your own words, or start here:")}</p>
             <Starters questions={starters} onAsk={(q) => void ask(q)} />
           </div>
         ) : null}
-        <div role="log" aria-live="off" aria-label={t("Questions and answers")} className="grid min-h-full gap-5 empty:hidden">
+        <div role="log" aria-live="off" aria-label={t("Questions and answers")} className="grid gap-5 empty:hidden">
           {turns.map((turn) => (
             // The last one takes the height there is, so its question can stand at the top while the answer comes.
-            <section key={turn.id} data-turn="" className="grid content-start gap-3 not-first:border-t not-first:pt-4 last:min-h-full">
+            <section key={turn.id} data-turn="" className="grid content-start gap-3 not-first:border-t not-first:pt-4 last:min-h-[100cqh]">
               <h3 className="text-sm font-semibold wrap-anywhere" dir="auto">
                 {turn.question}
               </h3>
@@ -409,7 +409,8 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
         </p>
       </div>
       <form
-        className="flex items-end gap-2 border-t px-4 py-3 [&_textarea]:resize-none"
+        // One line stands in the middle of the field, as tall as a finger needs.
+        className="flex items-end gap-2 border-t px-4 py-3 [&_textarea]:resize-none [&_textarea]:py-[calc((var(--target-touch)-1lh)/2-var(--control-border))]"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
