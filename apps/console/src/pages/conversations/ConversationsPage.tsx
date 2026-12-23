@@ -114,6 +114,11 @@ export function ConversationsPage() {
     void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
 
   const loaded = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  /** Every filter and the search, as the panel's button and the line's both say. */
+  const clear = () => {
+    setDays(0);
+    go({ site: undefined, assistant: undefined, q: undefined });
+  };
   const since = activitySince(days);
   const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
@@ -213,47 +218,45 @@ export function ConversationsPage() {
           lead={<SearchField value={filters.q} onSearch={(q) => go({ q }, true)} own={sourceFilters.length > 0 || sources.loading} />}
           filters={toolbar}
           loading={sources.loading}
-          clear={() => {
-            setDays(0);
-            go({ site: undefined, assistant: undefined });
-          }}
+          clear={clear}
         >
           {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
               «Clear filters» answers a finger over --target-touch at the same look, so the line keeps a step clear of the
               fields above it (the toolbar's rows are 1rem apart on a phone; a little more on a tablet). */}
-          <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
-            <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
-              {list.isPlaceholderData ? (
-                <>
-                  <Spinner aria-hidden="true" />
-                  {t("Loading…")}
-                </>
-              ) : (
-                sentences(
-                  lang,
-                  deleted && t("Conversation deleted."),
-                  // How many of those loaded are in the period; none loaded: the list's own words say it, not «0 of 0».
-                  Boolean(days && loaded.length) && loadedText({ t, lang }, f, shown.length, loaded.length, list.hasNextPage),
-                ) || null
-              )}
-            </p>
-            {filtered || days ? (
-              <Button
-                type="button"
-                variant="link"
-                size="inline"
-                // On a touch screen as tall as a finger's target, the negative margins giving the line its height
-                // back: the text stays where it was, in line with what is shown.
-                className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
-                onClick={() => {
-                  setDays(0);
-                  go({ site: undefined, assistant: undefined, q: undefined });
-                }}
-              >
-                {t("Clear filters")}
-              </Button>
-            ) : null}
-          </div>
+          {(covered) => (
+            <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
+              <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
+                {list.isPlaceholderData ? (
+                  <>
+                    <Spinner aria-hidden="true" />
+                    {t("Loading…")}
+                  </>
+                ) : (
+                  sentences(
+                    lang,
+                    deleted && t("Conversation deleted."),
+                    // How many of those loaded are in the period; none loaded: the list's own words say it, not «0 of 0».
+                    Boolean(days && loaded.length) && loadedText({ t, lang }, f, shown.length, loaded.length, list.hasNextPage),
+                  ) || null
+                )}
+              </p>
+              {filtered || days ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="inline"
+                  // On a touch screen as tall as a finger's target, the negative margins giving the line its height
+                  // back: the text stays where it was, in line with what is shown.
+                  className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
+                  // Behind the open panel, which has its own.
+                  inert={covered}
+                  onClick={clear}
+                >
+                  {t("Clear filters")}
+                </Button>
+              ) : null}
+            </div>
+          )}
         </FilterBar>
 
         {list.isPending ? (

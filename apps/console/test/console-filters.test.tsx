@@ -190,6 +190,28 @@ describe("Conversations: the folded filters", () => {
   });
 });
 
+describe("Conversations: the two «Clear filters»", () => {
+  beforeEach(() => {
+    api.mockImplementation((path: unknown) => Promise.resolve(typeof path === "string" && path.startsWith("/v1/admin/conversations") ? { items: [], nextCursor: null } : []));
+  });
+  for (const where of ["the line's", "the panel's"])
+    it(`${where} takes off every filter and the search; behind the open panel the line's is out of reach`, async () => {
+      show(<ConversationsPage />, "/console/conversations?site=w2&q=permit", "it");
+      const button = await screen.findByRole("button", { name: "Filtri (1)" });
+      const line = await screen.findByRole("button", { name: "Azzera filtri" });
+      expect(line.hasAttribute("inert")).toBe(false);
+      if (where === "the panel's") {
+        await act(async () => void fireEvent.click(button));
+        expect(line.hasAttribute("inert")).toBe(true);
+        const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
+        await act(async () => void fireEvent.click(within(panel).getByRole("button", { name: "Azzera filtri" })));
+      } else await act(async () => void fireEvent.click(line));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Filtri" })).toBeTruthy());
+      expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+      expect(screen.queryByRole("button", { name: "Azzera filtri" })).toBeNull();
+    });
+});
+
 describe("readiness: the confirmation's title", () => {
   const readiness = {
     widgetId: "w1",

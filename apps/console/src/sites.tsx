@@ -122,7 +122,8 @@ export const SELECT_WIDTH = {
  * the field and whole in the list and in the field's tooltip. `shown`: how the page shows what it lists (cards or a
  * list), which it offers beside its title where there is room: on a phone it waits in the panel, last, neither counted
  * among the filters nor a chip. `loading`: places kept for the site and the assistant while they are read, so the row
- * does not jump. `clear`: takes every one of these filters off, in one step. `children`: what is shown, under them.
+ * does not jump. `clear`: takes every one of these filters off, in one step. `children`: what is shown, under them
+ * (told while the panel covers it).
  */
 export function FilterBar({
   lead,
@@ -139,7 +140,7 @@ export function FilterBar({
   named?: boolean;
   shown?: SelectFilter;
   clear: () => void;
-  children?: React.ReactNode;
+  children?: React.ReactNode | ((covered: boolean) => React.ReactNode);
 }) {
   const { t, lang } = useI18n();
   const bar = React.useRef<HTMLDivElement>(null);
@@ -243,7 +244,7 @@ export function FilterBar({
           </div>
         </>
       ) : null}
-      {children}
+      {typeof children === "function" ? children(open) : children}
     </div>
   );
 }

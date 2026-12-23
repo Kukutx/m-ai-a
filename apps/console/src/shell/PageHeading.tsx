@@ -48,12 +48,12 @@ export function PageHeading({ title, description, actions, aside }: { title: str
     if (shown) ref.current?.focus({ preventScroll: true });
     shown = true;
   }, [pathname]);
-  // The title keeps clear of the icon beside it.
-  const room = aside ? "max-sm:pe-14" : "";
+  // The title keeps clear of the icon beside it, when there is one (an action may draw nothing).
+  const room = "max-sm:group-has-[[data-aside]:not(:empty)]/heading:pe-14";
   return (
     // The actions sit beside the title while the title keeps at least 20rem; with less room they go under it, as on a
     // phone. The page's own width decides, not the screen's, so the room the side menu takes counts.
-    <div className="relative mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="group/heading relative mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="flex min-w-0 grow basis-80 flex-col gap-1">
         <p className={`text-2xs font-semibold tracking-label text-primary uppercase ${room}`}>{group ? t(group) : t("Admin console")}</p>
         <h1 ref={ref} tabIndex={-1} className={`font-heading text-2xl font-bold text-heading outline-none ${room}`}>
@@ -63,7 +63,7 @@ export function PageHeading({ title, description, actions, aside }: { title: str
       </div>
       {actions || aside ? (
         <div className="flex max-w-full shrink-0 flex-wrap gap-2 max-sm:contents">
-          {aside ? <div className="flex flex-wrap gap-2 empty:hidden max-sm:absolute max-sm:end-0 max-sm:top-0">{aside}</div> : null}
+          {aside ? <div data-aside="" className="flex flex-wrap gap-2 empty:hidden max-sm:absolute max-sm:end-0 max-sm:top-0">{aside}</div> : null}
           {actions ? <div className="flex max-w-full flex-wrap gap-2 empty:hidden">{actions}</div> : null}
         </div>
       ) : null}
