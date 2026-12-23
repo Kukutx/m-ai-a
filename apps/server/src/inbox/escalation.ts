@@ -24,11 +24,12 @@ import { getTeam, hoursForTeam } from "./teams.js";
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 /**
- * SQL on the conversations row: when its request came to the queue it waits in now (the request, or its latest move to
- * another group), as fixed text (UTC, to the microsecond), so every server reads the same value.
+ * SQL on the conversations row: when its request came to the queue it waits in now (the request, its latest move to
+ * another group, or 1.0.58 its return from somebody who may no longer answer, leavers.ts), as fixed text (UTC, to the
+ * microsecond), so every server reads the same value. A move writes the same time in both places.
  */
 const ARRIVED =
-  "to_char(GREATEST(conversations.handoff_at, (SELECT max(e.created_at) FROM team_events e WHERE e.tenant_id = conversations.tenant_id " +
+  "to_char(GREATEST(conversations.handoff_at, conversations.handoff_transferred_at, (SELECT max(e.created_at) FROM team_events e WHERE e.tenant_id = conversations.tenant_id " +
   "AND e.conversation_id = conversations.id AND e.kind = 'transferred')) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
 
 /** The group's hours (its own, or the organization's); null: always open. */
