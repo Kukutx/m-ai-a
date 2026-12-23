@@ -182,14 +182,28 @@ export async function conversations(main) {
     x.row = row(x);
     return x;
   };
+  /** The row `back` places before the one with this id (before the end, when it is not here), to go on from. Null: none left. */
+  const before = (id, back) => {
+    const ids = loaded.filter((x) => table.contains(x.row)).map((x) => x.c.id);
+    const at = ids.includes(id) ? ids.indexOf(id) : ids.length;
+    return at ? ids[Math.max(0, at - back)] : null;
+  };
   const load = async () => {
     let added = 0;
+    let back = 1;
     // Past the ones already here: one that changed since goes to the top, and the next ones are asked for from there.
     for (let i = 0; i < 5 && !added; i++) {
       const after = cursor;
       const page = await readPage(after);
       // The list started again meanwhile (comeIn): from its end, then.
       if (cursor !== after) continue;
+      // There was one after it: the conversation to go on from was deleted, by anybody. From one before it, further back each
+      // time: many may be gone together.
+      if (after && !page.items.length && (cursor = before(after, back))) {
+        back *= 2;
+        i--;
+        continue;
+      }
       if (!after) top = page.items[0] ?? null;
       for (const c of page.items) {
         if (deleted.has(c.id) || loaded.some((x) => x.c.id === c.id)) continue;
@@ -290,7 +304,7 @@ export async function conversations(main) {
       else table.insertBefore(tr, at);
     }
     // The older ones go on after the last row.
-    if (!latest.meets) cursor = latest.nextCursor;
+    if (!latest.meets || !others.length) cursor = latest.nextCursor;
     else if (cursor) cursor = loaded.at(-1)?.c.id ?? null;
     top = latest.items[0] ?? null;
     more.hidden = !cursor;

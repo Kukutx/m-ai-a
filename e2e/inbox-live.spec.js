@@ -965,6 +965,20 @@ test.describe("Conversations", () => {
     await expect(rows(page).first()).toContainText("Solo con l'assistente", { timeout: 2500 });
   });
 
+  test("«Load more» goes on when the last row was deleted meanwhile", async ({ page }) => {
+    const ids = await waitingAlready(60, { handoff: false });
+    await signInAs(page, "agent");
+    await open(page, "#/conversations?q=Richiesta%20in%20lista");
+    await expect(rows(page)).toHaveCount(50);
+    await expect(rows(page).last()).toContainText("Richiesta in lista 11");
+    // In the database, so that no event tells of it.
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${ids[10]}`);
+    const more = shownIn(page).getByRole("button", { name: "Load more" });
+    await more.click();
+    await expect(rows(page)).toHaveCount(60);
+    await expect(more).toBeHidden();
+  });
+
   test("a row changes in its place and keeps the focus; the filter stays, and what it leaves out does not come in", async ({ page, request }) => {
     await waitingAlready(8, { handoff: false });
     const v = await visitor(request, "Residenza, da cambiare");

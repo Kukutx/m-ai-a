@@ -83,6 +83,8 @@ beforeAll(async () => {
       const waiting = u.searchParams.get("handoff") === "waiting";
       const sorted = [...server.all].sort((a, b) => (waiting ? Date.parse(a.waitingSince!) - Date.parse(b.waitingSince!) : Date.parse(b.updatedAt) - Date.parse(a.updatedAt)));
       const cursor = u.searchParams.get("cursor");
+      // Nothing goes on from a conversation that is no longer there, as on the server.
+      if (cursor && !sorted.some((x) => x.id === cursor)) return reply({ items: [], nextCursor: null });
       const from = cursor ? sorted.findIndex((x) => x.id === cursor) + 1 : 0;
       const items = sorted.slice(from, from + Number(u.searchParams.get("limit") ?? 50));
       return reply({ items, nextCursor: from + items.length < sorted.length ? items.at(-1)!.id : null });
@@ -207,6 +209,38 @@ describe("Conversations, when more came than one page of the list holds", () => 
     expect(tools()).toEqual([true, 1]);
     // The same one all along: its menu may be open.
     expect(document.querySelector(".page-head .head-acts button[aria-haspopup]")).toBe(button);
+  });
+
+  for (const [what, gone] of [["the last row", 1], ["the last thirty", 30], ["all that are shown", 50]] as const)
+    it(`«Load more» goes on when ${what} were deleted meanwhile`, async () => {
+      server.all = upTo(1, 200);
+      await open(conversations, "#/conversations");
+      expect(rows().at(-1)).toBe(151);
+      const lost = server.all.splice(150, gone).map((c) => c.id);
+      expect(lost[0]).toBe("conv_151");
+      button(/^Load more$/).click();
+      await pass(20);
+      // Those to go on from, further back each time, in one press.
+      expect(server.asked.length).toBeLessThanOrEqual(8);
+      if (gone < 50) expect(rows().length).toBeGreaterThan(50);
+      else {
+        // None is left to go on from: the next reading starts the list again.
+        lookedAt();
+        await pass(3000);
+      }
+      await loadAll();
+      expect(rows().filter((n) => !lost.includes(`conv_${n}`))).toEqual(whole());
+    });
+
+  it("«Load more» ends when nothing is left after the rows shown", async () => {
+    server.all = upTo(1, 60);
+    await open(conversations, "#/conversations");
+    server.all.splice(0, 11);
+    button(/^Load more$/).click();
+    await pass(20);
+    expect(button(/^Load more$/).hidden).toBe(true);
+    expect(server.asked).toHaveLength(3);
+    expect(rows()).toHaveLength(50);
   });
 
   it("leaves someone at a row where they are, and says that there are more than it counts", async () => {
