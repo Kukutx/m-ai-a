@@ -4,12 +4,8 @@ import { streamedRoute } from "./define.js";
 import type { AppEnv } from "./env.js";
 
 /**
- * HEAD requests are answered without opening a stream. Hono serves them with the route's GET, whose body it does not
- * send, so:
- * - a route declared with a streamed answer (define.ts) is not run: 405, with the methods it takes in `Allow`;
- * - on every other route the body made for the GET is closed here, whatever kind it is.
- *
- * Pages, files and JSON answer with the status and the headers of their GET.
+ * HEAD: a route declared with a streamed answer (define.ts) takes the methods in `Allow` only (405). Every other route
+ * answers with the status and headers of its GET, without a body.
  */
 export function headRequests(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {

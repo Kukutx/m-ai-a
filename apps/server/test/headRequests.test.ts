@@ -2,6 +2,7 @@
  * HEAD requests over the server's own HTTP layer (TEST_DATABASE_URL; the schema is dropped and recreated), and the
  * event streams' helper on its own.
  */
+import type { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -32,7 +33,7 @@ function builds(): { widget: string; console: string } {
   return { widget, console: next };
 }
 
-describe.skipIf(!DB)("HEAD requests are answered without opening a stream", () => {
+describe.skipIf(!DB)("HEAD requests and event streams", () => {
   let t: ConsoleApp;
   let server: Server;
   let base: string;
@@ -82,25 +83,77 @@ describe.skipIf(!DB)("HEAD requests are answered without opening a stream", () =
     await t?.close();
   });
 
-  it.each(["conversation", "run", "admin conversation", "admin inbox"] as const)("%s events: HEAD any number of times, then GET follows as ever", async (kind) => {
-    const admin = kind.startsWith("admin");
-    const path = {
+  const KINDS = ["conversation", "run", "admin conversation", "admin inbox"] as const;
+  /** The path of an event stream and the headers of who may read it. */
+  const events = (kind: (typeof KINDS)[number]): [string, Record<string, string>] => [
+    {
       conversation: `/v1/conversations/${conversation}/events`,
       run: `/v1/runs/${run}/events`,
       "admin conversation": `/v1/admin/conversations/${conversation}/events`,
       "admin inbox": "/v1/admin/conversations/events",
-    }[kind];
-    const headers: Record<string, string> = admin ? { authorization: `Bearer ${t.adminKey}` } : visitor();
-    const heads: Response[] = [];
-    for (let k = 0; k < 30; k++) heads.push(await call("HEAD", path, headers));
+    }[kind],
+    kind.startsWith("admin") ? { authorization: `Bearer ${t.adminKey}` } : visitor(),
+  ];
+  /** How many streams listen to the server's events. */
+  const listeners = () => {
+    const bus = (t.s.bus as unknown as { local: EventEmitter }).local;
+    return bus.eventNames().reduce((n, e) => n + bus.listenerCount(e), 0);
+  };
+
+  it.each(KINDS)("%s events: HEAD is 405, GET follows", async (kind) => {
+    const [path, headers] = events(kind);
+    const head = await call("HEAD", path, headers);
+    expect([head.status, head.headers.get("allow"), head.headers.get("content-type")]).toEqual([405, "GET", null]);
+    if (!kind.startsWith("admin")) expect(head.headers.get("access-control-allow-origin")).toBe(SITE);
     const open = await call("GET", path, headers);
     expect(open.status).toBe(200);
     expect(open.headers.get("content-type")).toBe("text/event-stream");
     const reader = open.body!.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toMatch(kind === "run" ? /^event: / : /^: ready/);
     await reader.cancel();
-    expect(new Set(heads.map((r) => [r.status, r.headers.get("allow"), r.headers.get("content-type")].join()))).toEqual(new Set(["405,GET,"]));
-    if (!admin) expect(heads[0]!.headers.get("access-control-allow-origin")).toBe(SITE);
+  });
+
+  it.each(KINDS)("%s events: opened and closed in a row", async (kind) => {
+    const [path, headers] = events(kind);
+    for (let k = 0; k < 26; k++) {
+      const open = await vi.waitFor(async () => {
+        const res = await call("GET", path, headers);
+        if (res.status !== 200) await res.body?.cancel();
+        expect(res.status).toBe(200);
+        return res;
+      }, { timeout: 5000, interval: 100 });
+      const reader = open.body!.getReader();
+      await reader.read();
+      await reader.cancel();
+    }
+    await vi.waitFor(() => expect(listeners()).toBe(0), { timeout: 5000 });
+  }, 60_000);
+
+  it("conversation events: closed during a read", async () => {
+    await vi.waitFor(() => expect(listeners()).toBe(0), { timeout: 5000 });
+    const read = t.s.bus.conversationSince.bind(t.s.bus);
+    let go = () => {};
+    const held = new Promise<void>((r) => (go = r));
+    const since = vi.spyOn(t.s.bus, "conversationSince").mockImplementation(async (...args) => {
+      await held;
+      return read(...args);
+    });
+    try {
+      const [path, headers] = events("conversation");
+      const reader = (await call("GET", path, headers)).body!.getReader();
+      await reader.read();
+      await vi.waitFor(() => expect(since).toHaveBeenCalledTimes(1));
+      expect(listeners()).toBe(1);
+      await reader.cancel();
+      await new Promise((r) => setTimeout(r, 300));
+      go();
+      // Well within the stream's own pause between two reads.
+      await vi.waitFor(() => expect(listeners()).toBe(0), { timeout: 1500 });
+      expect(since).toHaveBeenCalledTimes(1);
+    } finally {
+      go();
+      since.mockRestore();
+    }
   });
 
   it("every route declared with a streamed answer takes GET only, whoever asks", async () => {
@@ -159,8 +212,8 @@ describe.skipIf(!DB)("HEAD requests are answered without opening a stream", () =
   });
 });
 
-describe("a stream no route declares", () => {
-  it("is closed when HEAD asked for it", async () => {
+describe("a route without a declared type", () => {
+  it("answers HEAD with the headers only", async () => {
     const app = new Hono<AppEnv>();
     let ended = false;
     app.use("*", headRequests());
@@ -178,12 +231,12 @@ describe("a stream no route declares", () => {
   });
 });
 
-describe("event streams", () => {
+describe("the event streams' helper", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("last their time at most", async () => {
+  it("ends an answer at its time", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let ended = false;
     const app = new Hono().get("/events", (c) =>
@@ -205,7 +258,7 @@ describe("event streams", () => {
     expect(ended).toBe(true);
   });
 
-  it("are all made by the one helper", () => {
+  it("is the only one that makes them", () => {
     const src = fileURLToPath(new URL("../src", import.meta.url));
     const files = readdirSync(src, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name.endsWith(".ts"));
     const users = files.map((f) => join(f.parentPath, f.name)).filter((f) => readFileSync(f, "utf8").includes("hono/streaming"));

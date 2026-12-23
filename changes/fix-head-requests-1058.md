@@ -1,5 +1,5 @@
 ### Fixes
 
-- **HEAD requests are answered without opening a stream.**
+- **HEAD on event streams answers 405 with `Allow`.**
 
 ## Per i clienti

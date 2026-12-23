@@ -1133,7 +1133,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
               await stream.write(": keepalive\n\n");
               lastWrite = Date.now();
             }
-            if (dirty) continue;
+            if (dirty || closed) continue;
             await new Promise<void>((resolve) => {
               const t = setTimeout(resolve, SSE_POLL_MS * 2);
               wake = () => {
