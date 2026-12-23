@@ -52,9 +52,10 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
   }
   // Centred on the text's middle: on the baseline it stood higher than the words and, in a button, pushed them down.
   const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
-  // The icon stays with the last word: a line never starts with it alone. One outer span, so a
-  // flex parent (a button) sees one item and adds no gap inside the label.
-  const words = typeof children === "string" ? /^([\s\S]*?)(\S+)\s*$/.exec(children) : null;
+  // The icon stays with the last word: a line never starts with it alone. Of a longer one (an address) with its end,
+  // so the rest goes on under itself. One outer span, so a flex parent (a button) sees one item and adds no gap inside
+  // the label.
+  const words = typeof children === "string" ? /^([\s\S]*?)(\S{1,12})\s*$/u.exec(children) : null;
   return (
     <a ref={ref} {...rest} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener">
       {words ? (
