@@ -254,7 +254,10 @@ describe("Conversations: a corrected reply", () => {
     thread = { items: [message("m1", "user", "Orari?"), message("m2", "assistant", "Dalle 9 alle 12.")] };
     saves = { id: "v1", sourceId: "s1", question: "Orari?", answer: "Dalle 9.", revision: 1, documentId: "d1", updatedAt: "2026-12-22T09:00:00Z", origin: { linked: true, corrected: true } };
     const dialog = await open();
-    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Correggi questa risposta: Orari?" })));
+    // A click here does not move the focus, as it does in a browser.
+    const correct = dialog.getByRole("button", { name: "Correggi questa risposta: Orari?" });
+    correct.focus();
+    await act(async () => void fireEvent.click(correct));
     fireEvent.change(await screen.findByLabelText("Risposta"), { target: { value: "Dalle 9." } });
     await act(async () => void fireEvent.submit(document.getElementById("verify-form")!));
     const said = await screen.findByText(/^Corretta il/);

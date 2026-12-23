@@ -634,9 +634,14 @@ test.describe("Knowledge, phone", () => {
     const seen = await rows.evaluateAll((all) =>
       all.map((li) => {
         const [row, bin] = [li, li.querySelector("[data-slot=row-actions] button")].map((x) => x.getBoundingClientRect());
-        const range = document.createRange();
-        range.selectNodeContents(li.querySelector("[data-slot=row-text]"));
-        const words = Math.max(...[...range.getClientRects()].filter((r) => r.width && r.top < bin.bottom).map((r) => r.right));
+        const lines = [];
+        const walk = document.createTreeWalker(li.querySelector("[data-slot=row-text]"), NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          lines.push(...range.getClientRects());
+        }
+        const words = Math.max(...lines.filter((r) => r.width && r.top < bin.bottom).map((r) => r.right));
         return { bin: bin.right <= row.right + 0.5, words: words <= bin.left };
       }),
     );
