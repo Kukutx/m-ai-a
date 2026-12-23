@@ -11,7 +11,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { withoutWords } from "../src/lib/audit.js";
+import { insertAudit, withoutWords } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -122,6 +122,20 @@ describe.skipIf(!DB)("what people write in a conversation is not in the audit lo
     expect(JSON.stringify(log)).not.toContain("ZAFFERANO");
     expect(JSON.stringify(log)).not.toContain("+390000000001");
     expect(JSON.stringify(sent)).not.toContain("ZAFFERANO");
+  });
+
+  it("erasing a person's data takes out what earlier versions recorded of their replies and transfers, and leaves the entries", async () => {
+    const [theirs, another] = [await request(), await request()];
+    for (const conv of [theirs, another])
+      for (const [action, changes] of [["reply", { content: WORDS, displayName: "Ufficio" }], ["transfer", { teamId: "team_x", note: WORDS }], ["transfer", { teamId: "team_y" }], ["release", { note: WORDS }]] as const)
+        await insertAudit(sql, { tenant_id: tenantId, actor_type: "user", actor_id: "usr_x", actor_name: "Anna", action: `conversations.${action}`, method: "POST", route: `/v1/admin/conversations/:id/${action}`, target_type: "conversations", target_id: conv, status: 200, ip: null, user_agent: null, request_id: null, trace_id: null, changes });
+    const entries = async (conv: string) => (await sql<{ actor_name: string; changes: unknown }[]>`SELECT actor_name, changes FROM audit_log WHERE target_id = ${conv} ORDER BY id`).map((r) => (expect(r.actor_name).toBe("Anna"), r.changes));
+    const before = await entries(another);
+    const [{ subject_id: subjectId }] = (await sql<{ subject_id: string }[]>`SELECT subject_id FROM conversations WHERE id = ${theirs}`) as [{ subject_id: string }];
+    await admin("DELETE", `/subjects/${encodeURIComponent(subjectId)}`);
+    // Only the two that hold what somebody wrote to the person.
+    expect(await entries(theirs)).toEqual([{ content: "[redacted]", displayName: "Ufficio" }, { teamId: "team_x", note: "[redacted]" }, { teamId: "team_y" }, { note: WORDS }]);
+    expect(await entries(another)).toEqual(before);
   });
 
   it("a route that writes in a conversation is on this list: a new one says here what the log keeps of it", () => {

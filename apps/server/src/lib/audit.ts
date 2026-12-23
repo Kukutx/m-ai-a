@@ -134,6 +134,17 @@ export function withoutWords(body: object, fields: readonly string[]): Record<st
   );
 }
 
+/**
+ * What a server before 1.0.58 recorded of the replies and transfer notes in these conversations (up to 500 characters of
+ * each) goes when the person's data is erased. Every entry stays: who, when and that it was sent.
+ */
+export async function eraseWords(sql: Tx, tenantId: string, conversationIds: string[]): Promise<void> {
+  await sql`
+    UPDATE audit_log SET changes = changes || CASE WHEN changes ? 'content' THEN ${sql.json({ content: REDACTED })}::jsonb ELSE ${sql.json({ note: REDACTED })}::jsonb END
+    WHERE tenant_id = ${tenantId} AND target_id = ANY(${conversationIds}) AND action IN ('conversations.reply', 'conversations.transfer')
+      AND jsonb_typeof(changes) = 'object' AND changes ?| ARRAY['content', 'note']`;
+}
+
 /** Sensitive reads that are audited like changes. */
 const AUDITED_READS = new Set(["GET /conversations/export"]);
 

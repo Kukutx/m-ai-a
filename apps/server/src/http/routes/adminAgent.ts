@@ -87,7 +87,7 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { AUDIT_SEARCH_WINDOW, auditSubjectKey, listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, auditSubjectKey, eraseWords, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { forgetSector, toSector } from "../../lib/sector.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
@@ -646,6 +646,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ANY(${ids}) OR root_subject_id = ANY(${ids}))`;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
         const [conversations, memories, threads] = erased;
+        await eraseWords(tx, tid(c), conversations.map((r) => r.id as string));
         await emitSubjectErased(tx, tid(c), {
           subjectId,
           conversationIds: conversations.map((r) => r.id as string),
