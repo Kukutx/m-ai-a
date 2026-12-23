@@ -1956,6 +1956,53 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     return { w, booked: () => actionCalls.filter((c) => c.startsWith(`/${path} `)).length };
   };
 
+  it("a Cancel of an earlier request does not cancel the one that waits now, and says so; the newer one's does (1.0.58)", async () => {
+    model.handler = null;
+    const w = await channelWidget("Old cancel desk");
+    const at = { widget: w.id, secret: w.secret };
+    const address = "+390888";
+    const got = async (n: number) => {
+      await waitFor(() => sentTo(address, w.id).length >= n, 10_000, `${n} texts`);
+      await s.channels!.idle();
+      return sentTo(address, w.id);
+    };
+    const press = (id: string) => play([msg(address, id, { kind: "choice" })], at);
+    /** A request for a person, whose text is the `n`th: the id of its Cancel. */
+    const request = async (n: number) => {
+      await play([msg(address, "I want to talk to a person")], at);
+      await got(n - 1);
+      await pickOption(address, EN.handoffCard.yes, w);
+      await got(n);
+      return optionsOf(address, w.id).find((c) => c.label === EN.handoffCard.cancel)!.id;
+    };
+    const waits = async () => (await sql`SELECT 1 FROM conversations WHERE id = ${(await threadOf(address, w.id))!.conversation_id} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`).length === 1;
+    const first = await request(2);
+    await press(first);
+    expect((await got(3))[2]).toBe(T.cancelled);
+    expect(await waits()).toBe(false);
+
+    const second = await request(5);
+    await press(first);
+    expect((await got(6))[5]).toBe(T.teamGone);
+    expect(await waits()).toBe(true);
+    // Its own still does, also after the line.
+    await press(second);
+    expect((await got(7))[6]).toBe(T.cancelled);
+    expect(await waits()).toBe(false);
+
+    // A request of the conversation before, ended by a day of silence.
+    await sql`UPDATE messages SET created_at = created_at - interval '25 hours' WHERE conversation_id = ${(await threadOf(address, w.id))!.conversation_id}`;
+    const before = (await threadOf(address, w.id))!.conversation_id;
+    const third = await request(9);
+    expect((await threadOf(address, w.id))!.conversation_id).not.toBe(before);
+    await press(second);
+    expect((await got(10))[9]).toBe(T.teamGone);
+    expect(await waits()).toBe(true);
+    await press(third);
+    expect((await got(11))[10]).toBe(T.cancelled);
+    expect(await waits()).toBe(false);
+  }, 60_000);
+
   describe("a person is told what the assistant did for them also when its answer does not come (1.0.58)", () => {
     const BOOKED = "Already done: Book. To have it done again, ask in other words.";
     const MAYBE = "It is not known whether this was done: Book; please check. To have it done again, ask in other words.";

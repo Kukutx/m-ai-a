@@ -1202,6 +1202,16 @@ export class ChannelService {
       return;
     }
     if (a.type === "cancel") {
+      // An option sent before the request that waits now was made is of an earlier one (1.0.58; buttons stay in the chat):
+      // it ends nothing, and they are told. By the times the database gave both, so for buttons of earlier versions too.
+      const [older] = await sql`
+        SELECT 1 FROM channel_outbound o JOIN conversations c ON c.id = ${conv.id}
+        WHERE o.thread_id = ${ctx.t.id} AND o.choices @> ${sql.json([{ id: picked.id }] as never)} AND o.created_at < c.handoff_at`;
+      if (older && (await this.waiting(conv))) {
+        await this.queue(ctx, { source: `in:${r.id}`, kind: "note", parts: [{ text: t.teamGone, convert: this.plain(ctx) }] });
+        await this.mark([r.id], "told");
+        return;
+      }
       // Ends an open request; the end is told by collect (as for the widget, from the conversation's state).
       await cancelRequest({ sql, bus: this.s.bus, log: this.log }, conv);
       await this.mark([r.id], "told");

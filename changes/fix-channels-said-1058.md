@@ -14,6 +14,9 @@
   voice note or a file without words now waits as long as written words do (2 seconds after the last one, 6 at most) and
   looks at what came meanwhile: with a question it says «I'm answering what you wrote». Also for a photo sent while an
   answer is being written. Nothing waits while a person of the team has the chat or the channel is off.
+- **Channels: an old «Cancel the request» no longer cancels a newer request for a person.** Buttons stay in the chat: one
+  of an earlier request now changes nothing, and the person reads «The option you chose is no longer available.» Buttons
+  sent before the update are told apart too.
 
 ## Per i clienti
 
@@ -25,3 +28,5 @@
   anche ciò che l'assistente aveva già fatto in una risposta interrotta, così non viene rifatto.
 - **Canali di messaggistica:** chi manda una foto e subito dopo la domanda non si sente più chiedere di scrivere la
   domanda: riceve solo la risposta, con l'avviso che la foto non può essere aperta.
+- **Canali di messaggistica:** un vecchio pulsante «Annulla la richiesta» non annulla più una richiesta di operatore fatta
+  in seguito: la persona legge che l'opzione non è più disponibile.
