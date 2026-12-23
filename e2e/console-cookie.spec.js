@@ -272,14 +272,14 @@ test("while a sign-in moves to the new console, the page it came from takes no c
     await page.locator(".login form.signin-form button[type=submit]").click();
   };
   const forgot = page.getByRole("button", { name: "Forgot password?" });
-  const card = page.locator("#app > *");
+  const still = page.locator("#app > [inert]");
   const handover = "**/auth/console-session/handover";
 
   allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
   await page.route(handover, (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message: "refused" } } }), { times: 1 });
   await signIn();
   await expect(title(page)).toBeVisible();
-  await expect(card).not.toHaveAttribute("inert");
+  await expect(still).toHaveCount(0);
   await page.evaluate(() => sessionStorage.clear());
 
   let go;
@@ -288,7 +288,7 @@ test("while a sign-in moves to the new console, the page it came from takes no c
   await page.route(handover, async (route) => (await gate, route.continue()), { times: 1 });
   await signIn();
   await asked;
-  await expect(card).toHaveAttribute("inert");
+  await expect(still).toHaveClass(/login/);
   await expect(forgot).toHaveCount(0);
   go();
   await page.waitForURL(/\/console\//);

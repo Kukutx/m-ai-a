@@ -36,11 +36,14 @@ export async function signedIn(address = location.hash, who = null) {
   // cannot move (single sign-on, a passkey as the only second factor) goes on here.
   const toProvider = me.providerConsole === "this-sign-in" && !namesPage(address);
   // Signed in from here on: the card they came from takes no more clicks while the page sees where they go on.
-  const card = document.getElementById("app").firstElementChild;
-  if (card) card.inert = true;
+  const shown = [...(document.getElementById("app")?.children ?? [])];
+  const still = (yes) => {
+    for (const el of shown) el.inert = yes;
+  };
+  still(true);
   if (getKey() && (toProvider || (prefersNew() && (await newConsoleOffered()))) && (await handOver(getKey())).ok) {
     // The browser may show this page again as it was left (Back).
-    window.addEventListener("pagehide", () => card && (card.inert = false), { once: true });
+    window.addEventListener("pagehide", () => still(false), { once: true });
     sessionStorage.removeItem(KEY);
     location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
     return;
