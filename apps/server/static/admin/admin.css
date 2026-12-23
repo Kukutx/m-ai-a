@@ -1323,6 +1323,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf-nav:popover-open{position:fixed;inset:auto;box-sizing:border-box;width:calc(100% - 2*var(--box-pad));margin:0;padding:6px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-lg)}
   .sf-peek,.sf-aside>.sf-aside-close{display:none}
   .sf-group,.sf-panel fieldset.lang-group{padding:var(--space-4) var(--box-pad)}
+  .sf-panel .pause-box>.row{padding-inline:var(--box-pad)}
   .sf-fold{padding:0}
   .sf-main{overflow:visible;padding:var(--space-4) var(--box-pad) var(--space-6)}
   .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}

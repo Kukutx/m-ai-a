@@ -2,7 +2,7 @@
 // the words. The rules of look.css's last section and lib/sections.js, on the pages and windows as they are, not one test
 // per page: a page starts with its title, no text of a paragraph's length has less than 78 % of the screen, nothing makes
 // a page or a window scroll sideways, and what cannot be used yet is not shown.
-import { expect, signIn, test } from "./helpers.js";
+import { expect, seed, signIn, test } from "./helpers.js";
 import { DIALOGS, goTo } from "./dialog-actions.js";
 
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -44,6 +44,17 @@ const narrow = (root) => {
   return found;
 };
 
+/** The texts of `root` that end past the frame drawn around them. */
+const spilled = (root) =>
+  [...root.querySelectorAll("p, span, a, div, li")]
+    .filter((el) => !el.closest(".sr-only, table") && el.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }) && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 20))
+    .filter((el) => {
+      let box = el;
+      while (box !== root && !(parseFloat(getComputedStyle(box).borderRightWidth) > 0)) box = box.parentElement;
+      return el.getBoundingClientRect().right > box.getBoundingClientRect().right + 1;
+    })
+    .map((el) => el.textContent.trim().slice(0, 60));
+
 for (const [size, px] of SIZES) {
   test(`every page starts with its title, keeps to the screen and gives its texts the width, at ${size}`, async ({ page }) => {
     test.setTimeout(120_000);
@@ -56,6 +67,20 @@ for (const [size, px] of SIZES) {
       expect.soft(top - first, `${view}: something stands above the title`).toBeLessThan(6);
       expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${view}: wider than the screen`).toBeLessThanOrEqual(0);
       expect.soft(await shown(page).evaluate(narrow), view).toEqual([]);
+      expect.soft(await shown(page).evaluate(spilled), `${view}: past its frame`).toEqual([]);
+    }
+  });
+
+  test(`a widget's settings keep every text inside its frame, in every category, at ${size}`, async ({ page }) => {
+    await phone(page, px, "en");
+    await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+    const dialog = page.locator("dialog[open]");
+    const tabs = dialog.locator(".sf-nav [role=tab]");
+    await expect(dialog.locator(".sf-pick")).toBeVisible();
+    for (const id of await tabs.evaluateAll((all) => all.map((t) => t.id))) {
+      await dialog.locator(".sf-pick").click();
+      await dialog.locator(`[id="${id}"]`).click();
+      expect.soft(await dialog.evaluate(spilled), id).toEqual([]);
     }
   });
 
@@ -70,6 +95,7 @@ for (const [size, px] of SIZES) {
       await expect(dialog.locator(".loading")).toHaveCount(0);
       expect.soft(await dialog.evaluate((d) => Math.max(...[d, ...d.querySelectorAll(".dlg-body")].map((x) => x.scrollWidth - x.clientWidth))), `${button}: scrolls sideways`).toBeLessThanOrEqual(0);
       expect.soft(await dialog.evaluate(narrow), button).toEqual([]);
+      expect.soft(await dialog.evaluate(spilled), `${button}: past its frame`).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(page.locator("dialog[open]")).toHaveCount(0);
     }
