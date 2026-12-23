@@ -12,6 +12,7 @@ import { createSource, createTenant } from "../src/db/store.js";
 import { routeRegistry } from "../src/http/define.js";
 import { pushKeys } from "../src/inbox/alerts.js";
 import { encrypt } from "../src/lib/crypto.js";
+import { newId } from "../src/lib/ids.js";
 import { createPlatformKey } from "../src/platform/keys.js";
 import { createOperator, removeOperator, updateOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
@@ -307,6 +308,35 @@ describe.skipIf(!DB)("support access (postgres)", () => {
       const [copy] = await t.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = ${platformId} AND action = 'sources.create' AND support_grant_id = ${grantId}`;
       expect(copy!.n).toBe(1);
     });
+  });
+
+  it("a session that may change knowledge but not read conversations learns nothing of one: neither that it is there nor what its visitor gave", async () => {
+    const { token } = await session(await operator(), "write");
+    const assistant = (await t.call(owner.token, "POST", "/assistants", { name: "Registry" })).body.id as string;
+    const site = (await t.call(owner.token, "POST", "/widgets", { assistantId: assistant, name: "Site" })).body.widget.id as string;
+    const [conv, reply] = [newId("conv"), newId("msg")];
+    await t.sql`INSERT INTO conversations ${t.sql({ id: conv, tenant_id: t.tenantId, assistant_id: assistant, widget_id: site, subject_id: `anon:${conv}`, subject_kind: "anonymous" })}`;
+    await t.sql`INSERT INTO messages ${t.sql({ id: newId("msg"), tenant_id: t.tenantId, conversation_id: conv, role: "user", content: "Call me on +39 000 000 4321", status: "complete" })}`;
+    await t.sql`INSERT INTO messages ${t.sql({ id: reply, tenant_id: t.tenantId, conversation_id: conv, role: "assistant", content: "We will.", status: "complete" })}`;
+    const source = (await t.call(token, "POST", "/sources", { name: "Answers of support", type: "answers", access: ["public"] })).body.id as string;
+    const suite = (await t.call(token, "POST", "/evals", { name: "Cases of support", assistantId: assistant })).body.id as string;
+    const answer = "We call +39 000 000 4321.";
+    const put = (extra: Record<string, unknown>) => t.call(token, "PUT", `/sources/${source}/answers`, { question: "Who calls?", answer, ...extra });
+    const add = (conversationId: string) => t.call(token, "POST", `/evals/${suite}/cases`, { cases: [{ question: "Who calls?", expectedAnswer: answer, conversationId }] });
+    const said = (r: { status: number; body: { error?: { code: string; message: string } } }) => [r.status, r.body.error?.code, r.body.error?.message];
+    // Named, a conversation that is there answers as one that is not.
+    const missing = newId("conv");
+    expect((await put({ conversationId: conv })).status).toBe(404);
+    expect(said(await put({ conversationId: conv }))).toEqual(said(await put({ conversationId: missing })));
+    expect((await add(conv)).status).toBe(404);
+    expect(said(await add(conv))).toEqual(said(await add(missing)));
+    expect((await t.call(token, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [answer] })).status).toBe(403);
+    // By the reply alone it is saved as sent, and nothing says it was compared.
+    const saved = await put({ origin: { messageId: reply } });
+    expect([saved.status, saved.body.answer]).toEqual([200, answer]);
+    // Someone who reads conversations has it masked.
+    const masked = await t.call(admin.token, "PUT", `/sources/${source}/answers`, { question: "Who calls, then?", answer, origin: { messageId: reply } });
+    expect(masked.body.answer).toBe("We call [phone].");
   });
 
   it("the rule: standing approves configuration at once, off refuses requests and ends what is open", async () => {

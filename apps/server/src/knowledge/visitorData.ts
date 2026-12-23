@@ -4,16 +4,17 @@
  * to everyone who asks something alike. The texts to save are compared with all the assistant could read about the
  * visitor, whoever asks: what limits a person is which conversations they may open, never what is masked.
  *
- * - Masked: each detail of the texts (e-mail, phone, IBAN, VAT number) the visitor gave, however written: other spaces
- *   and dashes, look-alike or invisible characters, the digits of any script, with or without +39.
+ * - Masked: each detail of the texts (e-mail, phone, IBAN, VAT number) the visitor gave, or the team wrote to them: also
+ *   with other spaces, dots or dashes, look-alike or invisible characters, the digits of any script, with or without +39.
  * - Always masked: a tax code or a card number. No office publishes one about itself, and the assistant may have read it
  *   in a picture or an action's result, which are not kept to compare with.
  * - Kept: the organisation's own public details, also when the visitor wrote them (a town's form prints the office's
  *   phone): see ownDetails.
  *
- * Names, postal addresses, dates of birth, document numbers and plates are not recognised, nor a number split over two
- * messages: the dialogs say so. What counts as a detail is decided by redactPii (lib/pii.ts) alone; here details are
- * only compared.
+ * Not recognised: names, postal addresses, dates of birth, document numbers and plates; and a detail written in words
+ * ("at"), broken by other words or over two messages, or given in national form and written in international form (or
+ * the other way) with a prefix other than +39. The dialogs ask to read the texts before saving (docs/knowledge.md). What
+ * counts as a detail is decided by redactPii (lib/pii.ts) alone; here details are only compared.
  */
 import { ACCESS_PUBLIC, type PiiKind, type VisitorDataMasked } from "@m-ai-a/protocol";
 import { FILE_TEXT_MAX_CHARS } from "../attachments/attachments.js";
@@ -37,20 +38,19 @@ import { searchTokens } from "./tokenize.js";
  */
 export const MAX_SCANNED = 500_000;
 /**
- * How many details one check compares with the visitor's, in all its texts: with more, every one is masked, whoever
- * gave it, so that many guesses sent at once tell nothing about which the visitor gave.
+ * How many details one check compares with the visitor's, in all its texts, the organisation's own public ones aside:
+ * with more, none is compared. Every one redactPii finds is masked and other numbers stay, the same whoever the visitor
+ * is, so that many guesses sent at once tell nothing about which the visitor gave.
  */
 export const MAX_COMPARED = 20;
+/** How many details of a check are looked for among the organisation's own when there are more than MAX_COMPARED. */
+export const MAX_LOOKED_UP = 100;
 /**
- * Checks per person per minute: a dialog asks when it opens and when its text changes. Each reads the whole
- * conversation and tells which details the assistant knows of the visitor, as a save and each test case do.
+ * Checks per person (or API key) per minute, and at most in one request: a dialog asks when it opens and when its text
+ * changes. Each reads the whole conversation and tells which details the assistant knows of the visitor, as a save does,
+ * and the test cases of a request for each conversation they name (checksOf).
  */
 export const VISITOR_DATA_CHECKS_PER_MINUTE = 20;
-
-/** Counts `n` checks by `actorId` (a person or an API key), before anything is read; 429 past the limit. */
-export async function countVisitorDataChecks(limiter: RateLimiter, tenantId: string, actorId: string, n = 1): Promise<void> {
-  for (let i = 0; i < n; i++) await limiter.hit(`visitor-data:person:${tenantId}:${actorId}`, VISITOR_DATA_CHECKS_PER_MINUTE, 60);
-}
 
 // ---------------------------------------------------------------------------------------------
 // Texts as they are compared.
@@ -73,6 +73,8 @@ function digitValue(c: string): string {
   while (n < 9 && DIGIT.test(String.fromCodePoint(cp - n - 1))) n++;
   return String(n);
 }
+/** Characters written another way: in HTML, in a link, after Markdown's backslash. */
+const WRITTEN = /&nbsp;|%40|\\(?=[_.@+*-])/gi;
 const PLAIN_CHARS = new Map<string, string>();
 /** A character in its plain form ("" for an invisible one): look-alike letters, digits and spaces, any dash, any script's digits. */
 function plainChar(c: string): string {
@@ -85,17 +87,20 @@ function plainChar(c: string): string {
 }
 
 function plain(text: string): Plain {
+  const written = new Map(Array.from(text.matchAll(WRITTEN), (m) => [m.index, m[0]] as const));
   // eslint-disable-next-line no-control-regex
-  if (/^[\u0000-\u007f]*$/.test(text)) return { text, at: null, cuts: NO_CUTS };
+  if (!written.size && /^[\u0000-\u007f]*$/.test(text)) return { text, at: null, cuts: NO_CUTS };
   const out: string[] = [];
   const from: number[] = [];
   const to: number[] = [];
   const cuts = new Set<number>();
-  let i = 0;
-  for (const c of text) {
-    const v = c <= "\u007f" ? c : plainChar(c);
+  for (let i = 0; i < text.length; ) {
+    const w = written.get(i);
+    const c = w ?? String.fromCodePoint(text.codePointAt(i)!);
+    // Markdown's backslash is left out; it cuts no word.
+    const v = w ? (w === "%40" ? "@" : w === "\\" ? "" : " ") : c <= "\u007f" ? c : plainChar(c);
     if (v) out.push(v);
-    else cuts.add(from.length);
+    else if (!w) cuts.add(from.length);
     for (let k = 0; k < v.length; k++) {
       from.push(i);
       to.push(i + c.length);
@@ -142,6 +147,32 @@ function numberKeys(digits: string): string[] {
   for (const f of [...forms]) if (f.length >= 11 && f.startsWith("39")) forms.push(f.slice(2));
   return forms.filter((f) => f.length >= MIN_DIGITS);
 }
+const TIME = "(?:[01]?\\d|2[0-4])\\.[0-5]\\d";
+const HOUR = `(?:${TIME}|[01]?\\d|2[0-4])`;
+/** What a row of numbers may be made of that is no detail: dates, references as number/year ("241/1990"), times ("9.00-12.30"). */
+const NO_DETAIL = [
+  /(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d{1,2}[./-]\d{4})(?!\d)/y,
+  /[1-9]\d{0,4}\/(?:19|20)\d\d(?!\d)/y,
+  new RegExp(`(?:${TIME} ?- ?${HOUR}|${HOUR} ?- ?${TIME}|${TIME})(?!\\d)`, "y"),
+];
+/** Whether a row holds only dates, references and times, one after the other. */
+function isNoDetail(row: string): boolean {
+  if (isDate(row)) return true;
+  const tried = new Set<number>();
+  const from = (i: number): boolean => {
+    if (tried.has(i)) return false;
+    tried.add(i);
+    return NO_DETAIL.some((re, k) => {
+      re.lastIndex = i;
+      const m = re.exec(row)?.[0];
+      if (!m || (k === 0 && !isDate(m))) return false;
+      const end = i + m.length;
+      const gap = /^[\s/-]{1,3}/.exec(row.slice(end, end + 3))?.[0].length ?? 0;
+      return end === row.length || (gap > 0 && from(end + gap));
+    });
+  };
+  return from(0);
+}
 const digitsOf = (s: string) => s.replace(/\D/g, "");
 
 /** Whether a character is one of `re`: the plain ones from a list, as a long conversation holds many. */
@@ -154,7 +185,8 @@ const isDomainChar = oneOf(/[\p{L}\p{N}.-]/u);
 const isSpace = oneOf(/\s/);
 /**
  * The e-mail address around the "@" at `at`, and its keys: lower case, without a "+tag", the spaces or line break beside
- * the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also from or up to each of them.
+ * the "@" or marks around it (Markdown's "_"); with invisible characters taken out, also from or up to each of them, and
+ * from its last apostrophe ("all'anna@…" is anna's address or, whole, o'neil's).
  */
 function emailAt(p: Plain, at: number): { start: number; end: number; keys: string[] } | null {
   const t = p.text;
@@ -168,7 +200,8 @@ function emailAt(p: Plain, at: number): { start: number; end: number; keys: stri
   while (end < t.length && end - domain < 253 && isDomainChar(t[end]!)) end++;
   while (end > domain && /[.-]/.test(t[end - 1]!)) end--;
   const cuts = p.cuts.size ? [...p.cuts] : [];
-  const names = [start, ...cuts.filter((c) => c > start && c < nameEnd)].map((s) =>
+  const apostrophe = t.slice(start, nameEnd).lastIndexOf("'") + 1;
+  const names = [start, ...(apostrophe ? [start + apostrophe] : []), ...cuts.filter((c) => c > start && c < nameEnd)].map((s) =>
     t.slice(s, nameEnd).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/\+.*$/, "").replace(/[^\p{L}\p{N}]+$/u, ""),
   );
   const domains = [end, ...cuts.filter((c) => c > domain && c < end)].map((e) => t.slice(domain, e).toLowerCase()).filter((d) => d.includes("."));
@@ -239,20 +272,23 @@ interface Read {
   /** What redactPii masks. */
   spans: Span[];
   details: Detail[];
-  /** Every detail and every other number of six or more digits: what is masked when there are too many to compare. */
-  every: Span[];
-  count: number;
+  /** The addresses the masking does not take for one. */
+  loose: Span[];
+  /** What counts towards MAX_COMPARED: every detail and every other number of six or more digits. */
+  items: { weight: number; detail: Detail | undefined }[];
 }
+/** An IBAN written with dots or slashes between its groups: spaces for redactPii, which checks it. */
+const IBAN_GROUPS = /\b[A-Z]{2}\d{2}(?:[./][A-Z0-9]{1,4}){3,8}\b/gi;
 
 function read(written: string): Read {
   const p = plain(written);
   const t = p.text;
-  const spans = piiSpans(t);
+  // The one call for the whole text: what it costs grows with the text.
+  const spans = piiSpans(t.replace(IBAN_GROUPS, (m) => m.replace(/[./]/g, " ")));
   const numbers = spans.filter(isNumber);
   const others = spans.filter((s) => !isNumber(s));
   const details: Detail[] = [];
-  const every: Span[] = [...spans];
-  let count = spans.length;
+  const loose: Span[] = [];
   for (const s of others) {
     if (s.kind === "iban") details.push({ ...s, found: true, keys: [t.slice(s.start, s.end).replace(/[^\p{L}\p{N}]/gu, "").toUpperCase()] });
   }
@@ -261,12 +297,14 @@ function read(written: string): Read {
     if (span?.kind === "email") details.push({ ...span, found: true, keys: e.keys });
     if (span) continue;
     // An address the masking does not take for one.
-    const loose: Span = { start: e.start, end: e.end, kind: "email" };
-    details.push({ ...loose, found: true, keys: e.keys });
-    every.push(loose);
-    count++;
+    const address: Span = { start: e.start, end: e.end, kind: "email" };
+    details.push({ ...address, found: true, keys: e.keys });
+    loose.push(address);
   }
+  const textOf = (row: readonly Digits[]) => t.slice(row[0]!.start, row.at(-1)!.end);
   for (const row of digitRows(t, others)) {
+    // One the masking takes for a detail is one, whatever it looks like.
+    if (isNoDetail(textOf(row)) && !numbers.some((s) => s.start < row.at(-1)!.end && row[0]!.start < s.end)) continue;
     for (const n of numbersIn(t, row)) {
       const whole = numbers.find((s) => s.start <= n.start && n.end <= s.end && digitsOf(t.slice(s.start, s.end)) === n.digits);
       // "+" or "(+" before a number goes with it.
@@ -274,16 +312,24 @@ function read(written: string): Read {
       details.push({ ...(whole ?? { start, end: n.end, kind: "phone" as const }), found: !!whole, keys: numberKeys(n.digits) });
     }
   }
+  const items: Read["items"] = [...spans, ...loose].map((s) => ({ weight: 1, detail: details.find((d) => d.start === s.start && d.end === s.end) }));
   for (const row of digitRows(t, spans)) {
     const [start, end] = [row[0]!.start, row.at(-1)!.end];
     const n = digitsOf(t.slice(start, end)).length;
-    if (n < MIN_DIGITS || isDate(t.slice(start, end))) continue;
-    every.push({ start, end, kind: "phone" });
+    if (n < MIN_DIGITS || isNoDetail(textOf(row))) continue;
     // A long row holds more than one guess.
-    count += Math.max(1, Math.floor(n / 12));
+    items.push({ weight: Math.max(1, Math.floor(n / 12)), detail: details.find((d) => d.start <= start && start - d.start <= 2 && d.end === end) });
   }
-  return { written, plain: p, spans, details, every, count };
+  return { written, plain: p, spans, details, loose, items };
 }
+/** The texts of one check, read once. */
+export const readTexts = (texts: readonly string[]): Read[] => texts.map(read);
+/** How many details they hold, those of `own` aside. */
+const countOf = (reads: readonly Read[], own?: ReadonlySet<Detail>) =>
+  reads.reduce((n, r) => n + r.items.reduce((m, x) => m + (x.detail && own?.has(x.detail) ? 0 : x.weight), 0), 0);
+/** How many checks count for one conversation, by its texts to save (one entry per answer or case): one, and one more for every MAX_COMPARED details. */
+export const checksOf = (each: readonly (readonly Read[])[]): number =>
+  Math.max(1, Math.ceil(each.reduce((n, reads) => n + Math.min(countOf(reads), MAX_COMPARED), 0) / MAX_COMPARED));
 
 /** Whether redactPii takes the number at [start, end) for a detail there, and of which kind. */
 function kindThere(text: string, start: number, end: number, keys: readonly string[]): PiiKind | null {
@@ -306,7 +352,8 @@ function givenIn(details: readonly Detail[], texts: readonly Plain[], asDetail: 
   const ibans: { d: Detail; re: RegExp }[] = [];
   for (const d of details) {
     if (d.kind === "iban") {
-      ibans.push({ d, re: new RegExp(`(?<![\\p{L}\\p{N}])${Array.from(d.keys[0]!).join("[^\\p{L}\\p{N}]{0,3}")}(?![\\p{L}\\p{N}])`, "iu") });
+      // Also glued to a word ("contoIT60…"): so many characters are no other one.
+      ibans.push({ d, re: new RegExp(Array.from(d.keys[0]!).join("[^\\p{L}\\p{N}]{0,3}"), "iu") });
       continue;
     }
     const by = d.kind === "email" ? emails : numbers;
@@ -364,27 +411,30 @@ export function visitorOf(texts: readonly string[], contacts: readonly (string |
 /** The texts of one check compared with a visitor: what of each they gave, before the organisation's own is left out. */
 interface Compared {
   texts: { read: Read; given: Detail[] }[];
-  /** More than MAX_COMPARED details in all: every one is masked. */
+  /** More than MAX_COMPARED details in all: none was compared. */
   everyDetail: boolean;
 }
-export function compare(texts: readonly string[], v: Visitor): Compared {
-  const reads = texts.map(read);
-  if (reads.reduce((n, r) => n + r.count, 0) > MAX_COMPARED) return { texts: reads.map((r) => ({ read: r, given: [] })), everyDetail: true };
+/** `own`: the organisation's own details among them, as far as known already: they do not count. */
+export function compare(reads: readonly Read[], v: Visitor, own?: ReadonlySet<Detail>): Compared {
+  if (countOf(reads, own) > MAX_COMPARED) return { texts: reads.map((r) => ({ read: r, given: [] })), everyDetail: true };
   const details = reads.flatMap((r) => r.details);
   const given = new Set([...givenIn(details, v.contacts, "no"), ...givenIn(details, v.texts, "unfound")]);
   return { texts: reads.map((r) => ({ read: r, given: r.details.filter((d) => given.has(d)) })), everyDetail: false };
 }
 
 /**
- * The texts of a check with what the visitor gave masked, but not `own`, and the kinds masked. `fromVisitor`: the first
- * text is a visitor's words, where every detail redactPii finds is masked too.
+ * The texts of a check with what the visitor gave masked, but not `own`, and the kinds masked; with too many to compare,
+ * every detail redactPii finds and every address, but not `own`. `fromVisitor`: the first text is a visitor's words,
+ * where every detail redactPii finds is masked too.
  */
 export function masked(c: Compared, o: { own?: ReadonlySet<Detail>; fromVisitor?: boolean | undefined } = {}): Pick<VisitorDataMasked, "texts" | "masked" | "everyDetail"> {
   const kinds = new Set<PiiKind>();
   const texts = c.texts.map(({ read: r, given }, i) => {
     const always = o.fromVisitor && i === 0 ? r.spans : r.spans.filter((s) => NEVER_OWN.has(s.kind));
     // The longest first: a whole detail before a part of it.
-    const picks = (c.everyDetail ? r.every : [...always, ...given.filter((d) => !o.own?.has(d))]).toSorted((a, b) => b.end - b.start - (a.end - a.start));
+    const ours = r.details.filter((d) => o.own?.has(d));
+    const found = c.everyDetail ? [...r.spans, ...r.loose].filter((s) => !ours.some((d) => d.start === s.start && d.end === s.end)) : given.filter((d) => !o.own?.has(d));
+    const picks = [...always, ...found].toSorted((a, b) => b.end - b.start - (a.end - a.start));
     const taken: Span[] = [];
     for (const s of picks) if (!taken.some((x) => s.start < x.end && x.start < s.end)) taken.push(s);
     const at = r.plain.at;
@@ -451,9 +501,9 @@ const textsOf = (v: unknown): string[] =>
 /**
  * The visitor of a conversation, from all the assistant could read about them: the contact and message they left for a
  * person, their address and name on a channel, the page they were on, what is remembered about them (on every site, as
- * the assistant reads it), their messages and comments, what page tools returned, and their files, in that order and
- * each oldest first. `unchecked` names what it read that is not kept: pictures, results of actions and MCP tools. Null
- * when the conversation is not there, or is of a site the person does not work on.
+ * the assistant reads it), their messages and comments and what the team wrote to them, what page tools returned, and
+ * their files, in that order and each oldest first. `unchecked` names what it read that is not kept: pictures, results
+ * of actions and MCP tools. Null when the conversation is not there, or is of a site the person does not work on.
  */
 async function visitorIn(sql: Sql, tenantId: string, conversationId: string, actor: Pick<Actor, "widgetScope">): Promise<{ visitor: Visitor; assistantId: string } | null> {
   const [conv] = await sql<
@@ -467,8 +517,8 @@ async function visitorIn(sql: Sql, tenantId: string, conversationId: string, act
       SELECT context AS page FROM runs WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND context IS NOT NULL ORDER BY created_at, id`,
     sql<{ content: string }[]>`SELECT content FROM memories WHERE tenant_id = ${tenantId} AND subject_id = ${conv.subject_id} ORDER BY created_at, id`,
     sql<{ content: string }[]>`
-      SELECT CASE WHEN role = 'user' THEN content ELSE feedback_comment END AS content FROM messages
-      WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND (role = 'user' OR feedback_comment IS NOT NULL) ORDER BY created_at, id`,
+      SELECT concat_ws(E'\\n', CASE WHEN role = 'user' OR author_name IS NOT NULL THEN content END, feedback_comment) AS content FROM messages
+      WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND (role = 'user' OR author_name IS NOT NULL OR feedback_comment IS NOT NULL) ORDER BY created_at, id`,
     sql<{ output: unknown }[]>`
       SELECT i.data->'output' AS output FROM run_inputs i JOIN runs r ON r.id = i.run_id
       WHERE r.tenant_id = ${tenantId} AND r.conversation_id = ${conversationId} ORDER BY i.created_at, i.call_id`,
@@ -516,26 +566,47 @@ async function visitorIn(sql: Sql, tenantId: string, conversationId: string, act
   return { visitor, assistantId: conv.assistant_id };
 }
 
-/** Masks the texts of one check; `fromVisitor`: the first is a visitor's words (see masked). */
-export type VisitorDataMasker = (texts: readonly string[], fromVisitor?: boolean) => Promise<VisitorDataMasked>;
+/** Counts `n` checks by a person or an API key; 429 past the limit. */
+export async function countChecks(limiter: RateLimiter, actor: Pick<Actor, "id" | "tenantId">, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) await limiter.hit(`visitor-data:person:${actor.tenantId}:${actor.id}`, VISITOR_DATA_CHECKS_PER_MINUTE, 60);
+}
+
+/** Masks the texts of one check, or of `readTexts`; `fromVisitor`: the first is a visitor's words (see masked). */
+export type VisitorDataMasker = (texts: readonly string[] | readonly Read[], fromVisitor?: boolean) => Promise<VisitorDataMasked>;
 
 /**
- * Masks what is saved from this conversation, which is read once for as many checks as asked; null when it is not there
- * or the person may not see it. The caller counts its checks first (countVisitorDataChecks).
+ * Masks what is saved from a conversation, named itself or by the assistant's reply to correct; one check, counted before
+ * it is read. Null when it is not there or the person may not read it, for its site or for want of conversations:read:
+ * what is masked tells what its visitor gave.
  */
-export async function visitorDataMasker(sql: Sql, tenantId: string, conversationId: string, actor: Pick<Actor, "widgetScope">): Promise<VisitorDataMasker | null> {
+export async function visitorDataMasker(
+  s: { sql: Sql; limiter: RateLimiter },
+  actor: Pick<Actor, "id" | "tenantId" | "permissions" | "widgetScope">,
+  of: { conversationId: string } | { messageId: string },
+): Promise<VisitorDataMasker | null> {
+  if (!actor.permissions.has("conversations:read")) return null;
+  const { sql } = s;
+  const { tenantId } = actor;
+  const conversationId = "conversationId" in of ? of.conversationId : await conversationOfReply(sql, tenantId, of.messageId);
+  if (!conversationId) return null;
+  await countChecks(s.limiter, actor, 1);
   const found = await visitorIn(sql, tenantId, conversationId, actor);
   if (!found) return null;
   const { visitor, assistantId } = found;
   return async (texts, fromVisitor) => {
-    const c = compare(texts, visitor);
-    const own = await ownDetails(sql, tenantId, assistantId, c.texts.flatMap((t) => t.given));
+    const reads = texts.map((t) => (typeof t === "string" ? read(t) : t));
+    const n = countOf(reads);
+    // Public already, and looked for in the texts alone: they tell nothing of the visitor.
+    const own = n > MAX_COMPARED && n <= MAX_LOOKED_UP ? await ownDetails(sql, tenantId, assistantId, reads.flatMap((r) => r.items.flatMap((x) => x.detail ?? []))) : new Set<Detail>();
+    const c = compare(reads, visitor, own);
+    const given = c.texts.flatMap((t) => t.given).filter((d) => !own.has(d));
+    for (const d of await ownDetails(sql, tenantId, assistantId, given)) own.add(d);
     return { ...masked(c, { own, fromVisitor }), partial: visitor.partial, unchecked: visitor.unchecked };
   };
 }
 
-/** The conversation of an assistant reply, for a caller that names only the reply; null when there is none. */
-export async function conversationOfReply(sql: Sql, tenantId: string, messageId: string): Promise<string | null> {
+/** The conversation of an assistant reply; null when there is none. */
+async function conversationOfReply(sql: Sql, tenantId: string, messageId: string): Promise<string | null> {
   const [m] = await sql<{ conversation_id: string }[]>`SELECT conversation_id FROM messages WHERE tenant_id = ${tenantId} AND id = ${messageId} AND role = 'assistant'`;
   return m?.conversation_id ?? null;
 }

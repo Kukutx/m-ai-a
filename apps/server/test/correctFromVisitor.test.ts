@@ -166,24 +166,32 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     await call(tokens.editor!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: ["Hello"] });
   });
 
-  it("counts each save and each test case from a conversation with the checks, per person, before reading anything", async () => {
+  it("counts each save, and each conversation of an import, with the checks, per person, before reading anything", async () => {
     const source = (await admin("POST", "/sources", { name: "Counted answers", type: "answers" }, 201)).id;
     const suite = (await admin("POST", "/evals", { name: "Counted cases", assistantId }, 201)).id;
     const conv = rated.cited!.conv;
     await admin("POST", `/conversations/${conv}/without-visitor-data`, { texts: ["Hello"] });
     await admin("PUT", `/sources/${source}/answers`, { question: "Counted?", answer: REPLY, conversationId: conv });
-    // More cases from conversations than the minute has left: refused whole, nothing saved.
-    const cases = Array.from({ length: VISITOR_DATA_CHECKS_PER_MINUTE - 1 }, (_, i) => ({ question: `Case ${i}`, expectedAnswer: REPLY, conversationId: conv }));
-    expect((await admin("POST", `/evals/${suite}/cases`, { cases }, 429)).error.code).toBe("rate_limited");
-    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eval_cases WHERE suite_id = ${suite}`;
-    expect(n).toBe(0);
+    // A long import from one conversation is one check while its cases hold few details.
+    const plainCases = Array.from({ length: 60 }, (_, i) => ({ question: `Plain case ${i}`, expectedAnswer: i ? "From 9.00 to 12.30, L. 241/1990." : REPLY, conversationId: conv }));
+    const { items } = await admin("POST", `/evals/${suite}/cases`, { cases: plainCases }, 201);
+    expect([items.length, items[0].expectedAnswer]).toEqual([60, MASKED]);
+    const count = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eval_cases WHERE suite_id = ${suite}`)[0]!.n;
+    // More than the minute has left: refused whole, nothing saved. More than any minute has: said.
+    const cases = (n: number) => Array.from({ length: n }, (_, i) => ({ question: `Case ${i}`, expectedAnswer: `${REPLY} +39 000 111 ${3000 + i}`, conversationId: conv }));
+    const never = await admin("POST", `/evals/${suite}/cases`, { cases: cases(80) }, 400);
+    expect(never.error.details).toMatchObject({ reason: "too_many_checks", max: VISITOR_DATA_CHECKS_PER_MINUTE });
+    const conversations = Array.from({ length: VISITOR_DATA_CHECKS_PER_MINUTE + 1 }, (_, i) => ({ question: `Case ${i}`, conversationId: `conv_missing${i}` }));
+    expect((await admin("POST", `/evals/${suite}/cases`, { cases: conversations }, 400)).error.details.reason).toBe("too_many_checks");
+    expect((await admin("POST", `/evals/${suite}/cases`, { cases: cases(64) }, 429)).error.code).toBe("rate_limited");
+    expect(await count()).toBe(60);
     await admin("PUT", `/sources/${source}/answers`, { question: "Counted again?", answer: REPLY, conversationId: "conv_missing" }, 429);
     // Without a conversation nothing is compared, nothing counted.
     await admin("PUT", `/sources/${source}/answers`, { question: "Typed", answer: "From 9." });
     await admin("POST", `/evals/${suite}/cases`, { cases: [{ question: "Typed", expectedAnswer: "From 9." }] }, 201);
   });
 
-  it("masks every detail of a check that holds more than MAX_COMPARED: guesses at what another visitor wrote tell nothing", async () => {
+  it("compares nothing past MAX_COMPARED: guesses at what another visitor wrote tell nothing", async () => {
     const known = await signedIn({ subject: `user:${newId("sub")}`, said: ["Il mio numero è +39 000 000 4321", "Il mio numero: 0000004321"] });
     const unknown = await signedIn({ subject: `user:${newId("sub")}`, said: ["Nessun numero"] });
     const guesses = (from: number, as: (i: number) => string) => Array.from({ length: 950 }, (_, i) => as(from + i)).join(", ");
@@ -191,7 +199,9 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
       const texts = [guesses(4000, as), guesses(4950, as)];
       const r = await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, { texts });
       expect(r).toEqual(await call(tokens.editor!, "POST", `/conversations/${unknown}/without-visitor-data`, { texts }));
-      expect(r.texts.join()).not.toMatch(/\d{4}/);
+      // What the masking finds is masked, the other numbers stay as written.
+      if (as(0).startsWith("pratica")) expect(r.texts).toEqual(texts);
+      else expect(r.texts.join()).not.toMatch(/\d{4}/);
       expect(r.everyDetail).toBe(true);
     }
     // Fewer, and the visitor's are told apart (written where the masking takes them for references, too).
@@ -309,11 +319,15 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     // The answer to the first save was lost and the person saves again: the case is there once.
     const again = (await admin("POST", `/evals/${suite}/cases`, { cases: [one] }, 201)).items[0];
     expect(again.id).toBe(first.id);
+    // With other phrases it is another case.
+    const [other] = (await admin("POST", `/evals/${suite}/cases`, { cases: [{ ...one, mustInclude: ["9.00"] }] }, 201)).items;
+    expect(other).toMatchObject({ mustInclude: ["9.00"] });
+    expect(other.id).not.toBe(first.id);
     // Typed by the team (not from a conversation), the same case twice is two cases, as before.
     const typed = { question: "Opening hours", expectedAnswer: "From 9." };
     await admin("POST", `/evals/${suite}/cases`, { cases: [typed, typed] }, 201);
     const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eval_cases WHERE suite_id = ${suite}`;
-    expect(n).toBe(3);
+    expect(n).toBe(4);
   });
 
   it("keeps out of the audit log what the visitor wrote: the texts as saved, masked, and nothing of a preview", async () => {
@@ -409,6 +423,30 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const source = (await admin("POST", "/sources", { name: "Office answers", type: "answers" }, 201)).id;
     const saved = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "Office phone?", answer: "Call +39 000 222 3333.", conversationId: conv });
     expect(saved.answer).toBe("Call +39 000 222 3333.");
+  });
+
+  it("counts no public detail of the organisation's: a list of its offices keeps its contacts, and only the visitor's is masked", async () => {
+    const offices = Array.from({ length: 12 }, (_, i) => `Ufficio ${i}: tel. +39 000 72${String(i).padStart(2, "0")} 1000, fax +39 000 73${String(i).padStart(2, "0")} 1000, ufficio${i}@comune.example`);
+    const docs = (await admin("POST", "/sources", { name: "Office list", type: "manual" }, 201)).id;
+    for (const [i, content] of offices.entries()) await admin("PUT", `/sources/${docs}/documents`, { title: `Ufficio ${i}`, content });
+    const list = (await admin("POST", "/assistants", { name: "Office list" }, 201)).id;
+    await admin("POST", `/assistants/${list}/sources`, { sourceId: docs });
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, assistant: list, said: ["Call me on +39 000 444 7777, or is it +39 000 7203 1000?"] });
+    const check = async (text: string) => call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [text] });
+    const started = performance.now();
+    expect(await check(`${offices.join("\n")}\nWe call +39 000 444 7777.`)).toMatchObject({ texts: [`${offices.join("\n")}\nWe call [phone].`], masked: ["phone"], everyDetail: false });
+    expect(performance.now() - started).toBeLessThan(2000);
+    // With more than MAX_COMPARED others, nothing is compared: the organisation's own stay all the same.
+    const others = Array.from({ length: 21 }, (_, i) => `+39 000 888 ${2000 + i}`).join(", ");
+    expect(await check(`${offices[0]}\n${others}`)).toMatchObject({ texts: [`${offices[0]}\n${others.replace(/\+39 000 888 \d{4}/g, "[phone]")}`], everyDetail: true });
+  });
+
+  it("masks what the team wrote to the visitor, which the assistant reads too, but not the organisation's own contacts", async () => {
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, said: ["Can someone call me?"] });
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "assistant", author_name: "Maria Rossi", content: "We call you on +39 000 444 8888; our desk is +39 000 666 7777.", status: "complete" })}`;
+    await sql`UPDATE assistants SET handoff = handoff || ${sql.json({ phone: "+39 000 666 7777" })} WHERE id = ${assistantId}`;
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["A colleague calls +39 000 444 8888. Desk: +39 000 666 7777."] });
+    expect(r.texts).toEqual(["A colleague calls [phone]. Desk: +39 000 666 7777."]);
   });
 
   it("takes for the organisation's own only an office's kind of detail, in a passage anyone may read of the conversation's assistant", async () => {

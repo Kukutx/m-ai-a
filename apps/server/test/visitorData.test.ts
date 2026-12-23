@@ -5,7 +5,9 @@
  * the international prefix), a tax code born on day 00, addresses at example domains.
  */
 import { describe, expect, it } from "vitest";
-import { compare, masked, MAX_COMPARED, MAX_SCANNED, visitorOf, type Visitor } from "../src/knowledge/visitorData.js";
+import { checksOf, compare as compareRead, masked, MAX_COMPARED, MAX_SCANNED, readTexts, visitorOf, type Visitor } from "../src/knowledge/visitorData.js";
+
+const compare = (texts: string[], v: Visitor) => compareRead(readTexts(texts), v);
 
 /** The texts of one check with what this visitor gave masked, nothing known as the organisation's own. */
 const all = (texts: string[], v: Visitor) => masked(compare(texts, v));
@@ -110,7 +112,47 @@ describe("a reply's text without the visitor's personal data", () => {
     expect(one("Codice: ＲＳＳＭＲＡ８０Ａ００Ｈ５０１Ｕ.", none).text).toBe("Codice: [tax id].");
   });
 
-  it("masks every detail when one check holds more than MAX_COMPARED: many guesses tell nothing", () => {
+  it("takes the address after an Italian elision, and one whose name holds an apostrophe whole, both ways", () => {
+    const anna = said("La mia mail: anna@example.org");
+    for (const to of ["all'", "l'", "dell'", "all\u2019"]) {
+      expect(one(`Scriveremo ${to}anna@example.org.`, anna).text, to).toBe(`Scriveremo ${to}[email].`);
+      expect(one("Scriveremo a anna@example.org.", said(`La mia mail è ${to}anna@example.org`)).text, to).toBe("Scriveremo a [email].");
+    }
+    expect(one("Write to o'neil@example.org.", said("I am o'neil@example.org")).text).toBe("Write to o'[email].");
+    expect(one("Scriveremo all'anna@example.org.", said("bea@example.org")).masked).toEqual([]);
+  });
+
+  it("takes what a page, a link or Markdown writes another way for the same detail, and an IBAN with dots or glued to a word", () => {
+    const v = said("luca_verdi@example.org, +39 000 000 4321, contoIT60X0542811101000000123456");
+    expect(one("[Scrivi](mailto:luca_verdi%40example.org) a luca\\_verdi@example.org", v).text).toBe("[Scrivi](mailto:[email]) a [email]");
+    expect(one("Tel. +39&nbsp;000&nbsp;000&nbsp;4321.", v).text).toBe("Tel. [phone].");
+    expect(one("Su IT60.X054.2811.1010.0000.0123.456 o IT60 X054 2811 1010 0000 0123 456.", v).text).toBe("Su [iban] o [iban].");
+    expect(one("Orari&nbsp;e contatti: 100%40, a\\_b", v)).toEqual({ text: "Orari&nbsp;e contatti: 100%40, a\\_b", masked: [] });
+  });
+
+  it("counts no time, date or reference with its year as a detail, and never masks one", () => {
+    const days = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
+    const hours = days.flatMap((d) => [`- ${d}: 9.00-12.30 e 15.00-17.30`, `- ${d}: 8.30 - 12.30 / 15.00 – 17.30`, `- ${d}: 9-12.30, 15.00-18`]).join("\n");
+    const laws = "L. 241/1990, D.Lgs. 33/2013, D.P.R. 445/2000 - 380/2001, D.Lgs. 82/2005, L. 160/2019, D.Lgs. 267/2000, L. 127/1997, anno 2026/2027, dal 01/02/2027 al 31/03/2027 9.00-12.30";
+    const text = `${hours}\n${laws}\n${laws}\nTel. +39 000 000 4321, uffici +39 000 111 2222.`;
+    expect(one(text, said("Il mio numero: +39 000 000 4321"))).toEqual({ text: text.replace("+39 000 000 4321", "[phone]"), masked: ["phone"] });
+    // One written so that the masking takes it for a number is one.
+    expect(one("Tel. 09.12.15.30", said("Il mio numero: 09121530")).text).toBe("Tel. [phone]");
+    // A number the visitor gave stays one beside a time.
+    expect(one("Chiamiamo il 000 000 4321 9.00-12.30.", said("Il mio numero: 000 000 4321")).text).toBe("Chiamiamo il [phone] 9.00-12.30.");
+  });
+
+  it("counts one check for a conversation's texts, and one more for every MAX_COMPARED details in them", () => {
+    const phones = (n: number) => readTexts([Array.from({ length: n }, (_, i) => `+39 000 000 ${4300 + i}`).join(", ")]);
+    expect(checksOf([])).toBe(1);
+    expect(checksOf(Array.from({ length: 200 }, () => readTexts(["Quando apre?", "Dalle 9.00 alle 12.30, L. 241/1990."])))).toBe(1);
+    expect(checksOf([phones(MAX_COMPARED)])).toBe(1);
+    expect(checksOf([phones(MAX_COMPARED), phones(1)])).toBe(2);
+    // An answer with more than are compared is no more guesses than those.
+    expect(checksOf([phones(MAX_COMPARED + 30)])).toBe(1);
+  });
+
+  it("past MAX_COMPARED compares nothing: masks what the masking finds, leaves other numbers, the same for every visitor", () => {
     const d = said("Il mio numero: 0000004321, la mia mail anna.guess@example.org");
     const none = said("Nessun dato");
     const guesses = (n: number, as: (i: string) => string) => Array.from({ length: n }, (_, i) => as(String(4300 + i))).join(", ");
@@ -120,7 +162,7 @@ describe("a reply's text without the visitor's personal data", () => {
       const r = all(many, d);
       expect(r).toEqual(all(many, none));
       expect(r.everyDetail).toBe(true);
-      expect(r.texts.join(" ")).not.toMatch(/\d{4}@|\d{6}/);
+      expect(r.texts).toEqual(as("").startsWith("pratica") ? many : many.map((t) => t.replace(/[^,]+(?=,|$)/g, (x) => x.replace(/\S.*/, as("").includes("@") ? "[email]" : "[phone]"))));
     }
     // The texts of a check count together.
     const half = [guesses(MAX_COMPARED / 2 + 1, (i) => `pratica 000000${i}`), guesses(MAX_COMPARED / 2 + 1, (i) => `pratica 000000${i}`)];

@@ -126,7 +126,7 @@ import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } 
 import { randomToken } from "../../lib/ids.js";
 import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
-import { conversationOfReply, countVisitorDataChecks, visitorDataMasker } from "../../knowledge/visitorData.js";
+import { visitorDataMasker } from "../../knowledge/visitorData.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
@@ -923,14 +923,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       let { question, answer } = input;
       const actor = c.get("actor");
       // Written from a conversation: what its visitor gave about themselves is masked in the answer too, which is then
-      // given to everyone who asks something alike. A client that names only the reply it corrects: its conversation.
-      const conversation = conversationId ?? (origin?.messageId ? await conversationOfReply(sql, tid(c), origin.messageId) : null);
-      if (conversation) {
-        await countVisitorDataChecks(s.limiter, tid(c), actor.id);
-        const mask = await visitorDataMasker(sql, tid(c), conversation, actor);
-        if (mask) [question, answer] = (await mask([question, answer], fromVisitor)).texts as [string, string];
-        else if (conversationId) throw notFound("conversation");
-      }
+      // given to everyone who asks something alike. A client that names only the reply it corrects: its conversation, if
+      // the caller may read it.
+      const from = conversationId ? { conversationId } : origin?.messageId ? { messageId: origin.messageId } : null;
+      const mask = from && (await visitorDataMasker(s, actor, from));
+      if (mask) [question, answer] = (await mask([question, answer], fromVisitor)).texts as [string, string];
+      else if (conversationId) throw notFound("conversation");
       // A question copied from a visitor is masked whole: roles that only read configuration see answers.
       if (fromVisitor) question = redactPii(question);
       c.set("auditChanges", auditBody({ ...body, question, answer }));

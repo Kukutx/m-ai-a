@@ -2399,7 +2399,8 @@ export const VerifiedAnswerInput = z.object({
   /**
    * The conversation the answer is written from (1.0.59): the e-mail addresses, phone numbers and other personal data its
    * visitor gave there are masked in the question and the answer before saving; the organisation's own public contacts
-   * stay (see VisitorDataMasked). Left out: the conversation of `origin.messageId`, when the caller may see it.
+   * stay (see VisitorDataMasked). Left out: the conversation of `origin.messageId`, when the caller may read it
+   * (`conversations:read`).
    */
   conversationId: Id.optional(),
 });
@@ -2426,7 +2427,7 @@ export type PiiKind = z.infer<typeof PiiKind>;
  * The texts, in order, as they would be saved: what the visitor gave about themselves masked ("[email]", "[phone]"…),
  * with the kinds masked. `partial`: the conversation was too long to compare in full. `unchecked`: what the assistant
  * read that is not kept to compare with: `images` the visitor sent, results of `actions` and MCP tools. `everyDetail`:
- * the texts held so many details that every one was masked, whoever gave it.
+ * the texts held too many details to compare: every one recognised is masked, whoever gave it, and other numbers stay.
  */
 export const VisitorDataMasked = z.object({
   texts: z.array(z.string()),
@@ -5126,8 +5127,8 @@ export const EvalCaseInput = z.object({
   fromVisitor: z.boolean().optional(),
   /**
    * The conversation the case comes from (1.0.59): what its visitor gave about themselves is masked in every text of the
-   * case (question, expected answer, phrases, history), as in a verified answer. The same case (question and expected
-   * answer) saved again is returned, not added twice.
+   * case (question, expected answer, phrases, history), as in a verified answer; a phrase that is such a detail becomes
+   * its marker, which no answer holds. The same case saved again is returned, not added twice.
    */
   conversationId: Id.optional(),
 });

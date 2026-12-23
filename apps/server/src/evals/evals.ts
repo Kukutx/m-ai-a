@@ -238,7 +238,7 @@ export async function listCases(sql: Sql, suiteId: string): Promise<CaseRow[]> {
 
 /**
  * In the caller's transaction, or a new one: the suite's lock, its count against the limit and the new cases all in it.
- * A case marked in `once` whose question and expected answer are in the suite already is returned, not added again.
+ * A case marked in `once` that is in the suite already, every field the same, is returned, not added again.
  */
 export async function addCases(sql: Tx, suite: SuiteRow, cases: EvalCaseInput[], once: readonly boolean[] = []): Promise<CaseRow[]> {
   return inTransaction(sql, async (tx) => {
@@ -250,7 +250,9 @@ export async function addCases(sql: Tx, suite: SuiteRow, cases: EvalCaseInput[],
       if (!once[i]) continue;
       const [same] = await tx<CaseRow[]>`
         SELECT * FROM eval_cases WHERE suite_id = ${suite.id} AND question = ${c.question}
-          AND expected_answer IS NOT DISTINCT FROM ${c.expectedAnswer} ORDER BY created_at, id LIMIT 1`;
+          AND expected_answer IS NOT DISTINCT FROM ${c.expectedAnswer} AND expected_outcome IS NOT DISTINCT FROM ${c.expectedOutcome}
+          AND must_include = ${tx.json(c.mustInclude)} AND must_not_include = ${tx.json(c.mustNotInclude)} AND expected_sources = ${tx.json(c.expectedSources)}
+          AND access = ${c.access} AND tags = ${tx.json(c.tags)} AND history = ${tx.json(c.history as never)} ORDER BY created_at, id LIMIT 1`;
       if (same) there.set(i, same);
     }
     // Refused before any is written: the caller's transaction may go on.

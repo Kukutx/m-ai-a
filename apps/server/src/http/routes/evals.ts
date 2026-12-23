@@ -41,7 +41,7 @@ import { enqueueJob } from "../../knowledge/jobs.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
-import { countVisitorDataChecks, visitorDataMasker, type VisitorDataMasker } from "../../knowledge/visitorData.js";
+import { checksOf, countChecks, readTexts, VISITOR_DATA_CHECKS_PER_MINUTE, visitorDataMasker, type VisitorDataMasker } from "../../knowledge/visitorData.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -112,17 +112,29 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       const suite = await suiteOr404(c);
       const actor = c.get("actor");
-      await countVisitorDataChecks(s.limiter, tid(c), actor.id, body.cases.filter((k) => k.conversationId).length);
+      // Each conversation is read once, and its cases count together: one check first, before anything is read, then
+      // those its details ask for.
+      const max = VISITOR_DATA_CHECKS_PER_MINUTE;
+      const tooMany = (checks: number) =>
+        badRequest(`these cases need ${checks} checks of what visitors gave, and a request may ask ${max}: send them in several requests`, { reason: "too_many_checks", checks, max });
+      const conversations = new Set(body.cases.flatMap((k) => k.conversationId ?? []));
+      if (conversations.size > max) throw tooMany(conversations.size);
       const maskers = new Map<string, VisitorDataMasker>();
+      for (const id of conversations) {
+        const mask = await visitorDataMasker(s, actor, { conversationId: id });
+        if (!mask) throw notFound("conversation");
+        maskers.set(id, mask);
+      }
+      const reads = body.cases.map((k) => (k.conversationId ? readTexts([k.question, k.expectedAnswer ?? "", ...k.mustInclude, ...k.mustNotInclude, ...k.history.map((m) => m.content)]) : []));
+      const checks = [...conversations].reduce((n, id) => n + checksOf(reads.filter((_, i) => body.cases[i]!.conversationId === id)), 0);
+      if (checks > max) throw tooMany(checks);
+      await countChecks(s.limiter, actor, checks - conversations.size);
       const cases: EvalCaseInput[] = [];
-      for (const { fromVisitor, conversationId, ...k } of body.cases) {
+      for (const [i, { fromVisitor, conversationId, ...k }] of body.cases.entries()) {
         let x = k;
         if (conversationId) {
-          const mask = maskers.get(conversationId) ?? (await visitorDataMasker(sql, tid(c), conversationId, actor));
-          if (!mask) throw notFound("conversation");
-          maskers.set(conversationId, mask);
-          // The texts of a case are one check.
-          const { texts } = await mask([k.question, k.expectedAnswer ?? "", ...k.mustInclude, ...k.mustNotInclude, ...k.history.map((m) => m.content)], fromVisitor);
+          // The texts of a case are compared together.
+          const { texts } = await maskers.get(conversationId)!(reads[i]!, fromVisitor);
           const next = () => texts.shift()!;
           x = {
             ...k,

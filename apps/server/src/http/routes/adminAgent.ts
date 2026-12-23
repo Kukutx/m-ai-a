@@ -48,7 +48,7 @@ import { callAction, createAction, deleteAction, getAction, listActions, toActio
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
 import { liftStatementLimit } from "../../db/pool.js";
-import { countVisitorDataChecks, MAX_COMPARED, VISITOR_DATA_CHECKS_PER_MINUTE, visitorDataMasker } from "../../knowledge/visitorData.js";
+import { MAX_COMPARED, VISITOR_DATA_CHECKS_PER_MINUTE, visitorDataMasker } from "../../knowledge/visitorData.js";
 import { OFFICIAL_TOOL } from "../../runs/officialSearch.js";
 import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, ofSubject, proposalMark, retryDeletion, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
@@ -619,18 +619,18 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/without-visitor-data", tag: A, summary: "Show what saving from a conversation masks",
       description:
         "Before a verified answer is saved from a conversation (1.0.59): its question and answer (`texts`, at most 2) as they would be saved, with the e-mail addresses, " +
-        "phone numbers, IBANs and VAT numbers the visitor gave (in messages and files, to be contacted, on the page, in what is remembered about them) masked as `[email]`, " +
-        "`[phone]`…, however written, and the kinds masked (`masked`). Tax codes and card numbers are masked whoever wrote them, and with `fromVisitor` every such detail of the first text (a question in a visitor's words). The organisation's own public details stay: " +
-        "the contacts of its assistants and groups, and what a source open to everyone says. Names, addresses, dates of birth and document numbers are not recognised. " +
-        `With more than ${MAX_COMPARED} details in the texts every one is masked, and every other number of six or more digits that is not a date (\`everyDetail\`). ` +
+        "phone numbers, IBANs and VAT numbers the visitor gave (in messages and files, to be contacted, on the page, in what is remembered about them), or the team wrote to them, masked as `[email]`, " +
+        "`[phone]`…, also with other spaces, dots or dashes, with or without +39, in look-alike or other scripts' characters, and the kinds masked (`masked`). Tax codes and card numbers are masked whoever wrote them, and with `fromVisitor` every such detail of the first text (a question in a visitor's words). The organisation's own public details stay: " +
+        "the contacts of its assistants and groups, and what a source open to everyone says. Names, addresses, dates of birth and document numbers are not recognised, nor is a detail in words (\"at\"), broken by other words or over two messages, " +
+        "or in national form where the other is international, with a prefix other than +39. " +
+        `With more than ${MAX_COMPARED} details or other numbers of six or more digits in the texts, the organisation's own aside (dates, times and references as number/year do not count), none is compared (\`everyDetail\`): what is recognised as a detail is masked, whoever gave it, and other numbers stay. ` +
         "`partial`: the conversation was too long to compare in full; `unchecked`: the assistant also read pictures, or results of actions and MCP tools, which are not kept to compare with. " +
-        `Nothing is saved. Needs \`knowledge:write\`; at most ${VISITOR_DATA_CHECKS_PER_MINUTE} a minute per person, counted with the verified answers and test cases saved from a conversation, ` +
+        `Nothing is saved. Needs \`knowledge:write\` and \`conversations:read\`; at most ${VISITOR_DATA_CHECKS_PER_MINUTE} a minute per person or API key, counted with the verified answers and test cases saved from a conversation, ` +
         "then 429 `rate_limited`.",
       auth: "admin", body: VisitorDataInput, response: { status: 200, schema: VisitorDataMasked },
     },
     async (c, { body }) => {
-      await countVisitorDataChecks(s.limiter, tid(c), c.get("actor").id);
-      const mask = await visitorDataMasker(sql, tid(c), param(c, "id"), c.get("actor"));
+      const mask = await visitorDataMasker(s, c.get("actor"), { conversationId: param(c, "id") });
       if (!mask) throw notFound("conversation");
       return c.json(await mask(body.texts, body.fromVisitor));
     });
