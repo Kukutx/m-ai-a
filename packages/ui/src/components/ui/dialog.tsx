@@ -18,6 +18,33 @@ import { focusOnOpen } from "../../lib/open-focus"
  */
 const HeaderSlot = React.createContext<{ pinned: "dialog" | "reader"; close: boolean } | null>(null)
 
+/** m-ai-a: a header among these children, in a fragment too (a dialog that shows one thing or another). */
+const hasHeader = (children: React.ReactNode): boolean =>
+  React.Children.toArray(children).some(
+    (c) =>
+      React.isValidElement<{ children?: React.ReactNode }>(c) &&
+      (c.type === DialogHeader || (c.type === React.Fragment && hasHeader(c.props.children)))
+  )
+
+/**
+ * m-ai-a: a dialog's close button, one place in every dialog: centred on the first line of the title (1lh of the title's
+ * text), its icon ending where the content does. In the header's own column, or, in a dialog without a header, over it.
+ */
+function CloseIcon({ className }: { className: string }) {
+  return (
+    <DialogPrimitive.Close
+      data-slot="dialog-close"
+      className={cn(
+        "-me-2 -my-[calc((--spacing(8)_-_1lh)/2)] touch-target touch-icon inline-flex size-8 items-center justify-center rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+        className
+      )}
+    >
+      <XIcon />
+      <span className="sr-only">{kitText("Close")}</span>
+    </DialogPrimitive.Close>
+  )
+}
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -84,8 +111,7 @@ function DialogContent({
 }) {
   const [recordOpener, returnFocus] = useReturnFocus(onCloseAutoFocus) // m-ai-a: lib/return-focus.ts
   // m-ai-a: a header among its own children pins at the top and holds the close button (DialogHeader).
-  const ownHeader =
-    size !== "screen" && React.Children.toArray(children).some((c) => React.isValidElement(c) && c.type === DialogHeader)
+  const ownHeader = size !== "screen" && hasHeader(children)
   const slot = React.useMemo(
     () => (ownHeader ? { pinned: size === "reader" ? ("reader" as const) : ("dialog" as const), close: showCloseButton } : null),
     [ownHeader, size, showCloseButton]
@@ -120,13 +146,7 @@ function DialogContent({
         {recordOpener}
         <HeaderSlot.Provider value={slot}>{children}</HeaderSlot.Provider>
         {showCloseButton && !ownHeader && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            className="absolute touch-target touch-icon top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-          >
-            <XIcon />
-            <span className="sr-only">{kitText("Close")}</span>
-          </DialogPrimitive.Close>
+          <CloseIcon className={cn("absolute top-6 right-6", size === "reader" && "max-sm:top-4 max-sm:right-4")} />
         )}
       </DialogPrimitive.Content>
     </DialogPortal>
@@ -174,15 +194,7 @@ function DialogHeader({ className, children, ...props }: React.ComponentProps<"d
       {...props}
     >
       {children}
-      {slot?.close ? (
-        <DialogPrimitive.Close
-          data-slot="dialog-close"
-          className="col-start-2 row-start-1 -me-2 -my-[calc((--spacing(8)_-_1lh)/2)] relative touch-target touch-icon inline-flex size-8 items-center justify-center self-start rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
-        >
-          <XIcon />
-          <span className="sr-only">{kitText("Close")}</span>
-        </DialogPrimitive.Close>
-      ) : null}
+      {slot?.close ? <CloseIcon className="relative col-start-2 row-start-1 self-start" /> : null}
     </div>
   )
 }

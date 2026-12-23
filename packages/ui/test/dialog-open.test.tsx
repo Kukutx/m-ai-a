@@ -370,11 +370,38 @@ describe("a dialog's header and its close button", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" })));
   });
 
-  it("without a header of its own, keeps the close button in the dialog's corner", () => {
+  it("without a header of its own, has the close button on the first line all the same, ending where the content does", () => {
+    titled(true);
+    const inHeader = screen.getByRole("button", { name: "Close" }).className.split(" ");
+    cleanup();
     titled(false);
     const close = screen.getByRole("button", { name: "Close" });
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(close.parentElement).toBe(screen.getByRole("dialog"));
+    // The dialog's padding (p-6), then the same line, size and look as in a header.
+    expect(close.className.split(" ").filter((c) => !inHeader.includes(c))).toEqual(["absolute", "top-6", "right-6"]);
+    expect(inHeader.filter((c) => !close.className.split(" ").includes(c)).toSorted()).toEqual(["col-start-2", "relative", "row-start-1", "self-start"]);
+  });
+
+  it("finds its header in a fragment too: a dialog that shows one thing or another keeps the close button on the title's line", () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <>
+            <DialogHeader>
+              <DialogTitle>Please confirm</DialogTitle>
+              <DialogDescription>Three documents go.</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <button type="button">Cancel</button>
+            </DialogFooter>
+          </>
+        </DialogContent>
+      </Dialog>,
+    );
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    expect(close.parentElement).toBe(screen.getByRole("dialog").querySelector('[data-slot="dialog-header"]'));
   });
 
   it("leaves 16 px at each side even where a page allows a wider dialog than the screen", () => {

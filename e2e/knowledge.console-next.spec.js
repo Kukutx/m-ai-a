@@ -462,8 +462,8 @@ test.describe("Knowledge, computer", () => {
       await expectScreenOk(page);
       await dialog.getByRole("button", { name: "Accept and sync" }).click();
       await expect(dialog.getByRole("heading", { name: "A sync is already under way" })).toBeVisible();
-      // The dialog's own Close (before the corner cross) takes the focus.
-      await expect(dialog.getByRole("button", { name: "Close" }).first()).toBeFocused();
+      // The dialog's own Close (after the cross on the title's line) takes the focus.
+      await expect(dialog.getByRole("button", { name: "Close" }).last()).toBeFocused();
     } finally {
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await admin(request, "DELETE", `/sources/${s.id}`);
