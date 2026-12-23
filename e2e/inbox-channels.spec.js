@@ -143,14 +143,21 @@ test("the list closes with Escape and a click elsewhere; a double click opens it
   await line(page).click();
   await at(page).locator(".ib-listtitle h2").click();
   expect(await isOpen(page), "after a click elsewhere").toBe(false);
+  // The list lies over the switch at the column's foot: once a choice closes it, the switch does not get the second press.
+  const available = at(page).getByRole("switch", { name: "Disponibile" });
+  await expect(available).toBeChecked();
   await line(page).click();
-  // What is under the row once the list is closed (another view, a control) does not get the second press.
-  await list(page).filter({ hasText: "Edilizia" }).dblclick();
-  await expect(column(page)).toHaveText(["Edilizia e2e"]);
+  const s = await available.boundingBox();
+  const [x, y] = [s.x + s.width / 2, s.y + s.height / 2];
+  const over = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest(".ib-more .ib-site")?.dataset.site, [x, y]);
+  const chosen = made.widgets.find((w) => w.id === over);
+  expect(chosen, "a channel of the list over the switch").toBeTruthy();
+  await page.mouse.dblclick(x, y);
+  await expect(column(page)).toHaveText([chosen.name]);
   await page.waitForTimeout(600);
-  await expect(page).toHaveURL(new RegExp(`site=${widget("Edilizia").id}`));
+  await expect(page).toHaveURL(new RegExp(`site=${chosen.id}`));
   await expect(column(page)).toHaveAttribute("aria-current", "true");
-  await expect(at(page).getByRole("switch", { name: "Disponibile" })).toBeChecked();
+  await expect(available).toBeChecked();
 });
 
 test("those with requests waiting come first; one whose last request is taken over stays where it is while others wait, and goes when none does", async ({ page }) => {
@@ -187,11 +194,14 @@ test("those with requests waiting come first; one whose last request is taken ov
     expect(seen.length, `${size.width} px`).toBeGreaterThan(2);
     expect(new Set(seen), `${size.width} px`).toEqual(new Set([0]));
   }
-  // One that starts waiting goes after them, whatever its name.
-  const fourth = await add("Anagrafe", 1);
+  // One that starts waiting goes after them, and the next after it, whatever their names.
+  const fourth = await add("Musei", 2);
   await at(page).locator('.ib-view[data-view="resolved"]').click();
-  await expect(column(page)).toHaveText(["Biblioteca e2e", "Scuole e2e1", "Tributi e2e1", "Anagrafe e2e1"]);
-  await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id IN ${sql([second, third, fourth])}`);
+  await expect(column(page)).toHaveText(["Biblioteca e2e", "Scuole e2e1", "Tributi e2e1", "Musei e2e1"]);
+  const fifth = await add("Anagrafe", 1);
+  await at(page).locator('.ib-view[data-view="waiting"]').click();
+  await expect(column(page)).toHaveText(["Biblioteca e2e", "Scuole e2e1", "Tributi e2e1", "Musei e2e1", "Anagrafe e2e1"]);
+  await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id IN ${sql([second, third, fourth, fifth])}`);
   await at(page).locator('.ib-view[data-view="active"]').click();
   await expect(page).toHaveURL(/tab=active/);
   await expect(column(page)).toHaveCount(0);

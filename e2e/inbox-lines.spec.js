@@ -165,14 +165,18 @@ test("a request with one button has it beside its title, both whole with the fac
 test("«Invia» ends the row of the reply box, beside its other buttons, at every width; what the row says gives way", async ({ page }) => {
   test.setTimeout(90_000);
   await signInAs(page, "admin", { lang: "it" });
-  const cid = await add("Orari della palestra", 5);
-  const hash = `#/inbox?tab=waiting&groups=all&c=${cid}`;
-  for (const folded of [false, true]) {
+  const ago = new Date(Date.now() - 3600_000);
+  // The row says how to send, or, in a request resolved, a longer sentence: that the person may no longer see it.
+  const waiting = `#/inbox?tab=waiting&groups=all&c=${await add("Orari della palestra", 5)}`;
+  const resolved = `#/inbox?tab=resolved&groups=all&c=${await add("Palestra comunale", 240, { handoff_wait_ended_at: ago, handoff_resolved_at: ago })}`;
+  for (const [hash, folded] of [[waiting, false], [resolved, false], [waiting, true], [resolved, true]]) {
     await page.setViewportSize({ width: 1366, height: 768 });
     await inboxAt(page, hash);
-    if (folded) await page.locator(".side").getByRole("button", { name: "Riduci il menu" }).click();
+    const fold = page.locator(".side").getByRole("button", { name: "Riduci il menu" });
+    if (folded && (await fold.isVisible())) await fold.click();
+    if (hash === resolved) await expect(at(page).locator(".ib-hint")).toHaveText("La persona la vede solo se ha ancora la chat aperta.");
     for (const width of [950, 1100, 1280, 1366, 1440, 1509, 1600, 1920]) {
-      const what = `${width} px, menu ${folded ? "folded" : "open"}`;
+      const what = `${hash === resolved ? "resolved" : "waiting"}, ${width} px, menu ${folded ? "folded" : "open"}`;
       await page.setViewportSize({ width, height: 768 });
       const seen = await at(page).locator(".ib-tools").evaluate((row) => {
         const middle = (el) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
