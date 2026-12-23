@@ -71,6 +71,22 @@ const registry: RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] = [];
 /** A JSON media type (`application/json`, or a `+json` one), with or without parameters. */
 export const isJsonType = (type: string | null | undefined): boolean => /^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(type ?? "");
 
+/** Media types an answer is written in piece by piece, as long as it lasts. */
+const STREAMED = new Set(["text/event-stream", "application/x-ndjson"]);
+
+/**
+ * For the pattern of a GET route as Hono knows it (`/v1/runs/:id/events`): the methods its path takes (`GET`, as an `Allow`
+ * header lists them) when the route declares a streamed answer, else null.
+ */
+export function streamedRoute(pattern: string | undefined): string | null {
+  const spec = registry.find((r) => r.method === "get" && honoPath(r.path) === pattern);
+  if (!spec || !STREAMED.has(spec.response.contentType ?? "")) return null;
+  return registry.filter((r) => r.path === spec.path).map((r) => r.method.toUpperCase()).join(", ");
+}
+
+/** A declared path in Hono's own notation: `{id}` is `:id`. */
+const honoPath = (path: string): string => path.replace(/\{(\w+)\}/g, ":$1");
+
 /** Every route declared with route(), for the tests that walk them. */
 export const routeRegistry = (): readonly RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] => registry;
 
@@ -80,9 +96,8 @@ export function route<B extends z.ZodType | undefined = undefined, Q extends z.Z
   handler: (c: Context<AppEnv>, input: Input<B, Q>) => Promise<Response> | Response,
 ): void {
   if (!registry.some((r) => r.method === spec.method && r.path === spec.path)) registry.push(spec);
-  const honoPath = spec.path.replace(/\{(\w+)\}/g, ":$1");
   const permission = spec.auth === "admin" ? routePermission(spec.method, spec.path) : null;
-  app.on(spec.method.toUpperCase(), honoPath, async (c) => {
+  app.on(spec.method.toUpperCase(), honoPath(spec.path), async (c) => {
     if (spec.auth === "admin") {
       const actor = c.get("actor");
       // A caller with an allow-list (support access, the platform organization's own console) reaches nothing else.
