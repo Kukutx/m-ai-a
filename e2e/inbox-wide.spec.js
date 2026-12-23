@@ -6,7 +6,7 @@
 // why to a line each, with the rest on demand, and leaves the messages their room on a laptop; the focus follows the work;
 // the dialogs end in Cancel and Save. The window, the panel of views and holding still: inbox-window.spec.js.
 import { randomBytes } from "node:crypto";
-import { adminKeyForm, expect, seed, signIn, signInAs, test, title, withTestDatabase, withTriggersOff } from "./helpers.js";
+import { adminKeyForm, expect, readAgain, seed, signIn, signInAs, test, title, withTestDatabase, withTriggersOff } from "./helpers.js";
 import { expectPageStays } from "./menu-place.js";
 
 const MIN = 60_000;
@@ -282,7 +282,8 @@ test("requests that start waiting on an idle channel: every number refreshes tog
     }
   });
   try {
-    // Within a refresh: the list shows them, «Channels» counts them, and the view, the list's own number and the
+    await readAgain(page);
+    // Read again: the list shows them, «Channels» counts them, and the view, the list's own number and the
     // menu all say the organization's number now.
     await expect(shown.locator(`.ib-item .ib-open[href*="${ids[0]}"]`)).toHaveCount(1, { timeout: 20_000 });
     await expect(shown.locator(".ib-more > summary .ib-count")).toHaveAttribute("aria-label", "3 waiting");
@@ -639,13 +640,14 @@ test("the link to the request waiting longest keeps the focus across refreshes, 
   const shown = await inboxAt(page, "#/inbox?tab=waiting");
   const offer = shown.locator(".ib-none").getByRole("link", { name: "Open the one waiting longest" });
   await offer.focus();
-  // An older one starts waiting: at the next refresh the link leads to it, and the focus has not moved.
+  // An older one starts waiting: once the list is read again the link leads to it, and the focus has not moved.
   const older = await oneRequest(made.widgets[9], 30 * 24 * 60 * MIN, "La richiesta più vecchia");
   try {
+    await readAgain(page);
     await expect(offer).toHaveAttribute("href", new RegExp(`c=${older}`), { timeout: 20_000 });
     await expect(offer).toBeFocused();
-    // And through the refresh after it.
-    await page.waitForResponse((r) => r.url().includes("/conversations/counts"), { timeout: 15_000 });
+    // And through the next one.
+    await readAgain(page);
     await page.waitForTimeout(300);
     await expect(offer).toBeFocused();
   } finally {

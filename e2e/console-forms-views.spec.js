@@ -731,7 +731,9 @@ test("the editor's categories on a phone: one button with the category's name, a
   const button = dialog.locator(".sf-pick");
   await expect(button).toHaveText("Aspetto");
   await expect(button).toBeFocused();
-  await expect(dialog.getByRole("heading", { level: 3, name: "Aspetto", exact: true })).toBeInViewport({ ratio: 1 });
+  // The button names it (1.0.58): its heading is for screen readers, and its first line is in sight.
+  await expect(dialog.getByRole("heading", { level: 3, name: "Aspetto", exact: true })).toHaveCount(1);
+  await expect(dialog.locator(".sf-panel:visible .sf-head > p")).toBeInViewport({ ratio: 1 });
   // With the keyboard: Enter opens it on the chosen one, the arrows and End move and choose, Escape goes back.
   await page.keyboard.press("Enter");
   await expect(nav.getByRole("tab", { selected: true })).toBeFocused();
@@ -745,7 +747,8 @@ test("the editor's categories on a phone: one button with the category's name, a
   await dialog.locator('.sf-panel:visible input[name="name"]').fill("");
   await expect(button).toHaveAccessibleName(/^Generale ?, modificata[^:]*$/);
   await openCategoryIn(dialog, "Aspetto");
-  await expect(button.locator(".sf-mark")).toHaveText("•");
+  // Beside the name of the category it is about, not as the mark of the one on screen.
+  await expect(button.locator(".sf-pick-others")).toHaveText("Non salvato: Generale");
   await expect(button).toHaveAccessibleName(/^Aspetto.*Generale: modificata/);
   // A refused save opens the category of the value to correct and marks it.
   await dialog.getByRole("button", { name: "Salva", exact: true }).click();
@@ -753,7 +756,7 @@ test("the editor's categories on a phone: one button with the category's name, a
   await expect(dialog.locator('input[name="name"]')).toBeFocused();
   await expect(button.locator(".sf-mark")).toHaveText("!");
   await openCategoryIn(dialog, "Aspetto");
-  await expect(button.locator(".sf-mark")).toHaveText("!");
+  await expect(button.locator(".sf-pick-others")).toHaveText("Da correggere: Generale");
   await expect(button).toHaveAccessibleName(/^Aspetto.*Generale: /);
   // On a wide window the same categories are the column again, and nothing of the menu is left.
   await page.setViewportSize({ width: 1366, height: 768 });

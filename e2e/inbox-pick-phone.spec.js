@@ -1,7 +1,7 @@
 // Several requests chosen on a phone (1.0.57): a row has no tick box until «Select» asks for them; it moves no row, a tap
 // anywhere on a row ticks it, «×» ends it. And two requests with the same title say who asked.
 import { randomBytes } from "node:crypto";
-import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
 const FRAME = { enabled: true, bandLogo: LOGO, bandLogoName: "Example City", footerText: "A project of", footerLogo: LOGO, footerLogoName: "Example Foundation", legalName: "Example S.r.l. - VAT 00000000000" };
@@ -407,7 +407,8 @@ test("«Seleziona» is there only where several requests can be handled together
   await select.tap();
   await expect(shown.locator(".ib-bulk")).toBeVisible();
   await change(open, { handoff_resolved_at: new Date(), handoff_wait_ended_at: new Date() });
-  await expect(shown.locator(".ib-empty")).toBeVisible({ timeout: 30_000 });
+  await readAgain(page);
+  await expect(shown.locator(".ib-empty")).toBeVisible();
   await expect(shown.locator(".ib-bulk")).toBeHidden();
   await expect(select).toBeHidden();
 });

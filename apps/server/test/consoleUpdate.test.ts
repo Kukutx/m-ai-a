@@ -3,13 +3,14 @@
  * Console: a tab opened before a server upgrade notices the new version (GET /readyz, never from a cache) when it comes
  * back (shown again or focused, at most once a minute) and every 5 minutes while in view, and offers a reload in a calm
  * line at the top of the page. It never reloads by itself: its Reload asks first about unsaved changes, as leaving a page
- * does, and its × closes the line for that version. Errors are quiet. The console's lib/update.js runs on happy-dom, in
- * English, with fake timers.
+ * does, and its × closes the line for that version. Errors are quiet. The console's lib/update.js and lib/version.js run
+ * on happy-dom, in English, with fake timers.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 let ui: any;
 let update: any;
+let own: any;
 let stop: () => void;
 /** What GET /readyz answers now: a version, a status that is not ready, a page that is not JSON, a network error, no answer. */
 let served: { version?: string; status?: number; notJson?: boolean; offline?: boolean; hang?: boolean };
@@ -31,8 +32,9 @@ beforeAll(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
 });
 
-/** The console opened while the server runs `version` (answering `status`): the shell's main with its slot, and the checks started. */
-async function open(version = "1.0.54", status = 200) {
+/** The console opened while the server runs `version` (answering `status`), on a page that names `named`: the shell's main with its slot, and the checks started. */
+async function open(version = "1.0.54", status = 200, named: string | null = null) {
+  if (named) document.documentElement.dataset.consoleVersion = named;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.resetModules();
   shown = "visible";
@@ -53,6 +55,7 @@ async function open(version = "1.0.54", status = 200) {
   );
   ui = await import("../static/admin/lib/ui.js");
   update = await import("../static/admin/lib/update.js");
+  own = await import("../static/admin/lib/version.js");
   reload = vi.fn();
   vi.spyOn(window.location, "reload").mockImplementation(reload);
   document.body.replaceChildren(ui.h("main", { id: "main", tabindex: "-1" }, update.updateSlot()));
@@ -65,6 +68,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  delete document.documentElement.dataset.consoleVersion;
   document.body.replaceChildren();
 });
 
@@ -72,7 +76,7 @@ describe("a newer console on the server", () => {
   it("shows one calm line with Reload and Close when the version changed, nothing while it is the same", async () => {
     await open("1.0.54");
     expect(asked).toHaveLength(1);
-    expect(await update.consoleVersion()).toBe("1.0.54");
+    expect(await own.consoleVersion()).toBe("1.0.54");
     await later(5 * MINUTE);
     expect(asked).toHaveLength(2);
     expect(line()).toBeNull();
@@ -93,7 +97,7 @@ describe("a newer console on the server", () => {
     for (const init of asked) expect(init.cache).toBe("no-store");
     expect(reload).not.toHaveBeenCalled();
     // The console's own version stays the one it was opened with (the account menu's "Server version").
-    expect(await update.consoleVersion()).toBe("1.0.54");
+    expect(await own.consoleVersion()).toBe("1.0.54");
   });
 
   it("Reload goes through the unsaved-changes question; nothing unsaved reloads at once", async () => {
@@ -210,6 +214,9 @@ describe("a newer console on the server", () => {
     expect(line()).not.toBeNull();
     // The shell drawn again (signed in again, another organization): the line is in the new slot.
     document.body.replaceChildren(ui.h("main", { id: "main", tabindex: "-1" }, update.updateSlot()));
+    // Read out as a change: the region is on the page first, empty.
+    expect(line()).toBeNull();
+    await later(100);
     expect(line()!.textContent).toContain("An updated version of the console is available.");
   });
 
@@ -229,6 +236,41 @@ describe("a newer console on the server", () => {
     served = { version: "1.0.55", status: 503 };
     await later(5 * MINUTE);
     expect(line()).not.toBeNull();
+  });
+
+  it("knows its version from its page: a tab brought back after an upgrade offers Reload at once", async () => {
+    await open("1.0.55", 200, "1.0.54");
+    expect(asked).toHaveLength(1);
+    expect(line()).not.toBeNull();
+    expect(await own.consoleVersion()).toBe("1.0.54");
+    await later(5 * MINUTE);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("the line goes when the server is back at the console's own version", async () => {
+    await open("1.0.54", 200, "1.0.54");
+    expect(line()).toBeNull();
+    served = { version: "1.0.55" };
+    await later(5 * MINUTE);
+    expect(line()).not.toBeNull();
+    served = { offline: true };
+    await later(5 * MINUTE);
+    expect(line()).not.toBeNull();
+    // The focus that was in it goes to the page.
+    button("Reload").focus();
+    served = { version: "1.0.54" };
+    await later(5 * MINUTE);
+    expect(line()).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById("main"));
+  });
+
+  it("the frame's footer says the console's own version, as the menu does", async () => {
+    await open("1.0.55", 200, "1.0.54");
+    const { frameFooter } = await import("../static/admin/lib/frame.js");
+    const footer = frameFooter({});
+    await settle();
+    expect(footer.querySelector(".cf-version")!.textContent).toBe("Version 1.0.54");
+    expect(asked).toHaveLength(1);
   });
 
   it("gives up a request that hangs, and the checks go on", async () => {
@@ -251,7 +293,7 @@ describe("a newer console on the server", () => {
 
   it("knows its version from a server not ready at load (its 503 names it)", async () => {
     await open("1.0.54", 503);
-    expect(await update.consoleVersion()).toBe("1.0.54");
+    expect(await own.consoleVersion()).toBe("1.0.54");
     served = { version: "1.0.54" };
     await later(5 * MINUTE);
     expect(line()).toBeNull();
@@ -259,20 +301,21 @@ describe("a newer console on the server", () => {
 
   it("takes the first answer as the console's version when the check at load failed", async () => {
     await open("1.0.54");
-    expect(await update.consoleVersion()).toBe("1.0.54");
+    expect(await own.consoleVersion()).toBe("1.0.54");
     stop();
     // A fresh console whose first check failed.
     vi.resetModules();
     served = { offline: true };
     update = await import("../static/admin/lib/update.js");
+    own = await import("../static/admin/lib/version.js");
     document.body.replaceChildren(ui.h("main", { id: "main", tabindex: "-1" }, update.updateSlot()));
     stop = update.watchVersion();
     await settle();
-    expect(await update.consoleVersion()).toBeNull();
+    expect(await own.consoleVersion()).toBeNull();
     served = { version: "1.0.55" };
     await later(5 * MINUTE);
     expect(line()).toBeNull();
-    expect(await update.consoleVersion()).toBe("1.0.55");
+    expect(await own.consoleVersion()).toBe("1.0.55");
     served = { version: "1.0.56" };
     await later(5 * MINUTE);
     expect(line()).not.toBeNull();

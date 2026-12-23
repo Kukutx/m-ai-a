@@ -23,7 +23,6 @@
 - **«Send» ends the row of the reply box at every width.** What the row says about delivery gives way.
 - **Under the notice of a new version the Inbox ends inside the window**, with its reply box whole.
 - **A request with one button has it beside its title**, which takes two lines, and the facts under it are whole.
-- **On a phone the audit log folds its filters into «Filters»**, as Conversations does; its search comes first everywhere.
 - **«Groups» says what happens without any**: every request reaches everyone who can answer.
 
 ## Per i clienti
@@ -38,4 +37,3 @@
 - **L'elenco delle richieste non ha più righe vuote** e, se non attende nessuno, lo dice una volta sola.
 - **Nell'elenco un simbolo segnala chi aspetta oltre il limite** e chi segue la richiesta, non più solo il colore.
 - **«Invia» resta sempre in fondo alla riga** e la casella di risposta è sempre intera nella finestra.
-- **Sul telefono i filtri del Registro delle attività** sono raccolti in «Filtri».

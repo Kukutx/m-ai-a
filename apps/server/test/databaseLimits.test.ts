@@ -670,9 +670,16 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect(await erased.json()).toMatchObject({ deletedConversations: 1 });
     const own = await visitorAt("Own");
     expect((await past(`conversations WHERE id = '${own.conversationId}'`, () => admin("DELETE", `/conversations/${own.conversationId}`))).status).toBe(204);
-    for (const [what, remove] of [["Visitor", (x: Awaited<ReturnType<typeof visitorAt>>) => deleteOwnedConversation(limited, { tenantId, widgetId: x.widgetId, subjectId: x.subjectId }, x.conversationId)], ["Widget", (x: Awaited<ReturnType<typeof visitorAt>>) => deleteWidget(limited, tenantId, x.widgetId)], ["Assistant", (x) => deleteAssistant(limited, tenantId, x.assistantId)]] as [string, (x: Awaited<ReturnType<typeof visitorAt>>) => Promise<boolean>][]) {
+    type Visit = Awaited<ReturnType<typeof visitorAt>>;
+    // A visitor's deletion says which conversation went and whether it was a request, for the inbox's streams.
+    const deletions: [string, (x: Visit) => Promise<unknown>, (x: Visit) => unknown][] = [
+      ["Visitor", (x) => deleteOwnedConversation(limited, { tenantId, widgetId: x.widgetId, subjectId: x.subjectId }, x.conversationId), (x) => ({ id: x.conversationId, tenantId, widgetId: x.widgetId, request: false })],
+      ["Widget", (x) => deleteWidget(limited, tenantId, x.widgetId), () => true],
+      ["Assistant", (x) => deleteAssistant(limited, tenantId, x.assistantId), () => true],
+    ];
+    for (const [what, remove, answer] of deletions) {
       const x = await visitorAt(what);
-      expect(await past(`conversations WHERE id = '${x.conversationId}'`, () => remove(x))).toBe(true);
+      expect(await past(`conversations WHERE id = '${x.conversationId}'`, () => remove(x))).toEqual(answer(x));
       expect(await sql`SELECT 1 FROM conversations WHERE id = ${x.conversationId}`).toHaveLength(0);
     }
     // Lifted for those transactions only.

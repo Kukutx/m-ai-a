@@ -154,6 +154,18 @@ export function periodPick(days, pick) {
   return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
 }
 
+/** Runs `fn` once the page `el` is in takes the place of the one before, before it is painted. */
+export function whenShown(el, fn) {
+  const page = el.closest(".page");
+  if (!page?.classList.contains("pending")) return fn();
+  const shown = new MutationObserver(() => {
+    if (page.classList.contains("pending")) return;
+    shown.disconnect();
+    fn();
+  });
+  shown.observe(page, { attributes: true, attributeFilter: ["class"] });
+}
+
 /** A table's header row; an empty label is the column of a row's buttons, named for screen readers. */
 export const headRow = (...labels) =>
   h("thead", {}, h("tr", {}, labels.flat().map((t) => (t ? h("th", { scope: "col", text: t }) : h("th", { scope: "col" }, srOnly(tx("Row actions")))))));
@@ -277,9 +289,9 @@ const signedOut = (data, details) => new ApiError(401, { error: { code: "session
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
- * resolves (see changeIdentity): nothing done with its answer happens for the next one.
+ * resolves (see changeIdentity): nothing done with its answer happens for the next one. `background`: see requestAs.
  */
-export async function api(method, path, body, again = false) {
+export async function api(method, path, body, again = false, background = null) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
@@ -295,6 +307,7 @@ export async function api(method, path, body, again = false) {
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     },
     (r) => (r.status === 204 ? null : r.json()),
+    background,
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
@@ -305,7 +318,7 @@ export async function api(method, path, body, again = false) {
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
-      if (sameOwner(details.session)) return api(method, path, body, true);
+      if (sameOwner(details.session)) return api(method, path, body, true, background);
       if (cookieSession()) await reloadFor(details.session);
       if (signal.aborted) return NEVER;
       notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
@@ -1575,14 +1588,16 @@ export function rowAction(glyph, text, { class: cls = "", danger = false, ...pro
 }
 
 /**
- * The same menu behind a button with a text (`text`, e.g. «Export»), else behind «⋯» named `label`. `head`: a line at the
- * menu's top that says what its items share (read with the menu's name, `label`).
+ * The same menu behind a button with a text (`text`, e.g. «Export»; with `glyph` an icon named so), else behind «⋯» named
+ * `label`. `head`: a line at the menu's top that says what its items share (read with the menu's name, `label`).
  */
-export function menuButton(label, items, { text = null, head = null } = {}) {
+export function menuButton(label, items, { text = null, glyph = null, head = null } = {}) {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const id = `row-menu-${++rowMenus}`;
-  const trigger = text
+  const trigger = glyph
+    ? rowAction(glyph, text, { class: "ghost", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false" })
+    : text
     ? h("button", { class: "btn menu-btn", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", text })
     : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, "data-tip": tx("More actions") }, icon("more"));
   const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", onclick: () => {
@@ -2206,6 +2221,7 @@ const ICONS = {
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  download: "M12 4v12M7 11l5 5 5-5M4 16v4h16v-4",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
   // Over its time.
   late: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5v5.5M12 16.5h.01",

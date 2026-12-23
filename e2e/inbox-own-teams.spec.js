@@ -3,7 +3,7 @@
 // office still opens by its address; someone without an office sees everything, as before. One's own offices leave out
 // nothing one would miss: what one handles, and the requests of an office where nobody answers.
 import { randomBytes } from "node:crypto";
-import { expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expect, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -181,7 +181,8 @@ test("a request of another office opens by its address, as from an alert or an e
   await expect(shown.getByRole("button", { name: "Prendi in carico" })).toBeVisible();
   await expect(shown.locator('.ib-teams [data-team="mine"]')).toHaveAttribute("aria-current", "true");
   // It stays open when the list updates.
-  await page.waitForTimeout(9000);
+  await readAgain(page);
+  await page.waitForTimeout(500);
   await expect(shown.locator(".ib-head h2")).toHaveText("Cambio di residenza");
 });
 
@@ -213,8 +214,9 @@ test("nobody has waited that long for one's offices while others have: said in Â
     const { unanswered, waiting } = await api(request)("GET", "/conversations/counts");
     expect(waiting).toBeGreaterThan(unanswered);
     await expect(others).toHaveText(`Tutti gli uffici (${unanswered})`);
-    // The number follows the refresh, in place.
+    // The number follows, in place, once read again.
     added.push(await add("Pratica ferma", 0, 60 * 60));
+    await readAgain(page);
     await expect(others).toHaveText(`Tutti gli uffici (${unanswered + 1})`, { timeout: 15_000 });
     await others.click();
     shown = shownAt(page);
@@ -258,8 +260,9 @@ test("a request of an office where nobody answers shows to everybody: it alerts 
     await expect.poll(() => titles(shown)).toContain("Rata della TARI");
     expect(await titles(shown)).not.toContain("Iscrizione alle liste");
     const own = Number(await shown.locator('.ib-rail [data-view="waiting"] .ib-count').textContent());
-    // The office loses its last member: at the next refresh its requests are here, counted.
+    // The office loses its last member: once read again its requests are here, counted.
     await setMembers(request, 1, []);
+    await readAgain(page);
     await expect.poll(() => titles(shown), { timeout: 15_000 }).toContain("Iscrizione alle liste");
     await expect(shown.locator('.ib-rail [data-view="waiting"] .ib-count')).toHaveText(String((await titles(shown)).length));
     expect((await titles(shown)).length).toBeGreaterThan(own);

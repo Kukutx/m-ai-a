@@ -4,7 +4,7 @@
 // whose requests it looked at; filters open over the list; and the focus and the place in the list are kept from page to
 // page. What moves is read on every frame, once painted: a still picture cannot show it.
 import { randomBytes } from "node:crypto";
-import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expect, expectAccessible, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
@@ -597,7 +597,8 @@ test("a view with no request has no search and no filters over it, and says so n
     await expectAccessible(page, { include: ".ib-listpane" });
     await watch(page, { title: { at: size === LAPTOP ? ".ib-listtitle h2" : ".ib-views-btn" }, bell: { at: ".ib-bell" }, offer: { at: ".ib-alerts-offer" }, hours: { at: ".ib-listhead > .notice.warn" } });
     empty = false;
-    await expect(shown.locator(".ib-item").first(), what).toBeVisible({ timeout: 20_000 });
+    await readAgain(page);
+    await expect(shown.locator(".ib-item").first(), what).toBeVisible();
     await expect(shown.locator(".ib-search"), what).toBeVisible();
     await expect(shown.locator(".ib-filters-btn"), what).toBeVisible();
     // The other column says what to do with it, near the top.
@@ -623,7 +624,7 @@ test("a view with no request has no search and no filters over it, and says so n
   await expect(shown.locator(".ib-empty")).toHaveText(/^Nessuno in attesa\./);
   await expect(shown.locator(".ib-search")).toBeFocused();
   await shown.locator(".ib-search").blur();
-  await page.waitForResponse(/\/v1\/admin\/conversations\?/, { timeout: 20_000 });
+  await readAgain(page);
   await page.waitForTimeout(500);
   await expect(shown.locator(".ib-search")).toBeVisible();
 });
@@ -652,11 +653,10 @@ test("over the list the alerts are offered on one line and the closed hours said
       return new Set([...r.getClientRects()].map((c) => Math.round(c.bottom / 6))).size;
     });
     expect(lines, `${what}: the closed hours`).toBeLessThanOrEqual(2);
-    // One right edge, one line: the bell's sign, the arrow of «Filtri», the notices, the cards.
-    const [views, bell, search, filters, card] = [await box(".ib-views-btn"), await box(".ib-bell .icon"), await box(".ib-search"), await box(".ib-filters-btn"), await box(".ib-item")];
-    expect(Math.abs(bell.middle - views.middle), what).toBeLessThanOrEqual(1);
+    // One right edge, one line: the arrow of «Filtri», the notices, the cards. The bell waits until the offer is gone (1.0.58).
+    await expect(shown.locator(".ib-bell"), what).toBeHidden();
+    const [views, search, filters, card] = [await box(".ib-views-btn"), await box(".ib-search"), await box(".ib-filters-btn"), await box(".ib-item")];
     expect(Math.abs(filters.middle - search.middle), what).toBeLessThanOrEqual(1);
-    expect(Math.abs(bell.right - card.right), `${what}: the bell`).toBeLessThanOrEqual(3);
     expect(Math.abs(o.x + o.width - card.right), `${what}: the offer`).toBeLessThanOrEqual(1);
     expect(Math.abs(views.right - search.right), `${what}: the fields`).toBeLessThanOrEqual(1);
     // No frame in a frame: a card is as wide as the page's title over it.
@@ -669,12 +669,14 @@ test("over the list the alerts are offered on one line and the closed hours said
   const tall = async (at) => (await shown.locator(at).boundingBox()).height;
   expect(await tall(".ib-alerts-offer>.btn")).toBeLessThanOrEqual((await tall(".ib-views-btn")) + 1);
   const hint = page.locator(".tip:popover-open");
-  for (const [icon, name] of [[shown.locator(".ib-bell"), /^Avvisi: /], [page.locator(".mobilebar .help-open"), "Aiuto"], [shown.locator(".ib-alerts-offer>.ib-x"), "Chiudi"]]) {
+  const hinted = async (icon, name) => {
     await icon.hover();
     await expect(hint).toHaveText(name);
     await expect(icon).not.toHaveAttribute("title");
     await expect(icon).toHaveAccessibleName(name);
-  }
+  };
+  await hinted(page.locator(".mobilebar .help-open"), "Aiuto");
+  await hinted(shown.locator(".ib-alerts-offer>.ib-x"), "Chiudi");
   // Refused by the browser: said under the line, and the offer stays.
   await page.evaluate(() => (Notification.requestPermission = async () => "default"));
   await shown.locator(".ib-alerts-offer").getByRole("button", { name: "Attiva", exact: true }).click();
@@ -683,6 +685,11 @@ test("over the list the alerts are offered on one line and the closed hours said
   // Closed: not offered again.
   await shown.locator(".ib-alerts-offer").getByRole("button", { name: "Chiudi" }).click();
   await expect(shown.locator(".ib-alerts-offer")).toHaveCount(0);
+  // The bell in its place: on the views' line, its sign where the cards end.
+  const [bell, views, card] = await Promise.all([".ib-bell .icon", ".ib-views-btn", ".ib-item"].map((at) => shown.locator(at).first().boundingBox()));
+  expect(Math.abs(bell.y + bell.height / 2 - views.y - views.height / 2)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bell.x + bell.width - card.x - card.width)).toBeLessThanOrEqual(3);
+  await hinted(shown.locator(".ib-bell"), /^Avvisi: /);
   await expect((await inboxAt(page, "#/inbox?tab=waiting&groups=all")).locator(".ib-alerts-offer")).toHaveCount(0);
 });
 

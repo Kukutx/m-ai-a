@@ -29,7 +29,7 @@ What is on the page, from top to bottom:
 5. **Health and forecast**: see below.
 6. **Usage and performance** (folded): tokens, response times and the list of model types. Mostly for technical support.
 
-**Export** (next to the period buttons) downloads the period's figures as a spreadsheet (CSV), one row per day: conversations, handed to a person, resolved by the assistant, questions and failed ones (a question stopped by a paused widget is not a failure), tokens in and out, and the estimated cost when your models have prices. For other rows, open **Usage and performance**, choose **One row per hour**, **day** or **month** and **For the whole organization**, **Per assistant**, **Per widget** or **Per AI model**, then **Export**. Tokens include the model calls outside visitors' questions (topic analyses, reply drafts, quality tests, previews), which belong to no assistant or widget: split that way, they are in a row without a name. Hours cover at most 31 days: for 90 days choose one row per day or per month. Days follow your computer's time zone, so a day when the clocks change has 23 or 25 hours. A row at the start or end of the period covers only the part inside it: with one row per month, usually part of a month. Calls outside visitors' questions are stored per hour in UTC, so in a time zone offset by a half or quarter hour (India, Nepal) up to that much of them can land in the row before. With the console in Italian the file uses semicolons and decimal commas, as Excel in Italian expects.
+**Export** (next to the period buttons; on a phone, the icon beside the title) downloads the period's figures as a spreadsheet (CSV), one row per day: conversations, handed to a person, resolved by the assistant, questions and failed ones (a question stopped by a paused widget is not a failure), tokens in and out, and the estimated cost when your models have prices. For other rows, open **Usage and performance**, choose **One row per hour**, **day** or **month** and **For the whole organization**, **Per assistant**, **Per widget** or **Per AI model**, then **Export**. Tokens include the model calls outside visitors' questions (topic analyses, reply drafts, quality tests, previews), which belong to no assistant or widget: split that way, they are in a row without a name. Hours cover at most 31 days: for 90 days choose one row per day or per month. Days follow your computer's time zone, so a day when the clocks change has 23 or 25 hours. A row at the start or end of the period covers only the part inside it: with one row per month, usually part of a month. Calls outside visitors' questions are stored per hour in UTC, so in a time zone offset by a half or quarter hour (India, Nepal) up to that much of them can land in the row before. With the console in Italian the file uses semicolons and decimal commas, as Excel in Italian expects.
 
 ### Health and forecast
 
@@ -524,6 +524,8 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 ### Export
 
+On a phone both formats open from the **Export** icon beside the title.
+
 **Export last 30 days (CSV)** downloads the messages of the last 30 days for a spreadsheet, one per row (conversation, visitor, when, who wrote it, message, rating and comment). **Export last 30 days (NDJSON)** downloads every conversation of the last 30 days in a technical format (one per line). Both contain personal data: keep them safe, delete them when done. Exports are recorded in the **Audit log**.
 
 **What you should see.** Recent conversations with titles that make sense; few "error" badges.
@@ -790,7 +792,7 @@ Copies sent elsewhere (a help desk, an export) are not reached: erase them there
 
 **What it is for.** A record of every change made through the console or the admin interface, every conversation export and erasure, every console sign-in and refused sign-in. Entries cannot be edited or deleted; they are kept 400 days by default (a server setting). Only **Owner** and **Admin** see it.
 
-The table shows **When**, **Action**, **What** (the name or id of what changed) and **By**; **not done** marks a refused attempt. **Details** opens the entry with the IP address and, under **Technical details**, everything recorded (secrets hidden). Type the name or the id of what was changed (for example `wgt_…`) in the search box, or narrow the list with **What was changed** (a kind of change, or **Everything**), **From** and **To**; on a phone these three are under **Filters**.
+The table shows **When**, **Action**, **What** (the name or id of what changed) and **By**; **not done** marks a refused attempt. **Details** opens the entry with the IP address and, under **Technical details**, everything recorded (secrets hidden). Narrow the list with **What was changed** (a kind of change, or **Everything**), **From** and **To**, or type the id of what was changed (for example `wgt_…`) in the search box.
 
 Use it to find who changed an assistant and when, to check exports and erasures, or to see what changed just before a problem began. Reading a conversation is not recorded: only changes, exports and erasures.
 
