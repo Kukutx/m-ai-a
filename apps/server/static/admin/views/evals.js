@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, helpLine, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
+import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -547,7 +548,7 @@ function notAnswered(r) {
 }
 
 async function evalRunDialog(runId) {
-  const run = await api("GET", `/eval-runs/${runId}`);
+  const [run] = await Promise.all([api("GET", `/eval-runs/${runId}`), loadMarkdown()]);
   const failedFirst = [...run.results].sort((a, b) => Number(a.passed) - Number(b.passed));
   const change = (r) => {
     if (!r.previous) return null;
@@ -604,7 +605,7 @@ async function evalRunDialog(runId) {
                 h("div", { class: "row" }, h("span", { class: `badge ${r.passed ? "ok" : "bad"}`, text: r.passed ? tx("pass") : tx("fail") }), h("strong", { dir: "auto", text: r.question }), change(r)),
                 r.error
                   ? h("div", { class: "small bad", style: "margin-top:4px" }, tx("This question failed with an error."), technicalDetails(r.error))
-                  : h("div", { class: "small clamp", dir: "auto", style: "margin-top:4px", text: r.answer }),
+                  : h("div", { class: "small clamp", dir: "auto", style: "margin-top:4px", text: plainAnswer(r.answer) }),
                 h(
                   "div",
                   { class: "row small", style: "margin-top:4px" },

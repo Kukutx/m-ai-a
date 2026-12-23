@@ -17,6 +17,32 @@ import { plainAnswer } from "../static/admin/lib/markdown.js";
 const views = join(import.meta.dirname, "..", "static", "admin", "views");
 const sources = readdirSync(views).filter((f) => f.endsWith(".js")).map((f) => [f, readFileSync(join(views, f), "utf8")] as const);
 
+describe("an answer in plain words", () => {
+  it("has no signs of Markdown and no source's [n]; masked words stay", () => {
+    expect(plainAnswer("## Hours\n\nSee the **office page**: [Book here](https://www.example.org/book) [1], or write to [email].", md)).toBe("Hours\n\nSee the office page: Book here, or write to [email].");
+    expect(plainAnswer(null, md)).toBe("");
+  });
+
+  it("has no mark or address left open where the piece was cut", () => {
+    expect(plainAnswer("See the **office pa", md)).toBe("See the office pa");
+    expect(plainAnswer("See the **office pa…", md)).toBe("See the office pa…");
+    expect(plainAnswer("Book [on the page](https://www.example.org/bo", md)).toBe("Book on the page");
+    // Not a mark: nothing is taken away.
+    expect(plainAnswer("2 ** 3 is 8", md)).toBe("2 ** 3 is 8");
+  });
+
+  it("is as written without the widget's renderer", () => {
+    expect(plainAnswer("**Hours** [1]", null)).toBe("**Hours** [1]");
+    expect(plainAnswer(undefined, null)).toBe("");
+  });
+
+  it("is what every list of answers shows", () => {
+    // Text put on the page straight from an answer, not through plainAnswer or answerNode.
+    const raw = sources.flatMap(([file, text]) => [...text.matchAll(/\btext: (?:maskedText\()?(?:\w+)\.answer\b/g)].map((m) => `${file}: ${m[0]}`));
+    expect(raw).toEqual([]);
+  });
+});
+
 describe("what the console says of the server", () => {
   it("an upload carries at most what the server accepts: files, bytes in all, bytes of one file", () => {
     const text = sources.find(([f]) => f === "knowledge.js")![1];

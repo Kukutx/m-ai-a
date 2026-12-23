@@ -270,3 +270,46 @@ for (const [what, field, path, saved, none] of [
     }
   });
 
+const MARKDOWN = "## Opening hours\n\nBook on the **office page**: [Book here](https://www.example.org/book) [1].\n\n- Monday\n- Thursday [2]";
+const PLAIN = /^Opening hours\s+Book on the office page: Book here\.\s+- Monday\s+- Thursday$/;
+
+test("a piece of an answer reads in plain words: Insights, the verified answers, a test run", async ({ page, request }) => {
+  const insights = await (await request.get("/v1/admin/insights?days=7", { headers: headers() })).json();
+  const at = "2026-12-20T08:00:00Z";
+  const question = `Can I book online ${stamp()}?`;
+  await page.route("**/v1/admin/insights?*", (route) => route.fulfill({ json: { ...insights, quotesWithheld: undefined, downvoted: [{ conversationId: "c-1", messageId: "m-1", question, answer: MARKDOWN, comment: null, createdAt: at }] } }));
+  const source = await api(request, "POST", "/sources", { name: `Answers ${stamp()}`, type: "answers" });
+  try {
+    await api(request, "PUT", `/sources/${source.id}/answers`, { question, answer: MARKDOWN });
+    await signIn(page);
+    await openPage(page, "insights");
+    await expect(shown(page).locator('[data-rated="m-1"] .muted.clamp')).toHaveText(PLAIN);
+
+    await openPage(page, "knowledge");
+    await shown(page).locator("tr", { hasText: source.name }).getByRole("button", { name: "Answers", exact: true }).click();
+    const listed = page.locator("dialog[open] tbody tr", { hasText: question }).locator(".small.clamp");
+    await expect(listed).toHaveText(PLAIN);
+    expect(await listed.getAttribute("title")).toMatch(PLAIN);
+    // Edit has the answer as written: its Markdown is what the person changes.
+    await page.locator("dialog[open] tbody tr", { hasText: question }).getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page.locator("dialog[open]").getByRole("textbox", { name: "Answer", exact: true })).toHaveValue(MARKDOWN);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    // A test run's results.
+    const suite = await api(request, "POST", "/evals", { name: `Run ${stamp()}`, assistantId: (await api(request, "GET", "/assistants"))[0].id });
+    const run = { id: "run_e2e", suiteId: suite.id, assistantId: suite.assistantId, assistantVersion: 1, status: "completed", passed: 1, total: 1, score: 1, inputTokens: 0, outputTokens: 0, createdAt: at, previousRunId: null, results: [{ caseId: "case_1", question, answer: MARKDOWN, citations: [], outcome: "answer", guardrail: null, passed: true, score: 1, checks: [], latencyMs: 10, inputTokens: 0, outputTokens: 0, error: null, previous: null }] };
+    try {
+      await page.route("**/v1/admin/eval-runs/run_e2e", (route) => route.fulfill({ json: run }));
+      await page.route(`**/v1/admin/evals/${suite.id}/runs*`, (route) => route.fulfill({ json: { items: [run] } }));
+      await page.evaluate((id) => (location.hash = `#/evals/${id}`), suite.id);
+      await page.getByRole("button", { name: "Results", exact: true }).first().click();
+      await expect(asked(page).locator('[data-id="case_1"] .small.clamp')).toHaveText(PLAIN);
+    } finally {
+      await api(request, "DELETE", `/evals/${suite.id}`);
+    }
+  } finally {
+    await api(request, "DELETE", `/sources/${source.id}`);
+  }
+});
+

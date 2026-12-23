@@ -17,6 +17,8 @@
 - **Classic console: a long e-mail address or organization name no longer widens the sign-in page on a phone**, in «Check
   your e-mail», on the page of a set-password link and where the organization is chosen; nor do the password's rules
   and fields with large text on a small one.
+- **Classic console: a piece of an answer reads in plain words**, without the signs of its Markdown: answers rated not
+  helpful in Insights, the list of verified answers, the question before replacing one, the results of a test run.
 
 ## Per i clienti
 
@@ -32,3 +34,5 @@
   vengono letti: un messaggio dice poi com'è andata, e resta finché non lo si chiude se qualche file non è stato letto.
 - **Pulsante «Predefinito» dei colori:** se non cambia nulla, non resta più l'avviso «Modifiche non salvate».
 - **Accesso dal telefono:** un indirizzo e-mail lungo non allarga più la pagina.
+- **Risposte in parole semplici** in Analisi, nelle risposte verificate e nei risultati dei test, senza i segni di
+  formattazione.
