@@ -37,6 +37,19 @@ describe("the questions offered before anything is asked", () => {
     }
   });
 
+  it("have the part the search finds by itself too, but for the few whose words say something else", () => {
+    const apart: string[] = [];
+    for (const s of STARTERS.filter((x) => x.page !== "*"))
+      for (const lang of ["it", "en"] as const) {
+        const found = searchGuide(guide, s.text[lang]!, lang, { page: s.page }).slice(0, 3).map((h) => h.section.id);
+        if (!found.includes(s.part[lang])) apart.push(s.text[lang]!);
+      }
+    expect(apart.sort()).toEqual([
+      "Che cosa mostrano questi numeri?", "How long are conversations kept?", "Perché non posso rispondere?",
+      "What do these numbers show?", "Why can't I reply?", "Why does the assistant still give old information?",
+    ]);
+  });
+
   it("ask only for what the role can do, and speak English to a console in a language they are not written in", () => {
     expect(startersFor("inbox", "it", who("agent"))).toEqual(["Come rispondo a una richiesta?", "Come ricevo un avviso quando arriva una richiesta?", "Come passo una richiesta a un altro ufficio?"]);
     expect(startersFor("inbox", "it", who("editor"))[0]).toBe("Perché non posso rispondere?");
