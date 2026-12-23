@@ -19,6 +19,7 @@
 - **Conversations in a window of 900 to 1100 px fits its card, with whole dates**: the time goes under the date where every
   column has no room. In 1.0.56 the end of the date came out again to the right of «…». Any list that still scrolls under
   its actions now has them at the very edge of the card, head included, with nothing showing beyond them.
+- **Overview on a phone: a long name in «Health and forecast»** goes on to the next line instead of past the card.
 - **Quick replies, Knowledge's search glossary, a test set's «Run» and the general hours say in one line what they are
   for**, the rest behind «?».
 
