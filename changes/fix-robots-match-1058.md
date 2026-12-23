@@ -1,6 +1,6 @@
 ### Fixes
 
-- Matching one address with a site's robots.txt reads at most 20 million characters. Past that (ten thousand rules with a `*`
-  and an address of over 2,000 characters) the address counts as closed.
+- Matching one address with a site's robots.txt has an upper bound: the characters of its rules with a `*` times those of the
+  address, at most 400 million (50 KiB of such rules and an address of 7,800 characters). Past it the address counts as closed.
 
 ## Per i clienti
