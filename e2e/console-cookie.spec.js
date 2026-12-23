@@ -8,6 +8,7 @@
 // there, and none of it ends up in the page; a late refusal of a request sent before the tab found that session ends
 // nothing. "Sign in again" closed with Esc after the session ended asks again at the next refused request, and what was
 // typed stays.
+import { randomUUID } from "node:crypto";
 import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, fromSources, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -53,7 +54,7 @@ async function tryNewConsole(page) {
  * names them by their address, which tells two of them apart.
  */
 async function editorWithPassword(request, baseURL) {
-  const email = `cookie-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+  const email = `cookie-${randomUUID()}@example.com`;
   const res = await admin(request, "POST", "/users", { email, role: "editor" });
   expect(res.status(), await res.text()).toBe(201);
   const link = await (await admin(request, "POST", `/users/${(await res.json()).id}/password-link`, { purpose: "invite", send: false })).json();
