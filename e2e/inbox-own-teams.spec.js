@@ -341,5 +341,7 @@ test("the panel of the views: beside them the offices start at the same height, 
     });
     if (beside) expect([Math.round(at.teams.top - at.views.top), at.line], `${width} px`).toEqual([0, 0]);
     else expect([at.teams.top > at.views.bottom, at.line > 0], `${width} px`).toEqual([true, true]);
+    await page.keyboard.press("Escape");
+    await expect(shown.locator(".ib-rail")).toBeHidden();
   }
 });
