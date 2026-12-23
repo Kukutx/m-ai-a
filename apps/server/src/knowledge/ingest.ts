@@ -11,8 +11,8 @@ import { sha256Hex } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
-import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { extractDocument, readLlmsTxt, UnsupportedDocumentError } from "./extract.js";
+import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, pauses, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
 import { blockedBy, conditionalHeaders, safeFetch } from "./safeFetch.js";
@@ -1209,7 +1209,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         // llms.txt: a markdown index of the pages that matter, often with .md versions.
         const res = await safeFetch(source.url!, { ...fetchOpts, accept: "text/markdown,text/plain,*/*;q=0.5" });
         if (res.status >= 400) throw new SyncFailure(`llms.txt HTTP ${res.status}`, { code: "http_status", params: { status: res.status, url: res.url } });
-        const listedPages = parseLlmsTxt(res.body, res.url);
+        const listedPages = await readLlmsTxt(res.body, res.url);
         pages = listedPages.slice(0, source.max_pages);
         if (listedPages.length > pages.length) pageLimit("llms.txt");
       } else {
@@ -1718,6 +1718,7 @@ async function collectSitemapUrls(
   const urls: string[] = [];
   const listed = new Set<string>();
   const pending = [root];
+  const pause = pauses();
   const visited = new Set<string>();
   let more = false;
   while (pending.length && !more) {
@@ -1740,6 +1741,8 @@ async function collectSitemapUrls(
     }
     pending.push(...parsed.sitemaps);
     for (const u of parsed.urls) {
+      const turn = pause();
+      if (turn) await turn;
       if (listed.has(u) || (accept && !accept(u))) continue;
       if (urls.length >= max) {
         more = true;

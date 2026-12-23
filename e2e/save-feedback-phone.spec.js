@@ -2,7 +2,7 @@
 // rest; every control there is big enough for a finger; nothing is wider than the screen; a long page form keeps Save at
 // the bottom of the screen, in one row with its state, and an error there takes a third of the screen at most. The rows of
 // every list: rows-phone.spec.js.
-import { allowConsoleError, expect, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openCategory, seed, signIn, test } from "./helpers.js";
 import { goTo, openCards, openRow } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -73,7 +73,7 @@ test("a widget's window on a phone: its title, its parts and its fields start to
   await goTo(page, "widgets");
   await (await openRow(shown(page).locator("tbody tr").first())).getByRole("button", { name: /^Edit/ }).click();
   const dlg = page.locator("dialog[open]");
-  await dlg.getByRole("tab", { name: "Texts for visitors" }).click();
+  await openCategory(page, "Texts for visitors");
   const choices = dlg.locator("label.choice:visible");
   await expect(choices.first()).toBeVisible();
   const at = await choices.evaluateAll((all) => all.map((el) => ({ width: el.querySelector("input").getBoundingClientRect().width, words: el.querySelector("span").getBoundingClientRect().left })));

@@ -545,6 +545,17 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect(r.body.error.details.organizations.map((o: { name: string }) => o.name).sort()).toEqual(["Acme", "Beta"]);
       const again = await signIn(email, PW);
       expect(again.body.error.details.organizations.map((o: { id: string }) => o.id).sort()).toEqual([t.tenantId, beta].sort());
+      // One that still has the setup's name is named as the console is; two that would read the same keep their own.
+      const names = async () => (await signIn(email, PW)).body.error.details.organizations.map((o: { name: string }) => o.name).sort();
+      await t.sql`UPDATE tenants SET name = 'Default' WHERE id = ${t.tenantId}`;
+      try {
+        expect(await names()).toEqual(["Beta", "M-AI-A"]);
+        await t.sql`UPDATE tenants SET name = 'M-AI-A' WHERE id = ${beta}`;
+        expect(await names()).toEqual(["Default", "M-AI-A"]);
+      } finally {
+        await t.sql`UPDATE tenants SET name = 'Acme' WHERE id = ${t.tenantId}`;
+        await t.sql`UPDATE tenants SET name = 'Beta' WHERE id = ${beta}`;
+      }
       expect(JSON.stringify((await signIn(email, "no password of theirs at all 42")).body)).not.toContain("Beta");
       expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "done", user: { id: b.id } });
       // Where one of the accounts has a second factor, the password alone learns nothing about the organizations, not

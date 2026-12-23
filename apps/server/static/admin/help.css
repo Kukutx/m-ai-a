@@ -45,7 +45,17 @@
 .whats-new>.icon{flex:none;color:var(--accent)}
 .whats-new>p{flex:1 1 16rem;margin:0;min-width:0}
 .whats-new>.btn{flex:none}
-@media (max-width:600px){.whats-new{margin:var(--space-2) var(--space-3) 0}}
+/* On a phone (1.0.57) it is as low as its words: the icon beside them, the way to the notes after the last one, × in the
+   corner; a finger finds both buttons in the room around them. */
+@media (max-width:760px){
+  .whats-new{position:relative;display:block;margin:var(--space-2) var(--main-pad-x) 0;padding:10px 48px 10px 40px}
+  .whats-new>.icon{position:absolute;inset-inline-start:10px;top:calc(10px + .5lh - .5em)}
+  .whats-new>p{display:inline}
+  .whats-new>p::after{content:" "}
+  .whats-new>.btn:not(.icon-btn){position:relative;min-height:0;padding:0;border-width:0;background:none;color:var(--accent);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:.2em}
+  .whats-new>.btn:not(.icon-btn)::after{content:"";position:absolute;inset:-12px -10px}
+  .whats-new>.icon-btn{position:absolute;inset-inline-end:0;top:0;width:44px;height:44px}
+}
 
 .notes-dialog .notes-version+.notes-version{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--border)}
 .notes-dialog h3{margin:0 0 var(--space-2)}
