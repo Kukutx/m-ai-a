@@ -34,7 +34,7 @@ const LACKING: Record<string, readonly string[]> = {
     "Riguardo ai tempi di rilascio, le fonti non danno indicazioni [1].",
     "Non ho informazioni specifiche sul rimborso [1].",
     "Il documento [1] non specifica il numero di copie.",
-    "Non risultano informazioni sul parcheggio [1], ti consiglio di chiamare il numero 035 1234567.",
+    "Non risultano informazioni sul parcheggio [1], ti consiglio di chiamare il numero 0555 0101.",
     "Mi dispiace, non conosco il calendario delle vacanze.",
     "Non ho l'elenco dei documenti richiesti.",
     "Non so dirle quanto costa il duplicato [1].",
@@ -295,12 +295,252 @@ const ANSWERING: Record<string, readonly string[]> = {
   ],
 };
 
+/** The lack is the answer: no price since it is free, no deadline since it is always open, no booking since anybody walks in; in one sentence or two. */
+const NOTHING_TO_NAME: Record<string, readonly string[]> = {
+  it: [
+    "La pagina non indica un termine: la richiesta si può fare in qualsiasi momento [1].",
+    "Le fonti non riportano un prezzo perché l'ingresso alla mostra è libero [1].",
+    "Nelle fonti non è indicata alcuna tariffa, dato che il prestito dei libri non costa nulla [2].",
+    "Non ho trovato una scadenza: puoi iscriverti durante tutto l'anno scolastico [1].",
+    "Il sito non parla di prenotazione, perché allo sportello si va senza appuntamento [1].",
+    "La pagina non indica un'età minima: il servizio è aperto a tutti [1].",
+    "Le fonti non menzionano un numero massimo di partecipanti, chiunque può assistere alla seduta [2].",
+    "Le fonti non indicano un modulo: basta una telefonata allo 0555 0101 [1].",
+    "Le fonti non riportano spese di spedizione, quindi la spedizione è gratis [1].",
+    "Non risulta indicato un costo: la visita guidata è offerta dal museo [1].",
+    "La pagina non riporta un termine per il rinnovo, poiché la tessera non scade [1].",
+    "Le fonti non indicano un prezzo per la visita. L'ingresso è libero [1].",
+    "La pagina non riporta una scadenza per la domanda. Si può presentare tutto l'anno [1].",
+    "Non ho trovato un modulo per la segnalazione. Basta scrivere a urp@example.org [1].",
+  ],
+  en: [
+    "The page doesn't list a closing date: you can apply whenever you like [1].",
+    "The sources don't give a price, because admission is free [2].",
+    "I couldn't find a booking form, since you can simply walk in [1].",
+    "The sources do not mention an age limit, so anybody can join [1].",
+    "The page does not give opening hours because the park never closes [1].",
+    "The sources don't state an expiry date; the card is valid for life [1].",
+    "The sources do not mention a fee. The service is free [1].",
+    "I couldn't find a deadline. Applications are accepted all year round [1].",
+  ],
+  de: [
+    "Die Quellen nennen keinen Preis, weil der Eintritt frei ist [1].",
+    "Auf der Seite ist keine Frist angegeben: Sie können den Antrag das ganze Jahr über stellen [1].",
+    "Ich habe kein Formular gefunden, da ein Anruf genügt [2].",
+    "Die Quellen nennen keine Gebühr. Der Service ist kostenlos [1].",
+  ],
+  fr: [
+    "Les sources n'indiquent pas de tarif, car l'entrée est gratuite [1].",
+    "La page ne mentionne pas de date limite : la demande peut être faite à tout moment [1].",
+    "Je n'ai pas trouvé de formulaire, puisqu'il suffit d'appeler le 0555 0101 [1].",
+    "Les sources n'indiquent pas de date limite. Les inscriptions sont ouvertes toute l'année [1].",
+  ],
+  es: [
+    "Las fuentes no indican ningún precio porque la entrada es gratuita [1].",
+    "La página no menciona un plazo: puede solicitarlo en cualquier momento [1].",
+    "No he encontrado un límite de edad, ya que el taller está abierto a todos [1].",
+    "Las fuentes no mencionan una tasa. El servicio es gratuito [1].",
+  ],
+  pt: [
+    "As fontes não indicam um preço, porque a entrada é gratuita [1].",
+    "A página não refere um prazo: pode fazer o pedido em qualquer altura [1].",
+    "Não encontrei um limite de idade, pois a atividade é aberta a todos [1].",
+    "As fontes não indicam um prazo. As inscrições estão abertas todo o ano [1].",
+  ],
+  ro: [
+    "Sursele nu indică un preț, deoarece intrarea este gratuită [1].",
+    "Pagina nu menționează un termen: cererea se poate depune oricând [1].",
+  ],
+  sl: [
+    "Viri ne navajajo cene, ker je vstop brezplačen [1].",
+    "Stran ne navaja roka: vlogo lahko oddate kadar koli [1].",
+  ],
+  sq: [
+    "Burimet nuk tregojnë një çmim, sepse hyrja është falas [1].",
+    "Faqja nuk përmend një afat: kërkesa mund të bëhet në çdo kohë [1].",
+  ],
+  uk: [
+    "У джерелах не вказано ціну, бо вхід безкоштовний [1].",
+    "На сторінці не вказано термін: заяву можна подати будь-коли [1].",
+  ],
+  ar: [
+    "لا تذكر المصادر أي سعر لأن الدخول مجاني [1].",
+    "لا تذكر الصفحة موعدا نهائيا: يمكن تقديم الطلب في أي وقت [1].",
+  ],
+  ja: [
+    "資料には料金の記載がありません。入場は無料です[1]。",
+    "ページには締切が記載されておらず、申請はいつでもできます[1]。",
+  ],
+  zh: [
+    "资料中没有写明费用，因为入场免费[1]。",
+    "页面没有提到截止日期：您可以随时申请[1]。",
+  ],
+};
+
+/** The same words about something else, or only for some: what was asked is still missing. */
+const STILL_LACKING: Record<string, readonly string[]> = {
+  it: [
+    "Le fonti non indicano il costo per chi abita fuori dal comune; per i residenti il servizio è gratuito [1].",
+    "La pagina non riporta gli orari estivi: in inverno lo sportello è sempre aperto al mattino [1].",
+    "Non ho trovato la scadenza per i nuovi iscritti; i rinnovi si possono fare tutto l'anno [2].",
+    "Le fonti non dicono quanto costa il duplicato; la prima tessera è gratuita [1].",
+    "Le fonti non specificano se serve la prenotazione per i gruppi. I singoli visitatori entrano liberamente [1].",
+    "La pagina non indica il prezzo della mensa. L'iscrizione è gratuita e si fa online [1].",
+    "Non ho informazioni sulla durata del permesso; la domanda si presenta in qualsiasi momento [1].",
+    "Le fonti non riportano l'importo della multa, ma puoi pagarla in qualsiasi momento online [2].",
+    "Sul sito non è indicato quanti posti ci sono: il corso è aperto a tutti i residenti [1].",
+    "Le fonti non spiegano come disdire l'abbonamento; dicono solo che è valido sempre, anche nei festivi [1].",
+    "Non trovo il costo del parcheggio, che è gratuito solo per i disabili [1].",
+    "Le fonti non indicano quali documenti portare: chiunque può chiedere informazioni allo 0555 0101 [1].",
+    "La pagina non riporta la data di apertura delle iscrizioni; ricorda che l'iscrizione è gratuita [1].",
+    "Le fonti non precisano il numero massimo di libri. Il prestito è gratuito e dura 30 giorni [1].",
+    "Le fonti non indicano un costo, ma il servizio non è gratuito [1].",
+    "Le fonti non indicano una scadenza; l'iscrizione è gratuita [1].",
+    "Le fonti non indicano un costo: il servizio è gratuito solo per i residenti [1].",
+    "Le fonti non dicono se la tua domanda va firmata [1].",
+    "Non trovo come cambiare il tuo indirizzo; la pagina [1] spiega solo come registrarsi.",
+  ],
+  en: [
+    "The sources don't say what it costs for non-residents; it is free for residents [1].",
+    "I couldn't find the summer hours. You can write to the office at any time [1].",
+    "The page does not say how to cancel; joining is free and open to everyone [1].",
+    "The sources do not state the deadline for this year. Last year applications were open all year [2].",
+    "I don't have information about parking for coaches; car parking is free after 6 pm [1].",
+    "The sources don't say how long approval takes, but you can apply at any time online [1].",
+    "The sources don't mention a fee; the service is free only for residents [1].",
+    "The sources don't say whether your application must be signed [1].",
+    "I don't have the opening hours of the pool; the page [1] only gives the prices.",
+    "I don't know whether your children can use the pool; the page only gives the hours [1].",
+  ],
+  de: [
+    "Die Quellen nennen den Preis für Auswärtige nicht; für Einwohner ist der Kurs kostenlos [1].",
+    "Zur Bearbeitungsdauer habe ich nichts gefunden. Den Antrag können Sie jederzeit online stellen [1].",
+    "Ich weiß nicht, ob Ihr Hund mitdarf; die Seite nennt nur die Öffnungszeiten [1].",
+    "Die Quellen nennen keine Kosten; kostenlos ist der Kurs nur für Einwohner [1].",
+  ],
+  fr: [
+    "Les sources n'indiquent pas le tarif pour les non-résidents ; l'accès est gratuit pour les habitants [1].",
+    "La page ne précise pas la durée du traitement. Vous pouvez déposer la demande à tout moment [1].",
+    "Je n'ai pas trouvé les horaires d'été, mais le parc est ouvert toute l'année [2].",
+  ],
+  es: [
+    "Las fuentes no indican el precio para no residentes; para los vecinos es gratis [1].",
+    "La página no dice cuánto tarda el trámite. La solicitud se puede presentar todo el año [1].",
+    "No he encontrado los horarios de verano, pero la inscripción está siempre abierta en la web [1].",
+  ],
+  pt: [
+    "As fontes não indicam o preço para não residentes; para os residentes é gratuito [1].",
+    "A página não diz quanto tempo demora. O pedido pode ser feito durante todo o ano [1].",
+    "Não encontrei o horário de verão, mas a inscrição está sempre aberta no site [2].",
+  ],
+  ro: [
+    "Sursele nu indică prețul pentru nerezidenți; pentru locuitori serviciul este gratuit [1].",
+    "Pagina nu precizează cât durează. Cererea se poate depune tot anul [1].",
+  ],
+  sl: [
+    "Viri ne navajajo cene za nerezidente; za občane je storitev brezplačna [1].",
+    "Stran ne pove, koliko časa traja postopek. Vlogo lahko oddate vse leto [1].",
+  ],
+  sq: [
+    "Burimet nuk tregojnë çmimin për jorezidentët; për banorët shërbimi është falas [1].",
+    "Faqja nuk tregon sa zgjat procedura. Kërkesa mund të bëhet gjatë gjithë vitit [1].",
+  ],
+  uk: [
+    "У джерелах не вказано ціну для нерезидентів; для мешканців послуга безкоштовна [1].",
+    "На сторінці не вказано, скільки триває розгляд. Заяву можна подати протягом усього року [1].",
+  ],
+  ar: [
+    "لا تذكر المصادر السعر لغير المقيمين؛ الخدمة مجانية للسكان [1].",
+    "لا تذكر الصفحة مدة المعالجة. يمكن تقديم الطلب طوال السنة [1].",
+  ],
+  ja: [
+    "資料には市外の方の料金は記載されていません。市民は無料です[1]。",
+  ],
+  zh: [
+    "资料中没有说明非本地居民的费用；本地居民免费[1]。",
+    "页面没有说明办理需要多长时间。全年都可以申请[1]。",
+  ],
+};
+
+/** The visitor's own case, or something to do for them: no page can hold it. */
+const OWN_CASE: Record<string, readonly string[]> = {
+  it: [
+    "Non posso sapere se il tuo pagamento è arrivato: lo vedi nell'area personale [1].",
+    "Non ho accesso alla tua prenotazione; puoi controllarla dal link nella mail di conferma [1].",
+    "Non so a che punto è la tua domanda, ma puoi seguirla nel portale con lo SPID [1].",
+    "Non sono in grado di dirti quando arriverà il tuo pacco: segui la spedizione dal tuo account [2].",
+    "Mi dispiace, non posso annullare io l'appuntamento: puoi farlo dal link nel messaggio di conferma [1].",
+    "Non posso prenotare per te. Usa il calendario online [1].",
+    "Non ho la possibilità di prenotare per te: la prenotazione si fa online [1].",
+  ],
+  en: [
+    "I can't see whether your application was accepted; you can check it in your account [1].",
+    "I don't have access to your order, but you can track it from your profile [1].",
+    "I'm not able to tell you when your parcel will arrive: the tracking page shows it [1].",
+    "I don't know the status of your request. You can follow it in the portal [2].",
+    "I don't have the ability to book for you; use the online calendar [1].",
+  ],
+  de: [
+    "Ich kann nicht sehen, ob Ihr Antrag angenommen wurde; den Stand finden Sie im Kundenkonto [1].",
+    "Ich weiß nicht, wo Ihr Paket ist. Sie können es in Ihrem Konto verfolgen [1].",
+  ],
+  fr: [
+    "Je ne peux pas savoir si votre dossier a été accepté ; consultez votre espace personnel [1].",
+    "Je n'ai pas accès à votre commande, mais vous pouvez la suivre dans votre compte [1].",
+  ],
+  es: [
+    "No puedo saber si su solicitud ha sido aceptada; puede consultarlo en su área personal [1].",
+    "No sé cuándo llegará su paquete. Puede seguirlo desde su cuenta [1].",
+    "No tengo la posibilidad de reservar por usted; use el calendario en línea [1].",
+  ],
+  pt: [
+    "Não consigo saber se o seu pedido foi aceite; pode consultar o estado na área pessoal [1].",
+    "Não tenho acesso à sua encomenda, mas pode segui-la na sua conta [1].",
+    "Não tenho a possibilidade de marcar por si; use o calendário [1].",
+  ],
+  ro: [
+    "Nu știu dacă cererea dumneavoastră a fost aprobată; puteți verifica în contul dumneavoastră [1].",
+    "Nu pot spune când ajunge comanda dvs., dar o puteți urmări în cont [1].",
+  ],
+  sl: [
+    "Ne vem, ali je vaša vloga odobrena; stanje vidite v svojem računu [1].",
+    "Nimam dostopa do vašega računa [1].",
+  ],
+  sq: [
+    "Nuk e di nëse kërkesa juaj është pranuar; mund ta shihni në llogarinë tuaj [1].",
+  ],
+  uk: [
+    "Я не знаю, чи вашу заяву прийнято; стан видно в особистому кабінеті [1].",
+    "Я не маю доступу до вашого облікового запису [1].",
+  ],
+  ar: [
+    "لا أعرف ما إذا كان طلبك قد قبل؛ يمكنك متابعته من حسابك [1].",
+  ],
+  ja: [
+    "お客様の申請の状況はわかりかねます。マイページでご確認ください[1]。",
+  ],
+  zh: [
+    "我不知道您的申请是否已通过，您可以在个人中心查看[1]。",
+  ],
+};
+
 const each = (by: Record<string, readonly string[]>) => Object.entries(by).flatMap(([language, texts]) => texts.map((text) => ({ language, text })));
 
 describe("an answer whose opening says that its sources lack what was asked", () => {
   it.each(each(LACKING))("is one in $language: $text", ({ language, text }) => expect(saysSourcesLack(text, language)).toBe(true));
   it.each(each(ANSWERING))("is not one in $language: $text", ({ language, text }) => expect(saysSourcesLack(text, language)).toBe(false));
 
+  it.each(each(NOTHING_TO_NAME))("is not one when there is nothing to name, in $language: $text", ({ language, text }) => expect(saysSourcesLack(text, language)).toBe(false));
+  it.each(each(STILL_LACKING))("is one when that is said of something else, in $language: $text", ({ language, text }) => expect(saysSourcesLack(text, language)).toBe(true));
+  it.each(each(OWN_CASE))("is not one about the visitor's own case, in $language: $text", ({ language, text }) => expect(saysSourcesLack(text, language)).toBe(false));
+
+  it("is read in the start of a sentence only, however long it is", () => {
+    // What it costs must not grow with a sentence that never ends.
+    const lack = "le fonti non indicano la data di apertura [1]";
+    expect(saysSourcesLack(`${"poi ".repeat(20)}${lack}`, "it")).toBe(true);
+    expect(saysSourcesLack(`${"poi ".repeat(200)}${lack}`, "it")).toBe(false);
+    expect(saysSourcesLack(`Le fonti non indicano un costo. ${"Poi ".repeat(200)}il servizio è gratuito [1].`, "it")).toBe(true);
+  });
   it("is read after a title, a greeting, an apology and the question said again, and nowhere else", () => {
     expect(saysSourcesLack("**Orari**\nBuongiorno! Mi dispiace per il disagio.\nNon ho trovato gli orari [1].", "it")).toBe(true);
     expect(saysSourcesLack("Il costo? Le fonti non lo indicano [1].", "it")).toBe(true);

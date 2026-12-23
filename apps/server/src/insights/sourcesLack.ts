@@ -4,7 +4,8 @@ import { sentenceEnds } from "../knowledge/excerpt.js";
  * Whether an answer opens by saying that its sources lack what was asked («Le fonti non indicano come fare domanda; la
  * pagina [1] dice a chi è rivolto il servizio»), although it cites a page beside that. Only its first sentence is read,
  * after a title and a greeting or an apology: an answer that gives what was asked and adds that one detail is missing,
- * or whom to ask for other cases, is an answer. Read in the languages the server speaks; when in doubt it is false.
+ * or whom to ask for other cases, is an answer; so is one where nothing is there to name («non indicano un costo: il
+ * servizio è gratuito»), which the next sentence may say. Read in the languages the server speaks; when in doubt it is false.
  *
  * An answer can be negative too («No appointment is needed», «The card does not show the address»), so for each language:
  * - the SOURCES an assistant speaks of («fonti», «sources») may lack anything; a PAGE or the site must not *say* it, or
@@ -116,7 +117,7 @@ const LACKS: Readonly<Record<string, RegExp>> = {
     `\\bnon (?:c'è|ci sono|esist\\w+|risulta|risultano|compa\\w+|sono (?:disponibili|presenti|riportate|indicate|fornite))(?: \\w+)?? ${IT.info}\\w*\\b(?! (?:da|aggiuntiv\\w+ da)\\b)`,
     `\\bnessun\\w* (?:\\w+ )?${IT.info}\\w* (?:su|sul\\w*|riguard\\w+|in merito|relativ\\w+|circa|a proposito)\\b`,
     `\\bmanca(?:no)? (?:\\w+[' ])?(?:\\w+ )?${IT.info}`,
-    "\\bnon (?:conosco|ho (?:il|lo|la|i|gli|le|l'|un|una|quest[aoie]?)\\b)",
+    "\\bnon (?:conosco|ho (?:il|lo|la|i|gli|le|l'|un|una|quest[aoie]?)\\b(?! ?(?:possibilità|facoltà|accesso|controllo)\\b))",
     "\\bnon (?:so|saprei)\\b(?!~\\b(?:intend|riferi|cerch|vuo[il]|serv[ei]))",
     `\\bnon (?:posso|possiamo|riesco a|sono in grado di) (?:\\w+ )?(?:dir|conferma|risponder|indicar|precisar)\\w*(?: con \\w+)?(?:$| ${IT.ask})`,
     `\\bnon (?:ho|abbiamo) (?:\\w+mente )?(?:trovato|individuato|reperito|rintracciato|(?:\\w+ ){0,2}?(?:${IT.info}|dati\\b|elementi\\b))`,
@@ -132,11 +133,11 @@ const LACKS: Readonly<Record<string, RegExp>> = {
     `(?<!\\b(?:on|in) (?:the|your|a|this)\\b[^.]*)\\b(?:is|are)(?: not|n't) (?:\\w+ )?(?:specified|mentioned|stated|spelled out|indicated)(?:$| ${EN.ask})`,
     `\\bthere(?: is|'s| are| was| were)(?: not any|n't any| no) (?:\\w+ )?${EN.info}\\b(?! to\\b)`,
     `\\bno (?:\\w+ )?${EN.info} (?:about|on|of|regarding|is (?:given|provided))\\b`,
-    "\\bi (?:don't|do not) have (?:the|that|this|those|these|any|a|an)\\b",
+    "\\bi (?:don't|do not) have (?:the|that|this|those|these|any|a|an)\\b(?! (?:ability|means|option|way|access|control)\\b)",
     "\\bi (?:don't|do not) (?:\\w+ )?know\\b(?!~\\b(?:you mean|you are|you're|you need|you want|referring|looking))",
     `\\bi(?:'m| am)? (?:\\w+ )?(?:can't|cannot|can not|couldn't|unable to|not able to) (?:\\w+ )?(?:tell(?: you)?|say|confirm|answer)(?: for (?:sure|certain))?(?:$| ${EN.ask}| (?:this|it)\\b)`,
     "\\b(?:i|we)(?:'m| am| was| were|'ve| have)? (?:couldn't|could not|can't|cannot|can not|didn't|did not|don't|do not|wasn't able to|was not able to|not able to|unable to|haven't been able to|not been able to|weren't able to|were not able to)(?: \\w+)? (?:find|locate|have (?:\\w+ ){0,3}?(?:information|details|data|specifics|anything))\\b",
-    "\\b(?:i|we)(?:'ve| have)? (?:have|found|see) (?:no|nothing)\\b",
+    "\\b(?:i|we)(?:'ve| have)? (?:have|found|see) (?:nothing|no(?! access| way))\\b",
   ]),
   de: compile([
     `\\b${DE.sources}\\b~\\b(?:enthalten|enthält|nennen|nennt|beschreiben|beschreibt|erwähnen|erwähnt|geben|gibt|sagen|sagt|machen|macht|erklären|erklärt|erläutern|erläutert|führen|führt|liefern|liefert)\\b~\\b(?:kein\\w*|nichts|nicht)\\b`,
@@ -180,7 +181,7 @@ const LACKS: Readonly<Record<string, RegExp>> = {
     "\\bno (?:he|hemos) (?:encontrado|podido encontrar|localizado|podido localizar|hallado|logrado encontrar)\\b",
     "\\bno (?:encuentro|encontré|logro encontrar|puedo encontrar|localizo)\\b",
     `\\bno (?:tengo|dispongo de|cuento con|dispongo)(?: \\w+){0,3}? ${ES.info}\\b`,
-    "\\bno (?:conozco|tengo (?:el|la|los|las|es[ae]|est[ae]|ning[uú]n)\\b)",
+    "\\bno (?:conozco|tengo (?:el|la|los|las|es[ae]|est[ae]|ning[uú]n)\\b(?! (?:posibilidad|capacidad|acceso|control)\\b))",
     "\\b(?:no (?:lo )?sé|desconozco)\\b(?!~\\b(?:refier|quiere|busca|necesita))",
     `\\bno (?:\\w+ )?(?:puedo|sabría) (?:\\w+ )?(?:deci|confirma|responde|indica|precisa)\\w*(?:$| ${ES.ask})`,
   ]),
@@ -194,7 +195,7 @@ const LACKS: Readonly<Record<string, RegExp>> = {
     `\\bnão (?:há|existem?|constam?|aparecem?|figuram?)(?: \\w+)?? ${PT.info}\\w*\\b(?! a (?:preencher|fornecer))`,
     `\\bnão (?:constam?|figuram?|aparecem?)\\b~\\b(?:nas|das) (?:\\w+ ){0,2}?(?:${PT.sources}|informações)\\b`,
     "\\bnão (?:encontrei|encontramos|encontro|consegui (?:encontrar|localizar)|localizei|achei|disponho de)\\b",
-    `\\bnão (?:conheço|tenho (?:(?:os?|as?|ess[ae]|est[ae]|nenhum)\\b|(?:\\w+ ){0,3}?${PT.info}))`,
+    `\\bnão (?:conheço|tenho (?:(?:os?|as?|ess[ae]|est[ae]|nenhum)\\b(?! (?:possibilidade|capacidade|acesso|controlo|controle)\\b)|(?:\\w+ ){0,3}?${PT.info}))`,
     "\\bnão (?:\\w+ )?sei\\b(?!~\\b(?:refere|quer|procura|precisa))",
     `\\bnão (?:\\w+ )?(?:posso|consigo|sei) (?:\\w+ )?(?:dizer|confirmar|responder|indicar|informar|precisar)(?:-\\w+)?(?:$| ${PT.ask})`,
   ]),
@@ -221,7 +222,7 @@ const LACKS: Readonly<Record<string, RegExp>> = {
     `(?<!\\b(?:na|v)\\b[^.]*)\\b(?:ni|niso) (?:\\w+ )?(?:naveden|omenjen)[aoie]?(?:$| ${SL.ask})`,
     `\\b(?:ni|niso)(?: \\w+)? ${SL.info}\\w*\\b`,
     "\\b(?:nisem|nismo)(?: \\w+){0,8}? (?:naš(?:el|la|li)|zasledil\\w?|uspel\\w? najti)\\b|\\b(?:našel|našla) nisem\\b|\\bne najdem\\b",
-    "\\bne poznam\\b|\\bnimam\\b",
+    "\\bne poznam\\b|\\bnimam\\b(?! (?:možnosti|dostopa|vpogleda)\\b)",
     "\\bne vem\\b(?!~\\b(?:mislite|misliš|iščete|iščeš))",
     `\\bne (?:morem|znam)(?: \\w+){0,3}? (?:povedati|potrditi|odgovoriti|navesti)(?:$| ${SL.ask})`,
   ]),
@@ -247,7 +248,7 @@ const LACKS: Readonly<Record<string, RegExp>> = {
     `\\b${UK.info}(?: \\w+){0,3}? (?:немає|нема|відсутн\\w+)`,
     "\\bнічого не (?:сказано|знайдено|вказано|йдеться)\\b",
     "\\bне (?:знайш\\w+|знаходжу|вдалося знайти|можу знайти|зміг знайти|змогла знайти)\\b",
-    "\\bне маю\\b",
+    "\\bне маю\\b(?! (?:доступу|можливості|змоги)\\b)",
     "\\bне знаю\\b(?!~\\b(?:увазі|шукаєте|йдеться))",
     `\\bне можу (?:\\w+ ){0,3}?(?:сказати|підтвердити|відповісти|повідомити|назвати|уточнити)(?:$| ${UK.ask})`,
   ]),
@@ -294,6 +295,100 @@ const YES_OR_NO = /^(?:sì|si|no|yes|ja|nein|oui|non|sí|sim|não|da|nu|po|jo|т
  */
 const LIMIT =
   /^[^.!?;:。！？；：,،、，]{0,40}?(?:limit|obbligh|obbligo|vincol|diviet|restrizion|eccezion|restriction|obligation|exception|grenze|beschränkung|pflicht|verbot|ausnahme|interdiction|límite|restricc|obligaci|prohibici|excepci|restriç|obrigaç|proibiç|exceç|restricți|obligați|interdicți|excepți|omejit|obveznost|prepoved|izjem|kufi|detyrim|ndalim|përjashtim|обмежен|заборон|обов'яз|винят|قيود|قيد |استثناء|حظر|限制|例外|制限|禁止)/u;
+/** What says of the whole that it is free, always open or for everybody: not after a «not», nor beside an «only». */
+const whole = (notOrOnly: string, only: string, words: string) => compile([`(?<!\\b(?:${notOrOnly})\\b[^.,;:!?。；，！？]*)\\b(?:${words})(?![^.;:!?。；！？]*\\b(?:${only})\\b)`]);
+/** A noun without «the»: «non indica una scadenza», «non riporta costi», not «non indica il costo». */
+const some = (the: string, nouns: string) => compile([`(?<!(?:\\b(?:${the}) |l')(?:\\w+ )?)\\b(?:${nouns})\\b`]);
+/**
+ * The lack is the answer when nothing is there to name: no price and the service is free, no deadline and one can apply
+ * all year, no booking and one just walks in. By language, what is not named and what says why, in the same sentence or
+ * the next one. The two go together, and what is missing has no «the»: «the sources do not give the price for
+ * non-residents; residents enter free» is still a question without an answer.
+ */
+const NOTHING_TO_NAME: Readonly<Record<string, readonly (readonly [some: RegExp, whole: RegExp])[]>> = (() => {
+  const pairs = (not: string, only: string, noun: (nouns: string) => RegExp, ...of: [string, string][]) => of.map(([nouns, words]) => [noun(nouns), whole(`${not}|${only}`, only, words)] as const);
+  const without = (the: string) => (nouns: string) => some(the, nouns);
+  /** No article in the language: the noun with nothing said of it. */
+  const alone = (nouns: string) => compile([`\\b(?:${nouns})(?: (?:نهائيا?|محددا?))?(?:$| (?:(?:я )?(?:ni|niso|ne|не|немає)|لأن\\w*|حيث|إذ|لذلك)\\b)`]);
+  /** The article is part of the noun, which stands without it in `nouns`. */
+  const bare = (nouns: string) => compile([`\\b(?:${nouns})\\b`]);
+  return {
+    it: pairs("non", "solo|soltanto|solamente", without("i|il|lo|la|gli|le|[dn]e(?:l|i|gli|ll[aeo])|(?:a|da|su)(?:l|i|gli|ll[aeo])|quest\\w+|qual\\w*|quant\\w+"),
+      ["cost[oi]|prezz[oi]|tariff[ae]|import[oi]|spes[ae]|quot[ae]|pagament[oi]", "gratis|gratuit\\w+|liber[oaie]|esent[ei]|non (?:costa|si paga)"],
+      ["scadenz[ae]|termin[ei]|dat[ae]|orari\\w?|period[oi]", "in (?:qualsiasi|qualunque|ogni) (?:momento|giorno|periodo)|tutto l'anno|sempre|giorno e notte|quando (?:vuo[il]|si vuole)|non (?:scad\\w+|chiud\\w+)|durante tutto"],
+      ["prenotazion[ei]|(?<=\\bper )prenotare|appuntament[oi]|età|requisit[oi]|numero|modul[oi]|document[oi]|condizion[ei]", "chiunque|(?:a|per) tutt[ie]|tutti possono|liber[oaie]|liberamente|senza (?:appuntamento|preno\\w+)|non (?:serv\\w+|occorr\\w+)|bast(?:a|ano)|è sufficiente"]),
+    en: pairs("not|\\w+n't|no", "only", without("the|this|that|its|their|which|what|per"),
+      ["prices?|costs?|fees?|charges?|payments?", "free|costs? nothing|no (?:charge|cost|fee)|without charge"],
+      ["deadlines?|dates?|time limits?|hours|expiry(?: dates?)?", "any time|anytime|all year|year[- ]round|always|whenever|never (?:closes?|expires?)|day and night|for life|does(?: not|n't) expire"],
+      ["bookings?|reservations?|appointments?|forms?|age(?: limits?)?|requirements?|documents?|numbers?", "any(?:one|body)|every(?:one|body)|open to all|walk in|just (?:call|come|turn up)|without (?:an? )?(?:booking|appointment)|(?:don't|do not) need|(?:isn't|is not|aren't|are not) (?:needed|required)|is enough"]),
+    de: pairs("nicht|kein\\w*", "nur", without("der|die|das|den|dem|des|dies\\w+|welche\\w*"),
+      ["preise?|kosten|gebühr(?:en)?|entgelte?|tarife?", "kostenlos\\w*|kostenfrei\\w*|gratis|frei|umsonst"],
+      ["frist(?:en)?|termine?|datum|öffnungszeiten|stichtag|ablaufdatum", "jederzeit|das ganze jahr|ganzjährig|immer|rund um die uhr|unbefristet"],
+      ["anmeldung|reservierung|terminvereinbarung|formulare?|altersgrenze|mindestalter|voraussetzungen|unterlagen", "jede\\w*|allen?|ohne (?:anmeldung|termin|reservierung|formular)|vorbeikommen|genügt|reicht|nicht (?:nötig|erforderlich)"]),
+    fr: pairs("pas|ni|non", "seulement|uniquement|réservée?s?", without("le|la|les|du|des|aux?|ce\\w*|quel\\w*"),
+      ["prix|tarifs?|coûts?|frais|montants?", "gratuit\\w*|gratuitement|libre|sans frais|ne coûte rien"],
+      ["(?:date|heure)s?(?: limites?)?|délais?|échéances?|horaires?", "à tout moment|toute l'année|toujours|en permanence|jour et nuit|n'expire"],
+      ["réservations?|rendez-vous|formulaires?|âge|conditions?|documents?|inscriptions?", "tout le monde|à tous|pour tous|librement|libre|sans (?:rendez-vous|réserv\\w+|formulaire|inscription)|il suffit|suffit|n'est pas nécessaire"]),
+    es: pairs("no|ni", "solo|sólo|solamente", without("el|la|los|las|del|al|est\\w+|es[ae]|qué|cuál\\w*|cuánt\\w+"),
+      ["precios?|costes?|costos?|tarifas?|tasas?|importes?", "gratis|gratuit\\w+|libres?|sin (?:coste|costo)|no cuesta"],
+      ["plazos?|fechas?|horarios?|vencimientos?|caducidad", "en cualquier momento|todo el año|siempre|cuando quiera\\w*|día y noche|no (?:caduca|vence|cierra)"],
+      ["reservas?|citas?|formularios?|(?:límite de )?edad|requisitos?|documentos?", "a todos|para todos|todo el mundo|cualquiera|cualquier persona|libremente|libres?|sin (?:cita|reserva)|basta|no (?:hace falta|es necesari\\w)"]),
+    pt: pairs("não|nem", "só|apenas|somente", without("os?|as?|d[oa]s?|n[oa]s?|aos?|às?|est\\w+|ess\\w+|qual|quais|quant\\w+"),
+      ["preços?|custos?|tarifas?|taxas?|valor(?:es)?", "grátis|gratuit\\w+|livres?|sem custos?|não custa"],
+      ["prazos?|datas?|horários?|validade", "(?:em|a) qualquer (?:altura|momento|hora)|tod[oa] o ano|sempre|quando quiser\\w*|dia e noite|não (?:expira|caduca|fecha)"],
+      ["reservas?|marcaç(?:ão|ões)|formulários?|(?:limite de )?idade|requisitos?|documentos?", "a todos|para todos|toda a gente|todos podem|qualquer pessoa|livremente|livres?|sem (?:marcação|reserva)|diretamente ao|basta|não é (?:necessári|precis)\\w"]),
+    ro: pairs("nu|nici", "doar|numai", bare,
+      ["preț|prețuri|cost|costuri|tarif|tarife|taxă|taxe", "gratuit\\w*|gratis|liber[ăe]?|nu costă"],
+      ["termen|termene|dată|date limită|program", "oricând|tot anul|(?:în|pe) tot parcursul anului|mereu|întotdeauna|permanent|nu expiră"],
+      ["rezervare|rezervări|programare|programări|formular|formulare|vârstă|condiții|documente", "oricine|tuturor|pentru toți|toată lumea|liber|fără (?:programare|rezervare)|ajunge|este suficient|nu (?:este necesar\\w*|e nevoie)"]),
+    sl: pairs("ni|niso|ne", "samo|le", alone,
+      ["cen[aeo]?|stroškov|stroška|tarif[ae]?|pristojbin[ae]?", "brezplač\\w+|zastonj|prost"],
+      ["rok(?:a|ov|i)?|datum(?:a|ov)?|urnik(?:a)?", "kadar ?koli|vse leto|celo leto|vedno|ves čas|ne poteče"],
+      ["rezervacij[ae]?|naročanj[ae]|obrazc(?:a|ev)|obrazec|starosti|pogojev", "vsakdo|vsem|za vse|prosto|brez (?:naročila|rezervacije)|zadostuje|dovolj je|ni potreb\\w+"]),
+    sq: pairs("nuk|s'", "vetëm", bare,
+      ["çmim|çmime|kosto|tarifë|tarifa|pagesë|pagesa", "falas|pa pagesë|nuk kushton"],
+      ["afat|afate|datë|data|orar|orare", "në çdo kohë|gjatë gjithë vitit|gjithë vitin|gjithmonë|kurdo|nuk skadon"],
+      ["rezervim|rezervime|takim|formular|formularë|moshë|kushte|dokumente", "kushdo|të gjithë\\w*|lirisht|pa (?:rezervim|takim)|mjafton|nuk (?:nevojitet|është e nevojshme)"]),
+    uk: pairs("не", "лише|тільки", alone,
+      ["цін[аиу]?|вартост[іь]|вартість|тариф(?:у|ів|и)?|плат[аиу]", "безкоштовн\\w+|безплатн\\w+|вільн\\w+"],
+      ["термін(?:у|ів|и)?(?: подання)?|строк(?:у|ів|и)?|дат[аиу]?|граничн\\w+ (?:дат\\w|термін\\w*)", "будь-коли|у будь-який час|в будь-який час|цілий рік|протягом (?:усього|всього|цілого) року|завжди|цілодобово|безстроков\\w+"],
+      ["запис(?:у|и)?|бронюванн[яі]|бланк(?:а|у|ів)?|форм[аиу]?|вік(?:у)?|вимог[и]?", "будь-хто|усі|всі|усіх|всіх|кожен|вільно|прийти|без (?:запису|бронювання)|достатньо|не потріб\\w+"]),
+    ar: pairs("لا|ليس|ليست|غير", "فقط", alone,
+      ["سعرا?|أسعارا?|رسوما?|تكلفة|تكاليف", "مجان\\w*|المجان\\w*|بالمجان|دون مقابل|لا رسوم"],
+      ["موعدا?|مواعيد|مهلة|أجلا?|تاريخا?|ساعات", "في أي وقت|طوال (?:السنة|العام)|على مدار (?:السنة|العام|الساعة)|دائما|لا تنتهي"],
+      ["حجزا?|موعدا?|نموذجا?|استمارة|سنا?|عمرا?|شروطا?|وثائق", "للجميع|لأي شخص|يمكن لأي|أي شخص|الدخول مباشرة|دون (?:حجز|موعد)|بدون (?:حجز|موعد)|يكفي|لا حاجة"]),
+    // «市外の方の料金», «非本地居民的费用»: the price of something is one there is.
+    ja: [
+      [/(?<!の)(?:料金|費用|価格|手数料|入場料|利用料)/u, /(?<!(?:のみ|だけ|限り|限って)[^。]*)(?:無料|無償)(?!では)/u],
+      [/(?<!の)(?:締め?切り?|期限|期日|受付期間|有効期限|営業時間)/u, /いつでも|随時|一年中|通年|年中|常時|24時間/u],
+      [/(?<!の)(?:予約|申込書|申請書|書類|年齢|条件|定員)/u, /どなたでも|誰でも|予約(?:は)?(?:不要|なし)|不要です|必要ありません|自由に|だけで|直接お?(?:越し|いで)/u],
+    ],
+    zh: [
+      [/(?<!的)(?:费用|价格|收费|票价|金额)/u, /(?<!(?:只|仅|不)[^。；，]*)免费|(?<!不)无需付费/u],
+      [/(?<!的)(?:截止日期|截止时间|期限|开放时间|有效期)/u, /随时|全年|一直|长期有效|24小时/u],
+      [/(?<!的)(?:预约|报名方式|表格|年龄|条件|人数|材料)/u, /任何人|所有人|人人|(?:无需|不需要|不用)(?:预约|填)|只需|即可|直接(?:到场|前往)/u],
+    ],
+  };
+})();
+/**
+ * The visitor's own case («non so se la tua domanda è stata accolta»): no page can hold it, so it is not something the
+ * documents lack. Only when the assistant speaks of itself, not of its sources.
+ */
+const OWN_CASE: Readonly<Record<string, RegExp>> = {
+  it: compile(["\\bnon (?:so|saprei|posso|riesco|sono in grado|conosco)\\b~\\b(?:se|quando|dove|come|a che punto|(?:lo )?stato|l'esito)\\b(?: (?:è|sono|sia|siano|si trov\\w+|arriv\\w+|del\\w*)){0,2} ?(?:(?:il|la|i|le) )?(?:tu[oae]|tuoi|su[oae]|suoi) (?:pratic|domand|richiest|pagament|prenotazion|ordin|pacc|spedizion|appuntament|iscrizion|rimbors|segnalazion|bonific|istanz)"]),
+  en: compile(["\\bi\\b~\\b(?:whether|if|when|where|what|how|(?:status|state|progress|outcome|result) of)\\b(?: (?:is|are|was|were|will|has|have|did|does|happened to|stage|the status of)){0,2} your (?:\\w+ )?(?:application|request|case|file|claim|payment|order|parcel|package|delivery|booking|reservation|appointment|refund|registration|enrol\\w+|balance|complaint)"]),
+  de: compile(["\\bich\\b~\\b(?:ob|wann|wo|wie|(?:stand|status))\\b(?: (?:ist|wird|der|die|das|es um)){0,2} (?:ihr\\w*|dein\\w*) (?:antr|anfrage|paket|bestellung|zahlung|lieferung|termin|buchung|anmeldung|reservierung|erstattung|vorgang|beschwerde|sendung)"]),
+  fr: compile(["\\bje\\b~\\b(?:si|quand|où|comment|(?:état|statut|suivi) de)\\b(?: (?:en )?(?:est|sera|se trouve|arrivera)){0,2} (?:votre|vos|ton|ta|tes) (?:\\w+ )?(?:demande|dossier|commande|colis|paiement|réservation|rendez-vous|inscription|remboursement|livraison|réclamation)"]),
+  es: compile(["\\bno (?:sé|puedo|sabría|conozco)\\b~\\b(?:si|cuándo|dónde|cómo|estado de)\\b(?: (?:está|están|es|llegará|llega|se encuentra|va|ha sido)){0,2} (?:sus?|tus?) (?:solicitud|pedido|paquete|pago|reserva|cita|expediente|inscripción|reembolso|envío|reclamación)"]),
+  pt: compile(["\\bnão (?:sei|posso|consigo|conheço)\\b~\\b(?:se|quando|onde|como|estado d[oa])\\b(?: (?:está|estão|é|chega|chegará|vai chegar)){0,2} (?:[oa]s? )?(?:seus?|suas?|teus?|tuas?) (?:pedido|encomenda|pagamento|reserva|marcação|processo|inscrição|reembolso|entrega|candidatura|reclamação)"]),
+  ro: compile(["\\bnu (?:știu|pot|cunosc)\\b~\\b(?:dacă|când|unde|cum|stadiul|starea)\\b(?: (?:este|e|va ajunge|ajunge|se află)){0,2} (?:cererea|comanda|coletul|plata|rezervarea|programarea|dosarul|înscrierea|solicitarea) (?:dvs|dumneavoastră|ta|tău)"]),
+  sl: compile(["\\bne (?:vem|morem|poznam)\\b~\\b(?:ali|kdaj|kje|kako|stanja?)\\b(?: (?:je|bo|se)){0,2} (?:vaš\\w*|tvoj\\w*) (?:vlog|naročil|paket|plačil|rezervacij|termin|prijav|zadev|zahtev)"]),
+  sq: compile(["\\bnuk (?:e )?(?:di|mund)\\b~\\b(?:nëse|kur|ku|si|gjendj\\w+ e)\\b(?: (?:është|do të vijë|ndodhet)){0,2} (?:kërkesa|porosia|pakoja|pagesa|rezervimi|takimi|dosja|regjistrimi|aplikimi) (?:juaj|jote|yt)"]),
+  uk: compile(["\\bне (?:знаю|можу)\\b~\\b(?:чи|коли|де|як|стан)\\b(?: (?:є|буде|прийде|прибуде)){0,2} (?:ваш\\w*|тво\\w+) (?:\\w+ )?(?:заяв|замовлен|посилк|платіж|оплат|бронюван|запис|справ|звернен|реєстрац)"]),
+  ar: compile(["لا (?:أعرف|أعلم|أدري|أستطيع|يمكنني)~(?:ما إذا|متى|أين|كيف|حالة|هل)~\\b(?:طلبك|طلبكم|طردك|دفعتك|حجزك|موعدك|ملفك|تسجيلك|شحنتك)"]),
+  ja: /(?<!(?:資料|ページ|情報|サイト)[^。]*)(?:お客様|ご自身|あなた|利用者様)の(?:申請|ご?注文|お?荷物|ご?予約|お?支払い?|手続き?|お?申し?込み?)[^。]*(?:でき|わかり|分かり|わかりかね|把握)/u,
+  zh: /我(?!们的资料)[^。；]{0,12}?(?:不(?:知道|清楚|确定)|无法|不能)[^。；]{0,12}?(?:您|你)的(?:申请|订单|包裹|付款|预约|案件|报名|退款|快递)/u,
+};
 /** «Se la pagina non risponde…»: a condition, not a finding. */
 const CONDITION = /^(?:(?:se|if|when|wenn|falls|si|dacă|če|nëse|якщо|إذا)(?!\p{L})[^,،]*|(?:如果|若|もし).*)$/u;
 /** A page named by its citation before the lack («ページ[1]には…», «资料[1]没有…»): the subject, not a fact with its source. */
@@ -325,8 +420,10 @@ const QUOTED = /[«“"„「『][^«»“”"„「」『』\n]*[»”"“」�
 /** A citation such as [1] or [2, 3], as `¤`. */
 const MARKER = /\[\d+(?:\s*[,–-]\s*\d+)*\]/gu;
 
-/** The first sentence that says something: after a title line, a greeting or an apology on its own, and the question said again («The fee? …»). */
-function openingOf(text: string, language: string): string {
+/** The most of a sentence that is read, in characters: one that never ends must not cost more with its length. */
+const READ = 600;
+/** The first sentence that says something, and the one after it: after a title line, a greeting or an apology on its own, and the question said again («The fee? …»). */
+function openingOf(text: string, language: string): [opening: string, next: string] {
   const lines = text.normalize("NFC").replace(MARKER, "¤").replace(/[’ʼ]/g, "'").replace(QUOTED, "…").split(/\n+/).map((l) => l.trim()).filter(Boolean);
   while (lines.length > 1 && TITLE.test(lines[0]!)) lines.shift();
   const sentences = lines.slice(0, 3).flatMap((line) => {
@@ -334,13 +431,14 @@ function openingOf(text: string, language: string): string {
     return at.slice(1).map((e, i) => line.slice(at[i]!, e).replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim().toLowerCase());
   }).filter(Boolean);
   const first = sentences.findIndex((s, i) => i >= 2 || s.includes("¤") || s.length > 80 || !(COURTESY.test(s) || ASKS.test(s)));
-  return sentences[first < 0 ? sentences.length - 1 : first] ?? "";
+  const from = first < 0 ? sentences.length - 1 : first;
+  return [(sentences[from] ?? "").slice(0, READ), (sentences[from + 1] ?? "").slice(0, READ)];
 }
 
 /** Whether the answer's opening says that the sources lack what was asked (see the file's comment). `language`: the answer's. */
 export function saysSourcesLack(text: string, language: string): boolean {
   const lacks = Object.hasOwn(LACKS, language) ? LACKS[language]! : null;
-  const opening = lacks ? openingOf(text, language) : "";
+  const [opening, next] = lacks ? openingOf(text, language) : ["", ""];
   // A courtesy that goes on («Mi dispiace, le fonti…») is read with the rest of its sentence.
   const said = opening && lacks!.exec(opening);
   if (!said || YES_OR_NO.test(opening) || ASKS.test(opening)) return false;
@@ -350,7 +448,12 @@ export function saysSourcesLack(text: string, language: string): boolean {
   const conceded = BUT[language]!.test(`${before}…`) && !COURTESY.test(before);
   if (conceded || before.includes("¤") || figure(before) || figure(said[0])) return false;
   const rest = opening.slice(said.index + said[0].length);
-  if (LIMIT.test(rest.replace(/^\p{L}+/u, ""))) return false;
+  if (LIMIT.test(rest.replace(/^\p{L}+/u, "")) || OWN_CASE[language]!.test(opening)) return false;
+  const nothing = NOTHING_TO_NAME[language]!.some(([noun, why]) => {
+    const at = noun.exec(opening);
+    return !!at && why.test(`${opening.slice(at.index + at[0].length)} ${next}`);
+  });
+  if (nothing) return false;
   // After «but», a figure with its citation is what was asked, or close to it: «non ho trovato l'orario estivo, ma apre alle 9 [1]».
   const added = BUT[language]!.exec(rest)?.[1] ?? "";
   return !(added.includes("¤") && (figure(added) || YES_OR_NO.test(added.trim())));
