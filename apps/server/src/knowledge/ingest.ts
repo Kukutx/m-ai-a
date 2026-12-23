@@ -15,12 +15,13 @@ import { extractDocument, readLlmsTxt, UnsupportedDocumentError } from "./extrac
 import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, pauses, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
-import { blockedBy, conditionalHeaders, safeFetch } from "./safeFetch.js";
+import { blockedBy, conditionalHeaders, safeFetch, type SafeFetchOptions } from "./safeFetch.js";
 import { privateNetworkMessage } from "../lib/outbound.js";
 import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
+import { isHtml, needsJavaScript } from "./pageSignals.js";
 import { dropFolderDocuments, followMoved, holdForSync, inFolder, leftOutNow, pageFingerprint, putBackMeanwhile, refreshMark, settleSource } from "./leftOut.js";
 
 export interface IngestDeps {
@@ -50,8 +51,11 @@ export interface DocumentPayload {
 }
 
 const MAX_HNSW_DIM = 2000;
-const CRAWL_ACCEPT = "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5";
+/** What a crawl asks for: pages first, then the documents it reads. */
+export const CRAWL_ACCEPT = "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5";
 const indexedDims = new Set<number>();
+/** A page with less text than this (in characters, white space at its ends aside) stores no document. */
+export const MIN_PAGE_TEXT = 20;
 
 /**
  * Insert or replace one document and its chunks. Unchanged content (same hash)
@@ -902,6 +906,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let cutLinksUrl: string | null = null;
     /** A page was refused for being on a private network (INGEST_ALLOW_PRIVATE_NETWORKS is off). */
     let privateRefused = false;
+    /** Why pages that answered gave nothing to keep: they ask not to be indexed, or show their content only with JavaScript (the first of those). */
+    let noindexPages = 0;
+    let scriptUrl: string | null = null;
+    /** website: the robots.txt that closes to this crawler every page found from the start page and the site's sitemaps, and how many. */
+    let closedByRobots: { count: number; url: string } | null = null;
     /**
      * Why pages failed, by kind (a code and its status or reason; "?" when it cannot be told), with the first of
      * each: a sync that read no page says the one cause when all failed alike (SourceSyncError).
@@ -1052,10 +1061,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (!page) return [];
         const externalId = page.canonical ?? res.url;
         let storedHash: string | null = null;
+        const hasText = page.text.trim().length >= MIN_PAGE_TEXT;
+        if (page.noindex) noindexPages++;
+        else if (!hasText && isHtml(res.contentType) && needsJavaScript(res.body)) scriptUrl ??= res.url;
         // A page that turns out to be in a folder left out (a redirect, its canonical address) is not stored; its links count.
         if (inLeftOutFolder(externalId)) {
           // Nothing to store.
-        } else if (!page.noindex && page.text.trim().length >= 20) {
+        } else if (!page.noindex && hasText) {
           if (seen.has(externalId)) {
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
             storedHash = hashes.get(externalId) ?? null;
@@ -1182,7 +1194,18 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         throw err;
       });
       if (robots.skipped) deps.log.warn({ sourceId, origin: scope.origin, ...robots.skipped, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }, "robots.txt has Allow rules past the limits read; those were skipped, every Disallow rule is kept");
-      const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search) && !inLeftOutFolder(u);
+      /** Pages of the start page's folder found by the crawl or listed by a sitemap: those robots.txt closes, and whether it leaves any open. */
+      const robotsClosed = new Set<string>();
+      let robotsOpen = false;
+      const allowed = (u: string) => {
+        if (!inScope(u, scope)) return false;
+        if (!robotsAllows(robots, new URL(u).pathname + new URL(u).search)) {
+          robotsClosed.add(u);
+          return false;
+        }
+        robotsOpen = true;
+        return !inLeftOutFolder(u);
+      };
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
         const n = normalizeUrl(u);
@@ -1230,6 +1253,12 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           params: { count: cutLinks + cut, linked: cutLinks, ...(cutLinksUrl ? { url: cutLinksUrl } : {}) },
         });
       } else readBeginning();
+      // robots.txt closes every page the site leads to: only the start page was read (the address typed in, as a single
+      // page is), and what the others hold now is unknown.
+      if (!robotsOpen && (robotsClosed.size || !robotsAllows(robots, scope.prefix))) {
+        closedByRobots = { count: robotsClosed.size, url: `${scope.origin}/robots.txt` };
+        if (seen.size && robotsClosed.size) readPart(`the ${closedByRobots.count} page(s) the start page leads to: the site's robots.txt (${closedByRobots.url}) closes them to this crawler`, { code: "robots_closed", params: closedByRobots });
+      }
       // The pages found are the website's list: a start page that answers with a notice («checking your browser», under
       // maintenance) leads nowhere, and nothing failed. With most links behind a sign-in nothing is removed anyway.
       if (seen.size) {
@@ -1285,6 +1314,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     if (seen.size === 0 && !emptyList && !allLeftOut) {
       // One cause when every page failed alike (the site gave no answer, a private address, one HTTP status); else how many failed.
       const [alike] = pageErrors.size === 1 ? [...pageErrors.values()] : [null];
+      if (!failures) {
+        // Every page answered and none gave text: why, when the site or its pages say it.
+        if (closedByRobots)
+          throw new SyncFailure(`the site's robots.txt (${closedByRobots.url}) closes to this crawler every page the start page leads to, and the start page has no text to keep, so nothing was read`, { code: "robots_closed", params: { url: closedByRobots.url } });
+        if (scriptUrl) throw new SyncFailure(`the pages read show their content only with JavaScript, which a sync does not run, so no text was found (${scriptUrl})`, { code: "needs_javascript", params: { url: scriptUrl } });
+        if (noindexPages) throw new SyncFailure(`${noindexPages} page(s) read ask not to be indexed (noindex) and no other has text to keep, so nothing was read`, { code: "noindex", params: { pages: noindexPages } });
+      }
       const why: SourceSyncError = privateRefused ? { code: "private_network", params: { url: source.url! } } : (alike ?? { code: "no_pages", params: { failed: failures } });
       throw new SyncFailure(`no pages could be ingested (${failures} failed)${privateRefused ? `: ${privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS")}` : ""}`, why);
     }
@@ -1801,10 +1837,10 @@ export const MAX_SITEMAP_FILES = 50;
  * that answers an error fails the read; with `skipGone`, one the site no longer has (404, 410) lists nothing instead.
  * With `accept`, only the pages it takes are listed and counted against `max`.
  */
-async function collectSitemapUrls(
+export async function collectSitemapUrls(
   root: string,
   max: number,
-  opts: { allowPrivate: boolean },
+  opts: Pick<SafeFetchOptions, "allowPrivate" | "timeoutMs" | "signal" | "onRequest">,
   { skipGone = false, accept }: { skipGone?: boolean; accept?: (url: string) => boolean } = {},
 ): Promise<{ urls: string[]; more: boolean; filesLeft: boolean }> {
   const urls: string[] = [];

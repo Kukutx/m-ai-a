@@ -2064,6 +2064,8 @@ export type SourceSyncInput = z.infer<typeof SourceSyncInput>;
  * between tags) were read only up to there (`count`; `url`, when there: the address of the first, 1.0.47); `linked` of
  * them, when there, are pages of a `website` whose links are followed, so the pages linked only from the rest are
  * unknown and nothing was removed (`url` is then one of those); without it the read removed what was gone as usual.
+ * `robots_closed` (1.0.59): the site's robots.txt (`url`) closes to this crawler every page the start page and the
+ * site's sitemaps lead to (`count` of them), so only the start page was read.
  * `gone_removed`, first when there: the read in part removed the documents of pages it found gone (`count`), and
  * nothing else.
  */
@@ -2074,6 +2076,7 @@ export const SourceSyncNote = z.discriminatedUnion("code", [
   z.object({ code: z.literal("pages_unread"), params: z.object({ count: z.number().int() }) }),
   z.object({ code: z.literal("start_unread"), params: z.object({ url: z.string() }) }),
   z.object({ code: z.literal("pages_cut"), params: z.object({ count: z.number().int(), linked: z.number().int().optional(), url: z.string().optional() }) }),
+  z.object({ code: z.literal("robots_closed"), params: z.object({ count: z.number().int(), url: z.string() }) }),
   z.object({ code: z.literal("gone_removed"), params: z.object({ count: z.number().int() }) }),
 ]);
 export type SourceSyncNote = z.infer<typeof SourceSyncNote>;
@@ -2099,10 +2102,15 @@ export type SourceNoAnswerReason = z.infer<typeof SourceNoAnswerReason>;
  * - `http_status`: `url` (the sitemap, llms.txt, the single page, the API or the feed) answered HTTP `status`;
  * - `robots_unreachable`: the website's robots.txt at `url` answered HTTP `status` (a server error or 429), so its
  *   rules are unknown and no page was read;
+ * - `robots_closed` (1.0.59): the website's robots.txt at `url` closes to this crawler every page the start page leads
+ *   to, and the start page has no text of its own, so nothing was read;
+ * - `needs_javascript` (1.0.59): the page at `url` shows its content only with JavaScript (a `<noscript>` asks for it,
+ *   or the element its scripts fill is empty), which a sync does not run, and no page gave text;
+ * - `noindex` (1.0.59): `pages` of the pages read ask not to be indexed, and no other gave text;
  * - `throttled`: the API or the feed kept asking to wait (HTTP `status`, 429 or 503) after the sync waited and tried again;
  * - `no_pages`: no page gave a document: `failed` pages failed, for different reasons (when all failed alike, that
  *   cause is the code: `site_unreachable`, `http_status`, `private_network`); 0: the pages read have no text to keep
- *   (too short, marked noindex, or not a document);
+ *   (too short, or not a document; before 1.0.59 also marked noindex);
  * - `not_json`: the API or the feed did not answer JSON; `items_not_found`: no list of items at `path` (empty: the
  *   response itself was to be the list);
  * - `no_text`: `items` of `total` items read have no text in the content fields (a renamed field?): nothing was changed;
@@ -2122,6 +2130,9 @@ export const SourceSyncError = z.discriminatedUnion("code", [
   z.object({ code: z.literal("address_not_allowed"), params: z.object({ reason: z.enum(["credentials", "protocol"]) }) }),
   z.object({ code: z.literal("http_status"), params: z.object({ status: z.number().int(), url: z.string() }) }),
   z.object({ code: z.literal("robots_unreachable"), params: z.object({ status: z.number().int(), url: z.string() }) }),
+  z.object({ code: z.literal("robots_closed"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("needs_javascript"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("noindex"), params: z.object({ pages: z.number().int() }) }),
   z.object({ code: z.literal("throttled"), params: z.object({ status: z.number().int() }) }),
   z.object({ code: z.literal("no_pages"), params: z.object({ failed: z.number().int() }) }),
   z.object({ code: z.literal("not_json"), params: z.object({}) }),

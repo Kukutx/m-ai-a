@@ -133,16 +133,22 @@ export function isMetadataAddress(address: string): boolean {
 const refused = (address: string, allowPrivate: boolean) => isMetadataAddress(address) || (!allowPrivate && isPrivateAddress(address));
 
 /**
- * The guard refused a call. `always`: whatever the setting (a cloud metadata service, a bad URL), not only while private networks may not be called.
+ * The guard refused a call. `always`: whatever the setting (a cloud metadata service, a bad URL), not only while
+ * private networks may not be called. `host`: the host name of the address refused, when it was one (a redirect may
+ * lead to another host than the one asked for).
  */
 export class FetchBlockedError extends Error {
   constructor(
     message: string,
     readonly always = false,
+    readonly host?: string,
   ) {
     super(message);
   }
 }
+
+/** A URL's host name as the guard compares it: an IPv6 address without its brackets. */
+export const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, "");
 
 /** Why the guard refuses this URL before any DNS lookup, or null (names are checked once resolved). */
 export function refusedBeforeLookup(url: URL, allowPrivate: boolean): string | null {
@@ -176,6 +182,11 @@ export interface SafeFetchOptions {
   onRequest?: (url: URL) => void;
   /** Called when a request starts to go out on a connection that is made. Not called: nothing of it reached the other side. */
   onSent?: () => void;
+  /**
+   * A response larger than maxBytes keeps its first maxBytes bytes (`truncated`) instead of failing: for a file whose
+   * beginning is enough, such as robots.txt (RFC 9309 reads at least its first 500 KiB).
+   */
+  keepBeginning?: boolean;
 }
 
 export interface FetchedDocument {
@@ -187,6 +198,8 @@ export interface FetchedDocument {
   bytes: Buffer;
   /** Response headers (lower-case names). */
   headers: Record<string, string>;
+  /** With keepBeginning: the response was longer than maxBytes, and only its beginning is here. */
+  truncated?: boolean;
 }
 
 /** User-Agent of requests that do not name their own (reading knowledge sources). */
@@ -211,7 +224,7 @@ function makeAgent(allowPrivate: boolean, timeoutMs = 15_000): Agent {
           // The resolved address is not named: errors reach admins and must not map the internal network.
           if (list.some((a) => refused(a.address, allowPrivate))) {
             const always = list.some((a) => refused(a.address, true));
-            return callback(new FetchBlockedError(`blocked address: ${hostname} resolves to a private or reserved network`, always), "", 0);
+            return callback(new FetchBlockedError(`blocked address: ${hostname} resolves to a private or reserved network`, always, hostname), "", 0);
           }
           if (options.all) return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, list);
           const first = list[0]!;
@@ -276,7 +289,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
   const maxRedirects = method === "GET" || method === "HEAD" ? (opts.maxRedirects ?? 5) : 0;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const why = refusedBeforeLookup(url, opts.allowPrivate);
-    if (why) throw new FetchBlockedError(why, refusedBeforeLookup(url, true) !== null);
+    if (why) throw new FetchBlockedError(why, refusedBeforeLookup(url, true) !== null, hostOf(url));
     opts.onRequest?.(url);
     const res = await undiciFetch(url, {
       dispatcher: opts.onSent ? tellingWhenSent(agent, opts.onSent) : agent,
@@ -300,16 +313,23 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
       continue;
     }
     const declared = Number(res.headers.get("content-length") ?? 0);
-    if (declared > maxBytes) {
+    if (declared > maxBytes && !opts.keepBeginning) {
       await res.body?.cancel();
       throw new FetchBlockedError(`response too large (${declared} bytes)`);
     }
     let received = 0;
+    let truncated = false;
     const chunks: Uint8Array[] = [];
     if (res.body) {
       for await (const chunk of res.body) {
         received += chunk.byteLength;
-        if (received > maxBytes) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`);
+        if (received > maxBytes) {
+          if (!opts.keepBeginning) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`);
+          // The first maxBytes bytes are kept; leaving the loop cancels the rest.
+          chunks.push(chunk.subarray(0, chunk.byteLength - (received - maxBytes)));
+          truncated = true;
+          break;
+        }
         chunks.push(chunk);
         // Leaving the loop cancels the stream (servers may keep an SSE stream open).
         if (opts.stopWhen && opts.stopWhen(Buffer.concat(chunks).toString("utf8"))) break;
@@ -321,6 +341,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
       contentType: res.headers.get("content-type") ?? "",
       ...decoded(Buffer.concat(chunks)),
       headers: Object.fromEntries(res.headers),
+      ...(truncated ? { truncated } : {}),
     };
   }
   throw new FetchBlockedError("too many redirects");
