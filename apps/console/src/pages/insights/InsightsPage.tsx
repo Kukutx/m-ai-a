@@ -90,6 +90,7 @@ export function InsightsPage() {
           }
           filters={sourceFilters}
           loading={sources.loading}
+          clear={() => go({ site: undefined, assistant: undefined })}
         />
         {/* While another period or site is read, the figures shown are dimmed and stay where they are; said to screen
             readers. */}

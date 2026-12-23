@@ -113,15 +113,16 @@ export const SELECT_WIDTH = {
 /**
  * The toolbar of a page's filters, by the page's own width (a container query, so the side menu and the text size
  * count). `lead`: the field always in sight (Conversations' search, Insights' period). Narrow (a phone): the lead, and
- * beside it a filter button with how many are on, which folds out the filters, each with its name above it (GitHub's
- * and Gmail's filter panels), a step further from the lead than from each other, so a name reads with its own field;
- * folded, the filters on are chips under the lead, each taking its filter off (Material's input chips). Middle (a
+ * beside it a filter button with how many are on, which opens the filters in a panel over the list, as the classic
+ * console's (lib/filters.js), so nothing under them moves: each with its name above it, and «Clear filters» last once one
+ * is on (useOver: Escape, a press elsewhere). Closed, the filters on are chips under the lead, each taking its filter off
+ * (Material's input chips); they keep their place while the panel is open. Middle (a
  * tablet) and wide: every select in the row at one width, its name for screen readers only, since each shows what it
  * holds; `named`: seen there too, before its select, where two filters start with the same «All». A long name is cut in
  * the field and whole in the list and in the field's tooltip. `shown`: how the page shows what it lists (cards or a
  * list), which it offers beside its title where there is room: on a phone it waits in the panel, last, neither counted
  * among the filters nor a chip. `loading`: places kept for the site and the assistant while they are read, so the row
- * does not jump. `children`: what is shown, under them.
+ * does not jump. `clear`: takes every one of these filters off, in one step. `children`: what is shown, under them.
  */
 export function FilterBar({
   lead,
@@ -129,6 +130,7 @@ export function FilterBar({
   loading,
   named = false,
   shown,
+  clear,
   children,
 }: {
   lead: React.ReactNode;
@@ -136,17 +138,23 @@ export function FilterBar({
   loading: boolean;
   named?: boolean;
   shown?: SelectFilter;
+  clear: () => void;
   children?: React.ReactNode;
 }) {
   const { t, lang } = useI18n();
-  const [folded, setFolded] = React.useState(false);
+  const bar = React.useRef<HTMLDivElement>(null);
+  const panel = React.useRef<HTMLDivElement>(null);
   const button = React.useRef<HTMLButtonElement>(null);
+  const { open, toggle } = useOver(bar, panel, button);
+  // The chips as they were when the panel opened: one that came or went behind it would move the list.
+  const [kept, setKept] = React.useState<readonly SelectFilter[]>([]);
   const id = React.useId();
   const num = (n: number) => formats(lang).num(n);
   const on = filters.filter(isOn);
+  const chips = open ? kept : on;
   const width = `w-full ${filters.length > 1 || loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`;
   return (
-    <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-4 @lg/filters:gap-y-2">
+    <div ref={bar} className="@container/filters relative flex flex-wrap items-center gap-x-3 gap-y-4 @lg/filters:gap-y-2">
       {lead}
       {filters.length || loading ? (
         <>
@@ -158,9 +166,12 @@ export function FilterBar({
             size={on.length ? "default" : "icon"}
             // As tall as the search beside it, on a touch screen too, and at once as it changes between the two.
             className={`${on.length ? "h-9" : "size-9 pointer-coarse:size-(--target-touch) pointer-coarse:min-h-(--target-touch)"} @lg/filters:hidden`}
-            aria-expanded={folded}
+            aria-expanded={open}
             aria-controls={`${id}-filters`}
-            onClick={() => setFolded((open) => !open)}
+            onClick={(e) => {
+              setKept(on);
+              toggle(e);
+            }}
           >
             <ListFilter aria-hidden="true" />
             {/* How many are on, beside the icon and inside the button (GitHub's «Filters 2»): information, not an alarm. */}
@@ -170,9 +181,10 @@ export function FilterBar({
               </Badge>
             ) : null}
           </IconButton>
-          {!folded && on.length ? (
-            <ul aria-label={t("Filters on")} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
-              {on.map((f) => {
+          {chips.length ? (
+            // Behind the open panel, whose fields say the same, out of reach.
+            <ul aria-label={t("Filters on")} aria-hidden={open || undefined} inert={open} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
+              {chips.map((f) => {
                 const text = f.chip ? f.chip(chosen(f)) : chosen(f);
                 return (
                   <li key={f.key} className="max-w-full">
@@ -198,7 +210,13 @@ export function FilterBar({
               })}
             </ul>
           ) : null}
-          <div id={`${id}-filters`} className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:contents`}>
+          {/* Under the first row (the lead and the button, a finger's target tall), a step out at each side, so its fields are as
+              wide as the search and its button. */}
+          <div
+            ref={panel}
+            id={`${id}-filters`}
+            className={`${open ? "flex" : "hidden"} absolute -inset-x-3 top-[calc(--spacing(9)+--spacing(2))] z-15 flex-col gap-3 rounded-lg bg-popover p-3 ring-1 ring-input text-popover-foreground shadow-lg pointer-coarse:top-[calc(max(--spacing(9),var(--target-touch))+--spacing(2))] @lg/filters:contents`}
+          >
             {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 pointer-coarse:h-(--target-touch) ${width}`} />) : null}
             {filters.map((f) => (
               <FilterSelect key={f.key} filter={f} named={named} className={named ? SELECT_NAMED : width} />
@@ -208,12 +226,82 @@ export function FilterBar({
                 <FilterSelect filter={shown} named className={SELECT_NAMED} />
               </div>
             ) : null}
+            {open && on.length ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="self-start @lg/filters:hidden"
+                onClick={() => {
+                  clear();
+                  // It goes with the last filter: the focus stays in the panel.
+                  panel.current?.querySelector("select")?.focus();
+                }}
+              >
+                {t("Clear filters")}
+              </Button>
+            ) : null}
           </div>
         </>
       ) : null}
       {children}
     </div>
   );
+}
+
+/**
+ * A panel over what is under its bar, as the classic console's (lib/filters.js). `toggle` opens and closes it; opened with
+ * the keyboard, its first field has the focus. It closes with Escape, which gives the focus back to the button, when the
+ * focus leaves the bar, and with a press elsewhere: one on the page only closes it, so what was under the finger does not
+ * open by mistake. A press that begins in the panel is not one elsewhere.
+ */
+function useOver(bar: React.RefObject<HTMLElement | null>, panel: React.RefObject<HTMLElement | null>, button: React.RefObject<HTMLButtonElement | null>) {
+  const [open, setOpen] = React.useState(false);
+  const keyboard = React.useRef(false);
+  React.useEffect(() => {
+    if (!open) return;
+    if (keyboard.current) panel.current?.querySelector("select")?.focus();
+    const inBar = (at: EventTarget | null) => at instanceof Node && Boolean(bar.current?.contains(at));
+    /** Where the press under way began. */
+    let began: EventTarget | null = null;
+    const press = (e: Event) => void (began = e.target);
+    const click = (e: MouseEvent) => {
+      const from = began;
+      began = null;
+      if (inBar(e.target) || inBar(from)) return;
+      setOpen(false);
+      // A wider page has the filters in its row: there is no panel to close, and the press is what it seems.
+      const over = button.current && getComputedStyle(button.current).display !== "none";
+      if (!over || !(e.target instanceof Element) || !e.target.closest("main")) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const key = (e: KeyboardEvent) => {
+      began = null;
+      if (e.key !== "Escape") return;
+      if (panel.current?.contains(document.activeElement)) button.current?.focus();
+      setOpen(false);
+    };
+    // A press moves the focus before its click, which decides.
+    const focus = (e: FocusEvent) => {
+      if (!began && e.target !== document && !inBar(e.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("click", click, true);
+    document.addEventListener("keydown", key);
+    document.addEventListener("focusin", focus);
+    return () => {
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("click", click, true);
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("focusin", focus);
+    };
+  }, [open, bar, panel, button]);
+  const toggle = (e: React.MouseEvent) => {
+    // A key's press counts no clicks.
+    keyboard.current = e.detail === 0;
+    setOpen((was) => !was);
+  };
+  return { open, toggle };
 }
 
 /** A named filter's select in the toolbar's row: at middle width it takes the room its name leaves, on a wide page one width for all. */

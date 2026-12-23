@@ -104,6 +104,7 @@ export function CustomersPage() {
           filters={filters}
           loading={false}
           named
+          clear={() => go({ status: undefined, management: undefined })}
           // On a phone here, folded with them: under the title it would push the first customer down.
           shown={{
             key: "view",

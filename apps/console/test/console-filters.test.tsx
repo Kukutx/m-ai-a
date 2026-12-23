@@ -99,6 +99,36 @@ describe("Conversations: the folded filters", () => {
     await waitFor(() => expect(api.mock.calls.some(([path]) => String(path).startsWith("/v1/admin/conversations") && !String(path).includes("widgetId"))).toBe(true));
   });
 
+  it("opens them in a panel that a press elsewhere, Escape or leaving it closes, with «Azzera filtri» once one is on", async () => {
+    show(<ConversationsPage />, "/console/conversations?site=w2", "it");
+    const button = await screen.findByRole("button", { name: "Filtri (1)" });
+    const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
+    // Over what is under it, never a row that pushes it.
+    expect(panel.className.split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "hidden"]));
+    const isOpen = () => button.getAttribute("aria-expanded") === "true";
+    const press = (at: Element) => act(async () => void (fireEvent.pointerDown(at), fireEvent.click(at, { detail: 1 })));
+    await press(button);
+    expect(isOpen()).toBe(true);
+    // The chips keep their place behind it, out of reach.
+    expect(document.querySelector("ul[inert]")).toBeTruthy();
+    await press(panel);
+    expect(isOpen()).toBe(true);
+    await press(document.body);
+    expect(isOpen()).toBe(false);
+    // With the keyboard: its first field, and back to the button.
+    await act(async () => void fireEvent.click(button));
+    expect(document.activeElement).toBe(panel.querySelector("select"));
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await press(button);
+    await press(within(panel).getByRole("button", { name: "Azzera filtri" }));
+    await waitFor(() => expect(button.getAttribute("aria-label")).toBe("Filtri"));
+    expect(isOpen()).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(true);
+    expect(within(panel).queryByRole("button", { name: "Azzera filtri" })).toBeNull();
+  });
+
   it("gives the period alone its own width beside the search, sharing a row only with a site or an assistant", async () => {
     api.mockImplementation((path: unknown) => {
       if (typeof path !== "string") return Promise.resolve({});

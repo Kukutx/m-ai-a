@@ -211,6 +211,10 @@ export function ConversationsPage() {
           lead={<SearchField value={filters.q} onSearch={(q) => go({ q }, true)} own={sourceFilters.length > 0 || sources.loading} />}
           filters={toolbar}
           loading={sources.loading}
+          clear={() => {
+            setDays(0);
+            go({ site: undefined, assistant: undefined });
+          }}
         >
           {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
               «Clear filters» answers a finger over --target-touch at the same look, so the line keeps a step clear of the
