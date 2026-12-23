@@ -1904,7 +1904,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       ["+391148", ["no"], [T.more.eraseKept, `Answer to: ${hours}`]],
       ["+391149", ["yes", "no"], [T.more.eraseKept, `Answer to: ${hours}`, T.more.eraseConfirm]],
       ["+391150", ["no", "yes"], [T.more.eraseKept, `Answer to: ${hours}`, T.more.eraseConfirm]],
-      ["+391151", ["photo", "no", "yes"], [T.unread.image, T.more.eraseKept, `Answer to: ${hours}`, T.more.eraseConfirm]],
+      ["+391151", ["photo", "no", "yes"], [T.more.captionOnly, T.more.eraseKept, `Answer to: ${hours}`, T.more.eraseConfirm]],
     ] as const) {
       const { t, yes } = await askToErase(w, address);
       const said = { photo: () => msg(address, null, { kind: "image", ...ago(3) }), no: () => msg(address, hours, ago(2)), yes: () => press(address, yes, ago(order[0] === "yes" ? 3 : 1)) };
@@ -2739,6 +2739,84 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
         expect([await conversationsOf(t.id), await erasuresOf(t.id)]).toEqual([0, 1]);
       }
     }, 90_000);
+
+    it("to a Yes typed in one go with a photo, before or after it, also with words that are answered (1.0.58)", async () => {
+      const w = await channelWidget("Photo and typed yes desk", { dataCommands: true });
+      const photo = (address: string, s: number) => msg(address, null, { kind: "image", ...ago(s) });
+      const yes = (address: string, s: number) => msg(address, T.more.eraseYes, ago(s));
+      for (const [address, sending, then] of [
+        ["+391411", (a: string) => [photo(a, 2), yes(a, 1)], [T.unread.image, ...ASKED_AGAIN]],
+        ["+391412", (a: string) => [yes(a, 2), photo(a, 1)], [T.more.eraseKept, T.unread.image, T.more.eraseConfirm]],
+        // The line about the photo is stored although their words get an answer: without it this Yes would erase.
+        ["+391413", (a: string) => [photo(a, 3), msg(a, "What does the permit cost?", ago(2)), yes(a, 1)], [T.more.captionOnly, T.more.eraseKept, "Answer to: What does the permit cost?", T.more.eraseConfirm]],
+        // A command is no such words.
+        ["+391414", (a: string) => [photo(a, 2), msg(a, "delete my data", ago(1))], [T.unread.image, T.more.eraseConfirm]],
+      ] as const) {
+        const { t } = await askToErase(w, address);
+        await play(w, sending(address));
+        expect(await lines(w, address, then.length), address).toEqual(then);
+        await stillThere(t);
+        await lastYesErases(w, address, t);
+      }
+    }, 60_000);
+
+    it("to a Yes typed after such a line that did not go, of another conversation, or about a file that could not be received (1.0.58)", async () => {
+      const w = await channelWidget("Any line desk", { dataCommands: true }, { attachmentsToPerson: true });
+      const typed = (address: string) => play(w, [msg(address, T.more.eraseYes)]);
+      // Not delivered: the person may still have seen it.
+      const failed = await askToErase(w, "+391421");
+      await s.channels!.idle();
+      simulatorLog.failNext(w.id, { ok: false, retry: false, error: "HTTP 400" });
+      await play(w, [msg("+391421", null, { kind: "audio" })]);
+      await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${failed.t.id} AND kind = 'unread' AND state = 'failed'`).length === 1, 10_000, "the line not gone");
+      await typed("+391421");
+      expect(await lines(w, "+391421", 2)).toEqual(ASKED_AGAIN);
+      await stillThere(failed.t);
+      await lastYesErases(w, "+391421", failed.t);
+
+      // The question was put at the end of a conversation; the voice message starts the next one.
+      const day = await askToErase(w, "+391422");
+      await s.channels!.idle();
+      await sql`UPDATE messages SET created_at = created_at - interval '25 hours' WHERE conversation_id = ${day.t.conversation_id}`;
+      await play(w, [msg("+391422", null, { kind: "audio" })]);
+      expect(await lines(w, "+391422", 1)).toEqual([T.unread.audio]);
+      expect((await threadOf(w, "+391422"))!.conversation_id).not.toBe(day.t.conversation_id);
+      await typed("+391422");
+      expect(await lines(w, "+391422", 3)).toEqual([T.unread.audio, ...ASKED_AGAIN]);
+      expect([await conversationsOf(day.t.id), await erasuresOf(day.t.id)]).toEqual([2, 0]);
+      await lastYesErases(w, "+391422", day.t);
+
+      // A person has the chat, and the file they sent is gone at the provider.
+      const file = await askToErase(w, "+391423");
+      await admin("POST", `/conversations/${file.t.conversation_id}/assign`, { displayName: "Marco" }, 200);
+      await lines(w, "+391423", 1);
+      await play(w, [msg("+391423", "delete my data")]);
+      expect(await lines(w, "+391423", 1, 3)).toEqual([T.more.eraseConfirm]);
+      await play(w, [msg("+391423", null, { kind: "file", media: { ref: "gone-too", mime: "application/pdf", name: "form.pdf" } })]);
+      expect(await lines(w, "+391423", 1, 4)).toEqual([T.more.mediaFailed]);
+      await typed("+391423");
+      expect(await lines(w, "+391423", 2, 5)).toEqual(ASKED_AGAIN);
+      await stillThere(file.t);
+      await lastYesErases(w, "+391423", file.t);
+    }, 60_000);
+
+    it("not once they said no to the line that nothing was deleted, with a voice message between (1.0.58)", async () => {
+      const w = await channelWidget("No after a voice message desk", { dataCommands: true });
+      const { t, go } = await answering(w, "+391431", "Slow before a voice message");
+      await play(w, [msg("+391431", null, { kind: "audio" })]);
+      expect(await lines(w, "+391431", 2)).toEqual([T.more.eraseKept, T.unread.audio]);
+      await play(w, [msg("+391431", "No thanks")]);
+      const all = [T.more.eraseKept, T.unread.audio, T.more.eraseKept];
+      expect(await lines(w, "+391431", 3)).toEqual(all);
+      expect(await owed(t)).toBe(0);
+      go();
+      expect(await lines(w, "+391431", 4)).toEqual([...all, "Answer to: Slow before a voice message"]);
+      await s.channels!.sweep();
+      await s.channels!.idle();
+      expect(sentTo(w, "+391431").slice(2)).toEqual([...all, "Answer to: Slow before a voice message"]);
+      expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${t.conversation_id} AND content = 'No thanks'`).toHaveLength(0);
+      await stillThere(t);
+    }, 60_000);
 
     it("not with the commands switched off, nor to a person silent for as long as a text is kept", async () => {
       const w = await channelWidget("Question given up desk", { dataCommands: true });

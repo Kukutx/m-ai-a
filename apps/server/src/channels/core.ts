@@ -227,6 +227,9 @@ const UNREAD_AGAIN_MS = 10 * 60_000;
 const EXPORT_DAYS = 30;
 const EXPORT_MAX_BYTES = 16_000;
 
+/** A whole message that is a number: it picks a numbered option. */
+const NUMBER = /^\s*(\d{1,2})\s*[.)]?\s*$/;
+
 /** Letters and digits only, lower case: a typed option compares equal with other spacing, case or punctuation. */
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -777,7 +780,7 @@ export class ChannelService {
 
   /** The option a typed text means: by its number, where the options went as a numbered list, or by its words. */
   private typedOption(ctx: Ctx, options: StoredChoice[], text: string): StoredChoice | null {
-    const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
+    const number = NUMBER.exec(text);
     if (number) return this.asButtons(ctx, options) ? null : (options[Number(number[1]) - 1] ?? null);
     return optionByWords(options, text);
   }
@@ -813,6 +816,26 @@ export class ChannelService {
     const conv = await this.currentConversation(ctx);
     const needsAck = () => !!ctx.ack && !ackHeld(ctx.conv!, ctx.ack);
     let texts: { row: InboundRow; text: string }[] = [];
+    const stops = (r: InboundRow) => (r.kind === "text" || r.kind === "reopen") && isStopWord(r.text);
+    /**
+     * Whether words of theirs that get an answer stand next to message `i` in what waits (1.0.58): written before or after
+     * it, or sent with another photo. Not a number, an option's words or a command, nor what a STOP after it drops.
+     */
+    const wordsNextTo = async (i: number): Promise<boolean> => {
+      const stop = rows.findLastIndex(stops);
+      if (stop < i && texts.some((x) => x.row.kind !== "choice" && !NUMBER.test(x.text))) return true;
+      for (const x of rows.slice(Math.max(stop, i) + 1)) {
+        if (late(x) || ctx.answered?.has(x.id) || x.kind === "choice" || !x.text?.trim()) continue;
+        if (x.kind !== "text") {
+          if (x.kind !== "start" && x.kind !== "reopen") return true;
+          continue;
+        }
+        if (NUMBER.test(x.text) || (ctx.dataCommands && (isExportWord(x.text) || isEraseWord(x.text)))) continue;
+        const action = (await this.pick(ctx, x))?.action.type;
+        if (!action || action === "ask" || (action === "keep" && saysNo(x.text, await this.language(ctx))?.more)) return true;
+      }
+      return false;
+    };
     for (const [i, r] of rows.entries()) {
       if (ctx.answered?.has(r.id)) continue;
       if (late(r)) {
@@ -828,7 +851,7 @@ export class ChannelService {
         } else await this.mark([r.id], "late");
         continue;
       }
-      if ((r.kind === "text" || r.kind === "reopen") && isStopWord(r.text)) {
+      if (stops(r)) {
         // Nothing waiting is asked, and nothing more is sent until the person writes again.
         await this.mark(texts.map((x) => x.row.id), "dropped");
         texts.length = 0;
@@ -910,15 +933,19 @@ export class ChannelService {
         else await this.mediaToPerson(ctx, conv, r);
         continue;
       }
-      // A kind that is not words: one polite line, again whenever silence would be the answer (1.0.58, unreadDue). Words
-      // sent with it (a caption) are asked or passed on, and the line then says only that the attachment is not opened:
-      // once per conversation, as while the channel is off, where nothing is answered.
+      // A kind that is not words: one polite line, again in a new exchange (1.0.58, unreadDue). Words sent with it (a
+      // caption) are asked or passed on, and the line then says only that the attachment is not opened: once per
+      // conversation, as while the channel is off, where nothing is answered. The same line, not one that asks for words,
+      // when their words stand next to it; one for all the kinds of a burst. Never no line at all for such a photo: a Yes to
+      // an erasure typed after it would then be no doubt (act).
       const group = UNREAD_GROUP[r.kind as UnreadKind] ?? "other";
       const caption = r.text?.trim() ?? "";
-      const once = caption || (ctx.widget.paused_at && conv.mode !== "human");
-      if (once ? !ctx.t.told_kinds.includes(group) : await this.unreadDue(ctx, group)) {
+      const off = ctx.widget.paused_at && conv.mode !== "human";
+      if (caption || off ? !ctx.t.told_kinds.includes(group) : await this.unreadDue(ctx, group)) {
         const t = (await this.texts(ctx)).channel;
-        await this.queue(ctx, { source: `in:${r.id}:${group}`, kind: "unread", parts: [{ text: caption ? t.more.captionOnly : t.unread[group], convert: this.plain(ctx) }] });
+        const words = caption || (!off && (await wordsNextTo(i)));
+        if (!words) await this.queue(ctx, { source: `in:${r.id}:${group}`, kind: "unread", parts: [{ text: t.unread[group], convert: this.plain(ctx) }] });
+        else if (await this.unreadDue(ctx, "words")) await this.queue(ctx, { source: `in:${r.id}:${group}:words`, kind: "unread", parts: [{ text: t.more.captionOnly, convert: this.plain(ctx) }] });
         await this.saveThread(ctx, { told_kinds: [...new Set([...ctx.t.told_kinds, group])] });
       }
       if (caption) {
@@ -997,8 +1024,8 @@ export class ChannelService {
    * Whether the person hears (again) that a kind of message is not read. Not while a line of its group (`in:<id>:<group>`)
    * is still to go, nor while the last one answers this message too: sent less than UNREAD_AGAIN_MS ago, with no other
    * text of ours since (ten photos in a row get one line). Of the whole chat: a line of the conversation before counts.
-   * One that was not delivered told nobody. A server before 1.0.58 wrote `in:<id>`: its group is that of the message, while
-   * its row is there.
+   * One that was not delivered told nobody. The line that their words are answered (`in:<id>:<group>:words`) is of the
+   * group `words` too. A server before 1.0.58 wrote `in:<id>`: its group is that of the message, while its row is there.
    */
   private async unreadDue(ctx: Ctx, group: string): Promise<boolean> {
     const kinds = Object.entries(UNREAD_GROUP).flatMap(([kind, g]) => (g === group ? [kind] : []));
@@ -1006,7 +1033,7 @@ export class ChannelService {
       SELECT NOT EXISTS (
         SELECT 1 FROM channel_outbound o CROSS JOIN LATERAL string_to_array(split_part(o.source, '#', 1), ':') AS s(part)
         WHERE o.thread_id = ${ctx.t.id} AND o.kind = 'unread'
-          AND (s.part[3] = ${group} OR (s.part[3] IS NULL AND EXISTS (SELECT 1 FROM channel_inbound i WHERE i.id = s.part[2] AND i.kind = ANY(${kinds}))))
+          AND (${group} = ANY(s.part[3:4]) OR (s.part[3] IS NULL AND EXISTS (SELECT 1 FROM channel_inbound i WHERE i.id = s.part[2] AND i.kind = ANY(${kinds}))))
           AND (o.state IN ('waiting', 'kept')
             OR (o.state = 'sent' AND o.sent_at > now() - make_interval(secs => ${UNREAD_AGAIN_MS / 1000})
               AND NOT EXISTS (SELECT 1 FROM channel_outbound a WHERE a.thread_id = o.thread_id AND a.state = 'sent' AND a.kind <> 'unread' AND a.sent_at > o.sent_at)))) AS due`;
