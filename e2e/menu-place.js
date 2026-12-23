@@ -25,13 +25,20 @@ export const APP = {
 /** Makes the page, and those opened after it, 2400 px longer, so it scrolls at every window size. */
 export const longPage = (page, { main }) => page.locator(main).last().evaluate((el) => void (el.style.paddingBottom = "2400px"));
 
-/** Before the sign-in: a person and an organisation with long names, as the server could send them. */
-export const withLongNames = (page) =>
+/** Before the sign-in: a person of an organisation, as the server could send them: their card has a line for each. */
+export const withPerson = (page, { name = "Maria Example", tenantName = "Comune di Esempio", ...rest } = {}) =>
   page.route("**/v1/admin/me", async (route) => {
     const res = await route.fetch();
     const me = await res.json();
-    const brand = { ...me.brand, name: "Comune di Esempio della Val Lunga", subtitle: "Portale dei servizi digitali al cittadino" };
-    await route.fulfill({ response: res, json: { ...me, type: "user", name: "Maria Antonietta Example", email: "maria@example.com", tenantName: "Unione dei Comuni della Val Lunga", tenantNameFromSetup: false, brand } });
+    await route.fulfill({ response: res, json: { ...me, type: "user", name, email: "maria@example.com", tenantName, tenantNameFromSetup: false, ...rest, brand: { ...me.brand, ...rest.brand } } });
+  });
+
+/** The same with long names. */
+export const withLongNames = (page) =>
+  withPerson(page, {
+    name: "Maria Antonietta Example",
+    tenantName: "Unione dei Comuni della Val Lunga",
+    brand: { name: "Comune di Esempio della Val Lunga", subtitle: "Portale dei servizi digitali al cittadino" },
   });
 
 /** Where every row of the menu stands in the window and how tall it is, and the entries whose name is not whole on one line. */
@@ -156,6 +163,25 @@ export async function expectCardGoesStraight(page, { card, fold, edge }, { speed
       if (to === "rail" && i && !share) expect(last, said).toBeLessThanOrEqual(rail + 0.5);
     }
   }
+}
+
+/**
+ * The account's card is whole in the window once the page has moved, at its middle and at its end, however many lines it has;
+ * folded it is as tall as `tall`, and so in the same place, with any words. Returns that height.
+ */
+export async function expectCardReached(page, where, { folded, tall, label }) {
+  // Downwards: a page that goes back up shows the menu's head first.
+  await menuAt(page, where, 0);
+  for (const share of [0.5, 1]) {
+    const at = await menuAt(page, where, share);
+    const said = `${label}, the page at ${share}: ${JSON.stringify(at)}`;
+    expect(at.cardInside, said).toBe(true);
+    expect(Math.abs(at.gap), said).toBeLessThanOrEqual(1.5);
+    expect(at.covered, said).toEqual([]);
+  }
+  const { height } = await page.locator(where.card).boundingBox();
+  if (folded && tall) expect(height, label).toBeCloseTo(tall, 0);
+  return height;
 }
 
 /** A double click on the button that folds the menu, and on the one that opens it, does that alone: what comes under the pointer is not pressed. */

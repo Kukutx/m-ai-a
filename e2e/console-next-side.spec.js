@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, expectCardGoesStraight, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectRowsStay, finger, fingerFaults, longPage, menuRows, pressFold, textAt, withLongNames, wordsRoom } from "./menu-place.js";
+import { APP, expectCardGoesStraight, expectCardReached, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectRowsStay, finger, fingerFaults, longPage, menuRows, pressFold, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -353,7 +353,7 @@ const ON_RAIL = [
 ];
 for (const [[w, h], places] of ON_RAIL)
   test(`folded or opened, by its button or pulled at any speed, the menu takes the account's card straight to its place, and its picture is no lower than it was: ${w}x${h}`, async ({ page, request }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(90_000);
     await setFrame(request, false);
     await page.setViewportSize({ width: w, height: h });
     // In Italian: the Inbox's name is as long as a narrow menu.
@@ -361,6 +361,12 @@ for (const [[w, h], places] of ON_RAIL)
     await signIn(page);
     await width(page);
     await expectCardGoesStraight(page, APP, { speeds: h === 790 ? [12, 24, 400] : [24], rail: places[0] });
+    // A line for the organization under the role: on the rail the picture is where it is with two lines.
+    await withPerson(page);
+    await page.reload();
+    await expect(page.locator(APP.card)).toContainText("Comune di Esempio");
+    await width(page);
+    await expectCardGoesStraight(page, APP, { rail: places[0] });
     // A name on two lines, and the organization under the role.
     await withLongNames(page);
     await page.reload();
@@ -369,6 +375,32 @@ for (const [[w, h], places] of ON_RAIL)
     await expectCardGoesStraight(page, APP, { rail: places[1] });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expectCardGoesStraight(page, APP, { speeds: [], rail: places[1] });
+  });
+
+for (const text of [1, 1.25])
+  test(`the account's card is whole once the page has moved, with two lines, three and a long organization, the menu open and folded: text of ${text * 100} %`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, false);
+    await textAt(page, text);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    let tall;
+    for (const person of [null, {}, { tenantName: "Unione dei Comuni della Val Lunga" }]) {
+      if (person) {
+        await withPerson(page, person);
+        await page.reload();
+        await expect(page.locator(APP.card)).toContainText(person.tenantName ?? "Comune di Esempio");
+      }
+      await longPage(page, APP);
+      for (const [w, h] of [[1366, 768], [1280, 720]]) {
+        await page.setViewportSize({ width: w, height: h });
+        const label = `${w}x${h}, ${person ? (person.tenantName ?? "three lines") : "two lines"}`;
+        await expectCardReached(page, APP, { label: `${label}, open` });
+        await pressFold(page, APP);
+        tall = await expectCardReached(page, APP, { folded: true, tall, label: `${label}, folded` });
+        await pressFold(page, APP);
+      }
+    }
   });
 
 test("a double click on the button folds the menu, or opens it, and presses nothing else", async ({ page, request }) => {
