@@ -1150,6 +1150,8 @@ test("creates a knowledge source and finds it in the list", async ({ page }) => 
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Type").selectOption("manual");
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: `Upload to ${name}` })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(page.locator("main")).toContainText(name);
 });
@@ -1169,6 +1171,8 @@ test("saves a source's description, shows it again when editing, and removes it"
   await dialog.getByLabel("Type").selectOption("manual");
   await dialog.getByLabel("Description").fill(description);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: `Upload to ${name}` })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   let form = await edit();
   await expect(form.getByLabel("Description")).toHaveValue(description);

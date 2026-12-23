@@ -331,7 +331,7 @@ Requests from a channel show the channel (for example **Telegram**) and, to thos
 | **Single page** | One page | As above |
 | **API (JSON)** | A list published by one of your systems (news, events, services, products): each item becomes a document | As above |
 | **Suggested questions (feed)** | A list of suggested questions published by one of your systems, such as a portal's most searched pages. Never searched: assistants show its items as suggested questions | As above (daily by default) |
-| **Manual / API push** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
+| **Uploaded documents** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
 | **Verified answers** | Questions with the answer your team wrote | When you save |
 
 The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part** or **list to accept** in amber when the last sync kept what it could not read or a much shorter list waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed** with the last error), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
@@ -348,8 +348,8 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 
 ### Upload files
 
-1. **Add knowledge**, type **Manual / API push**, **Add**.
-2. On its row, **Upload files**, choose the files, **Upload**. Each file shows "saved", "unchanged" or an error.
+1. **Add knowledge**, type **Uploaded documents**, **Add**. The upload opens by itself.
+2. Choose the files, **Upload**. Each file shows "saved", "unchanged" or an error. To add more later, **Upload files** on the row of the source.
 3. A file with the same name replaces the earlier version. Scanned PDFs must go through text recognition (OCR) first. Uploaded files exist only in the assistant's database: keep the originals.
 
 ### Check what was read

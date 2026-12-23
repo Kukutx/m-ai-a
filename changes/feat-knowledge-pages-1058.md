@@ -29,6 +29,8 @@
 - **Knowledge: a website whose list suddenly shrinks keeps its pages until someone confirms**, as for the other sources:
   when a sync finds less than half of them, or a start page that leads to no other, the source reads *list to accept*.
   `shorterList.listedBy` can be `website`, and `acceptShorterList` works for these sources.
+- **Knowledge: after adding a source for uploaded documents, the upload opens by itself.** The list calls that type
+  *Uploaded documents*, as the form does, and the page without sources names files too.
 
 ## Per i clienti
 
@@ -47,3 +49,4 @@
   **Elimina** è nel menu **⋯**.
 - **Base di conoscenza:** un sito web che all'improvviso mostra molte meno pagine, ad esempio perché è in manutenzione,
   le conserva finché qualcuno conferma, come già le altre fonti.
+- **Base di conoscenza:** dopo aver aggiunto una fonte **Documenti caricati** si apre subito il caricamento dei file.

@@ -331,7 +331,7 @@ Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per c
 | **Pagina singola** | Una sola pagina | Come sopra |
 | **API (JSON)** | Un elenco pubblicato da un vostro sistema (notizie, eventi, servizi, prodotti): ogni elemento diventa un documento | Come sopra |
 | **Domande suggerite (feed)** | Un elenco di domande suggerite pubblicato da un vostro sistema, come i contenuti più ricercati di un portale. Non viene mai cercato: gli assistenti ne mostrano gli elementi come domande suggerite | Come sopra (ogni giorno, per impostazione predefinita) |
-| **Testi aggiunti a mano o da un altro sistema** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
+| **Documenti caricati** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
 | **Risposte verificate** | Domande con la risposta scritta dalla redazione | Quando salvi |
 
 L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte** o **elenco da accettare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere o un elenco molto più corto attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito** con l'ultimo errore), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
@@ -348,8 +348,8 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 
 ### Caricare file
 
-1. **Aggiungi una fonte**, tipo **Testi aggiunti a mano o da un altro sistema**, **Aggiungi**.
-2. Sulla riga della fonte premi **Carica file**, scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore.
+1. **Aggiungi una fonte**, tipo **Documenti caricati**, **Aggiungi**. Si apre subito il caricamento.
+2. Scegli i file e premi **Carica**. Per ogni file compare «salvato», «invariato» oppure un errore. Per aggiungerne altri in seguito, premi **Carica file** sulla riga della fonte.
 3. Un file con lo stesso nome sostituisce la versione precedente. I PDF scansionati vanno prima elaborati con il riconoscimento del testo (OCR). I file caricati esistono solo nel database dell'assistente: conserva gli originali.
 
 ### Controllare che cosa è stato letto

@@ -116,7 +116,7 @@ export async function knowledge(main) {
               ),
             ),
           )
-        : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
+        : h("p", { class: "muted", text: canEdit() ? tx("No sources yet. Add your website, or upload documents (PDF, Word).") : tx("No sources yet.") }),
     ),
     // The glossary is the organization's, with or without sources: a change typed before the last source is removed stays
     // on screen.
@@ -842,7 +842,7 @@ const SOURCE_TYPES = {
   url: tx("Single page"),
   api: tx("API (JSON)"),
   suggestions: tx("Suggested questions (feed)"),
-  manual: tx("Manual / API push"),
+  manual: tx("Uploaded documents"),
   answers: tx("Verified answers"),
 };
 const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
@@ -1002,8 +1002,9 @@ function sourceForm(done) {
               ...(f.type.value === "suggestions" ? { feed: feedBox.value() } : {}),
             });
             dlg.close();
-            // A new answers source opens straight on its (empty) list of answers.
+            // Verified answers and files are what such a source is for: their dialog opens by itself, on an empty source.
             if (created.type === "answers") answersDialog(created);
+            else if (created.type === "manual") uploadDialog(created);
             else done();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));

@@ -511,7 +511,6 @@
 "Markdown": "Markdown",
 "Max items": "最多条目数",
 "MCP servers": "MCP 服务器",
-"Manual / API push": "手动添加或由其他系统发送的文字",
 "Markdown or plain text.": "Markdown 或纯文本。",
 "Mask personal data": "遮盖个人信息",
 "Personal data masking": "遮盖个人信息",
@@ -568,7 +567,6 @@
 "No entries.": "没有记录。",
 "Nothing found in the most recent entries. Load more to search further back.": "最近的记录中没有找到。点击“加载更多”继续向前查找。",
 "No gaps in this period.": "这段时间没有缺口。",
-"No knowledge yet. Add a website, a sitemap, or push documents through the API.": "还没有来源。添加一个网站、一个 sitemap，或通过 API 推送文档。",
 "No negative ratings in this period.": "这段时间没有差评。",
 "No passages were given to the model.": "没有给模型提供任何段落。",
 "No playbooks yet.": "还没有操作手册。",
@@ -3925,5 +3923,6 @@
 "1 page was found on the site; the source holds {0} documents. The next sync removes the documents of the pages it no longer finds.": "网站上找到 1 个页面；来源中有 {0} 个文档。下次同步会删除已找不到的页面的文档。",
 "{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.": "网站上找到 {0} 个页面；来源中有 {1} 个文档。下次同步会删除已找不到的页面的文档。",
 "Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now.": "请先打开网站：维护期间或检查访问者浏览器时，网站只显示一个页面。只有网站的页面确实变少时才接受。",
-"Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "只会删除这些文档，否则一个也不删：如果届时同步会删除其他文档，或无法读取整个网站，则不删除。"
+"Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "只会删除这些文档，否则一个也不删：如果届时同步会删除其他文档，或无法读取整个网站，则不删除。",
+"No sources yet. Add your website, or upload documents (PDF, Word).": "还没有来源。请添加网站，或上传文档（PDF、Word）。"
 }

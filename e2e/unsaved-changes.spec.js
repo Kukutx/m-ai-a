@@ -3,7 +3,7 @@
 // nothing new, a redraw); a value typed and put back asks nothing either; a real edit still asks. A form saved in a
 // dialog asks nothing once the dialog closed. A service's secret is no sign-in: password managers are told not to fill
 // the person's login there.
-import { expect, fromSources, menuViews, openPage, signIn, test } from "./helpers.js";
+import { expect, fromSources, menuViews, openPage, seed, signIn, test } from "./helpers.js";
 
 const shown = (page) => page.locator("section.page:not(.pending)");
 /** The question before leaving: with Save when one form has the changes and can be saved from here (1.0.55), else without. */
@@ -157,8 +157,11 @@ test("a form in a dialog saved, then another page at once: nothing asks, though 
   await openPage(page, "knowledge");
   await shown(page).getByRole("button", { name: "Add knowledge" }).click();
   const dialog = page.locator("dialog[open]");
-  await dialog.getByLabel("Type").selectOption("manual");
-  await dialog.getByLabel("Name").fill(`Saved, then left ${Date.now()}`);
+  // A feed: nothing opens by itself after it is added, as the upload of files does.
+  const name = `Saved, then left ${Date.now()}`;
+  await dialog.getByLabel("Type").selectOption("suggestions");
+  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("https://feed.example.invalid/most-searched");
   expect(await unsaved()).toBe(true);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
 
@@ -170,4 +173,6 @@ test("a form in a dialog saved, then another page at once: nothing asks, though 
   await expect(asked(page)).toHaveCount(0);
   await page.evaluate(() => window.__letClose());
   await expect(page.locator("dialog")).toHaveCount(0);
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  for (const s of (await (await page.request.get("/v1/admin/sources", { headers })).json()).filter((x) => x.name === name)) await page.request.delete(`/v1/admin/sources/${s.id}`, { headers });
 });

@@ -511,7 +511,6 @@
 "Markdown": "Markdown",
 "Max items": "Numero massimo di elementi",
 "MCP servers": "Server MCP",
-"Manual / API push": "Testi aggiunti a mano o da un altro sistema",
 "Markdown or plain text.": "Markdown o testo semplice.",
 "Mask personal data": "Oscura i dati personali",
 "Personal data masking": "Oscuramento dei dati personali",
@@ -568,7 +567,6 @@
 "No entries.": "Nessuna voce.",
 "Nothing found in the most recent entries. Load more to search further back.": "Nessun risultato tra le voci più recenti. Usa «Carica altri» per cercare più indietro.",
 "No gaps in this period.": "Nessuna lacuna in questo periodo.",
-"No knowledge yet. Add a website, a sitemap, or push documents through the API.": "Ancora nessuna fonte. Aggiungi un sito web, una sitemap o invia documenti tramite API.",
 "No negative ratings in this period.": "Nessuna valutazione negativa in questo periodo.",
 "No passages were given to the model.": "Al modello non è stato fornito nessun estratto.",
 "No playbooks yet.": "Ancora nessuna procedura.",
@@ -3925,5 +3923,6 @@
 "1 page was found on the site; the source holds {0} documents. The next sync removes the documents of the pages it no longer finds.": "Sul sito è stata trovata 1 pagina; la fonte contiene {0} documenti. Il prossimo aggiornamento elimina i documenti delle pagine che non trova più.",
 "{0} pages were found on the site; the source holds {1} documents. The next sync removes the documents of the pages it no longer finds.": "Sul sito sono state trovate {0} pagine; la fonte contiene {1} documenti. Il prossimo aggiornamento elimina i documenti delle pagine che non trova più.",
 "Open the site first: while it is under maintenance, or checks the browser of whoever enters, it shows one page only. Accept only if it really has fewer pages now.": "Prima apri il sito: quando è in manutenzione, o controlla il browser di chi entra, mostra una sola pagina. Accetta solo se ora ha davvero meno pagine.",
-"Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere il sito per intero."
+"Exactly these documents are removed, or none: none if by then the sync would remove different ones, or cannot read the whole site.": "Vengono eliminati esattamente questi documenti, oppure nessuno: nessuno se a quel punto l'aggiornamento ne eliminerebbe altri, o non riesce a leggere il sito per intero.",
+"No sources yet. Add your website, or upload documents (PDF, Word).": "Ancora nessuna fonte. Aggiungi il sito, oppure carica documenti (PDF, Word)."
 }
