@@ -3,6 +3,7 @@
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
+import { retryAfter } from "./busy.js";
 import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
@@ -277,9 +278,10 @@ const signedOut = (data, details) => new ApiError(401, { error: { code: "session
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
- * resolves (see changeIdentity): nothing done with its answer happens for the next one.
+ * resolves (see changeIdentity): nothing done with its answer happens for the next one. `once`: for a page that asks again
+ * by itself (nextAsk). `again`: sent a second time.
  */
-export async function api(method, path, body, again = false) {
+export async function api(method, path, body, { once = false, again = false } = {}) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
@@ -295,6 +297,7 @@ export async function api(method, path, body, again = false) {
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     },
     (r) => (r.status === 204 ? null : r.json()),
+    once,
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
@@ -305,7 +308,7 @@ export async function api(method, path, body, again = false) {
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
-      if (sameOwner(details.session)) return api(method, path, body, true);
+      if (sameOwner(details.session)) return api(method, path, body, { once, again: true });
       if (cookieSession()) await reloadFor(details.session);
       if (signal.aborted) return NEVER;
       notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
@@ -314,12 +317,12 @@ export async function api(method, path, body, again = false) {
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
       // Signed out while it was asked: the call is no longer anyone's.
       if (signal.aborted) return NEVER;
-      if (confirmed) return api(method, path, body, true);
+      if (confirmed) return api(method, path, body, { again: true });
     }
   }
   const ended = (notTheirs || signInRefused(res, data)) && sessionEnded(key, sentOn, asked);
   if (ended || notTheirs) throw signedOut(data, notTheirs);
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
   return data;
 }
 

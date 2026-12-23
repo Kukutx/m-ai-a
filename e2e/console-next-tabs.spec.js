@@ -383,8 +383,13 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     const tab = await enter(page, op, await managed(request, "Harbour Museum"));
     await signOut(page);
     await expect(signInField(page)).toBeVisible();
-    await expect(tab.getByRole("dialog", { name: "The support session has ended" })).toBeVisible();
+    const over = tab.getByRole("dialog", { name: "The support session has ended" });
+    await expect(over).toBeVisible();
     await expect(signInField(tab)).toHaveCount(0);
+    // Whoever sits down next reads nothing of the customer's: not on the page, not in the tab's title.
+    await expect(tab).toHaveTitle("The support session has ended");
+    expect(await tab.content()).not.toContain("Harbour Museum");
+    expect(await over.boundingBox()).toEqual({ x: 0, y: 0, ...tab.viewportSize() });
     await tab.reload();
     await expect(banner(tab)).toHaveCount(0);
   });
@@ -580,6 +585,8 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     const over = tab.getByRole("dialog", { name: "The support session has ended" });
     await expect(over).toContainText("Someone signed in again in this browser");
     await expect(over).not.toContainText("It ended after a while without use");
+    await expect(tab).toHaveTitle("The support session has ended");
+    expect(await tab.content()).not.toContain("Lakeside Theatre");
     // The first one's own tab is the other's now. It opened before they had set the app up, and asks for it: looked at
     // again, it knows that they have.
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -702,6 +709,9 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     const over = tab.getByRole("dialog", { name: "The support session has ended" });
     await expect(over).toBeVisible();
+    // Covered in full meanwhile, name and title included: nobody knows yet who is signing in.
+    expect(await over.boundingBox()).toEqual({ x: 0, y: 0, ...tab.viewportSize() });
+    await expect(tab).toHaveTitle("The support session has ended");
     await answer.arrive();
     await expect(customers(again)).toBeVisible();
     await expect(over).toHaveCount(0);

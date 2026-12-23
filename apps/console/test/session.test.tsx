@@ -42,6 +42,27 @@ async function open(ownWay?: () => boolean, typed = false) {
   return tab;
 }
 const signedInAs = (who: Who) => ({ status: "signed-in", me: ME[who] });
+const lookedAt = async () => {
+  await act(async () => void window.dispatchEvent(new Event("focus")));
+  await settle();
+};
+/** The server answers `path` at once, and the answer reaches the tab only once let go. */
+function onItsWay(path: string) {
+  const server = globalThis.fetch;
+  let arrive!: () => void;
+  const until = new Promise<void>((r) => (arrive = r));
+  let held = true;
+  vi.stubGlobal("fetch", async (p: string, init?: RequestInit) => {
+    const answer = await server(p, init);
+    if (held && p === path) await until;
+    return answer;
+  });
+  return async () => {
+    held = false;
+    arrive();
+    await settle();
+  };
+}
 /** What another tab of this browser says. */
 async function said(what: "in" | "out") {
   const bus = new BroadcastChannel(CHANNEL);
@@ -346,10 +367,6 @@ describe("two tabs of one browser", () => {
 
 describe("a sign-in shown while someone signs in in another tab", () => {
   const asked = (b: { paths: () => string[] }) => b.paths().filter((p) => p === "GET /auth/console-session").length;
-  const lookedAt = async () => {
-    await act(async () => void window.dispatchEvent(new Event("focus")));
-    await settle();
-  };
 
   it("stays, and asks nothing, while a password is being typed in it; once it no longer is, it goes on when it is looked at", async () => {
     const b = browser();
@@ -382,6 +399,22 @@ describe("a sign-in shown while someone signs in in another tab", () => {
     expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
     expect(b.paths()).not.toContain("GET /v1/admin/me");
     vi.stubGlobal("fetch", server);
+    typing = false;
+    await lookedAt();
+    expect(tab.session.state).toEqual(signedInAs("B"));
+  });
+
+  it("stays when the typing began once the server had said that someone is there, and it was asked who", async () => {
+    const b = browser();
+    const tab = await open();
+    let typing = false;
+    tab.session.hold(() => typing);
+    const arrives = onItsWay("/v1/admin/me");
+    b.signIn("B");
+    await said("in");
+    typing = true;
+    await arrives();
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
     typing = false;
     await lookedAt();
     expect(tab.session.state).toEqual(signedInAs("B"));
@@ -432,10 +465,11 @@ describe("covered pages", () => {
     ["someone else's sign-in", "in", 30, 30],
     ["a sign-out, where no session ends by being idle", "out", 0, 60],
   ] as const)("by %s in another tab wait as long as an idle session, then nothing of them stays", async (_, how, idle, minutes) => {
-    const { tab } = await covered(how, idle);
+    const { b, tab } = await covered(how, idle);
     expect(tab.session.keptUntil).toBe(Date.now() + minutes * MINUTE);
     await pass(minutes - 1);
     expect(tab.session.state).toEqual(COVERED);
+    b.cookie = null;
     await pass(1.5);
     expect([tab.session.state, tab.session.keptUntil]).toEqual([OVER, null]);
   });
@@ -467,7 +501,7 @@ describe("covered pages", () => {
     await said("in");
     expect(tab.session.keptUntil).toBe(Date.now() + 30 * MINUTE);
     await pass(31);
-    expect(tab.session.state).toEqual(OVER);
+    expect(tab.session.state).toEqual(signedInAs("B"));
   });
 
   it("go on as they were once the same person signs in, with no end any more", async () => {
@@ -478,7 +512,48 @@ describe("covered pages", () => {
     expect(tab.session.state).toEqual(signedInAs("A"));
   });
 
-  it("save no file of the last person: one on its way is stopped by the sign-out", async () => {
+  it.each([
+    ["the sign-out", "out"],
+    ["somebody else's sign-in", "in"],
+    ["the end of the session", "itself"],
+  ] as const)("save no file of the last person: one on its way is stopped by %s, also when its answer was whole", async (_, how) => {
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const b = browser((path) => (path === "/v1/admin/export" ? new Response("theirs") : null));
+    const { id } = b.signIn("A");
+    const tab = await open(undefined, true);
+    const arrives = onItsWay("/v1/admin/export");
+    const saved = tab.api.download("/v1/admin/export", "export.csv").then(() => "saved", () => "stopped");
+    await settle();
+    if (how === "in") b.signIn("B");
+    else if (how === "out") b.cookie = null;
+    else b.over.add(id);
+    if (how === "itself") await act(() => expect(tab.api.api("/v1/admin/assistants")).rejects.toMatchObject({ status: 401 }));
+    else await said(how);
+    expect(tab.session.state).toEqual(COVERED);
+    await arrives();
+    expect([await saved, clicked.mock.calls.length]).toEqual(["stopped", 0]);
+  });
+
+  it("stay covered when the same person signs in and out at once elsewhere: what the server said before the sign-out opens nothing", async () => {
+    const { b, tab } = await covered("out", 30);
+    b.signIn("A");
+    const arrives = onItsWay("/v1/admin/me");
+    await said("in");
+    b.cookie = null;
+    await said("out");
+    await arrives();
+    expect([tab.session.state, tab.session.keptUntil !== null]).toEqual([COVERED, true]);
+    await lookedAt();
+    expect(tab.session.state).toEqual(COVERED);
+  });
+
+  it("give way, at their end, to whoever signed in in this browser meanwhile", async () => {
+    const { tab } = await covered("in", 30);
+    await pass(31);
+    expect(tab.session.state).toEqual(signedInAs("B"));
+  });
+
+  it("save no file of the last person: the request itself is stopped too", async () => {
     let signal: AbortSignal | null | undefined;
     const b = browser((path, _who, init) => {
       if (path !== "/v1/admin/export") return null;
@@ -661,6 +736,31 @@ describe("signing out", () => {
     for (const tab of [one, two]) expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
   });
 
+  it("that did not reach the server, and the session ended in another tab since: the page no longer says that this browser is signed in", async () => {
+    const b = browser();
+    b.signIn("A");
+    const tab = await open();
+    b.offline = true;
+    await act(() => tab.session.signOut());
+    expect(tab.session.state).toEqual({ status: "loading", failed: "sign-out" });
+    b.offline = false;
+    b.cookie = null;
+    await said("out");
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
+  it("in another tab while this one was opening: it opens nothing", async () => {
+    const b = browser();
+    b.signIn("A");
+    const arrives = onItsWay("/v1/admin/me");
+    const tab = await open();
+    expect(tab.session.state).toEqual({ status: "loading" });
+    b.cookie = null;
+    await said("out");
+    await arrives();
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
   it("of a session already over is a sign-out all the same", async () => {
     const b = browser();
     const { id } = b.signIn("A");
@@ -717,7 +817,7 @@ describe("a tab inside a customer's console", () => {
     b.support = null;
     await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
     await settle();
-    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true });
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: true, support: true });
     expect([sessionStorage.getItem(KEPT), sessionStorage.getItem(KEPT_FROM)]).toEqual([null, null]);
     // Closed while the tab was away: the reload finds it over.
     tab.close();
@@ -731,13 +831,33 @@ describe("a tab inside a customer's console", () => {
     expect(b.cookie!.who).toBe("O");
   });
 
-  it.each([["the operator signs out", "out", null, {}], ["someone else signs in", "in", "B", { replaced: true }]] as const)("ends as %s in another tab, and knows when it was a new sign-in", async (_how, word, who, why) => {
+  it.each([["the operator signs out", "out", null, {}], ["someone else signs in", "in", "B", { replaced: true }]] as const)("ends as %s in another tab, with nothing of the customer left and no file saved, and knows when it was a new sign-in", async (_how, word, who, why) => {
     at("/console/assistenza");
     const { b, tab } = await inside();
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const arrives = onItsWay("/v1/admin/export");
+    const saved = tab.api.download("/v1/admin/export", "export.csv").then(() => "saved", () => "stopped");
+    await settle();
     if (who) b.signIn(who);
+    else b.cookie = null;
     await said(word);
-    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true, ...why });
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: true, support: true, ...why });
     expect(tab.api.sessionId()).toBeNull();
+    await arrives();
+    expect([await saved, clicked.mock.calls.length]).toEqual(["stopped", 0]);
+  });
+
+  it("opens nothing for an operator who signed out in another tab while it was opening", async () => {
+    at("/console/assistenza");
+    const { b, tab } = await inside();
+    tab.close();
+    at("/console/");
+    const arrives = onItsWay("/v1/admin/me");
+    const again = await open();
+    b.cookie = null;
+    await said("out");
+    await arrives();
+    expect(again.session.state).toEqual({ status: "signed-out", ended: true, support: true });
   });
 
   it("goes on when the same operator signs in again in another tab, with what is typed, also after a reload", async () => {
@@ -799,8 +919,7 @@ describe("a tab inside a customer's console", () => {
       await settle();
       if (who) b.signIn(who);
       await said(word);
-      expect([word, tab.session.state, sessionStorage.length]).toEqual([word, { ...COVERED, ...why }, 0]);
-      expect(tab.session.keptUntil).not.toBeNull();
+      expect([word, tab.session.state, sessionStorage.length]).toEqual([word, { status: "signed-out", ended: true, support: true, ...why }, 0]);
       tab.close();
     }
   });
@@ -812,7 +931,7 @@ describe("a tab inside a customer's console", () => {
     b.signIn("B");
     await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
     await settle();
-    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true, replaced: true });
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: true, support: true, replaced: true });
     tab.close();
     at("/console/");
     for (const [kept, why] of [[from, { replaced: true }], [b.cookie!.id, {}], [null, {}]] as const) {

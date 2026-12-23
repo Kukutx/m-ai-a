@@ -2,7 +2,7 @@
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
 import { allowed, askToSignInAgain, findSession, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { cookieSession, probe, useSession } from "./lib/session.js";
+import { cookieSession, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
@@ -238,12 +238,12 @@ function render(error) {
     return;
   }
   if (!me) {
-    signedIn().catch(async (err) => {
+    signedIn().catch((err) => {
       const handedOver = !!sessionStorage.getItem(KEY) && err.status === 401;
       sessionStorage.removeItem(KEY);
       useSession(null);
       // A copy of a tab whose sign-in moved into the browser's cookie (the new console was tried): it goes on there.
-      if (handedOver && (await probe().catch(() => null))) return render();
+      if (handedOver) return void findSession(sessionEnded());
       // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error. A busy server never
       // leads here: signedIn waits for it.
       render(err?.status === 401 ? sessionEnded() : errorText(err));

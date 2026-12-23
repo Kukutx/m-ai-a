@@ -26,3 +26,46 @@ export async function fetchRead(url, init = {}) {
     init.signal?.throwIfAborted();
   }
 }
+
+/** How long a busy server asks to be left alone, in seconds (Retry-After: seconds, or a date); null when it does not say. */
+export function retryAfter(res) {
+  const said = res?.headers.get("retry-after");
+  const seconds = Number(said) || (Date.parse(said) - Date.now()) / 1000;
+  return seconds > 0 ? seconds : null;
+}
+
+/** The waits of a page that asks a busy server by itself, before each question; the last one goes on. */
+const PATIENT_MS = [600, 1500, 3000, 5000, 10_000, 15_000];
+/** That last wait while nobody can see the page. */
+const UNSEEN_MS = 60_000;
+/** Someone looks at the page again, or the connection is back: it asks at once, but not sooner than this after an answer. */
+const LOOKED_MS = 2000;
+/** What the server asks for (Retry-After) is kept to, up to this. */
+const ASKED_MS = 60_000;
+
+/**
+ * Until a page that waits for a busy server asks again, after `i` questions without an answer: it asks once each time
+ * (never fetchRead, whose own repeats would come on top), and not all pages at the same moment. `after`: what the server
+ * asked for, in seconds (retryAfter).
+ */
+export function nextAsk(i, after = null) {
+  const from = Date.now();
+  const spread = 0.75 + Math.random() / 2;
+  const least = Math.min((after ?? 0) * 1000, ASKED_MS) * (1 + Math.random() / 4);
+  const usual = () => (document.visibilityState !== "visible" && i >= PATIENT_MS.length - 1 ? UNSEEN_MS : PATIENT_MS[Math.min(i, PATIENT_MS.length - 1)]) * spread;
+  return new Promise((resolve) => {
+    let timer;
+    const at = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(done, Math.max(ms, least) - (Date.now() - from));
+    };
+    const looked = () => at(document.visibilityState === "visible" ? Math.min(LOOKED_MS, usual()) : usual());
+    const events = [[document, "visibilitychange"], [window, "focus"], [window, "online"]];
+    const done = () => {
+      for (const [on, type] of events) on.removeEventListener(type, looked);
+      resolve();
+    };
+    for (const [on, type] of events) on.addEventListener(type, looked);
+    at(usual());
+  });
+}

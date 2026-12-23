@@ -1,12 +1,14 @@
 // The console session in the browser's cookie (CONSOLE_PREVIEW, ADR 0008). The cookie is HttpOnly: this page never sees
 // its token, only the session's public id, which every request names. With the preview off nothing here is used: the
 // console signs in, stores and sends its own credential as before.
-import { fetchRead } from "./busy.js";
+import { fetchRead, retryAfter } from "./busy.js";
 
 /** "new": this browser opens the new console after signing in here (the new console's way back clears it). */
 export const CHOICE_KEY = "m-ai-a-console";
-/** This tab runs on the cookie (no credential in it: a hint for theme.js before the page paints). */
+/** This tab runs on the cookie, and as whom (ownerOf; no credential in it): theme.js reads it before the page paints. */
 const ON_COOKIE = "m-ai-a-admin-cookie";
+/** Whoever ran this tab on the cookie asked to be out, and the server has not confirmed it: as ON_COOKIE. */
+const LEAVING = "m-ai-a-admin-leaving";
 const CONSOLE_HEADER = "x-m-ai-a-console";
 const SESSION_HEADER = "x-m-ai-a-session";
 
@@ -51,14 +53,15 @@ export function forgetKept() {
 
 /**
  * A request of whoever is signed in now, its answer read with `read`: resolves to { res, data } (res null: no answer at
- * all; data null: nothing read). When they change before the answer is read, it is cancelled and never resolves.
+ * all; data null: nothing read). When they change before the answer is read, it is cancelled and never resolves. `once`:
+ * for a page that asks again by itself (nextAsk).
  */
-export async function requestAs(url, init, read) {
+export async function requestAs(url, init, read, once = false) {
   const signal = identity.signal;
   let res = null;
   let data = null;
   try {
-    res = await ((init?.method ?? "GET") === "GET" ? fetchRead : fetch)(url, { ...init, signal });
+    res = once ? await fetchOnce(url, init, signal) : await ((init?.method ?? "GET") === "GET" ? fetchRead : fetch)(url, { ...init, signal });
     data = await read(res);
   } catch {
     // No answer, an answer that could not be read, or cancelled.
@@ -81,17 +84,31 @@ export function inTime(answer) {
   const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new NoAnswer("no answer in time")), ANSWER_MS)));
   return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
+/**
+ * fetch(), stopped once it has taken that long, its whole answer included, and with `left`: a server that takes every
+ * question and answers none would else keep all the connections a browser opens to one address, and the page could not
+ * ask it again.
+ */
+export function fetchOnce(url, init, left = null) {
+  const own = new AbortController();
+  const stop = () => own.abort();
+  setTimeout(stop, ANSWER_MS);
+  left?.addEventListener("abort", stop, { once: true });
+  return fetch(url, { ...init, signal: own.signal });
+}
+/** An answer that says nothing of what was asked: the server is busy, or fails. */
+const notNow = (res) => Object.assign(new Error(`HTTP ${res.status}`), { retryAfter: retryAfter(res) });
 
 let methodsAtLoad = null;
 let methodsTaken = false;
 let probing = null;
-const fetchMethods = () => fetchRead("/auth/methods").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+const fetchMethods = (get = fetchRead) => get("/auth/methods").then((r) => (r.ok ? r.json() : Promise.reject(notNow(r))));
 /** GET /auth/methods as the page asked for it first: it says whether the preview is on, and the ways to sign in. */
-const firstMethods = () => (methodsAtLoad ??= fetchMethods());
+const firstMethods = (get) => (methodsAtLoad ??= fetchMethods(get));
 
 /** Whether the server offers the new console (CONSOLE_PREVIEW): asked until it says, then known for as long as the page is open. */
-const askPreview = () =>
-  (preview ??= inTime(firstMethods()).then(
+const askPreview = (get) =>
+  (preview ??= inTime(firstMethods(get)).then(
     (m) => m?.consolePreview === true,
     (err) => {
       preview = methodsAtLoad = null;
@@ -116,22 +133,35 @@ export function useSession(session) {
   current = session ?? null;
   if (current) watchLooks();
   try {
-    if (current) sessionStorage.setItem(ON_COOKIE, "1");
+    if (current) sessionStorage.setItem(ON_COOKIE, ownerOf(current));
     else sessionStorage.removeItem(ON_COOKIE);
   } catch {}
+  if (current) keepLeaving(null);
   // While a console page is open on the cookie it says so every few minutes, so the session ends CONSOLE_IDLE_MINUTES
   // after the last console page closed, not while someone reads or types.
   clearInterval(timer);
   timer = current ? setInterval(checkSession, 4 * 60_000) : null;
 }
 
-/** Whether this tab ran on the browser's session before the page was loaded. */
-export function wasOnCookie() {
+/** Whose a session is: the person (or key) in their organization. */
+const ownerOf = (session) => `${session.tenantId}:${session.actor.id}`;
+const kept = (name) => {
   try {
-    return sessionStorage.getItem(ON_COOKIE) === "1";
+    return sessionStorage.getItem(name);
   } catch {
-    return false;
+    return null;
   }
+};
+/** Whose the browser's session was that this tab ran on, also before the page was loaded; null when it ran on none, "" when not known. */
+export const ranAs = () => kept(ON_COOKIE)?.replace(/^[^:]*$/, "") ?? null; // Before 1.0.59 the tab kept «1» and not whose.
+/** Whose session of the browser this tab is leaving ("": whoever's it is); null when it leaves none. */
+export const leavingAs = () => kept(LEAVING);
+/** `owner`: this tab leaves their session from now on, also once it is loaded again; null: no longer. */
+export function keepLeaving(owner) {
+  try {
+    if (owner === null) sessionStorage.removeItem(LEAVING);
+    else sessionStorage.setItem(LEAVING, owner);
+  } catch {}
 }
 
 /**
@@ -176,17 +206,18 @@ function checkSession() {
 /**
  * The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. Where
  * the new console is not served to everyone this console has nothing to do with that session, and nothing is asked. It
- * rejects when the server does not say (busy, or out of reach).
+ * rejects when the server does not say (busy, or out of reach; `retryAfter`: what it asks for). `get`: fetchOnce for a page
+ * that asks again by itself.
  */
-export async function askSession() {
-  if (!(await askPreview())) return null;
-  const ask = async () => {
-    const res = await fetchRead("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } });
+export async function askSession(get = fetchRead) {
+  if (!(await askPreview(get))) return null;
+  const session = async () => {
+    const res = await get("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } });
     if (res.ok) return (await res.json()).session ?? null;
-    if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
+    if (res.status === 429 || res.status >= 500) throw notNow(res);
     return null;
   };
-  return inTime(ask());
+  return inTime(session());
 }
 /** The same, null without an answer. */
 export const browserSession = () => askSession().catch(() => null);
@@ -194,10 +225,21 @@ export const browserSession = () => askSession().catch(() => null);
 /** The first question of a page who the browser's session is: the ways to sign in wait for it (signInMethods). */
 export const firstSession = () => (probing = askSession());
 
-/** Asks the server who the browser's session is, and runs on it if there is one. */
-export async function probe() {
-  useSession(await browserSession());
-  return current;
+/**
+ * Ends the browser's session of `owner` ("": whoever's it is), which this tab does not run on any more: true once it is
+ * over, false when the browser has none, or somebody else's by now, which is left alone. It rejects while the server does
+ * not say (as askSession). `known`: that session, when this tab had it.
+ */
+export async function endBrowserSession(owner, known = null) {
+  const session = known ?? (await askSession(fetchOnce));
+  // Somebody signed in while it was asked: the session may be theirs.
+  if (leavingAs() === null) return false;
+  if (!session || (owner && ownerOf(session) !== owner)) return false;
+  const res = await fetchOnce("/v1/admin/logout", { method: "POST", headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: session.id } });
+  if (res.ok || res.status === 401) return true;
+  // Another session is in the cookie by now: whose, is asked first.
+  if (res.status === 409 && known) return endBrowserSession(owner);
+  throw notNow(res);
 }
 
 /** The headers of a request on the cookie: from the console's page, naming its session. */
@@ -284,9 +326,17 @@ export async function handOver(credential) {
 /** Someone signed in, or `out`: the new console's tabs of this browser change at once (CHANNEL in apps/console/src/session/session.tsx). */
 export function tellNewConsole(word = "in") {
   if (typeof BroadcastChannel === "undefined") return;
-  const tabs = new BroadcastChannel("m-ai-a-console-session");
+  const tabs = new BroadcastChannel(CHANNEL);
   tabs.postMessage(word);
   tabs.close();
+}
+const CHANNEL = "m-ai-a-console-session";
+/** Calls `heard` when somebody signs in in this browser from now on, in either console: the session before ended with it. Returns how to stop. */
+export function onSignInElsewhere(heard) {
+  if (typeof BroadcastChannel === "undefined") return () => {};
+  const tabs = new BroadcastChannel(CHANNEL);
+  tabs.onmessage = ({ data }) => data === "in" && heard();
+  return () => tabs.close();
 }
 
 /** The new console is the one this browser opens. */

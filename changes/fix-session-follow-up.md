@@ -14,11 +14,17 @@
   saved as a PDF, the page is the sign-in alone. The page waits as long as an idle session (`CONSOLE_IDLE_MINUTES`, or an
   hour when that is `0`) and says until when; then the tab drops it. A session that ended by itself keeps waiting, as
   before. Recovery codes that were not saved yet, and a file chosen in a dialog, count as typed. A tab with nothing typed
-  leaves its page at once, as before.
+  leaves its page at once, as before. A file on its way when that happens is not saved.
+- **Provider console: a customer's page is gone once its support session is over.** The tab says why it ended on a page of
+  its own, without the customer's data behind it or the customer's name in its title. What was typed there and not saved
+  goes with it, since nobody could save it any more.
 - **Both consoles: under «Sign in again» the page is not printed.**
 - **Classic console: opened while the server is busy, it stays signed in.** It says that the server is not answering yet
   and goes on by itself, with *Back to sign-in* beside it; before, the tab lost its sign-in. A server that takes the
-  request and never answers counts as busy too.
+  request and never answers counts as busy too. It asks less often the longer it waits (down to about four times a
+  minute, once in a tab nobody sees) and not before the time the server names (`Retry-After`); looked at, it asks at once.
+  *Back to sign-in* is a sign-out: until the server has confirmed it, the page says that this browser may still be signed
+  in, and signs it out as soon as it can.
 - **Classic console: a sign-in that is refused after the right password** says «This sign-in has expired. Start again.»
   instead of «error 401», and the text of the page that waits is read out by screen readers.
 - **Provider console: a customer's tab is not lost in the moment between two sign-ins of the same operator.** What it asks
@@ -32,6 +38,7 @@
   (`x-m-ai-a-keep-cookie` on `POST /v1/admin/logout`).
 - **Provider console: the app set up in another tab.** The first tab goes on to the customers by itself, and no longer
   calls the right password wrong.
+- **New console: «you are still signed in» goes away** once the session ended in another tab.
 - **New console: after signing in again over a page, the tab has the page's title and colours again.**
 - **Signing out of the classic console reaches the new console's open tabs at once.**
 - **`PUBLIC_BASE_URL` written with `HTTPS://` counts as https** for the session's cookie, single sign-on and web push.

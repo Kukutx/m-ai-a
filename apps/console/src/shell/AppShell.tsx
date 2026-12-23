@@ -75,7 +75,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!under) setBrandAccent(accent, theme);
   }, [accent, theme, under]);
-  useTabIcon(me ? brandLogos(me.brand) : []);
+  useTabIcon(me && !under ? brandLogos(me.brand) : []);
   // The installation's frame (Frame.tsx), while it is on: a band above the box, a footer below it.
   const rawFrame = me?.brand.frame;
   const frame = React.useMemo(() => cleanFrame(rawFrame), [rawFrame]);

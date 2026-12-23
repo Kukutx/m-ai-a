@@ -141,7 +141,7 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "With the classic console's credential in `Authorization`: a session token (`ga_cs_…`) becomes a session in the cookie for the same " +
         "person, with the same expiry, sign-in method and second factor, and ends in the same transaction (a copy of it is dead); an admin key " +
         "becomes a key's session, as POST /auth/console-session/key. Ends the session of any cookie the request came with; the customers' consoles " +
-        "opened from it go on when it was the same person's and alive (1.0.58). The token is only " +
+        "opened from it go on when it was the same person's and alive (1.0.59). The token is only " +
         "in `Set-Cookie`. POST, JSON (`415 json_required`), the console header and an `Origin` equal to the server's (`403 origin`). " +
         "`401 credential_invalid` for a credential that cannot be handed over; `409 confirm_unavailable` for a sign-in that cannot confirm " +
         "actions again in this version (single sign-on, or a person whose only second factor is a passkey): it stays as it was. `403 https_required` in " +
