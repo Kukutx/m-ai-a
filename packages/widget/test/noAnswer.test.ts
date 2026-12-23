@@ -24,8 +24,8 @@ interface Seen {
   last: number;
   query: string;
 }
-/** What becomes of a request: "lost" on its way; "mute": the server handles it and its answer never comes; a promise: answered once it settles, with what it gives if that is an answer. */
-type Fate = "lost" | "mute" | Promise<unknown> | undefined;
+/** What becomes of a request: "lost" on its way; "mute": the server handles it and its answer never comes; an answer: refused with it, not handled; a promise: answered once it settles, with what it gives if that is an answer. */
+type Fate = "lost" | "mute" | Response | Promise<unknown> | undefined;
 
 /** The server's rules that matter here: a run per key, one at a time per conversation, a question stored with its run. */
 class Server {
@@ -56,6 +56,7 @@ class Server {
       if (signal?.aborted) return stop();
       signal?.addEventListener("abort", stop, { once: true });
       if (fate === "lost") return;
+      if (fate instanceof Response) return resolve(fate);
       const res = this.answer(r, signal);
       if (fate === "mute") return;
       if (fate) void fate.then((own) => resolve(own instanceof Response ? own : res));
@@ -948,8 +949,10 @@ describe("Stop while the question is on its way", () => {
       await after(1000);
       if (how === "the network back") window.dispatchEvent(new Event("online"));
       await after(5 * 60_000);
-      expect(server.asked("/runs/cancel").length, how).toBeGreaterThan(0);
+      const [first] = all();
       expect(server.questions.map((q) => q.status), how).toEqual(["completed"]);
+      expect(all().filter((r) => r.body!.idempotencyKey === first!.body!.idempotencyKey), how).toHaveLength(1);
+      expect(server.asked("/runs/cancel").map((r) => r.body), how).toContainEqual({ idempotencyKey: first!.body!.idempotencyKey });
       expect(p.last(), how).toMatchObject({ content: "Answer to Q1", status: "complete" });
       p.chat.destroy();
     }
@@ -967,7 +970,8 @@ describe("Stop while the question is on its way", () => {
     const [q1, q2] = server.asked("/runs").map((r) => r.body!.idempotencyKey);
     window.dispatchEvent(new Event("online"));
     await after(1000);
-    expect(server.asked("/runs/cancel").map((r) => r.body)).toEqual([{ idempotencyKey: q1 }]);
+    // (The pages of the tests before hear the network too.)
+    expect(server.asked("/runs/cancel").map((r) => r.body!.idempotencyKey).filter((k) => k === q1 || k === q2)).toEqual([q1]);
     expect(server.questions.map((q) => [q.key, q.status])).toEqual([[q2, "running"]]);
     p.chat.destroy();
   });
@@ -1016,13 +1020,33 @@ describe("Stop while the question is on its way", () => {
   it("the server is too busy to be asked about it: asked again later, not forgotten", async () => {
     const p = page();
     server.hold = true;
-    server.fate = (r) => (r.path.endsWith("/runs") && server.asked("/runs").length === 1 ? "mute" : r.path.endsWith("/runs/cancel") ? Promise.resolve(refusal(429, "rate_limited")) : undefined);
+    server.fate = (r) => (r.path.endsWith("/runs") && server.asked("/runs").length === 1 ? "mute" : r.path.endsWith("/runs/cancel") ? refusal(429, "rate_limited") : undefined);
     void p.chat.send("Q1");
     await after(1000);
     void p.chat.stop();
     await after(ANSWER_MS + 1000);
     expect(server.questions.map((q) => q.status)).toEqual(["running"]);
     server.fate = () => undefined;
+    window.dispatchEvent(new Event("online"));
+    await after(1000);
+    expect(server.questions.map((q) => q.status)).toEqual(["cancelled"]);
+    p.chat.destroy();
+  });
+
+  it("asked about before the question arrived there: asked again later, and stopped then", async () => {
+    const p = page();
+    server.hold = true;
+    server.fate = (r) => (r.path.endsWith("/runs") ? "lost" : undefined);
+    void p.chat.send("Q1");
+    await after(1000);
+    void p.chat.stop();
+    await after(ANSWER_MS + 1000);
+    expect(server.asked("/runs/cancel")).toHaveLength(1);
+    // The request held up on its way arrives now.
+    const { path, body } = server.asked("/runs")[0]!;
+    server.fate = () => undefined;
+    await server.fetch(BASE + path, { method: "POST", body: JSON.stringify(body), headers: { authorization: server.asked("/runs")[0]!.token! } });
+    expect(server.questions.map((q) => q.status)).toEqual(["running"]);
     window.dispatchEvent(new Event("online"));
     await after(1000);
     expect(server.questions.map((q) => q.status)).toEqual(["cancelled"]);
