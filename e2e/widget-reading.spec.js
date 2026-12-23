@@ -321,24 +321,6 @@ test("after a short message of another tab the end is still in view: the team's 
   await expect(panel.locator(".ga-to-latest")).toBeHidden();
 });
 
-test("a window made taller brings the end into view: the team's next message comes into view", async ({ page, request }) => {
-  await page.setViewportSize({ width: 1280, height: 480 });
-  w = await handoffWidget(request);
-  const { panel, id } = await talk(page, w);
-  await addMessages(id, 20);
-  await page.reload();
-  await openChat(page, w.widget.id, { goto: false });
-  await expect(panel.getByText("Messaggio 20 della")).toBeVisible();
-  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
-  await scrollTo(page, await bodyOf(page).evaluate((b) => b.scrollHeight - b.clientHeight - 100));
-  await expect(panel.locator(".ga-to-latest")).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
-  await w.admin("POST", `/conversations/${id}/reply`, { content: "Una riga della risposta.\n\n".repeat(6) });
-  await expect(panel.locator(".ga-msg-person")).toBeAttached();
-  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
-});
-
 test("what another tab asked while the chat was closed shows when it is opened again", async ({ page, request }) => {
   w = await handoffWidget(request, {}, { theme: { resumeConversation: "continue" } });
   const { panel, id } = await talk(page, w);

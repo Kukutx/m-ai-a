@@ -617,7 +617,6 @@ describe("a server that takes long for every answer", () => {
       await after(1000);
       if (p.last()?.status === "complete") seen.push([s + 1, p.last().content]);
     }
-    console.log(`TABLE ${JSON.stringify(seen)}`);
     return { p, seen };
   }
 

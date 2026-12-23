@@ -105,8 +105,6 @@ export class MessageView {
       new ResizeObserver(() => {
         const was = high;
         high = body.clientHeight;
-        // Made taller, the end may be in view without a scroll.
-        if (high && this.nearBottom()) this.ended();
         if (high >= was || body.scrollHeight - body.scrollTop - was > 1) return;
         scrollAt(body, body.scrollHeight);
       }).observe(body);
