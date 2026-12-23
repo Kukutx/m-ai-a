@@ -290,6 +290,7 @@ input,textarea,select{font:inherit;color:var(--fg);background:var(--field);borde
 /* A placeholder is an example, not a value: the regular weight in the theme's placeholder colour (AA on the field, light
    and dark), while a typed value keeps the label's weight; Chrome's own grey failed AA. */
 input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1;font-weight:400}
+input:placeholder-shown{text-overflow:ellipsis}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
 /* Read-only values look different from fields that can be changed (also a disabled select or secret field). */
 input[readonly],textarea[readonly],input:disabled:not([type=checkbox]):not([type=radio]),select:disabled{background:var(--code)}
@@ -1219,18 +1220,21 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-mark{flex:none;min-width:1ch;font-weight:700;text-align:center}
 .sf-mark.changed{color:var(--accent);font-size:1.25rem;line-height:0}
 .sf-mark.bad{color:var(--danger)}
-/* The button that opens the categories on a phone: the same field and arrow as the Inbox's views (inbox.css). */
-.sf-pick{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 14px 4px 12px;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--panel);font-weight:600;line-height:1.35}
+/* The button that opens the categories on a phone: the same field and arrow as the Inbox's views (inbox.css). The category
+   has the whole line, with the room of its mark kept; what waits in the others is a line under it. */
+.sf-pick{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(0,max-content) 1fr auto;align-items:center;align-content:center;column-gap:8px;width:100%;min-height:44px;padding:4px 14px 4px 12px;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--panel);font-weight:600;line-height:1.35}
 .sf-pick:hover{background:var(--hover)}
 .sf-pick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.sf-pick-name{min-width:0;overflow-wrap:anywhere}
-.sf-pick-others{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:6.5em;margin-inline-start:auto;font-size:.8125rem;font-weight:500;color:var(--muted);white-space:nowrap}
+/* Its words change as a field is left: a tap on them is a tap on the button. */
+.sf-pick>*{pointer-events:none}
+.sf-pick-name{overflow-wrap:break-word}
+.sf-pick>.sf-mark{justify-self:start;min-width:.75rem}
+.sf-pick-others{display:flex;align-items:center;gap:4px;grid-area:2/1/auto/3;min-width:0;font-size:.8125rem;font-weight:500;color:var(--muted);white-space:nowrap}
 .sf-pick-others:empty{display:none}
 .sf-pick-others>:not(.sf-pick-other){flex:none}
 .sf-pick-other{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .sf-pick-other.bad{color:var(--danger)}
-.sf-pick-others~*{margin-inline-start:0}
-.sf-pick::after{content:"";flex:none;width:6px;height:6px;margin-inline-start:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.sf-pick::after{content:"";grid-area:1/3/span 2/auto;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
 .sf-pick[aria-expanded="true"]::after{transform:translateY(1px) rotate(-135deg)}
 .sf-main{min-width:0;overflow:auto;padding:var(--space-6) var(--space-8) var(--space-8);scroll-padding:var(--space-6)}
 .sf-panel{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5)}
@@ -1671,6 +1675,7 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   /* As tall as a finger, the title's line as it was. */
   .page-head>.head-acts{display:flex;flex:none;align-items:center;margin-block:-8px;margin-inline:auto 0}
   .head-acts .row-act{--row-action-h:44px;margin-inline-end:-12px}
+  .head-acts .row-act[aria-busy="true"]{opacity:.4}
   /* Right under the title: its row begins where the title's line ends. */
   .source-filters>.filter-panel.open{top:12px}
   .beside-title{display:none}

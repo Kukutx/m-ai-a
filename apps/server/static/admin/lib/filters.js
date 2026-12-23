@@ -2,7 +2,7 @@
 // says what it is by its first choice or its placeholder. On a phone its name stands over it, and the field is as wide
 // as the list below. A page marks its row «filters» and names each filter here; nothing else is its own.
 import { tx } from "./i18n.js";
-import { fmtNumber, h, whenShown } from "./ui.js";
+import { currentPage, fmtNumber, h, whenShown } from "./ui.js";
 
 /**
  * A filter with its name, for a row marked `filters`. `short`: its placeholder shows whole on a phone, so the name comes
@@ -16,6 +16,10 @@ export function filterField(name, control, { short = false } = {}) {
 /** A panel of filters whose choice opens the page again: it is open there too, with the focus where it was. */
 let chosen = null;
 let panels = 0;
+// Another page meanwhile (the phone's Back): the panel is closed when the first one opens again.
+addEventListener("hashchange", () => {
+  if (chosen && chosen.page !== currentPage()) chosen = null;
+});
 
 /**
  * «Filters», one control on every page (1.0.58): the button says how many are on, and opens the panel over the list, which

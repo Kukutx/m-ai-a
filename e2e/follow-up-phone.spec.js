@@ -172,15 +172,36 @@ for (const [size, px] of SIZES) {
     const first = await from();
     await dialog.locator('.sf-panel:visible input[name="name"]').fill("Sito del turismo");
     await expect(pick.locator(":scope > .sf-mark")).toHaveText("•");
-    const height = (await pick.boundingBox()).height;
-    await pick.click();
-    await dialog.locator(".sf-nav").getByRole("tab", { name: /^Aspetto/ }).click();
+    const choose = async (name) => {
+      await pick.click();
+      await dialog.locator(".sf-nav").getByRole("tab", { name }).click();
+    };
+    // The category's name on one line, and under it the whole of what waits in another one.
+    const whole = () => pick.evaluate((el) => {
+      const [name, other] = [el.querySelector(".sf-pick-name"), el.querySelector(".sf-pick-other")];
+      return [Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), other.getBoundingClientRect().top >= name.getBoundingClientRect().bottom - 1, other.scrollWidth <= other.clientWidth];
+    });
+    await choose(/^Aspetto/);
     await expect(pick.locator(":scope > .sf-mark")).toHaveText("");
     await expect(pick.locator(".sf-pick-others")).toHaveText("Non salvato: Generale");
     await expect(pick).toHaveAccessibleName(/^Aspetto.*Generale: modificata/);
-    expect((await pick.boundingBox()).height).toBe(height);
     expect(await drawn("Aspetto")).toBe(1);
     expect(Math.abs((await from()) - first)).toBeLessThanOrEqual(2);
+    expect(await whole()).toEqual([1, true, true]);
+    // A change here adds its mark and moves nothing.
+    const at = await pick.boundingBox();
+    await dialog.locator(".sf-panel:visible select").first().selectOption({ index: 1 });
+    await expect(pick.locator(":scope > .sf-mark")).toHaveText("•");
+    expect(await pick.boundingBox()).toEqual(at);
+    expect(await whole()).toEqual([1, true, true]);
+    await choose(/^Pulsante e invito/);
+    expect((await whole()).slice(0, 2)).toEqual([1, true]);
+    // The tap that leaves a field opens the menu, on the words too.
+    await choose(/^Generale/);
+    await dialog.locator('.sf-panel:visible input[name="name"]').pressSequentially(" 2");
+    const words = await pick.locator(".sf-pick-other").boundingBox();
+    await page.touchscreen.tap(words.x + words.width / 2, words.y + words.height / 2);
+    await expect(dialog.locator(".sf-nav")).toBeVisible();
   });
 
   test(`the reply box in a low window: in use it has the row to itself, its buttons under it, at ${size}`, async ({ page }) => {
@@ -226,6 +247,18 @@ test("a filter that opens the page again leaves the panel open, with the focus w
   await shown(page).getByLabel("Dal", { exact: true }).fill("2026-12-01");
   await shown(page).getByLabel("Al", { exact: true }).fill("2026-12-22");
   await expect(shown(page).getByRole("button", { name: "Filtri (1)", exact: true })).toBeVisible();
+});
+
+test("a filter chosen, then the phone's Back: the panel is closed when the page opens again", async ({ page }) => {
+  await phone(page);
+  await open(page, "overview");
+  await open(page, "conversations");
+  await shown(page).getByRole("button", { name: "Filtri", exact: true }).click();
+  await shown(page).getByRole("combobox", { name: "Ultima attività" }).selectOption({ index: 1 });
+  await page.goBack();
+  await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+  await open(page, "conversations");
+  await expect(shown(page).getByRole("button", { name: "Filtri", exact: true })).toHaveAttribute("aria-expanded", "false");
 });
 
 test("the pinned «Salva» is wider than the fields that pass under it", async ({ page }) => {
