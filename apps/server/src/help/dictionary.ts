@@ -1,7 +1,6 @@
 /**
- * The console's own labels as a dictionary, for a console language the guide is not written in: its catalog
- * (static/admin/i18n/<language>.json) pairs each English label, which the English guide uses, with the words the person
- * reads. A new console language helps the search with no list of its own.
+ * The console's own labels in another language, from its catalog (static/admin/i18n/<language>.json): the English guide's
+ * names of pages and buttons as the person reads them on the screen.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,28 +22,4 @@ export function catalog(language: string): Record<string, string> {
     cache.set(language, c);
   }
   return c;
-}
-
-/** A label: at most three English words, without values or sentences. */
-const LABEL = /^[A-Za-z][A-Za-z-]*(?: [A-Za-z-]+){0,2}$/;
-const labels = new Map<string, [own: string, english: string][]>();
-
-/** The English labels whose words in `language` are in `text`, the longest first, none inside another. */
-export function labelsIn(text: string, language: string): string[] {
-  let list = labels.get(language);
-  if (!list) {
-    list = Object.entries(catalog(language))
-      .filter(([english, own]) => LABEL.test(english) && [...own].length >= 2)
-      .map(([english, own]): [string, string] => [own.toLowerCase(), english])
-      .sort((x, y) => y[0].length - x[0].length);
-    labels.set(language, list);
-  }
-  let rest = text.toLowerCase();
-  const out: string[] = [];
-  for (const [own, english] of list) {
-    if (!rest.includes(own)) continue;
-    out.push(english);
-    rest = rest.replaceAll(own, " ");
-  }
-  return out;
 }

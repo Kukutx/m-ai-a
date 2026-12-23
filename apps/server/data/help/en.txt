@@ -1,0 +1,3196 @@
+# How people ask, in English, for each thing the console's help explains (src/help/asked.ts): one question a line, under
+# the key of its task (src/help/tasks.ts) or part of the guide (src/help/parts.ts). [none]: questions the guide has no answer
+# to, about anything else or something the console does not do. Add the words of a real question the help did not
+# understand, never a person's or an organization's name.
+
+[reply]
+someone wrote to us, how do I write back
+a patient needs a human answer right now
+where do I type my message to the customer
+step in and take over from the robot
+the bot gave up and wants me to speak with this person
+jump into a live chat with a visitor
+answering a citizen myself instead of the ai
+a parent asked to talk to a real person, what do I press
+I opened the question but the typing box is locked
+first day on the desk, how do I help whoever just got in touch
+can I grab this one before my coworker does
+get back to a student who asked for an operator
+make the bot stop talking so I can deal with this client
+do they see my words in the chat or by email when I respond
+a lady is asking about her bill in the chat and it's my turn to talk to her
+pick up a request from the list
+how do I start chatting with the user who needs assistance from staff
+send my anwser to a user
+how do I reply to a request
+answer a message
+write to the person who is waiting
+someone needs help in the chat, what do I do
+there's a new request, how do I open it and answer
+talk to a visitor
+where is the send button for my reply
+continue the conversation in place of the assistant
+which button lets me answer people
+respond to a customer
+a user is waiting for me and I don't know where to write
+how can I speak directly with someone who has a problem
+it's my turn to answer, what do I click first
+deal with an incoming question
+how do I reply to someone
+reply to a message
+reply to the visitor
+where do I type my answer
+
+[pass]
+this question isn't for us, who do I hand it to and how
+forward a chat to the accounts department
+wrong desk, the tax people should deal with it
+reassign a ticket to someone else's team
+the customer needs billing, not technical support
+move this enquiry over to the registry office
+leave an internal note for the colleagues who take it on
+not my area, send it on
+redirect a parent to the school secretary's office
+escalate to the specialists
+the department I want isn't in the transfer list
+I can't help with this one but the ward next door can
+how do I switch a patient from reception to radiology
+get another unit to look after this citizen
+will the visitor read the comment I write when handing over
+it landed with the wrong group, how do I re-route it
+give this inquiry to whoever handles permits
+tranfer the conversation to a different department
+transfer a request
+send it to another office
+how do I assign a chat to a colleague in another department
+this should go to human resources
+transfer button
+the person wrote to us but it's about school meals
+forward the question to someone who knows more
+give the conversation to another team
+change the office of a request
+I'm not the right person for this question
+let the technical office answer it
+came to us by mistake, it belongs to the library
+does the customer have to write again if I transfer them
+can I add an explanation for the office that receives the request
+
+[finish]
+we're done here, how do I close the chat
+mark a request as solved
+the customer said thanks and left, what now
+get completed ones out of my list
+end the conversation so the robot takes over again
+case closed, where do I tick it off
+my inbox is full of old requests that were already dealt with
+reopen something I closed by mistake
+where do the resolved ones go
+wrap up with a student after helping
+the patient has gone quiet for an hour, can I archive this
+hand the person back to the assistant once I'm finished
+set a ticket to completed
+should I say goodbye before shutting the request
+problem sorted, take it off the queue
+what happens after I press resolve
+I settled the matter over the phone, how do I clear the open item
+tidy up everything I've already answerd
+close a request
+how do I resolve a chat
+resolve button
+I've finished talking to the visitor, what do I press
+remove a completed request from the inbox
+the question has been answered, close it
+the customer doesn't need anything else
+find a closed request again
+open a resolved request again
+mark as done
+does the chat close by itself when the person leaves
+we helped the student, how do I end it properly
+the request is still open although I've already replied
+let the assistant answer this person again after me
+
+[alert]
+I never notice when a new chat comes in
+make it ping when somebody writes
+turn on the sound for new messages
+desktop notifications for the inbox
+my browser asked to allow notifications and I clicked block
+can my phone buzz for incoming requests
+the little bell, what does it do
+I work in another window and miss people
+try out whether the notification really works
+get a noise each time a customer asks for a person
+let me know straight away when there's something for me to answer
+too many dings, how do I mute them
+I keep refreshing the page to see if anyone wrote
+a signal on my tablet when a parent requests help
+turn on notificatons on this computer
+turn on notifications
+how do I know when someone writes
+get notified of new requests
+sound alert
+notify me when a visitor asks for an operator
+I want a popup when a request arrives
+hear something when a message comes in
+warn me if there's a new person in the queue
+notification settings
+receive alerts on my phone
+how do I turn off the sound of the requests
+be told right away if a patient needs me
+requests arrive and I don't notice because I'm using another program
+where do I activate the alerts for new chats
+
+[notifications]
+nothing popped up on my screen and a citizen had been there twenty minutes
+no beep today, volume is up but it's silent
+I got a new laptop and the pop-ups stopped
+I sent the test and see nothing
+the console says the browser blocks notifications
+notifications not arriving
+they're turned on and still nothing appears
+do not disturb on my computer
+permission for this site beside the address bar
+they work on my phone but not on my PC
+blocked by the browser
+notifications stopped since the computer was updated
+the system settings of my PC hold them back
+I don't get any notifications
+notifications don't arrive
+
+[resend]
+I sent the wrong time to a patient, how do I fix it
+typo in what I just wrote to a customer
+can I unsend
+take back something I told a visitor
+edit my own message after pressing send
+oops I pasted the wrong phone number in the chat
+delete a line I wrote to a student by accident
+my reply went to the wrong person, can it be withdrawn
+is there a recall button like in email
+I gave out an incorrect price while chatting, now what
+pressed enter too early and half a sentence went out
+the citizen already read my blunder
+rewrite what I answered a minute ago
+is it still visible to them if I cancel what I typed
+I quoted last year's deadline to a parent I was talking to and need to put it right
+retract a reply
+I included a broken link in my answer, how to swap it
+change a mesage that has gone out already
+correct a message I sent
+delete a sent message
+I made a mistake in my reply
+modify a message already sent
+can I change what I wrote to the visitor
+cancel a sent message
+I sent the message too soon
+undo send
+I gave a customer the wrong office address in my reply
+remove my last message from the chat
+I answered the wrong thing, how do I put it right with the person
+send a correction
+there's an error in the reply I gave a parent
+I wrote something wrong to a citizen, can they still see it
+
+[away]
+going to lunch, how do I tell the system
+stepping out for a coffee, don't send me anyone
+how do I go offline
+set myself to busy
+I'm in a meeting all afternoon and can't answer
+end of my shift, how do I stop getting people
+put me on do not disturb
+turn off my availability
+I'm off sick tomorrow, will the chat still count on me
+the switch at the bottom left says available, what is it
+I'm serving someone at the counter and can't follow the chat
+go invisible for half an hour
+back from my break, make me active again
+what happens to my open requests if I log out for the day
+it shows me as online when I'm not at my desk
+I'm on vacation next week, hide me as an operator
+have a rest without customers expecting me
+mark my status as unavailble
+set myself as away
+available switch
+how do I change my status
+I'm not available now
+I'm going home, what do I turn off
+I don't want to receive chats for an hour
+appear offline
+turn available back on
+taking a break
+I have an appointment, don't let people wait for me
+how does the chat know that I'm not there
+I have to leave my desk for a while
+today I'm working on something else and can't take requests
+I'm back, how do I become availabe again
+
+[quick]
+I type the same answer fifty times a day
+save a canned response
+templates for the common answers we give by hand
+make a ready-made text with our address and phone
+where do I store standard sentences
+shortcut for a sentence I always use with customers
+share a prewritten answer with the whole desk
+stop copying and pasting from a Word file every time I answer
+edit one of my saved texts
+a snippet to drop into chats about parking permits
+macros for operators
+can my coworkers see the stock phrases I saved
+insert a prepared paragraph with one click
+I want a boilerplate closing line like "have a nice day"
+throw away a stock reply nobody uses any more
+set phrases for the reception team
+we all word it differently, I'd like one official wording to pick while chatting
+were do i write a new fast reply
+add a quick reply
+save an answer I use often
+ready answers for operators
+create a standard reply
+where are the quick replies
+prepare messages in advance
+use the same text in several chats
+delete or change a quick reply
+preset messages
+quick replies for the whole team
+how do I put a saved reply into the chat
+write it once and use it every time I answer someone
+I always send customers the same instructions, can I store them
+can I see the quick replies of my colleagues
+
+[name]
+visitors see my full name and I'd rather they didn't
+use a nickname when I answer
+it shows my email address beside my messages instead of what I'm called
+I got married and my surname is different
+show "Front desk" instead of me
+how do I sign my replies
+I'm spelled wrong in front of customers
+can I stay anonymous with patients
+change my display name
+what do students see next to my answers
+put just my first name, for privacy
+replace my signature with the department's
+the chat calls me "admin" when I write to people
+I'd like a title like Dr before my name
+hide my last name from the public
+edit my personal profile label
+who does it say is talking when an operator answers
+how do i apear to the citizens
+change my name
+which name do visitors see
+edit the name shown in the chat
+my name is wrong
+set a different name for my replies
+show only my first name to customers
+I don't want people to know who I am when I answer
+use the office name instead of mine
+name people see
+appear under another name when I write to citizens
+put my job title next to my name in replies
+correct the spelling of my name
+the name beside my messages is not the one I use
+where do I choose how my name is shown to parents
+
+[hours]
+we close for Christmas, where do I enter it
+bank holiday next Monday
+we now open at 8.30 instead of 9
+no staff on weekends, tell people
+set our timetable
+summer schedule is different
+the chat promises an operator at midnight
+add our local festivity as a closed day
+the whole desk shuts from one to two every day
+half day on Fridays
+the office will be shut for two weeks in August for vacation
+define when people can reach a human operator
+customers write at night and expect a person
+public holidays for the whole year
+change the working hours of the help desk
+extraordinary closure because of snow
+from September our clinic answers mornings only
+set business hours monday to firday
+set the opening hours
+change our hours
+add a holiday
+opening times
+we are closed on Monday
+the office is closed next week, where do I write it
+different hours in winter
+tell visitors we're closed
+closing days
+operators only work in the morning
+what does the chat say outside office hours
+new times for the front desk from next month
+people ask for an operator when there's nobody in the building
+we're closed on the patron saint's day
+we're closed over Easter
+bank holiday, we are closed
+holidays
+
+[waiting]
+a customer waited and we only found out the next day
+send an email to the office when no one picks up
+nobody was logged in and a patient got no answer, warn us by mail
+which address gets the warning about unanswered people
+add a second mailbox for missed chats
+we don't sit in the console all day, can it write to our shared mailbox
+the unanswered-chat email still goes to the old address
+stop the mails about people in the queue
+after how many seconds does the email go out
+a parent was left hanging because all of us were signed out, how do we avoid it
+we get no mail when somebody asks for an operator and we're all out
+inform the reception mailbox if a request sits there
+mail me if a student is stuck in line
+several recipients for the waiting notice, one per line
+remind our department by electronic mail about abandoned requests
+the secretary wants a mail each time a citizen is left without a reply
+safety net when all operators are offline: write to the office
+emial when nobody is answering the chat
+get an email when someone is waiting
+email notification to the office
+send us an email if nobody answers
+change the email address for waiting requests
+nobody replied to a visitor, can the office get an email
+email alert for unanswered requests
+add the office email address
+the office didn't know that a customer was waiting
+receive a mail when no operator is available
+turn off the emails to the office
+who gets the email when a person is waiting
+why did we receive an email about someone waiting in the chat
+all operators had gone home and a parent kept waiting, we want an email
+e-mail to the office
+
+[office]
+we have a new department, add it
+split requests between billing and technical support
+create a group for the library staff
+set up the tax office so it gets its own questions
+how do I make a team for the school canteen
+each department should only see its own topics
+add a unit that deals with building permits
+our two offices merged, how do I rearrange them here
+put three coworkers in the same group
+the transfer menu is empty because there are no departments yet
+say which subjects a desk takes care of
+open a new branch or section in the console
+sort incoming questions by department automatically
+who belongs to the maintenance crew, where do I set it
+rename the customer care office
+a colleague is listed under the wrong department, move them
+define areas of responsibility so requests go to the right people
+delete a departmant that no longer exists
+create an office
+add a new office
+new team
+how do I add people to an office
+change the name of an office
+delete an office
+assign topics to each office
+set up departments
+which office gets which requests
+the registry office should receive only its own requests
+make a group of operators
+a second office for school matters
+put a colleague in two offices
+we have three desks and all the questions go to everyone
+add the school office
+new department
+
+[find]
+a lady says the bot told her something yesterday, where can I check
+look up what a customer asked last week
+where's the chat history
+read the transcript of a chat
+I'm looking for a conversation from Tuesday
+filter chats by date
+see which documents an answer was taken from
+search by person
+we had a complaint and I need to see exactly what was written
+where do old chats end up
+browse everything people wrote to the assistant this morning
+go back to a talk I had with a student a month ago
+I typed a word that was in the message and got no results
+open a past exchange with a patient
+does the search box look only at titles
+check what the robot said to a citizen when I wasn't there
+track down the discussion about a lost parking ticket
+serch the archive of chats
+search a conversation
+read old conversations
+where can I see the conversations
+find a chat by name
+see what people wrote
+open a conversation
+read yesterday's chats
+look for a message from a customer
+what did the assistant answer to that person
+find the chat of a student who called us
+list of conversations
+show me the conversations of the last seven days
+check a conversation from last month
+someone phoned about a chat they had, how do I find it
+find what a parent wrote last week
+what did that person write to us
+search who asked about something
+
+[correct]
+the bot told someone the fee is 20 but it's 30
+it gives false info about our service
+teach it the right answer
+the robot makes things up
+how do I tell the assistant it was mistaken
+fix what the AI said so it doesn't repeat it
+it misunderstood the question and said nonsense
+write the proper answer in place of the one it gave
+train it to reply better to this question
+a customer complained that the information from the bot was inaccurate
+it keeps making the same error
+override an answer with my own version
+the assistant confused two different services
+the ai invented a phone number
+I read a chat and the bot's explanation was incomplete, how do I improve it
+set the official answer to one specific question
+it said yes to a student and it should have said no
+the answer it gave a patient was incorect, change it for next time
+correct a wrong answer
+the assistant gave a wrong answer
+the answer is not right
+change an answer of the assistant
+fix a mistake made by the chatbot
+the chatbot says something that isn't true
+how do I improve an answer
+write the correct answer
+it answered a question badly, I want to write the answer myself
+bad answer
+it always gives the same wrong reply about fees
+how do I stop it from saying wrong things
+replace an incorrect reply
+a citizen came to the office because of a wrong answer from the chat
+
+[export]
+get all the chats into a spreadsheet
+excel file of what people wrote
+my boss wants last month's chats in a file
+save a copy of the conversations on my computer
+csv of the chats
+back up the chat history before it goes
+extract the messages for analysis
+download everything from the past month
+where do I get the table with all the dialogues
+hand our conversations to an outside consultant
+take the data out of the console
+I need the raw dialogs to study them offline
+the csv opens with everything in one column
+is there personal data in the exported file
+can I export more than 30 days
+bulk save of transcripts
+send the conversation log to the quality office as an attachment
+dowload the chats to make a pivot table
+download the conversations
+export conversations
+export to Excel
+save all conversations in a file
+how do I download last month's chats
+get a file with the questions and answers
+conversations in csv format
+download the chat history
+I need a list of all conversations in Excel
+print the conversations
+give my manager a file with what people asked
+extract conversations for a report
+open the downloaded conversations in a spreadsheet
+where is the button to export the chats
+
+[figures]
+how many people wrote to us this month
+usage statistics
+numbers for the annual report
+is anyone actually using the chatbot
+what do visitors ask most often
+how many questions did it solve by itself
+show me a chart of the traffic
+percentage of chats passed to a human
+which topics come up the most
+the director asks how popular the chat is
+compare this week with the previous one
+busiest days for the chat
+trends over the last quarter
+count of conversations in the last 90 days
+analytics and graphs
+share of patients helped without staff
+report for the council on how much citizens use the service
+satistics on visits to the chat
+how much is the chat used
+see the statistics
+number of conversations
+how many questions do people ask
+how many people use the assistant
+most frequent questions
+usage report
+what do customers ask about
+how many requests went to operators
+monthly statistics for the manager
+how many chats per day
+see the numbers for the last 30 days
+is the use of the assistant growing
+does the assistant really save us work, where are the numbers
+what does satisfaction mean
+what is helpful ratings
+questions without an answer, what does the number mean
+answered from knowledge, how is it worked out
+what do these numbers show
+where are the stats
+stats
+how many questions do we get
+
+[cost]
+how much does the AI cost us
+what will the bill be this month
+are we going over budget
+price per conversation
+tokens used and euros
+the accountant needs the expense for the assistant
+why did our AI spending go up
+where do I see the money spent on ChatGPT
+I can't see any cost, only an empty space
+is it expensive to run
+monthly expenditure
+how many dollars have we burned through
+enter the model's rates so it calculates the spend
+finance wants a forecast for next year
+do we pay for every question a visitor asks
+charges so far
+whats the consumtion in money terms
+how much do we spend
+see the costs
+estimated cost
+how much did the assistant cost last month
+AI costs
+total spending this month
+where do I see how much we pay
+what does the chat cost per month
+check the spending
+is the assistant costing too much
+the cost is not shown
+add prices to the models to see the cost
+I have to tell the administration how much we spent on the AI
+how much money goes on the answers each week
+how much does the assistant cost us
+
+[bill]
+the estimated amount doesn't match the provider's invoice
+how is the estimated cost worked out
+the real cost is higher
+estimate or real figure
+the provider charged more than the console shows
+price per million tokens
+why isn't one of the models counted in the spending
+is the amount in euros or dollars
+cost figures don't add up
+which number is right, ours or the one on the invoice
+what isn't included in the estimate
+
+[create]
+make a second bot for the library
+new chatbot from scratch
+I want a separate assistant for employees
+start with a template for a school
+set up a robot for the museum
+we're just getting started, how do I build our first assistant
+one bot for tourists and another for residents
+a virtual helper for enrollment questions
+which template is closest to a shop
+add another assistant for a different topic
+our other store needs an assistant like this one
+spin up a digital receptionist
+the hospital pharmacy wants its own chatbot
+how many assistants can we have
+generate an additional virtual agent
+what do I need to fill in to get a new assistant going
+we need a helper that only knows about waste collection
+creat a bot for the summer camp
+create an assistant
+new assistant
+how do I make a chatbot
+add an assistant
+build an assistant for our office
+create a chatbot for the school
+set up a new assistant for another service
+start from a template
+a different assistant for each department
+second assistant
+how do I set up a chatbot for patients
+what templates are there for assistants
+we'd like an assistant that answers customers about products
+I want to make a new assistant without touching the old one
+
+[welcome]
+change the first thing people read when they open the chat
+the greeting still says merry Christmas
+edit the ready questions shown under hello
+put example questions to click
+the opening sentence is too long
+say good morning to visitors
+replace "Hi, how can I help?"
+the starter buttons with questions are outdated
+I want the chat to introduce itself differently
+write a line about the strike in the intro of the chat
+add a suggestion about school buses for parents to tap
+remove one of the proposed questions
+initial text of the conversation
+mention our new name in the hello message
+put the greeting in English for foreign patients
+which prompts should be offered at the start
+people don't know what to ask, give them some ideas
+welcom text is wrong
+change the welcome message
+edit the suggested questions
+change the greeting
+first message in the chat
+add a suggested question
+modify the text at the start of the chat
+what visitors read when the chat opens
+change the questions people can click
+write a different welcome for the holidays
+the message at the beginning is old
+put the most common questions at the start
+new welcome text
+the chat should start by saying who we are
+where do I change "hello, how can I help you"
+
+[tone]
+the answers are too long
+it sounds cold
+make it more polite
+I want it to be less formal with students
+speak in simple words for elderly people
+the robot is too chatty, get to the point
+should it call people sir and madam
+more professional style
+change its personality
+friendlier replies please
+short and sweet responses from the assistant
+it writes like a lawyer, nobody understands
+give fuller, more detailed explanations
+use the courtesy form with citizens
+too many exclamation marks, tone it down
+adapt the way it talks to teenagers
+a parent found the bot abrupt
+set the stile to warm and relaxed
+change the tone
+make the answers shorter
+more friendly
+make the assistant more formal
+longer answers
+change how the assistant speaks
+use simpler language with people
+the way it writes is too formal
+the assistant should be kinder
+answers too difficult for customers
+choose between brief and detailed answers
+it should be polite with patients
+change the style of the answers
+customers say it sounds like a machine
+
+[undo]
+I messed up the assistant's settings, go back
+restore yesterday's version
+it worked better before I touched it
+roll back
+cancel my last modification to the bot
+return to the previous configuration
+a colleague changed the instructions and now it's worse, put the old ones back
+see the difference between two versions
+I saved the assistant by mistake
+revert to how the robot was last week
+recover the text I wiped in the assistant's edit page
+version history
+ctrl+z for the assistant
+bring back the original setup
+after Monday's edits it behaves strangely, reset to the earlier state
+are older saves kept somewhere
+I overwrote the prompt, can I get it back
+restor the old settings of the assistant
+undo a change
+go back to the previous version
+restore an old version of the assistant
+I made a mistake in the assistant's settings
+history of the assistant
+cancel the changes I saved
+the assistant got worse after my change
+put everything back as it was
+see the earlier versions
+undo what my colleague changed in the assistant
+compare versions
+I changed something in the assistant and now I want it back
+previous settings
+I deleted the instructions and pressed save, can I recover them
+
+[model]
+where do I paste the API key
+connect our OpenAI account
+switch from ChatGPT to Claude
+which artificial intelligence is behind it and can I swap it
+add a second provider as a reserve
+it says the connection to the model failed
+move to a lighter, faster engine
+the LLM we use, where is it configured
+we bought a Claude subscription, how do we plug it in
+change the brain of the assistant
+run it on our own AI server
+secret code from the AI supplier, where does it go
+no model configured, what does that mean
+hook up a language model hosted in Europe
+is the AI engine responding
+conect gpt to the console
+connect ChatGPT
+connect an AI model
+how do I add Claude
+add an API key
+change the AI model
+use a different AI
+set up the AI
+which AI models can I use
+test the connection to the model
+where do I get an API key
+choose the provider of the artificial intelligence
+we want to use our own ChatGPT account
+I have the key from OpenAI, where do I put it
+connect a new model because the one we have isn't good enough
+
+[new-key]
+our key has expired
+replace the API key after it was leaked
+available until
+it asks me to paste the key again after I changed the server address
+the supplier announced that this model will be retired
+if I leave the API key field empty does it keep the old one
+expiry date of a model
+the test button in the row of a model
+renew the key of a model that's already connected
+I changed the provider in the form and now the model list doesn't load
+our AI supplier wrote that this version ends in March
+key end date
+
+[test]
+how do I know if it answers correctly
+check quality before going live
+an exam for the robot
+list of trial questions to run every time
+I changed the documents, does it still reply properly
+try twenty questions in one go
+verify the bot's accuracy
+which answers failed
+we want to evaluate the assistant before citizens use it
+compare replies with the expected ones
+write down what a good answer should contain
+make sure an edit didn't break anything
+score of the last run
+automatic check of the answers
+how reliable is it, can I measure that
+my manager wants proof that the replies are right
+rehearsal with typical patient questions
+put together a test set with our most frequent qestions
+check if the assistant answers well
+test the assistant
+test questions
+create a test set
+run a test
+how good are the answers
+check the answers after a change
+quality check
+add a question to the test
+test the chatbot before opening it to the public
+are the answers correct
+prepare a list of questions with the right answers
+repeat the test after updating the documents
+I want to be sure it doesn't give wrong answers to patients
+
+[website]
+make it read our site
+crawl the pages of our web portal
+let the bot learn from our homepage
+add a link to the knowledge
+it doesn't know anything that's on our site yet
+we have a second site for tourism, include that too
+import the FAQ pages from the web
+feed it the URL of our online catalogue
+how many pages does it take in from an address
+scan a subdomain
+use the municipality's portal as a source of information
+index the web pages so customers get answers from them
+take only the enrolment section of the school site, not everything
+the status is stuck while it goes through our pages for the first time
+point the assistant to a web address
+does it follow the links inside a page
+the library catalog lives on another domain, can it look there as well
+ad a new web page for it to read
+add a website
+add our website to the sources
+read the website
+use the information on our site
+connect our website to the assistant
+the assistant should know what is on our website
+insert a web address
+new website as a source
+read another website too
+get the answers from our web pages
+how do I give it our site
+load the pages of the school's website
+everything is already written on our site, can it answer from there
+add the link of a page with useful information
+add website
+
+[file]
+give it a PDF to study
+upload the price list in Word
+drag and drop documents
+we only have the regulations as a scanned document
+load an excel table with the fees
+add a brochure from my desktop
+attach the user manual so it can answer from it
+which formats can I put in
+how big can a document be
+if I load a file with the same name, does it overwrite
+insert our staff handbook
+import several documents from my computer
+the leaflet for patients isn't online, can I give it directly
+feed it the circulars I have in a folder
+the upload fails at the end
+put in the canteen menu as a document
+does it read slides and text files
+uplaod a pdf
+upload a file
+upload a PDF
+add a document
+how do I upload documents
+load a Word file
+add files to the knowledge
+can it read Excel files
+upload the rules of the library
+replace a file with a new version
+the assistant must answer from this document
+upload several files together
+I have the information in a PDF, how do I give it to the assistant
+which types of file does it accept
+put the application form in as a document
+upload file
+
+[update]
+we changed prices on the site but the bot still says the old ones
+refresh the knowledge
+it isn't up to date
+sync again
+the robot still gives last year's dates
+make it re-read our pages every night
+new phone number on the contact page and it doesn't know it
+how often does it check the site for changes
+outdated info in replies even though the page is correct
+the office moved and the chat keeps sending people to the old address
+reload the content after editing the site
+schedule an automatic reading of the source
+force a fresh read right now
+when was the source last synchronized
+I published a news item this morning and the assistant ignores it
+stale answers
+the doctors' rota changed on our page and the assistant hasn't noticed
+resycn the website
+update the information
+the information is old
+the website has changed
+how do I sync
+the assistant says old things
+update the sources
+read the site again
+the answer has the old price
+we changed the page, when will the assistant know
+synchronise every day
+automatic update of the website content
+old opening hours in the answers
+refresh a source
+I corrected the page on our site but customers still get the previous answer
+
+[remove]
+it must not use that document any more
+delete a source
+take an old regulation out of its knowledge
+stop answering from the archive section
+exclude a page
+forget a website we no longer run
+a withdrawn leaflet is still being quoted
+we don't want it to talk about the old project pages
+drop the folder of expired tenders from what it reads
+how do I cancel a site I added by mistake
+get rid of a PDF I loaded
+ignore one part of our portal
+leave a source out of one assistant only
+if I delete the source can I recover it
+untick a document for the students' bot
+the page was taken down but the bot still cites it
+unlink the tourism site from the knowledge
+eliminate duplicat content it reads from
+remove a source
+delete a document
+remove a website from the sources
+delete a page from the answers
+it shouldn't use this page
+remove an old file
+stop using a website as a source
+exclude a document from the answers
+the assistant answers from a page that is no longer valid
+how do I delete a file I uploaded
+don't use this information any more
+remove a source from one assistant
+this service doesn't exist any more, take its page out
+delete old documents
+
+[colors]
+the bubble should be green like our site
+the blue of the little window clashes with our page
+make the chat match our brand
+change the colour of the button visitors click
+use our corporate shade in the widget
+accent color hex code
+the chat bubble is too dark against our pages
+the chat header is orange, I'd like it red
+customise the appearance of the chat on our site
+white on yellow in the chat has poor contrast
+pink bubble for the awareness month
+restyle the widget
+paint the chat icon in our school's hues
+see a preview of the new tint
+purple for the shop's chat, teal for the blog's
+our website was redesigned and the chat no longer fits the palette
+the webmaster gave me a color code for the chat, where does it go
+chnage the bubble's colour
+change the color of the chat
+chat button color
+use our colors
+I don't like the color of the chat
+how do I change the look of the chat
+different color for the widget
+the chat color doesn't match the website
+set the accent color of the widget
+chat in the colors of the school
+colour of the window on the site
+choose a color for the chat
+appearance of the widget
+customers don't notice the chat button, I want a brighter colour
+change the chat colour
+colour of the chat
+
+[covered]
+the bubble covers the cookie banner
+z-index
+stacking order
+a menu opens on top of the chat
+the chat sits underneath our header
+cookie banner hidden behind the chat panel
+what number do I put so the chat goes behind the banner
+two floating buttons one on top of the other
+the drop-down menu hides the chat
+in front or behind
+distance from the side and distance from the bottom
+
+[size]
+put the chat on the left
+letters are too small for older people
+make the chat icon bigger
+it hides the shopping cart button
+move it to the other corner
+on a mobile it takes up too much room
+enlarge the text in the chat
+can the little window be wider
+the round button is huge on my cell phone
+lower right is already taken by another button
+shift it up a bit, it overlaps the footer
+people with poor eyesight can't read what's in the chat
+shrink the chat button
+where on the page does the bubble sit
+bigger font for visitors
+it blocks the menu of our site
+reposition the widegt
+change the size of the chat
+move the chat
+chat too small
+chat too big
+the text in the chat is too small
+move the button to the left
+change the position of the chat
+the chat covers a button on the site
+bigger letters in the chat
+put it at the bottom left
+the chat button is in the way
+make the chat window larger
+the chat hides part of the page on the phone
+our older customers can't read the messages, make them bigger
+
+[embed]
+code to paste in our site
+the assistant is ready, how do I publish it
+what do I send to the webmaster
+install the widget
+script to add to the pages
+go live on our home page
+html snippet for the chat
+make the bubble appear on the school's site for the first time
+show the chat on a second domain
+add the site address to the allowed list
+our site runs on a CMS, where does the chat tag go
+see the chat in a trial page before it goes public
+put the robot online
+I want it only on some pages of the site, not all
+copy the line for the web agency
+integrate the assistant in our intranet
+customers can't talk to the bot yet, it's only in the console so far
+inser the chat in our web page
+put the chat on the website
+add the chat to our site
+where is the code for the website
+install the chat
+code for the webmaster
+how do I get the chat on my website
+publish the chat
+copy the code
+insert the assistant into the website
+the web agency asks for the code
+allowed websites
+try the chat before it's online
+I created the assistant, how do visitors get to see it on the site
+who has to add the code to the pages
+
+[missing]
+the bubble vanished
+I can't see the chat on our site
+we pasted the code but nothing appears
+it was on the site yesterday and now it's gone
+it shows on the homepage but not on the contact page
+visitors say there's no chat button
+the widget won't load
+blank space where the chat should be
+it displays on my PC but not in a colleague's browser
+after the site redesign the little window disappeared
+error that the domain isn't allowed
+chat not visible on phones
+the webmaster says the script is in but I see nothing
+did someone pause it? it isn't on the page any more
+where has our robot gone
+site moved to a new address and the chat didn't follow
+troubleshoot the widget
+the chat dosent show up
+the chat doesn't appear
+the chat is not on the website
+I don't see the chat
+the chat disappeared
+the chat button is not there
+why is the chat not showing
+the widget is not visible
+the code is there but the chat doesn't appear
+the chat appears only on some pages
+customers can't find the chat on our page
+I added the code and I see nothing
+the assistant is not visible on the new site
+chat gone from the website
+a parent called to say the chat isn't there any more
+
+[pause]
+hide the chat during maintenance
+switch off the bot for the weekend
+suspend the service temporarily
+show a notice that the chat is out of service
+disable the widget until the new documents are ready
+take the chat offline for a few days
+shut it down right now while we sort out a problem
+turn the robot back on after the break
+resume the chat
+we're migrating the site, no bot until Monday
+is anything lost if I deactivate it for a month
+freeze the chat on the website
+put up a "back soon" message in place of the chat
+make it disappear from the site without deleting it
+emergency stop
+the director wants the chatbot off until after the inspection
+unplug the assistant for the summer, then start again in September
+temporarly deactivate the chat
+pause the chat
+stop the assistant for a while
+how do I turn the chat back on
+switch off the chat temporarily
+remove the chat from the site for a few days
+hide the chat
+stop the chat now
+the chat should not work this week
+put a message that the chat is not available
+reactivate the chat
+block the assistant until we've fixed the texts
+we have a problem with the answers, turn the chat off immediately
+turn the chat off at Christmas
+
+[channel]
+answer people on WhatsApp
+link our telegram bot
+customers prefer texting us
+connect the business number for messages
+same assistant on messaging apps
+where do I find the token for Telegram
+whatsapp messages aren't getting an answer from the bot
+add a new channel
+parents all use whatsapp, can the robot work there
+which boxes do I fill in for the whatsapp phone number id
+let patients write from their mobile without opening the site
+can people send a message to our cell number and get the assistant
+switch off the telegram connection
+the connection test for whatsapp fails
+be reachable where young people chat
+social messaging integration
+use the whatsapp line we already have
+conect watsapp
+connect WhatsApp
+connect Telegram
+use the assistant on WhatsApp
+how do I add WhatsApp
+can it answer on Telegram
+set up a WhatsApp number
+chat via WhatsApp with customers
+people want to write to us on WhatsApp
+telegram bot token
+test the WhatsApp connection
+link the assistant to our phone number
+activate telegram for citizens
+students never open the website, can they use telegram instead
+new channel
+messaging
+add a messaging app
+
+[colleague]
+new person starts Monday, give them access
+invite someone to the console
+create an account for the trainee
+add a user to the team
+the temp needs a login
+the invitation never arrived
+copy the invite link and hand it over myself
+register another operator
+how many staff accounts can we have
+get the secretary on board
+open the console to the night shift staff
+we hired two receptionists
+let the manager in, they have no account yet
+send the invitation again
+sign up a coworker
+the volunteer helping at the front desk needs credentials
+bring in an outside consultant for a few weeks
+ad a collegue
+add a colleague
+invite a colleague
+add a new user
+new employee
+how do I give someone access
+create a new account
+send an invitation
+add an operator
+a colleague needs to use the console too
+give the new secretary a login
+the colleague didn't get the invitation email
+register a new employee in the console
+add people to the team
+we have a new person at the front desk who must answer chats
+add user
+new user
+
+[role]
+make someone an admin
+she can't see the settings page, give her more rights
+promote an operator
+he should only read, not edit
+take away admin privileges but keep the account
+user permissions
+a coworker became team leader and has to manage the offices
+a menu item is missing for one of my coworkers
+raise my teammate's access level
+turn a viewer into an editor
+too many administrators, limit some of them
+the intern can delete things and shouldn't
+let the analyst answer chats as well
+hand ownership to the new director
+change a user from agent to admin
+downgrade somebodys permissions
+change someone's role
+make a colleague administrator
+change permissions
+give more permissions to a colleague
+my colleague can't see a page
+change an operator into an editor
+give admin rights
+a colleague must only read the conversations
+remove admin rights from someone
+my colleague has the wrong role
+allow a colleague to answer requests
+change what a person can do
+limit what a user can see
+my coworker has new duties and needs to manage the documents too
+
+[roles]
+what can an editor do compared to an analyst
+who is allowed to do what
+roles explained
+what's the difference between owner and admin
+what does an agent see
+which role for someone who only looks at the numbers
+what does viewer mean
+can an editor answer visitors
+why don't I see all the pages
+which role suits a receptionist
+what can only the owner do
+difference between editor and agent
+
+[leaver]
+colleague retired
+someone resigned, close the account
+block a former employee
+dismissed yesterday, must not get in any more
+the trainee finished the internship
+revoke access
+deactivate a user
+delete a person from the team
+a coworker went to work elsewhere and can still log in
+what happens to the answers of a person I remove
+suspend a user during maternity leave
+the consultant's contract ended
+clear out an old account nobody uses
+disable or remove a user, what's the difference
+cut off the login of an ex staff member
+she works for another department now and doesn't need the console
+offboarding checklist
+cancel the acount of someone who quit
+remove a colleague
+someone left
+delete a user
+disable an account
+a colleague no longer works here
+remove access
+block a user
+how do I delete an account
+an employee left the company, what do I do
+close the account of a person who retired
+take someone off the team
+a colleague changed job and must not enter any more
+remove an operator
+a former colleague still has access
+
+[signin]
+a coworker forgot the password
+he lost the phone with the codes
+colleague locked out after too many attempts
+she can't log in this morning
+unlock an account
+reset two-factor for somebody
+the verification code is refused for one of our operators
+my teammate has a new phone and the authenticator app is empty
+it says "sign-in held" next to a name
+send a link to set a new password to a teammate
+someone at the front desk is stuck on the login page
+an operator came back from leave and the login doesn't work
+my coworker's screen says invalid credentials
+a staff member mistyped it five times and is blocked
+an employee broke the smartphone used for the second step
+the password email never reaches my colleague
+a teacher who could always enter now gets access denied
+collegue cant get into the console
+a colleague can't sign in
+my colleague forgot their password
+reset a colleague's password
+colleague changed phone
+unlock a colleague
+someone can't get in
+a colleague lost their phone
+reset the verification
+a user can't access the console
+send a password link
+the code doesn't work for my colleague
+account blocked after wrong passwords
+how do I help someone who can't log in
+a colleague called me because the console doesn't let her in
+set a new password for someone else
+
+[who]
+who touched the settings
+somebody deleted a source, I want to know who
+log of changes
+which of us modified the greeting
+history of what staff did in the console
+when was the chat paused and by whom
+track activity of administrators
+proof for the auditors of who did what
+find the culprit
+trace an edit back to a person
+the opening times were altered and nobody admits it
+is there a register of operations
+check if my coworker changed something last night
+who invited this user
+security asks for a trail of all actions
+the author and the exact time of a modification
+who switched the AI model last Friday
+open the audti log
+who changed this
+see who made a change
+who deleted it
+audit log
+list of changes
+who changed the settings yesterday
+see what my colleagues changed
+when was this changed
+who removed a document
+activity log
+who edited the assistant
+who changed a colleague's role
+check the changes made last week
+something is different from yesterday and I want to know who did it
+
+[logo]
+put our coat of arms at the top of the console
+replace the icon in the top left with ours
+brand the admin area for our organisation
+company emblem in the backend
+the console still shows the supplier's symbol
+upload our crest
+the picture staff see at the top should be our institution's
+give the control panel our school's colours
+our emblem looks blurry in the menu
+we got a new visual identity, change it in the staff area
+customize the look of the console for the whole organization
+which image size for the icon
+white label the dashboard
+change the accent of the management pages, not the chat
+the badge on the left menu is the old one
+make the back office look like ours
+remove our old trademark from the working screens
+chnge the consoles logo
+change the logo
+put our logo in the console
+upload a logo
+change the colors of the console
+our logo instead of yours
+logo at the top of the menu
+use our colors in the console
+change the look of the console
+add the logo of the municipality to the console
+the logo in the console is wrong
+console icon
+personalise the console with our image
+we have a new logo, where do I replace the old one
+the hospital's logo should be there when staff open the console
+change the colour of the console
+our colour on the console's buttons
+
+[keep]
+delete old chats automatically
+how long is the history stored
+privacy says we can only keep them six months
+retention period
+set the number of days before chats are wiped
+store conversations for two years
+we want a shorter storage time
+data protection officer asks how many days we hold the messages
+auto cleanup of the archive
+GDPR storage limit
+chats from last spring have disappeared, why
+extend how long the messages stay
+do conversations expire
+nothing older than 90 days should remain
+when does the system throw away past dialogues
+only the owner can alter the retention, where
+comply with our policy on preserving records
+how many months are chats conservd
+how long are conversations kept
+delete old conversations
+change how long we keep chats
+automatic deletion
+keep conversations longer
+conversations older than a year
+after how many days are the chats deleted
+set the retention
+how many days do we keep the data
+delete conversations after 30 days
+save the conversations for one year
+old conversations are gone
+the law says we can't keep messages forever
+the chats must not be deleted before the end of the school year
+
+[erase]
+a citizen asked to be forgotten
+GDPR deletion request
+wipe everything about one visitor
+a patient wants all their messages cancelled
+right to erasure
+delete what the assistant remembers of somebody
+remove a customer's personal information
+someone typed their bank card number in the chat, get rid of it
+where do I paste the person's code to cancel their data
+a parent withdrew consent
+a user insists that we destroy what we hold on them
+eliminate all traces of a specific individual
+privacy request from a former student
+the subject id, what is it and where do I find it
+purge one person's chats for good
+client demands removal of their records
+make the bot forget a single person
+delet data of one visitor on request
+delete a person's data
+delete the data of a user
+a person wants their data deleted
+erase personal data
+how do I delete one visitor's conversations
+a customer wants to be deleted
+request to delete data
+remove everything about a person
+delete the chat of a patient who asked for it
+a user asks us to delete his messages
+forget a person
+a mother wants the data about her child removed
+someone wrote to the privacy office asking us to cancel their conversations
+delete a visitor
+
+[password]
+I want a new password for myself
+I think somebody knows my password
+my password is too weak
+swap the temporary password I was given
+where do I set a different one for my login
+forgot mine, what do I do
+IT wants us to renew our passwords every three months
+update my own credentials
+my secret word to get in, I'd like another
+I wrote it on a sticky note and the note is gone, must replace it
+it asks me for the current password and then the new one
+my new passphrase is not accepted
+I use the same password everywhere and want to stop
+how many characters must my password have
+make my own account safer
+choose something easier to remember than what the computer guys gave me to log in
+I can't remember what I use to sign in
+chnage my pasword
+change my password
+new password
+I forgot my password
+how do I change the password
+reset my password
+modify my password
+I want to change the password of my account
+set a new password
+my password is old
+I lost my password
+someone saw my password
+where do I change my password
+I still have the first password they gave me and want my own
+password change
+
+[language]
+everything is in Italian, I want English
+dark mode
+switch the menus to Chinese
+the white screen hurts my eyes in the evening
+buttons are in a language I don't understand
+light background please
+use the console in my mother tongue
+night theme
+the interface went black, how do I get it bright again
+which languages do these pages come in
+translate the menu
+if I choose another language, does it change for my colleagues too
+the console came up in foreign words after I changed computer
+go from dark to light
+glare on my monitor, something more restful
+foreign coworker doesn't read Italian, how do they set theirs
+set the display to english
+langauge setting
+change the language
+change the theme
+put the console in English
+how do I change the language
+console in Italian
+dark theme
+light theme
+the console is in the wrong language
+I don't understand Italian
+set the language to Chinese
+screen too bright
+switch to a dark background
+use another language in the menus
+my eyes get tired, can I make the console darker
+
+[status]
+is everything working today
+what does "to watch" mean
+urgent label in red on the overview
+any trouble coming up soon
+search by meaning failed several times in the last hour, what is that
+the list of warnings on the first page, how do I read it
+where do I look each morning to know the service is healthy
+which warnings can wait and which are hitting visitors right now
+health and forecast
+can the system tell me in advance if something is about to go wrong
+
+[languages]
+greeting in French and German too
+multilingual chat
+one tab per language
+foreign tourists get our texts in Italian, can they have their own
+which languages does the chatbot speak
+I left a field empty in the Spanish version, what do visitors read there
+many families here don't speak the local language, can the chat talk to them
+what is the "main texts" tab for
+translate the disclaimer and the handoff message for English speakers
+add a langauge to the assistant
+
+[suggested]
+hidden when no AI model answers
+why is one of the suggested questions not shown
+do the proposed questions really have an answer in our content
+the mark beside a ready question says no answer in the sources
+some example questions vanished from the start of the chat by themselves
+what visitors see now
+who checks the clickable questions and how often
+I rewrote a starter question, when does its mark get updated
+answered by the sources
+is a suggested question any good if the documents don't cover it
+
+[laws]
+can it quote the law
+articles of law in force
+a citizen wants to appeal a fine and our pages say nothing about it
+national legislation as a source
+answer about self-certification with a link to the official text
+the ready list of articles for a town hall, what's in it
+when it looks up a statute, is the citizen's question sent out too
+is the legal text it reads the current one or an old one
+add a decree
+who tells it which article covers a change of residence
+
+[tryout]
+try it before saving
+does the try panel use the changes I haven't saved yet
+are my trial questions stored anywhere
+"start over" in the try box, what does it clear
+sandbox for the settings
+what's the "refused" badge under a trial answer
+does playing around in the side panel consume tokens
+experiment without visitors noticing
+ask the bot something while I'm still editing its form
+quick rehersal next to the form
+
+[chatters]
+members only chat
+only registered users should be able to ask
+restrict the chat to people who are logged in
+can anonymous visitors use the assistant
+open to everybody or reserved
+limit it to parents who have an account on our site
+if it's just for patients with an online login, what do the others see
+keep strangers out of the chat to save on traffic
+difference between "all visitors" and "only people signed in to the site"
+sign in button inside the chat for those who aren't logged in
+
+[features]
+thumbs up and down
+turn off the feedback buttons under the answers
+hide the sources from visitors
+on the library's public computers people see the previous person's chat
+only in the open tab
+does the chat remember the conversation after the browser is closed
+keep for 7 days, what does the visitor get
+kiosk in the lobby
+how many days can a person save a conversation on their own device
+conversation history on or off, which is better for a shared PC
+
+[golive]
+readiness check
+are we ready to open the chat to the public
+what's still missing before the launch
+red to do items
+amber advice, can I ignore it
+a window after saving says something blocking is still open
+checklist before the big day
+it complains that there's no privacy notice address
+the list says handoff is on with nobody to receive the requests
+does it matter if some points are still not green when we start
+
+[simulator]
+what is the simulator
+demo of the phone chat without a real number
+train the team on messaging with no outside account
+pretend to be a customer writing from a phone
+show the director what it would be like on WhatsApp before we sign up
+fake channel for practice
+do I need a telegram account to give a demonstration
+mock phone conversation
+can the staff practise answering texts without bothering real people
+simulater channel
+try a channel before turning it on
+see how a channel answers before we go live
+
+[channel-notice]
+what does a person read first on WhatsApp
+do telegram users get the privacy notice
+why numbers to reply with instead of buttons on whatsapp
+how do the sources look in a whatsapp message
+"typing" on telegram
+does someone writing from their phone know that it's an AI
+what shows on the phone when nobody from the office picks up
+is the operator's name visible in telegram replies
+yes or no on whatsapp before getting a person
+whatsapp user's view
+
+[channel-off]
+if I switch WhatsApp off, what are people told
+messages sent while the channel was off
+will the whatsapp texts we missed be answered later
+telegram off for the holidays, do chats already with staff go on
+channel paused
+does disabling the messaging channel cut off those already talking to an operator
+do we have to set telegram up again after switching it off
+what happens to people texting us when the line is turned off
+whatsapp off for now
+is it noticeable from the phone that we've turned the channel off
+
+[read]
+test search
+which pages did it actually read
+list of documents inside a source
+see the passages the assistant would find for a question
+make sure the right page is among the results
+did it pick up the fees page
+look inside a source
+paste the text of a document by hand
+verify what was taken in from our portal
+I want to see with my own eyes whether the regulation is in there
+
+[readers]
+who can read this source
+documents only for employees
+some information shouldn't be shown to the general public
+make a source visible just to teachers
+confidential files
+"everyone", "anyone signed in", "only these groups": what changes
+can an anonymous visitor get answers taken from internal circulars
+access column of a source
+if I change who may read a source, when does it take effect
+where are the groups for reserved documents decided
+
+[describe]
+description of a source
+what do I write in the description field
+it looks for opening times in the wrong source
+what are descriptions for
+it mixes up the list of offices with the services pages when it searches
+help it tell our sources apart
+do all the sources need a description or is one enough
+a few words on what each source holds
+does describing a source make the search better
+we have ten sources and it keeps picking the wrong one
+
+[api-source]
+API (JSON) source
+connect the events calendar of our management software
+items path, what goes there
+read data from another program
+why can't an editor change the api source
+news from our database straight into the knowledge
+where does the header with the key of the external system go
+the supplier gave us a web service address that lists our services
+title field and content fields
+pull timetables automatically from the software we already use
+
+[sitemap]
+what is a sitemap
+list to accept
+"accept the shorter list", should I press it
+llms.txt
+the site suddenly lists fewer pages, have they been deleted
+very large website with thousands of pages
+why does it say nothing was deleted because the read was incomplete
+our webmaster says to use the sitemap instead of following links
+sitemap cut by half after the redesign
+how many pages it lists now and how many before
+
+[verified]
+what are verified answers
+import questions and answers from a csv
+our own FAQ list written by the office
+which assistants use the checked answers
+several ways of asking the same thing for one answer
+difference between a verified answer and an ordinary source
+a bank of approved replies for the robot
+export the approved answers
+does a verified answer win over what the website says
+verifed answers list
+
+[failover]
+what happens if the AI provider goes down
+answered by a backup
+a different model replied than the one we chose
+automatic fallback
+why is a model skipped for a while
+12% of answers needed a backup
+do visitors notice when the main model fails
+model order
+above the greeting it says it's not summarising, just quoting
+plan B when ChatGPT doesn't respond
+
+[why]
+why did it answer like that
+answer details
+which model wrote this reply
+knowledge used
+how many seconds did this one answer take
+what does the details link next to an answer show
+passages the AI had in front of it when it replied
+reconstruct how the robot reached that conclusion
+was it the content or the instructions that led to a bad answer
+which version of the assistant gave this answer
+
+[results]
+what does 8/10 passed mean
+what counts as a good score
+"got worse" beside a question
+how many questions should a test set have
+what percentage should we aim for
+do test runs end up among the real conversations
+let an AI model compare answers with the reference answers, leave it ticked?
+now passes
+how do I read the outcome of a quality test
+run the test set on an earlier version to compare
+
+[sso]
+single sign-on
+what is SSO
+staff use the same login as their work e-mail
+IT asks me for the redirect address
+issuer url, client id and client secret
+allowed e-mail domains
+should accounts be created on first sign-in
+the provider never marks e-mail addresses as verified, tick it or not
+connect our identity provider
+do we still need the second step if we come in through the company login
+
+[login-page]
+texts on the sign-in page
+picture next to the login form
+institutional theme
+"set by the operator of this server", why can't I touch it
+a sober look that suits a public body
+rounded corners and gradient buttons, can they go
+replace "Manage your digital assistant"
+what staff see before they log in
+fonts of the console
+does the theme change for everyone on the server or just for me
+
+[frame]
+console frame
+a band on top with two logos
+background picture behind the console
+footer with "a project of" and a logo
+show the partners' logos around our working pages
+does the frame appear on the login page too
+border around the back office with the funding body's mark
+second logo in the band
+the band colour can't be saved because white text isn't readable
+get rid of the box and the picture around the pages
+
+[provider]
+who supplies this system
+vendor details
+legal name and registered address of the supplier
+the tender wants to know the hosting country
+security contact
+how long do we get security updates
+security.txt
+privacy contact of the company that runs it
+the readiness check wants an address for reporting vulnerabilities
+support period in months, what do I put
+
+[api-keys]
+what are API keys for
+create a key for another program
+full admin access or knowledge only
+I closed the window before copying the key
+let our own AI tool read the knowledge
+rename a key
+revoke the key we gave a supplier
+MCP key
+the software house needs a key to integrate with the console
+why can't I see a key again after creating it
+
+[others]
+what are webhooks
+what is an MCP server
+can the assistant open a ticket in our help desk
+playbooks, what are they for
+look up an order status in our own system
+a tool is waiting for approval
+why does someone have to approve each tool
+send events to another program
+the actions page
+let it guide people through a procedure step by step
+
+[weekly]
+weekly routine
+what should I check every week
+how much time does it take to look after the assistant
+maintenance jobs for whoever runs the bot
+monthly checks
+what do I do on Monday morning to keep it improving
+a to-do list for the person in charge
+regular upkeep
+how do we make it better over time without spending hours on it
+half an hour a week, doing what
+
+[saving]
+do my changes go live straight away
+is there a draft mode
+what happens when I press save
+after how many minutes do visitors get a change
+will it ask me before deleting something
+cannot be undone
+do I have to publish after saving
+why do I get View and not Edit
+I'm afraid of breaking something by clicking around
+is it dangerous to press the red button
+
+[operators]
+how does the handoff to a person work
+what makes a chat land in the inbox
+when does the assistant call one of us
+"asked the visitor whether they want to talk to a person"
+new operator, explain the flow in short
+why does the chat ask yes or no before passing someone on
+handed off to a person
+the path of a request from the robot to the staff
+what goes on between the click on "talk to a person" and my screen
+operator's job in brief
+
+[take]
+what happens when I press take over
+green badge with a coworker's name
+does the robot stop once I step in
+is a greeting sent under my name automatically
+"take it over anyway", should I
+if I just reply, is the conversation mine
+active and mine
+no hello went out on telegram when I joined
+the assistant was still writing when I came in
+a line introducing me to the visitor appeared and I hadn't typed it
+open a request
+
+[draft]
+draft with AI
+is the AI draft sent by itself
+square brackets in the suggested text
+"check: delivery date" in the prepared reply, what do I do with it
+what does the draft base itself on
+in which language does it prepare the reply for me
+will the visitor know that the AI helped me write
+can I edit what the AI proposes
+let the computer prepare my reply
+is a draft kept if I don't send it
+
+[visitor]
+what does the visitor see while waiting
+all operators are busy right now
+can they cancel the request
+what appears on their side after they ask for a person
+request sent
+does the customer know how long they've been in the queue
+what do they see when I close the request
+the citizen's side of the screen
+can people go on asking the robot while they wait for us
+the maximum wait ran out, what are they told
+
+[manners]
+good manners in the chat
+what tone should operators use with people
+can I ask for a tax code or a health card number
+how should I introduce myself to a parent
+what do I say if I need time to check
+tips for writing to citizens
+may I promise a refund or a date
+an upset visitor, how do I handle it
+etiquette for operators
+the robot told them something wrong, how do I put it to the person
+
+[donts]
+what must an operator never do
+may I copy a chat into an email
+things to avoid
+is it ok to resolve without writing anything
+I went home and left a chat in active
+can I forward a visitor's attachment to a friend at work on my own phone
+common operator errors
+is it a problem if we all answer with the same admin key
+what's wrong with sending the AI's text as it is
+not allowed for operators
+
+[no-button]
+no take over button
+I can read the requests but there's no reply box
+two of us took the same chat
+draft with AI gives an error
+a visitor sent a file, how do I open it
+can I see older conversations of the same person
+the answer field is missing on my account
+who keeps it if a coworker and I wrote at the same time
+photo sent by a patient, is it confidential
+operator questions
+there is no reply button
+I can't see where to type my reply
+
+[signed-in]
+identity secret
+how does the chat know who is logged in to our site
+pass the site's login to the chat
+signed token for the developer
+JWT with sub and exp
+recognise parents who are already signed in on our portal
+rotate secret, what does it do
+what does our web team have to do so the assistant knows the user
+how long can the token last
+link the accounts of the reserved area with the assistant
+
+[csp]
+content security policy
+the browser blocks the chat script because of a security header
+what should IT add to the header
+script-src and connect-src
+refused to load the script
+which addresses must our site allow
+what is CSP
+the logo in the bubble is stopped by img-src
+IT says the site has strict security rules and wants a list of addresses
+contnet security policy error
+
+[page-context]
+does it know which page the visitor is on
+is the page address sent with every question
+setContext
+tell the assistant which section of the site they are in
+does the record number in the link get passed on
+labels a developer can add
+page context
+stop sending the title of the page
+is the part after the question mark kept
+it understood I was on the enrolment page, how come
+
+[uninstall]
+remove the chat for good
+delete the script tag
+uninstall the widget
+we don't want the assistant on the site ever again
+what stays behind after we take the code off
+are the conversations deleted when the code is removed from the pages
+dismantle everything at the end of the contract
+get the bubble off our pages permanently
+the trial is over, how do we clean it off the site
+take the code out
+
+[what]
+what is this
+what can the assistant do
+what can't it do
+does it make use of anything outside our content
+I have to explain it to the council in two lines
+can it see a customer's orders
+what is it for
+can it be wrong like any AI
+introduction for someone who has never seen it
+who answers, a machine or one of us
+
+[words]
+what is a token
+glossary
+standard, fast or private, which is which
+what does widget mean
+I don't understand the jargon
+meaning of handoff
+dictionary of the terms used in the console
+daily token budget, in plain words
+too many technical terms, where are they explained
+
+[together]
+difference between assistant and widget
+difference between an assistant and a widget
+assistant vs widget
+how do assistants, sources and widgets fit together
+is a channel the same as a widget
+can one assistant be used on two websites
+do I need one assistant per website
+what connects to what
+which comes first, the assistant or the widget
+can two assistants share the same source
+how are the pieces related
+
+[answers]
+how does it work
+how does it come up with an answer
+what happens after someone types a question
+the little numbers [1] and [2] in the reply
+steps from question to reply
+does it read all our pages each time someone asks
+helpful / not helpful
+how does it choose which sources to list
+what goes on inside when a student asks something
+which part does the search do and which part the AI
+
+[enter]
+address of the console
+how do I get in
+which browser do I need
+signing in for the first time
+use a passkey
+where's the login page
+what is the code from the authenticator app
+the page says my browser is too old
+I lost my phone, can I enter with a recovery code
+other ways to sign in
+
+[first-steps]
+where do I start
+just installed, now what
+quick setup
+getting started card
+in what order should things be done at the beginning
+first thing to do after the installation
+what does the quick setup create for me
+what are the ticks on the overview card
+we've just received the system and nobody has configured anything
+from zero to a working chat, what's the sequence
+where do we begin
+where do I start with all this
+
+[data]
+which personal data is processed
+what do you collect about visitors
+is the IP address recorded
+what gets saved with each conversation
+does the chat identify people
+"anon" followed by a code, what is it
+data categories for our processing register
+are ratings and comments saved
+does it collect names and emails
+data processed
+
+[masking]
+hide phone numbers and tax codes
+mask personal data
+"[hidden]" in a visitor's message
+are card numbers blanked out before they reach the AI
+what doesn't the masking catch
+IBAN replaced by a marker
+someone wrote their email and I see a label in its place
+automatic anonymisation
+does it also cover up names and street addresses
+obscure sensitive details before they're stored
+
+[where]
+where is the data stored
+is it in the cloud
+are the conversations encrypted
+how long do backups last
+which country are our chats held in
+on whose server does it all sit
+does it stay in Europe
+is deleted stuff still in the backup copies
+database location
+can the software company look into our database
+
+[receivers]
+who receives our data
+what is sent to OpenAI
+does the text of the chats leave our server
+third parties
+does Claude get to see what patients write
+list of subprocessors
+with a local model does anything go outside
+do attachments go to the AI company as well
+is information passed on to others
+to whom are the questions forwarded
+
+[security]
+is it safe
+security measures
+protection against hackers
+what if someone floods the chat with messages
+can the robot be tricked into saying bad things
+our IT officer wants to know how the system is protected
+could a visitor get hold of reserved documents
+abuse limits
+can an uploaded file carry a virus
+security questionnaire from a client, what do I answer
+
+[browser]
+does the chat use cookies
+do we need to add the chat to the cookie banner
+local storage
+what does it leave on the visitor's computer
+technical or tracking cookies
+cookie policy, does the assistant have to be listed
+does the chat track people
+someone cleared their browser data, what gets lost
+what stays in the browser after the visit
+cookeis
+
+[disclosure]
+do we have to say it's an AI
+AI can make mistakes
+AI act
+where does the AI notice show
+can I remove the "AI" tag beside the name
+the disclaimer under the input box
+are people told they're talking to a machine
+transparency duty
+write our own warning about AI answers
+is the notice compulsory under European rules
+
+[privacy-text]
+what do I write in the privacy notice
+privacy policy template
+paragraph about the assistant for our privacy page
+sentence to add if the AI is outside the EU
+the lawyer asks for the text on the chatbot
+privacy statement wording
+do we have to change the information notice of our site now that there's a chat
+which sentences go in when the search uses another provider
+parts in square brackets to fill in for the legal text
+sample clause
+
+[unknown]
+it says it doesn't know
+I couldn't find anything about that
+the information is on our site but the assistant doesn't find it
+why does it have no information about the swimming pool
+nothing found
+the source is loaded and it still says it found nothing
+it answers "I have no information" to simple questions
+it can't find a page that exists
+a customer asked about parking and it said it wasn't in the documentation
+replies that it dosen't know
+
+[slow]
+why is it so slow
+takes forever to answer
+"thinking..." for a long time
+speed up the replies
+people leave before the answer arrives
+time to the first words
+half a minute goes by before it writes anything
+the assistant is very busy right now
+is it slow because many people are writing at once
+slow chat
+why does it take so long
+the chat is too slow
+
+[quotes]
+answers are only quotes
+it copies pieces of the pages instead of writing
+here is what I found in the documentation
+used up today's token budget
+why does it just paste passages
+it stopped making sentences and gives extracts
+yesterday it talked normally, today only snippets
+when does the daily budget start again
+raw excerpts
+no proper written reply, just bits of text from the site
+
+[unavailable]
+the assistant is unavailable right now
+AI service temporarily unavailable
+the answer was interrupted
+a customer sent me a screenshot of an error in the chat
+"you're sending messages too quickly"
+the answer took too long
+connection problem
+visitors get an error instead of a reply
+is it broken or just restarting
+the chat opens but gives an error to every question
+
+[login-notice]
+to use the assistant, sign in to the site
+no box to type in, only a message
+the chat asks citizens to log in
+I'm logged in on our site and the chat still tells me to sign in
+why can't people type anything in the chat
+token refused after the secret was changed
+it should be open to all and instead demands a login
+a signed-in student is treated as a stranger
+sign-in message
+visitors are told to sign in and there's nowhere to write
+
+[failed-tests]
+"must include" failed but the answer is right
+must cite
+the AI model gave no score
+expected behavior not met
+a test question fails and I don't get why
+low score against the reference answer
+the check wants an exact phrase and the bot says it in other words
+failed because the page title changed
+it should have refused and it answered, says the check
+question failed
+
+[trouble]
+e-mail or password is wrong
+your access has been deactivated
+the code is wrong, check your phone's time
+too many wrong codes
+I can't get into the console
+what does the error on the sign-in page mean
+the six digits from my phone aren't accepted
+there's no "forgot password" link on my page
+it seems my account was switched off
+console not working
+
+[support]
+when should I call support
+what do I send to the technicians
+who do I contact if nothing works
+I suspect a security breach
+a secret was shared by mistake, who do I tell
+nobody in the building can get into the console
+what information do they need to help quickly
+attachment storage is full
+call for help
+is this a job for technical assistance or can I solve it myself
+
+[look]
+mascot on the button
+small round photo beside each answer
+headset icon, not the bubble
+picture above the greeting
+same font as our website
+the little invitation that pops up next to the button is annoying, show it later or drop it
+write "ask us" on the button
+animated image for the button
+yellow warning, my colour is hard to read with white text
+people should confirm they have read the privacy notice before their first question
+make the bot reply only in english and german even if they write in another language
+links to our online forms on the opening screen
+translate the button and the start screen into french
+we want a message at the top of the chat about the phone lines being down today, chat stays on
+change how the chat looks
+change the chat icon
+picture on the button
+put our crest on the chat button
+avatar for the assistant
+photo of the assistant
+background picture of the chat
+image on the first screen of the chat
+change the font of the chat
+rounded corners
+dark theme for the chat
+text next to the button
+customise the design of the chat
+make the chat look like our website
+title and subtitle at the top of the chat
+add buttons to the start screen
+logo in the chat header
+
+[assistant]
+grey placeholder text
+ban certain words from questions
+hide card numbers and tax codes people type
+how many minutes does a customer wait before the chat gives up on finding an operator
+skip the yes or no card before passing someone to staff
+where do I write the instructions for the robot in plain words
+change the refusal sentence
+it must not answer from its own head, only from our documents
+remember logged-in clients from one chat to the next
+follow-up questions after each reply
+template for an online shop
+reword the "AI can make mistakes" line
+booking link should appear as a button with our own wording
+rename the "talk to a person" button
+
+[dashboard]
+green and red arrows meaning
+figures split per assistant in a spreadsheet
+one row per hour
+clear the lines under needs attention
+percentages compared with the previous month
+what counts as handled by the bot alone
+a simple "thanks" was counted as a question without an answer
+bars in the daily chart
+getting started steps
+csv of the totals month by month for the yearly report
+row without a name in the exported totals
+average response time of the assistant
+the opening page of the console says something needs fixing, where do I go from there
+tokens burnt by each widget
+
+[insights]
+group the questions by subject
+which matters do residents raise that we have no page about
+thumbs down comments
+turn a frequent question into a suggested one
+sugested article with an outline
+people type in our site search and get nothing
+viewer sees Group 1 and Group 2 instead of real titles
+my director only has statistics and can't see what citizens wrote
+where does it fall short
+analyse the last 90 days again
+does the topic analysis use up tokens
+questions blocked by the guardrails
+label saying "a person's words" on a copied question
+visitor left without voting, does that count as satisfied
+
+[connection]
+where do I get the api key from
+read the saved key again
+"it did not work" when testing the model
+use claude but keep the data inside europe
+model on our own server
+server address ending in v1
+the ai should be able to look at screenshots people attach
+date the key expires, can it be noted somewhere
+when do I tick approved for confidential data
+private is greyed out
+my model is not in the drop-down, type the name by hand
+localhost does not work as address of the model
+I switched provider and the pasted key vanished
+
+[models]
+difference between standard, fast and private
+decide which ai is tried first
+arrows in the model table
+quotes only, no ai
+run the chat without artificial intelligence at all
+back to the usual order
+disconnect a model we no longer pay for
+model marked "cannot be called"
+cheaper model for small jobs like summaries
+make our own model type
+the assistant form never names an ai, so where is it decided which one replies
+exclude the server's model from one type
+a spare model that steps in when the first one stays silent
+label "server configuration" next to a model, can I edit that one
+
+[offices]
+topics for each office
+call them groups, not departments
+automatic assignment by topic
+let the citizen pick who to write to
+seperate timetable just for the registry desk
+two offices, same topic
+what happens to its requests when I delete a group
+order of the departments
+our tourism chat should offer only the tourist desk
+"stayed here 18 of 20", good or bad?
+separate phone and mail for the tax counter when none of them is in
+questions about waste land at the school desk, change the words that steer them
+can members of other teams still see all the requests
+it keeps asking which department although the question was obvious
+
+[shifts]
+lunch break in the timetable
+closed every christmas, repeat it each year
+shorter day before a holiday
+what people read when we are closed
+requests left at night
+"left outside hours" on a request
+time zone of the weekly schedule
+accept requests round the clock
+chat says nobody is available but we are open and at our desks
+green dot and grey dot on the start screen
+"the team is back tomorrow at 9", where does it take that from
+range that ends at midnight
+summer time change, do I need to adjust the schedule by hand
+show our phone number instead of taking requests in the evening
+
+[office-mail]
+reminder after fifteen minutes
+several mailboxes, one per line
+test the office mailbox
+the mail doesn't tell what the person wrote, why
+our shared mailbox is flooded by the chat, can several be put in one message
+switch off the second e-mail
+this server does not send e-mail
+remove the old mailbox
+mail arrived even though a colleague was online
+no message about those already in the queue when I typed the address
+language of the mails sent to the front desk
+is the customer's phone number written in the mail to our mailbox
+nudge the reception after an hour rather than a quarter
+how many addresses fit in that box, ten?
+
+[inbox-settings]
+what must be in place before operators start
+team name, not personal names
+"nobody joined in time"
+"cancelled by the person"
+roles allowed to reply
+see which colleagues have alerts switched on
+set a waiting time the staff can really keep
+sentence that tells people when to expect a human reply
+connect our ticketing system
+prepare the help desk for answering web visitors, admin side
+analyst reads requests but cannot write
+contacts to give when no operator turns up
+does my reply still arrive if the patient has closed the page
+enable human handoff and who has to watch it
+
+[inbox-screen]
+red number beside waiting
+requests in amber
+difference between mine and active
+tick several requests at once
+only show the ones from whatsapp
+save my filters as a view
+left column vanished on my small laptop
+change the 24 hours for unanswered
+text cut off with dots
+how do I go back to the list on my phone
+who has been waiting longest
+button saying 1 new message while I scroll up
+"anonymous person" as the sender, can I tell who it is
+I see a little x next to "my groups" above the list, some requests seem to be missing
+
+[before-work]
+number in the tab title
+phone notifications, tab closed
+e-mail me personally about requests I haven't opened
+do alerts reveal the text
+console open all day?
+the browser asked for permission and I clicked no
+do requests still reach me while I am set to away
+availability switch after signing out
+first day answering the chat, what do I get ready
+pop-ups stop when I quit the browser completely
+sign in with my own account or the shared key
+message at the bottom of the screen while I work on another page
+ring me on the mobile and on the pc as well
+I had a coffee break and visitors still read that someone is there
+
+[people]
+disable or remove him
+maternity leave, block the account for some months
+set-password link no longer valid
+reactivate a blocked colleague
+does an old link still work after I send a new one
+promoted to admin, seven days to set up two steps
+what exactly gets wiped with reset verification
+let them in before the fifteen minutes are over
+reset another owner's verification
+I changed his role and he was thrown out
+new password button
+will she get a mail when I reset her verification
+password gone after I made her an admin
+sign-in held again and again, the wait gets longer
+
+[invite]
+invitation expired
+how long is the invite valid
+colleague still shows as invited
+invitation mail never arived
+minimum password length
+print the ten recovery codes
+passkey or authenticator app for a new admin
+newcomer signs in with the company login, no password
+alerts line under a name says off
+switch on notifications for somebody else
+overview says with the console closed nobody gets alerts
+an admin cannot send the link to a new owner
+the trainee clicked the link twice and now it says it was already used
+what do the columns sign-in and two-step verification show
+
+[account]
+sign out my other sessions
+replace my authenticator app
+add a passkey
+make new recovery codes
+use my fingerprint to get in
+turn off two-step verification for myself
+bought a new phone, move the codes app over
+I left myself logged in on the pc at the library
+nearly out of emergency codes
+second key as a spare for my login
+where is the security part of my profile
+owner cannot remove the last passkey
+I think somebody is using my login, end everything that is open
+from which menu do I manage my own sign-in methods
+two-factor authentication
+turn on two-step verification for my account
+set up two-step verification
+set up the app with the codes
+where do I change my profile
+
+[locked-out]
+too many attempts message
+use a recovery code
+only owner is locked out
+none of us can get in any more
+single sign-on is broken and passwords are off
+other ways to sign in with an admin key
+can't demote the last owner
+forgot password link missing on the sign-in page
+why can't I change my own role
+remove single sign-on, what happens to the staff
+invited with a different address from the company directory
+the webhook address is shown only in part to me
+reset link went to a shared mailbox and the wrong person set the password
+
+[usage]
+leave the days field empty
+keep chats forever
+daily budget, all chats
+weekly digest to our team chat
+the days box is read-only for me, I am an admin
+is the token allowance shared or one for each widget
+grey number in budget field
+how many days is advisable for keeping conversations
+get a summary of the week's questions without opening the console
+red warning that conversations are never deleted
+default cap for widgets without their own
+data and usage section
+what is a daily token budget and what should I put
+who connects the digest every 7 days
+
+[console-look]
+rename the browser tab
+remove our logo
+svg logo refused
+logo image too heavy
+"need help?" contact on the sign-in page
+console subtitle
+go back to the original look of the console
+it says M-AI-A, I want the school's name there
+our brand on the login page
+white tile around our emblem
+extention number of the it desk in the account menu
+do all colleagues see the new look or just me
+warning that the accent is too light for the console buttons
+reuse the console emblem for the chat bubble too
+look of the console
+change the name at the top of the console
+icon of the console
+
+[log]
+how far back does the log goes
+delete a line from the register
+who downloaded the conversations
+refused sign-ins
+ip address of whoever did it
+filter the log by dates
+"not done" next to an action
+can I tell if a colleague opened and read a chat
+"platform operator", who is that
+what did the supplier's staff touch in our console
+it broke on monday, what had been altered just before
+look up an entry by widget id
+proof that somebody's data was erased
+technical details of an entry
+
+[pausing]
+hide it or show notice
+pause just one widget
+what happens to chats already open when I pause
+are my operators cut off too while it's paused
+who paused it, since when
+notice still there after resuming
+switch from hidden to notice without restarting it
+write the reason and a phone number before stopping the chat
+our own link still opens the chat while it is suspended
+"stopped by the pause"
+an answer was half writen when I pressed pause
+does the ai spending stop during a pause
+the search on the site stopped working as well, since we paused
+I resumed it an hour ago, some visitors still read that it's paused
+
+[react]
+react package
+chat inside react admin panel
+side panel always open in our internal app
+download the tgz file for developers
+react component version
+our programmers built the back office in react, how do they put the assistant in it
+let the assistant open a record of the management app
+component instead of script
+address of the admin panel among the allowed ones
+identity secret for staff logged in to the internal panel
+chat docked beside the orders table
+import into our frontend
+does the console need any change for an intranet application
+where do the devs find the technical docs for the react side
+
+[channel-setup]
+where do I find the bot token
+bot name must end in bot
+callback url and verify token
+phone number id
+try whatsapp with a test number
+temporary token expires after a day
+does whatsapp charge per message
+make the bot answer in telegram groups
+simulator channel without a phone
+"waiting for the first message"
+app secret, where is it
+privacy link at the beginning of telegram chats
+after saving, the token field looks empty
+use our real number instead of the trial one, permanent token
+
+[channel-inbox]
+whatsapp reply not delivered
+more than 24 hours, can't answer on whatsapp any more
+withdraw a pending reply
+find somebody by phone number
+wipe someone who wrote on telegram
+switch on refused, a field is missing
+"the provider calls https addresses only"
+verify token not accepted
+delete the whatsapp channel
+who can see the mobile number of the person
+"request left" on telegram, where do I answer
+must our privacy page mention telegram
+asks me to enter the secrets again
+I pasted the bot token in an e-mail to a colleague, is that a problem
+
+[sources]
+which kind of source do I pick
+biggest file I can uplaod
+accepted file formats
+"updated in part"
+test search at the bottom
+answers written by our team, as a source
+news and events straight from our management software
+just one single page
+use the sitemap rather than following links
+how many documents in a source
+price list from excel, save it as csv?
+what do ready, queued and updating stand for
+another program of ours should send in documents by itself
+
+[crawl]
+maximum number of pages
+only one section
+every six hours or weekly
+start page address
+reading only for staff or for everyone
+key inside the url, is it safe
+are 200 pages enough for us
+how long does it take to read a whole site
+can I close the window while it is reading
+leave the news section out
+pages in another folder were not taken
+I'm an editor and can't tick the new source in the assistant
+what name should I give a web source
+how often should it go over our pages
+
+[feeds]
+most searched pages as suggested questions
+feed of suggested questions
+items path and text field
+some items marked skipped
+rank field
+feed gives an empty list
+the portal knows what people look for, can the chat propose those things by itself
+question skipped because it is too long
+access key in the headers for the list
+no weekly option for a feed
+why can't an editor add a feed
+an item of the list never shows in the chat
+how many questions does it take from our list
+language of the items without one
+
+[reading]
+[e-mail hidden] in a message
+who wrote each message
+anonymous or signed-in person
+answer marked as stopped
+"helpful" and "not helpful" marks
+phone number replaced by square brackets
+"asked the person whether they want to talk to someone"
+no correct button under that turn
+how long had this patient waited before someone joined
+name of the colleague who replied in an old chat
+how the request for a human ended, seen from the conversation
+can I uncover the masked text
+line at the top of the chat about the wait
+telegram nickname instead of anonymous
+
+[exporting]
+ndjson or csv
+one line per message
+chats older than a month in the file
+columns in the downloaded file
+ratings and comments in the download
+look up a chat by surname
+load more conversations
+delete one single conversation
+error badges in the list
+what do anon and user stand for in the list
+technical format for our developers
+does anyone know that I downloaded them
+conversation deleted by mistake, get it back
+finished with the spreadsheet, do I have to throw it away
+
+[not-updating]
+update failed
+accept the shorter list
+stuck on queued for hours
+stopped at the page limit
+only ten documents out of hundreds
+private or blocked address
+sitemap could not be read
+page is too large to read whole
+robots.txt gives an error
+pages behind a login are missing
+the site opens fine for me but the sync says no answer in time
+items have no text in the body field
+they moved our home page and now nothing gets read
+certificate could not be verified
+
+[backups]
+% of answers needed a backup
+api key was refused
+no credit left with the provider
+quota used up
+model not found on the server
+too many requests to the ai
+since yesterday it just copies bits of pages instead of writing proper answers
+alert still there after I fixed it
+did visitors notice that the ai was down
+provider's server returned errors
+our model was retired, which one now
+top up the ai account
+replace a revoked key
+replies are worse than last week and overview names another model
+
+[inbox-trouble]
+reply box missing
+draft with ai fails
+resolved request came back
+still reads "waiting for an operator"
+not a single request has ever arrived
+customers see a wrong name on my replies
+I can look at the requests but not answer them
+I closed it and it's in the queue again
+colleague handed it back and it popped up again
+the ai won't prepare the reply for me
+the lady on the phone says the chat keeps her waiting, I had finnished with her
+odd nickname instead of mine
+inbox always empty although the chat is busy
+
+[site-needs]
+what to give the webmaster
+with and without www
+staging address as well
+widget id
+where is loader.js
+address of the site with the page path or without
+chat only for logged-in users, what do we need
+the agency that runs our website wants to know what they need from us
+we have two domains, do both go in the list
+protocol and domain only
+do we need a programmer to put it in
+identity secret, who has to have it
+just one line of script?
+chat works on the main site but not on the subdomain
+
+[php]
+php site
+helper file for php
+php version required
+print the code from the template
+values from our database rather than fixed in the page
+csp nonce with the php function
+where in the footer template do I include the file
+option names in camel case
+require_once and then what
+our portal is written in php by a colleague, what does he have to copy
+set offsetY in the array
+download m_ai_a.php
+ga_widget parameters
+is there something ready for php or do we paste the script by hand
+
+[page-options]
+our own button opens it
+chat open on page load
+english chat on the english pages
+inside the page, not floating
+no floating button
+other colour on one page only
+forget the chat when the tab closes
+button that asks a ready-made question
+do not send the page address along with questions
+attributes of the script tag
+page and console say different things, which one wins
+pick up the brand colour of the site by itself
+bottom left only on the page with the map
+data-locale, data-target and the others, full list
+
+[cookies]
+cookie banner hidden behind the chat
+it covers our back to top arrow
+chat shows when printing?
+local storage items
+do visitors have to give consent for the chat
+drop-down menu hides the bubble
+which z-index
+two floating buttons on top of each other
+accesibility toolbar ends up under the open chat
+what stays saved in the visitor's browser
+what do we add to the cookies policy
+on phones the button moved to the middle of the screen
+raise the button a bit, 96 pixels from the bottom
+
+[before-live]
+checklist before publishing
+try it on staging first
+what to check on a smartphone
+use it with the keyboard only
+zoom at 200%
+errors in f12
+content security policy violations
+we go live on monday, what should we try out
+back button of the phone closes it
+make sure menus and footer are still usable
+sign out and see whether the chat goes away
+answers should show up word by word
+tell whoever runs the console the launch date
+what to keep an eye on in the first days online
+
+[old-code]
+does the old code still work
+names changed since 1.0.45
+must we replace the snippet
+ea_widget was renamed
+our css for the ea- classes broke
+window.EmbedAssistant undefined
+the script was pasted ages ago, is it outdated
+until which version are the former names accepted
+signature headers renamed in our backend
+will visitors lose their chats after the upgrade
+style rules stopped working after the update
+automatic test looks for class names that are gone
+data-ea attributes
+has the address of loader.js changed
+
+[retention]
+storage times of everything
+how long do backups hold chats
+files attached but never sent
+how long does the assistant's memory last
+server logs, how many days
+are searches deleted too
+gone for good or just hidden
+usage totals
+technical counters
+topic reports, do they expire
+is there an archive of expired chats
+how often does the clean-up job run
+half-written answers, are they stored somewhere
+do the pictures people upload disappear together with the conversation
+
+[rights]
+a citizen wants a copy of there data
+gdpr access request
+data portability
+someone objects to the processing
+the bot remembers something wrong about a member
+trace an anonymous person's chat
+visitor deletes own chat
+let whatsapp users get their data by a command
+warn the ticketing system when someone is erased
+a parent wrote asking everything we hold about them, how do we reply
+copies sent by e-mail have to be erased too
+restrict the use of someone's data
+which version of the privacy notice did he confirm
+right of rectification, can we edit an old conversation
+
+[access-control]
+how many admin keys should exist
+revoke an admin key
+is two-step verification compulsory
+send the log to our security system
+smallest role that is enough
+single sign-on with our directory
+are keys stored in clear
+security questionnaire asks how staff authenticate
+does a disabled user stay connected
+which roles can see what visitors write
+multi-factor for everybody
+the auditor wants to know how access is protected
+key for an integration has every right, risky?
+periodic review of who has access
+
+[dpo]
+impact assessment
+record of processing activities
+data processing agreement
+standard contractual clauses
+legal basis for a chatbot
+checklist for the privacy officer
+data breach procedure
+is our data used to train the model
+who is the controller and who the processor
+fill in vendor details for a tender
+special categories of data
+article 28 appointment for the ai supplier
+transfer outside the eea, is it allowed
+our dpo sent me a list of questions, what have we done and what is left
+
+[decisions]
+what do we have to decide ourselves
+turn voice input on or off
+allow attachments
+everybody or only signed-in users
+computers in the reading room used by many people
+documents reserved for staff
+where do the transcripts end up
+long-term memory, yes or no
+let people send photos in the chat
+where is the server and is the disk encrypted
+table of choices for the management meeting
+which options are ours and which belong to technical support
+microphone in the chat
+cloud provider or ai at home, who chooses
+
+[template]
+ready-made privacy text
+sample wording about the chatbot
+what goes in the square brackets
+name the ai provider in the notice?
+sentence about cookies and browser storage
+paragraph to paste in our privacy page
+complaint to the authority, how to phrase it
+describe purpose and recipients
+tell people not to type health information or passwords
+add the assistant to our privacy statement
+list the reserve providers too
+"kept for ... days" sentence
+contact of the data protection officer in the text
+our lawyer needs a draft on the virtual assistant to adapt
+
+[none]
+what time does the registry office open on monday
+when is the council tax due
+how much is a new passport
+what documents do i need to register a birth
+where is the parking permits office
+phone number of the billing department
+i need an appointment with the eye doctor
+which form do i use to enrol my daughter in school
+when is the next bin collection
+what colour is the bin for glass
+visiting hours for the children's ward
+how long do blood test results take
+where is my parcel
+can i return shoes without the receipt
+how do i get an invoice for my order
+my invoice has the wrong address on it, who do i call
+exam dates for the winter term
+when are the exam results out
+did the school send a message about the snow tomorrow
+which website takes payments for a parking fine
+do i need a permit to cut down a tree
+how do i appeal a rejected benefit request
+what is the status of my housing request
+has anyone answered my application letter yet
+which website do i use to pay my water bill
+the tax website keeps saying my card is declined
+is the office closed on boxing day
+opening hours of the swimming pool
+what number do i ring for a gas leak
+which page of the tax return do i sign
+does the clinic have leaflets in another language
+language course for beginners, when does it start
+a visitor wants to know if dogs are allowed in the park
+a customer asks how much delivery abroad costs
+a patient asks if she can eat before the scan
+how do i change the name on my electricity contract
+stop my gym membership for two months
+write a cover letter for a job application
+translate this contract into german
+book the big meeting room for thursday
+send an email to all parents about the trip
+print twenty copies of the agenda
+remind me to call the plumber at three
+summarise this news article
+design a logo for our charity run
+make a birthday message for a colleague
+turn this file from Word into PDF
+write a polite answer to a wedding invitation
+find me a cheap hotel for the conference
+make a page of colouring pictures for the kids
+order more paper for the office printer
+how many days of holiday do i have left
+where do i find my payslip
+the printer on the first floor has a paper jam
+cannot print in colour on the big copier
+what is the office wifi password
+i forgot my e-mail password
+my password for the payroll program has expired
+the computer will not start this morning
+who is in the office today
+canteen opening hours today
+my badge does not open the garage
+how do i call in sick
+when do we get paid this month
+is my colleague back from maternity leave yet
+which colleague has the keys to the storage room
+the shared drive says the file is locked
+i deleted a file from my desktop by mistake
+excel says the document is read only
+how do i add page numbers in Word
+how do i mute a WhatsApp group on my phone
+export the photos from my phone to the laptop
+my desk phone has no dial tone
+who has the role of fire warden on our floor
+can i work from home on friday
+the heating in our office is off
+how do i claim my train tickets back
+hi how are you
+what is the weather like this weekend
+who won the match last night
+which channel is the game on
+capital of canada
+what is the most spoken language in the world
+what colour do you get from red and yellow
+how do i get a coffee stain out of a shirt
+who had the leading role in that old pirate film
+how many pages does the average novel have
+how do i start a conversation with a new neighbour
+opening times of the post office
+is the council office open on christmas eve
+which office deals with planning permission
+deadline for school applications
+how much does a death certificate cost
+what do i need to get married at the town hall
+request a new lid for my bin
+wheelchair request for a hospital visit
+my request for sick leave was turned down, what now
+my passport is about to run out, how long does a new one take
+dentist tomorrow, can i move it to next week
+how much is a prescription
+no answer from the landlord about the leak
+is there a late fee on library books
+what number bus goes to the hospital
+account number for paying the rent
+what is the number for lost luggage
+street lamp broken outside my house
+pothole on the main road
+when do they collect garden waste
+where do i take old paint tins
+which colour bag is for food waste
+the jacket is a different colour from the photo
+do you have this dress in a size 12
+can i pay for the sofa in instalments
+delivery was due yesterday
+electricity bill doubled this month
+power cut in our street
+how do i renew a disabled parking badge
+notice about roadworks on my street, until when
+i got an eviction notice, who can help
+notice period for leaving a flat
+the school website says closed but the gates are open
+which website has the train times
+page 3 of my tenancy agreement is missing
+a student asks when lectures start
+a parent wants the date of the school play
+a tourist asks where the toilets are
+what document do i need to take a child abroad alone
+sign language interpreter for a doctor's appointment
+write a thank you note to the volunteers
+write a reference for my tenant
+translate this notice into polish
+translate the lunch menu into spanish
+book me a taxi to the airport
+print my boarding pass
+print address labels for the christmas cards
+send flowers to a colleague in hospital
+send a message to my wife that i am late
+remind me to renew the car insurance
+draw me a picture of a cat
+make a chart of my household spending in Excel
+work out 15 percent of 840
+proofread my essay
+find me a recipe for tonight
+when is the staff christmas party
+what time does the boss come in
+who covers for my colleague next week
+a colleague took my stapler
+how do i request a new office chair
+the office is freezing again
+i need access to the server room, who has the key
+access card stopped working at the car park
+password for the payroll website
+locked out of my laptop, wrong password
+vpn does not connect from home
+the printer says low ink
+overtime request form, where is it
+my holidays have not been approved yet
+what is on the canteen menu tomorrow
+fire drill notice, what time does it start
+the lift is stuck again
+how do i merge cells in Excel
+track changes in Word will not go away
+put a password on a zip file
+combine two PDF files into one
+set an out of office answer in my e-mail
+change the language of my phone
+leave a WhatsApp group without anyone noticing
+change the page colour in Word
+good morning
+i am bored
+how far is the moon
+which language do they speak in brazil
+what colour are flamingos
+how do you boil an egg
+lucky lottery numbers for tonight
+what day is easter next year
+good conversation topics for a first date
+who had the lead role in the new space film
+how much is a burial plot at the cemetery
+the bin lorry did not come this morning
+where do I recycle batteries
+how much does it cost to hire the village hall
+where do I vote
+I lost my polling card
+licence to run a market stall
+when does the summer fair start
+my neighbour is noisy at night
+who is the mayor
+how is the patient in room 12
+how are you today
+what day is it
+will it rain tomorrow
+recommend me a film
+how much is a litre of petrol
+how much does the dentist cost
+how long is the train ride
+how do I sign up for swimming lessons
+where do I pay my council tax
+add a photo to my profile
+change my profile picture
+start a video call with the visitor
+phone the person who is writing in the chat
+send a text message to the visitor
+send the same message to all citizens
+send a newsletter from the console
+make a survey in the chat
+connect my Outlook calendar
+connect the chat to our CRM
+write an internal note only my colleague can see
+mark a request as high priority
+schedule a message for tomorrow morning
+how many requests did each operator close
+see what time my colleagues log in
+chat with a colleague inside the console
+make a QR code for the chat
+let people book appointments in the chat
+take payments in the chat
+how much is the licence
+buy more licences
+when is the next version coming out
+edit the pages of our website from here

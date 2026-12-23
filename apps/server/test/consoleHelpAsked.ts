@@ -1,8 +1,9 @@
 /**
- * Questions as people ask them in the console (short, misspelt, on another page), each with what the help must give:
- * a part of «How to» by its key (help/tasks.ts), "none" when the console's guide has no answer, or `not:<key>` when the
- * person's role does not do it. Written before the search was tried on them: this list, then three more, each after the search was
- * improved on what had failed (test/consoleHelpAsked.test.ts asks them all and has the figures of each first time).
+ * Questions as people ask them in the console (short, misspelt, on another page), each with what the help must give: what
+ * it explains by its key (help/tasks.ts, help/parts.ts; either of two with "/"), "none" when the console's guide has no
+ * answer, or `not:<key>` when the person's role does not do it. Never copied into data/help: they measure it. Each list was
+ * written before the search was tried on it, the later ones after it was improved on what had failed
+ * (test/consoleHelpAsked.test.ts asks them all and has the figures of each first time).
  */
 export type Asked = [question: string, page: string, role: "owner" | "admin" | "editor" | "analyst" | "agent" | "viewer", gives: string, lang?: "it" | "en" | "zh"];
 
@@ -11,7 +12,7 @@ export const ASKED: readonly Asked[] = [
   ["rispodere a un cittadino", "inbox", "agent", "reply"],
   ["passare richiesta a un altro uficio", "inbox", "agent", "pass"],
   ["chiudere la richiesta", "inbox", "agent", "finish"],
-  ["non sento il suono quando arriva una richiesta", "inbox", "agent", "alert"],
+  ["non sento il suono quando arriva una richiesta", "inbox", "agent", "alert/notifications"],
   ["devo uscire un'ora, come faccio a non ricevere richieste", "inbox", "agent", "away"],
   ["cambiare nome che vedono i cittadini", "inbox", "agent", "name"],
   ["risposte già pronte", "inbox", "agent", "quick"],
@@ -208,4 +209,35 @@ export const ASKED_LATER: readonly Asked[] = [
   ["how do I hand a request over to someone else", "inbox", "agent", "pass", "en"],
   ["where can I see how many people use it", "overview", "admin", "figures", "en"],
   ["怎么修改颜色", "widgets", "admin", "colors", "zh"],
+
+  ["ho risposto ma vorrei correggere quello che ho scritto", "inbox", "agent", "resend"],
+  ["dove vedo quanto dobbiamo pagare per l'ia", "overview", "admin", "cost"],
+  ["i cittadini vedono il mio cognome?", "inbox", "agent", "name"],
+  ["non voglio più che risponda su quell'argomento vecchio", "knowledge", "editor", "remove"],
+  ["come si collega telegram", "channels", "admin", "channel"],
+  ["la mia collega è in maternità, tolgo il suo accesso?", "team", "admin", "leaver"],
+  ["posso far apparire la chat in basso a sinistra", "widgets", "admin", "size"],
+  ["quali sono le domande più frequenti dei cittadini", "insights", "analyst", "figures"],
+  ["mi sono arrivate troppe richieste, chi mi aiuta", "inbox", "agent", "pass"],
+  ["vorrei che l'assistente fosse più amichevole", "assistants", "admin", "tone"],
+  ["domani siamo chiusi per il santo patrono", "hours", "admin", "hours"],
+  ["ho un file word con le tariffe da far leggere all'assistente", "knowledge", "editor", "file"],
+  ["il pulsante della chat è sparito dalla home", "widgets", "admin", "missing"],
+  ["fare un backup delle conversazioni", "conversations", "admin", "export"],
+  ["cambiare la foto del profilo", "account", "agent", "none"],
+  ["perché dice cose non vere", "conversations", "admin", "correct"],
+  ["how can I test the bot before going live", "evals", "admin", "test", "en"],
+  ["quanto è alta la torre civica", "overview", "admin", "none"],
+  ["quando esce il bando per le case popolari", "knowledge", "editor", "none"],
+  ["scuolabus iscrizione", "inbox", "agent", "none"],
+  ["che numero ha l'ufficio tecnico", "teams", "admin", "none"],
+  ["puoi prenotarmi una sala riunioni", "hours", "agent", "none"],
+  ["what's the weather like in rome", "widgets", "admin", "none", "en"],
+  ["怎么办理结婚登记", "inbox", "agent", "none", "zh"],
+  ["dare a Giulia i permessi di amministratore", "team", "agent", "not:role"],
+  ["mettere un logo diverso in alto", "settings", "editor", "not:logo"],
+  ["vorrei spegnere l'assistente nel weekend", "assistants", "agent", "not:pause"],
+  ["esportare in excel le chat di ottobre", "conversations", "agent", "not:export"],
+  ["add a pdf with the new fees", "knowledge", "viewer", "not:file", "en"],
+  ["chi ha cancellato la fonte del sito", "knowledge", "editor", "not:who"],
 ];

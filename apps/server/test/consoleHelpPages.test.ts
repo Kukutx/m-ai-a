@@ -74,7 +74,7 @@ describe("names the console changed", () => {
     const sections = (lang: "it" | "en") => guide.sections[lang].map((s) => RENAMED[lang].reduce((x, pair) => swap(x, pair[1 - side]!, pair[side]!), s));
     return { ...guide, sections: { it: sections("it"), en: sections("en") } };
   };
-  const first = (g: typeof guide, question: string, lang: "it" | "en", page: string) => findParts(g, question, lang, lang, { page, who: who("admin") }).hits[0]?.section.id;
+  const first = (g: typeof guide, question: string, lang: "it" | "en", page: string) => findParts(g, question, lang, { page, who: who("admin") }).hits[0]?.section.id;
 
   it("are found by the one before and the one now, whichever the guide has", () => {
     for (const g of [guide, written(0), written(1)]) {
@@ -83,7 +83,7 @@ describe("names the console changed", () => {
         expect(first(g, `come collego ${name}?`, "it", "channels"), name).toBe(partOfTask("channel", "it"));
       }
       for (const name of ["channels", "messaging"]) expect(first(g, `What is the page ${name} for?`, "en", "overview"), name).toBe("en/admin-guide#channels");
-      for (const name of ["soddisfazione", "valutazioni positive"]) expect(["it/guida-amministratori#analisi", "it/guida-amministratori#panoramica"], name).toContain(first(g, `Che cosa indica ${name}?`, "it", "insights"));
+      for (const name of ["soddisfazione", "valutazioni positive"]) expect(["it/guida-amministratori#analisi", partOfTask("figures", "it")], name).toContain(first(g, `Che cosa indica ${name}?`, "it", "insights"));
     }
   });
 

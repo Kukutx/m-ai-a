@@ -58,7 +58,7 @@ export const HelpSearchQuery = z.object({
 export type HelpSearchQuery = z.infer<typeof HelpSearchQuery>;
 
 export const HelpSearchResult = z.object({
-  /** Best first; empty when nothing in the guide fits. */
+  /** Best first, at most three; empty when nothing in the guide fits. */
   parts: z.array(HelpGuidePart),
 });
 export type HelpSearchResult = z.infer<typeof HelpSearchResult>;
@@ -71,7 +71,7 @@ export const HelpQuestion = z.object({
 });
 export type HelpQuestion = z.infer<typeof HelpQuestion>;
 
-/** Why there is no written answer: what the guide says is shown instead (`found`). */
+/** What kept a written answer from coming: what the guide says is shown instead (`found`). */
 export const HelpNoAnswer = z.enum([
   /** The organisation has no model connection of its own that answers (Models). */
   "no_model",
@@ -98,14 +98,15 @@ export const HelpFound = z.enum([
   "answer",
   /** Not sure: the parts of `more` may be about it. */
   "near",
-  /** The guide has no answer: `starters` are the questions to begin again from. */
+  /** Not found in the guide: `starters` are the questions to begin again from. */
   "nothing",
 ]);
 export type HelpFound = z.infer<typeof HelpFound>;
 
 export const HelpAnswer = z.object({
-  /** Markdown, without links; null when there is none (`reason`). */
+  /** Markdown, without links; null when there is none. */
   answer: z.string().nullable(),
+  /** Null too when the entry of the guide's «How to» asked for is the answer: the first of `more`, in the guide's words. */
   reason: HelpNoAnswer.nullable(),
   found: HelpFound,
   /** The parts the answer is taken from. */
@@ -127,7 +128,15 @@ export const HelpStartersQuery = z.object({
 });
 export type HelpStartersQuery = z.infer<typeof HelpStartersQuery>;
 
-export const HelpStarters = z.object({ questions: z.array(z.string()) });
+/** Entries of the guide's «How to» under one of its headings, by their names: a name is a question too. */
+export const HelpTopics = z.object({ name: z.string(), topics: z.array(z.string()) });
+export type HelpTopics = z.infer<typeof HelpTopics>;
+
+export const HelpStarters = z.object({
+  questions: z.array(z.string()),
+  /** All this person's role can do. */
+  topics: z.array(HelpTopics),
+});
 export type HelpStarters = z.infer<typeof HelpStarters>;
 
 /** One version's notes for customers, as novita.md gives them. */

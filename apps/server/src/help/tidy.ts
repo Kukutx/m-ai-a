@@ -1,16 +1,24 @@
 /**
- * What the model wrote, made ready for the console: the line naming the parts it used read and taken out, bold that does
+ * What the model wrote, made ready for the console: the lines naming what it used read and taken out, bold that does
  * not close or opens twice mended, links and addresses that are not the guide's removed. Nothing here trusts the model.
  */
 import { isTopicWord, searchTokens, stem, stripAccents } from "../knowledge/tokenize.js";
 
 /** «PARTS: 1, 3», alone or at the end of the last sentence, bold or in brackets, however the model dressed it. */
-const PARTS_LINE = /[ \t]*[*_([]*\bPARTS?\b[*_]*\s*[::]\s*[*_]*((?:NONE|\[?\d{1,2}\]?)(?:\s*(?:,|;|&|and|e|\s)\s*\[?\d{1,2}\]?)*)[*_)\].]*[ \t]*$/gimu;
+const PARTS_LINE = /[ \t]*[*_([]*\bPARTS?\b[*_]*\s*[:\uFF1A]\s*[*_]*((?:NONE|\[?\d{1,2}\]?)(?:\s*(?:,|;|&|and|e|\s)\s*\[?\d{1,2}\]?)*)[*_)\].]*[ \t]*$/gimu;
 /** Numbers left in the text: [1], [1, 2]. */
 const INLINE = /[ \t]*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g;
+/** «TITLE: 12», alone on a line: the entry of the guide it means, by its number. */
+const TITLE_LINE = /^[ \t]*[*_"«([]*TITLES?\b[*_]*\s*[:\uFF1A]\s*[*_[(]*T?(\d{1,2})\b.*$/gimu;
 const NOTHING = /^[\s*_"«]*NONE\b/;
 /** The same word alone on a line after a text: with no part named, the text is not the guide's. */
 const NONE_LINE = /^[ \t]*[*_"«([]*NONE[*_"»)\].]*[ \t]*$/gmu;
+
+/** The number of the title the model named instead of answering; null when it named none. */
+export const titleNamed = (raw: string): number | null => {
+  const [found] = raw.matchAll(TITLE_LINE);
+  return found ? Number(found[1]) : null;
+};
 
 /** The answer to show (empty: nothing of it can be) and the parts it names (1-based; null when the model named none at all). */
 export function tidyAnswer(raw: string, parts: readonly string[], system: string): { text: string; parts: number[] | null } {
@@ -21,7 +29,7 @@ export function tidyAnswer(raw: string, parts: readonly string[], system: string
     said = true;
     for (const n of list.match(/\d+/g) ?? []) if (Number(n) >= 1 && Number(n) <= parts.length) named.add(Number(n));
   };
-  let text = raw.replace(/\r\n?/g, "\n").replace(PARTS_LINE, (_, list: string) => (name(list), ""));
+  let text = raw.replace(/\r\n?/g, "\n").replace(TITLE_LINE, "").replace(PARTS_LINE, (_, list: string) => (name(list), ""));
   text = text.replace(INLINE, (_, list: string) => (name(list), "")).replace(NONE_LINE, () => ((said = true), ""));
   if (!said) text = whole(text);
   text = withoutLinks(text, parts.join("\n"));

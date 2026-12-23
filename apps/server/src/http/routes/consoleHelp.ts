@@ -8,9 +8,10 @@ import type { Context, Hono } from "hono";
 import { ErrorCode, HelpAnswer, HelpQuestion, HelpSearchQuery, HelpSearchResult, HelpStarters, HelpStartersQuery, WhatsNew, WhatsNewSeen, type Permission } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { answerHelp, findHelp, guidePart } from "../../help/answer.js";
-import { loadGuide, parseNotes, resolveGuideDir, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
+import { guideLanguage, loadGuide, parseNotes, resolveGuideDir, unseenNotes, type Guide, type VersionNotes } from "../../help/guide.js";
 import { notesFor } from "../../help/notes.js";
 import { startersFor } from "../../help/starters.js";
+import { topicsFor } from "../../help/topics.js";
 import { ApiError, badRequest } from "../../lib/errors.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -42,7 +43,7 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/admin/help/search", tag: H, summary: "Search the user guide",
       description:
-        "The parts of the user guide shipped with this version that best fit `q`, best first (a keyword search, no model). " +
+        "The parts of the user guide shipped with this version that best fit `q`, best first, at most three (no model). " +
         "`lang`: the console's language (the guide in it, else in English); `pageId` (or `page`, its title): the console page " +
         "open, whose parts come first; `before`: the question this one goes on from. Parts about pages the caller's role does " +
         "not open are left out. `excerpt`: the lines of a part that fit. A POST, so the question is in no address a proxy's log keeps; it changes nothing and " +
@@ -51,15 +52,17 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body: query }) => {
       await s.limiter.hit(`console-help-search:${who(c).key}`, SEARCHES_PER_MINUTE, 60);
-      const { hits, fit } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
-      return c.json({ parts: fit === "none" ? [] : hits.map(guidePart) } satisfies HelpSearchResult);
+      const { hits, fit, offered } = findHelp(theGuide(), { question: query.q, lang: query.lang, page: query.page, pageId: query.pageId, before: query.before, who: who(c).asker });
+      return c.json({ parts: fit === "none" ? [] : hits.slice(0, offered).map(guidePart) } satisfies HelpSearchResult);
     });
 
   route(app, {
       method: "post", path: "/v1/admin/help/ask", tag: H, summary: "Ask the console's help assistant",
       description:
         "Searches the user guide and, when a part fits, asks the organisation's own model connection (Models; never the " +
-        "server's own models) to answer from those parts only, in `lang` (`sources`: the parts used). `history`: the turns " +
+        "server's own models) to answer from those parts only, in `lang` (`sources`: the parts used). A question that is the name " +
+        "of an entry of the guide's «How to», or that the model knows as one, has the entry itself, in the guide's words: " +
+        "`answer` and `reason` null, the entry first in `more`. `history`: the turns " +
         "before it, for a question that goes on from them. `pages`: the console's pages it is about, with whether the caller's " +
         "role opens them and which roles do. Without a connection that answers, `answer` is null with `reason` (`no_model`, " +
         "`timeout`, `failed`, `empty`, `limit`) and `found` says what the guide has: `answer` (the first part of `more`, its " +
@@ -94,10 +97,13 @@ export function consoleHelpRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/help/starters", tag: H, summary: "Questions to start from",
-      description: "A few questions about the console page `page` (its id) the caller can do something with, in `lang`; each has its answer in the guide.",
+      description: "A few questions about the console page `page` (its id) the caller can do something with, in `lang`; each has its answer in the guide. `topics`: everything the guide's «How to» explains that the caller's role does, by its headings; asked by its name, each has its entry for an answer.",
       auth: "admin", query: HelpStartersQuery, response: { status: 200, schema: HelpStarters },
     },
-    (c, { query }) => c.json({ questions: startersFor(query.page, query.lang, who(c).asker) } satisfies HelpStarters));
+    (c, { query }) => {
+      const { asker } = who(c);
+      return c.json({ questions: startersFor(query.page, query.lang, asker), topics: topicsFor(theGuide(), guideLanguage(query.lang), asker) } satisfies HelpStarters);
+    });
 
   const ME = "Admin: my account";
   const seenOf = async (c: Context<AppEnv>): Promise<string | null> => {

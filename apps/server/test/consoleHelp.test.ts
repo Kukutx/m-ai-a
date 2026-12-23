@@ -9,12 +9,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
 import { answerHelp, helpBudget, helpPrompt, helpSystem, ownLabels } from "../src/help/answer.js";
-import { anchorOf, compareVersions, guideDirCandidates, guideLanguage, loadGuide, parseNotes, resolveGuideDir, searchGuide, sectionsOf, unseenNotes, withoutGuideLinks } from "../src/help/guide.js";
+import { anchorOf, compareVersions, guideDirCandidates, guideLanguage, loadGuide, parseNotes, resolveGuideDir, sectionsOf, unseenNotes, withoutGuideLinks, type Guide } from "../src/help/guide.js";
 import { notesFor } from "../src/help/notes.js";
 import { loadConfig } from "../src/config.js";
 import { createApp } from "../src/http/app.js";
 import { createLogger } from "../src/lib/log.js";
-import { findParts, leadOf } from "../src/help/search.js";
+import { findParts, leadOf, type SearchOptions } from "../src/help/search.js";
+import { partOfTask, TASKS } from "../src/help/tasks.js";
+import { topicsFor } from "../src/help/topics.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
@@ -44,6 +46,7 @@ const who = (role: Role = "admin") => ({ role, can: (p: Parameters<typeof ROLE_P
 
 /** The repository's own guide (docs/guide), as a checkout reads it. */
 const shipped = loadGuide(resolveGuideDir(undefined));
+const searchGuide = (guide: Guide, question: string, lang: string, opts: SearchOptions = {}) => findParts(guide, question, guideLanguage(lang), opts).hits;
 
 const tinyGuide = () => {
   const dir = mkdtempSync(join(tmpdir(), "guide-"));
@@ -119,9 +122,10 @@ describe("the shipped guide", () => {
     for (const page of ["widgets", "inbox", "settings", "overview", null]) expect(first("come aggiungo un collega", page), String(page)).toBe("it/come-si-fa#aggiungere-un-collega");
     // A colour is the chat's or the console's: the page says which, and in Settings both are offered.
     expect(first("Come cambio il colore?", "widgets")).toBe("it/come-si-fa#cambiare-i-colori-della-chat");
-    expect(first("Come cambio il colore?", "settings")).toBe("it/come-si-fa#cambiare-il-logo-e-i-colori-della-console");
-    expect(findParts(shipped, "Come cambio il colore?", "it", "it", { page: "widgets" }).fit).toBe("clear");
-    expect(findParts(shipped, "Come cambio il colore?", "it", "it", { page: "settings" }).fit).toBe("near");
+    expect(findParts(shipped, "Come cambio il colore?", "it", { page: "widgets" }).fit).toBe("clear");
+    const inSettings = findParts(shipped, "Come cambio il colore?", "it", { page: "settings" });
+    expect(inSettings.fit).toBe("near");
+    for (const key of ["colors", "logo"]) expect(inSettings.hits.slice(0, inSettings.offered).map((h) => h.section.id), key).toContain(partOfTask(key, "it"));
     expect(first("a cosa serve questa pagina?", "knowledge")).toBe("it/guida-amministratori#base-di-conoscenza");
     expect(searchGuide(shipped, "xyzzy qwrtz", "it")).toEqual([]);
     expect(first("xyzzy qwrtz", "knowledge")).toBe("it/guida-amministratori#base-di-conoscenza");
@@ -139,11 +143,11 @@ describe("the shipped guide", () => {
     expect(first("agiungere un colega")).toBe("it/come-si-fa#aggiungere-un-collega");
     expect(first("cambiare la pasword")).toBe("it/come-si-fa#cambiare-la-tua-password");
     expect(first("add a coleague", "en")).toBe("en/how-to#add-a-colleague");
-    for (const q of ["rifiuti ingombranti", "la mia bolletta dell'acqua", "parcheggio residenti"]) expect(findParts(shipped, q, "it", "it", { page: "overview" }).fit, q).toBe("none");
+    for (const q of ["rifiuti ingombranti", "la mia bolletta dell'acqua", "parcheggio residenti"]) expect(findParts(shipped, q, "it", { page: "overview" }).fit, q).toBe("none");
   });
 
   it("does not take a word the guide only writes in an example for what the guide is about", () => {
-    for (const q of ["quando scade la tari?", "certificato di nascita", "carta d'identità"]) expect(findParts(shipped, q, "it", "it", { page: "overview" }).fit, q).toBe("none");
+    for (const q of ["quando scade la tari?", "certificato di nascita", "carta d'identità"]) expect(findParts(shipped, q, "it", { page: "overview" }).fit, q).toBe("none");
   });
 
   it("shows of a part a few lines first: all of a «How to», else how it opens or the sentences asked about", () => {
@@ -267,10 +271,10 @@ describe("the help assistant's answer", () => {
     const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     const chat = new Writer("mdl_own", "Ecco un lungo saggio su un altro argomento, senza la guida.");
     r.setTenantDeployments("ten_a", [{ model: chat, aliases: ["standard"] }]);
-    const out = await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 });
+    const out = await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), { ...ask, question: "aggiungere un sito" }, { timeoutMs: 5000 });
     expect(chat.calls).toHaveLength(1);
     expect(out).toMatchObject({ answer: null, reason: "not_in_guide", found: "near", sources: [] });
-    expect(out.more[0]!.path.at(-1)).toBe("Aggiungere un sito web");
+    expect(out.more[0]!.id).toBe(partOfTask("website", "it"));
     // Nor when the model says that the parts do not answer, about something the guide only mentions.
     const no = new Writer("mdl_own", "NONE");
     r.setTenantDeployments("ten_a", [{ model: no, aliases: ["standard"] }]);
@@ -287,6 +291,61 @@ describe("the help assistant's answer", () => {
     const kept = await answerHelp(guide, r.forTenant("ten_a").ownConnections(), ask, { timeoutMs: 5000 });
     expect(kept.answer).toBe("Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo.");
     expect(kept.sources.map((p) => p.path.at(-1))).toEqual(["Aggiungere un sito web"]);
+  });
+
+  it("knows an entry of «How to» by its title when the parts do not answer: then the guide's own words are the answer", async () => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    // Asked in words that say nothing of colours; the model finds the title in the list it was given.
+    const vague = { question: "non sta bene con il resto della pagina", lang: "it", page: null, pageId: "insights", who: who() };
+    const say = async (text: (number: string) => string, q: Parameters<typeof answerHelp>[2] = vague) => {
+      const own = new Writer("mdl_own", "");
+      (own as unknown as { stream: ChatModel["stream"] }).stream = async function* (this: Writer, req: ChatRequest) {
+        own.calls.push(req);
+        const prompt = String((req.messages[0] as { content: unknown }).content);
+        yield { type: "text" as const, text: text(/^T(\d+) Cambiare i colori della chat$/m.exec(prompt)?.[1] ?? "?") };
+        yield { type: "usage" as const, inputTokens: 10, outputTokens: 5 };
+      };
+      r.setTenantDeployments("ten_a", [{ model: own, aliases: ["standard"] }]);
+      return { out: await answerHelp(shipped, r.forTenant("ten_a").ownConnections(), q, { timeoutMs: 5000 }), own };
+    };
+    const { out, own } = await say((n) => `TITLE: ${n}`);
+    expect(own.calls).toHaveLength(1);
+    expect(own.calls[0]!.system).toContain("TITLE: 12");
+    expect(out).toMatchObject({ answer: null, reason: null, found: "answer", sources: [], starters: [], pages: [{ page: "widgets", open: true, roles: [] }] });
+    expect(out.more.map((p) => p.id)).toEqual([partOfTask("colors", "it")]);
+    expect(out.more[0]!.lead).toBe(out.more[0]!.content);
+    // Of something else the person's role does: who does it, as the search says it.
+    expect((await say((n) => `TITLE: ${n}`, { ...vague, who: who("viewer") })).out).toMatchObject({ answer: null, reason: "other_role", other: { name: "Cambiare i colori della chat", roles: ["owner", "admin"] }, more: [] });
+    // A number no title has is nothing; words of its own with a title are not the answer.
+    for (const text of ["TITLE: 99", "TITLE: 0", "TITLE: none", "NONE"]) expect((await say(() => text)).out, text).toMatchObject({ answer: null, reason: "not_in_guide" });
+    expect((await say((n) => `Premi il pulsante rosso.\nTITLE: ${n}`)).out).toMatchObject({ answer: null, found: "answer" });
+    // Parts it did use are the answer, whatever else it names.
+    expect((await say((n) => `Si fa così.\nPARTS: 1\nTITLE: ${n}`)).out.answer).toBe("Si fa così.");
+  });
+
+  it("gives the entry of a title chosen from the list as it is, without a model", async () => {
+    const r = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const own = new Writer("mdl_own", "x");
+    r.setTenantDeployments("ten_a", [{ model: own, aliases: ["standard"] }]);
+    const view = r.forTenant("ten_a").ownConnections();
+    for (const lang of ["it", "en", "zh"]) {
+      const language = guideLanguage(lang);
+      const topics = topicsFor(shipped, language, who("owner"));
+      expect(topics.flatMap((g) => g.topics)).toHaveLength(TASKS.length);
+      for (const topic of topics.flatMap((g) => g.topics)) {
+        const out = await answerHelp(shipped, view, { question: topic, lang, page: null, pageId: "overview", who: who("owner") }, { timeoutMs: 5000 });
+        expect(out, topic).toMatchObject({ answer: null, reason: null, found: "answer", other: null });
+        expect(out.more[0]!.path.at(-1), topic).toBe(topic);
+        expect(out.pages, topic).toHaveLength(1);
+      }
+    }
+    expect(own.calls).toHaveLength(0);
+    // Only what the role does is in its list; asked by its name all the same, it says who does it.
+    const agent = topicsFor(shipped, "it", who("agent"));
+    expect(agent.flatMap((g) => g.topics)).toContain("Rispondere a una richiesta");
+    expect(agent.flatMap((g) => g.topics)).not.toContain("Aggiungere un collega");
+    expect(agent.every((g) => g.topics.length > 0)).toBe(true);
+    expect(await answerHelp(shipped, view, { question: "Aggiungere un collega", lang: "it", page: null, who: who("agent") }, { timeoutMs: 5000 })).toMatchObject({ reason: "other_role", other: { name: "Aggiungere un collega" } });
   });
 
   it("goes on from the turns before, sent along as a person's words, the last three at most and short", async () => {
@@ -380,17 +439,18 @@ describe("the prompt and the connection's context window", () => {
 
   it("fits a small window: fewer parts, the instructions and the question whole, room left for the answer", async () => {
     const guide = longGuide();
-    expect(searchGuide(guide, q.question, "it", { limit: 6 })).toHaveLength(6);
-    const { view, own } = reg(4096);
+    expect(searchGuide(guide, q.question, "it").length).toBeGreaterThanOrEqual(3);
+    const { view, own } = reg(2400);
     expect((await answerHelp(guide, view, q, { timeoutMs: 5000 })).answer).toBe("Premi **Aggiungi modello**.");
     const call = own.calls[0]!;
     expect(call.system).toBe(helpSystem("it", null, who()));
     expect(call.messages[0]!.content).toContain("Question: Come collego un modello?");
     // At 3 characters a token (cautious for Italian), the prompt and the answer stay inside the window.
-    expect(call.maxOutputTokens).toBeLessThanOrEqual(1024);
-    expect(size(call) / 3 + call.maxOutputTokens!).toBeLessThanOrEqual(4096);
+    expect(call.maxOutputTokens).toBeLessThanOrEqual(600);
+    expect(size(call) / 3 + call.maxOutputTokens!).toBeLessThanOrEqual(2400);
     expect(call.messages[0]!.content).toContain("[1] Guida › Collegare un modello");
-    expect(call.messages[0]!.content).not.toContain("[6] Guida");
+    expect(call.messages[0]!.content).toContain("[2] Guida");
+    expect(call.messages[0]!.content).not.toContain("[3] Guida");
   });
 
   it("counts a question in another script (Chinese) a token a character, so it fits the window too", async () => {

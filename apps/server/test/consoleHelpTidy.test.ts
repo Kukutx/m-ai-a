@@ -1,7 +1,7 @@
 /** What a model wrote for the help, before a person reads it: nothing in it is trusted. */
 import { describe, expect, it } from "vitest";
 import { helpSystem } from "../src/help/answer.js";
-import { repeats, restsOn, tidyAnswer, tidyLine } from "../src/help/tidy.js";
+import { repeats, restsOn, tidyAnswer, tidyLine, titleNamed } from "../src/help/tidy.js";
 
 const PARTS = [
   "Premi **Aggiungi fonte**, scegli **Sito web** e incolla l'indirizzo. Il sito viene letto da capo ogni notte.",
@@ -26,6 +26,14 @@ describe("the parts an answer names", () => {
     expect(tidy("Ti racconto altro.\n\nNONE").parts).toEqual([]);
     // One that names its parts and adds the word: the word goes, the answer stays.
     expect(tidy("Premi **Aggiungi fonte**.\nPARTS: 1\nNONE")).toEqual({ text: "Premi **Aggiungi fonte**.", parts: [1] });
+  });
+
+  it("or the title it knows instead, by its number, however it is written, never shown", () => {
+    for (const line of ["TITLE: 12", "**TITLE: 12**", "Title: 12", "TITLE: T12", "TITLE: [12]", "TITLE：12", "TITLE: 12 Cambiare i colori"]) {
+      expect(titleNamed(line), line).toBe(12);
+      expect(tidy(line).text, line).toBe("");
+    }
+    for (const text of ["Il TITLE: 12 non conta in una frase.", "NONE", "TITLE: none", "Premi **Salva**.\nPARTS: 1"]) expect(titleNamed(text), text).toBeNull();
   });
 
   it("are unknown when the model forgot to name them: read then from what it writes", () => {

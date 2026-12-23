@@ -1,8 +1,9 @@
 /** The questions the help offers on each page: in every console language, for who can do what they ask, each with an answer in the guide. */
 import { describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, Role } from "@m-ai-a/protocol";
-import { loadGuide, resolveGuideDir, searchGuide } from "../src/help/guide.js";
+import { loadGuide, resolveGuideDir } from "../src/help/guide.js";
 import { HELP_PAGES, mayRead, type Asker } from "../src/help/pages.js";
+import { findParts } from "../src/help/search.js";
 import { STARTERS, starterPart, startersFor } from "../src/help/starters.js";
 
 const guide = loadGuide(resolveGuideDir(undefined));
@@ -30,7 +31,7 @@ describe("the questions offered before anything is asked", () => {
             const section = guide.sections[language].find((s) => s.id === part);
             expect(section, `${q} → ${part}`).toBeDefined();
             expect(mayRead(language, section!, who(role)), `${role}: ${q}`).toBe(true);
-            expect(searchGuide(guide, q, lang, { page: page.id, who: who(role), part })[0]!.section.id).toBe(part);
+            expect(findParts(guide, q, language, { page: page.id, who: who(role), part }).hits[0]!.section.id).toBe(part);
           }
         }
       }
@@ -38,16 +39,14 @@ describe("the questions offered before anything is asked", () => {
   });
 
   it("have the part the search finds by itself too, but for the few whose words say something else", () => {
-    const apart: string[] = [];
+    const apart = new Set<string>();
     for (const s of STARTERS.filter((x) => x.page !== "*"))
       for (const lang of ["it", "en"] as const) {
-        const found = searchGuide(guide, s.text[lang]!, lang, { page: s.page }).slice(0, 3).map((h) => h.section.id);
-        if (!found.includes(s.part[lang])) apart.push(s.text[lang]!);
+        const found = findParts(guide, s.text[lang]!, lang, { page: s.page }).hits.slice(0, 3).map((h) => h.section.id);
+        if (!found.includes(s.part[lang])) apart.add(s.text[lang]!);
       }
-    expect(apart.sort()).toEqual([
-      "Che cosa mostrano questi numeri?", "How long are conversations kept?", "Perché non posso rispondere?",
-      "What do these numbers show?", "Why can't I reply?", "Why does the assistant still give old information?",
-    ]);
+    // Asked on two pages, of the numbers of each.
+    expect([...apart].sort()).toEqual(["Che cosa mostrano questi numeri?", "What do these numbers show?"]);
   });
 
   it("ask only for what the role can do, and speak English to a console in a language they are not written in", () => {

@@ -90,7 +90,8 @@ export function startersFor(page: string | null | undefined, lang: string, who: 
   return list.slice(0, OFFERED).map((s) => s.text[language] ?? s.text.en!);
 }
 
-const plain = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** A text as its words alone, to compare two of them. */
+export const plain = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** The part (`<language>/<file>#<anchor>`) that answers one of the questions offered on this page; null for any other question. */
 export function starterPart(question: string, page: string | null | undefined, language: GuideLanguage): string | null {

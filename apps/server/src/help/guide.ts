@@ -7,7 +7,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findParts, type GuideHit, type SearchOptions } from "./search.js";
 
 /** Languages the guide is written in; any other console language reads the English one. */
 export const GUIDE_LANGUAGES = ["it", "en"] as const;
@@ -148,10 +147,6 @@ export const guideLanguage = (lang: string | null | undefined): GuideLanguage =>
   const base = String(lang ?? "").toLowerCase().split(/[-_]/)[0];
   return (GUIDE_LANGUAGES as readonly string[]).includes(base!) ? (base as GuideLanguage) : "en";
 };
-
-/** The parts of the guide in a console's language that answer `question`, best first (search.ts). */
-export const searchGuide = (guide: Guide, question: string, lang: string | null | undefined, opts: SearchOptions = {}): GuideHit[] =>
-  findParts(guide, question, lang, guideLanguage(lang), opts).hits;
 
 // ------------------------------------------------------------------ release notes for customers
 
