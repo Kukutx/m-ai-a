@@ -17,14 +17,11 @@ describe("robots.txt of a website source", () => {
   const silent = createServer(() => {});
   let origin = "";
   let silentOrigin = "";
-  /** An address nothing listens on: a server started and closed again. */
-  let closed = "";
+  /** An address nothing listens on: a number no test file uses, below those a system gives out by itself. */
+  const closed = "http://127.0.0.1:8939";
   beforeAll(async () => {
     origin = await listen(site);
     silentOrigin = await listen(silent);
-    const gone = createServer();
-    closed = await listen(gone);
-    await new Promise((ok) => gone.close(ok));
   });
   afterAll(() => {
     site.close();

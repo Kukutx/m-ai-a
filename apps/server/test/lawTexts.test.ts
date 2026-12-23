@@ -796,7 +796,10 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     const conv = conversation ?? ((await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string);
     const r = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content } }), 202);
     if (stop) {
-      for (let i = 0; i < 400 && !model.streaming; i++) await new Promise((ok) => setTimeout(ok, 10));
+      for (let i = 0; !model.streaming; i++) {
+        if (i > 400) throw new Error("the model never began its answer");
+        await new Promise((ok) => setTimeout(ok, 10));
+      }
       await new Promise((ok) => setTimeout(ok, 300));
       await req("POST", `/v1/runs/${r.run.id}/cancel`, { token });
     }

@@ -687,9 +687,9 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
             if (i > 300) throw new Error("the first save never reached the gate");
             await new Promise((ok) => setTimeout(ok, 10));
           }
-          // The second, from another tab, switches it off meanwhile: it waits for the first (or, without the lock, ends first).
+          // The second, from another tab, switches it off meanwhile: it waits for the first.
           second = k.update(sql, row.id, { enabled: false });
-          await waitsForLock(second, 1500, 1);
+          expect(await waitsForLock(second, 3000, 1), "the second save waits for the first").toBe(true);
         } finally {
           gate.release();
           await Promise.allSettled([gate.done, first, second]);

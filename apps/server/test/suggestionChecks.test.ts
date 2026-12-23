@@ -547,6 +547,7 @@ describe.skipIf(!DB)("checks of suggested questions while other work goes on (po
         if ((await sql`SELECT 1 FROM jobs WHERE type = 'check_suggestions' AND status = 'running' AND payload->>'assistantId' = ${a.id}`).length) return;
         await sleep(20);
       }
+      throw new Error("the worker neither passed the check by nor started it");
     };
     const first = w.tick(["check_suggestions"]);
     // The worker passes the waiting check by (or, wrongly, starts it on the settings before the edit).

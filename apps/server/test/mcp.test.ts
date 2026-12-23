@@ -25,6 +25,8 @@ import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+/** Where the app is served: its address is in its configuration before it listens. */
+const SERVER_PORT = Number(process.env.MCP_TEST_PORT ?? 8936);
 const ORIGIN = "https://app.example";
 const V = "2026-07-28";
 
@@ -154,13 +156,7 @@ describe.skipIf(!DB)("MCP (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const port = await new Promise<number>((resolve) => {
-      const probe = createServer().listen(0, "127.0.0.1", () => {
-        const p = (probe.address() as AddressInfo).port;
-        probe.close(() => resolve(p));
-      });
-    });
-    base = `http://127.0.0.1:${port}`;
+    base = `http://127.0.0.1:${SERVER_PORT}`;
     const cfg = loadConfig({
       SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
       DATABASE_URL: DB,
@@ -175,7 +171,7 @@ describe.skipIf(!DB)("MCP (postgres)", () => {
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
     await s.bus.listen();
     app = createApp(s);
-    http = serve({ fetch: app.fetch, hostname: "127.0.0.1", port });
+    http = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: SERVER_PORT });
 
     const tenantId = await createTenant(sql, "MCP");
     const k = generateAdminKey();

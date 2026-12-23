@@ -122,8 +122,8 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
   let app: ReturnType<typeof createApp>;
   let site: Server;
   let base: string;
-  /** An address nothing listens on. */
-  let closed: string;
+  /** An address nothing listens on: a number no test file uses, below those a system gives out by itself. */
+  const closed = "http://127.0.0.1:8939";
   let adminKey: string;
   let tenantId: string;
   const admin = async (method: string, path: string, body?: unknown, status?: number) => {
@@ -159,10 +159,6 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
     });
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
-    const gone = createServer();
-    await new Promise<void>((r) => gone.listen(0, "127.0.0.1", r));
-    closed = `http://127.0.0.1:${(gone.address() as AddressInfo).port}`;
-    await new Promise((r) => gone.close(r));
 
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
