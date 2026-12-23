@@ -2211,6 +2211,36 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       }
     }, 90_000);
 
+    it("nor one stopped while it still waited for its turn on a busy server, before anything of it was stored (1.0.59)", async () => {
+      const { w, to } = await slowDesk("slow-turn", null);
+      const address = "+390908";
+      const during = [T.joined.replace("{name}", "Marco"), "Marco: At nine."];
+      const { opts } = s.executor as unknown as { opts: { maxConcurrent?: number } };
+      const places = opts.maxConcurrent;
+      opts.maxConcurrent = 0;
+      let conv: string;
+      try {
+        await play([msg(address, "Slow question")], to);
+        await waitFor(() => s.executor.queuedCount === 1, 10_000, "the question to wait for its turn");
+        conv = (await threadOf(address, w.id))!.conversation_id!;
+        await admin("POST", `/conversations/${conv}/reply`, { content: "At nine.", displayName: "Marco" }, 201);
+        await waitFor(() => sentTo(address, w.id).length === 2, 10_000, "the reply");
+        await waitFor(async () => (await sql`SELECT 1 FROM runs WHERE conversation_id = ${conv} AND finished_at IS NOT NULL AND assistant_message_id IS NULL`).length === 1, 10_000, "the answer stopped");
+      } finally {
+        opts.maxConcurrent = places;
+      }
+      await quiet(address, w.id);
+      expect(sentTo(address, w.id)).toEqual(during);
+      await admin("POST", `/conversations/${conv}/release`, { resolve: false }, 200);
+      await waitFor(() => sentTo(address, w.id).length >= 3, 10_000, "how it went");
+      await quiet(address, w.id);
+      expect(sentTo(address, w.id)).toEqual([...during, T.released]);
+      await play([msg(address, "And on Saturday?")], to);
+      await waitFor(() => sentTo(address, w.id).length >= 4, 10_000, "the answer");
+      await quiet(address, w.id);
+      expect(sentTo(address, w.id)).toEqual([...during, T.released, firstAnswer("Answer to: And on Saturday?")]);
+    }, 60_000);
+
     it("nor, once the channel is on again, one cut when it was switched off without a notice (1.0.59)", async () => {
       const action = await admin("POST", "/actions", { name: "look_up", title: "Look up", description: "Look up a slot", method: "GET", url: `${actionBase}/look-up`, confirm: false }, 201);
       const looks = new ScriptModel("looks-up");
