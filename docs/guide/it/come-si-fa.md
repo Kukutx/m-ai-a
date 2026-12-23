@@ -1,0 +1,379 @@
+# Come si fa
+
+Le cose che si fanno più spesso nella console, in pochi passi. I dettagli sono nella [guida per gli amministratori](guida-amministratori.md) e nella [guida per gli operatori](guida-operatori.md). Se un pulsante non c'è, di solito è riservato a un altro ruolo: vedi [Ruoli](per-iniziare.md#ruoli).
+
+## Per chi risponde alle persone
+
+### Rispondere a una richiesta
+
+Prendi in carico la richiesta, scrivi e invia: la persona legge la risposta nella chat.
+
+1. In **Richieste all'operatore** apri la richiesta dall'elenco.
+2. Premi **Prendi in carico**: da quel momento rispondi tu e l'assistente si ferma.
+3. Scrivi nel campo sotto la conversazione, oppure scegli una delle **Risposte rapide**.
+4. Premi **Invia**.
+
+### Passare una richiesta a un altro ufficio
+
+La richiesta passa ai colleghi dell'altro ufficio, con una tua nota.
+
+1. In **Richieste all'operatore** apri la richiesta.
+2. Premi **Trasferisci a…** e scegli l'ufficio.
+3. Scrivi una nota per i colleghi: la persona che ha chiesto non la vede.
+4. Premi **Trasferisci**.
+
+Si può fare quando nella pagina degli uffici ne esiste almeno uno.
+
+### Concludere una richiesta
+
+Quando hai finito, chiudi la richiesta segnandola come risolta.
+
+1. Scrivi un ultimo messaggio: che cosa hai fatto e che cosa succede adesso.
+2. Premi **Segna come risolta**. L'assistente torna a rispondere alla persona.
+3. Per riaprirla o rileggerla, cercala in **Risolte**.
+
+### Ricevere un avviso quando arriva una richiesta
+
+Attiva le notifiche su ogni dispositivo che usi, e il suono se ti serve.
+
+1. In **Richieste all'operatore** premi la campanella accanto al titolo dell'elenco.
+2. Premi **Attiva le notifiche** e consenti al browser di mostrarle.
+3. Nello stesso riquadro, **Avvisi**, puoi attivare anche un suono.
+4. Premi **Invia una prova** per controllare che arrivi.
+
+### Segnalare che ti allontani
+
+Spegni **Disponibile** quando non puoi rispondere: chi scrive non aspetta una risposta da te.
+
+1. In **Richieste all'operatore** trova **Disponibile**, in fondo alla colonna di sinistra.
+2. Spegni l'interruttore. Riaccendilo quando torni.
+
+Le richieste già arrivate restano nell'elenco.
+
+### Aggiungere una risposta rapida
+
+Una risposta pronta è un testo già scritto, che inserisci con un clic mentre rispondi.
+
+1. In **Richieste all'operatore** apri **Risposte rapide**, in fondo alla colonna di sinistra.
+2. Premi **Nuova risposta rapida**.
+3. Scrivi **Titolo** e **Testo**, poi premi **Aggiungi**.
+
+Quelle per tutto il team le aggiungono gli amministratori; le tue le vedi solo tu.
+
+### Cambiare il nome che vedono le persone
+
+Il tuo nome compare accanto alle risposte che scrivi.
+
+1. Apri il menu con il tuo nome, in basso a sinistra, e scegli **Il mio account**.
+2. In **Il tuo nome nelle risposte** scrivi il **Nome visibile alle persone**.
+3. Premi **Salva**.
+
+## Orari e uffici
+
+### Impostare gli orari di apertura e i giorni di chiusura
+
+Indica quando il team risponde: fuori da quegli orari la chat lo dice alle persone.
+
+1. In **Orari degli operatori** scegli **Secondo un orario settimanale**.
+2. Compila l'**Orario settimanale**.
+3. In **Giorni particolari** aggiungi festività, ferie e altre chiusure: un giorno senza ore è chiuso.
+4. Premi **Salva**.
+
+### Ricevere un'e-mail quando qualcuno aspetta
+
+Se nessuno risponde, l'ufficio riceve un'e-mail.
+
+1. Apri **Orari degli operatori** e scorri fino a **E-mail all'ufficio**.
+2. In **Indirizzi (facoltativi)** scrivi gli indirizzi dell'ufficio, uno per riga.
+3. Premi **Salva**.
+
+L'e-mail parte quando una persona attende da 30 secondi e nessuno è collegato e disponibile.
+
+### Creare un ufficio
+
+Un ufficio nuovo riceve solo le richieste sui suoi argomenti.
+
+1. In **Uffici** (o **Gruppi**) premi **Nuovo ufficio**.
+2. Scrivi il **Nome** e di che cosa si occupa.
+3. In **Utenti** scegli i colleghi che ne fanno parte.
+4. Premi **Aggiungi**.
+
+## Conversazioni e numeri
+
+### Trovare e leggere una conversazione
+
+Cerca nell'elenco e fai clic sul titolo.
+
+1. In **Conversazioni** usa **Cerca per titolo o persona**, oppure scegli un periodo in **Ultima attività**.
+2. Fai clic sul titolo: vedi tutti i messaggi e le fonti di ogni risposta.
+
+La ricerca non guarda il testo dei messaggi.
+
+### Correggere una risposta sbagliata
+
+Scrivi la risposta giusta: da quel momento ha la precedenza sulle fonti.
+
+1. In **Conversazioni** apri la conversazione.
+2. Sotto la risposta sbagliata premi **Correggi questa risposta**.
+3. Scrivi la risposta giusta e premi **Salva risposta**.
+
+Se è sbagliata la pagina del sito, correggi quella e poi premi **Aggiorna ora** in **Base di conoscenza**.
+
+### Scaricare le conversazioni
+
+Le conversazioni degli ultimi 30 giorni si scaricano in un file che si apre con Excel.
+
+1. Apri **Conversazioni**.
+2. Accanto a **Esporta gli ultimi 30 giorni** premi **CSV**.
+
+Il file contiene dati personali: conservalo al sicuro ed eliminalo quando non serve più.
+
+### Vedere quanto si usa la chat
+
+**Analisi** mostra quante conversazioni e quante domande ci sono state.
+
+1. Apri **Analisi** e scegli 7, 30 o 90 giorni.
+2. **Conversazioni** dice quante volte la chat è stata usata; **Risolte dall'assistente** e **Passate a un operatore** come sono andate.
+3. In **Domande più frequenti** leggi che cosa chiedono le persone.
+
+### Vedere quanto si spende
+
+La spesa è il **Costo stimato**, che compare se per i modelli sono stati inseriti i prezzi.
+
+1. In **Panoramica** apri **Consumi e prestazioni**, in fondo alla pagina.
+2. Leggi il **Costo stimato** del periodo scelto in alto.
+3. Se non c'è, un amministratore inserisce i prezzi in **Modelli di IA**.
+
+La spesa reale è quella fatturata dal fornitore del modello.
+
+## L'assistente
+
+### Creare un assistente
+
+Bastano pochi campi; il resto si può cambiare dopo.
+
+1. In **Assistenti** premi **Nuovo assistente**.
+2. In **Modello di partenza** scegli quello più vicino al tuo caso: compila i testi per te.
+3. Scrivi il **Nome** e, in **Fonti**, seleziona le informazioni che può usare.
+4. Premi **Crea**.
+
+Per farlo comparire sul sito serve un widget: vedi [Mettere la chat sul sito](#mettere-la-chat-sul-sito).
+
+### Cambiare il messaggio di benvenuto e le domande suggerite
+
+Sono i testi che la persona legge appena apre la chat.
+
+1. In **Assistenti** premi **Modifica** sulla riga dell'assistente.
+2. In **Testi per i visitatori** cambia **Messaggio di benvenuto** e **Domande suggerite**.
+3. Premi **Salva**.
+
+### Cambiare il tono dell'assistente
+
+Scegli se l'assistente è formale o amichevole, breve o dettagliato.
+
+1. In **Assistenti** premi **Modifica** sulla riga dell'assistente.
+2. In **Risposte** scegli **Tono**, **Lunghezza delle risposte** e **Forma di cortesia** (tu o Lei).
+3. Fai una domanda nel riquadro **Prova** per sentire come risponde.
+4. Premi **Salva**.
+
+### Annullare una modifica all'assistente
+
+Ogni salvataggio è una versione: puoi tornare alle impostazioni di prima.
+
+1. In **Assistenti** premi **Cronologia** sulla riga dell'assistente.
+2. **Confronta** mostra che cosa è cambiato.
+3. Premi **Ripristina** sulla versione che vuoi rimettere.
+
+### Collegare un modello di IA come ChatGPT o Claude
+
+Serve una chiave API, che si crea nell'account del fornitore del modello.
+
+1. In **Modelli di IA** premi **Collega un modello** e scegli il **Fornitore**.
+2. Incolla la **Chiave API** e premi **Prova la connessione**.
+3. Quando leggi **Funziona**, premi **Collega**.
+
+### Controllare se l'assistente risponde bene
+
+Prepara un elenco di domande di prova e ripetilo dopo ogni modifica.
+
+1. In **Test di qualità** premi **Nuova serie di test** e scegli l'assistente.
+2. Premi **Aggiungi una domanda** e scrivi che cosa la risposta deve contenere.
+3. Premi **Esegui** e leggi quali risposte non vanno.
+
+## Le informazioni da cui risponde
+
+### Aggiungere un sito alle fonti
+
+L'assistente legge le pagine del sito e risponde in base a quelle.
+
+1. In **Base di conoscenza** premi **Aggiungi una fonte** e scegli **Sito web (segue i link)**.
+2. Scrivi il **Nome** e, in **URL**, la pagina da cui partire.
+3. Premi **Aggiungi** e attendi che lo stato diventi **aggiornata**.
+4. In **Assistenti → Modifica → Base di conoscenza** un amministratore seleziona la nuova fonte.
+
+### Caricare un PDF o un altro file
+
+L'assistente può rispondere anche in base a PDF, Word e altri file.
+
+1. In **Base di conoscenza** premi **Carica file** sulla riga di una fonte per i file.
+2. Scegli i file e premi **Carica**.
+
+Se una fonte per i file non c'è ancora, premi **Aggiungi una fonte** e scegli **Testi aggiunti a mano o da un altro sistema**. Un file con lo stesso nome sostituisce quello di prima.
+
+### Aggiornare informazioni vecchie o cambiate
+
+Se il sito è cambiato e l'assistente dice ancora le cose vecchie, fagli rileggere la fonte.
+
+1. Controlla che la pagina del sito sia giusta.
+2. In **Base di conoscenza** premi **Aggiorna ora** sulla riga della fonte.
+3. Perché succeda da solo, premi **Modifica** e in **Aggiornamento automatico** scegli **Ogni giorno**.
+
+### Togliere una pagina o una fonte dalle risposte
+
+L'assistente smette di usare ciò che non trova più.
+
+1. Per togliere una pagina, eliminala dal sito e poi premi **Aggiorna ora** in **Base di conoscenza**.
+2. Per togliere una fonte intera, premi **Elimina** sulla sua riga. Non si può annullare.
+
+Per non usarla in un solo assistente, basta toglierle la spunta in **Assistenti → Modifica → Base di conoscenza**.
+
+## La chat sul sito
+
+### Cambiare i colori della chat
+
+Il colore della chat si cambia nel widget, e l'anteprima lo mostra subito.
+
+1. In **Widget** premi **Modifica** sulla riga della chat.
+2. In **Aspetto** scegli il **Colore principale**.
+3. Guarda l'**Anteprima** e premi **Salva**.
+
+### Cambiare la dimensione e la posizione della chat
+
+Se la chat è troppo piccola o copre qualcosa, cambia le misure o spostala.
+
+1. In **Widget** premi **Modifica** sulla riga della chat.
+2. In **Aspetto** scegli la **Dimensione del testo**.
+3. In **Pulsante e invito** scegli la **Dimensione del pulsante** e la **Posizione**.
+4. Guarda l'**Anteprima** e premi **Salva**.
+
+### Mettere la chat sul sito
+
+Chi gestisce il sito inserisce una riga di codice nelle pagine.
+
+1. In **Widget** premi **Incorpora** sulla riga della chat, poi **Copia**.
+2. Invia il codice a chi gestisce il sito (il webmaster).
+3. Con **Modifica**, controlla che l'indirizzo del sito sia tra i **Siti autorizzati**.
+
+Con **Apri la prova** vedi la chat prima di metterla sul sito.
+
+### Controllare perché la chat non si vede sul sito
+
+Di solito manca il codice nella pagina, oppure l'indirizzo del sito non è autorizzato.
+
+1. In **Widget** guarda la riga della chat: se dice **Sospeso**, premi **Riprendi**.
+2. Premi **Modifica** e controlla che l'indirizzo esatto del sito sia tra i **Siti autorizzati**.
+3. Chiedi a chi gestisce il sito se il codice è in quella pagina, poi ricaricala.
+
+Le altre cause sono in [La chat non compare](problemi-e-soluzioni.md#la-chat-non-compare).
+
+### Spegnere la chat per un periodo
+
+La chat si può sospendere e riaccendere quando vuoi: non si perde nulla.
+
+1. In **Widget** premi **Sospendi** sulla riga della chat.
+2. Scegli **Nascondi la chat** o **Mostra un avviso** e conferma con **Sospendi**.
+3. Per riaccenderla premi **Riprendi**.
+
+### Collegare WhatsApp o Telegram
+
+L'assistente risponde anche nelle app di messaggi.
+
+1. In **Canali** premi **Nuovo canale**, poi scegli l'assistente e il servizio.
+2. In **Connessione** compila i campi: **Dove trovarlo** spiega dove prendere ogni dato.
+3. Premi **Accendi**, poi **Prova la connessione**.
+
+## Persone e accesso
+
+### Aggiungere un collega
+
+Il collega riceve un invito e sceglie da solo la password.
+
+1. In **Utenti e accesso** premi **Invita**.
+2. Scrivi **E-mail** e **Nome** e scegli il **Ruolo**.
+3. Premi **Invita**. Se compare un link, premi **Copia** e consegnalo tu alla persona.
+
+### Cambiare il ruolo di una persona
+
+Il ruolo decide che cosa una persona può vedere e fare.
+
+1. In **Utenti e accesso** trova la persona.
+2. Nella sua riga scegli il nuovo **Ruolo**: vale subito, e la persona deve accedere di nuovo.
+
+### Togliere l'accesso a chi non lavora più qui
+
+Quando un collega cambia lavoro o va in pensione, disattiva il suo account.
+
+1. In **Utenti e accesso** trova la persona.
+2. **Disattiva** blocca l'accesso e si può annullare; **Rimuovi** elimina l'account.
+
+Le risposte che ha già dato restano nelle conversazioni.
+
+### Aiutare un collega che non riesce ad accedere
+
+Dipende da che cosa è successo.
+
+1. Se ha dimenticato la password, può usare **Password dimenticata?** nella pagina di accesso, oppure in **Utenti e accesso** premi **Invia link per la password** sulla sua riga.
+2. Se ha perso il telefono con cui conferma l'accesso, premi **Azzera verifica**.
+3. Se la riga dice **accesso sospeso**, premi **Sblocca**.
+
+### Vedere chi ha fatto una modifica
+
+Il registro elenca ogni modifica, con chi l'ha fatta e quando.
+
+1. Apri **Registro delle attività**.
+2. Cerca ciò che è cambiato in **Nome o ID dell'oggetto modificato**.
+3. La colonna **Autore** dice chi è stato; **Dettagli** mostra che cosa è cambiato.
+
+## La console e i dati
+
+### Cambiare il logo e i colori della console
+
+Valgono per la console, non per la chat sul sito.
+
+1. In **Impostazioni** apri **Aspetto della console**.
+2. In **Logo o icona** premi **Scegli un'immagine…**; più sotto scegli il **Colore principale**.
+3. Premi **Salva**.
+
+### Decidere per quanto tempo si conservano le conversazioni
+
+Le conversazioni più vecchie si eliminano da sole. Lo può cambiare solo il **Proprietario**.
+
+1. In **Impostazioni** apri **Dati e utilizzo**.
+2. Scrivi i giorni in **Elimina le conversazioni dopo (giorni)**.
+3. Premi **Salva**.
+
+Abbassando il numero, entro un'ora spariscono quelle più vecchie: se servono, scaricale prima.
+
+### Cancellare i dati di una persona
+
+Si eliminano le sue conversazioni e ciò che l'assistente ricorda di lei. Non si può annullare.
+
+1. In **Conversazioni** copia il codice della persona, sotto il titolo della conversazione.
+2. In **Impostazioni**, in **Cancella i dati di un visitatore**, incollalo in **ID del visitatore**.
+3. Premi **Cancella** e conferma.
+
+### Cambiare la tua password
+
+Si cambia dal tuo account.
+
+1. Apri il menu con il tuo nome, in basso a sinistra, e scegli **Il mio account**.
+2. In **Cambia password** scrivi quella attuale e quella nuova, poi conferma.
+
+Se non la ricordi, usa **Password dimenticata?** nella pagina di accesso.
+
+### Cambiare la lingua o il tema della console
+
+La scelta vale per te, in questo browser.
+
+1. Apri il menu con il tuo nome, in basso a sinistra.
+2. Scegli la **Lingua** (italiano, inglese o cinese) oppure il **Tema** (chiaro o scuro).

@@ -7,6 +7,7 @@ Each guide exists in English and in Italian. The two versions say the same thing
 | Guide | For | English | Italiano |
 | --- | --- | --- | --- |
 | Getting started | Everyone who takes over the assistant: what it is, its parts, roles, first steps after installation | [Getting started](en/getting-started.md) | [Per iniziare](it/per-iniziare.md) |
+| How to | Everyone: the most common tasks, a few steps each; the console's Help gives them as answers | [How to](en/how-to.md) | [Come si fa](it/come-si-fa.md) |
 | Admin guide | Owners, admins and editors: the console page by page, with common tasks and what not to do | [Admin guide](en/admin-guide.md) | [Guida per gli amministratori](it/guida-amministratori.md) |
 | Operator guide | People who answer visitors who asked to talk to a person | [Operator guide](en/operator-guide.md) | [Guida per gli operatori](it/guida-operatori.md) |
 | Website integration | Whoever adds the chat to the website (web team, site editor, supplier) | [Website integration](en/website-integration.md) | [Integrazione nel sito](it/integrazione-sito.md) |

@@ -1,0 +1,379 @@
+# How to
+
+The things people do most often in the console, in a few steps. The details are in the [admin guide](admin-guide.md) and in the [operator guide](operator-guide.md). A button that is not there is usually for another role: see [Roles](getting-started.md#roles).
+
+## For who answers people
+
+### Reply to a request
+
+Take the request over, write and send: the person reads the reply in the chat.
+
+1. In **Inbox**, open the request from the list.
+2. Press **Take over**: from then on you answer and the assistant stops.
+3. Write in the box under the conversation, or pick one of the **Quick replies**.
+4. Press **Send**.
+
+### Pass a request to another office
+
+The request goes to the colleagues of the other office, with a note from you.
+
+1. In **Inbox**, open the request.
+2. Press **Transfer to…** and choose the office.
+3. Write a note for the colleagues: the person who asked does not see it.
+4. Press **Transfer**.
+
+It takes at least one office in the page of the offices.
+
+### Finish a request
+
+When you are done, close the request by resolving it.
+
+1. Write a last message: what you did and what happens now.
+2. Press **Resolve**. The assistant answers the person again.
+3. To read or reopen it later, look in **Resolved**.
+
+### Get an alert when a request arrives
+
+Turn notifications on for each device you use, and the sound if you need it.
+
+1. In **Inbox**, press the bell beside the list's title.
+2. Press **Turn on notifications** and let the browser show them.
+3. In the same box, **Alerts**, you can turn on a sound too.
+4. Press **Send a test** to check that one arrives.
+
+### Show that you are away
+
+Turn **Available** off when you cannot answer: people do not wait for a reply from you.
+
+1. In **Inbox**, find **Available** at the foot of the left column.
+2. Turn the switch off. Turn it on again when you are back.
+
+The requests already there stay in the list.
+
+### Add a quick reply
+
+A quick reply is a text written beforehand, put in with one click while you answer.
+
+1. In **Inbox**, open **Quick replies** at the foot of the left column.
+2. Press **New quick reply**.
+3. Write its **Title** and **Text**, then press **Add**.
+
+Admins add those for the whole team; yours are seen only by you.
+
+### Change the name people see
+
+Your name shows beside the replies you write.
+
+1. Open the menu with your name, at the bottom left, and choose **My account**.
+2. In **Your name in replies**, write the **Name people see**.
+3. Press **Save**.
+
+## Hours and offices
+
+### Set the opening hours and the days you are closed
+
+Say when the team answers: outside those hours the chat tells people.
+
+1. In **Operator hours**, choose **On a weekly schedule**.
+2. Fill in the **Weekly hours**.
+3. In **Special days**, add holidays and other closures: a day without hours is closed.
+4. Press **Save**.
+
+### Get an e-mail when someone is waiting
+
+When nobody answers, the office gets an e-mail.
+
+1. Open **Operator hours** and scroll to **E-mail to the office**.
+2. In **Addresses (optional)**, write the office's addresses, one per line.
+3. Press **Save**.
+
+It is sent when a person has waited 30 seconds and nobody is signed in and available.
+
+### Create an office
+
+A new office gets only the requests about its subjects.
+
+1. In **Offices** (or **Groups**), press **New office**.
+2. Write its **Name** and what it handles.
+3. In **People**, choose the colleagues who belong to it.
+4. Press **Add**.
+
+## Conversations and figures
+
+### Find and read a conversation
+
+Search the list and click the title.
+
+1. In **Conversations**, use **Search titles and people**, or choose a period in **Last activity**.
+2. Click the title: you see every message and the sources of each answer.
+
+The search does not look inside the messages.
+
+### Correct a wrong answer
+
+Write the right answer: from then on it comes before the sources.
+
+1. In **Conversations**, open the conversation.
+2. Under the wrong answer, press **Correct this answer**.
+3. Write the right one and press **Save answer**.
+
+If the page of the website is wrong, correct that, then press **Sync** in **Knowledge**.
+
+### Download the conversations
+
+The conversations of the last 30 days download as a file that opens in Excel.
+
+1. Open **Conversations**.
+2. Beside **Export the last 30 days**, press **CSV**.
+
+The file holds personal data: keep it safe and delete it when it is no longer needed.
+
+### See how much the chat is used
+
+**Insights** shows how many conversations and questions there were.
+
+1. Open **Insights** and choose 7, 30 or 90 days.
+2. **Conversations** says how many times the chat was used; **Resolved by the assistant** and **Handoffs to people** how they went.
+3. In **Top questions**, read what people ask.
+
+### See how much is spent
+
+The spending is the **Estimated cost**, shown when the models have prices.
+
+1. In **Overview**, open **Usage and performance** at the foot of the page.
+2. Read the **Estimated cost** of the period chosen at the top.
+3. If it is not there, an admin adds the prices in **AI models**.
+
+The real cost is what the model's provider bills.
+
+## The assistant
+
+### Create an assistant
+
+A few fields are enough; the rest can be changed later.
+
+1. In **Assistants**, press **New assistant**.
+2. In **Start from**, pick the template closest to your case: it writes the texts for you.
+3. Write the **Name** and, in **Knowledge sources**, tick what it may use.
+4. Press **Create**.
+
+To show it on the website it needs a widget: see [Put the chat on the website](#put-the-chat-on-the-website).
+
+### Change the welcome message and the suggested questions
+
+They are what a person reads as soon as the chat opens.
+
+1. In **Assistants**, press **Edit** on the assistant's row.
+2. In **Texts for visitors**, change the **Welcome message** and the **Suggested questions**.
+3. Press **Save**.
+
+### Change the assistant's tone
+
+Choose whether the assistant is formal or friendly, brief or detailed.
+
+1. In **Assistants**, press **Edit** on the assistant's row.
+2. In **Answers**, choose the **Tone**, the **Answer length** and the **Form of address**.
+3. Ask a question in the **Test** box to hear how it answers.
+4. Press **Save**.
+
+### Undo a change to the assistant
+
+Every save is a version: you can go back to the settings of before.
+
+1. In **Assistants**, press **History** on the assistant's row.
+2. **Compare** shows what changed.
+3. Press **Restore** on the version you want back.
+
+### Connect an AI model such as ChatGPT or Claude
+
+It takes an API key, made in the account you have with the model's provider.
+
+1. In **AI models**, press **Connect a model** and choose the **Provider**.
+2. Paste the **API key** and press **Test the connection**.
+3. When it says **Works**, press **Connect**.
+
+### Check whether the assistant answers well
+
+Prepare a list of test questions and run it after every change.
+
+1. In **Quality tests**, press **New test set** and choose the assistant.
+2. Press **Add question** and write what the answer must contain.
+3. Press **Run** and read which answers are not right.
+
+## The information it answers from
+
+### Add a website to the sources
+
+The assistant reads the website's pages and answers from them.
+
+1. In **Knowledge**, press **Add knowledge** and choose **Website (follow links)**.
+2. Write its **Name** and, in **URL**, the page to start from.
+3. Press **Add** and wait until the status is **up to date**.
+4. In **Assistants → Edit → Knowledge**, an admin ticks the new source.
+
+### Upload a PDF or another file
+
+The assistant can answer from PDF, Word and other files too.
+
+1. In **Knowledge**, press **Upload files** on the row of a source for files.
+2. Choose the files and press **Upload**.
+
+If there is no source for files yet, press **Add knowledge** and choose **Manual / API push**. A file with the same name replaces the one before.
+
+### Update old or changed information
+
+If the website changed and the assistant still says the old things, have it read the source again.
+
+1. Check that the page of the website is right.
+2. In **Knowledge**, press **Sync** on the source's row.
+3. To have it done by itself, press **Edit** and choose **Daily** in **Keep in sync**.
+
+### Remove a page or a source from the answers
+
+The assistant stops using what it no longer finds.
+
+1. To remove a page, delete it from the website, then press **Sync** in **Knowledge**.
+2. To remove a whole source, press **Delete** on its row. It cannot be undone.
+
+To leave it out of one assistant only, untick it in **Assistants → Edit → Knowledge**.
+
+## The chat on the website
+
+### Change the chat's colors
+
+The chat's color is set in the widget, and the preview shows it at once.
+
+1. In **Widgets**, press **Edit** on the chat's row.
+2. In **Appearance**, choose the **Accent color**.
+3. Look at the **Preview** and press **Save**.
+
+### Change the size and position of the chat
+
+If the chat is too small or covers something, change its size or move it.
+
+1. In **Widgets**, press **Edit** on the chat's row.
+2. In **Appearance**, choose the **Text size**.
+3. In **Button and hint**, choose the **Button size** and the **Position**.
+4. Look at the **Preview** and press **Save**.
+
+### Put the chat on the website
+
+Whoever runs the website adds a line of code to its pages.
+
+1. In **Widgets**, press **Embed** on the chat's row, then **Copy**.
+2. Send the code to whoever runs the website (the webmaster).
+3. With **Edit**, check that the website's address is among the **Allowed websites**.
+
+With **Try** you see the chat before it is on the website.
+
+### Find out why the chat does not show on the website
+
+Usually the code is not on that page, or the site's address is not allowed.
+
+1. In **Widgets**, look at the chat's row: if it says **Paused**, press **Resume**.
+2. Press **Edit** and check that the exact address of the site is among the **Allowed websites**.
+3. Ask whoever runs the website whether the code is on that page, then reload it.
+
+The other causes are in [The chat does not appear](troubleshooting.md#the-chat-does-not-appear).
+
+### Turn the chat off for a while
+
+The chat can be paused and turned on again whenever you want: nothing is lost.
+
+1. In **Widgets**, press **Pause** on the chat's row.
+2. Choose **Hide the chat** or **Show a notice instead** and confirm with **Pause**.
+3. To turn it on again, press **Resume**.
+
+### Connect WhatsApp or Telegram
+
+The assistant answers in messaging apps too.
+
+1. In **Channels**, press **New channel**, then choose the assistant and the service.
+2. In **Connection**, fill in the fields: **Where to find it** says where each one comes from.
+3. Press **Switch on**, then **Test connection**.
+
+## People and access
+
+### Add a colleague
+
+The colleague gets an invitation and chooses the password alone.
+
+1. In **Team and sign-in**, press **Invite**.
+2. Write **E-mail** and **Name** and choose the **Role**.
+3. Press **Invite**. If a link shows, press **Copy** and give it to the person yourself.
+
+### Change a person's role
+
+The role decides what a person can see and do.
+
+1. In **Team and sign-in**, find the person.
+2. Choose the new **Role** in their row: it holds at once, and the person signs in again.
+
+### Remove the access of someone who left
+
+When a colleague changes job or retires, disable the account.
+
+1. In **Team and sign-in**, find the person.
+2. **Disable** blocks the access and can be undone; **Remove** deletes the account.
+
+The replies they gave stay in the conversations.
+
+### Help a colleague who cannot sign in
+
+It depends on what happened.
+
+1. If they forgot the password, they can use **Forgot password?** on the sign-in page, or you press **Send set-password link** on their row in **Team and sign-in**.
+2. If they lost the phone that confirms the sign-in, press **Reset verification**.
+3. If the row says **sign-in held**, press **Unlock**.
+
+### See who made a change
+
+The log lists every change, with who made it and when.
+
+1. Open **Audit log**.
+2. Search for what changed in **Name or ID of what was changed**.
+3. The column **By** says who it was; **Details** shows what changed.
+
+## The console and the data
+
+### Change the console's logo and colors
+
+They are the console's, not those of the chat on the website.
+
+1. In **Settings**, open **Console look**.
+2. In **Logo or icon**, press **Choose an image…**; further down, choose the **Accent color**.
+3. Press **Save**.
+
+### Decide how long conversations are kept
+
+Older conversations are deleted by themselves. Only the **Owner** can change it.
+
+1. In **Settings**, open **Data and usage**.
+2. Write the days in **Delete conversations after (days)**.
+3. Press **Save**.
+
+With a lower number, the older ones are gone within an hour: download them first if you need them.
+
+### Erase a person's data
+
+Their conversations and what the assistant remembers of them are deleted. It cannot be undone.
+
+1. In **Conversations**, copy the person's code, under the conversation's title.
+2. In **Settings**, in **Erase a visitor's data**, paste it in **Subject id**.
+3. Press **Erase** and confirm.
+
+### Change your password
+
+You change it in your account.
+
+1. Open the menu with your name, at the bottom left, and choose **My account**.
+2. In **Change password**, write the present one and the new one, then confirm.
+
+If you do not remember it, use **Forgot password?** on the sign-in page.
+
+### Change the console's language or theme
+
+The choice is yours alone, in this browser.
+
+1. Open the menu with your name, at the bottom left.
+2. Choose the **Language** (Italian, English or Chinese) or the **Theme** (light or dark).
