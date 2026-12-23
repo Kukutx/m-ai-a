@@ -56,6 +56,7 @@ L'Aiuto può:
 
 - dire a che cosa serve la pagina aperta e come si fa una cosa, un passo dopo l'altro;
 - continuare il discorso: dopo una risposta puoi chiedere «e sul telefono?»;
+- mostrare **Tutti gli argomenti**, se preferisci cercare in un elenco invece di scrivere;
 - aprire la pagina di cui parla. Se il tuo ruolo non la apre, o non può fare quella modifica, ti dice quali ruoli possono.
 
 L'Aiuto non può:
