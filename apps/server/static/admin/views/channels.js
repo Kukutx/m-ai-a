@@ -482,7 +482,7 @@ export async function channels(main) {
                 ),
               ),
             )
-          : h("p", { class: "muted", text: assistants.length ? tx("No channels yet.") : tx("Create an assistant first.") }),
+          : h("p", { class: "muted", text: assistants.length ? tx("No messaging service is connected: the assistant answers only on websites.") : tx("Create an assistant first.") }),
         items.length > 0 && write && !isOwner() ? ownerNote(tx("Only an Owner can delete a channel: its conversations are deleted with it.")) : null,
       ),
       allowed("conversations:reply") && items.length ? findPerson() : null,
@@ -985,7 +985,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
     // The readiness check before Save, which stays at the dialog's foot as in every dialog; its items link to the
-    // other pages where they are fixed, not to Channels, where this dialog is.
+    // other pages where they are fixed, not to Messaging, where this dialog is.
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
     readinessBox(w.id, { here: "channels" }),
     // What Save or a test answers goes in the dialog's foot (formActions), in sight wherever the dialog is scrolled.

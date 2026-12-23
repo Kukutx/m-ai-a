@@ -413,7 +413,7 @@ const CONFLICTS = () => ({
   name_taken: tx("This name is already in use: choose another one."),
   already_handled: tx("Someone else has already handled this. Reload the page to see the current state."),
   not_open: tx("This item is not open any more: it changed meanwhile. Close this window to see the list as it is now."),
-  not_a_channel: tx("This widget is for a website: channels are widgets of their own, under Channels."),
+  not_a_channel: tx("This widget is for a website: messaging channels are widgets of their own, under Messaging."),
   not_connected: tx("Connect the channel before switching it on."),
   missing_fields: tx("Fill in the required fields before switching the channel on."),
   secret_unreadable: tx("The channel's secrets cannot be read on this server: enter them again."),

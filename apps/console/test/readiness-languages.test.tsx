@@ -54,7 +54,7 @@ describe("readiness in words", () => {
   it("words a channel's items as the classic console does", () => {
     const item = (reason: string | null, params: Record<string, unknown>, state: ReadinessItem["state"] = "todo") => ({ id: "channel", reason, params, state });
     expect(describeItem(en, installation, item("not_registered", { provider: "telegram" }))).toBe(
-      "Telegram does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.",
+      "Telegram does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Messaging, check the connection, then switch the channel off and on again.",
     );
     expect(describeItem(it_, installation, item("missing_fields", { fields: ["botToken", "customField"] }))).toBe("Campi del canale ancora da compilare: Token del bot, customField.");
     expect(describeItem(it_, installation, item(null, { provider: "simulator" }, "ok"))).toBe("Collegato a Simulatore e acceso.");

@@ -174,7 +174,7 @@ const CONFIRM_TITLES = () => ({
 /** Pages where items are fixed, by the name the menu shows. */
 const PAGES = () => ({
   widgets: tx("Widgets"),
-  channels: tx("Channels"),
+  channels: tx("Messaging"),
   assistants: tx("Assistants"),
   actions: tx("Actions"),
   models: tx("AI models"),
@@ -302,12 +302,12 @@ function describe(item) {
     case "allowed_websites:none": return tx("No website is allowed, so the chat appears nowhere. Add the address of each site that shows it.");
     case "allowed_websites:any_site": return tx("Any website may show the chat and use its token budget. List the addresses of your sites instead of *.");
     case "allowed_websites:ok": return tx("Websites allowed: {0}.", p.count);
-    case "channel:not_connected": return tx("The channel is not connected to a messaging service yet. Open Channels and set it up.");
-    case "channel:secrets_unreadable": return tx("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Channels.");
+    case "channel:not_connected": return tx("The channel is not connected to a messaging service yet. Open Messaging and set it up.");
+    case "channel:secrets_unreadable": return tx("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Messaging.");
     case "channel:missing_fields": return tx("Fields of the channel still to fill in: {0}.", (p.fields ?? []).map(fieldLabel).join(", "));
     case "channel:not_https": return tx("The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.");
-    case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
-    case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
+    case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Messaging when it is ready.");
+    case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Messaging, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
     // The alias is named in AI models, not here: office staff read this.
     case "model:quotes_only": return tx("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");

@@ -2,7 +2,7 @@
 
 La console pagina per pagina, per proprietari, amministratori e redattori. Per ogni pagina trovi a che cosa serve, le operazioni più comuni passo per passo, che cosa dovresti vedere, gli errori frequenti e che cosa **non** fare. Le voci sono riportate come compaiono nella console in italiano; se usi la console in inglese, consulta la [guida in inglese](../en/admin-guide.md).
 
-Indice: [Prima di cominciare](#prima-di-cominciare) · [Panoramica](#panoramica) · [Assistenti](#assistenti) · [Widget](#widget) · [Canali](#canali) · [Base di conoscenza](#base-di-conoscenza) · [Modelli di IA](#modelli-di-ia) · [Conversazioni](#conversazioni) · [Richieste all'operatore](#richieste-alloperatore) · [Test di qualità](#test-di-qualità) · [Analisi](#analisi) · [Utenti e accesso](#utenti-e-accesso) · [Impostazioni](#impostazioni) · [Registro delle attività](#registro-delle-attività) · [Altre pagine](#altre-pagine) · [Aiuto e novità](#aiuto-e-novità) · [Una routine settimanale](#una-routine-settimanale)
+Indice: [Prima di cominciare](#prima-di-cominciare) · [Panoramica](#panoramica) · [Assistenti](#assistenti) · [Widget](#widget) · [Messaggistica](#messaggistica) · [Base di conoscenza](#base-di-conoscenza) · [Modelli di IA](#modelli-di-ia) · [Conversazioni](#conversazioni) · [Richieste all'operatore](#richieste-alloperatore) · [Test di qualità](#test-di-qualità) · [Analisi](#analisi) · [Utenti e accesso](#utenti-e-accesso) · [Impostazioni](#impostazioni) · [Registro delle attività](#registro-delle-attività) · [Altre pagine](#altre-pagine) · [Aiuto e novità](#aiuto-e-novità) · [Una routine settimanale](#una-routine-settimanale)
 
 ## Prima di cominciare
 
@@ -25,7 +25,7 @@ Dall'alto verso il basso trovi:
    - **Domande senza risposta**: domande per cui non sono stati trovati contenuti (per una breve domanda di seguito come «e il passaporto?», nulla oltre all'argomento della domanda precedente, e la risposta non ne cita nulla), o per cui l'assistente ha cercato di nuovo nei contenuti senza poterne citare nessuno (ha risposto di non saperlo). Un saluto o un ringraziamento conta quando la ricerca non trova nulla per esso o, senza la riscrittura della query, subito dopo una domanda trova solo l'argomento di quella domanda («perfetto»);
    - **Valutazioni positive**: la quota di valutazioni favorevoli.
 3. **Conversazioni al giorno**: passando sopra una barra vedi le conversazioni risolte e quelle passate a un operatore in quel giorno.
-4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, richieste all'operatore di cui nessuno verrebbe avvisato con la console chiusa (lo vedono **Proprietario** e **Amministratore**), fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e canali spenti, widget o canali con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire: un canale si apre in **Canali**.
+4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, richieste all'operatore di cui nessuno verrebbe avvisato con la console chiusa (lo vedono **Proprietario** e **Amministratore**), fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e canali spenti, widget o canali con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire: un canale si apre in **Messaggistica**.
 5. **Stato e previsioni**: vedi sotto.
 6. **Consumi e prestazioni** (chiuso per impostazione predefinita): token, tempi di risposta ed elenco dei tipi di modello. Interessa soprattutto l'assistenza tecnica.
 
@@ -269,13 +269,13 @@ Non esiste un pulsante «pubblica»: la chat funziona appena il codice è nel si
 - **Rigenera il segreto** senza gli sviluppatori. Il vecchio segreto smette subito di funzionare e gli utenti autenticati vengono trattati come non autenticati finché il sito non usa quello nuovo. Fallo solo con un motivo preciso (ad esempio se il segreto è stato divulgato), insieme a loro.
 - Lasciare `*` nei **Siti autorizzati**, o svuotare l'elenco di un widget pubblicato (la chat risulta bloccata ovunque).
 
-## Canali
+## Messaggistica
 
-In **Canali** l'assistente risponde anche su un servizio di messaggistica: le persone scrivono al bot Telegram o al numero WhatsApp dell'ente, l'assistente risponde lì con la stessa base di conoscenza, e chi chiede di parlare con una persona arriva in **Richieste all'operatore**, come dal sito. Ogni canale è **spento** finché non lo accendi. La documentazione tecnica, in inglese, è in [channels](../../channels.md).
+In **Messaggistica** l'assistente risponde anche su un servizio di messaggistica: le persone scrivono al bot Telegram o al numero WhatsApp dell'ente, l'assistente risponde lì con la stessa base di conoscenza, e chi chiede di parlare con una persona arriva in **Richieste all'operatore**, come dal sito. Ogni canale è **spento** finché non lo accendi. La documentazione tecnica, in inglese, è in [channels](../../channels.md).
 
 ### Creare un canale
 
-1. **Canali → Nuovo canale**: nome, **Assistente**, lingua e **Canale** (Telegram, WhatsApp o il **Simulatore**, che non richiede nessun account esterno). **Crea** apre il modulo del canale.
+1. **Messaggistica → Nuovo canale**: nome, **Assistente**, lingua e **Canale** (Telegram, WhatsApp o il **Simulatore**, che non richiede nessun account esterno). **Crea** apre il modulo del canale.
 2. In **Connessione** compila i campi del servizio; sotto ciascuno, **Dove trovarlo** apre la pagina del fornitore che lo spiega. I token e le chiavi segrete si possono solo scrivere: dopo il salvataggio il campo mostra «Salvato: lascia vuoto per mantenerlo».
 3. In **Risposte** indica l'**Informativa privacy** (l'indirizzo compare sotto l'avviso sull'IA all'inizio di ogni conversazione) e, se vuoi, attiva **Chiedi di confermare l'informativa privacy prima della prima domanda**. **Permetti di lasciare la richiesta al team** lascia lasciare la richiesta quando nessun operatore risponde in tempo o fuori dagli orari degli operatori: il team risponde nella stessa chat.
 4. Premi **Accendi** in **Stato**: il modulo viene salvato e il canale si accende solo se è pronto. Poi **Prova la connessione**.
@@ -306,7 +306,7 @@ Un canale **Simulatore** mostra **Prova** nella sua riga: scrivi come da un tele
 
 Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per chi può rispondere, il numero o l'ID chat della persona. **Richiesta lasciata** indica una richiesta lasciata in un canale: rispondi nella conversazione, la persona riceve la risposta nella sua app. Su WhatsApp una risposta inviata più di 24 ore dopo l'ultimo messaggio della persona non viene consegnata: sopra il campo di risposta la conversazione dice fino a quando una risposta arriva alla persona, oppure che la finestra è chiusa. Sotto una risposta scritta dopo compare **Non consegnato**, con il motivo; parte se la persona scrive di nuovo entro 7 giorni (`CHANNEL_KEPT_DAYS` del server), e **Ritira la risposta** la annulla.
 
-**Trova una persona** (in fondo a **Canali**) cerca per numero o ID chat; **Cancella i dati di questa persona** elimina le sue conversazioni e il suo numero. **Non si può annullare.**
+**Trova una persona** (in fondo a **Messaggistica**) cerca per numero o ID chat; **Cancella i dati di questa persona** elimina le sue conversazioni e il suo numero. **Non si può annullare.**
 
 **Errori frequenti.**
 

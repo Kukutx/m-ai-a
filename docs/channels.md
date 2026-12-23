@@ -47,7 +47,7 @@ The waiting times are named in `apps/server/src/channels/timing.ts`:
 
 ## Connect a channel
 
-In the console: **Channels → New channel** (name, assistant, language, channel), then fill in the form that opens. The same through the API: `POST /v1/admin/widgets` with `kind: "channel"`, then `PUT /v1/admin/widgets/{id}/channel`. The form is drawn from the adapter's own field list (`GET /v1/admin/channels/adapters`): a new adapter needs no console code.
+In the console: **Messaging → New channel** (name, assistant, language, channel), then fill in the form that opens. The same through the API: `POST /v1/admin/widgets` with `kind: "channel"`, then `PUT /v1/admin/widgets/{id}/channel`. The form is drawn from the adapter's own field list (`GET /v1/admin/channels/adapters`): a new adapter needs no console code.
 
 - **Secrets are write-only.** The API says only whether each is set; they are stored encrypted with `SECRET_KEY` (rotated by `rotate-secrets` like every other secret) and never logged; the audit log keeps none.
 - **Address to paste at the provider** is `PUBLIC_BASE_URL/v1/channels/{widgetId}/webhook`.
@@ -58,7 +58,7 @@ In the console: **Channels → New channel** (name, assistant, language, channel
 ### Telegram
 
 1. In Telegram, open **@BotFather**, send `/newbot`, choose a name and a user name ending in `bot`. BotFather answers with the **bot token** (`123456789:AA…`). Keep it secret: anyone with it controls the bot.
-2. In the console: **Channels → New channel**, channel **Telegram (Bot API)**, then paste the token in **Bot token** and fill in **Privacy notice** under **Answers**.
+2. In the console: **Messaging → New channel**, channel **Telegram (Bot API)**, then paste the token in **Bot token** and fill in **Privacy notice** under **Answers**.
 3. Press **Switch on**. The server reads the bot's name (`getMe`), sets its own address with `setWebhook` (a `secret_token` of its own, `allowed_updates: message, callback_query`, `max_connections: 1` so a chat's messages arrive in order) and switches the channel on. The address must be `https://` (otherwise `not_https`).
 4. Write to the bot from a phone. **Test connection** at any time checks the token.
 
@@ -86,7 +86,7 @@ The adapter speaks Meta's **WhatsApp Cloud API** format: an organization's own M
 1. At [developers.facebook.com](https://developers.facebook.com/apps), create an app of type **Business** and add the **WhatsApp** product. Meta gives the app a **test phone number** and a **temporary access token** (valid 24 hours; for longer, a system user's permanent token with `whatsapp_business_messaging`).
 2. In **WhatsApp → API Setup**: copy the test number's **Phone number ID**, and add your own phone as a recipient (the test number writes only to numbers listed there).
 3. In **App settings → Basic**: copy the **App secret**.
-4. In the console: **Channels → New channel**, channel **WhatsApp (Meta Cloud API format)**; paste **Phone number ID**, **Access token** and **App secret**, fill in **Privacy notice**, and **Save**. The form now shows the **Address to paste at the provider** and the server's **Verify token**.
+4. In the console: **Messaging → New channel**, channel **WhatsApp (Meta Cloud API format)**; paste **Phone number ID**, **Access token** and **App secret**, fill in **Privacy notice**, and **Save**. The form now shows the **Address to paste at the provider** and the server's **Verify token**.
 5. In Meta's **WhatsApp → Configuration**: **Callback URL** = the address, **Verify token** = the server's, **Verify and save** (Meta calls the address with `hub.challenge`; the server answers only with the right token), then subscribe to the **messages** field.
 6. Back in the console: **Switch on**, then **Test connection**. Write to the test number from your phone.
 
@@ -117,7 +117,7 @@ The conversations of a Facebook Page, through the Messenger Platform (`messenger
 
 1. At [developers.facebook.com](https://developers.facebook.com/apps), in a Meta app of type **Business**, add **Messenger**, connect the Page and generate its **Page access token** (`pages_messaging`; for a token that does not expire, a system user's in Business Manager).
 2. In **App settings → Basic**, copy the **App secret**.
-3. In the console: **Channels → New channel**, channel **Messenger**; paste **Page ID**, **Page access token** and **App secret**, fill in **Privacy notice**, **Save**. The form shows the **Address to paste at the provider** and the server's **Verify token**.
+3. In the console: **Messaging → New channel**, channel **Messenger**; paste **Page ID**, **Page access token** and **App secret**, fill in **Privacy notice**, **Save**. The form shows the **Address to paste at the provider** and the server's **Verify token**.
 4. In the app's **Messenger → Webhooks**: callback address and verify token, then subscribe the Page to `messages` and `messaging_postbacks`.
 5. **Switch on**, then **Test connection** (it reads the Page's name).
 
@@ -129,7 +129,7 @@ The conversations of a Facebook Page, through the Messenger Platform (`messenger
 The direct messages of an Instagram professional account (`instagram`), through the Instagram API with Instagram Login (`graph.instagram.com`, an Instagram user access token with `instagram_business_manage_messages`) or, set as the provider address, the older way through a Facebook Page (`graph.facebook.com`, the Page's token). Both send to `me/messages`.
 
 1. In the Meta app, add **Instagram** and connect the professional account; generate its **access token**; copy the **Instagram account ID** and the app's **App secret**.
-2. In the console: **Channels → New channel**, channel **Instagram**; paste the three values, fill in **Privacy notice**, **Save**.
+2. In the console: **Messaging → New channel**, channel **Instagram**; paste the three values, fill in **Privacy notice**, **Save**.
 3. In the app's **Instagram → Webhooks**: callback address and verify token, subscribe to `messages` and `messaging_postbacks`.
 4. **Switch on**, then **Test connection** (it reads the account's user name).
 
@@ -211,7 +211,7 @@ Each feature of the website chat, as a text-only client shows it:
 
 - **Where the number is.** The person's address at the provider (phone number, chat id) and display name are in one table (`channel_threads`). Their conversations' subject is `channel:<thread id>`, of kind `anonymous`: webhooks, exports, actions, MCP servers and Insights never carry the number. The Inbox shows it to those who may reply (`conversations:reply`).
 - **Retention.** Conversations follow the organization's retention; outgoing texts go with their conversation; incoming rows keep only the provider's message id once their text is in the conversation, and go after 8 days; a person's thread (their number) goes once their conversations have and nothing happened for the retention period.
-- **Erasure.** `DELETE /v1/admin/subjects/channel:<thread id>` (or **Channels → Find a person → Erase this person's data**) deletes the conversations, the number and every incoming and outgoing row, and keeps the person erased as the chat command does: the keyed hash of the number and the time stay 8 days, so what they sent before, delivered again by the provider, brings nothing back, also when it arrives while the erasure runs (one at a time per number). With **Copy and erasure by chat command** switched on (off by default) the person can do the same from the chat, and get a copy first (see [Settings every channel has](#settings-every-channel-has)). Both erasures send the [`subject.erased` webhook](tools.md#webhooks), so a helpdesk or an archive that received the person's data can delete its copies, and drop the webhook deliveries, waiting or being retried, that name the person or one of their conversations (one being sent at that moment arrives once, and is not retried). Copies made before stay where they went: deliveries already sent, exports someone downloaded.
+- **Erasure.** `DELETE /v1/admin/subjects/channel:<thread id>` (or **Messaging → Find a person → Erase this person's data**) deletes the conversations, the number and every incoming and outgoing row, and keeps the person erased as the chat command does: the keyed hash of the number and the time stay 8 days, so what they sent before, delivered again by the provider, brings nothing back, also when it arrives while the erasure runs (one at a time per number). With **Copy and erasure by chat command** switched on (off by default) the person can do the same from the chat, and get a copy first (see [Settings every channel has](#settings-every-channel-has)). Both erasures send the [`subject.erased` webhook](tools.md#webhooks), so a helpdesk or an archive that received the person's data can delete its copies, and drop the webhook deliveries, waiting or being retried, that name the person or one of their conversations (one being sent at that moment arrives once, and is not retried). Copies made before stay where they went: deliveries already sent, exports someone downloaded.
 - **Who is the same person.** A person is one address at one provider on one channel. Changing a channel's provider ends its threads (their conversations stay in the Inbox): a Telegram id with the same digits as an earlier WhatsApp number is someone else. A WhatsApp change of number (`user_changed_number`) ends the old number's thread and keeps the same hash as an erasure, so whoever is later given that number starts afresh and gets nothing of the earlier holder's, and the old number's messages delivered again are not answered again.
 - **Files a person sends, and the token.** WhatsApp's file lookup and download carry the access token, so the file is fetched only from the provider's own host: the saved address (a partner gateway serves its files itself), and with Meta's Graph API also Meta's file hosts; in every environment. Messenger and Instagram files are fetched without a token.
 - **Sub-processors.** The provider (Meta for WhatsApp, Telegram) receives every message both ways and keeps them by its own terms. Remember to name it in the privacy notice and in the list of processors ([what to write in the privacy notice](guide/en/privacy-and-data.md#what-to-write-in-your-privacy-notice)).

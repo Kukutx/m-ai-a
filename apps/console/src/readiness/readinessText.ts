@@ -54,7 +54,7 @@ export const FIX_PAGES: Record<string, string> = {
   settings: msg("Settings"),
   evals: msg("Quality tests"),
   team: msg("Team and sign-in"),
-  channels: msg("Channels"),
+  channels: msg("Messaging"),
 };
 
 /** A channel's provider, and the fields a person enters, by name (the check lists missing fields by name). */
@@ -331,18 +331,18 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "suggestions_quotes:ok":
       return t("While answers are only quotes, each language keeps suggested questions the sources answer.");
     case "channel:not_connected":
-      return t("The channel is not connected to a messaging service yet. Open Channels and set it up.");
+      return t("The channel is not connected to a messaging service yet. Open Messaging and set it up.");
     case "channel:secrets_unreadable":
-      return t("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Channels.");
+      return t("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Messaging.");
     case "channel:missing_fields":
       return t("Fields of the channel still to fill in: {0}.", strs(p.fields).map((f) => (CHANNEL_FIELDS[f] ? t(CHANNEL_FIELDS[f]) : f)).join(", "));
     case "channel:not_https":
       return t("The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.");
     case "channel:off":
-      return t("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
+      return t("The channel is off: people who write are told it is paused. Switch it on under Messaging when it is ready.");
     case "channel:not_registered":
       return t(
-        "{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.",
+        "{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Messaging, check the connection, then switch the channel off and on again.",
         provider(p.provider),
       );
     case "channel:ok":

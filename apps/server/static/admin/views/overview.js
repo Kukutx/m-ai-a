@@ -356,8 +356,8 @@ const UNREADABLE = {
   ],
   channel_connection: (names) => [
     tx("Channels whose saved tokens cannot be read (they neither receive nor answer): {0}", names),
-    tx("Open Channels and enter the tokens of each again"),
-    ["channels", tx("Channels"), "config:read"],
+    tx("Open Messaging and enter the tokens of each again"),
+    ["channels", tx("Messaging"), "config:read"],
   ],
   sso: () => [tx("The client secret of single sign-on cannot be read (nobody can sign in with it)"), tx("Enter the client secret again in Team and sign-in"), ["team", tx("Team and sign-in"), "security:manage"]],
   console_user: (names) => [

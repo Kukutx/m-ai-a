@@ -2,7 +2,7 @@
 
 The console page by page, for owners, admins and content editors. For each page: what it is for, the common tasks step by step, what you should see, common mistakes, and what **not** to do. Labels are written as the English console shows them; if your console is in Italian, use the [Italian guide](../it/guida-amministratori.md).
 
-Contents: [Before you start](#before-you-start) · [Overview](#overview) · [Assistants](#assistants) · [Widgets](#widgets) · [Channels](#channels) · [Knowledge](#knowledge) · [AI models](#ai-models) · [Conversations](#conversations) · [Inbox](#inbox) · [Quality tests](#quality-tests) · [Insights](#insights) · [Team and sign-in](#team-and-sign-in) · [Settings](#settings) · [Audit log](#audit-log) · [Other pages](#other-pages) · [Help and what's new](#help-and-whats-new) · [A weekly routine](#a-weekly-routine)
+Contents: [Before you start](#before-you-start) · [Overview](#overview) · [Assistants](#assistants) · [Widgets](#widgets) · [Messaging](#messaging) · [Knowledge](#knowledge) · [AI models](#ai-models) · [Conversations](#conversations) · [Inbox](#inbox) · [Quality tests](#quality-tests) · [Insights](#insights) · [Team and sign-in](#team-and-sign-in) · [Settings](#settings) · [Audit log](#audit-log) · [Other pages](#other-pages) · [Help and what's new](#help-and-whats-new) · [A weekly routine](#a-weekly-routine)
 
 ## Before you start
 
@@ -25,7 +25,7 @@ What is on the page, from top to bottom:
    - **Questions without an answer**: questions that found nothing in your knowledge (for a short follow-up such as «and the passport?», nothing beyond the topic of the question before it, and the answer cites none of it), or for which the assistant searched your knowledge again and could cite none of it (it said it does not know). A greeting or a thank-you counts when the search finds nothing for it, or, without the query rewrite, right after a question finds only that question's topic («perfetto»);
    - **Helpful ratings**: the share of positive ratings.
 3. **Conversations per day**: point at a bar to see resolved and handed-off conversations of that day.
-4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, a request for a person that nobody would be told of with the console closed (shown to **Owner** and **Admin**), knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Channels**.
+4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, a request for a person that nobody would be told of with the console closed (shown to **Owner** and **Admin**), knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Messaging**.
 5. **Health and forecast**: see below.
 6. **Usage and performance** (folded): tokens, response times and the list of model types. Mostly for technical support.
 
@@ -269,13 +269,13 @@ There is no "publish" button: the chat works as soon as the site has the code. S
 - **Rotate secret** without your developers. The old secret stops working at once, so signed-in visitors are treated as not signed in until the site uses the new one. Do it on purpose (for example if the secret leaked), together with them.
 - Leave `*` in **Allowed websites**, or empty the list of a live widget (the chat is then blocked everywhere).
 
-## Channels
+## Messaging
 
-In **Channels** the assistant also answers on a messaging service: people write to your organization's Telegram bot or WhatsApp number, the assistant answers there from the same knowledge, and a request for a person reaches the **Inbox**, as from the website. Every channel is **off** until you switch it on. Technical documentation: [channels](../../channels.md).
+In **Messaging** the assistant also answers on a messaging service: people write to your organization's Telegram bot or WhatsApp number, the assistant answers there from the same knowledge, and a request for a person reaches the **Inbox**, as from the website. Every channel is **off** until you switch it on. Technical documentation: [channels](../../channels.md).
 
 ### Create a channel
 
-1. **Channels → New channel**: name, **Assistant**, language and **Channel** (Telegram, WhatsApp, or the **Simulator**, which needs no outside account). **Create** opens the channel's form.
+1. **Messaging → New channel**: name, **Assistant**, language and **Channel** (Telegram, WhatsApp, or the **Simulator**, which needs no outside account). **Create** opens the channel's form.
 2. Under **Connection**, fill in the service's fields; under each, **Where to find it** opens the provider's page that explains it. Tokens and secrets are write-only: once saved, the field says "Saved: leave empty to keep it".
 3. Under **Answers**, enter the **Privacy notice** (its address follows the AI notice at the start of every conversation) and, if you like, turn on **Ask to confirm the privacy notice before the first question**. **Let people leave their request to the team** lets people leave their request when nobody joins in time or outside operator hours: the team replies in the same chat.
 4. Press **Switch on** under **State**: the form is saved and the channel switches on only when it is ready. Then **Test connection**.
@@ -306,7 +306,7 @@ A **Simulator** channel shows **Try it** in its row: write as from a phone and r
 
 Requests from a channel show the channel (for example **Telegram**) and, to those who may reply, the person's number or chat id. **Request left** marks a request left on a channel: reply in the conversation, the person gets it in their app. On WhatsApp, a reply more than 24 hours after the person's last message is not delivered: above the reply box the conversation says until when a reply reaches the person, or that the window has closed. A reply written after it is marked **Not delivered** under it, with why; it is sent if the person writes again within 7 days (the server's `CHANNEL_KEPT_DAYS`), and **Withdraw reply** cancels it.
 
-**Find a person** (at the bottom of **Channels**) searches by number or chat id; **Erase this person's data** deletes their conversations and their number. **Cannot be undone.**
+**Find a person** (at the bottom of **Messaging**) searches by number or chat id; **Erase this person's data** deletes their conversations and their number. **Cannot be undone.**
 
 **Common mistakes.**
 

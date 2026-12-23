@@ -147,7 +147,7 @@ describe("what needs a person", () => {
     expect([lines(false), lines()]).toEqual([[], []]);
   });
 
-  it("gives channels lines of their own, opening Channels: off, and not ready (with their own dialog's words)", () => {
+  it("gives channels lines of their own, opening Messaging: off, and not ready (with their own dialog's words)", () => {
     const channel = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetName: `Channel ${id}`, widgetKind: "channel" });
     const site = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetKind: "website" });
     const pausedAt = "2026-12-15T09:00:00Z";
@@ -176,7 +176,7 @@ describe("what needs a person", () => {
     expect(byKind.readiness!.readiness!.map((r) => r.widgetId)).toEqual(["w3"]);
     expect(byKind["channels-readiness"]!.readiness!.map((r) => r.widgetId)).toEqual(["c2"]);
     expect([channelsOnly(byKind.readiness!.readiness!), channelsOnly(byKind["channels-readiness"]!.readiness!), channelsOnly([site("w9", 1), channel("c9", 1)]), channelsOnly([])]).toEqual([false, true, false, false]);
-    // Several channels: Channels itself, their names in the line.
+    // Several channels: Messaging itself, their names in the line.
     const many = attentionLines(lineWords, f, {
       attention: { ...quiet, pausedWidgets: ["c1", "c2"].map((id) => ({ id, name: `Bot ${id}`, kind: "channel" as const, pausedAt, pausedBy: null, mode: "notice" as const })) },
       notReady: [channel("c3", 2), channel("c4", 1)],
