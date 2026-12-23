@@ -1,7 +1,7 @@
 import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, showError, srOnly, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
 import { filterField } from "../lib/filters.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
@@ -770,7 +770,7 @@ function usageDetails(usage, models, days, exportFrom) {
     h("p", { class: "muted small", text: tx("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.") }),
     h(
       "table",
-      { class: "stacked" },
+      { class: "stacked model-types" },
       headRow(tx("Type"), tx("Models (in the order they take over)")),
       h(
         "tbody",
@@ -780,7 +780,7 @@ function usageDetails(usage, models, days, exportFrom) {
             "tr",
             { "data-id": m.alias },
             h("td", {}, aliasName(m.alias)),
-            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [h("span", { class: `badge as-is ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
+            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [modelMark(d), " "])),
           ),
         ),
       ),
@@ -790,6 +790,15 @@ function usageDetails(usage, models, days, exportFrom) {
 
 /** A model of an alias in words: the quotes-only mode by its meaning, one connected here by its model, others by name and model. */
 const deploymentName = (d) => (d.model === "extractive" ? tx("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
+
+/** A model in its type's row; one that is skipped says why in words, not only by its colour. */
+const modelMark = (d) =>
+  h(
+    "span",
+    { class: `badge as-is${d.available ? " ok" : ""}`, title: d.available ? tx("available") : null },
+    `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}`,
+    d.available ? srOnly(`, ${tx("available")}`) : ` · ${tx("not configured")}`,
+  );
 
 /** Getting started: what is still missing before visitors get good answers. Hidden once everything is done. */
 async function setupCard(models) {

@@ -143,6 +143,44 @@ test("on a phone a figure with nothing to compare with ends under its last line,
   expect(new Set(under).size, `room under the last line: ${under}`).toBe(1);
 });
 
+for (const [width, height, text] of [
+  [1366, 768, 16],
+  [768, 1024, 20],
+  [390, 844, 20],
+])
+  test(`«Model types» says in a word which model is not configured, and a long name stays in its card: ${width} px, text at ${text} px`, async ({ page }) => {
+    const model = (id, over) => ({ id, provider: "openai", model: id, available: true, vision: false, connected: true, ...over });
+    await page.route(/\/v1\/admin\/models$/, async (route) => {
+      const res = await route.fetch();
+      const [first, ...rest] = await res.json();
+      const deployments = [model("model-ready", { vision: true }), model("model-without-key", { available: false }), model("a-made-up-publisher/a-model-with-a-long-name-and-a-date-2026-01-01", { available: false, vision: true })];
+      await route.fulfill({ response: res, json: [{ ...first, deployments }, ...rest] });
+    });
+    await page.setViewportSize({ width, height });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    await signIn(page, { lang: "it" });
+    const table = page.locator("section.page:not(.pending) table.model-types");
+    await table.evaluate((el) => {
+      el.closest("details").open = true;
+      for (const b of el.querySelectorAll("button.row-head[aria-expanded=false]")) b.click();
+    });
+    const marks = table.locator("tbody>tr").first().locator("td:last-child>.badge");
+    await expect(marks).toHaveText([
+      "model-ready · supporta le immagini, disponibile",
+      "model-without-key · non configurato",
+      "a-made-up-publisher/a-model-with-a-long-name-and-a-date-2026-01-01 · supporta le immagini · non configurato",
+    ]);
+    // Seen, not only read aloud: all but the state of the one that works, which is as before.
+    expect(await marks.nth(1).evaluate((el) => el.querySelectorAll("*").length)).toBe(0);
+    await expect(marks.nth(1)).toBeVisible();
+    const card = await table.evaluate((el) => {
+      const box = el.closest("details");
+      const edge = box.getBoundingClientRect().right;
+      return { sideways: box.scrollWidth - box.clientWidth, out: [...el.querySelectorAll(".badge")].filter((b) => b.getBoundingClientRect().right > edge).length };
+    });
+    expect(card).toEqual({ sideways: 0, out: 0 });
+  });
+
 test("one conversation, one question and one rating are said as one", async ({ page }) => {
   await overview(page, { conversations: 1, engaged: 1, resolved: 1, handoffs: 0, questions: 1, unanswered: 1, feedbackUp: 1, feedbackDown: 0 });
   expect(await details(page)).toEqual({

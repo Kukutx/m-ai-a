@@ -324,6 +324,8 @@ td>strong:has(+.badge){margin-inline-end:2px}
 /* A badge is a label, so it starts with a capital in every language; names, codes and typed text (.as-is) stay as they are. */
 .badge::first-letter{text-transform:uppercase}
 .badge.as-is::first-letter{text-transform:none}
+/* A model with what it does and its state (Overview, «Model types»): a long one takes two lines in a narrow card. */
+table.model-types td .badge{white-space:normal;max-width:100%;overflow-wrap:anywhere;border-radius:min(var(--radius-pill),calc(.7em + 2px))}
 .notice{padding:10px var(--space-3);border-radius:var(--radius-control);background:var(--code);margin-bottom:var(--space-3);overflow-wrap:anywhere}
 /* A link in a notice takes the notice's own text colour, underlined, so it reads on every tint. */
 .notice a{color:inherit}

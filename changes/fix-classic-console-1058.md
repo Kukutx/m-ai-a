@@ -13,6 +13,8 @@
   the list of MCP servers no longer scrolls sideways with the text at 200 %.
 - **Windows: Tab into a text box taller than its window leaves the window where it is** when the box's name and top are in
   view.
+- **Overview, Model types: a model that is not configured says so** in its label. Only the label's colour told it, and a
+  hover.
 
 ## Per i clienti
 
@@ -30,3 +32,4 @@
   server MCP non scorre più di lato.
 - **Finestre:** passando con Tab a una casella di testo più alta della finestra, la finestra resta ferma quando il nome e
   l'inizio della casella si vedono già.
+- **Panoramica, Tipi di modello:** un modello non configurato lo dice a parole, non più solo con il colore.
