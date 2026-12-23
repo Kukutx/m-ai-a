@@ -41,6 +41,10 @@ const server = {
   busy: 0,
   most: 0,
   asked: [] as string[],
+  /** The open request's own streams. */
+  streams: [] as { open: boolean }[],
+  /** No place for a stream. */
+  full: false,
 };
 const reply = (body: unknown) => ({ ok: true, status: 200, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) });
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -62,7 +66,13 @@ beforeAll(async () => {
     const u = new URL(String(url), "https://console.example");
     const path = u.pathname.replace("/v1/admin", "");
     if (path === "/me") return reply({ type: "user", id: "usr_1", name: "Anna", role: "owner", permissions: ["conversations:read", "conversations:reply"], tenantId: "ten_1", brand: {}, teams: { count: 2, mine: [{ id: "team_1", name: "One" }] } });
-    if (path.endsWith("/events")) return new Promise(() => {});
+    if (path.endsWith("/events")) {
+      if (server.full) return { ok: false, status: 503, headers: new Headers(), body: null, json: async () => ({}), text: async () => "" };
+      const stream = { open: true };
+      server.streams.push(stream);
+      init.signal?.addEventListener("abort", () => (stream.open = false));
+      return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode(": ready\nid: p1\n\n")), cancel: () => void (stream.open = false) }) };
+    }
     server.asked.push(path + u.search);
     server.most = Math.max(server.most, ++server.busy);
     if (server.takes) await new Promise((r) => setTimeout(r, server.takes));
@@ -108,7 +118,7 @@ async function open(view: (main: HTMLElement) => Promise<void>, hash: string) {
 }
 beforeEach(() => {
   vi.useFakeTimers({ now: T + 1e7 });
-  Object.assign(server, { all: [], takes: 0, busy: 0, most: 0, asked: [] });
+  Object.assign(server, { all: [], takes: 0, busy: 0, most: 0, asked: [], streams: [], full: false });
   listeners.clear();
   seen = "visible";
 });
@@ -246,4 +256,32 @@ describe("the Inbox", () => {
       expect(server.asked).toHaveLength(asks);
       expect(server.most).toBe(1);
     });
+
+  it("lets go of the open request's stream in a tab nobody looks at for a minute, and follows and reads it again once seen", async () => {
+    server.all = waiting(10, 20);
+    await open(inbox, "#/inbox?tab=waiting&groups=all&c=conv_10");
+    expect(server.streams.map((s) => s.open)).toEqual([true]);
+    const reads = () => server.asked.filter((x) => x.startsWith("/conversations/conv_10/messages")).length;
+    // Away for less than that: as before.
+    see("hidden");
+    await pass(50_000);
+    see("visible");
+    await pass(30_000);
+    expect(server.streams.map((s) => s.open).filter(Boolean)).toHaveLength(1);
+    see("hidden");
+    await pass(61_000);
+    expect(server.streams.some((s) => s.open)).toBe(false);
+    const [n, opened] = [reads(), server.streams.length];
+    await pass(10 * 60_000);
+    expect(reads()).toBe(n);
+    expect(server.streams).toHaveLength(opened);
+    // Read at once also where the stream does not open yet.
+    server.full = true;
+    see("visible");
+    await pass(100);
+    expect(reads()).toBeGreaterThan(n);
+    server.full = false;
+    await pass(30_000);
+    expect(server.streams.filter((s) => s.open)).toHaveLength(1);
+  });
 });

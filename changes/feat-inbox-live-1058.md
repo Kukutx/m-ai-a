@@ -19,6 +19,8 @@
   together are read at once; while they keep coming, every two or three seconds. Each console reads at a moment of its own,
   one thing after the other, so many people at work do not fill the server at the same instant. Without the stream it checks
   every 8 seconds, as before.
+- **A tab nobody has looked at for a minute keeps no connection of its own** for the request open in it, and follows it again as
+  soon as someone looks.
 - **A server that refuses is asked less and less**: again after about 8, 12 and then 20 seconds, whatever happens
   meanwhile, and within 5 seconds for someone who comes back to the page. One that takes longer than 15 seconds is waited for
   longer the next time, up to a minute.
