@@ -1046,7 +1046,8 @@ test("sets up an assistant and its widget in one step", async ({ page, context }
   await expect(choices.first()).toBeFocused();
   expect(await choices.count()).toBeGreaterThan(3);
   await expectAccessible(page, { include: "dialog[open]" });
-  await choices.nth(1).check();
+  // By its name: the order follows the organization's sector, and the public services template also names the groups.
+  await dialog.getByRole("radio", { name: /^Online store/ }).check();
   await dialog.getByLabel(/^Address/).fill("not a web address");
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog.locator(".notice.error")).toContainText("does not look like a web address");

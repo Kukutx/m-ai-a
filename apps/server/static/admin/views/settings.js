@@ -16,6 +16,7 @@ import { cardColumns } from "../lib/columns.js";
 import { foldCards } from "../lib/foldCards.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
+import { tellAnswers } from "../lib/tokenEstimate.js";
 import { supportCard } from "./supportAccess.js";
 import { recoveryCard } from "./recoveryAccess.js";
 
@@ -30,7 +31,7 @@ export async function settings(main) {
   // Two cards that read their own data and may have nothing to show: read with the rest, before the page is drawn, or
   // on a wide screen the cards would change column when one of them came.
   const own = [supportCard(), recoveryCard()];
-  const [st, keys, vendor, theme, signInPage, installed, frame, updates] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, installed, frame, updates, hooks] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
@@ -41,6 +42,8 @@ export async function settings(main) {
     api("GET", "/settings/console-frame"),
     // The page stays usable when a server cannot say (an older one behind a newer console).
     api("GET", "/settings/updates").catch(() => null),
+    // Who receives the weekly summary; not read, nothing is said about it.
+    api("GET", "/webhooks").catch(() => null),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
     ...own.map((card) => card.ready),
@@ -82,6 +85,33 @@ export async function settings(main) {
     "data-placeholder": "default",
   });
   const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
+  // The summary goes to webhooks only: ticked with none that receives it, it reaches nobody, and nothing else would say so.
+  const received = !hooks || hooks.some((w) => w.enabled && w.events.includes("insights.digest"));
+  const digestNobody = h("div", { role: "status" });
+  const checkDigest = () =>
+    digestNobody.replaceChildren(
+      ...(digest.checked && !received
+        ? [
+            h(
+              "p",
+              { class: "notice warn small", style: "margin:6px 0 0" },
+              tx("No webhook receives this summary: for now it reaches nobody. The questions stay in Insights."),
+              " ",
+              // One that exists is switched on, or given this event, in the list.
+              h("a", { href: "#/webhooks", text: hooks.length ? tx("Webhooks") : tx("Add a webhook") }),
+            ),
+          ]
+        : []),
+    );
+  const digestCheck = check(
+    digest,
+    tx("Weekly insights digest"),
+    tx("Every week, sends the main questions to your webhooks."),
+    tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
+  );
+  digestCheck.append(digestNobody);
+  digest.addEventListener("change", checkDigest);
+  checkDigest();
   const mailReply = h("input", { type: "checkbox", checked: st.mailReply !== false });
   const msg = h("div");
   const dataForm = h(
@@ -114,21 +144,21 @@ export async function settings(main) {
         owner ? tx("90–180 recommended.") : tx("Only an Owner can change how long conversations are kept."),
         owner ? tx("Deletion is permanent. Personal data should not be kept longer than needed (GDPR).") : null,
       ),
-      field(
-        tx("Daily token budget per widget"),
+      tellAnswers(
+        field(
+          tx("Daily token budget per widget"),
+          budget,
+          tx("For each widget without its own limit."),
+          // The count starts again at 00:00 UTC: said on the reader's clock, which depends on the day (summer time).
+          tx("Each widget counts on its own. Once it reaches the limit, it answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
+        ),
         budget,
+        defaults.dailyTokenBudget,
         tx("For each widget without its own limit."),
-        // The count starts again at 00:00 UTC: said on the reader's clock, which depends on the day (summer time).
-        tx("Each widget counts on its own. Once it reaches the limit, it answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
       ),
     ),
     retentionWarning,
-    check(
-      digest,
-      tx("Weekly insights digest"),
-      tx("Every week, sends the main questions to your webhooks."),
-      tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
-    ),
+    digestCheck,
     check(
       mailReply,
       tx("Replies by e-mail"),

@@ -63,12 +63,12 @@ test("Quick setup chooses no template, can be cancelled, and keeps the focus aft
     const state = dialog.getByText("Your assistant is created.");
     await expect(state).toBeVisible();
     await expect(state).toBeFocused();
-    // One state: what is left before publishing, as many as the check below has to do, those first.
-    const todo = dialog.locator(".rd-blocking");
+    // One state: what is left before publishing, as many as the rows below, whatever they are.
+    const todo = dialog.locator(".rd-item");
     await expect(todo.first()).toBeVisible();
     const n = await todo.count();
     await expect(state).toHaveText(`Your assistant is created. ${n === 1 ? "Before publishing, 1 item is left." : `Before publishing, ${n} items are left.`}`);
-    await expect(dialog.locator(".rd-item").first()).toHaveClass(/rd-blocking/);
+    await expect(dialog.locator(".rd-item:not(.rd-blocking)")).toHaveCount(0);
     await expect(dialog.locator(".rd-summary")).toHaveCount(0);
   } finally {
     // What it made goes again.

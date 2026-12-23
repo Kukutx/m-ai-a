@@ -6,6 +6,7 @@ import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field } from "../lib/form.js";
 import { secretBox } from "./widgets.js";
+import { optionalEmpty } from "../lib/optional.js";
 
 const DELIVERY_STATUS = { queued: tx("queued"), running: tx("sending"), succeeded: tx("delivered"), failed: tx("not delivered") };
 /** The events a webhook can receive, in words; the code stays visible for whoever builds the receiving side. */
@@ -52,7 +53,7 @@ export async function webhooks(main) {
   const list = await api("GET", "/webhooks");
   const write = allowed("config:write");
   main.append(
-    helpLine(tx("Send events to your helpdesk, CRM or other tools."), tx("Signed per the Standard Webhooks specification; failed deliveries are retried for about 4 hours."), "muted"),
+    helpLine(tx("They tell another program what happens here, for example so that it opens a ticket."), tx("Signed per the Standard Webhooks specification; failed deliveries are retried for about 4 hours."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => webhookForm(null), text: tx("New webhook") })) : "",
     h(
       "div",
@@ -125,7 +126,11 @@ export async function webhooks(main) {
               }),
             ),
           )
-        : h("p", { class: "muted", text: tx("No webhooks yet.") }),
+        : optionalEmpty(
+            tx("Optional: no webhook is set up."),
+            tx("Without webhooks, conversations and requests for a person are still read in this console."),
+            tx("You need the connection details from whoever manages the program."),
+          ),
     ),
   );
 }

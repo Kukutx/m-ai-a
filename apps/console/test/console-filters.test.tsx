@@ -215,17 +215,18 @@ describe("readiness: the confirmation's title", () => {
   });
 });
 
-describe("readiness: the titles and the model's alias", () => {
+describe("readiness: the titles and the model type", () => {
   const words = { t: (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i) => String(a[Number(i)])), plural: () => "", lang: "en" } as never;
   it("names each check so it reads right beside «To do» and «Done»", () => {
     expect(CHECK_TITLES.model).toBe("AI model");
     expect(CHECK_TITLES.quality_tests).toBe("Quality tests");
     expect(CHECK_TITLES.security_contact).toBe("Security contact");
   });
-  it("names the alias only when it is not the one every assistant starts with", () => {
+  it("names the type only when it is not the one every assistant starts with, by the name people see", () => {
     const quotes = (alias: string) => describeItem(words, null, { id: "model", reason: "quotes_only", state: "todo", params: { alias } });
     expect(quotes("standard")).toMatch(/^No AI model answers: /);
-    expect(quotes("support")).toMatch(/^No AI model answers the alias "support": /);
+    expect(quotes("support")).toMatch(/^No AI model answers for the type "support": /);
+    expect(quotes("fast")).toMatch(/^No AI model answers for the type "Fast": /);
   });
 });
 

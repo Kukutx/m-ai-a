@@ -649,7 +649,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         group(
           null,
           null,
-          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
+          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach a webhook if you use one for them.")),
           field(tx("Message shown to the person (optional)"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
           // Empty: «Support team» in the person's language, as the placeholder shows.
           row(field(tx("“Talk to a person” button text (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),

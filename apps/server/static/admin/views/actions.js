@@ -7,6 +7,7 @@ import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
+import { optionalEmpty } from "../lib/optional.js";
 
 /**
  * A field() whose hint is the format its control's pattern asks for (explainPattern says the same when it is broken):
@@ -33,7 +34,7 @@ export async function actions(main) {
     if (!signal.aborted) actionForm(now);
   }, forms);
   main.append(
-    helpLine(tx("Services the assistant can call, for example to look up an order."), tx("Requests are signed (GA-Signature) with the widget's identity secret."), "muted"),
+    helpLine(tx("What the assistant can look up or do in another program, for example the status of an application."), tx("Requests are signed (GA-Signature) with the widget's identity secret."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => actionForm(null), text: tx("New action") })) : "",
     h(
       "div",
@@ -82,7 +83,11 @@ export async function actions(main) {
               ),
             ),
           )
-        : h("p", { class: "muted", text: tx("No actions yet.") }),
+        : optionalEmpty(
+            tx("Optional: no action is set up."),
+            tx("Without actions the assistant answers from the knowledge base and, where that is on, passes the request to a person."),
+            tx("You need the connection details from whoever manages the program."),
+          ),
     ),
   );
 }

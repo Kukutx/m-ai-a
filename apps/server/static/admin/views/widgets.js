@@ -15,13 +15,14 @@ import { installation, installationLanguage, interfaceLanguages, languageBar, la
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
 import { answerLanguagesField, mainLanguage } from "../lib/answerLanguages.js";
+import { sharedLimit, tellAnswers } from "../lib/tokenEstimate.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
   // Deleting a widget deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   const [list, assistantsList, settings] = await Promise.all([
-    // Channel widgets have a page of their own (Channels).
+    // Channel widgets have a page of their own (Messaging).
     api("GET", "/widgets?kind=website"),
     api("GET", "/assistants"),
     // The budget that applies to widgets without their own; only roles that manage Settings may read it.
@@ -1370,7 +1371,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const canWrite = allowed("config:write");
   const t = w?.theme ?? {};
   // What an empty budget means: the Settings value, else the server's default (null = no limit).
-  const shared = settings ? (settings.dailyTokenBudget ?? settings.serverDefaults?.dailyTokenBudget ?? null) : undefined;
+  const shared = settings ? sharedLimit(settings) : undefined;
   const f = {
     name: h("input", { value: w?.name ?? "", required: true, maxlength: 100 }),
     assistantId: namesSelect(h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name })))),
@@ -1737,7 +1738,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const label = place && cats.label(place.section);
     return label ? { text: tx("Open {0}", label), go: () => (place.field ? showField(place.field) : cats.select(place.section, true)) } : null;
   };
-  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere });
+  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere, sharedBudget: shared });
   const form = h(
     "form",
     {
@@ -1926,7 +1927,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
  * first, the settings most never change under «Advanced settings» at its end, closed; one short line under a field and
  * the details behind the «?» after its label. A category's hints stay whole (`fullHelp`): they are one line each.
  */
-function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere }) {
+function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere, sharedBudget }) {
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
   // The accent colour says what the chat does with it right under the field, in the field (so the row stays level).
@@ -1974,11 +1975,15 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
             null,
             // Empty: the limit in Settings, as its placeholder says.
             narrow(
-              field(
-                tx("Daily token budget (optional)"),
+              tellAnswers(
+                field(
+                  tx("Daily token budget (optional)"),
+                  f.budget,
+                  null,
+                  tx("Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
+                ),
                 f.budget,
-                null,
-                tx("Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
+                sharedBudget,
               ),
             ),
           ),

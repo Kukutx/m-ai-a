@@ -192,7 +192,8 @@ test("Quick setup ends with one state, the check's, and the first page says the 
   await dialog.getByRole("radio").last().check();
   await dialog.getByLabel(/^Indirizzo del tuo sito/).fill("https://www.comune.example");
   await dialog.getByRole("button", { name: "Crea", exact: true }).click();
-  const todo = dialog.locator(".rd-blocking");
+  // Every row of the list, whatever it is: the number is theirs.
+  const todo = dialog.locator(".rd-item");
   await expect(todo.first()).toBeVisible();
   const left = `Prima di pubblicare restano ${await todo.count()} punti.`;
   await expect(dialog.locator(".qs-done > .notice")).toHaveText(`L'assistente è creato. ${left}`);

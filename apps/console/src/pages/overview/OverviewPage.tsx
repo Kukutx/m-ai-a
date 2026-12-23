@@ -29,7 +29,7 @@ import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
-import { calendarDay, channelOffText, isOne, pauseText, sentences } from "../../words";
+import { calendarDay, channelOffText, isOne, modelTypeName, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText } from "./alertText";
@@ -604,7 +604,7 @@ function ModelAliases() {
               head: t("Type"),
               cell: (m) => (
                 <span>
-                  <code className="font-mono text-sm">{m.alias}</code>
+                  {ALIASES[m.alias] ? <span className="font-medium">{modelTypeName(t, m.alias)}</span> : <code className="font-mono text-sm">{m.alias}</code>}
                   {ALIASES[m.alias] ? <span className="text-sm text-muted-foreground"> {t(ALIASES[m.alias]!)}</span> : null}
                 </span>
               ),

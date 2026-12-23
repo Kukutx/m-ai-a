@@ -67,7 +67,7 @@ export interface AttentionLine {
   readiness?: WidgetReadiness[];
 }
 
-/** Whether a list of readiness reports is of channels only (Channels; their own words). */
+/** Whether a list of readiness reports is of channels only (Messaging; their own words). */
 export const channelsOnly = (list: readonly WidgetReadiness[]): boolean => list.length > 0 && list.every((r) => r.widgetKind === "channel");
 
 export interface AttentionInput {
@@ -199,7 +199,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
     });
   }
   // Paused widgets answer nobody until someone resumes them. A channel is paused while it is off: it has a page of its
-  // own (Channels) and its own line; older servers say no kind (a website widget).
+  // own (Messaging) and its own line; older servers say no kind (a website widget).
   const paused = (a.pausedWidgets ?? []).filter((p) => p.kind !== "channel");
   if (paused.length) {
     const first = paused[0]!;
