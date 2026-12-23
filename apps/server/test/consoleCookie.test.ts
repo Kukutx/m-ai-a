@@ -5,6 +5,9 @@
  * disabled person, a suspended organization, passwords off, a revoked key); the cookie read nowhere else.
  * The server's address is https (the __Host- branch); one block runs on plain http.
  */
+import { once } from "node:events";
+import { connect, type AddressInfo } from "node:net";
+import { serve } from "@hono/node-server";
 import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -510,6 +513,34 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       const http = await page(t, null, "GET", "/v1/admin/me", { id: a.sid, h: { cookie: `ga_console=${a.cookie}` } });
       expect(http.status).toBe(401);
       expect(http.body.error.message).toBe("missing admin key");
+    });
+
+    it("reads the Cookie header as the standard writes it: a space or a tab around a name or a value is not part of it, any other byte is", async () => {
+      const m = await minted("viewer");
+      const server = serve({ fetch: t.app.fetch, hostname: "127.0.0.1", port: 0 });
+      await once(server, "listening");
+      /** The answer to GET /v1/admin/me with this Cookie header, on a socket: one byte for each character. */
+      const ask = async (cookie: string) => {
+        const socket = connect((server.address() as AddressInfo).port, "127.0.0.1");
+        socket.write(Buffer.from(`GET /v1/admin/me HTTP/1.1\r\nHost: console.example.com\r\nConnection: close\r\nX-M-AI-A-Console: 1\r\nX-M-AI-A-Session: ${m.sid}\r\nCookie: ${cookie}\r\n\r\n`, "latin1"));
+        let text = "";
+        for await (const part of socket) text += (part as Buffer).toString("latin1");
+        const about = text.includes(m.email) ? "signed in" : text.includes("missing admin key") ? "no session cookie" : text.includes("session_ended") ? "an unknown session" : text;
+        return [Number(text.slice(9, 12)), about];
+      };
+      const byte = "\u00a0";
+      try {
+        for (const cookie of [`${NAME}=${m.cookie}`, `other=1; \t ${NAME}\t =\t ${m.cookie} \t; more=2`, `${NAME}="${m.cookie}"`]) expect([cookie, ...(await ask(cookie))]).toEqual([cookie, 200, "signed in"]);
+        // Another name: this server's cookie is not there, alone or beside the real one.
+        for (const cookie of [`${byte}${NAME}=${m.cookie}`, `other=1;${byte}${NAME}=${m.cookie}`, `other=1; ${byte} ${NAME}=${m.cookie}`, `${NAME}${byte}=${m.cookie}`]) {
+          expect([cookie, ...(await ask(cookie))]).toEqual([cookie, 401, "no session cookie"]);
+          expect([cookie, ...(await ask(`${cookie}; ${NAME}=${m.cookie}`))]).toEqual([cookie, 200, "signed in"]);
+        }
+        // Another value: no session has it.
+        for (const cookie of [`${NAME}=${byte}${m.cookie}`, `${NAME}=${m.cookie}${byte}`]) expect([cookie, ...(await ask(cookie))]).toEqual([cookie, 401, "an unknown session"]);
+      } finally {
+        server.close();
+      }
     });
   });
 

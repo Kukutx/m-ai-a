@@ -9,6 +9,7 @@ import { baseLanguage, type SupportManagement, type SupportScope } from "@m-ai-a
 import type { Sql } from "../db/pool.js";
 import type { Services } from "../http/env.js";
 import { defaultLanguage, isLanguage, LANGUAGES, type Language } from "../i18n/messages.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import type { GrantRow } from "./grants.js";
 
@@ -572,14 +573,16 @@ async function sendToOwners(s: Services, tenantId: string, tag: string, mail: (l
 }
 
 /** Sends one e-mail about a grant to every enabled owner of its organization; resolves when all were tried. */
-export function mailOwners(s: Services, kind: SupportMailKind, g: GrantRow, provider: string | null): Promise<void> {
-  return sendToOwners(s, g.tenant_id, `support-${kind}`, (lang) => supportMailText(kind, g, provider, consoleUrl(s), lang));
+export async function mailOwners(s: Services, kind: SupportMailKind, g: GrantRow, provider: string | null): Promise<void> {
+  const tenant_name = g.tenant_name === null ? null : await organizationForPeople(s.sql, { id: g.tenant_id, name: g.tenant_name });
+  await sendToOwners(s, g.tenant_id, `support-${kind}`, (lang) => supportMailText(kind, { ...g, tenant_name }, provider, consoleUrl(s), lang));
 }
 
 /** Tells the owners that the provider made their organization managed, or set it back to its state only. */
 export async function mailManagement(s: Services, tenantId: string, setting: SupportManagement, ended: number, provider: string | null): Promise<void> {
   const [t] = await s.sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${tenantId}`;
   if (!t) return;
+  const organisation = await organizationForPeople(s.sql, { id: tenantId, name: t.name });
   const kind: ManagementMailKind = setting.mode === "managed" ? "managed" : "unmanaged";
-  await sendToOwners(s, tenantId, `support-${kind}`, (lang) => managementMailText(kind, { organisation: t.name, setting, ended }, provider, consoleUrl(s), lang));
+  await sendToOwners(s, tenantId, `support-${kind}`, (lang) => managementMailText(kind, { organisation, setting, ended }, provider, consoleUrl(s), lang));
 }

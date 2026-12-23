@@ -1,4 +1,4 @@
-// A list's dates never break, at any width where the list is a table, and their column's name fits above them when it is
+// A list's dates never break (Conversations' in a card under 39rem aside: table-fit.spec.js), at any width where the list is a table, and their column's name fits above them when it is
 // no wider: the name column and the column of longer text give way instead (look.css). A long conversation title makes
 // the table share its width.
 import { expect, seed, signIn, test } from "./helpers.js";

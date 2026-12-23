@@ -223,6 +223,8 @@ describe("api source mapping", () => {
     }
     const linkUrl = cfg({ fields: { title: "t", body: "b" }, urlTemplate: "{{link|url}}" });
     expect((await renderItem(booking, linkUrl, `${base}/api/services`)).doc!.url).toBe(want);
+    // What a tag stands between is not joined into an entity.
+    expect((await renderItem({ ...booking, link: "/booking?a=1&<b></b>amp;b=2" }, linkUrl, `${base}/api/services`)).doc!.url).toBe(`${base}/booking?a=1&amp;b=2`);
     // A relative url field resolves against the API; other schemes are dropped.
     const own = cfg({ fields: { title: "t", body: "b", url: "u" } });
     expect((await renderItem({ t: "T", b: "B", u: "/x/1" }, own, `${base}/api/v1/news`)).doc!.url).toBe(`${base}/x/1`);

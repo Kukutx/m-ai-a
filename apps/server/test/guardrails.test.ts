@@ -120,6 +120,7 @@ describe("evaluation scoring", () => {
       expect(await judged(r), r).toMatchObject({ code: "judge_score", params: { score: 4, reason: "minor omission" }, passed: true, score: 0.75 });
     }
     expect(await judged("SCORE: 2")).toMatchObject({ code: "judge_score", params: { score: 2 }, passed: false, detail: "score 2/5" });
+    expect(await judged("SCORE: 4\nREASON: minor omission**`")).toMatchObject({ params: { score: 4, reason: "minor omission" } });
     expect(warned).toEqual([]);
 
     // A judge model that gave no score: key terms, with the reason kept and logged (never the texts).

@@ -708,6 +708,41 @@ test("Channels: «Switch on» in the window goes quiet when a required field sav
   }
 });
 
+test("Channels: the window's badge says what its line and «Switch on» say as it is typed, never announced; the list keeps the saved state", async ({ page, request }) => {
+  const ch = await channelWith(request, "telegram", {});
+  try {
+    expect(ch.missing).toEqual(["botToken"]);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    const row = shownPage(page).locator("tr", { hasText: ch.name });
+    await row.getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    // The badge beside the window's «Switch on» (a `has` locator is looked for inside the row, so from the page).
+    const badge = dlg.locator("div.row").filter({ has: page.getByRole("button", { name: "Switch on" }) }).locator(".badge");
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(badge).toHaveText("Off: fields to fill in");
+    const token = dlg.locator('input[name="secrets.botToken"]');
+    await token.fill("123456:righe-test-token");
+    // Nothing missing now: the line goes, «Switch on» is the main action, and the badge no longer says fields to fill in.
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+    await expect(badge).toHaveText("Switched off");
+    // The list behind the window: the state as saved.
+    await expect(row.getByText("Off: fields to fill in")).toHaveCount(1);
+    // Emptied again: the three say it again.
+    await token.fill("");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toBeVisible();
+    await expect(badge).toHaveText("Off: fields to fill in");
+    // Read with the window, not at each key: no live region around it.
+    expect(await badge.evaluate((b) => !!b.closest("[aria-live], [role=status], [role=alert], output"))).toBe(false);
+  } finally {
+    await ch.done();
+  }
+});
+
 test("Channels: what a setting requires is counted as the window is typed: the signature's app secret, a template's language, the header's name", async ({ page, request }) => {
   // Saved complete with the header check: nothing missing.
   const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
@@ -961,6 +996,46 @@ test("Quick setup: «Create» with no choice says so on a line above the cards; 
   }
 });
 
+test("Quick setup on a phone, text 125 %: Enter with no choice and the first card half under the head brings «Choose one of the options.» into view with the window's own room above it", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  await openPage(page, "assistants");
+  // A phone hides the side menu: the page opened first.
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Text 125 %: at 100 % the window holds every card without scrolling.
+  const cdp = await page.context().newCDPSession(page);
+  for (const text of [20]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    await page.getByRole("button", { name: "Quick setup" }).click();
+    const dialog = page.getByRole("dialog", { name: "Quick setup" });
+    // The first card reached with Tab and no choice made, then the window scrolled until its radio is half under the
+    // head, and Enter: the radio keeps the focus without moving, and the message put above the cards comes into view
+    // from above. (A click on «Create» focuses the radio again, which centres it and the message with it.)
+    await dialog.locator(".dlg-body").evaluate((b) => {
+      const radio = b.querySelector(".choices input[type=radio]");
+      b.scrollTop += radio.getBoundingClientRect().top - b.getBoundingClientRect().top + radio.offsetHeight / 2;
+      radio.focus({ preventScroll: true });
+    });
+    await page.keyboard.press("Enter");
+    const message = dialog.locator(".choices > [data-field-error]");
+    await expect(message).toHaveText("Choose one of the options.");
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    // Its distance from the top of the window's body, and the room the body leaves above its first thing (its padding).
+    const at = await message.evaluate((m) => {
+      const b = m.closest(".dlg-body");
+      return { gap: Math.round(m.getBoundingClientRect().top - b.getBoundingClientRect().top), room: parseFloat(getComputedStyle(b).paddingTop), scrolled: Math.round(b.scrollTop) };
+    });
+    expect(at.room).toBeGreaterThan(8);
+    expect(at.scrolled, `text ${text} px: the body was scrolled`).toBeGreaterThan(0);
+    expect(at.gap, `text ${text} px: ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.room - 1);
+    await expect(message).toBeInViewport();
+    await page.keyboard.press("Escape");
+    const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+    if (await leave.count()) await leave.click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+});
+
 test("A dialog saved with its first field empty and half out of sight: the field shows with its name, at 1526x790, text 100 and 125 %", async ({ page }) => {
   await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page);
@@ -997,6 +1072,43 @@ test("A dialog saved with its first field empty and half out of sight: the field
       await expect(page.locator("dialog[open]")).toHaveCount(0);
     }
   }
+});
+
+test("A dialog, text 125 %: a field reached with Tab while half under the dialog's head comes into view with its name", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await openPage(page, "playbooks");
+  // At 100 % the window scrolls too little to put the field under its head.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await shownPage(page).getByRole("button", { name: "New playbook" }).click();
+  const dialog = page.locator("dialog[open]");
+  // A field with a name of its own after the first stop of Tab: half of it under the dialog's head, and what Tab leaves
+  // before it focused without scrolling. The browser then scrolls only the field's caret into view.
+  const before = await dialog.evaluate((d) => {
+    const body = d.querySelector(".dlg-body");
+    const stops = [...body.querySelectorAll("input, select, textarea, button, a[href], [tabindex]")].filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+    const i = stops.findIndex((x, k) => k > 0 && x.matches("input, textarea") && x.closest(".fm-field")?.querySelector(".fm-label"));
+    const el = stops[i];
+    el.dataset.tabProbe = "";
+    body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top + el.offsetHeight / 2;
+    stops[i - 1].focus({ preventScroll: true });
+    return { field: `${el.tagName} ${el.name}`, top: Math.round(el.getBoundingClientRect().top - body.getBoundingClientRect().top) };
+  });
+  expect(before.top, `${before.field} under the head before Tab`).toBeLessThan(0);
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("[data-tab-probe]")).toBeFocused();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const at = await dialog.evaluate((d) => {
+    const el = d.querySelector("[data-tab-probe]");
+    const top = d.querySelector(".dlg-body").getBoundingClientRect().top;
+    return { name: Math.round(el.closest(".fm-field").querySelector(".fm-label").getBoundingClientRect().top - top), field: Math.round(el.getBoundingClientRect().top - top) };
+  });
+  expect(at.name, `${before.field}: its name under the dialog's head`).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+  if (await leave.count()) await leave.click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
 test("Knowledge on a wide screen: Test search beside the search glossary, the sources' list across both; Analytics' cards keep one gap", async ({ page, request }) => {
@@ -1193,7 +1305,7 @@ test("Knowledge, a source's answers: the two CSV buttons side by side, «Add an 
   }
 });
 
-test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
+test("Channels at 360 px, in Italian, text 100 and 125 %, and at 320 px, text 200 %: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const made = [];
   try {
@@ -1205,9 +1317,9 @@ test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint take
     await page.setViewportSize({ width: 1366, height: 900 });
     await signIn(page, { lang: "it" });
     await openPage(page, "channels");
-    await page.setViewportSize({ width: 360, height: 740 });
     const cdp = await page.context().newCDPSession(page);
-    for (const [widget, text] of made.flatMap((w) => [[w, 16], [w, 20]])) {
+    for (const [widget, width, text] of made.flatMap((w) => [[w, 360, 16], [w, 360, 20], [w, 320, 32]])) {
+      await page.setViewportSize({ width, height: 740 });
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
       // A phone's row shows its head only: opened, for its actions.
       const row = await openRow(shownPage(page).locator("tr", { hasText: widget.name }));
@@ -1229,7 +1341,7 @@ test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint take
           .filter(([x, edge]) => x.getBoundingClientRect().right > edge)
           .map(([x, edge]) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
       });
-      expect(past, `${widget.name}, text ${text} px`).toEqual([]);
+      expect(past, `${widget.name}, ${width} px, text ${text} px`).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(page.locator("dialog[open]")).toHaveCount(0);
     }
@@ -1477,6 +1589,75 @@ test.describe("on a tablet, upright and sideways", () => {
       }
     } finally {
       for (const path of made) await request.delete(`/v1/admin${path}`, { headers: auth() });
+    }
+  });
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+  test("MCP servers on a touch tablet: the list does not scroll sideways and no tool name passes under the row's pinned buttons or is cut inside a piece that fits, 1024x768 and 820x1180, text 100 and 125 %, and 1180x820, text 100 %", async ({ page, request }) => {
+    const names = ["prenota_appuntamento_cie", "richiedi_certificato_di_residenza", "verifica_stato_pagamento_tassa_rifiuti_online"];
+    const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `touch${stamp().slice(-6)}`, title: "Righe touch desk", url: "http://127.0.0.1:9/mcp" } })).json();
+    try {
+      expect(names.map((n) => n.length)).toEqual([24, 33, 45]);
+      // The server's tools as the list would show them once connected (nothing to reach at its address).
+      await page.route("**/v1/admin/mcp-servers", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const tools = names.map((name) => ({ name, description: "", approval: "approved", confirm: true }));
+        await route.fulfill({ response: res, json: (await res.json()).map((x) => (x.id === server.id ? { ...x, lastError: null, tools, allowedTools: null } : x)) });
+      });
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await signIn(page);
+      const cdp = await page.context().newCDPSession(page);
+      // By its address: an upright tablet hides the side menu.
+      await page.evaluate(() => (location.hash = "#/mcp"));
+      await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/mcp/);
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      const row = shownPage(page).locator("tr", { hasText: "Righe touch desk" });
+      for (const [width, height, text] of [[1024, 768, 16], [1024, 768, 20], [820, 1180, 16], [820, 1180, 20], [1180, 820, 16]]) {
+        await page.setViewportSize({ width, height });
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect(row).toBeVisible();
+        const at = await row.evaluate((tr) => {
+          const card = tr.closest(".card");
+          const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect().left;
+          const ends = [...tr.querySelectorAll("td[data-label] code")].map((c) => Math.max(...[...c.getClientRects()].map((r) => r.right)));
+          // A name breaks after its «_»: a piece of it («appuntamento_») drawn on two lines though it fits its column is a cut.
+          const cut = [...tr.querySelectorAll("td[data-label] code")].flatMap((c) => {
+            const nodes = [];
+            const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            const at = (index) => {
+              let left = index;
+              for (const n of nodes) {
+                if (left <= n.length) return [n, left];
+                left -= n.length;
+              }
+            };
+            const s = getComputedStyle(c.closest("td"));
+            const room = c.closest("td").clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 10;
+            return [...c.textContent.matchAll(/[^_]+_*/g)]
+              .filter((m) => {
+                const range = document.createRange();
+                range.setStart(...at(m.index));
+                range.setEnd(...at(m.index + m[0].length));
+                const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+                return new Set(rects.map((r) => Math.round(r.top))).size > 1 && rects.reduce((sum, r) => sum + r.width, 0) <= room;
+              })
+              .map((m) => `${c.textContent}: ${m[0]}`);
+          });
+          return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned), cut };
+        });
+        const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
+        expect(at.coarse, where).toBe(true);
+        expect(at.sideways, where).toBeLessThanOrEqual(0);
+        expect(at.under, where).toBeLessThanOrEqual(0);
+        expect(at.cut, where).toEqual([]);
+      }
+    } finally {
+      await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
     }
   });
 });

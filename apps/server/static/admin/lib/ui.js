@@ -3,7 +3,7 @@
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
-import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
@@ -111,11 +111,12 @@ export const MAX_TOKEN_BUDGET = 2147483647;
 /** An access tag in words: public and users have a meaning of their own; other tags are the organization's groups. */
 export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone signed in") })[tag] ?? tag;
 /**
- * A text with addresses (web addresses, sites, e-mails) in a table, with a break point after each run of their punctuation
- * (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `,`), which only a narrow card uses (admin.css .addr).
+ * A text with addresses (web addresses, sites, e-mails) or a code name (a tool's, an action's) in a table, with a break
+ * point after each run of their punctuation (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `_`, `,`), which only a narrow
+ * card uses (admin.css .addr). The text itself, copied or read aloud, stays the same.
  */
 export const address = (text) =>
-  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,-])(?=[^\s/.?&=,:-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
+  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
 
 // ------------------------------------------------------------------ screen readers
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
@@ -271,8 +272,8 @@ let confirmAgain = null;
 export const onConfirmRequired = (handler) => (confirmAgain = handler);
 
 const unreachable = () => new ApiError(0, { error: { code: "unreachable", message: "network error" } });
-/** What a request throws once the console asks to sign in again (see onSessionEnd). */
-const signedOut = (data) => new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+/** What a request throws once the console asks to sign in again (see onSessionEnd); `details` say more than that the session ended. */
+const signedOut = (data, details) => new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended", details } });
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
@@ -282,6 +283,7 @@ export async function api(method, path, body, again = false) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
+  const asker = cookieSession()?.actor;
   const sentOn = key ? null : (cookieSession()?.id ?? null);
   const asked = personAsks(method, path);
   const signal = identitySignal();
@@ -296,14 +298,17 @@ export async function api(method, path, body, again = false) {
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
+  // The browser's session is someone else's and this page stays that of the one before (they chose so, it was loaded
+  // again already, or this tab lost its own session meanwhile): a refused request.
+  let notTheirs = null;
   if (onCookie && !again) {
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
       if (sameOwner(details.session)) return api(method, path, body, true);
-      changeIdentity();
-      location.reload();
-      return NEVER;
+      if (cookieSession()) await reloadFor(details.session);
+      if (signal.aborted) return NEVER;
+      notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
     }
     if (res.status === 403 && details?.reason === "confirm_required" && !form && confirmAgain) {
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
@@ -312,7 +317,8 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
+  const ended = (notTheirs || signInRefused(res, data)) && sessionEnded(key, sentOn, asked);
+  if (ended || notTheirs) throw signedOut(data, notTheirs);
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
@@ -322,11 +328,12 @@ export async function api(method, path, body, again = false) {
  * the answer is ok and the error's JSON when not. A session that ended, and on the browser's console session a 409
  * session_changed, are met as api() meets them: the console asks to sign in again (`asked`: the person asked for the
  * file) and this throws; the same person goes on with the new session, anyone else gets the page afresh (and this never
- * answers).
+ * answers), once: for whoever stays it throws too.
  */
 export async function requestFile(path, read, asked = personAsks("GET", path)) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
+  const signal = identitySignal();
   const once = () => {
     const sentOn = key ? null : (cookieSession()?.id ?? null);
     return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
@@ -339,9 +346,10 @@ export async function requestFile(path, read, asked = personAsks("GET", path)) {
   const details = first.data?.error?.details;
   if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return answered(first);
   if (sameOwner(details.session)) return answered(await once());
-  changeIdentity();
-  location.reload();
-  return NEVER;
+  if (cookieSession()) await reloadFor(details.session);
+  if (signal.aborted) return NEVER;
+  sessionEnded(key, first.sentOn, asked);
+  throw signedOut(first.data);
 }
 
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */
@@ -677,6 +685,9 @@ function errorParts(err, form) {
   if (err.code === "file_too_large" && d?.limit) return { text: tx("The file is too large (at most {0}).", fmtBytes(d.limit)), fields: [], technical: null };
   // A key, header or secret saved with another server key (SECRET_KEY): it must be entered again where it is edited.
   if (d?.reason === "secret_unreadable") return { text: tx("A saved key or secret cannot be read: enter it again."), fields: [], technical: raw };
+  // Sent for the one before, with another person's session in the browser's cookie by now (the page was not left).
+  if (err.code === "session_ended" && d?.reason === "someone_else")
+    return { text: tx("Nothing was saved: someone else is signed in to this browser now. Sign in again, then try again."), fields: [], technical: null };
   if (err.code === "session_ended" || err.code === "unreachable") return { text: texts[err.code], fields: [], technical: null };
   if (texts[err.code]) return { text: texts[err.code], fields: [], technical: err.code === "internal_error" ? (err.requestId ? `request id: ${err.requestId}` : null) : raw };
   if (serverBusy(err)) return { text: texts.busy, fields: [], technical: null };
@@ -775,21 +786,38 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
-  // The focus scrolls a control half in sight by the least, or not at all: its message in sight, then the control's top,
-  // from its name when they fit together (see shownPart). Where nothing is laid out (tests without a browser), the focus
-  // is all.
-  if (typeof getComputedStyle === "function" && el.getBoundingClientRect) {
-    const scroller = scrollerOf(el);
-    // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
-    const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
-    const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-    const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
-    said?.scrollIntoView?.({ block: "nearest" });
-    (name ?? el).scrollIntoView?.({ block: "nearest" });
-  }
+  inSight(el);
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
   nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
 }
+
+/**
+ * After the focus's own scroll (by the least, or none for a control in sight; for a text field only its caret): its
+ * message in sight, then the control's top, from its name when they fit together (see shownPart), each by the least.
+ * Where nothing is laid out (tests without a browser), nothing moves.
+ */
+function inSight(el) {
+  if (typeof getComputedStyle !== "function" || !el.getBoundingClientRect) return;
+  const scroller = scrollerOf(el);
+  // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
+  const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
+  const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
+  const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+  said?.scrollIntoView?.({ block: "nearest" });
+  (name ?? el).scrollIntoView?.({ block: "nearest" });
+}
+
+// Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
+// stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
+// refused field is shown; a click leaves the window where it is.
+let tabbing = false;
+document.addEventListener("keydown", (e) => (tabbing = e.key === "Tab"), true);
+document.addEventListener("pointerdown", () => (tabbing = false), true);
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!tabbing || !el?.matches?.("input:not([type=checkbox],[type=radio]), select, textarea") || !el.closest?.("dialog .dlg-body")) return;
+  nextFrame(() => document.activeElement === el && inSight(el));
+});
 
 /**
  * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
@@ -1263,10 +1291,10 @@ export function markUnsaved(el) {
   }
 }
 /**
- * A secret shown once and not copied yet (widgets.js secretBox): it carries the question that names what is lost, in
- * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
+ * A secret shown once and not copied yet (widgets.js secretBox; the recovery codes, lib/signin.js): it carries the
+ * question that names what is lost, in `data-uncopied`, until its Copy works (the codes: until they are said to be saved). Leaving it is asked like leaving unsaved changes.
  */
-const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
+export const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
 /**
  * The button that saves `form`: its first submit button that can be pressed, when it saves (it says «Save», or the save
  * pattern draws it, lib/saving.js trackSave). None when the form cannot be saved from here, or when its button does
@@ -2190,6 +2218,8 @@ const ICONS = {
   suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
   open: "M5 12h14M13 6l6 6-6 6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  // A tick box: choosing several of a list.
+  pick: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 12.2l2.4 2.4 4.6-5",
   plus: "M12 5v14M5 12h14",
   copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
   power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
@@ -2228,7 +2258,14 @@ export function brand(subtitle, b = currentBrand()) {
   };
   const mark = markOf(brandLogos(b));
   const sub = subtitle ? b.subtitle || subtitle : null;
-  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, brandName(b), sub ? h("small", { text: sub }) : null));
+  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text", title: [brandName(b), sub].filter(Boolean).join("\n") }, keeps("span", {}, brandName(b)), sub ? keeps("small", {}, sub) : null));
+}
+/** Words of the side menu, which stay on the lines they take in one of the usual width (look.css). */
+export function keeps(tag, attrs, ...words) {
+  const el = h(tag, attrs, h("span", {}, h("span", {}, ...words)));
+  el.classList.add("keeps");
+  el.dataset.text = el.textContent;
+  return el;
 }
 
 /** "Need help? …" with the support contact set in Settings; empty and hidden without one. */

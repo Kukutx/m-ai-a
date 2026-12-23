@@ -84,6 +84,10 @@ describe("the judge's score", () => {
     for (const reply of ["No score. 5 facts are right.", "The scores differ: 5.", "underscore 5"]) expect(judgeScore(reply), reply).toBeNull();
   });
 
+  it("has the form asked for also when the reason starts after a second colon", () => {
+    for (const reason of [":\n: ", ":: ", "\n=\n:"]) expect(judgeScore(`SCORE: 4\nREASON${reason}not the score 1 it gives itself`)?.score, reason).toBe(4);
+  });
+
   it("is not a score named for another case, nor the scale it stands on, nor lost in a code fence", () => {
     const replies: [string, number][] = [
       // What another score would have needed.

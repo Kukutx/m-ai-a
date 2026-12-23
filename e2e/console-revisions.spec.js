@@ -745,7 +745,8 @@ test.describe("on a phone with larger text", () => {
       for (const box of boxes) await box.check();
       for (const s of sources) await api(request, "DELETE", `/sources/${s.id}`);
       allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
-      await form.getByRole("button", { name: "Save" }).click();
+      // By its whole name: the categories' button says what is «not saved yet».
+      await form.getByRole("button", { name: "Save", exact: true }).click();
       await expect(boxes[0]).toBeFocused();
       await expect.poll(() => underFoot(boxes[0])).toBeLessThanOrEqual(0);
       await boxes[1].focus();

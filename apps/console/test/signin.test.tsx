@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { ThemeProvider } from "../src/prefs";
-import { CONSOLE_HEADER, api, bridgeSignIn, bridgeSignOut } from "../src/session/api";
+import { CONSOLE_HEADER, SESSION_HEADER, api, runOn } from "../src/session/api";
 import { CodeField } from "../src/signin/CodeField";
 import { RecoveryCodesView } from "../src/signin/RecoveryCodes";
 import { AccountChip, OtherWays, initials, passwordChecks } from "../src/signin/parts";
@@ -31,7 +31,7 @@ const wrap = (ui: React.ReactNode) =>
 
 afterEach(() => {
   vi.restoreAllMocks();
-  bridgeSignOut();
+  runOn(null);
 });
 
 describe("signing in again", () => {
@@ -302,27 +302,24 @@ describe("sign-in page", () => {
 });
 
 describe("session module", () => {
-  it("sends the console header on every call and the bridge credential only to /v1", async () => {
+  it("sends the console header on every call, names its session only to /v1, and holds no credential to send", async () => {
     const fetch = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } })));
     vi.stubGlobal("fetch", fetch);
-    bridgeSignIn("ga_cs_test");
+    runOn("ses_1");
     await api("/auth/methods");
     await api("/v1/admin/me");
     const [auth, admin] = fetch.mock.calls.map((c) => c[1].headers as Record<string, string>);
-    expect(auth![CONSOLE_HEADER]).toBe("1");
-    expect(auth!.Authorization).toBeUndefined();
-    expect(admin![CONSOLE_HEADER]).toBe("1");
-    expect(admin!.Authorization).toBe("Bearer ga_cs_test");
+    expect(auth).toEqual({ Accept: "application/json", [CONSOLE_HEADER]: "1" });
+    expect(admin).toEqual({ Accept: "application/json", [CONSOLE_HEADER]: "1", [SESSION_HEADER]: "ses_1" });
     expect(fetch.mock.calls.every((c) => c[1].credentials === "same-origin" && c[1].cache === "no-store")).toBe(true);
   });
 
-  it("keeps nothing in storage", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
-    bridgeSignIn("ga_cs_secret_value");
-    await api("/v1/admin/me");
-    const stored = [...Object.keys(localStorage).map((k) => localStorage.getItem(k)), ...Object.keys(sessionStorage).map((k) => sessionStorage.getItem(k))].join();
-    expect(stored).not.toContain("ga_cs_secret_value");
-    expect(document.cookie).not.toContain("ga_cs_secret_value");
+  it("never lets a call replace the console's own headers", async () => {
+    const fetch = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetch);
+    runOn("ses_1");
+    await api("/v1/admin/me", { headers: { [CONSOLE_HEADER]: "0", [SESSION_HEADER]: "ses_other", "x-m-ai-a-code": "123456" } });
+    expect(fetch.mock.calls[0]![1].headers).toMatchObject({ [CONSOLE_HEADER]: "1", [SESSION_HEADER]: "ses_1", "x-m-ai-a-code": "123456" });
   });
 });
 
