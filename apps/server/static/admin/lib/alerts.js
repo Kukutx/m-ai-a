@@ -276,7 +276,7 @@ export async function testAlert() {
     if (r?.sent) return { ok: true, via: "push" };
     if (pushActive()) return { ok: false, reason: "push_failed" };
   }
-  return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this computer.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
+  return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this device.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
 }
 
 /**
@@ -330,7 +330,7 @@ function blockedText() {
 }
 
 /**
- * The state and the buttons: «Turn on notifications on this computer» while off; while on, what reaches this computer,
+ * The state and the buttons: «Turn on notifications» while off; while on, what reaches this device,
  * a test and «Turn off». `onChange` after each change (the Inbox redraws its offer).
  */
 export function alertsPanel({ onChange = () => {} } = {}) {
@@ -340,8 +340,8 @@ export function alertsPanel({ onChange = () => {} } = {}) {
     const on = alertsOn();
     const blocked = blockedText();
     const status = on
-      ? h("p", {}, h("strong", { text: tx("Notifications are on for this computer.") }), " ", pushActive() ? tx("They come also with the console closed, while you stay signed in here.") : tx("They come while the console is open in a tab."))
-      : h("p", { class: "muted", text: tx("A notification on this computer when a request comes, or the person writes in a request you handle, also with the console closed. It never shows what anyone wrote.") });
+      ? h("p", {}, h("strong", { text: tx("Notifications are on for this device.") }), " ", pushActive() ? tx("They come also with the console closed, while you stay signed in here.") : tx("They come while the console is open in a tab."))
+      : h("p", { class: "muted", text: tx("A notification on this device when a request comes, or the person writes in a request you handle, also with the console closed. It never shows what anyone wrote.") });
     const buttons = on
       ? h(
           "div",
@@ -357,10 +357,10 @@ export function alertsPanel({ onChange = () => {} } = {}) {
               const r = await testAlert();
               note.textContent = r.ok
                 ? r.via === "push"
-                  ? tx("Test sent: it shows among this computer's notifications.")
-                  : tx("Test shown. Without push on this computer, alerts come only while the console is open in a tab.")
+                  ? tx("Test sent: it shows among this device's notifications.")
+                  : tx("Test shown. Without push on this device, alerts come only while the console is open in a tab.")
                 : r.reason === "push_failed"
-                  ? tx("The test did not reach this computer: the server could not hand it to the browser's notification service (its network may block it). Until that is solved, alerts come only while the console is open in a tab.")
+                  ? tx("The test did not reach this device: the server could not hand it to the browser's notification service (its network may block it). Until that is solved, alerts come only while the console is open in a tab.")
                   : tx("The test could not be shown. Check that this browser and the system allow notifications from this site.");
               b.disabled = false;
               void showDevice();
@@ -372,7 +372,7 @@ export function alertsPanel({ onChange = () => {} } = {}) {
             text: tx("Turn off"),
             onclick: async () => {
               await turnAlertsOff();
-              note.textContent = tx("Notifications are off for this computer.");
+              note.textContent = tx("Notifications are off for this device.");
               draw();
               onChange();
             },
@@ -385,7 +385,7 @@ export function alertsPanel({ onChange = () => {} } = {}) {
             class: "btn primary",
             type: "button",
             disabled: !notificationsSupported(),
-            text: tx("Turn on notifications on this computer"),
+            text: tx("Turn on notifications"),
             onclick: async (e) => {
               const b = e.currentTarget;
               b.disabled = true;
@@ -411,9 +411,9 @@ export function alertsPanel({ onChange = () => {} } = {}) {
     if (!s?.device) return;
     if (s.failures >= 3) {
       device.classList.add("warn");
-      device.textContent = tx("The last alerts did not reach this computer: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.");
+      device.textContent = tx("The last alerts did not reach this device: the server cannot hand them to the browser's notification service. Until that is solved, alerts come only while the console is open in a tab.");
     } else if (s.lastSentAt) {
-      device.textContent = tx("Last alert sent to this computer: {0}", fmtDate(s.lastSentAt));
+      device.textContent = tx("Last alert sent to this device: {0}", fmtDate(s.lastSentAt));
     }
   };
   draw();

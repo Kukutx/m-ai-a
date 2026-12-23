@@ -307,9 +307,9 @@ export function usableKeys(keys: BrowserSubscription["keys"]): boolean {
 
 /** What a notification shows, in the console's three languages: the title by kind (`waiting`: a reminder's, for a request that came long ago); the site's name is the body. */
 const WORDS = {
-  en: { request: "New request", waiting: "Request still waiting", message: "New message in a request", test: "Test notification", testBody: "Alerts reach this computer." },
-  it: { request: "Nuova richiesta", waiting: "Richiesta ancora in attesa", message: "Nuovo messaggio in una richiesta", test: "Notifica di prova", testBody: "Gli avvisi arrivano su questo computer." },
-  zh: { request: "新的请求", waiting: "请求仍在等待", message: "请求中有新消息", test: "测试通知", testBody: "提醒会显示在这台电脑上。" },
+  en: { request: "New request", waiting: "Request still waiting", message: "New message in a request", test: "Test notification", testBody: "Alerts reach this device." },
+  it: { request: "Nuova richiesta", waiting: "Richiesta ancora in attesa", message: "Nuovo messaggio in una richiesta", test: "Notifica di prova", testBody: "Gli avvisi arrivano su questo dispositivo." },
+  zh: { request: "新的请求", waiting: "请求仍在等待", message: "请求中有新消息", test: "测试通知", testBody: "提醒会显示在这台设备上。" },
 } as const;
 export type AlertLanguage = keyof typeof WORDS;
 export const alertLanguage = (lang: string | null | undefined): AlertLanguage => (lang && lang in WORDS ? (lang as AlertLanguage) : "en");

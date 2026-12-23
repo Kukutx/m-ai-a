@@ -298,7 +298,7 @@ function alertsBox() {
 }
 function drawAlertsRow(b) {
   const on = alertsOn();
-  b.title = on ? tx("Alerts: on for this computer") : tx("Alerts: off for this computer");
+  b.title = on ? tx("Alerts: on for this device") : tx("Alerts: off for this device");
   b.querySelector(".icon").replaceWith(icon(on ? "bell" : "belloff"));
   // «on» and «off» are said of the alerts (plural where the language has it).
   b.querySelector(".ib-foot-value").textContent = on ? tx("on") : tx("off");
@@ -329,7 +329,7 @@ function alertsButton() {
 }
 function drawBell(b) {
   const on = alertsOn();
-  const label = on ? tx("Alerts: on for this computer") : tx("Alerts: off for this computer");
+  const label = on ? tx("Alerts: on for this device") : tx("Alerts: off for this device");
   b.classList.toggle("on", on);
   b.setAttribute("aria-label", label);
   b.title = label;

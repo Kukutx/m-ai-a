@@ -125,12 +125,12 @@ async function siteName(page) {
 async function turnOn(page) {
   await page.goto("/admin/#/inbox?tab=waiting");
   const bell = page.locator("section.page:not(.pending) .ib-bell");
-  await expect(bell).toHaveAttribute("aria-label", "Alerts: off for this computer");
+  await expect(bell).toHaveAttribute("aria-label", "Alerts: off for this device");
   await bell.click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Turn on notifications on this computer" }).click();
-  await expect(dialog.getByText("Notifications are on for this computer.")).toBeVisible();
-  await expect(bell).toHaveAttribute("aria-label", "Alerts: on for this computer");
+  await dialog.getByRole("button", { name: "Turn on notifications", exact: true }).click();
+  await expect(dialog.getByText("Notifications are on for this device.")).toBeVisible();
+  await expect(bell).toHaveAttribute("aria-label", "Alerts: on for this device");
   return dialog;
 }
 
@@ -230,13 +230,13 @@ test("1.0.54's «Browser notification» does not turn alerts on for whoever sign
   });
   await signInAs(page, "agent");
   await page.goto("/admin/#/inbox?tab=waiting");
-  await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: off for this computer");
+  await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: off for this device");
   await expect(page.locator("section.page:not(.pending) .ib-alerts-offer")).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("m-ai-a-admin-inbox-alerts")))).toEqual({ sound: true });
   // On with the person's own click; the browser's permission, given before, is not asked again.
   await turnOn(page);
   await page.reload();
-  await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: on for this computer");
+  await expect(page.locator("section.page:not(.pending) .ib-bell")).toHaveAttribute("aria-label", "Alerts: on for this device");
 });
 
 /** A console user of another role and their sign-in, without opening a page (as signInAs makes them). */
@@ -272,7 +272,7 @@ test("someone else signed in while the browser asked for permission: nothing is 
   await signInAs(page, "agent");
   await page.goto("/admin/#/inbox?tab=waiting");
   await page.locator("section.page:not(.pending) .ib-bell").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Turn on notifications on this computer" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Turn on notifications", exact: true }).click();
   // Meanwhile another person signs in in this page.
   const other = await anotherPerson(page, "agent");
   await page.evaluate(async (token) => {
@@ -405,7 +405,7 @@ test("a test that does not reach the computer says so, and shows nothing in its 
   await signInAs(page, "agent");
   const dialog = await turnOn(page);
   await dialog.getByRole("button", { name: "Send a test" }).click();
-  await expect(dialog.getByRole("status")).toHaveText(/^The test did not reach this computer: the server could not hand it to the browser's notification service/);
+  await expect(dialog.getByRole("status")).toHaveText(/^The test did not reach this device: the server could not hand it to the browser's notification service/);
   expect(await notifications(page)).toEqual([]);
 });
 

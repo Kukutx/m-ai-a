@@ -175,7 +175,7 @@
   "Set up an assistant": "Configura un assistente",
   "the account has no credit left": "il credito dell'account è esaurito",
   "With the console closed, nobody gets alerts of new requests": "Con la console chiusa nessuno riceve avvisi di nuove richieste",
-  "Those who answer can turn them on from their computer; or check the office e-mail in Operator hours.": "Chi risponde può attivarli dal proprio computer; oppure controlla l'e-mail in Orari degli operatori.",
+  "Those who answer can turn them on from their device; or check the office e-mail in Operator hours.": "Chi risponde può attivarli dal proprio dispositivo; oppure controlla l'e-mail in Orari degli operatori.",
   "The assistant does not use it until an Owner or Admin approves it.": "L'assistente non lo usa finché un Proprietario o un Amministratore non lo approva.",
   "The assistant does not use them until an Owner or Admin approves them.": "L'assistente non li usa finché un Proprietario o un Amministratore non li approva.",
   "The client secret of single sign-on cannot be read (nobody can sign in with it)": "Il segreto client del single sign-on non è leggibile (nessuno può accedere con il single sign-on)",
