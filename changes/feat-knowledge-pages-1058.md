@@ -50,7 +50,7 @@
 ### Fixes
 
 - **Knowledge: `robots.txt` is read as the standard says** (RFC 9309): a group counts only when it names this crawler
-  whole, not the start of its name, and a site whose file is over 512 KiB is read, following it up to there (before, it could not be read at all).
+  whole, not the start of its name, and a file over 512 KiB is followed up to there instead of being taken as missing.
 - **Knowledge: a source whose address or reading settings are changed is read again by itself**, once, also when it is
   changed while a read is running (then right after it). Before, the answers stayed on the old pages until the next
   scheduled sync, or for good without a schedule. The old documents answer until the new read ends well. API: `reread` in

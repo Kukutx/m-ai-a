@@ -66,7 +66,7 @@ A question is searched by keywords and, with an embeddings model, by meaning; th
 
 It opens up to 20 pages (10 of a sitemap), sends at most 60 requests, redirects and sitemap files included, and answers within 45 seconds with what it knows by then, so its figures are what it saw and not a promise. It needs `knowledge:write`, up to 5 checks a minute per tenant (`429 rate_limited`), and is recorded in the audit log as `sources.test`.
 
-**robots.txt.** A website is read as its `robots.txt` says to this crawler: the groups that name its product token (`m-ai-a`, or the first word of [`FETCH_USER_AGENT`](configuration.md)), whole and in any case (1.0.59: before, a group naming the start of it counted too), else those for `*`. A file over 512 KiB is read up to there (1.0.59; before, its site could not be read at all). While it answers a server error, or sends to an address this server does not call, the rules are unknown and no page is read.
+**robots.txt.** A website is read as its `robots.txt` says to this crawler: the groups that name its product token (`m-ai-a`, or the first word of [`FETCH_USER_AGENT`](configuration.md)), whole and in any case (1.0.59: before, a group naming the start of it counted too), else those for `*`. A file over 512 KiB is read up to there (1.0.59; before, it counted as missing). While it answers a server error, or sends to an address this server does not call, the rules are unknown and no page is read.
 
 ## Sitemap, llms.txt and website sources
 
