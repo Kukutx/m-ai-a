@@ -1424,6 +1424,25 @@ describe("a person on the team", () => {
     await vi.waitFor(() => expect(s.chat.messages.at(-1)).toMatchObject({ role: "notice", content: T.backToAssistant }));
   });
 
+  it("two messages alike on their way: the echo of the second, taken for the first, goes to the second once that is answered (1.0.58)", async () => {
+    const s = setup();
+    await s.chat.human.request();
+    s.conversation.push(cev("conversation.updated", { conversation: conv({ mode: "human", agentName: "Maria" }) }));
+    const sent = [deferred<Message>(), deferred<Message>()];
+    for (const d of sent) s.client.sendMessage.mockReturnValueOnce(d.promise);
+    const sending = sent.map(() => s.chat.send("ok"));
+    await vi.waitFor(() => expect(s.client.sendMessage).toHaveBeenCalledTimes(2));
+    const ids = () => s.chat.messages.filter((m) => m.role === "user").map((m) => m.id);
+    s.conversation.push(cev("message.created", { message: msg({ id: "msg_second", role: "user", content: "ok" }) }));
+    expect(ids()).toEqual(["msg_second", null]);
+    sent[1]!.resolve(msg({ id: "msg_second", role: "user", content: "ok" }));
+    await sending[1];
+    expect(ids()).toEqual([null, "msg_second"]);
+    sent[0]!.resolve(msg({ id: "msg_first", role: "user", content: "ok" }));
+    await sending[0];
+    expect(ids()).toEqual(["msg_first", "msg_second"]);
+  });
+
   it("the request is closed before anyone wrote: no longer waiting, and the visitor is told", async () => {
     const s = setup();
     await s.chat.human.request();
