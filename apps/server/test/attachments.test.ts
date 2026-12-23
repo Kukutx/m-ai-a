@@ -20,6 +20,7 @@ import { toOpenAIMessages } from "../src/models/openaiCompatible.js";
 import { ModelRegistry, withoutImages } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { withoutThreads } from "./noThreads.js";
 
 const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
 // The least a JPEG that draws a picture has (1.0.50 refuses one without a frame and a scan): JFIF, a 1×1 frame, a scan.
@@ -140,6 +141,19 @@ describe("attachments (unit)", () => {
     already.abort();
     await expect(parseInWorker("pdf", pdf, visitor, already.signal)).rejects.toThrow(/cancelled/);
   }, 60_000);
+
+  it("says a busy server is busy, not the visitor too quick; a file for a person is taken without its text", async () => {
+    const pdf = new Uint8Array(readFileSync(new URL("./fixtures/returns.pdf", import.meta.url)));
+    const read = (o: { textOptional?: boolean; signal?: AbortSignal } = {}) =>
+      readFileText(pdf, { name: "resi.pdf", contentType: "application/pdf", ...o }).catch((e: unknown) => e as Error);
+    await withoutThreads(async () => {
+      expect(await read()).toMatchObject({ code: "busy", status: 429, retryAfterSeconds: 30 });
+      expect(await read({ textOptional: true })).toEqual({ mediaType: "application/pdf", text: "", truncated: false });
+      // Who left meanwhile gets nothing stored.
+      expect(await read({ textOptional: true, signal: AbortSignal.abort() })).toBeInstanceOf(Error);
+    });
+    expect(await read()).toMatchObject({ text: expect.stringMatching(/\S/) });
+  });
 
   it("reads a visitor's text file in the charset its upload declares", async () => {
     const gbk = Uint8Array.from([0xc4, 0xe3, 0xba, 0xc3]);

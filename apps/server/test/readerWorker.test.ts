@@ -1,11 +1,10 @@
 /** Texts are read in a worker, with a time limit. */
 import { readFileSync } from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import type * as Threads from "node:worker_threads";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DocumentReadError, extractDocument, readLlmsTxt } from "../src/knowledge/extract.js";
 import { KNOWLEDGE_LIMITS, type ParseLimits, readInWorker } from "../src/knowledge/parse.js";
+import { withoutThreads } from "./noThreads.js";
 
 const visitor: ParseLimits = { ...KNOWLEDGE_LIMITS, timeoutMs: 20_000, partial: true, lane: "visitor" };
 /** A register of 24,000 entries, in one table. */
@@ -82,25 +81,10 @@ describe("the reader's worker", () => {
   it("says the server is busy when no thread starts, and reads the next text", async () => {
     // No reader is running any more: a new one must start.
     expect(await refusal(readPage({ ...visitor, timeoutMs: 1 }))).toBeInstanceOf(DocumentReadError);
-    const threads = createRequire(import.meta.url)("node:worker_threads") as typeof Threads;
-    const { Worker } = threads;
-    const use = (w: unknown) => {
-      Object.assign(threads, { Worker: w });
-      syncBuiltinESMExports();
-    };
     const pdf = () => extractDocument(readFileSync(new URL("./fixtures/returns.pdf", import.meta.url)), { contentType: "application/pdf", name: "resi.pdf", limits: visitor });
-    use(
-      class {
-        constructor() {
-          throw new Error("no thread");
-        }
-      },
-    );
-    try {
+    await withoutThreads(async () => {
       for (const read of [() => readText("nota"), pdf]) expect(await refusal(read())).toMatchObject({ message: expect.stringContaining("busy"), retryable: true });
-    } finally {
-      use(Worker);
-    }
+    });
     expect((await readText("dopo")).text).toBe("dopo");
     expect((await pdf()).text).not.toBe("");
   });
