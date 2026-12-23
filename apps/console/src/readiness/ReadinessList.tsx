@@ -54,18 +54,22 @@ function useRefreshReadiness() {
   return () => client.invalidateQueries({ queryKey: key("readiness") });
 }
 
-type Tone = "success" | "attention" | "warning";
+type Tone = "success" | "attention" | "warning" | "neutral";
 const STATE: Record<string, [Tone, string]> = {
   ok: ["success", msg("Done")],
   confirmed: ["success", msg("Confirmed")],
   blocking: ["attention", msg("To do")],
   advice: ["warning", msg("Advice")],
+  later: ["neutral", msg("For later")],
 };
 
 /** The list of one widget's items, with its summary line. */
 export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) {
   const { t, plural } = useI18n();
   const advice = r.open.advice ? t("Advice to consider: {0}.", r.open.advice) : null;
+  // What nothing waits for (ReadinessItem.later): under its own words after the list, never among the things to do.
+  const later = r.items.filter((item) => item.later);
+  const laterId = React.useId();
   return (
     <section aria-label={t("Readiness check")} className="flex flex-col gap-3">
       <p className={r.ready ? "text-sm text-success" : "text-sm text-attention"}>
@@ -74,12 +78,26 @@ export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) 
         </strong>
         {advice ? <span className="text-muted-foreground"> {advice}</span> : null}
       </p>
-      {/* From the phone's width up, the states are one column: every title starts at the same place. */}
-      <ul className="flex flex-col divide-y rounded-lg border bg-card sm:grid sm:grid-cols-[auto_1fr]">
-        {r.items.map((item) => (
-          <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
-        ))}
-      </ul>
+      {/* From the phone's width up, the states are one column, in both lists: every title starts at the same place. */}
+      <div className="flex flex-col gap-y-3 sm:grid sm:grid-cols-[auto_1fr]">
+        <ul className="flex flex-col divide-y rounded-lg border bg-card sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+          {r.items.map((item) => (item.later ? null : <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />))}
+        </ul>
+        {later.length ? (
+          <div role="group" aria-labelledby={laterId} className="mt-1 flex flex-col gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+            <p id={laterId} className="sm:col-span-2">
+              {/* One step smaller than a widget's name: in the overview's dialog the group stands between two of them. */}
+              <strong className="text-sm font-semibold text-heading">{t("When you sign the contract")}</strong>
+            </p>
+            <p className="text-sm text-muted-foreground sm:col-span-2">{t("For the contract's documents: the chat works without it.")}</p>
+            <ul className="mt-1 flex flex-col divide-y rounded-lg border bg-card sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+              {later.map((item) => (
+                <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -89,7 +107,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   const { can } = useSession();
   const installation = useInstallation().data;
   const refresh = useRefreshReadiness();
-  const [tone, label] = STATE[item.state === "todo" ? item.severity : item.state] ?? ["warning", item.state];
+  const [tone, label] = STATE[item.state === "todo" ? (item.later ? "later" : item.severity) : item.state] ?? ["warning", item.state];
   const c = item.confirmation;
   const canWrite = can("config:write");
   const [confirming, setConfirming] = React.useState(false);
@@ -97,6 +115,8 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   const [failed, setFailed] = React.useState<unknown>(null);
   const [moved, setMoved] = React.useState(false);
   const page = item.fix?.page;
+  // What to note is said while it is asked, here and in the dialog, not under a confirmation.
+  const found = item.id === "privacy_review" && item.state === "confirmed" ? "" : describeItem({ t, plural, lang }, installation, item);
 
   const withdraw = async () => {
     setWithdrawing(true);
@@ -127,12 +147,21 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
           {/* Kept on one line: the dot never ends a line on its own. */}
           {item.manual ? <span className="text-sm whitespace-nowrap text-muted-foreground"> · {t("decided by a person")}</span> : null}
         </p>
-        <p className="text-sm" dir="auto">
-          {describeItem({ t, plural, lang }, installation, item)}
-        </p>
+        {/* A long web address or name in these lines wraps: on a phone it was cut at the card's edge. */}
+        {found ? (
+          <p className="text-sm wrap-anywhere" dir="auto">
+            {found}
+          </p>
+        ) : null}
         {c && item.state === "confirmed" ? (
           <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
-            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.scope === "tenant" ? t("Applies to every widget.") : null, c.note)}
+            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Something in the chat has changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null)}
+          </p>
+        ) : null}
+        {/* The person's own words, apart from the console's. */}
+        {c?.note && item.state === "confirmed" ? (
+          <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+            {t("Note: {0}", c.note)}
           </p>
         ) : null}
         {c?.outdated && item.state === "todo" ? (
@@ -164,6 +193,12 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
               {item.manual ? t("Confirm…") : t("Confirm as intended…")}
             </Button>
           ) : null}
+          {/* Confirmed, and what it covered has changed since (one for later stays confirmed): given again in place, with its note. */}
+          {canWrite && c?.outdated && item.state === "confirmed" && item.fingerprint ? (
+            <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
+              {t("Update the confirmation…")}
+            </Button>
+          ) : null}
           {canWrite && c && item.state === "confirmed" ? (
             <Button variant="outline" size="sm" onClick={() => void withdraw()} disabled={withdrawing}>
               {withdrawing ? <Spinner /> : null}
@@ -183,13 +218,17 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
   const installation = useInstallation().data;
   const refresh = useRefreshReadiness();
   const id = React.useId();
-  const [note, setNote] = React.useState(item.confirmation?.note ?? "");
+  // The saved note the dialog starts from: `item` follows the list, which is read again while this is open.
+  const [saved] = React.useState(item.confirmation?.note ?? "");
+  const [note, setNote] = React.useState(saved);
   // What the person reads: the confirmation covers this (its fingerprint), never what was saved meanwhile.
   const [shown, setShown] = React.useState(item);
   const [changed, setChanged] = React.useState(false);
+  // Someone else's note since this opened: confirming replaces it, so it is read first.
+  const theirs = shown.confirmation?.note && shown.confirmation.note !== saved ? shown.confirmation : null;
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState<unknown>(null);
-  const guard = useUnsavedGuard(note !== (item.confirmation?.note ?? ""));
+  const guard = useUnsavedGuard(note !== saved);
   // While the confirmation is on its way, the dialog stays: it would be recorded all the same.
   const close = () => (busy ? undefined : guard.leave(onClose));
 
@@ -250,9 +289,16 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           </p>
           <div aria-live="polite" className="empty:hidden">
             {changed ? (
-              <Alert ref={intoView}>
+              <Alert key={shown.fingerprint} ref={intoView}>
                 <Info />
-                <AlertDescription>{t("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")}</AlertDescription>
+                <AlertDescription>
+                  <p>{t("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")}</p>
+                  {theirs ? (
+                    <p className="wrap-anywhere" dir="auto">
+                      {t("Note saved meanwhile by {0} on {1}: {2}", theirs.by ?? "—", dateTime(lang, theirs.at), theirs.note)}
+                    </p>
+                  ) : null}
+                </AlertDescription>
               </Alert>
             ) : null}
             {failed ? (
