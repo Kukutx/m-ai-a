@@ -8,8 +8,11 @@
 - **Overview and Conversations keep up by themselves.** Overview's figures, its chart and «Needs attention» change in their
   place. New conversations come in at the top of the list; to someone further down, or at a row, a button says how many
   there are («1 new conversation ↑») and nothing moves until it is pressed. Filters, selection and focus stay.
+- **Nothing changes by itself while a dialog is open or the console asks whether to leave what is written**; what came
+  meanwhile is there as soon as the person goes on.
 - **Fewer requests to the server.** While the console's stream is open, the Inbox checks about once a minute instead of every
   8 seconds; several requests that come together are read at once; open tabs ask for the shared number once.
+- The new console's preview reads its Overview again each minute and when the window is looked at again.
 - API: the events of `GET /v1/admin/conversations/events` say in `request` whether the request itself changed (asked for,
   taken over, closed) or only a message was written.
 

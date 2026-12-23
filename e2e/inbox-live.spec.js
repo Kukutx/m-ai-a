@@ -185,6 +185,18 @@ test("a message alone brings its request to the top of those in progress, and as
   expect(asked.since(at)).toEqual({});
 });
 
+test("a request made before writing anything gets its title from what the person writes next, which no event tells of", async ({ page, request }) => {
+  await signInAs(page, "agent");
+  await inboxOpen(page);
+  const v = await visitor(request);
+  await v.asks();
+  const title = row(page, v.id).locator(".ib-title");
+  await expect(title).toBeVisible({ timeout: SOON });
+  await expect(title).not.toHaveText("Vorrei la carta d'identità");
+  await withTestDatabase((sql) => sql`UPDATE conversations SET title = ${"Vorrei la carta d'identità"} WHERE id = ${v.id}`);
+  await expect(title).toHaveText("Vorrei la carta d'identità", { timeout: 12_000 });
+});
+
 test("the events of an older server, which do not say what changed, are read as a change of the request", async ({ page }) => {
   await signInAs(page, "agent");
   let n = 0;

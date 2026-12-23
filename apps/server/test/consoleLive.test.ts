@@ -281,6 +281,16 @@ describe("a page that keeps up by itself", () => {
     event("conv_A");
     await pass(1000);
     expect(p.rounds).toHaveLength(4);
+
+    // Left for another page: once drawn, that one follows.
+    goTo("#/conversations");
+    p.root.isConnected = false;
+    const next = page();
+    await pass(3000);
+    event("conv_A");
+    await pass(400);
+    expect(next.rounds).toHaveLength(1);
+    expect(p.rounds).toHaveLength(4);
   });
 
   it("asks nothing once the sign-in ended, and goes on after it", async () => {
