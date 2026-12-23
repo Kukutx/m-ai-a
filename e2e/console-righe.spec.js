@@ -1751,7 +1751,7 @@ test.describe("on a touch screen", () => {
         await expect(row).toBeVisible();
         const at = await row.evaluate((tr) => {
           const card = tr.closest(".card");
-          // Only what stands beside the buttons: since 1.0.58 the tools are on a line of their own, under them.
+          // Only what stands beside the buttons: the tools are on a line of their own, under them.
           const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect();
           const beside = [...tr.querySelectorAll("code")].flatMap((c) => [...c.getClientRects()]).filter((r) => r.top < pinned.bottom && r.bottom > pinned.top);
           // A name breaks after its «_»: a piece of it («appuntamento_») drawn on two lines though it fits its column is a cut.
