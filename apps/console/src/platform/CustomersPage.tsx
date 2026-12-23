@@ -38,6 +38,12 @@ interface CustomerPage {
 }
 
 const PAGE = 50;
+/** What the server is asked for each state the badge can say. */
+const STATE_QUERY: Record<CustomerStatus, Record<string, string>> = {
+  activating: { status: "active", ownerInvitation: "open" },
+  active: { status: "active", ownerInvitation: "none" },
+  suspended: { status: "suspended" },
+};
 
 export function CustomersPage() {
   const i18n = useI18n();
@@ -52,7 +58,7 @@ export function CustomersPage() {
         health: "true",
         limit: String(PAGE),
         ...(search.q ? { q: search.q } : {}),
-        ...(search.status ? { status: search.status } : {}),
+        ...(search.status ? STATE_QUERY[search.status] : {}),
         ...(search.management ? { management: search.management } : {}),
       });
       if (pageParam) q.set("cursor", pageParam);
@@ -74,6 +80,7 @@ export function CustomersPage() {
       value: search.status ?? "",
       options: [
         ["", t("All")],
+        ["activating", t("Being activated")],
         ["active", t("Active")],
         ["suspended", t("Suspended")],
       ],

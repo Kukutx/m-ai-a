@@ -13,7 +13,7 @@ import { issueLink } from "../auth/links.js";
 import type { Sql } from "../db/pool.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { iso, isoOrNull } from "../lib/time.js";
-import { insertTenant, type TenantRow } from "./tenants.js";
+import { cameIn, insertTenant, invitationOpen, type TenantRow } from "./tenants.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 type InTx = import("postgres").TransactionSql<{}>;
@@ -30,16 +30,13 @@ interface InvitationRow {
   expired: boolean;
 }
 
-/** A person (alias `u`) who has, or had, a way into the console: an invitation nobody took up is one who has none. */
-const cameIn = (sql: Tx, u: string) => sql`(${sql(u)}.password_hash IS NOT NULL OR ${sql(u)}.oidc_subject IS NOT NULL OR ${sql(u)}.last_login_at IS NOT NULL)`;
-
-/** The open invitations of these organizations: the owner invited has not come in and is not disabled. */
+/** The open invitations of these organizations (invitationOpen). */
 export async function openInvitations(sql: Tx, tenantIds: readonly string[]): Promise<Map<string, InvitationRow>> {
   if (!tenantIds.length) return new Map();
   const rows = await sql<InvitationRow[]>`
     SELECT i.*, u.email, u.name, i.expires_at <= now() AS expired
     FROM tenant_owner_invitations i JOIN console_users u ON u.tenant_id = i.tenant_id AND u.id = i.user_id
-    WHERE i.tenant_id = ANY(${tenantIds as string[]}) AND NOT u.disabled AND NOT ${cameIn(sql, "u")}`;
+    WHERE i.tenant_id = ANY(${tenantIds as string[]}) AND ${invitationOpen(sql, "u")}`;
   return new Map(rows.map((r) => [r.tenant_id, r]));
 }
 

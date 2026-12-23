@@ -37,6 +37,8 @@ const ListQuery = z.object({
   q: z.string().max(200).optional(),
   /** How the provider looks after them: managed for them, or their state only. */
   management: TenantManagement.optional(),
+  /** 1.0.59: `open`, only those whose first owner was invited and has not come in; `none`, only the others. */
+  ownerInvitation: z.enum(["open", "none"]).optional(),
 }).extend(TenantHealthQuery.shape);
 
 /** A customer, never the platform organization (which answers as if it did not exist). */

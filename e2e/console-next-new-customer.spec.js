@@ -192,6 +192,8 @@ for (const [device, way] of [[LAPTOP, WAYS[0]], [PHONE, WAYS[1]], ...(SHOTS ? [[
     provider.setDefaultTimeout(20_000);
     const page = await provider.newPage();
     const op = await operator(page, request);
+    // Customers of this name whose owner is already in, from the cases before.
+    const [{ earlier }] = await db((sql) => sql`SELECT count(*)::int AS earlier FROM tenants WHERE name = ${organisation}`);
     await shot(page, "clienti");
 
     await page.getByRole("button", { name: "Nuovo cliente" }).first().click();
@@ -209,11 +211,19 @@ for (const [device, way] of [[LAPTOP, WAYS[0]], [PHONE, WAYS[1]], ...(SHOTS ? [[
     await expect(heading(page, organisation)).toBeVisible();
     await expect(page.getByText(`Invito inviato a Marta Conti (${email})`)).toBeVisible();
     await expect(page.getByRole("button", { name: "Invia di nuovo" })).toBeVisible();
+    // Not «Attivo» yet, in green, beside a notice that waits for the owner.
+    await expect(page.getByText("In attivazione", { exact: true })).toBeVisible();
+    await expect(page.getByText("Attivo", { exact: true })).toHaveCount(0);
     await shot(page, "cliente-in-attesa");
     expect(await page.content()).not.toMatch(/ga_admin_|set-password\?token/);
     await page.goto("/console/platform");
     await expect(page.getByText("In attesa del primo proprietario").first()).toBeVisible();
+    await expect(page.getByRole("main").locator('[data-slot="badge"]', { hasText: "In attivazione" }).first()).toBeVisible();
     await shot(page, "elenco-in-attesa");
+    await page.goto("/console/platform?status=active");
+    await expect(page.getByRole("link", { name: "La mia organizzazione" })).toBeVisible();
+    await expect(page.getByRole("link", { name: organisation })).toHaveCount(earlier);
+    await page.goto("/console/platform?status=activating");
     await page.getByRole("link", { name: organisation }).first().click();
 
     const link = await mailedLink(email);
@@ -265,6 +275,7 @@ for (const [device, way] of [[LAPTOP, WAYS[0]], [PHONE, WAYS[1]], ...(SHOTS ? [[
     // The provider sees that the invitation was taken up.
     await again(page, organisation);
     await expect(page.getByText(`Invito inviato a Marta Conti`)).toHaveCount(0);
+    await expect(page.getByText("Attivo", { exact: true })).toBeVisible();
     await shot(page, "cliente-accettato");
 
     // Quick setup with the customer's website, and the chat on the sample page.

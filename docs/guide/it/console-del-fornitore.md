@@ -31,10 +31,11 @@ fondo al menu trovi il tuo nome e il tuo ruolo, con **Esci**.
 Tutte le organizzazioni che servi, 50 alla volta (**Mostra altri** per le successive). Di norma le vedi come schede,
 in due colonne: **Gestito da noi** e **Solo stato** (vedi [Gestito da noi o solo stato](#gestito-da-noi-o-solo-stato));
 con **Elenco**, accanto al titolo (su un telefono tra i filtri), le vedi in una tabella. Puoi cercare per nome,
-mostrare solo quelle attive o sospese e solo quelle gestite da noi o di cui vediamo solo lo stato. Ogni scheda, e ogni
+mostrare solo quelle in attivazione, attive o sospese e solo quelle gestite da noi o di cui vediamo solo lo stato. Ogni scheda, e ogni
 riga dell'elenco, riporta:
 
-- **Stato**: attivo, sospeso (con il motivo, se indicato) o eliminazione programmata.
+- **Stato**: in attivazione (finché il primo proprietario invitato non è entrato), attivo, sospeso (con il motivo, se
+  indicato) o eliminazione programmata.
 - **Ultima attività**: l'ultima conversazione e l'ultimo accesso alla console. Un cliente fermo da settimane su
   entrambi forse merita una telefonata.
 - **Ultimi 30 giorni**: conversazioni e token.

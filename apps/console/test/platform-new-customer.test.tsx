@@ -236,7 +236,9 @@ describe("a customer whose first owner has not come in", () => {
         sites: { total: 0, paused: 0, notReady: 0, blockingSteps: 0 }, tokensToday: 0, budgetUsedToday: null, sitesOverBudget: 0, failingSources: { count: 0, since: null }, handoffsWaiting: 0, computedAt: UNTIL,
       },
     });
-  const answers = (c: Customer) => api.mockImplementation(async (path: string) => (path === "/v1/platform/tenants/ten_1" ? c : { items: [c], nextCursor: null }));
+  /** The list says the invitation's state with the health only. */
+  const listed = ({ ownerInvitation: _, ...c }: Customer) => c;
+  const answers = (c: Customer) => api.mockImplementation(async (path: string) => (path === "/v1/platform/tenants/ten_1" ? c : { items: [listed(c)], nextCursor: null }));
 
   it("reads «waiting» in the list, not «all in order»", async () => {
     answers(open("pending"));
@@ -244,6 +246,44 @@ describe("a customer whose first owner has not come in", () => {
     await screen.findAllByText("Example Org");
     expect(screen.getAllByText("Waiting for the first owner").length).toBeGreaterThan(0);
     expect(screen.queryAllByText(/^All in order/)).toEqual([]);
+  });
+
+  it.each(["pending", "not_sent", "expired"] as const)("is «being activated», never «active»: %s", async (state) => {
+    answers(open(state));
+    show(<CustomersPage />);
+    await screen.findAllByText("Example Org");
+    // The badge, not the filter's choices.
+    const badge = { ignore: "option" };
+    expect(screen.getAllByText("Being activated", badge).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText("Active", badge)).toEqual([]);
+    cleanup();
+    show(<CustomerPage />, "/console/platform/customers/ten_1/overview");
+    await screen.findByText("Being activated");
+    expect(screen.queryAllByText("Active")).toEqual([]);
+  });
+
+  it("reads «suspended» or «deletion» first, and «active» once the owner is in", async () => {
+    answers({ ...open("pending"), status: "suspended", suspendedAt: UNTIL });
+    show(<CustomerPage />, "/console/platform/customers/ten_1/overview");
+    await screen.findByText("Suspended");
+    expect(screen.queryAllByText("Being activated")).toEqual([]);
+    cleanup();
+    answers({ ...open(null), ownerInvitation: undefined });
+    show(<CustomerPage />, "/console/platform/customers/ten_1/overview");
+    await screen.findByText("Active");
+    expect(screen.queryAllByText("Being activated")).toEqual([]);
+  });
+
+  it.each([
+    ["activating", "status=active&ownerInvitation=open"],
+    ["active", "status=active&ownerInvitation=none"],
+    ["suspended", "status=suspended"],
+  ])("the state filter asks the server for what the badge says: %s", async (state, query) => {
+    api.mockResolvedValue({ items: [], nextCursor: null });
+    show(<CustomersPage />, `/console/platform?status=${state}`);
+    await screen.findByText("No customer matches");
+    const asked = new URLSearchParams(String(api.mock.calls[0]![0]).split("?")[1]);
+    expect(new URLSearchParams([...asked].filter(([k]) => k === "status" || k === "ownerInvitation")).toString()).toBe(query);
   });
 
   it("says it once on its own page, in the notice with what to do", async () => {

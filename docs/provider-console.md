@@ -152,7 +152,7 @@ organisation already stores, computed when asked (`computedAt`), never kept.
 | `lastConversationAt` | The latest change of any of its conversations. |
 | `lastSignInAt` | The latest console sign-in of any of its people. |
 | `people` | `active`: people who can sign in (not disabled). `owners`: of them, owners. `ownersWithoutSecondFactor`: owners who sign in with a password and have neither an authenticator app nor a passkey. An owner who signs in through single sign-on gets the second factor from the organisation's identity provider and is not counted. |
-| `ownerInvitation` | Its first owner's invitation while nobody took it up (1.0.59): `pending`, `not_sent` (the e-mail failed) or `expired`; `null` when none is open. |
+| `ownerInvitation` | Its first owner's invitation while nobody took it up (1.0.59): `pending`, `not_sent` (the e-mail failed) or `expired`; `null` when none is open. While one is open an active customer reads «Being activated», not «Active»: only shown so, `status` stays `active`; `?ownerInvitation=open` or `none` filters the list by it. |
 | `sites` | `total`, `paused`, and from each site's readiness check (as the customer's own Overview shows it) `notReady` and `blockingSteps`. A readiness that cannot be computed is logged and reads `null` (unknown), never ready. |
 | `tokensToday` | Tokens of the current UTC day from the usage ledger, deleted conversations included, as the daily budgets count them. |
 | `budgetUsedToday` | The fullest site's share of its daily budget (1 is the whole budget), `null` when no site has one. A site's budget is its own, else the organisation's, else `DEFAULT_DAILY_TOKEN_BUDGET`; 0 is no limit. |

@@ -438,7 +438,7 @@ Every error is `{ "error": { "code", "message", "requestId", "details?" } }`. `m
 
 For the provider of a multi-tenant installation: `/v1/platform/tenants` to create (with a first admin key), list with usage, rename, suspend, reactivate and delete customer organizations, and issue recovery keys, `/v1/platform/vendor` (`GET`, `PATCH`) for the [vendor settings](#vendor-settings) every tenant shows, and `/v1/platform/sign-in-page` and `/v1/platform/console-theme` (`GET`, `PATCH`, 1.0.51) for the [sign-in page and the console theme](#sign-in-page-and-console-theme), and `/v1/platform/console-frame` (`GET`, `PATCH`, 1.0.55) for the consoles' frame. See [operations.md](operations.md#tenants).
 
-`GET /v1/platform/tenants?health=true` adds `health` (TenantHealth) to each organisation of the page; `GET /v1/platform/tenants/{id}` always has it, with `siteList`. Figures only, computed for the page asked: [provider-console.md](provider-console.md#health).
+`GET /v1/platform/tenants?health=true` adds `health` (TenantHealth) to each organisation of the page; `GET /v1/platform/tenants/{id}` always has it, with `siteList`. Figures only, computed for the page asked: [provider-console.md](provider-console.md#health). `ownerInvitation=open` lists only the customers whose first owner was invited and has not come in, `none` only the others (1.0.59); `status` is not changed by it.
 
 **Who calls it (1.0.55).** The API is on with `PLATFORM_API=on`, off with `off`; unset, it is on exactly when `PLATFORM_ADMIN_TOKEN` is set, as before. Off, every `/v1/platform` route answers `404`. A call carries one of:
 

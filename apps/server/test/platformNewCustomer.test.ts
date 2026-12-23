@@ -387,6 +387,29 @@ describe.skipIf(!DB)("a new customer and its first owner's invitation (postgres)
     expect((await page(id)).ownerInvitation.status).toBe("pending");
   });
 
+  it("lists apart those whose first owner has not come in, whatever their state, and changes no state", async () => {
+    const ids = async (query: string) => (await platform(ops.token, "GET", `/tenants?limit=200&${query}`)).body.items.map((c: { id: string }) => c.id) as string[];
+    const waiting = (await create(wanted())).body.tenant.id;
+    const stopped = (await create(wanted())).body.tenant.id;
+    const expired = (await create(wanted())).body.tenant.id;
+    const withKey = (await platform(ops.token, "POST", "/tenants", { name: `Body ${++n}` }, await code(ops))).body.tenant.id;
+    await t.sql`UPDATE tenant_owner_invitations SET expires_at = now() - interval '1 hour' WHERE tenant_id = ${expired}`;
+    await t.sql`UPDATE tenants SET status = 'suspended', suspended_at = now() WHERE id = ${stopped}`;
+    const all = [waiting, stopped, expired, withKey];
+    const among = async (query: string) => (await ids(query)).filter((id) => all.includes(id)).sort();
+    expect(await among("ownerInvitation=open")).toEqual([waiting, stopped, expired].sort());
+    expect(await among("ownerInvitation=none")).toEqual([withKey]);
+    expect(await among("status=active&ownerInvitation=open")).toEqual([waiting, expired].sort());
+    // Whoever asks as before is answered as before.
+    expect(await among("status=active")).toEqual([waiting, expired, withKey].sort());
+    expect(await among("status=suspended")).toEqual([stopped]);
+    expect((await page(waiting)).status).toBe("active");
+    await setPassword(tokenIn(t.mail.sent[0]!.text));
+    expect(await among("status=active&ownerInvitation=open")).toEqual([expired]);
+    expect(await among("status=active&ownerInvitation=none")).toEqual([waiting, withKey].sort());
+    expect((await platform(ops.token, "GET", "/tenants?ownerInvitation=maybe")).status).toBe(400);
+  });
+
   it("answers whom it is for only to who may create customers", async () => {
     const body = wanted();
     const id = (await create(body)).body.tenant.id;

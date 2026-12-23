@@ -57,6 +57,11 @@ export const toTenant = (r: TenantRow): Tenant => ({
 /** A customer as the platform API answers it: the tenant and how the provider looks after it. */
 export const toPlatformTenant = (r: TenantRow): PlatformTenant => ({ ...toTenant(r), management: r.management ?? "status_only" });
 
+/** A person (alias `u`) who has, or had, a way into the console: an invitation nobody took up is one who has none. */
+export const cameIn = (sql: Tx, u: string) => sql`(${sql(u)}.password_hash IS NOT NULL OR ${sql(u)}.oidc_subject IS NOT NULL OR ${sql(u)}.last_login_at IS NOT NULL)`;
+/** The first owner invited (alias `u`, joined to tenant_owner_invitations) has not come in and is not disabled. */
+export const invitationOpen = (sql: Tx, u: string) => sql`(NOT ${sql(u)}.disabled AND NOT ${cameIn(sql, u)})`;
+
 /** Tenant columns plus 30-day usage: conversations still stored; tokens of the last 30 UTC days from the usage ledger (deleted conversations included). */
 const WITH_USAGE = (sql: Sql) => sql`
   t.*,
@@ -73,6 +78,8 @@ export async function listTenants(
     externalId?: string | undefined;
     q?: string | undefined;
     management?: TenantManagement | undefined;
+    /** `open`: only those whose first owner, invited, has not come in; `none`: only the others. */
+    ownerInvitation?: "open" | "none" | undefined;
   },
 ): Promise<{ items: TenantRow[]; nextCursor: string | null }> {
   // Tenant ids are ULIDs: id order is creation order and a stable cursor.
@@ -82,6 +89,9 @@ export async function listTenants(
       ${p.cursor ? sql`AND t.id > ${p.cursor}` : sql``}
       ${p.status ? sql`AND t.status = ${p.status}` : sql``}
       ${p.management ? sql`AND t.management = ${p.management}` : sql``}
+      ${p.ownerInvitation ? sql`AND ${p.ownerInvitation === "open" ? sql`` : sql`NOT`} EXISTS (
+        SELECT 1 FROM tenant_owner_invitations i JOIN console_users u ON u.tenant_id = i.tenant_id AND u.id = i.user_id
+        WHERE i.tenant_id = t.id AND ${invitationOpen(sql, "u")})` : sql``}
       ${p.externalId ? sql`AND t.external_id = ${p.externalId}` : sql``}
       ${p.q ? sql`AND t.name ILIKE ${`%${p.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`}` : sql``}
     ORDER BY t.id LIMIT ${p.limit + 1}`;

@@ -5,7 +5,8 @@
 export const CUSTOMER_TABS = ["overview", "people", "sites", "usage", "audit", "access", "settings"] as const;
 export type CustomerTab = (typeof CUSTOMER_TABS)[number];
 
-export const CUSTOMER_STATUSES = ["active", "suspended"] as const;
+/** As the state badge says them: `activating` is an active one whose first owner has not come in yet, `active` the others. */
+export const CUSTOMER_STATUSES = ["activating", "active", "suspended"] as const;
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
 
 export const CUSTOMER_MANAGEMENTS = ["managed", "status_only"] as const;

@@ -54,7 +54,7 @@ export function stopped({ t, lang }: Pick<I18n, "t" | "lang">, c: Pick<Customer,
 const STACKED = "flex flex-col items-start gap-1";
 
 /**
- * Active, suspended or about to be deleted, as a badge; a suspension's reason in it when the server gives one. `stacked`,
+ * Active, being activated, suspended or about to be deleted, as a badge; a suspension's reason in it when the server gives one. `stacked`,
  * in a table's column: the badge says one word, and the reason or the deletion's day stands under it.
  */
 export function StatusBadge({ customer, stacked = false }: { customer: Customer; stacked?: boolean }) {
@@ -86,6 +86,14 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
       </span>
     );
   }
+  // Its first owner, invited, has not come in yet (the list says it with the health only): not «active» for whoever reads.
+  if (customer.ownerInvitation ?? customer.health?.ownerInvitation)
+    return (
+      <Badge variant="warning">
+        <BadgeDot />
+        {t("Being activated")}
+      </Badge>
+    );
   return (
     <Badge variant="success">
       <BadgeDot />
