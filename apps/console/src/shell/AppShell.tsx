@@ -126,7 +126,7 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   return (
     // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
     // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it.
-    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2.5" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)] [--words-room:calc(var(--sidebar-usual)-(--spacing(17.75)))]"}`}>
+    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)] [--words-room:calc(var(--sidebar-usual)-(--spacing(17.75)))]"}`}>
       <BrandMark sources={brandMarks(me.brand)} className={compact ? "size-6.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
         <span
@@ -164,8 +164,8 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
     <header className={frame ? `${PHONE_BAR} cf-phone-bar` : PHONE_BAR}>
       {/* Both buttons are as large as a finger needs on a touch screen; the blank around their icons is taken back at
-          the bar's edges: beside the brand the focus ring needs it. */}
-      <SidebarTrigger className="pointer-coarse:-ms-1.5" aria-label={t("Open the menu")} />
+          the bar's edges, and beside the brand as far as the focus ring leaves it. */}
+      <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-0.5" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
       <UpdateInBar />
       <FrameBarLogo frame={frame} />

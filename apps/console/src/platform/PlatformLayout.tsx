@@ -213,9 +213,12 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
         <UpdateSaid />
         {/* The organisation's bar (AppShell's PhoneBar), as tall as its words need: with large text they take a line more. */}
         <header className="sticky top-0 z-20 flex min-h-14 shrink-0 items-center gap-1.5 border-b bg-card px-3 py-1 sm:px-6 side-menu:hidden">
-          <SidebarTrigger className="pointer-coarse:-ms-1.5" aria-label={t("Open the menu")} />
+          <SidebarTrigger className="pointer-coarse:-ms-1.5 pointer-coarse:-me-0.5" aria-label={t("Open the menu")} />
           <PlatformBrand me={me} compact />
-          <UpdateInBar />
+          {/* Its place is there before it: with large text the brand's words wrap for it, and the bar would grow as it comes. */}
+          <div className="-me-1.5 size-8.5 shrink-0 pointer-coarse:size-(--target-touch)">
+            <UpdateInBar />
+          </div>
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
