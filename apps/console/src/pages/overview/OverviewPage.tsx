@@ -615,10 +615,10 @@ function ModelAliases() {
               cell: (m) => (
                 <span className="flex flex-wrap gap-1.5">
                   {m.deployments.map((d) => (
-                    <Badge key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : t("not configured")}>
+                    <Badge wrap key={d.id} variant={d.available ? "success" : "neutral"} title={d.available ? t("available") : undefined}>
                       {name(d)}
                       {d.vision ? t(" · sees images") : ""}
-                      <span className="sr-only">{d.available ? `, ${t("available")}` : `, ${t("not configured")}`}</span>
+                      {d.available ? <span className="sr-only">{`, ${t("available")}`}</span> : ` · ${t("not configured")}`}
                     </Badge>
                   ))}
                 </span>

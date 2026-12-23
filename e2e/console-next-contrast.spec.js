@@ -276,7 +276,7 @@ async function* panels(page) {
   }
 }
 
-/** A page, signed in, with the console's own light, then dark, chosen, each under a light and under a dark contrast theme. */
+/** A page with the console's own light, then dark, chosen, each under a light and under a dark contrast theme. */
 async function* choices(page, path) {
   await page.mouse.move(0, 0);
   for (const own of ["light", "dark"]) {
@@ -523,8 +523,19 @@ test("a contrast theme: Overview's charts and link buttons, and a running widget
     const days = daily.map((day, i) => ({ ...day, conversations: [12, 18, 15, 22, 9, 25, 19][i % 7], handoffs: [2, 1, 3, 2, 1, 2, 3][i % 7] }));
     await route.fulfill({ response, json: { ...rest, current: { ...current, ...figures }, daily: days, attention: { ...attention, waitingHandoffs: 2 } } });
   });
+  await page.route("**/v1/admin/models", async (route) => {
+    const response = await route.fetch();
+    const either = ({ deployments: [first], ...model }) => ({ ...model, deployments: [{ ...first, available: true }, { ...first, id: "second", available: false }] });
+    await route.fulfill({ response, json: (await response.json()).map(either) });
+  });
   const main = page.locator("main");
   await signIn(page, "/console/overview");
+  // Whether a model is set up is in a word, not in its badge's colour alone, which goes in a contrast theme.
+  await page.getByText("Model types", { exact: true }).click();
+  const models = main.locator('details:has(summary:text-is("Model types")) [data-slot="badge"]').filter({ visible: true });
+  await expect(models.first()).toBeVisible();
+  const said = await models.evaluateAll((all) => all.map((el) => [...el.childNodes].filter((n) => !n.classList?.contains("sr-only")).map((n) => n.textContent).join("").includes("not configured")));
+  expect(said).toEqual(said.map((_, i) => i % 2 === 1));
   for await (const where of choices(page, "/console/overview?days=7")) {
     for (const what of await unreadDrawings(page, blank, main, [0.8, 0.03, 0])) wrong.push(`Overview, ${where}: ${what}`);
     const link = page.getByRole("link", { name: "Go to the requests" });
@@ -573,9 +584,8 @@ test("a contrast theme: a tooltip and the box of a chart's day have an edge", as
 });
 
 test("a contrast theme: an icon reads as the words beside it, and the line between two groups shows", async ({ page, context }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const blank = await reader(context);
-  await signIn(page, "/console/gallery");
   const wrong = [];
   // Everywhere an icon is in the colour of the element it is in; a chart's drawings have their own test.
   const strange = (part) =>
@@ -585,26 +595,35 @@ test("a contrast theme: an icon reads as the words beside it, and the line betwe
         .filter((icon) => getComputedStyle(icon).color !== getComputedStyle(icon.parentElement).color)
         .map((icon) => `${icon.closest("[data-slot]")?.dataset.slot}: ${icon.getAttribute("class")}`),
     );
+  // The sign-in page has a style sheet of its own, and in it the language menu's icons.
+  for await (const where of choices(page, "/console/")) {
+    await expect(page.locator('[data-variant="field"] svg').first()).toBeVisible();
+    for (const icon of await strange(page.locator("body"))) wrong.push(`the sign-in page, ${where}: ${icon} keeps a colour of its own`);
+  }
+  await signIn(page, "/console/gallery");
   for await (const { panel, where } of panels(page)) {
     for (const icon of await strange(page.locator("body"))) wrong.push(`${where}: ${icon} keeps a colour of its own`);
     const parts = panel.locator('[data-slot="separator"]');
     await parts.first().scrollIntoViewIfNeeded();
     const [across] = await against(page, blank, parts.first());
     if (Math.min(...across) < 3) wrong.push(`${where}: the line between two parts ${Math.min(...across).toFixed(1)}:1`);
-    const opener = panel.getByRole("button", { name: "DropdownMenu", exact: true });
-    await opener.focus();
-    await page.keyboard.press("Enter");
-    const menu = panel.locator('[data-slot="dropdown-menu-content"]');
-    await expect(menu).toBeVisible();
-    await menu.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
-    for (const icon of await strange(menu)) wrong.push(`${where}: in the menu ${icon} keeps a colour of its own`);
-    const icons = await against(page, blank, menu.locator("svg"));
-    const lines = await against(page, blank, menu.locator('[data-slot="dropdown-menu-separator"]'));
-    if (!icons.length || !lines.length) wrong.push(`${where}: ${icons.length} icons and ${lines.length} lines in the menu`);
-    for (const [i, points] of icons.entries()) if (Math.max(...points) < 4.5) wrong.push(`${where}: icon ${i} of the menu ${Math.max(...points).toFixed(1)}:1`);
-    for (const [i, points] of lines.entries()) if (Math.min(...points) < 3) wrong.push(`${where}: line ${i} of the menu ${Math.min(...points).toFixed(1)}:1`);
-    await page.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0);
+    // A menu with groups, and a row's, whose last entry deletes: its icon is red elsewhere.
+    for (const [name, sort] of [["DropdownMenu", '[data-slot="dropdown-menu-separator"]'], ["More actions for RowMenu", '[data-variant="destructive"] svg']]) {
+      await panel.getByRole("button", { name, exact: true }).focus();
+      await page.keyboard.press("Enter");
+      const menu = page.locator('[data-slot="dropdown-menu-content"]');
+      await expect(menu).toBeVisible();
+      await menu.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
+      await expect(menu.locator(sort).first(), name).toBeVisible();
+      for (const icon of await strange(menu)) wrong.push(`${where}: in ${name}'s menu ${icon} keeps a colour of its own`);
+      const icons = await against(page, blank, menu.locator("svg"));
+      const lines = await against(page, blank, menu.locator('[data-slot="dropdown-menu-separator"]'));
+      if (!icons.length) wrong.push(`${where}: no icon in ${name}'s menu`);
+      for (const [i, points] of icons.entries()) if (Math.max(...points) < 4.5) wrong.push(`${where}: icon ${i} of ${name}'s menu ${Math.max(...points).toFixed(1)}:1`);
+      for (const [i, points] of lines.entries()) if (Math.min(...points) < 3) wrong.push(`${where}: line ${i} of ${name}'s menu ${Math.min(...points).toFixed(1)}:1`);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+    }
   }
   expect(wrong).toEqual([]);
 });

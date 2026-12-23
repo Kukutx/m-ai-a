@@ -9,8 +9,10 @@
   «Running» or «To do» was missing and left a gap, and the password's «Show» looked the same pressed and not. Tooltips,
   menus and the box of a chart's day have a solid ground and an edge there whatever their look elsewhere.
 - **New console (preview): icons and menus read in Windows contrast themes.** Icons in menus, in the side menu and in lists to
-  choose from kept the console's grey, down to 2.3:1; now they have the colour of the words beside them. The line between
-  a menu's groups, which disappeared, shows.
+  choose from kept the console's grey or red, down to 2.3:1; now they have the colour of the words beside them. The line
+  between a menu's groups, which disappeared, shows.
+- **New console (preview): Overview says which models are not configured,** under «Model types». Only the label's colour
+  told it, which a contrast theme takes away.
 - **New console (preview): the box with a chart's day looks like tooltips and menus.** It is light in the light console and
   dark in the dark one, where it was the other way round, and the chart shows through it a little. «Resolved by the
   assistant» has no dot in it any more: the dot said it was a line of the chart, and there is none.
@@ -33,6 +35,8 @@
 - **Nuova console (anteprima): con i temi a contrasto di Windows si leggono anche le icone e i menu.** Le icone dei menu e
   degli elenchi hanno il colore delle parole accanto, e tra i gruppi di un menu si vede di nuovo la linea. Senza un tema a
   contrasto non cambia nulla.
+- **Nuova console (anteprima): in Panoramica, sotto «Tipi di modello», si legge quali modelli non sono configurati.** Prima
+  lo diceva solo il colore dell'etichetta.
 - **Nuova console (anteprima): il riquadro con i valori di un giorno del grafico è come i suggerimenti e i menu:** chiaro
   nella console chiara, scuro in quella scura. Prima era il contrario. Il punto colorato c'è solo accanto ai valori che il
   grafico disegna: «Risolte dall'assistente» non ha una linea e non lo ha più.

@@ -215,6 +215,15 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
+  /* The browser leaves a drawing's colours alone in a Windows contrast theme: the console's own light or dark ones, which
+     may be the opposite of the theme's. An icon takes the colour of the words it stands beside, in a menu, a list or a
+     button. Important, and here: a layer's important rule wins over those of the layers after it and over every rule
+     outside, so no component's or page's colour for its icons is left. The charts' drawings have theirs below. */
+  @media (forced-colors: active) {
+    svg:not([data-slot="trend-chart"] *, [data-slot="sparkline"], [data-slot="progress-ring"]) {
+      color: inherit !important;
+    }
+  }
 }
 
 /* m-ai-a: keyboard focus that reaches 3:1 on every control (WCAG 1.4.11). shadcn's focus ring is the ring
@@ -287,11 +296,7 @@
   [data-slot="separator"] {
     background-color: CanvasText;
   }
-  /* The browser leaves a drawing's colours alone: the console's own light or dark ones, which may be the opposite of the
-     contrast theme's. An icon takes the colour of the words it stands beside, in a menu, a list or a button. */
-  svg {
-    color: inherit;
-  }
+  /* A chart's drawings, whose colours the browser leaves alone too, are in the theme's text colour. */
   :is([data-slot="trend-chart"] svg, [data-slot="sparkline"], [data-slot="progress-ring"]) {
     color: CanvasText;
     text {

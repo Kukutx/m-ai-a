@@ -191,7 +191,8 @@ organisation if it works with any accent; the contrast test runs every pair with
   dashed, with its mark in the legend, while the grid is faint and solid (`packages/ui/src/styles.css`, same test). A
   new control whose state is only a fill or a colour needs the same. The browser leaves the colours of an SVG drawing
   alone: they are the console's own light or dark, which may be the opposite of the contrast theme's, so a drawing that
-  says something takes the theme's (`CanvasText`, `Canvas`), and every icon the colour of the words beside it.
+  says something takes the theme's (`CanvasText`, `Canvas`), and every icon the colour of the words beside it, whatever colour
+  a component or a page gives it. A state is in a word or a shape as well as in a colour.
 - **A trend's marks** (`TrendLegend`, `TrendChart`) say which line of the chart a name or a figure is, so a figure the
   chart does not draw has none, only the room of one: all start on one line. A mark stands with the first line of its
   name, and the legend has the card's whole width under the title (`e2e/console-next-trend.spec.js`).
