@@ -385,14 +385,15 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
   return (
     <RowActions className={ACTIONS}>
       {write ? <RowAction action="edit" name={writes} done={write.done} aria-label={actionName(write.done ?? writes, question)} onClick={write.open} /> : null}
-      {see.icon}
-      {see.rest}
       {test && !write ? <RowAction action="addToTestSet" name={tests} done={test.done} aria-label={actionName(test.done ?? tests, question)} onClick={test.open} /> : null}
       {test && write && test.done ? (
         <WrittenMark className="py-1 text-xs" data-done="" tabIndex={-1}>
           {test.done}
         </WrittenMark>
       ) : null}
+      {/* The icons after all the words, at the row's end as in the other rows. */}
+      {see.icon}
+      {see.rest}
       {/* Beside the pencil, the test set is in the menu only. */}
       <RowMenu touchOnly={!(toTest && write)} label={t("More actions for {0}", shortQuestion(question))} actions={actions} />
     </RowActions>

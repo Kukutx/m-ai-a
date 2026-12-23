@@ -259,7 +259,7 @@ describe("Conversations: a corrected reply", () => {
     await act(async () => void fireEvent.submit(document.getElementById("verify-form")!));
     const said = await screen.findByText(/^Corretta il/);
     expect(said.textContent).toMatch(/^Corretta il 22\/12\/2026, \d{2}:\d{2}$/);
-    expect(document.activeElement).toBe(said.closest("[data-done]"));
+    await waitFor(() => expect(document.activeElement).toBe(said.closest("[data-done]")));
     expect(dialog.queryByRole("button", { name: /^Correggi/ })).toBeNull();
     expect(sent.at(-1)).toMatchObject({ question: "Orari?", answer: "Dalle 9.", fromVisitor: true, origin: { messageId: "m2" } });
   });

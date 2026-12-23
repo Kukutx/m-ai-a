@@ -70,19 +70,25 @@ async function overlaps(page, window = null) {
   }, window);
 }
 
+/** A finger's target (--target-touch), as the page computes it. */
+const fingerSize = (page) =>
+  page.evaluate(() => {
+    const probe = Object.assign(document.createElement("i"), { style: "position:absolute;height:var(--target-touch)" });
+    document.body.append(probe);
+    const { height } = probe.getBoundingClientRect();
+    probe.remove();
+    return height;
+  });
+
 /**
  * The controls a finger has less than --target-touch for, across or down, counted from their middle on the screen. Left
  * out: links and disclosures written in a line of text (WCAG 2.5.8's exception), and the button inside a field.
  */
 async function tooSmall(page, window = null) {
-  return page.evaluate((window) => {
+  const need = (await fingerSize(page)) - 1;
+  return page.evaluate(([window, need]) => {
     const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch]";
     const IN_TEXT = '[data-size="inline"], [data-variant="link"], [data-variant="quiet"], [data-slot="input-group-button"], a:not([data-slot], [data-sidebar])';
-    const probe = Object.assign(document.createElement("i"), { style: "position:absolute;height:var(--target-touch)" });
-    document.body.append(probe);
-    const size = probe.getBoundingClientRect().height;
-    probe.remove();
-    const need = size - 1;
     const small = [];
     for (const el of (window ? document.querySelector(window) : document).querySelectorAll(CONTROLS)) {
       if (el.closest("[aria-hidden=true], [inert]") || el.matches(`:disabled, ${IN_TEXT}`) || !el.checkVisibility()) continue;
@@ -105,7 +111,7 @@ async function tooSmall(page, window = null) {
       if (across < need || down < need) small.push(`${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? el.id).trim().slice(0, 40)}": ${across} × ${down}`);
     }
     return small;
-  }, window);
+  }, [window, need]);
 }
 
 for (const text of [1, 1.25]) {
@@ -114,6 +120,8 @@ for (const text of [1, 1.25]) {
     if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await signIn(page, "/console/");
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    // A finger does not grow with the text: 44 px, or the control's own 2.25rem where that is more.
+    expect(await fingerSize(page)).toBe(Math.max(44, 36 * text));
 
     // The drawer, open: its entries, and the pages it opens here.
     const opener = page.getByRole("button", { name: "Open the menu" });

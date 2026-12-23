@@ -1084,12 +1084,16 @@ test.describe("Verified answers from Insights and Conversations", () => {
         const box = li.getBoundingClientRect();
         const done = [...li.querySelectorAll("button, [data-slot=written-mark]")].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
         const looks = [...li.querySelectorAll("[data-done]")].map((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).color].join(" "));
-        return { looks: [looks.length, new Set(looks).size], share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
+        const eye = li.querySelector("[data-row-action=clear]").getBoundingClientRect();
+        const words = [...li.querySelectorAll("[data-done]")].map((el) => el.getBoundingClientRect());
+        return { looks: [looks.length, new Set(looks).size], last: words.every((r) => r.right <= eye.right + 0.5 && r.top <= eye.bottom), share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
       });
       expect(seen.share, `${width} px`).toBeGreaterThan(0.45);
       expect(seen.out, `${width} px`).toBe(0);
       // Both say what is done in the same look.
       expect(seen.looks, `${width} px`).toEqual([2, 1]);
+      // The eye stands after them, at the row's end.
+      expect(seen.last, `${width} px`).toBe(true);
     }
   });
 
