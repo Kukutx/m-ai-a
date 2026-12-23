@@ -45,6 +45,8 @@ it("leaves the server its turn while it counts many addresses against long rules
   web.set("/robots.txt", `User-agent: *\n${Array.from({ length: 24_000 }, (_, i) => `Disallow: /*z${i}z`).join("\n")}`);
   const links = Array.from({ length: 3000 }, (_, i) => `/${"uffici-e-servizi-".repeat(20)}${i}`);
   web.set("/", page(links));
+  // Long enough that all of them counted in one go would show as one long wait.
+  const longer = { ...ms, all: 4000 };
   let last = performance.now();
   let longest = 0;
   const beat = setInterval(() => {
@@ -53,14 +55,14 @@ it("leaves the server its turn while it counts many addresses against long rules
   }, 20);
   const since = performance.now();
   try {
-    const r = await checkAddress("website", `${S}/`, { allowPrivate: true, ms });
+    const r = await checkAddress("website", `${S}/`, { allowPrivate: true, ms: longer });
     expect(r).toMatchObject({ problems: [], more: true });
     expect(r.pages).toBeGreaterThan(0);
   } finally {
     clearInterval(beat);
   }
-  expect(performance.now() - since).toBeLessThan(10_000);
-  expect(longest).toBeLessThan(3000);
+  expect(performance.now() - since).toBeLessThan(12_000);
+  expect(longest).toBeLessThan(1500);
 }, 120_000);
 
 it("does not wait for a page still being read when its time is over", async () => {

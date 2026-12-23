@@ -232,10 +232,12 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
 
   it("a job that cannot run yet waits a moment, with no attempt used up, while the others of its kind go on", async () => {
     let ready = false;
+    let broken = true;
     const did: unknown[] = [];
     const worker = new JobWorker(sql, createLogger("silent"), {
       ingest_source: async (job) => {
         if (job.payload.n === 0 && !ready) throw new NotYet("not yet", 5);
+        if (job.payload.n === 0 && broken) throw ((broken = false), new Error("failed once"));
         did.push(job.payload.n);
       },
     });
@@ -254,7 +256,11 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
       await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
       expect(await worker.tick()).toBe(true);
     }
+    // A failure after that is its first one: tried again.
     ready = true;
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    expect(await worker.tick()).toBe(true);
+    expect((await state(id)).status).toBe("queued");
     await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
     expect(await worker.tick()).toBe(true);
     expect(did).toEqual([1, 0]);
