@@ -3585,13 +3585,19 @@ export const BRAND_LOGO_MAX_BYTES = 200 * 1024;
 /** One line of visible text (see VisibleLine). */
 const BrandText = (max: number) => VisibleLine().min(1).max(max);
 
+/** An e-mail address after `before`: one @, and a dot inside its host. Read in one pass, however long the text. */
+const isMailbox = (value: string, before: RegExp, name: RegExp): boolean => {
+  const [user, host, ...rest] = value.replace(before, "").split("@");
+  return !rest.length && name.test(user!) && host !== undefined && /^[^\s/?#]+$/.test(host) && /.\../.test(host);
+};
+
 /**
  * A contact that looks like a link must be safe to open: https:// or mailto: (or a bare e-mail address).
  * Any other text (an office, a phone extension) is kept as plain text.
  */
 export function isSafeContact(value: string): boolean {
   if (/\s/.test(value)) return true;
-  if (/^mailto:/i.test(value)) return /^mailto:[^\s@/?#]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value);
+  if (/^mailto:/i.test(value)) return isMailbox(value, /^mailto:/i, /^[^\s/?#]+$/);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^(javascript|vbscript|data|file|blob):/i.test(value)) return true;
   return /^https:\/\//i.test(value) && isWebUrl(value);
 }
@@ -3992,7 +3998,7 @@ export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
 
 /** A security contact for security.txt (RFC 9116): an e-mail address (optionally `mailto:`) or an https:// page. */
 export const isSecurityContact = (value: string): boolean =>
-  /^(?:mailto:)?[^\s@/?#:]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
+  isMailbox(value, /^mailto:/i, /^[^\s/?#:]+$/) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
 
 /**
  * The vendor's identity and commitments, for the documents a data-protection officer or a tender asks for
