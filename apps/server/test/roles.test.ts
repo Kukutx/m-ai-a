@@ -229,7 +229,7 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
     const id = (kind: string) => ids[kind] ?? `${kind}_missing`;
     const first = rel.split("/")[1]!;
     const kind = { assistants: "assistant", widgets: "widget", sources: "source", actions: "action", playbooks: "playbook", "mcp-servers": "mcp", webhooks: "webhook", evals: "eval", "eval-runs": "evalRun", insights: "topic" }[first] ?? first;
-    let out = rel.replace("{id}", id(kind)).replace("{version}", "1");
+    let out = rel.replace("{id}", id(kind)).replace("{version}", "1").replace("{docId}", id("document"));
     if (rel.startsWith("/sources/{id}/answers")) out = rel.replace("{id}", id("answersSource"));
     if (rel === "/widgets/{id}/channel") out = `/widgets/${id("channel")}/channel`;
     const query: Record<string, string> = {
@@ -261,6 +261,7 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
     const src = await admin("POST", "/sources", { name: "Servizi", type: "manual" }, 201);
     ids.source = src.id;
     await admin("PUT", `/sources/${src.id}/documents`, { title: "Carta d'identità", content: "# Carta d'identità\n\nLa carta d'identità si richiede all'anagrafe su appuntamento." });
+    ids.document = (await sql<{ id: string }[]>`SELECT id FROM documents WHERE source_id = ${src.id}`)[0]!.id;
     ids.answersSource = (await admin("POST", "/sources", { name: "Risposte", type: "answers" }, 201)).id;
     const assistant = await admin("POST", "/assistants", { name: "Sportello", sourceIds: [src.id], queryRewrite: false, followUps: false }, 201);
     ids.assistant = assistant.id;

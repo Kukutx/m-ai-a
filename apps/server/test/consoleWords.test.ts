@@ -113,7 +113,7 @@ describe("console words", () => {
     // In English, as read.
     expect(askParts(cases[0]!.template.en, cases[0]!.values)).toEqual({
       title: 'Delete "How do I renew my ID card? | City of Example"?',
-      rest: "Answers stop using it. If it is still at its source, it may come back at a later sync.",
+      rest: "If it is still at its source, the next syncs read it again. To keep it out of the answers for good, choose «Do not use».",
     });
     expect(askParts(cases[1]!.template.en, cases[1]!.values)).toEqual({
       title: "Import the others only?",
