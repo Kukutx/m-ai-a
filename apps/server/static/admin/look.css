@@ -121,21 +121,22 @@
   [data-curtain]>.side>*{width:calc(var(--side-in) - 1px)}
   [data-curtain] :is(.nav-item>span:not(.nav-count),.nav-label,.brand-text,.who-text,.side-fold){opacity:var(--side-words,1)}
 
-  /* Folded: the icons, as high as the entries were, each group under a line; the names stay for screen readers and show
-     beside the icon (lib/tip.js). The number of requests stands on the Inbox's icon. */
+  /* Folded: the icons, as high as the entries were, and the account's picture, as high as its card, so nothing goes up or
+     down at once; each group under a line, which takes no room of its own. The names stay for screen readers and show beside
+     the icon (lib/tip.js). The number of requests stands on the Inbox's icon. */
   :root[data-side="rail"]{--side-w:var(--rail-w);--rail-in:calc(var(--rail-w) - 1px - 2 * var(--space-2))}
   [data-side="rail"] .side .nav-item{gap:0;padding-inline:calc((var(--rail-in) - 1.125rem) / 2)}
   [data-side="rail"] .side :is(.nav-item>span:not(.nav-count),.brand-text,.who-text){flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;opacity:0}
   [data-side="rail"] .side .nav-group{grid-template-columns:minmax(0,1fr)}
-  [data-side="rail"] .side .nav-group:has(>.nav-label){border-top:1px solid var(--border)}
-  [data-side="rail"] .side .nav-label{height:0;margin-bottom:calc(var(--space-2) - 1px);padding:0;overflow:hidden;opacity:0}
+  [data-side="rail"] .side .nav-group:has(>.nav-label){position:relative}
+  [data-side="rail"] .side .nav-group:has(>.nav-label)::before{content:"";position:absolute;inset:0 0 auto;border-top:1px solid var(--border)}
+  [data-side="rail"] .side .nav-label{height:0;margin-bottom:var(--space-2);padding:0;overflow:hidden;opacity:0}
   [data-side="rail"] .side .nav-count{inset-inline:calc(var(--rail-in) / 2 + 1px) auto;translate:min(0px,calc(var(--rail-in) / 2 + var(--space-2) - 1px - 100%));top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}
   [data-side="rail"] .side .account>.who{gap:0;padding-inline:calc((var(--rail-in) - 2px - 32px) / 2);border-color:transparent;background:none;box-shadow:none}
-  [data-side="rail"] .side .account>.who:hover,[data-side="rail"] .side .account[open]>.who{background:var(--menu-hover)}
-  [data-side="rail"] .side .who-text{height:0}
+  [data-side="rail"] .side .account>.who:hover>.avatar,[data-side="rail"] .side .account[open]>.who>.avatar{box-shadow:0 0 0 5px var(--menu-hover)}
   /* Away, on the picture: the word is in the name beside it. */
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar{position:relative}
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:.625rem;height:.625rem;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--menu-ground)}

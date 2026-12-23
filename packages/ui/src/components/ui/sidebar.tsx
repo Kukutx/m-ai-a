@@ -334,11 +334,28 @@ const UnfoldIcon = menuIcon("unfold")
 /** m-ai-a: the button that folds the menu to its icons and opens it again, as wide as a finger needs on a touch screen; nothing in the phone's drawer. */
 function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof SidebarMenuButton>, "tooltip" | "children">) {
   const { open, isMobile, toggleSidebar, menuId } = useSidebar()
+  // On the rail it may have a line of its own, where its list stands one under the other. That line comes, or goes, at once,
+  // while the groups' names go or come in a while: the room under the list makes up for it, and goes as they do
+  // (SidebarGroupLabel's time), so what is under the list goes straight to its new place.
+  const item = React.useRef<HTMLLIElement>(null)
+  const height = React.useRef(0)
+  React.useLayoutEffect(() => {
+    const list = item.current?.parentElement
+    if (!list) return
+    const now = list.getBoundingClientRect().height
+    const by = (height.current || now) - now
+    height.current = now
+    if (!by || matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const move = { duration: 180, easing: "cubic-bezier(0, 0, 0.2, 1)" }
+    list.animate([{ marginBlockEnd: `${by + parseFloat(getComputedStyle(list).marginBlockEnd)}px` }, { marginBlockEnd: 0 }], move)
+    // What is under the list is still over that line.
+    if (by < 0) item.current!.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], move)
+  }, [open, isMobile])
   if (isMobile) return null
   const name = open ? kitText("Collapse the menu") : kitText("Expand the menu")
   const Icon = open ? FoldIcon : UnfoldIcon
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem ref={item}>
       <SidebarMenuButton
         type="button"
         aria-label={name}
@@ -554,7 +571,7 @@ function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        "flex h-[calc(1lh+--spacing(1))] shrink-0 items-end overflow-hidden rounded-md px-2.5 py-0.5 text-2xs leading-normal font-medium tracking-wide text-muted-foreground opacity-(--menu-words,1) ring-sidebar-ring outline-hidden motion-safe:transition-[height,margin,padding,opacity] motion-safe:duration-180 motion-safe:ease-out in-data-pulling:transition-[height,margin,padding]! focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
+        "flex h-[calc(1lh+--spacing(1))] shrink-0 items-end overflow-hidden rounded-md px-2.5 py-0.5 text-2xs leading-normal font-medium tracking-wide text-muted-foreground opacity-(--menu-words,1) ring-sidebar-ring outline-hidden motion-safe:transition-[height,margin,padding,opacity] motion-safe:duration-180 motion-safe:ease-out motion-safe:in-data-pulling:transition-[height,margin,padding]! focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
         "group-data-[collapsible=icon]:mb-2 group-data-[collapsible=icon]:h-0 group-data-[collapsible=icon]:py-0 group-data-[collapsible=icon]:opacity-0",
         className
       )}
@@ -634,8 +651,8 @@ const sidebarMenuButtonVariants = cva(
         default: "",
         outline:
           "bg-background ring-1 ring-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
-        // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console.
-        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:shadow-none group-data-[collapsible=icon]:hover:bg-(--menu-hover) group-data-[collapsible=icon]:data-[state=open]:bg-(--menu-hover) group-data-[collapsible=icon]:[&>span:last-child]:h-0",
+        // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console; on the rail its picture.
+        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent! group-data-[collapsible=icon]:shadow-none",
       },
       size: {
         default: "",

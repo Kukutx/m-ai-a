@@ -2,7 +2,7 @@
 // button and with the keyboard; kept in the browser and there before the first paint; the page beside it never scrolls
 // sideways, with the installation's frame on and off.
 import { expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectNothingMoves, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
+import { CLASSIC, expectCardGoesStraight, expectNothingMoves, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
 
 const KEPT = "m-ai-a-admin-side";
 const [USUAL, NARROW, WIDE, RAIL] = [248, 210, 320, 60];
@@ -481,11 +481,63 @@ test("with the browser's text at 125 % the usual width is the smallest one: the 
   await edge(page).press("End");
   expect(Math.abs((await width(page)) - 1526 / 4)).toBeLessThanOrEqual(1);
   expect((await menuRows(page, CLASSIC)).broken).toEqual([]);
-  expect(await kept(page), "kept as at 100 %").toEqual({ width: Math.round(1526 / 4 / 1.25) });
+  expect(await kept(page), "as much wider than the usual width as at 100 %").toEqual({ width: USUAL + Math.round((1526 / 4 - USUAL) / 1.25) });
   await edge(page).press("Enter");
   expect(await width(page)).toBe(62.5);
   const [menu, count] = await Promise.all([".side-col", ".side .nav-count"].map((s) => page.locator(s).boundingBox()));
   expect(count.x + count.width, "the number, inside the rail").toBeLessThanOrEqual(menu.x + menu.width - 0.9);
+});
+
+test("with the browser's text at 125 % a narrow menu chosen at 100 % is not wider than the usual one, and nothing is kept that nobody sees", async ({ page, request }) => {
+  await setFrame(request, false);
+  await textAt(page, 1.25);
+  await signIn(page);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await edge(page).press("Home");
+  await edge(page).press("ArrowLeft");
+  expect(await kept(page), "the usual width is the smallest one here").toBeNull();
+  await page.evaluate((k) => localStorage.setItem(k, '{"width":210}'), KEPT);
+  await page.reload();
+  await expect(button(page)).toBeVisible();
+  expect(await width(page)).toBe(USUAL);
+  await edge(page).press("Home");
+  expect(await kept(page), "nothing changed on the screen").toEqual({ width: NARROW });
+  await edge(page).press("ArrowRight");
+  expect(await width(page)).toBe(USUAL + 12.5);
+  await edge(page).press("Home");
+  expect(await width(page)).toBe(USUAL);
+  expect(await kept(page), "the usual width was seen").toEqual({ width: USUAL });
+});
+
+test("a key pressed while the menu is still moving starts from the width chosen", async ({ page, request }) => {
+  await setFrame(request, false);
+  await signIn(page);
+  for (const [keys, to] of [[["ArrowRight", "ArrowRight"], 310], [["Enter", "ArrowLeft"], 290]]) {
+    await page.evaluate((k) => localStorage.setItem(k, '{"width":300,"rail":true}'), KEPT);
+    await page.reload();
+    await expect(button(page)).toBeVisible();
+    expect(await width(page)).toBe(RAIL);
+    await edge(page).evaluate((el, all) => all.forEach((key) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))), keys);
+    expect(await kept(page), keys.join()).toEqual({ width: to });
+    expect(await width(page), keys.join()).toBe(to);
+  }
+});
+
+test("folded or opened by its button, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page);
+  await width(page);
+  await expectCardGoesStraight(page, CLASSIC);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expectCardGoesStraight(page, CLASSIC);
+  // A name on two lines, and the organization under the role.
+  await withLongNames(page);
+  await page.emulateMedia({ reducedMotion: null });
+  await page.reload();
+  await expect(page.locator(CLASSIC.card)).toContainText("Unione dei Comuni della Val Lunga");
+  await width(page);
+  await expectCardGoesStraight(page, CLASSIC);
 });
 
 test("Escape gives a pull up, and the console drawn again under a held edge lets go of it", async ({ page, request }) => {

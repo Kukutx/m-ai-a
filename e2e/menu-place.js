@@ -89,6 +89,47 @@ export async function expectRowsStay(page, where, { label }) {
   await page.mouse.up();
 }
 
+/**
+ * In a menu that fills the window the account's card goes, as the menu is folded and opened, by its button and pulled, from
+ * its first place to its last and never past either; and it is as tall in both forms, so its picture never goes up or down
+ * at once.
+ */
+export async function expectCardGoesStraight(page, { card, fold, edge }) {
+  await page.evaluate(() => scrollTo(0, 0));
+  const press = () => page.evaluate((fold) => document.querySelector(fold).click(), fold);
+  const pull = (to) => async () => {
+    const { x, width } = await page.locator(edge).boundingBox();
+    await page.mouse.move(x + width / 2, 300);
+    await page.mouse.down();
+    await page.mouse.move(to, 300, { steps: 12 });
+    await page.mouse.up();
+  };
+  const tall = () => page.locator(card).evaluate((el) => el.getBoundingClientRect().height);
+  const opened = await tall();
+  for (const [way, act] of [["folded", press], ["opened", press], ["pulled to the rail", pull(20)], ["pulled open", pull(400)]]) {
+    await page.evaluate((card) => {
+      const [top, seen] = [() => document.querySelector(card).getBoundingClientRect().top, []];
+      window.cardTops = seen;
+      requestAnimationFrame(function step() {
+        if (window.cardTops !== seen) return;
+        seen.push(top());
+        requestAnimationFrame(step);
+      });
+      seen.push(top());
+    }, card);
+    await act();
+    await page.waitForTimeout(400);
+    const tops = await page.evaluate(() => window.cardTops.splice(0));
+    await page.evaluate(() => (window.cardTops = null));
+    const [first, last] = [tops[0], tops.at(-1)];
+    const said = `${way}: ${tops.map((t) => Math.round(t * 10) / 10).join(" ")}`;
+    expect(way.endsWith("open") || way === "opened" ? last - first : first - last, said).toBeGreaterThan(5);
+    expect(Math.min(...tops), said).toBeGreaterThanOrEqual(Math.min(first, last) - 0.5);
+    expect(Math.max(...tops), said).toBeLessThanOrEqual(Math.max(first, last) + 0.5);
+    expect(await tall(), way).toBeCloseTo(opened, 1);
+  }
+}
+
 /** Near the middle between the rail and the smallest width a hand that trembles neither folds the menu nor opens it. */
 export async function expectNoTrembling(page, where) {
   const box = await page.locator(where.column).boundingBox();

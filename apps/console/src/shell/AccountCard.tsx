@@ -56,13 +56,14 @@ export function AccountDetails({ name, email }: { name: string; email?: string |
 
 /**
  * The card as the button of the account's menu: inside `<DropdownMenuTrigger asChild>`. `icon`: instead of the initial. In
- * the menu folded to its icons it is the picture, with a dot for the person's state, and its words show beside it.
+ * the menu folded to its icons it is the picture, with a dot for the person's state, and its words show beside it; it is as
+ * tall as open, so the picture stays at its height.
  */
 export function AccountCard({ name, role, state, place, icon, ...props }: Who & { icon?: React.ReactNode } & Omit<React.ComponentProps<typeof SidebarMenuButton>, "name" | "role">) {
   return (
     <SidebarMenuButton size="lg" variant="card" tooltip={[name, [role, state].filter(Boolean).join(DOT), place].filter(Boolean).join("\n")} {...props}>
       <span className="relative shrink-0" aria-hidden="true">
-        <Avatar className="size-8">
+        <Avatar className="size-8 ring-(--menu-hover) group-data-[collapsible=icon]:group-hover/card:ring-5 group-data-[collapsible=icon]:group-data-[state=open]/card:ring-5">
           <AvatarFallback variant="soft">{icon ?? (name.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}</AvatarFallback>
         </Avatar>
         {state ? <span className="absolute -right-px -bottom-px hidden size-2.5 rounded-pill bg-warning ring-2 ring-(--menu-ground) group-data-[collapsible=icon]:block" /> : null}

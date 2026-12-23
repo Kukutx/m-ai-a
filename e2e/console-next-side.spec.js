@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
+import { APP, expectCardGoesStraight, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -343,6 +343,23 @@ test("a hand that trembles near the middle neither folds the menu nor opens it",
   await signIn(page);
   await width(page);
   await expectNoTrembling(page, APP);
+});
+
+test("folded or opened by its button, a menu that fills the window takes the account's card straight to its place", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await width(page);
+  await expectCardGoesStraight(page, APP);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expectCardGoesStraight(page, APP);
+  // A name on two lines, and the organization under the role.
+  await withLongNames(page);
+  await page.emulateMedia({ reducedMotion: null });
+  await page.reload();
+  await expect(page.locator(APP.card)).toContainText("Unione dei Comuni della Val Lunga");
+  await width(page);
+  await expectCardGoesStraight(page, APP);
 });
 
 test("Escape gives a pull up", async ({ page, request }) => {

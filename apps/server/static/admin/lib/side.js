@@ -4,25 +4,27 @@
 // pulling. On the way there the menu keeps its smallest width and the edge closes over it like a curtain, its words fading:
 // nothing in it is laid out again. A double click on the edge gives the usual width back.
 // The choice stays in this browser, and is on the page as the menu is drawn, before it paints. look.css draws both forms.
-// Widths are kept in px at a text of 100 % and set in rem, so the menu widens with the person's text (as the new console's,
-// which keeps the same choice: packages/ui/src/lib/menu-width.ts).
+// Widths are kept in px at a text of 100 %; what is chosen over or under the usual width grows with the person's text, as in
+// the new console, which keeps the same choice (packages/ui/src/lib/menu-width.ts).
 import { tx } from "./i18n.js";
 import { h, icon } from "./ui.js";
 
 const KEPT = "m-ai-a-admin-side";
 /** One press of an arrow key, in px at a text of 100 %. */
 const STEP = 10;
-/** Folding and opening by themselves (look.css), and a little more. */
+/** Folding and opening by themselves, as look.css times them, and a little more than that. */
+const MOVE = { duration: 180, easing: "ease-out" };
 const MOVES = 200;
 /** A press that moves less than this is no pull. */
 const STILL = 3;
 /** How far beyond the middle between the rail and the smallest width the edge folds the menu, and opens it: a hand at rest there changes nothing. */
 const SWAY = 11;
-/** The px of 1rem at a text of 100 %. */
-const REM = 16;
+/** The px of 1rem, and of the usual width, at a text of 100 %. */
+const [REM, USUAL] = [16, 248];
 
 const root = document.documentElement;
 const beside = matchMedia("(min-width: 901px)");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 /** What is in the browser now, written by any tab. `width`: the one chosen, none for the usual one; kept while the menu is folded (`rail`). */
 function stored() {
   try {
@@ -46,14 +48,15 @@ function choose(change) {
 const onRail = (yes) => (yes && beside.matches ? (root.dataset.side = "rail") : delete root.dataset.side);
 /** The choice, on the page. */
 function put() {
-  if (kept.width) root.style.setProperty("--side-set", `${kept.width / REM}rem`);
-  else root.style.removeProperty("--side-set");
+  if (kept.width) root.style.setProperty("--side-more", `${(kept.width - USUAL) / REM}rem`);
+  else root.style.removeProperty("--side-more");
   onRail(kept.rail);
 }
 /** A size of the stylesheet, in pixels (each is registered as a length: admin.css). */
 const px = (name) => parseFloat(getComputedStyle(root).getPropertyValue(name));
-/** A width the screen shows, as it is kept. */
-const at100 = (width) => Math.round((width * REM) / parseFloat(getComputedStyle(root).fontSize));
+/** What is kept of a width chosen on the screen: nothing where the one before looks the same. */
+const chosen = (width, before) =>
+  Math.abs(width - before) < 1 ? {} : { width: USUAL + Math.round(((width - px("--side-usual")) * REM) / parseFloat(getComputedStyle(root).fontSize)) };
 
 /** What the menu drawn last does at a new window size, and its end. */
 let drawn = null;
@@ -94,6 +97,22 @@ export function mountSide() {
     if (!rail) for (const el of menu.querySelectorAll(".who[data-tip],.help-entry>[data-tip]:not(.side-fold)")) (el.title = el.dataset.tip), delete el.dataset.tip;
   };
 
+  /**
+   * Changes the menu's form, and all that goes with it. The button gets a line of its own under «Help», or leaves it, at
+   * once, while the groups' names go or come in a while: the room under it makes up for that line, and goes as they do, so
+   * the account's card goes straight to its new place.
+   */
+  const turn = (change) => {
+    const help = button.parentElement;
+    const was = help?.getBoundingClientRect().height;
+    change();
+    const by = help ? was - help.getBoundingClientRect().height : 0;
+    if (!by || calm.matches) return;
+    help.animate([{ marginBlockEnd: `${by + parseFloat(getComputedStyle(help).marginBlockEnd)}px` }, { marginBlockEnd: 0 }], MOVE);
+    // The card is still over that line.
+    if (by < 0) button.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], MOVE);
+  };
+
   let timer = 0;
   const rest = () => {
     clearTimeout(timer);
@@ -109,12 +128,14 @@ export function mountSide() {
     // Before anything changes: the browser moves the edge from where it is once it is told to (look.css). `folds`: the menu
     // changes its form on the way (let go after a pull it has it already).
     layout.dataset.resize = (root.dataset.side === "rail") === Boolean(kept.rail) ? "alone" : "alone folds";
-    put();
-    say();
-    column.toggleAttribute("data-curtain", !kept.rail);
-    column.style.setProperty("--side-in", `${px("--side-w")}px`);
-    column.style.removeProperty("--side-words");
-    layout.style.removeProperty("--side-w");
+    turn(() => {
+      put();
+      say();
+      column.toggleAttribute("data-curtain", !kept.rail);
+      column.style.setProperty("--side-in", `${px("--side-w")}px`);
+      column.style.removeProperty("--side-words");
+      layout.style.removeProperty("--side-w");
+    });
     timer = setTimeout(rest, MOVES);
   };
   const fold = () => {
@@ -137,9 +158,10 @@ export function mountSide() {
     const draw = () => {
       frame = 0;
       const w = width();
+      const was = under;
       under = w < middle + (under ? SWAY : -SWAY);
       const curtain = !under && w < least;
-      onRail(under);
+      if (under !== was) turn(() => onRail(under));
       layout.style.setProperty("--side-w", `${w}px`);
       column.toggleAttribute("data-curtain", curtain);
       column.style.setProperty("--side-in", `${least}px`);
@@ -172,7 +194,7 @@ export function mountSide() {
       drop();
       if (!pulled) return;
       draw();
-      choose({ ...(under ? {} : { width: at100(Math.max(least, width())) }), ...(under === folded ? {} : { rail: under || undefined }) });
+      choose({ ...(under ? {} : chosen(Math.max(least, width()), folded ? 0 : from)), ...(under === folded ? {} : { rail: under || undefined }) });
       settle();
     };
     const { signal } = held;
@@ -201,15 +223,17 @@ export function mountSide() {
   bar.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const step = (STEP * parseFloat(getComputedStyle(root).fontSize)) / REM;
-    const to = { ArrowLeft: now() - step, ArrowRight: now() + step, Home: 0, End: Infinity, Enter: null }[e.key];
+    // The width chosen, not the one a menu still on its way has on the screen.
+    const width = px("--side-w");
+    const to = { ArrowLeft: width - step, ArrowRight: width + step, Home: 0, End: Infinity, Enter: null }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     // Folded, the way out opens it as wide as it was.
     if (e.key === "Enter" || (kept.rail && e.key === "ArrowRight")) return fold();
     // The rail is as narrow as it gets.
-    if (kept.rail && to < now()) return;
+    if (kept.rail && e.key !== "End") return;
     const opens = kept.rail;
-    choose({ width: at100(Math.min(px("--side-most"), Math.max(px("--side-least"), to))), ...(opens && { rail: undefined }) });
+    choose({ ...chosen(Math.min(px("--side-most"), Math.max(px("--side-least"), to)), width), ...(opens && { rail: undefined }) });
     if (opens) return settle();
     put();
     say();
