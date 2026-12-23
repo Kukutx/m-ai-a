@@ -140,14 +140,16 @@ describe("what may have reached the other side", () => {
 
   it("on a channel, counts an answer cut short as told of only once the finished answer after it had gone out", () => {
     const calls = [{ name: "book", title: "Book", isError: false, outcome: "done" as const, args: "desk", told: true as const }];
-    const held = (sent: { cut: boolean; finished: boolean }) =>
+    const held = (sent: { cut: boolean; finished: boolean }, author_name: string | null = null) =>
       callsBefore({ content: "book" }, [
-        { id: "m4", role: "assistant", content: "It was booked already.", status: "complete", sent: sent.finished, tool_calls: [] },
+        { id: "m4", role: "assistant", content: "It was booked already.", status: "complete", sent: sent.finished, author_name, tool_calls: [] },
         { id: "m3", role: "user", content: "book", tool_calls: null },
         { id: "m2", role: "assistant", content: "", status: "failed", sent: sent.cut, tool_calls: calls },
         { id: "m1", role: "user", content: "book", tool_calls: null },
       ]).held.size;
     expect([held({ cut: true, finished: true }), held({ cut: true, finished: false }), held({ cut: false, finished: true }), held({ cut: false, finished: false })]).toEqual([0, 1, 1, 1]);
+    // A reply of the team does not tell of it.
+    expect(held({ cut: true, finished: true }, "a person")).toBe(1);
   });
 
   it("says what an answer cut short did, and what it may have done", () => {
@@ -1240,12 +1242,24 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
 
       // Other details: held for the same words, another request in other words.
       hits.length = 0;
-      model.noted = 0;
+      model.noted = 1;
       const w = await visitor();
       await askAsText(w, "fail noting");
       expect(await askAsText(w, "fail noting", { sent: false })).toContain(HELD.other);
-      expect(await askAsText(w, "yes, fail noting", { sent: false })).toContain("/ok/N-3");
-      expect(hits).toEqual(["/ok/N-1", "/ok/N-3"]);
+      expect(await askAsText(w, "yes, fail noting", { sent: false })).toContain("/ok/N-4");
+      expect(hits).toEqual(["/ok/N-2", "/ok/N-4"]);
+    });
+
+    it("on a channel, an answer sent in several texts counts only once all of them had gone out", async () => {
+      hits.length = 0;
+      const v = await visitor();
+      await askAsText(v, "just book");
+      await deliver(v);
+      await sql`
+        INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text, state)
+        SELECT id || '_2', tenant_id, widget_id, thread_id, conversation_id, source || '#2', kind, text, 'failed' FROM channel_outbound WHERE conversation_id = ${v.conv}`;
+      expect(await askAsText(v, "just book")).toContain(HELD.done);
+      expect(hits).toEqual(["/ok/A-1"]);
     });
 
     it("on a channel, a question of several messages came before the answer when its first message did", async () => {

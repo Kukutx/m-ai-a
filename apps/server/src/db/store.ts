@@ -1645,7 +1645,8 @@ export async function touchConversation(sql: Tx, tenantId: string, id: string, t
 
 /**
  * The answers of a channel's conversation that had gone out, every part of them, when the person wrote what `runId`
- * answers: the first of its messages, when it is several sent one after the other.
+ * answers: the first of its messages, when it is several sent one after the other. Written when their provider says so,
+ * if that is before it came here: after a restart it is delivered later.
  */
 export async function answersSent(sql: Tx, q: { runId: string; widgetId: string; conversationId: string; userMessage: Pick<MessageRow, "id"> }): Promise<Set<string>> {
   const rows = await sql<{ id: string }[]>`
@@ -1653,7 +1654,7 @@ export async function answersSent(sql: Tx, q: { runId: string; widgetId: string;
     WHERE conversation_id = ${q.conversationId} AND source LIKE 'msg:%'
     GROUP BY 1
     HAVING bool_and(state = 'sent') AND max(sent_at) < coalesce(
-      (SELECT min(created_at) FROM channel_inbound WHERE widget_id = ${q.widgetId} AND run_id = ${q.runId}),
+      (SELECT min(least(created_at, sent_at)) FROM channel_inbound WHERE widget_id = ${q.widgetId} AND run_id = ${q.runId}),
       (SELECT created_at FROM messages WHERE id = ${q.userMessage.id}))`;
   return new Set(rows.map((r) => r.id));
 }

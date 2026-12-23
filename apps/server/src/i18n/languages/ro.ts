@@ -20,7 +20,7 @@ export default {
     stepsDone: "Deja efectuat: {steps}.",
     stepsUnknown: "Nu se știe dacă s-a efectuat: {steps}; vă rugăm să verificați.",
     stepsAgain: "Pentru a repeta, cereți cu alte cuvinte.",
-    stepMaybeDone: "În această conversație a fost deja trimisă o cerere către același serviciu și este posibil să fi fost efectuată. Vă rugăm să o permiteți pe aceasta numai dacă o doriți și pe ea.",
+    stepMaybeDone: "În această conversație a fost deja trimisă o cerere către același serviciu și este posibil să fi fost efectuată. Vă rugăm să verificați și să o permiteți pe aceasta numai dacă mai este necesară.",
     filesOnly: "Am trimis aceste fișiere fără o întrebare. Spune pe scurt despre ce este vorba și întreabă cum mă poți ajuta.",
     handoff: "Am transmis solicitarea dumneavoastră unui operator. Vă vom răspunde cât mai curând posibil.",
     handoffOriginal: "Solicitarea dumneavoastră a fost transmisă personalului. Iată mesajul său, în limba originală:",

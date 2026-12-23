@@ -20,7 +20,7 @@ export default {
     stepsDone: "Bereits erledigt: {steps}.",
     stepsUnknown: "Es ist nicht bekannt, ob dies ausgeführt wurde: {steps}; bitte prüfen.",
     stepsAgain: "Soll es wiederholt werden, bitten Sie mit anderen Worten darum.",
-    stepMaybeDone: "In diesem Gespräch wurde bereits eine Anfrage an denselben Dienst gesendet und möglicherweise schon ausgeführt. Bitte erlauben Sie diese nur, wenn Sie sie zusätzlich wünschen.",
+    stepMaybeDone: "In diesem Gespräch wurde bereits eine Anfrage an denselben Dienst gesendet und möglicherweise schon ausgeführt. Bitte prüfen Sie das und erlauben Sie diese nur, wenn sie noch nötig ist.",
     filesOnly: "Ich habe diese Datei(en) ohne Frage geschickt. Sag kurz, worum es darin geht, und frag, wobei du helfen kannst.",
     handoff: "Ich habe Ihre Anfrage an einen Mitarbeiter weitergeleitet. Wir melden uns so schnell wie möglich.",
     handoffOriginal: "Ihre Anfrage wurde an das Team weitergeleitet. Hier ist seine Nachricht in der Originalsprache:",

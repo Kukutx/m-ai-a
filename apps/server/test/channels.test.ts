@@ -1602,6 +1602,21 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("a message written before the answer went out, but delivered after it by the provider, does not do the action again", async () => {
+    const { w, booked } = await bookingDesk("Late delivery", "late", Promise.resolve());
+    try {
+      const to = { widget: w.id, secret: w.secret };
+      const sentAt = new Date(Date.now() - 5000).toISOString();
+      await play([msg("+390094", "Book a slot", { sentAt })], to);
+      await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE widget_id = ${w.id} AND state = 'sent'`).length, 10_000, "the sent answer");
+      await play([msg("+390094", "Book a slot", { sentAt })], to);
+      await waitFor(() => sentTo("+390094", w.id).length === 2, 10_000, "the second answer");
+      expect(booked()).toBe(1);
+    } finally {
+      model.handler = null;
+    }
+  });
+
   it("an answer written a moment after its run ended (a server of 1.0.56) arrives, without a failure before it", async () => {
     await play([msg("+390093", "Hello?")]);
     await waitFor(() => sentTo("+390093").length === 1);

@@ -304,12 +304,12 @@ export interface CallsBefore {
  */
 export function callsBefore(
   question: AskedQuestion,
-  rows: readonly (AskedQuestion & { id: string; role: string; status?: string; sent?: boolean; tool_calls: readonly ToolLogEntry[] | null })[],
+  rows: readonly (AskedQuestion & { id: string; role: string; status?: string; sent?: boolean; author_name?: string | null; tool_calls: readonly ToolLogEntry[] | null })[],
 ): CallsBefore {
   const before: CallsBefore = { held: new Map(), asked: new Set(), tools: new Map(), untold: [] };
   /** Still among the answers to this same question, however often it was sent. */
   let same = true;
-  /** A finished answer to this same question had gone out. */
+  /** A finished answer to this same question had gone out: the assistant's, not a reply of the team. */
   let finishedSent = false;
   const seen = new Set<string>();
   let answers: typeof rows[number][] = [];
@@ -319,8 +319,8 @@ export function callsBefore(
       continue;
     }
     same &&= sameQuestion(question, r);
-    for (const { id, tool_calls, status, sent } of answers) {
-      if (same && sent && status === "complete") finishedSent = true;
+    for (const { id, tool_calls, status, sent, author_name } of answers) {
+      if (same && sent && status === "complete" && !author_name) finishedSent = true;
       for (const c of [...(tool_calls ?? [])].reverse()) {
         if (!c.args || (c.outcome !== "done" && c.outcome !== "unknown")) continue;
         if (same && !c.told && !before.untold.includes(id)) before.untold.push(id);
