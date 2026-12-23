@@ -298,7 +298,8 @@ describe("what an answer is written for", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     // The dialog's own cross has the same name: the one in sight in the footer has the focus.
     const close = screen.getAllByRole("button", { name: "Close" }).find((b) => b.dataset["variant"] === "outline")!;
-    expect(document.activeElement).toBe(close);
+    // An effect moves it there, after the message is drawn.
+    await waitFor(() => expect(document.activeElement).toBe(close));
     fireEvent.click(close);
     expect(onClose).toHaveBeenCalled();
   });
