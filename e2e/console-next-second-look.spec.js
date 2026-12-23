@@ -151,7 +151,7 @@ test.describe("on a phone", () => {
     server.version = "99.0.0";
     await server.later();
     const icon = bar.getByRole("button", { name: "New version" });
-    await expect(icon).toBeVisible();
+    await expect(icon).toBeInViewport({ ratio: 1 });
     await expect(page.locator("[data-slot=update][role=status]")).toHaveText("An updated version of the console is available.");
     expect(await boxes(held)).toEqual(before);
     const target = await icon.boundingBox();
@@ -194,6 +194,8 @@ test.describe("on a phone", () => {
     expect(Math.min(icon.width, icon.height)).toBeGreaterThanOrEqual(44);
     expect(icon.width).toBeLessThanOrEqual(60);
     expect(icon.y).toBeLessThan(title.y + title.height);
+    // The title keeps clear of it.
+    expect(await heading.evaluate((el) => parseFloat(getComputedStyle(el).paddingInlineEnd))).toBeGreaterThanOrEqual(icon.width);
     await exporting.click();
     await expect(page.getByRole("dialog", { name: "Export" })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -224,6 +226,25 @@ test("an answer in a conversation reads as in the chat; what the visitor wrote a
   await expect(thread).toContainText(QUESTION);
   await expect(thread).not.toContainText("**two papers**");
   expect(await page.evaluate(() => window.__md)).toBeUndefined();
+});
+
+test("an answer cut to its first lines is its words alone: a table and a block of code take no more than two lines", async ({ page }) => {
+  const at = new Date().toISOString();
+  const rated = (i, answer) => ({ conversationId: `c${i}`, messageId: `m${i}`, question: `Question ${i}`, answer, comment: null, createdAt: at });
+  const TABLE = "The **prices** [1]:\n\n| Paper | Price |\n|---|---|\n| Card | 22 |\n| Copy | 5 |\n| Stamp | 16 |\n\nSee [the page](https://www.example.org/prices).";
+  await page.route("**/v1/admin/insights?*", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), quotesWithheld: undefined, downvoted: [rated(1, TABLE), rated(2, "```\none\ntwo\nthree\nfour\n```"), rated(3, "[The page](https://www.example.org/a) says it.")] } });
+  });
+  await open(page, "/console/insights", LAPTOP);
+  const rows = page.locator('main [data-slot="card"]').filter({ has: page.getByRole("heading", { name: "Answers rated not helpful" }) });
+  const prices = rows.locator("p").filter({ hasText: "Paper · Price" });
+  await expect(prices).toContainText("The prices:");
+  await expect(rows).not.toContainText(/[|*`[]/);
+  await expect(rows.getByRole("link")).toHaveCount(0);
+  await expect(rows.locator("table, pre")).toHaveCount(0);
+  for (const cut of [prices, rows.locator("p").filter({ hasText: /^one/ })])
+    expect(await cut.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThanOrEqual(2.1);
 });
 
 /** Where every item of the side menu is, but for the notice's own; «Help» by its start, since an icon beside it takes some of its end. */
@@ -259,9 +280,13 @@ for (const [name, size, text, form] of [
       expect(before[0].length).toBeGreaterThan(5);
       server.version = `99.0.${i}`;
       await server.later();
-      await expect(notice).toBeVisible();
+      await expect(notice).toHaveCount(1);
       if (!folded && form) await expect(row).toHaveCount(form === "row" ? 1 : 0);
+      // The menu's foot is in this window, and the notice with it; in a lower one, where it comes to when scrolled.
+      if (form === "row") await expect(notice).toBeInViewport({ ratio: 1 });
       expect([await items(page), await heading.boundingBox()]).toEqual(before);
+      await notice.scrollIntoViewIfNeeded();
+      await expect(notice).toBeInViewport({ ratio: 1 });
       if (folded || !(await row.count())) {
         await notice.click();
         await page.getByRole("dialog", { name: "An updated version of the console is available." }).getByRole("button", { name: "Later" }).click();
@@ -288,7 +313,10 @@ test("a newer version that takes room from «Help» waits until the pointer has 
   await expect(side.getByRole("button", { name: /^New version/ })).toHaveCount(0);
   expect(await help.boundingBox()).toEqual(before);
   await page.getByRole("heading", { level: 1 }).hover();
-  await expect(side.getByRole("button", { name: /^New version/ })).toBeVisible();
+  const notice = side.getByRole("button", { name: /^New version/ });
+  await expect(notice).toHaveCount(1);
+  await notice.scrollIntoViewIfNeeded();
+  await expect(notice).toBeInViewport({ ratio: 1 });
 });
 
 test("inside a customer's console: nothing leads to what support access cannot open, and an address says why", async ({ page }) => {
@@ -303,6 +331,13 @@ test("inside a customer's console: nothing leads to what support access cannot o
   await menu.getByRole("link", { name: "Knowledge" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Test search" })).toHaveCount(0);
+
+  // Nothing beside the title: on a phone it keeps no room for an icon.
+  await page.setViewportSize(PHONE);
+  await page.goto("/console/usage");
+  const usage = page.getByRole("heading", { level: 1, name: "Usage" });
+  await expect(usage).toHaveCSS("padding-inline-end", "0px");
+  await page.setViewportSize(LAPTOP);
 
   await page.goto("/console/settings");
   await expect(page.getByText("Your support access does not include this page")).toBeVisible();

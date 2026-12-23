@@ -15,11 +15,13 @@
 
 ### Fixes
 
-- **The new console (preview): an answer in a conversation reads as in the chat,** bold as bold and lists as lists; so do
-  verified answers and the answers rated not helpful. What the visitor wrote stays as typed, and markup stays text.
+- **The new console (preview): an answer in a conversation reads as in the chat,** bold as bold and lists as lists. Where
+  only its first lines show (the verified answers, the answers rated not helpful) it is its words alone, without signs.
+  What the visitor wrote stays as typed, and markup stays text.
 - **The new console (preview): inside a customer's console the provider's operator is offered only what support access
-  opens.** «Settings», «My account», Help, the exports, the test search and the starts the server refuses are not
-  offered, and whoever comes by an address reads why the page is closed, instead of being told to check the connection.
+  opens.** «Settings», «My account», Help, the exports, the test search, the quick setup, the confirmations of the
+  readiness check and the starts the server refuses are not offered, no sentence sends to a page that stays closed, and whoever comes by an address reads why the page is closed, instead of being told to check the connection.
+- **The new console (preview): both «Clear filters» of the conversations take off every filter and the search.**
 - **The new console (preview): the platform log says every action in words.** Some read as codes, such as «auth.login».
 - **The new console (preview): on a phone the focus ring of the menu's button no longer lies on the logo.**
 
@@ -35,5 +37,5 @@
 
 ### Correzioni
 
-- **Nuova console (anteprima): le risposte si leggono come nella chat,** con grassetti ed elenchi, nelle conversazioni, tra
-  le risposte verificate e in Analisi.
+- **Nuova console (anteprima): le risposte si leggono come nella chat,** con grassetti ed elenchi; dove se ne vedono solo
+  le prime righe (risposte verificate, Analisi) si leggono le sole parole, senza segni.
