@@ -62,7 +62,7 @@ import { getVersion, listVersions, rowAtVersion } from "../../assistants/version
 import { answerOnce, testLocale } from "../../runs/answer.js";
 import { metrics } from "../../lib/metrics.js";
 import { listTemplates, templateById } from "../../templates/assistants.js";
-import { forgetSector, sectorFromTemplate } from "../../lib/sector.js";
+import { forgetSector, readSector, sectorFromTemplate } from "../../lib/sector.js";
 import { DETECTABLE_LANGUAGES, defaultLanguage, selfTranslatingTexts } from "../../i18n/messages.js";
 import { answerLanguagesProblem } from "../../i18n/answerLanguages.js";
 import { addressLanguages, LANGUAGE_FILES, LANGUAGES } from "../../i18n/languages/index.js";
@@ -220,9 +220,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   // ---------------------------------------------------------------- assistants
   route(app, {
     method: "get", path: "/v1/admin/assistant-templates", tag: A, auth: "admin",
-    summary: "List assistant templates (customer support, online store, developer docs, IT helpdesk, HR, public services, education)",
+    summary: "List assistant templates (customer support, public services, online store, education, IT helpdesk, HR, developer docs)",
+    description: "Those written for the organization's own sector come first (1.0.59).",
     query: TemplateQuery, response: { status: 200, schema: z.array(AssistantTemplate) },
-  }, async (c, { query }) => c.json(listTemplates(query.locale)));
+  }, async (c, { query }) => c.json(listTemplates(query.locale, await readSector(sql, tid(c)))));
 
   route(app, { method: "get", path: "/v1/admin/assistants", tag: A, summary: "List assistants", auth: "admin", response: { status: 200, schema: z.array(Assistant) } },
     async (c) => c.json((await listAssistants(sql, tid(c))).map(toAssistant)));

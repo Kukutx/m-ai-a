@@ -248,7 +248,8 @@ function done(r, s) {
   return h(
     "div",
     { class: "qs-done" },
-    h("div", { class: "notice", role: "status", tabindex: "-1", text: tx("Your assistant is ready.") }),
+    // Created, not yet good to publish: the check below says what is missing, so nothing here calls it ready.
+    h("div", { class: "notice", role: "status", tabindex: "-1", text: tx("Assistant created. Before you publish it, see below what is still missing, then paste the code in the pages of your website.") }),
     h(
       "ul",
       { class: "steps" },
@@ -256,18 +257,19 @@ function done(r, s) {
       h("li", {}, h("span", { class: "badge ok", text: tx("done") }), " ", tx("Assistant \"{0}\"", r.assistant.name)),
       h("li", {}, h("span", { class: "badge ok", text: tx("done") }), " ", tx("Chat widget, allowed on {0}", r.widget.allowedOrigins.join(", "))),
     ),
-    h("h3", { text: tx("Add it to your website") }),
-    h("p", { class: "muted small", text: tx("Paste this code before </body> on every page where the chat should appear, or in your site builder's custom code setting.") }),
-    h("pre", { text: r.snippet }),
     h(
       "div",
       { class: "row" },
-      copyButton(r.snippet),
       h("a", { class: "btn", href: demo, target: "_blank", rel: "noopener", text: tx("Try it on a sample page") }),
       // Opens the assistant just made; leaving the page closes this dialog (lib/ui.js, modal).
       h("a", { class: "btn", href: `#/assistants?open=${encodeURIComponent(r.assistant.id)}`, text: tx("Fine-tune the assistant") }),
     ),
     h("h3", { text: tx("Readiness check") }),
-    readinessBox(r.widget.id),
+    readinessBox(r.widget.id, { openOnly: true }),
+    // Last, as it is the last thing to do: what is missing comes first.
+    h("h3", { text: tx("Add it to your website") }),
+    h("p", { class: "muted small", text: tx("Paste this code before </body> on every page where the chat should appear, or in your site builder's custom code setting.") }),
+    h("pre", { text: r.snippet }),
+    h("div", { class: "row" }, copyButton(r.snippet)),
   );
 }

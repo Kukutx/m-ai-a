@@ -435,7 +435,7 @@ test("quick setup: a name refused empty loses its mark once another template fil
   await name.fill("");
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(name).toHaveAttribute("aria-invalid", "true");
-  await expect(dialog).not.toContainText("Your assistant is ready.");
+  await expect(dialog).not.toContainText("Assistant created. Before you publish it");
   await templates.nth(1).check();
   await expect(name).not.toHaveValue("");
   await expect(name).not.toHaveAttribute("aria-invalid", "true");

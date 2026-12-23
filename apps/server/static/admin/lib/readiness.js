@@ -496,8 +496,9 @@ function confirmDialog(widgetId, item) {
  * The list of one widget's items; `refresh` reloads it after a confirmation. `here`: the page it is shown on (in one of
  * its dialogs), whose items get no link to it: the person is there already. `inPlace(item)`: for an item fixed in the
  * form the list is shown over, { text, go }: its link keeps its address but acts there (go), so nothing typed is lost.
+ * `openOnly`: just what is still to do, with a link to the whole check (Quick setup, where the code comes after it).
  */
-export function readinessPanel(r, refresh, { here = null, inPlace = null } = {}) {
+export function readinessPanel(r, refresh, { here = null, inPlace = null, openOnly = false } = {}) {
   const canWrite = allowed("config:write");
   const titles = TITLES();
   const pages = PAGES();
@@ -563,12 +564,14 @@ export function readinessPanel(r, refresh, { here = null, inPlace = null } = {})
       ),
     );
   };
-  const later = r.items.filter((item) => item.later);
+  const listed = r.items.filter((item) => !item.later && (!openOnly || item.state === "todo"));
+  const later = openOnly ? [] : r.items.filter((item) => item.later);
   return h(
     "section",
     { class: "readiness", "aria-label": tx("Readiness check") },
     summary,
-    h("ul", { class: "rd-list" }, r.items.filter((item) => !item.later).map(row)),
+    listed.length ? h("ul", { class: "rd-list" }, listed.map(row)) : null,
+    openOnly ? h("p", { class: "small" }, h("a", { href: `#/widgets?readiness=${encodeURIComponent(r.widgetId)}`, text: tx("See the whole check") })) : null,
     later.length ? laterGroup(later.map(row)) : null,
   );
 }
@@ -588,14 +591,14 @@ function laterGroup(rows) {
 
 /**
  * A box that loads and shows the readiness of one widget, and reloads itself after a confirmation. Its `loaded`
- * settles once the first check (or its error) is shown. `here`: as for readinessPanel.
+ * settles once the first check (or its error) is shown. `here`, `inPlace`, `openOnly`: as for readinessPanel.
  */
-export function readinessBox(widgetId, { here = null, inPlace = null } = {}) {
+export function readinessBox(widgetId, options = {}) {
   const box = h("div", { class: "rd-box", "aria-busy": "true" }, h("p", { class: "muted small", text: tx("Checking…") }));
   const load = async () => {
     try {
       const r = await readinessOf(widgetId);
-      box.replaceChildren(readinessPanel(r, load, { here, inPlace }));
+      box.replaceChildren(readinessPanel(r, load, options));
     } catch (err) {
       box.replaceChildren(errorNotice(err));
     } finally {
