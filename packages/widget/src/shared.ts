@@ -1,4 +1,7 @@
-/** Contract between the tiny loader and the lazily loaded app bundle. */
+/**
+ * Contract between the tiny loader and the lazily loaded app bundle. A page opened before an upgrade starts the new bundle
+ * with its older loader (the server gives it, serveWidgetFiles): what an older loader passes and calls goes on working.
+ */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 
 declare global {
