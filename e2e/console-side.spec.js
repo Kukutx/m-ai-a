@@ -36,13 +36,14 @@ async function pull(page, to, { hold = false, steps = 6 } = {}) {
   await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
   if (!hold) await page.mouse.up();
 }
-/** How far the page can be scrolled sideways. */
+/** How far the page can be scrolled sideways, or goes past its box: the frame's cuts what does. */
 const sideways = (page) =>
   page.evaluate(() => {
     scrollBy(500, 0);
     const by = scrollX;
     scrollBy(-500, 0);
-    return by;
+    const [main, box] = [document.querySelector("main"), document.querySelector('.layout')];
+    return Math.max(by, main.scrollWidth - main.clientWidth, Math.round(main.getBoundingClientRect().right - box.getBoundingClientRect().right));
   });
 
 for (const frame of [true, false]) {
@@ -469,10 +470,20 @@ test("under 901 px the menu is the phone's drawer, whatever was chosen; wider ag
   await expect(button(page)).toBeHidden();
   await expect(page.locator(".side-edge")).toBeHidden();
   await expect(page.locator('.side [data-view="conversations"] > span')).toBeInViewport();
-  // The entries say their names themselves.
+  // The entries say their names themselves: none shows over them, however long the pointer stays. (Once the drawer is still:
+  // an entry that slides under the pointer starts the tip's wait again.)
+  await page.locator(".side").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await page.locator('.side [data-view="conversations"]').hover();
-  await page.waitForTimeout(600);
-  await expect(page.locator(".tip:popover-open")).toHaveCount(0);
+  const shown = await page.evaluate(async () => {
+    const from = performance.now();
+    while (performance.now() - from < 1000) {
+      await new Promise(requestAnimationFrame);
+      const tip = document.querySelector(".tip:popover-open");
+      if (tip) return tip.textContent;
+    }
+    return null;
+  });
+  expect(shown, "a name over an entry of the drawer").toBeNull();
   expect((await page.locator(".side").boundingBox()).width).toBeCloseTo(300, 1);
   await page.setViewportSize({ width: 901, height: 768 });
   expect(await width(page)).toBe(RAIL);
