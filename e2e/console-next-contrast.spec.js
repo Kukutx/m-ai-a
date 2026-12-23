@@ -504,7 +504,7 @@ test("a contrast theme: a trend's lines, and the marks that name them, are told 
       sheet.style.cssText = "color: CanvasText; background-color: Canvas";
       const line = panel.appendChild(document.createElement("hr"));
       line.dataset.sidebar = "separator";
-      const dots = [1, 2].map((n) => svg.appendChild(document.createElementNS(svg.namespaceURI, "circle")));
+      const dots = [1, 2].map(() => svg.appendChild(document.createElementNS(svg.namespaceURI, "circle")));
       dots.forEach((dot, i) => dot.setAttribute("class", `fill-chart-${i + 1}`));
       const [on, first, second, between] = [sheet, ...dots, line].map((el) => getComputedStyle(el));
       const colours = [on.color, on.backgroundColor, first.fill, second.fill, second.stroke, second.strokeWidth, between.backgroundColor];
