@@ -1,21 +1,37 @@
 // The provider console's menu per platform role, its addresses, the filters read from an address, what an operator is
-// asked to look at, the vendor details sent on save, the customers' board, and how a support session's token reaches
+// asked to look at, the vendor details sent on save, the customers' board, and how a support session's name reaches
 // the tab opened for it.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { PLATFORM_ROLE_PERMISSIONS, PlatformPermission, PlatformRole, type TenantHealth } from "@m-ai-a/protocol";
 import { PLATFORM_GROUPS, platformPageOf } from "../src/shell/nav";
 import { signals } from "../src/platform/health";
-import { boardColumns, enterRefusal, handOver, type HandOverHost, SUPPORT_READY, SUPPORT_TOKEN } from "../src/platform/management";
+import { boardColumns, enterRefusal, handOver, type HandOverHost, SUPPORT_READY, SUPPORT_SESSION } from "../src/platform/management";
 import { ApiError } from "../src/session/api";
-import { awaitToken, tokenFrom, type TokenHost } from "../src/platform/SupportEntry";
+import { awaitSession, sessionFrom, type EntryHost } from "../src/platform/SupportEntry";
 import { customersSearch, grantsSearch, logSearch, LOG_KINDS } from "../src/platform/search";
 import { vendorPatch } from "../src/platform/SettingsPage";
-import { LOG_ACTION } from "../src/platform/words";
+import { LOG_ACTION, PLATFORM_ROLE } from "../src/platform/words";
 
 const menuOf = (role: PlatformRole) =>
   PLATFORM_GROUPS.flatMap((g) => g.pages)
     .filter((p) => PLATFORM_ROLE_PERMISSIONS[role].includes(p.perm))
     .map((p) => p.id);
+
+describe("the platform roles' names", () => {
+  it("are the ones the customers read in the classic console, in Italian too", () => {
+    const classic = join(import.meta.dirname, "../../server/static/admin");
+    const line = /export const platformRoleName = .*/.exec(readFileSync(join(classic, "lib/ui.js"), "utf8"))![0];
+    const there = [...line.matchAll(/(\w+): tx\("([^"]+)"\)/g)].map((m) => ({ role: m[1] as PlatformRole, name: m[2]! }));
+    expect(there.map((x) => x.role).sort()).toEqual([...PlatformRole.options].sort());
+    const italian = { classic: JSON.parse(readFileSync(join(classic, "i18n/it.json"), "utf8")), here: Object.assign({}, ...["shell", "platform"].map((f) => JSON.parse(readFileSync(join(import.meta.dirname, `../src/i18n/it/${f}.json`), "utf8")))) };
+    for (const { role, name } of there) {
+      expect(PLATFORM_ROLE[role]).toBe(name);
+      expect(italian.here[name]).toBe(italian.classic[name]);
+    }
+  });
+});
 
 describe("the provider console's menu", () => {
   it("shows each role the pages its permissions read, and nothing else", () => {
@@ -136,14 +152,17 @@ describe("the customers' board", () => {
     ]);
   });
 
-  it("shows one column under a filter, and empty columns as such", () => {
-    expect(boardColumns(rows, "managed")).toEqual([{ management: "managed", items: [rows[1]] }]);
-    expect(boardColumns([], undefined).map((c) => c.items)).toEqual([[], []]);
+  it("has no column without customers: all managed alike, one customer, a filter", () => {
+    expect(boardColumns([rows[1]!])).toEqual([{ management: "managed", items: [rows[1]] }]);
+    expect(boardColumns([rows[0]!, rows[2]!])).toEqual([{ management: "status_only", items: [rows[0], rows[2]] }]);
+    expect(boardColumns([])).toEqual([]);
   });
 });
 
-describe("a support session's token between the two tabs", () => {
+describe("a support session's name between the two tabs", () => {
   const ORIGIN = "https://console.example.org";
+  const NAME = "sps_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  const LATE = "sps_01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
   function host() {
     const listeners = new Set<(e: MessageEvent) => void>();
@@ -161,10 +180,10 @@ describe("a support session's token between the two tabs", () => {
   it("goes to the tab opened for it, once, when that tab says it is ready", () => {
     const { h, send, listening } = host();
     const tab = { postMessage: vi.fn() };
-    handOver(tab, h).give({ token: "ga_sp_example" });
+    handOver(tab, h).give({ session: NAME });
     send(tab, ORIGIN, { type: SUPPORT_READY });
     expect(tab.postMessage).toHaveBeenCalledTimes(1);
-    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_TOKEN, token: "ga_sp_example" }, ORIGIN);
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_SESSION, session: NAME }, ORIGIN);
     expect(listening()).toBe(0);
     send(tab, ORIGIN, { type: SUPPORT_READY });
     expect(tab.postMessage).toHaveBeenCalledTimes(1);
@@ -177,10 +196,10 @@ describe("a support session's token between the two tabs", () => {
     // The tab loads first (scripts cached), the server answers later.
     send(tab, ORIGIN, { type: SUPPORT_READY });
     expect(tab.postMessage).not.toHaveBeenCalled();
-    const answer = new Promise<{ token: string }>((resolve) => setTimeout(() => resolve({ token: "ga_sp_late" }), 30));
+    const answer = new Promise<{ session: string }>((resolve) => setTimeout(() => resolve({ session: LATE }), 30));
     waiting.give(await answer);
     expect(tab.postMessage).toHaveBeenCalledTimes(1);
-    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_TOKEN, token: "ga_sp_late" }, ORIGIN);
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: SUPPORT_SESSION, session: LATE }, ORIGIN);
     expect(listening()).toBe(0);
   });
 
@@ -191,7 +210,7 @@ describe("a support session's token between the two tabs", () => {
     send(tab, ORIGIN, { type: SUPPORT_READY });
     waiting.cancel();
     expect(listening()).toBe(0);
-    waiting.give({ token: "ga_sp_example" });
+    waiting.give({ session: NAME });
     expect(tab.postMessage).not.toHaveBeenCalled();
   });
 
@@ -199,7 +218,7 @@ describe("a support session's token between the two tabs", () => {
     const { h, send, listening } = host();
     const tab = { postMessage: vi.fn() };
     const other = { postMessage: vi.fn() };
-    handOver(tab, h).give({ token: "ga_sp_example" });
+    handOver(tab, h).give({ session: NAME });
     send(other, ORIGIN, { type: SUPPORT_READY });
     send(tab, "https://elsewhere.example.org", { type: SUPPORT_READY });
     send(tab, ORIGIN, { type: "something-else" });
@@ -215,7 +234,7 @@ describe("a support session's token between the two tabs", () => {
       const { h, send, listening } = host();
       const tab = { postMessage: vi.fn() };
       const waiting = handOver(tab, h);
-      waiting.give({ token: "ga_sp_example" });
+      waiting.give({ session: NAME });
       vi.advanceTimersByTime(120_000);
       expect(listening()).toBe(0);
       send(tab, ORIGIN, { type: SUPPORT_READY });
@@ -227,11 +246,11 @@ describe("a support session's token between the two tabs", () => {
 
   function tabHost(opener: unknown) {
     const listeners = new Set<(e: MessageEvent) => void>();
-    const h: TokenHost = {
+    const h: EntryHost = {
       opener,
       location: { origin: ORIGIN },
-      addEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.add(l)) as TokenHost["addEventListener"],
-      removeEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.delete(l)) as TokenHost["removeEventListener"],
+      addEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.add(l)) as EntryHost["addEventListener"],
+      removeEventListener: ((_type: string, l: (e: MessageEvent) => void) => void listeners.delete(l)) as EntryHost["removeEventListener"],
     };
     const send = (source: unknown, data: unknown) => {
       for (const l of [...listeners]) l({ source, origin: ORIGIN, data } as MessageEvent);
@@ -245,14 +264,14 @@ describe("a support session's token between the two tabs", () => {
       const opener = { postMessage: vi.fn() };
       const { h, send, listening } = tabHost(opener);
       const got = vi.fn();
-      awaitToken(h, got);
+      awaitSession(h, got);
       expect(opener.postMessage).toHaveBeenCalledTimes(1);
       expect(opener.postMessage).toHaveBeenCalledWith({ type: SUPPORT_READY }, ORIGIN);
       // The provider console was not listening yet: the tab says it again.
       vi.advanceTimersByTime(1_000);
       expect(opener.postMessage).toHaveBeenCalledTimes(3);
-      send(opener, { type: SUPPORT_TOKEN, token: "ga_sp_example" });
-      expect(got).toHaveBeenCalledWith("ga_sp_example");
+      send(opener, { type: SUPPORT_SESSION, session: NAME });
+      expect(got).toHaveBeenCalledWith(NAME);
       expect(h.opener).toBeNull();
       expect(listening()).toBe(0);
       vi.advanceTimersByTime(5_000);
@@ -264,18 +283,19 @@ describe("a support session's token between the two tabs", () => {
 
   it("asks for nothing in a tab opened on its own", () => {
     const { h } = tabHost(null);
-    expect(awaitToken(h, vi.fn())).toBeNull();
+    expect(awaitSession(h, vi.fn())).toBeNull();
   });
 
   it("is taken by the new tab only from the page that opened it, on the same origin", () => {
     const opener = {};
-    const token = { type: SUPPORT_TOKEN, token: "ga_sp_example" };
-    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: token }, opener, ORIGIN)).toBe("ga_sp_example");
-    expect(tokenFrom({ source: {} as MessageEventSource, origin: ORIGIN, data: token }, opener, ORIGIN)).toBeNull();
-    expect(tokenFrom({ source: opener as MessageEventSource, origin: "https://elsewhere.example.org", data: token }, opener, ORIGIN)).toBeNull();
-    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_READY, token: "x" } }, opener, ORIGIN)).toBeNull();
-    expect(tokenFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_TOKEN, token: "" } }, opener, ORIGIN)).toBeNull();
-    expect(tokenFrom({ source: null, origin: ORIGIN, data: token }, null, ORIGIN)).toBeNull();
+    const named = { type: SUPPORT_SESSION, session: NAME };
+    expect(sessionFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: named }, opener, ORIGIN)).toBe(NAME);
+    expect(sessionFrom({ source: {} as MessageEventSource, origin: ORIGIN, data: named }, opener, ORIGIN)).toBeNull();
+    expect(sessionFrom({ source: opener as MessageEventSource, origin: "https://elsewhere.example.org", data: named }, opener, ORIGIN)).toBeNull();
+    expect(sessionFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_READY, session: NAME } }, opener, ORIGIN)).toBeNull();
+    for (const session of ["", "ses_01ARZ3NDEKTSV4RRFFQ69G5FAV", "ga_sp_example", 1, undefined])
+      expect(sessionFrom({ source: opener as MessageEventSource, origin: ORIGIN, data: { type: SUPPORT_SESSION, session } }, opener, ORIGIN)).toBeNull();
+    expect(sessionFrom({ source: null, origin: ORIGIN, data: named }, null, ORIGIN)).toBeNull();
   });
 });
 

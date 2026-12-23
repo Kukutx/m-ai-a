@@ -8,7 +8,7 @@ import type { Context, Hono } from "hono";
 import { PasswordLinkInput, PasswordLinkResult, type Role } from "@m-ai-a/protocol";
 import { getUser, type UserRow } from "../../auth/console.js";
 import { LINK_SECONDS } from "../../auth/limits.js";
-import { issueLink, linkUrl } from "../../auth/links.js";
+import { issueLink, linkFor } from "../../auth/links.js";
 import { mailText } from "../../auth/mailTexts.js";
 import { canManageRole, requireOwner } from "../../auth/permissions.js";
 import { badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
@@ -73,8 +73,8 @@ export function accountRoutes(app: Hono<AppEnv>, s: Services): void {
         allowed(now.role);
         return issueLink(tx, u.id, body.purpose, `${actor.type}:${actor.id}`);
       });
-      const url = linkUrl(cfg.PUBLIC_BASE_URL, link.token);
-      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, cfg);
+      const url = await linkFor(sql, cfg, { tenantId: account.tenant_id }, link.token);
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name });
       const text =
         body.purpose === "invite"
           ? mailText({ kind: "invite", organisation, inviter: actor.type === "user" ? actorName(c) : null, url, hours: LINK_SECONDS.invite / 3600 })

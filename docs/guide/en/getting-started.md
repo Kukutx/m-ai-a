@@ -63,6 +63,8 @@ Everyone signs in with a personal account: with e-mail and password (owners and 
 
 The menu on the left groups the pages: **Overview**; **Activity** (Inbox, Conversations, Insights); **Build** (Assistants, AI models, Knowledge, Actions, Playbooks, MCP servers, Quality tests); **Deploy** (Widgets, Webhooks); **Administration** (Team and sign-in, Audit log, Settings).
 
+On a computer you can give the page more room. Drag the menu's edge to make it wider or narrower; a double click on the edge gives the first width back. If you have made the browser's text larger, the first width may already be the smallest: you can widen the menu or collapse it. The button beside **Help** (**Collapse the menu**) leaves only the icons: the name of each shows when you point at it, and the same button opens the menu again. Dragging the edge all the way to the left collapses it too. With the keyboard, reach the edge with Tab: the arrow keys change the width, Enter collapses and expands. The choice stays in that browser.
+
 ## First steps after installation
 
 Work through these in order. The **Getting started** card on the **Overview** page ticks off the first five by itself.
@@ -73,7 +75,7 @@ Work through these in order. The **Getting started** card on the **Overview** pa
 4. **Wait for the site to be read.** In **Build → Knowledge** the source moves from "queued" to "updating" to "up to date", with the number of documents read. It takes a few minutes.
 5. **Try it.** **Deploy → Widgets → Try** opens a sample page with your chat. Ask ten questions your visitors really ask and check that the sources are the right pages.
 6. **Check the assistant's texts.** In **Build → Assistants → Edit**: the **Name** (visitors see it as the chat title), the **Greeting**, the **Suggested questions**, the **Disclaimer** (the line that tells visitors answers come from AI) and **Human handoff**.
-7. **Settle privacy before going live.** Set how long conversations are kept (**Settings → Delete conversations after (days)**; an **Owner** sets it), add the link to your privacy notice (**Widgets → Edit → Privacy notice**) and go through the [privacy guide](privacy-and-data.md) with your data protection officer.
+7. **Settle privacy before going live.** Set how long conversations are kept (**Settings → Delete conversations after (days)**; an **Owner** sets it), add the link to your privacy notice (**Widgets → Edit → Privacy notice**) and say in the notice how the assistant works: see [what to write](privacy-and-data.md#what-to-write-in-your-privacy-notice).
 8. **Invite your colleagues.** **Administration → Team and sign-in → Invite**: each person gets a link to set their password (by e-mail, or for you to hand over), or signs in with single sign-on if it is set up. Give each person the smallest role they need.
 9. **Write a quality test.** **Build → Quality tests → New test set**, with 10 to 20 real questions. Run it after every change.
 10. **Add the chat to the site.** Give your web team the code and the [website integration guide](website-integration.md). Start on a test site.

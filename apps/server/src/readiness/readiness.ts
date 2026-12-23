@@ -238,6 +238,7 @@ export async function contexts(
         webhooks: dataHooks,
         weeklyDigest,
       },
+      actions: tools(actions, a.action_ids).map((r) => ({ id: r.id, title: r.title, method: r.method, url: r.url, confirm: r.confirm })),
     });
     out.push({ w, a, ctx, confirmations: confirmationsFor(confirmations, w.id), revisions: revisionsFor(confirmations, w.id) });
   }
@@ -271,7 +272,8 @@ export interface ReadinessFilter {
 export async function widgetReadiness(d: ReadinessDeps, tenantId: string, filter: ReadinessFilter = {}): Promise<WidgetReadiness[]> {
   return (await contexts(d, tenantId, filter)).map(({ w, a, ctx, confirmations, revisions }) => {
     const items = evaluate(ctx, confirmations, undefined, revisions);
-    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev).length;
+    // What is for later (ReadinessItem.later) is not counted.
+    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev && !i.later).length;
     return {
       widgetId: w.id,
       widgetName: w.name,
@@ -334,6 +336,7 @@ function contextOf(
     suggested: { checks: Pick<Checks, "get">; items: readonly ItemCandidate[] };
     feed: ReadinessSuggestions["feed"];
     dataFlows: ReadinessDataFlows;
+    actions: NonNullable<ReadinessContext["actions"]>;
     channel?: ReadinessChannel | null;
     installation: ReadinessContext["installation"];
   },
@@ -391,6 +394,7 @@ function contextOf(
       ...(officialOn(a) ? { officialSources: true as const } : {}),
     },
     dataFlows: x.dataFlows,
+    actions: x.actions,
     template: def ? { id: def.id, ...(def.moderation !== undefined ? { moderation: def.moderation } : {}), ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}), ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}) } : null,
     tags: new Set(def?.tags ?? []),
     retentionDays: x.retention,
@@ -630,7 +634,7 @@ export function confirmProblem(checkId: string): "unknown_check" | "not_confirma
 const keyOf = (def: CheckDef, widgetId: string) => (def.scope === "tenant" ? "" : widgetId);
 
 /**
- * Record that a person confirmed the open item, with the fingerprint and recipients of what it covers now
+ * Record that a person confirmed the item (open, or for later and outdated), with the fingerprint and recipients of what it covers now
  * (readinessItem), if the item's revision is still the one they were shown (ReadinessItem.revision). Null when
  * nothing was recorded: the widget was deleted, or a confirmation or withdrawal was recorded since (it is kept).
  */

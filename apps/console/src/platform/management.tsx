@@ -2,18 +2,17 @@
  * How the provider looks after a customer (PUT /v1/platform/tenants/{id}/management): «Managed by us», where the
  * customer entrusted its management to the provider and an operator may enter its console, or «Status only», where
  * the provider sees its state and health only. Entering opens the customer's console in a new tab, in a support
- * session (POST /v1/platform/tenants/{id}/enter): its token goes to that tab by a message between the two pages of
- * this console, never in the address or the browser's storage.
+ * session (POST /v1/platform/tenants/{id}/enter): the page gets the session's name, not a token, and gives it to that
+ * tab in a message between the two pages of this console, never in the address (handOver below).
  */
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { SupportSessionStarted, TenantManagement } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription } from "@m-ai-a/ui/components/field";
-import { Input } from "@m-ai-a/ui/components/input";
+import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -23,6 +22,7 @@ import { Eye, LogIn, Pencil, ShieldCheck } from "lucide-react";
 import { api, ApiError } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { ErrorNotice } from "../shell/ErrorNotice";
+import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import type { Customer } from "./health";
 import { usePlatformCan } from "./platformSession";
 
@@ -40,19 +40,16 @@ export const MANAGEMENT_HINT: Record<TenantManagement, string> = {
 /** The order customers are grouped in: those we manage first. */
 export const MANAGEMENT_ORDER: readonly TenantManagement[] = ["managed", "status_only"];
 
-/** The board's columns: one per management in MANAGEMENT_ORDER (only `only`'s when given), each its customers in order. */
-export function boardColumns<T extends { management: TenantManagement }>(rows: readonly T[], only?: TenantManagement): { management: TenantManagement; items: T[] }[] {
-  return MANAGEMENT_ORDER.filter((m) => !only || m === only).map((management) => ({ management, items: rows.filter((c) => c.management === management) }));
+/** The board's columns: one per management in MANAGEMENT_ORDER that has customers here, each its customers in order. */
+export function boardColumns<T extends { management: TenantManagement }>(rows: readonly T[]): { management: TenantManagement; items: T[] }[] {
+  return MANAGEMENT_ORDER.map((management) => ({ management, items: rows.filter((c) => c.management === management) })).filter((c) => c.items.length > 0);
 }
 
-/** The header the platform API reads a current code of the operator's authenticator app from. */
-export const CODE_HEADER = "x-m-ai-a-code";
-
-/** The page that receives a support session's token (router: /assistenza). */
+/** The page that receives a support session's name (router: /assistenza). */
 export const SUPPORT_ENTRY_PATH = "/console/assistenza";
 /** The messages between the operator's page and the support tab. */
 export const SUPPORT_READY = "m-ai-a:support-ready";
-export const SUPPORT_TOKEN = "m-ai-a:support-token";
+export const SUPPORT_SESSION = "m-ai-a:support-session";
 
 /** A management mode as a badge: managed in the primary's tone, status only neutral. */
 export function ManagementBadge({ value }: { value: TenantManagement }) {
@@ -67,31 +64,6 @@ export function ManagementBadge({ value }: { value: TenantManagement }) {
       <Eye aria-hidden="true" />
       {t(MANAGEMENT.status_only)}
     </Badge>
-  );
-}
-
-/** A six-digit code of the authenticator app: digits only, as typed or pasted. */
-const codeOf = (s: string) => s.replace(/\D/g, "").slice(0, 6);
-
-export function CodeInput({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
-  const { t } = useI18n();
-  return (
-    <Field>
-      <Label htmlFor={id}>{t("Code from your authenticator app")}</Label>
-      <Input
-        id={id}
-        name="code"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9]{6}"
-        required
-        className="w-40"
-        value={value}
-        onChange={(e) => onChange(codeOf(e.target.value))}
-        aria-describedby={`${id}-hint`}
-      />
-      <FieldDescription id={`${id}-hint`}>{t("Six digits. It confirms that you are the one acting.")}</FieldDescription>
-    </Field>
   );
 }
 
@@ -119,13 +91,13 @@ export function ManagementCard({ customer }: { customer: Customer }) {
           {managed && customer.status !== "active" ? <p className="text-sm text-muted-foreground">{t("Its console cannot be entered while the customer is suspended.")}</p> : null}
           <div className="flex flex-wrap gap-2">
             {mayEnter ? (
-              <Button onClick={() => setDialog("enter")}>
+              <Button wrap onClick={() => setDialog("enter")}>
                 <LogIn aria-hidden="true" />
                 {t("Enter its console")}
               </Button>
             ) : null}
             {can("platform:tenants.write") ? (
-              <Button variant="outline" onClick={() => setDialog("mode")}>
+              <Button wrap variant="outline" onClick={() => setDialog("mode")}>
                 <Pencil aria-hidden="true" />
                 {t("Change management")}
               </Button>
@@ -145,22 +117,18 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const [value, setValue] = React.useState<TenantManagement>(customer.management);
-  const [code, setCode] = React.useState("");
   const opening = value === "managed" && customer.management !== "managed";
-  const save = useMutation({
-    mutationFn: () =>
-      api<Customer>(`/v1/platform/tenants/${encodeURIComponent(customer.id)}/management`, {
-        method: "PUT",
-        body: { management: value },
-        ...(opening ? { headers: { [CODE_HEADER]: code } } : {}),
-      }),
+  const save = useCodeCall({
+    asked: opening,
+    send: (headers) =>
+      api<Customer>(`/v1/platform/tenants/${encodeURIComponent(customer.id)}/management`, { method: "PUT", body: { management: value }, headers }),
     onSuccess: (saved) => {
       queryClient.setQueryData(key("platform", "customer", customer.id), (old: Customer | undefined) => (old ? { ...old, management: saved.management } : old));
       void queryClient.invalidateQueries({ queryKey: key("platform") });
       onClose();
     },
   });
-  const ready = value !== customer.management && (!opening || code.length === 6);
+  const ready = value !== customer.management && save.complete;
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
       <DialogContent className="sm:max-w-lg">
@@ -173,14 +141,21 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
           className="flex flex-col gap-5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !save.isPending) save.mutate();
+            if (ready) save.submit();
           }}
         >
-          <RadioGroup value={value} onValueChange={(v) => setValue(v as TenantManagement)} aria-label={t("Management")}>
+          <RadioGroup
+            value={value}
+            onValueChange={(v) => {
+              setValue(v as TenantManagement);
+              save.reset();
+            }}
+            aria-label={t("Management")}
+          >
             {(["managed", "status_only"] as const).map((v) => (
-              <div key={v} className="flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
+              <div key={v} className="touch-option flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`management-${v}`} value={v} className="mt-0.5" aria-describedby={`management-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
                   <Label variant="strong" htmlFor={`management-${v}`}>
                     {t(MANAGEMENT[v])}
                   </Label>
@@ -194,8 +169,12 @@ export function ManagementDialog({ customer, onClose }: { customer: Customer; on
           {value === "status_only" && customer.management === "managed" ? (
             <p className="text-sm text-muted-foreground">{t("Our access to its console ends at once, open sessions included.")}</p>
           ) : null}
-          {opening ? <CodeInput id="management-code" value={code} onChange={setCode} /> : null}
-          {save.error ? <ErrorNotice error={save.error} /> : null}
+          {opening ? <CodeInput id="management-code" {...save.field} /> : null}
+          {save.error ? (
+            <div ref={showProblem}>
+              <ErrorNotice error={save.error} />
+            </div>
+          ) : null}
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -226,33 +205,34 @@ export const enterRefusal = (error: unknown): string | null =>
 /** The page that listens for the support tab (the window itself; a stand-in in the tests). */
 export type HandOverHost = Pick<Window, "addEventListener" | "removeEventListener"> & { location: { origin: string } };
 
-/** A hand-over waiting for the support session's token: started when the tab opens, before the call that makes it. */
+/** A hand-over waiting for the support session's name: started when the tab opens, before the call that makes it. */
 export interface HandOver {
-  /** The session's token, once the server answered: it goes to the tab as soon as the tab is ready (at once, if it already said so). */
-  give: (started: Pick<SupportSessionStarted, "token">) => void;
+  /** The session's name, once the server answered: it goes to the tab as soon as the tab is ready (at once, if it already said so). */
+  give: (started: Pick<SupportSessionStarted, "session">) => void;
   /** Nothing to hand over (the call failed, the tab was closed): stop listening. */
   cancel: () => void;
 }
 
 /**
- * Hands a support session's token to the tab opened for it. It listens from the moment the tab opens, so a tab that
- * says it is ready before the server answers is not missed; the token goes once both are there, then is forgotten.
- * Only that tab, on this console's own origin, gets it; nothing is kept after two minutes.
+ * Tells the tab opened for it which support session it is on. The name is not a credential (the browser's cookie proves
+ * whose it is), and still it goes neither through the address nor to any other page. It listens from the moment the tab
+ * opens, so a tab that says it is ready before the server answers is not missed; the name goes once both are there, then
+ * is forgotten. Only that tab, on this console's own origin, gets it; nothing is kept after two minutes.
  */
 export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = window): HandOver {
   const origin = host.location.origin;
   let ready = false;
-  let token: string | null = null;
+  let session: string | null = null;
   let over = false;
   const done = () => {
     over = true;
     host.removeEventListener("message", onMessage);
     clearTimeout(timer);
-    token = null;
+    session = null;
   };
   const send = () => {
-    if (over || !ready || token === null) return;
-    tab.postMessage({ type: SUPPORT_TOKEN, token }, origin);
+    if (over || !ready || session === null) return;
+    tab.postMessage({ type: SUPPORT_SESSION, session }, origin);
     done();
   };
   const onMessage = (e: MessageEvent) => {
@@ -264,31 +244,27 @@ export function handOver(tab: Pick<Window, "postMessage">, host: HandOverHost = 
   host.addEventListener("message", onMessage);
   return {
     give: (started) => {
-      token = started.token;
+      session = started.session;
       send();
     },
     cancel: done,
   };
 }
 
-/** A problem shown under the form is scrolled into the dialog's view: on a short screen it would sit below the fold. */
-const showProblem = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
-
 /** Enter a managed customer's console: what for, how far, and the operator's code; it opens in a new tab. */
 export function EnterDialog({ customer, onClose }: { customer: Customer; onClose: () => void }) {
   const { t } = useI18n();
   const [scope, setScope] = React.useState<"write" | "configuration">("write");
   const [reason, setReason] = React.useState(() => t("Management on behalf of the customer"));
-  const [code, setCode] = React.useState("");
   const [blocked, setBlocked] = React.useState(false);
   const tab = React.useRef<Window | null>(null);
   const waiting = React.useRef<HandOver | null>(null);
-  const enter = useMutation({
-    mutationFn: () =>
+  const enter = useCodeCall({
+    send: (headers) =>
       api<SupportSessionStarted>(`/v1/platform/tenants/${encodeURIComponent(customer.id)}/enter`, {
         method: "POST",
         body: { scope, reason: reason.trim() },
-        headers: { [CODE_HEADER]: code },
+        headers,
       }),
     onSuccess: (started) => {
       const opened = tab.current;
@@ -302,7 +278,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
       // The tab was closed before the answer: the session it was for ends at once.
       waiting.current?.cancel();
       waiting.current = null;
-      void api("/v1/admin/logout", { method: "POST", credential: started.token }).catch(() => undefined);
+      void api("/v1/admin/logout", { method: "POST", session: started.session }).catch(() => undefined);
     },
     onError: () => {
       waiting.current?.cancel();
@@ -311,7 +287,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
       tab.current = null;
     },
   });
-  const ready = code.length === 6 && reason.trim().length >= 10;
+  const ready = enter.complete && reason.trim().length >= 10;
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
       <DialogContent className="sm:max-w-lg">
@@ -326,17 +302,20 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
           className="flex flex-col gap-5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!ready || enter.isPending) return;
-            // The tab opens now, on the click: a browser blocks one opened after the answer arrives. Blocked, nothing is
-            // asked of the server: no session, no log entry, no e-mail to the customer's owners.
-            const opened = window.open(SUPPORT_ENTRY_PATH, "_blank");
-            setBlocked(!opened);
-            if (!opened) return;
-            tab.current = opened;
-            // Listening before the call: the tab may say it is ready before the server answers.
-            waiting.current?.cancel();
-            waiting.current = handOver(opened);
-            enter.mutate();
+            if (!ready) return;
+            setBlocked(false);
+            enter.submit(() => {
+              // The tab opens now, on the click: a browser blocks one opened after the answer arrives. Blocked, nothing is
+              // asked of the server: no session, no log entry, no e-mail to the customer's owners.
+              const opened = window.open(SUPPORT_ENTRY_PATH, "_blank");
+              setBlocked(!opened);
+              if (!opened) return false;
+              tab.current = opened;
+              // Listening before the call: the tab may say it is ready before the server answers.
+              waiting.current?.cancel();
+              waiting.current = handOver(opened);
+              return true;
+            });
           }}
         >
           <RadioGroup value={scope} onValueChange={(v) => setScope(v as "write" | "configuration")} aria-label={t("What you may do")}>
@@ -346,9 +325,9 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
                 ["configuration", msg("Configuration, read only"), msg("You look, you change nothing.")],
               ] as const
             ).map(([v, label, hint]) => (
-              <div key={v} className="flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
+              <div key={v} className="touch-option flex items-start gap-3 rounded-lg border p-3 has-data-[state=checked]:border-primary">
                 <RadioGroupItem id={`enter-${v}`} value={v} className="mt-0.5" aria-describedby={`enter-${v}-hint`} />
-                <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex min-w-0 flex-col gap-1 wrap-anywhere hyphens-auto">
                   <Label variant="strong" htmlFor={`enter-${v}`}>
                     {t(label)}
                   </Label>
@@ -360,11 +339,11 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
             ))}
           </RadioGroup>
           <Field>
-            <Label htmlFor="enter-reason">{t("Why")}</Label>
+            <FieldLabel htmlFor="enter-reason">{t("Why")}</FieldLabel>
             <Textarea id="enter-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="enter-reason-hint" />
             <FieldDescription id="enter-reason-hint">{t("The customer reads it in its log. At least 10 characters.")}</FieldDescription>
           </Field>
-          <CodeInput id="enter-code" value={code} onChange={setCode} />
+          <CodeInput id="enter-code" {...enter.field} />
           {blocked ? (
             <p ref={showProblem} role="alert" className="text-sm text-attention">
               {t("The browser blocked the new tab: allow pop-ups for this site, then try again.")}

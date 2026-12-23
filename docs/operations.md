@@ -20,6 +20,11 @@ Docker gives a container 64 MB there. Both compose files give the database
 more slowly, and logs a warning saying how much shared memory the build asked
 for.
 
+**A limit on address space** (`ulimit -v`, on some shared hosts): leave the
+server at least 8 GB. With all the threads that read files running it reserves
+about 5 GB of addresses, many times the memory it uses; with less, it may not
+run. To limit memory, use the container's memory limit instead.
+
 **One VM with HTTPS** (a free Oracle Cloud Arm instance, any VPS):
 [`deploy/single-server`](../deploy/single-server/) installs Docker, Postgres,
 the server and Caddy (automatic certificates), opens the firewall and
@@ -140,8 +145,9 @@ a certificate from your organization's own authority: run the check with
   its stream can be read on any instance. When an instance stops, answers in
   progress get `SHUTDOWN_GRACE_MS` to finish (see
   [stopping and restarting](#stopping-and-restarting)); when it dies, the
-  others end its answers as failed (`executor_lost`) once they had no
-  heartbeat for `RUN_REAPER_STALE_MS` (12 seconds), checking every
+  others end its answers as failed (`executor_lost`), or as completed when
+  they were already stored (1.0.57), once they had no heartbeat for
+  `RUN_REAPER_STALE_MS` (12 seconds), checking every
   `RUN_REAPER_INTERVAL_MS` (5 seconds). A visitor then waits 12 to 17
   seconds, not until the stream times out. An answer marked lost while its
   instance was only stalled (a long database pause) is stopped there at its
@@ -498,10 +504,10 @@ neither a readable authenticator app nor a working code need **Reset
 verification**; a person who also used passkeys signs in with one.
 
 Operators' notifications need nothing entered: the server uses another key
-pair, says so once in the log, and each computer registers again when its
+pair, says so once in the log, and each device registers again when its
 person next opens the console there. Until then it gets none, unless the old
-key is in `SECRET_KEY_PREVIOUS`, which reaches every computer again. If the
-server went back to 1.0.55 after that and was then upgraded again, a computer
+key is in `SECRET_KEY_PREVIOUS`, which reaches every device again. If the
+server went back to 1.0.55 after that and was then upgraded again, a device
 registered in between gets none until its person opens the console there.
 
 The server says which ones: at start the log has one warning per secret
@@ -550,7 +556,7 @@ them back with the 1.0.45 image while no 1.0.45 server runs: `upgrade.sh` of
 [a single server](../deploy/single-server/README.md#going-back-to-a-version-before-1045) (also Docker
 Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/README.md#going-back-to-a-version-before-1045).
 Going back from 1.0.56 to 1.0.55, a notification to the operators that was
-waiting for its next attempt reaches the computers already told a second time:
+waiting for its next attempt reaches the devices already told a second time:
 1.0.55 does not read whom it told.
 
 ### The database image
@@ -676,7 +682,7 @@ schedule. No downtime, no lost sessions:
    `SECRET_KEY_PREVIOUS`. New secrets use the new key; existing ones still
    decrypt; session tokens signed with the old key stay valid.
 2. Once every instance runs with the new key, re-encrypt everything stored,
-   the computers registered for operators' notifications included:
+   the devices registered for operators' notifications included:
    ```bash
    node dist/cli/rotateSecrets.js --dry-run   # what would change
    node dist/cli/rotateSecrets.js
@@ -734,9 +740,11 @@ environments), fully isolated in every query. The provider's staff, the
 | `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
 
 **Operators (1.0.55).** Operators are the people of one reserved organization,
-the *platform organization* (made on first need, named «Platform operators»).
-They sign in to the console like anyone else, with a second factor (an
-authenticator app or a passkey; without one the platform API refuses them),
+the *platform organization* (made on first need, named «Platform operators»;
+until it is renamed, its people read the console's name in their invitations,
+e-mails and authenticator app).
+They sign in to the console like anyone else, with an authenticator app
+(without one the platform API refuses them; a passkey alone is not enough),
 and each holds one platform role: `platform_owner`, `operations`, `support`,
 `billing` or `viewer` ([API](api.md#platform-api) lists what each may do). The
 first `platform_owner` is invited with the token:
@@ -749,12 +757,19 @@ curl -X POST "$PUBLIC_BASE_URL/v1/platform/operators" \
 
 They open the invitation (e-mailed, or `invitation.url` in the answer without
 e-mail), set a password and a second factor, and invite the others from then
-on; the token cannot invite once there is a platform owner. An address is an
+on; the token cannot invite once there is a provider administrator. An address is an
 operator's or a customer's person's, never both. Operators never reach a
 customer's `/v1/admin`: their own organization's console shows only My
 account, Team, Audit and Settings, and they act on customers through the
 platform API only. A new role, disabling or removing an operator ends their
 sessions at once.
+
+Every link made for an operator (the invitation, a new link or a reset sent by
+an administrator, the command line's `password-link`) opens the new console
+where it is served to them (`CONSOLE_PREVIEW` `platform` or `true`): the
+password, the authenticator app, the recovery codes, then their customers. A
+reset asked for on a sign-in page opens the console it was asked from. With
+`false` every link opens the classic console.
 
 **Platform keys** (`ga_platform_…`) are for automation: one role
 (`operations`, `billing` or `viewer`), 90 days by default (at most 365),
@@ -878,7 +893,9 @@ attention**. Over the API: `GET /v1/admin/widgets/{id}/readiness` and `GET /v1/a
 Each item has a stable id, a severity (`blocking`: do not go live without it; `advice`: worth doing) and
 a state (`ok`, `todo`, or `confirmed` by a person). Some apply only to some audiences: a check with a tag
 applies only to widgets whose assistant was created from a template with that tag (`minors` for public
-services and education).
+services and education). An item with `later: true` (1.0.57; the data protection officer's review) is for when the
+contract is signed: it is listed last, in a group of its own (*When you sign the contract*), and never counted as
+open.
 
 | Check | Severity | Open when (`reason`) | Fix |
 |---|---|---|---|
@@ -891,6 +908,8 @@ services and education).
 | `safeguards` | blocking, can be confirmed | a safeguard the assistant's template turns on is off (`off`: moderation, prompt-injection checks, masking of personal data); confirm a deliberate difference, with a note on why | Assistants |
 | `handoff` | blocking | handoff is on and nobody receives the requests: no contact page, nobody who answers in the Inbox, no webhook for `handoff.requested` (`nobody`) | Assistants → Human handoff, Team, Webhooks |
 | `paused` | advice, not confirmable | the widget is paused (`paused`; `params`: `since`, `by`, `mode`): it answers nobody until it is resumed ([pausing a widget](api.md#pausing-a-widget)); only while it lasts | Widgets → Resume |
+| `actions_confirm` | advice, can be confirmed | an action of the assistant that may write (any method but GET) runs without asking the visitor first (`not_asking`; `params.actions`: `id`, `title`, `method`). Only for assistants with such actions, and not on a channel (1.0.57). Confirm the list when they only read: it opens again when one is added or its method changes | Actions → Ask the visitor before each call |
+| `actions_channel` | advice, can be confirmed | the widget is a channel and an action of the assistant asks the visitor first (`cannot_ask`; `params.actions`: `id`, `title`, `method`): a channel cannot show the question, so the action is never performed there and the assistant sends people to the website (1.0.57). Only for assistants with actions. Confirm the list when they are meant for the website: it opens again when one is added | Actions → Ask the visitor before each call |
 | `model_expiry` | advice; blocking once a date has passed | a model connection that may answer the assistant is near its *Available until* date (`expiring`) or past it (`expired`) | AI models |
 | `output_marking` | advice | a model that may write the assistant's answers (failovers included) marks nothing (`none`), or nobody stated how (`not_stated`); `params.models` lists them, `connected: false` for the server's own. Only while a language model answers and answers may be longer than 200 tokens (the threshold of the AI Act's Code of Practice; they may be up to 4096) | AI models → How answers are marked; the server's own: `outputMarking` in `models.json` or `*_OUTPUT_MARKING` |
 | `official_sources` | advice | the assistant searches official websites (`officialSources` on, with websites listed), but no model of its aliases has a web search (`no_search_model`: today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), or it keeps its data private (`private`), so the tool is not offered and the answers never check those websites; `params.alias`. Only while a language model answers (1.0.54) | Assistants: a model with a web search, or `officialSources.enabled: false` |
@@ -901,7 +920,7 @@ services and education).
 | `suggestions_feed` | advice | the assistant's [feed of suggested questions](knowledge.md#a-feed-of-suggested-questions) has failed for more than a day, or for one read less often for longer than its interval (by an hour: the next read has failed too; 25 hours for a daily feed or one synced by hand), counted from its first failed read since the last good one (`failing`; `params.lastReadAt`, and `keepDays`: its last items show for 7 days after that read; a read in progress is not a failure). A shorter outage is not shown: it loses nothing. Whatever its status, also for a feed synced only by hand: its items stop showing within a day (`expiring`) or have stopped (`expired`); `params.until`. Only for an assistant with a feed | Knowledge → the feed |
 | `suggestions_quotes` | advice | a language the widget offers has suggested questions while a model answers, but none while answers are only quotes: none of them is ready for quotes (`none_left`), or some have not been checked yet (`not_checked`); `params.languages`. Only for a widget with suggested questions, of an assistant with knowledge sources | Assistants → Suggested questions, or Knowledge |
 | `security_contact` | advice | the installation has no security contact in its vendor settings (`not_set`): `/.well-known/security.txt` answers 404 and the page `/security` names no one; or `PUBLIC_BASE_URL` is not `https://` (`not_https`), so security.txt cannot name its own address or its policy ([reporting vulnerabilities](security.md#reporting-vulnerabilities)). The same on every widget | Settings → Vendor details (the operator with the platform API) |
-| `privacy_review` | blocking, manual | until a person confirms that the data-protection officer has reviewed the privacy notice and the processing of this chat; open again when a setting that changes how visitors' personal data is processed changes (listed below) | Confirm in the readiness list |
+| `privacy_review` | advice, manual, for later (`later: true`); blocking with `READINESS_PRIVACY_REVIEW=block` | until a person confirms that the data protection officer has reviewed the privacy notice and the processing of this chat. Once confirmed it stays confirmed; with `block`, it is open again when a setting that changes how visitors' personal data is processed changes (listed below) | Confirm in the readiness list |
 | `minors_safeguards` (tag `minors`) | advice, manual | until a person confirms that the safeguards are on and that the AI model's terms allow these users; open again when the safeguards or the models that may write the answers (as configured) change | Confirm in the readiness list |
 
 Manual items are never decided by the server. A person with `config:write` confirms them, and the open items
@@ -913,21 +932,24 @@ assistant, deletes its confirmations.
 A confirmation holds for what the item judged when it was given (its `covers` in `checks.ts`, kept as a
 fingerprint): the notice's text, the assistant and alias for quotes only, the safeguard settings and the
 template's, and for the manual items what the table says. When that changes, the item is open again and shows
-the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again. Only an open item
-can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the person
-read: each open item that can be confirmed carries its `fingerprint`, sent back with the confirmation; when the
+the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again; an item for later
+keeps its confirmation instead, says that something has changed since, and *Update the confirmation…* gives it again
+as it is now (who, when and the note are replaced). Only an open item, or one for later whose confirmation is
+outdated, can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the
+person read: each item that can be confirmed now carries its `fingerprint`, sent back with the confirmation; when the
 item changed meanwhile (another tab or admin saved another text), nothing is recorded, the API answers `409` with
-`reason: "changed"` and the console shows the item again as it is now. A confirmation stored by someone else after
+`reason: "changed"` and the console shows the item again as it is now, with the note someone else saved meanwhile. A confirmation stored by someone else after
 the item was read is kept, never replaced (`409`: `not_open` when it covers the same, else `changed`); one sent
 while the widget is being deleted is not stored. Each item also carries a `revision`, which counts its
 confirmations and withdrawals and is sent back with both: once another one was recorded since the item was read
 (also one confirmed and withdrawn again, which looks the same), nothing is recorded (`409 changed`), so a
 confirmation read before a withdrawal does not bring it back and a withdrawal removes only the confirmation it
-showed. A withdrawn confirmation keeps its row for the revision only, without who, the note or what it covered. Confirmations given before 1.0.43 have no fingerprint and are
-open again once.
+showed. A withdrawn confirmation keeps its row for the revision only, without who, the note or what it covered. Confirmations given before 1.0.43 have no fingerprint and
+count as outdated once, except on an item for later: there they stay, with no change claimed (`outdated: false`).
 
 The data-protection officer's review (`privacy_review`) covers the settings that change how visitors' personal
-data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of these opens it again:
+data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of these marks its confirmation as
+outdated: by default the item stays confirmed, says so and can be confirmed again in place, with `READINESS_PRIVACY_REVIEW=block` it opens again:
 
 - the assistant the widget uses;
 - the websites the widget may run on (`allowedOrigins`): another site is another place visitors' data comes
@@ -944,7 +966,7 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
   connection, address or model does (a `vertex` deployment's address is its project and location: moving it to
   another location, `global` included, is another address; its region follows the location,
   [regions](configuration.md#where-a-model-processes-the-data)). Fewer of them does not: the review holds while each model is one it covered (a model
-  disconnected, an alias whose last run left the 90 days), and opens again once one is new;
+  disconnected, an alias whose last run left the 90 days), and is outdated once one is new;
 - masking of personal data;
 - how long conversations are kept;
 - memory of a visitor across conversations;
@@ -964,9 +986,9 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
   of the site;
 - attachments, voice input (the browser's speech service), and signed-in visitors only.
 
-Anything else keeps the confirmation: a save that changes nothing, the greeting, the tone, the instructions
+Anything else changes nothing: a save that changes nothing, the greeting, the tone, the instructions
 and other texts, the sources, the safeguards (their own item), the look. The websites and feedback comments are
-in the list as a safe default, until the customer's data-protection officer decides they need no new review. A
+in the list as a safe default. A
 setting added later that changes the processing is added to `PRIVACY_REVIEW_COVERS`, its test and this list.
 
 A new check is one entry in `apps/server/src/readiness/checks.ts` (id, severity, optional tags, fix page,

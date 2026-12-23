@@ -24,6 +24,8 @@ export const CHECK_TITLES: Record<string, string> = {
   safeguards: msg("Safeguards of the template"),
   handoff: msg("Who receives requests for a person"),
   paused: msg("Chat status"),
+  actions_confirm: msg("Actions that may change data"),
+  actions_channel: msg("Actions on this channel"),
   model_expiry: msg("End dates of the AI models"),
   output_marking: msg("Marking of AI-generated answers"),
   official_sources: msg("Search of official websites"),
@@ -46,6 +48,7 @@ export const checkTitle = (t: I18n["t"], id: string): string => (CHECK_TITLES[id
 export const FIX_PAGES: Record<string, string> = {
   widgets: msg("Widgets"),
   assistants: msg("Assistants"),
+  actions: msg("Actions"),
   models: msg("AI models"),
   knowledge: msg("Knowledge"),
   settings: msg("Settings"),
@@ -233,6 +236,14 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("Requests are sent to your helpdesk by webhook.");
     case "paused:paused":
       return say(pauseText(w, { at: str(p.since), by: (p.by as string | null) ?? null, mode: str(p.mode) }), t("Questions are refused until it is resumed: open the widget to resume it."));
+    case "actions_confirm:not_asking":
+      return t("These actions may change data and run without asking the visitor first: {0}. Under Actions, turn on Ask the visitor before each call, or confirm this list if they only read.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+    case "actions_confirm:ok":
+      return t("Every action that may change data asks the visitor first.");
+    case "actions_channel:cannot_ask":
+      return t("A channel cannot ask for a confirmation, so these actions are never performed here: {0}. Under Actions, turn off Ask the visitor before each call for those that may run without asking, or confirm this list if they are meant for the website.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+    case "actions_channel:ok":
+      return t("No action of the assistant needs a confirmation, which a channel cannot show.");
     case "model_expiry:expiring":
     case "model_expiry:expired":
       return say(...(Array.isArray(p.models) ? (p.models as P[]) : []).map((m) => modelLine(w, m)), t("Connect the next model before that date, then run the quality tests."));
@@ -337,7 +348,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "channel:ok":
       return t("Connected to {0} and on.", provider(p.provider));
     case "privacy_review:":
-      return t("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
+      return t("Note here who reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:":
       return t("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
     case "security_contact:not_set":

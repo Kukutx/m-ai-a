@@ -1,7 +1,8 @@
 // The filters above a list on a phone (1.0.56, static/admin/lib/filters.js): each filter's name stands over its field,
 // every field is as wide as the list below, and no placeholder is cut; with the text as it comes, at 125 % and at 200 %.
 // The audit log's two days stand side by side where both show whole. A wider screen keeps the filters on a row.
-import { expect, fromSources, seed, signIn, test } from "./helpers.js";
+import { randomUUID } from "node:crypto";
+import { expect, fromSources, seed, signIn, test, withTestDatabase } from "./helpers.js";
 import { goTo, openRow, pressInRow, rowSources } from "./dialog-actions.js";
 
 /** A document in the source, so its list and the filter over it are there. */
@@ -23,6 +24,14 @@ async function twoOfEach(page) {
       const items = await response.json();
       await route.fulfill({ response, json: [...items, { ...items[0], id: "00000000-0000-4000-8000-0000000000a1", name: "One-stop desk of the example website for businesses and certificates" }] });
     });
+}
+
+/** A request that waits: the Inbox has a search and filters only over a list. */
+async function oneRequest() {
+  const id = `conv_${randomUUID().replace(/-/g, "")}`;
+  await withTestDatabase((sql) => sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title, handoff_at, handoff_notified_at)
+    SELECT ${id}, tenant_id, assistant_id, id, ${`anon:${id}`}, 'anonymous', 'A request that waits', now(), now() FROM widgets WHERE id = ${seed().widgetId}`);
+  return { remove: () => withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${id}`) };
 }
 
 /** Every row of filters in sight: its fields with what is wrong in how they stand, on a phone. */
@@ -71,6 +80,7 @@ test("each filter's name over its field, every field as wide as the list, nothin
   await oneDocument(page);
   const sources = await rowSources(request);
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const waiting = await oneRequest();
   const suite = await (await request.post("/v1/admin/evals", { headers: headers(), data: { name: `Filters e2e ${Date.now().toString(36)}`, assistantId: assistant.id } })).json();
   const fromRow = (kind, action) => async () => {
     await goTo(page, "knowledge");
@@ -116,6 +126,7 @@ test("each filter's name over its field, every field as wide as the list, nothin
     }
     expect(wrong).toEqual([]);
   } finally {
+    await waiting.remove();
     await sources.remove();
     await request.delete(`/v1/admin/evals/${suite.id}`, { headers: headers() });
   }

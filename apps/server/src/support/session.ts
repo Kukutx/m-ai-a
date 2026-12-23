@@ -1,7 +1,11 @@
 /**
- * Support sessions: what an operator holds inside a customer's console while a grant is active. A bearer token
- * (`ga_sp_…`, only its hash is stored) for the customer's `/v1/admin`, never a cookie. It belongs to the operator's own
- * console session in the platform organization (either carrier): signing out there removes it (ON DELETE CASCADE).
+ * Support sessions: what an operator holds inside a customer's console while a grant is active. It belongs to the
+ * operator's own console session in the platform organization (either carrier): signing out there removes it (ON DELETE
+ * CASCADE). How a request shows it follows that session:
+ * - in Authorization: a bearer token (`ga_sp_…`, only its hash is stored) for the customer's `/v1/admin`;
+ * - in the browser's cookie: no token is given. The tab names the support session (`sps_…`, not a credential) and the
+ *   operator's own cookie proves whose it is: found only by both together (findNamedSession), so the name in an address, a
+ *   log or a message opens nothing, for another operator or without that very session.
  *
  * Every request reads it again with its grant, its customer and the operator's session: it is refused (401) once any of
  * them ends: the grant revoked, ended or past its time, the session left or unused for its idle limit
@@ -10,17 +14,21 @@
  * customer not managed by the provider), or, for a grant the management approved, the management paused by a revoke.
  */
 import type { Permission, SupportScope, SupportSessionInfo } from "@m-ai-a/protocol";
-import { PLATFORM_ROLE_PERMISSIONS, PlatformRole, SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
+import { ErrorCode, PLATFORM_ROLE_PERMISSIONS, PlatformRole, SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
+import type { CookieSession } from "../auth/cookieSession.js";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { sha256 } from "../lib/crypto.js";
-import { unauthorized } from "../lib/errors.js";
+import { ApiError, unauthorized } from "../lib/errors.js";
 import { randomToken, ulid } from "../lib/ids.js";
 import { readVendor } from "../lib/vendor.js";
 import type { GrantRow, SupportRules } from "./grants.js";
 import { scopeAllows } from "./scopes.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+/** The prefix of a support session's id: how a tab on the operator's cookie names it. */
+export const SUPPORT_SESSION_ID_PREFIX = "sps_";
 
 /** The platform roles that hold support access (`platform:support`): an operator moved to another role has none. */
 const SUPPORT_ROLES = PlatformRole.options.filter((r) => PLATFORM_ROLE_PERMISSIONS[r].includes("platform:support"));
@@ -93,7 +101,7 @@ export async function openSession(
     WHERE token_hash = ${operatorSession} AND user_id = ${grant.operator_id} AND expires_at > now()`;
   if (!os) throw unauthorized("your own session has ended: sign in again");
   const token = SUPPORT_SESSION_PREFIX + randomToken(32);
-  const id = `sps_${ulid()}`;
+  const id = SUPPORT_SESSION_ID_PREFIX + ulid();
   const [row] = await tx<{ expires_at: Date }[]>`
     INSERT INTO support_sessions (id, token_hash, grant_id, tenant_id, operator_id, operator_session, expires_at, idle_minutes, ip, user_agent)
     VALUES (${id}, ${sha256(token)}, ${grant.id}, ${grant.tenant_id}, ${grant.operator_id}, ${operatorSession},
@@ -108,7 +116,25 @@ export async function openSession(
  */
 export async function findSession(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, everywhere: boolean): Promise<SessionRow | null> {
   if (!token.startsWith(SUPPORT_SESSION_PREFIX)) return null;
-  const hash = sha256(token);
+  return liveSession(sql, sql`s.token_hash = ${sha256(token)}`, rules, everywhere);
+}
+
+/**
+ * The live session a tab on the browser's cookie names, or null: the one of this id that was opened from this very
+ * cookie session, by its person, with every condition of findSession.
+ */
+export async function findNamedSession(
+  sql: Tx,
+  id: string,
+  cookie: Pick<CookieSession, "tokenHash" | "userId">,
+  rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">,
+  everywhere: boolean,
+): Promise<SessionRow | null> {
+  if (!cookie.userId || !id.startsWith(SUPPORT_SESSION_ID_PREFIX)) return null;
+  return liveSession(sql, sql`s.id = ${id} AND s.operator_session = ${cookie.tokenHash} AND s.operator_id = ${cookie.userId}`, rules, everywhere);
+}
+
+async function liveSession(sql: Tx, which: import("postgres").PendingQuery<any>, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, everywhere: boolean): Promise<SessionRow | null> {
   const [r] = await sql<SessionRow[]>`
     SELECT s.id, s.grant_id, s.tenant_id, s.operator_id, g.operator_name, g.scope, g.sites, s.expires_at, s.last_seen_at,
       coalesce(g.instruction->>'by' = 'management', false) AS by_management
@@ -117,7 +143,7 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
       JOIN tenants t ON t.id = s.tenant_id
       JOIN console_sessions os ON os.token_hash = s.operator_session
       JOIN console_users u ON u.id = os.user_id
-    WHERE s.token_hash = ${hash}
+    WHERE ${which}
       AND s.expires_at > now()
       AND s.last_seen_at > now() - make_interval(mins => s.idle_minutes)
       AND g.status = 'approved' AND g.expires_at > now()
@@ -141,6 +167,16 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
 export async function authenticateSupport(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, everywhere: boolean): Promise<Actor> {
   const row = await findSession(sql, token, rules, everywhere);
   if (!row) throw unauthorized("this support session has ended");
+  return supportActor(row);
+}
+
+/**
+ * The support actor of the session a tab names on the operator's cookie (registered for the `sps_` prefix); 401
+ * `support_ended` when it is not live or not of this cookie's session: one answer, so a name tried says nothing.
+ */
+export async function authenticateNamedSupport(sql: Tx, id: string, cookie: CookieSession, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, everywhere: boolean): Promise<Actor> {
+  const row = await findNamedSession(sql, id, cookie, rules, everywhere);
+  if (!row) throw new ApiError(ErrorCode.Unauthorized, "this support session has ended", { reason: "support_ended" });
   return supportActor(row);
 }
 

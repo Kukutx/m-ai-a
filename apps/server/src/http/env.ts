@@ -63,7 +63,7 @@ export interface AppEnv {
     operator: PlatformActor;
     /** Console session token of the caller, when signed in to the console (in Authorization or in the cookie). */
     consoleToken: string;
-    /** The caller's session in the browser's cookie (CONSOLE_PREVIEW), when the request came with it. */
+    /** The caller's session in the browser's cookie (the new console), when the request came with it. Not set in a support session's tab: that caller is the support session. */
     cookieSession: CookieSession;
     /** This request used its proof of confirming again (one per request). */
     confirmed: boolean;

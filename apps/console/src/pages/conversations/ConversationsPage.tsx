@@ -12,7 +12,6 @@ import type { AdminConversation } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@m-ai-a/ui/components/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@m-ai-a/ui/components/empty";
 import { FieldDescription, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
@@ -20,11 +19,12 @@ import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Label } from "@m-ai-a/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { RowMenu } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { cn } from "@m-ai-a/ui/lib/utils";
-import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { Download, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
 import { cleanSearch, type PageSearch } from "../../period";
@@ -33,7 +33,6 @@ import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
-import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences, shortTime } from "../../words";
@@ -182,27 +181,15 @@ export function ConversationsPage() {
           {
             head: t("Actions"),
             corner: true,
-            cell: (c: AdminConversation) => {
-              const more = t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"));
-              return (
-                <DropdownMenu>
-                  <IconTip name={more}>
-                    <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={TOUCH_ICON}>
-                        <Ellipsis aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                  </IconTip>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setReading(c)}>{t("Open")}</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(c)}>
-                      {t("Delete")}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              );
-            },
+            cell: (c: AdminConversation) => (
+              <RowMenu
+                label={t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"))}
+                actions={[
+                  { id: "open", action: "open", name: t("Open"), onSelect: () => setReading(c) },
+                  { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => setDeleting(c) },
+                ]}
+              />
+            ),
           },
         ]
       : []),
@@ -225,7 +212,7 @@ export function ConversationsPage() {
           loading={sources.loading}
         >
           {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
-              «Clear filters» answers a finger in a 2.75rem band at the same look, so the line keeps a step clear of the
+              «Clear filters» answers a finger over --target-touch at the same look, so the line keeps a step clear of the
               fields above it (the toolbar's rows are 1rem apart on a phone; a little more on a tablet). */}
           <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex @lg/filters:pointer-coarse:mt-2">
             <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
@@ -248,7 +235,7 @@ export function ConversationsPage() {
                 type="button"
                 variant="link"
                 size="inline"
-                // On a touch screen 2.75rem tall (a finger's target), the negative margins giving the line its height
+                // On a touch screen as tall as a finger's target, the negative margins giving the line its height
                 // back: the text stays where it was, in line with what is shown.
                 className="pointer-coarse:-my-3 pointer-coarse:min-h-(--target-touch)"
                 onClick={() => {
@@ -468,7 +455,7 @@ export function ExportDialog({ listed }: { listed: number }) {
           {t("Export")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent size="reader">
         <DialogHeader>
           <DialogTitle>{t("Export")}</DialogTitle>
           <DialogDescription>{t("The file has every site and assistant you can see, even when the list is filtered by site, assistant or search.")}</DialogDescription>
@@ -489,7 +476,7 @@ export function ExportDialog({ listed }: { listed: number }) {
             <FieldLegend variant="label">{t("Format")}</FieldLegend>
             <RadioGroup value={format} onValueChange={(v) => setFormat(v as "csv" | "ndjson")}>
               {FORMATS.map(([value, label, about]) => (
-                <div key={value} className="flex items-start gap-2">
+                <div key={value} className="touch-option flex items-start gap-2">
                   <RadioGroupItem id={`${id}-${value}`} value={value} aria-describedby={`${id}-${value}-about`} className="mt-0.5" />
                   <div className="flex flex-col gap-0.5">
                     <Label htmlFor={`${id}-${value}`} variant="option">

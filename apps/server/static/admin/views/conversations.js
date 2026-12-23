@@ -137,7 +137,8 @@ export async function conversations(main) {
       h("td", { "data-label": tx("Channel") }, fromText(src, c) ? channelLine(c.widgetId, fromText(src, c)) : null),
       // The count alone under its column's name; in a phone's one line under the title, with its word.
       h("td", { "data-label": tx("Messages") }, h("span", { class: "cv-count", text: fmtNumber(c.messageCount) }), h("span", { class: "cv-count-words", text: plural(c.messageCount, tx("{0} message", fmtNumber(c.messageCount)), tx("{0} messages", fmtNumber(c.messageCount))) })),
-      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt) }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
+      // The date may leave its time to the next line, only in a narrow card (look.css).
+      h("td", { class: "small", "data-label": tx("Last activity") }, h("span", { class: "cv-when", text: fmtDate(c.updatedAt).replace("\u00a0", " ") }), h("span", { class: "cv-when-short", text: fmtShortWhen(c.updatedAt) })),
       h(
         "td",
         { class: "row" },
@@ -216,10 +217,12 @@ export async function conversations(main) {
   const canExport = allowed("conversations:export");
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();
+  // Decided once, with the answer in hand: no conversation at all, so a phone shows no search, filters or export (look.css).
+  const none = !loaded.length && !f.query && !period.value;
   main.append(
     h(
       "div",
-      { class: "row toolbar filters cv-toolbar", style: "margin-bottom:12px" },
+      { class: `row toolbar filters cv-toolbar${none ? " none" : ""}`, style: "margin-bottom:12px" },
       filterField(tx("Search titles and people"), search, { short: true }),
       filtersButton,
       filtersBox,
@@ -510,7 +513,7 @@ function traceDialog(t) {
                     h("td", { class: "small", "data-label": tx("Kind"), text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
                     h("td", { class: "small", "data-label": tx("Started"), text: `+${ms(x.startedMs)}` }),
                     h("td", { class: "small", "data-label": tx("Took"), text: ms(x.durationMs) }),
-                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
+                    h("td", { "data-label": tx("Result") }, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : x.outcome === "unknown" ? [h("span", { class: "badge", text: tx("outcome not known") }), h("div", { class: "muted small", text: tx("It may have been done: check in the other system before repeating it.") })] : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
                   ),
                 ),
               ),

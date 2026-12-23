@@ -13,6 +13,7 @@ import { UserCog } from "lucide-react";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
+import { EmailText } from "../shell/EmailText";
 import { LoadError } from "../shell/ErrorNotice";
 import { Section } from "../shell/Section";
 import { PlatformHeading } from "./PlatformHeading";
@@ -46,18 +47,19 @@ export function OperatorsPage() {
                 <UserCog aria-hidden="true" />
               </EmptyMedia>
               <EmptyTitle>{t("No operators yet")}</EmptyTitle>
-              <EmptyDescription>{t("The first platform owner is invited with the installation's platform token.")}</EmptyDescription>
+              <EmptyDescription>{t("The first provider administrator is invited with the installation's platform token.")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
           <OperatorTable rows={list.data.items} />
         )}
         <Section title={t("Roles")} description={t("What each role may do. The server checks every call against the role.")}>
-          <dl className="divide-y rounded-lg border bg-card text-sm text-card-foreground">
+          {/* On a wide screen side by side, each role over what it may do. */}
+          <dl className="divide-y rounded-lg border bg-card text-sm text-card-foreground wide-page:grid wide-page:grid-cols-5 wide-page:divide-x wide-page:divide-y-0">
             {ROLES.map((r) => (
-              <div key={r} className="grid gap-1 p-4 sm:grid-cols-3 sm:gap-4">
+              <div key={r} className="grid content-start gap-1 p-4 sm:grid-cols-3 sm:gap-4 wide-page:grid-cols-1 wide-page:gap-1">
                 <dt className="font-medium text-heading">{t(PLATFORM_ROLE[r])}</dt>
-                <dd className="text-muted-foreground sm:col-span-2">{t(PLATFORM_ROLE_HINT[r])}</dd>
+                <dd className="text-muted-foreground sm:col-span-2 wide-page:col-span-1">{t(PLATFORM_ROLE_HINT[r])}</dd>
               </div>
             ))}
           </dl>
@@ -74,8 +76,12 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       head: t("Operator"),
       cell: (o) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium wrap-anywhere">{o.name ?? o.email}</span>
-          {o.name ? <span className="text-sm wrap-anywhere text-muted-foreground">{o.email}</span> : null}
+          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? <EmailText email={o.email} />}</span>
+          {o.name ? (
+            <span className="text-sm wrap-anywhere text-muted-foreground">
+              <EmailText email={o.email} />
+            </span>
+          ) : null}
         </div>
       ),
     },
@@ -92,12 +98,12 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
         ),
       cell: (o) =>
         o.secondFactors.length ? (
-          <Badge variant="success">
+          <Badge wrap variant="success">
             <BadgeDot />
             {o.secondFactors.map((f) => (f === "passkey" ? t("Passkey") : t("Authenticator app"))).join(", ")}
           </Badge>
         ) : (
-          <Badge variant="attention">
+          <Badge wrap variant="attention">
             <BadgeDot />
             {t("Not set up")}
           </Badge>
@@ -114,13 +120,13 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       glance: (o) => (o.disabled ? <Badge variant="neutral">{t("Disabled")}</Badge> : o.lastLoginAt ? null : <Badge variant="warning">{t("Invitation pending")}</Badge>),
       cell: (o) =>
         o.disabled ? (
-          <Badge variant="neutral">{t("Disabled")}</Badge>
+          <Badge wrap variant="neutral">{t("Disabled")}</Badge>
         ) : o.lastLoginAt ? (
           <span title={fullTime(lang, o.lastLoginAt)}>{ago(lang, o.lastLoginAt)}</span>
         ) : (
-          <Badge variant="warning">{t("Invitation pending")}</Badge>
+          <Badge wrap variant="warning">{t("Invitation pending")}</Badge>
         ),
     },
   ];
-  return <DataTable label={t("Operators")} rows={rows} rowKey={(o) => o.id} columns={columns} />;
+  return <DataTable label={t("Operators")} rows={rows} rowKey={(o) => o.id} columns={columns} fill />;
 }

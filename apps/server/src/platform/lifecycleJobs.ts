@@ -4,8 +4,9 @@
  * again under its row's lock, so a cancellation at the same moment wins or is seen.
  */
 import { LINK_SECONDS } from "../auth/limits.js";
-import { linkUrl } from "../auth/links.js";
+import { linkFor } from "../auth/links.js";
 import type { Services } from "../http/env.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { recordPlatformLog } from "./log.js";
 import { lifecycleMailText } from "./lifecycleMail.js";
@@ -82,8 +83,9 @@ export async function sendDueRecoveries(s: JobServices): Promise<number> {
       }
       continue;
     }
+    const organisation = await organizationForPeople(s.sql, { id: out.row.tenant_id, name: out.organisation });
     const text = lifecycleMailText({
-      kind: "recovery-link", organisation: out.organisation, url: linkUrl(s.cfg.PUBLIC_BASE_URL, out.token), hours: Math.round(LINK_SECONDS.invite / 3600), ticket: out.row.ticket,
+      kind: "recovery-link", organisation, url: await linkFor(s.sql, s.cfg, { tenantId: out.row.tenant_id }, out.token), hours: Math.round(LINK_SECONDS.invite / 3600), ticket: out.row.ticket,
     });
     if (await trySend(s.mailer, s.log, "recovery-link", { to: out.row.email, ...text })) n++;
     else await unsend(s.sql, id);

@@ -141,6 +141,17 @@ export async function adminKeyForm(page) {
   return page.locator('.login form:has(input[placeholder="ga_admin_…"])');
 }
 
+/**
+ * The admin key's field on the new console's sign-in (the page, or the one over it), in any language: the page's own
+ * form on a new installation, else under "Other ways to sign in", opened here.
+ */
+export async function nextKeyField(page) {
+  const field = page.locator("#signin-key");
+  await expect(field).toBeAttached();
+  if (!(await field.isVisible())) await page.locator("details:has(#signin-key) > summary").click();
+  return field;
+}
+
 /** Opens the console in English and signs in with the admin key the seed printed. */
 export async function signIn(page, { lang = "en" } = {}) {
   await page.addInitScript((l) => {
@@ -370,8 +381,17 @@ export async function openPaused(page, widgetId) {
     .toBe(true);
 }
 
+/** On a phone the settings' categories are a menu under one button: opens it, unless it is open or they are all in sight. */
+export async function showCategories(dialog) {
+  await expect(dialog.locator(".sf-nav")).toHaveCount(1);
+  if (await dialog.locator(".sf-nav").isVisible()) return;
+  await dialog.locator(".sf-pick").click();
+  await expect(dialog.locator(".sf-nav")).toBeVisible();
+}
+
 /** Shows a category of the open settings editor (widget, assistant): its tab in «Settings categories». */
 export async function openCategory(page, name) {
+  await showCategories(page.locator("dialog[open]"));
   await page
     .locator("dialog[open]")
     .getByRole("tablist", { name: "Settings categories" })

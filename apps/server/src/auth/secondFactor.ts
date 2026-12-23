@@ -18,10 +18,9 @@ import { ErrorCode, type ConfirmProof, type Role, type SignInStep } from "@m-ai-
 import type { Sql } from "../db/pool.js";
 import type { Services } from "../http/env.js";
 import { inBackground } from "../lib/background.js";
-import { readBrand } from "../lib/brand.js";
 import { encrypt, sha256 } from "../lib/crypto.js";
 import { ApiError, conflictBecause, forbidden, notFound } from "../lib/errors.js";
-import { organizationForPeople } from "../lib/firstRunOrganization.js";
+import { consoleNameFor, organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
@@ -30,7 +29,7 @@ import { secondFactors, type UserRow } from "./console.js";
 import { CODE_CHECKS_PER_ACCOUNT, PENDING_SECONDS, PENDING_WRONG_CODES, PER_IP } from "./limits.js";
 import { mailText, type MailKind, type MailNotice } from "./mailTexts.js";
 import { normalizeRecoveryCode, recoveryCodesLeft, replaceRecoveryCodes, useRecoveryCode, type RecoveryKey } from "./recoveryCodes.js";
-import { qualifies, secondFactorRequired, type AccountRow, type Attempt, type RequestMeta, type SignIns } from "./signIn.js";
+import { pendingBelongs, qualifies, secondFactorRequired, type AccountRow, type Attempt, type RequestMeta, type SignIns } from "./signIn.js";
 import { claimTotpStep, newTotpSecret, totpSetup, totpStep } from "./totp.js";
 import { Passkeys, type PasskeyRow } from "./passkeys.js";
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
@@ -58,19 +57,24 @@ export const pendingExpired = () => new ApiError(ErrorCode.NotFound, "this sign-
 /** A setup sign-in ended because a second factor was set up meanwhile (in another tab, or in My account). */
 export const factorAdded = () =>
   new ApiError(ErrorCode.NotFound, "a second factor was set up meanwhile (in another tab, say): sign in again and use it", { reason: "factor_added" }, undefined, 410);
-/** `left`: the checks this sign-in still has (the client warns before the last one). */
-export const codeWrong = (left?: number) =>
-  new ApiError(ErrorCode.Unauthorized, "the code is wrong; check that your phone's time is correct", { reason: "code_wrong", ...(left === undefined ? {} : { left }) });
+/** `left`: the checks this sign-in still has; `checksLeft`: those the signed-in person still has (accountCodeLimit). The client warns before the last one. */
+const codeWrong = (tries: { left: number } | { checksLeft: number }) =>
+  new ApiError(ErrorCode.Unauthorized, "the code is wrong; check that your phone's time is correct", { reason: "code_wrong", ...tries });
 /** A right code whose time step was already used (another tab, or the setup a moment ago): the next one works. */
 const codeUsed = (left: number) => new ApiError(ErrorCode.Unauthorized, "this code was already used; wait for the next one (at most 30 seconds)", { reason: "code_used", left });
 /** The 5th wrong check ends the sign-in. */
 const tooManyCodes = () => new ApiError(ErrorCode.NotFound, "too many wrong codes: for your safety, sign in again from the start", { reason: "too_many_codes" }, undefined, 410);
 const held = (seconds: number) => new ApiError(ErrorCode.RateLimited, "too many wrong codes; wait and try again", { reason: "held" }, Math.max(1, seconds));
-const stepUpRefused = (methods?: readonly ConfirmProof[]) =>
-  forbidden("confirm with your current password or a code from your authenticator app", { reason: "step_up", ...(methods ? { methods } : {}) });
+/** Why a code did not confirm: no code of that app, or a right one whose time step was already used (as at the sign-in). */
+type CodeCause = "code_wrong" | "code_used";
+const stepUpRefused = (methods?: readonly ConfirmProof[], cause?: CodeCause) =>
+  forbidden("confirm with your current password or a code from your authenticator app", { reason: "step_up", ...(cause ? { cause } : {}), ...(methods ? { methods } : {}) });
 /** A session in the browser's cookie that has no proof it can give in this version (a passkey as the only factor). */
 export const confirmUnavailable = () =>
   conflictBecause("this can be confirmed only in the classic console for now: a passkey as the only second factor is not accepted here yet", "confirm_unavailable");
+
+/** The count of a person's code checks while signed in or setting up. */
+const accountCodes = (userId: string) => `auth:account-codes:${userId}`;
 
 /** Thrown inside a transaction to undo it when a code is wrong. */
 class WrongCode extends Error {
@@ -171,8 +175,12 @@ export class SecondFactors {
     return r?.checks ?? null;
   }
 
-  /** The pending sign-in and its account, while the account may still sign in with a password. */
-  private async pendingAccount(token: string, purpose: PendingPurpose): Promise<{ pending: PendingRow; account: AccountRow }> {
+  /**
+   * The pending sign-in and its account, while the account may still sign in with a password. Every step starts here, so
+   * one started in the new console goes on only there, and one started elsewhere never there (pendingBelongs).
+   */
+  private async pendingAccount(token: string, purpose: PendingPurpose, meta: RequestMeta): Promise<{ pending: PendingRow; account: AccountRow }> {
+    if (!pendingBelongs(token, meta)) throw pendingExpired();
     const pending = await this.findPending(this.s.sql, token, purpose);
     if (!pending) throw await this.gone(token, purpose);
     const account = await this.signIns.account(pending.user_id);
@@ -198,7 +206,7 @@ export class SecondFactors {
       this.signIns.notice(account, "codes", meta);
       throw tooManyCodes();
     }
-    throw used ? codeUsed(PENDING_WRONG_CODES - checks) : codeWrong(PENDING_WRONG_CODES - checks);
+    throw used ? codeUsed(PENDING_WRONG_CODES - checks) : codeWrong({ left: PENDING_WRONG_CODES - checks });
   }
 
   /**
@@ -276,13 +284,13 @@ export class SecondFactors {
   /** POST /auth/second-factor: an authenticator code or a recovery code (told apart by shape). */
   async secondFactor(token: string, code: string, meta: RequestMeta): Promise<SignInStep> {
     await this.s.limiter.hit(`auth:codes:${meta.ipKey}`, PER_IP.codes.limit, PER_IP.codes.seconds);
-    const { account } = await this.pendingAccount(token, "second-factor");
+    const { account } = await this.pendingAccount(token, "second-factor", meta);
     const attempt = await this.countCodeCheck(account, meta);
     const checks = await this.reserveCheck(token, "second-factor", meta);
     if (checks === null) throw pendingExpired();
     let used: { factor: "totp" | "recovery"; left?: number } | null = null;
     try {
-      const step = await this.s.sql.begin(async (tx) => {
+      const step = await this.signIns.completing(account, meta, token, async (tx) => {
         const taken = await this.takePending(tx, token, "second-factor");
         if (!taken) throw pendingExpired();
         const checked = await this.checkCode(tx, account, code);
@@ -306,18 +314,17 @@ export class SecondFactors {
   }
 
   /**
-   * The issuer and account name the authenticator app shows: the console's brand (else the organization), and the
-   * organization with the e-mail; never the first setup's «Default» (organizationForPeople).
+   * The issuer and account name the authenticator app shows: the console's own name, as its pages show it, and the
+   * organization with the e-mail; the e-mail alone when both names are the same.
    */
   private async appNames(account: AccountRow): Promise<[string, string]> {
-    const brand = await readBrand(this.s.sql, account.tenant_id);
-    const organization = await this.organization(account);
-    return [brand.name?.trim() || organization, `${organization} (${account.email})`];
+    const [name, organization] = await Promise.all([consoleNameFor(this.s.sql, account.tenant_id), this.organization(account)]);
+    return [name, organization === name ? account.email : `${organization} (${account.email})`];
   }
 
   /** The organization as e-mails and authenticator apps name it (organizationForPeople). */
   private organization(account: AccountRow): Promise<string> {
-    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name }, this.s.cfg);
+    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name });
   }
 
   /** A new authenticator secret kept apart until a code confirms it; returns what the setup screen shows. */
@@ -346,22 +353,27 @@ export class SecondFactors {
     return moved.length === 1;
   }
 
-  /** Setup and My account code checks: 10 per 15 minutes per person. */
+  /** Setup, My account and step-up checks: 10 per 15 minutes per person, right ones included (429 `code_limit`). */
   private async accountCodeLimit(userId: string): Promise<void> {
-    await this.s.limiter.hit(`auth:account-codes:${userId}`, CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds);
+    try {
+      await this.s.limiter.hit(accountCodes(userId), CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== ErrorCode.RateLimited) throw err;
+      throw new ApiError(err.code, "too many codes or passwords checked for this person; wait and try again", { ...(err.details as object), reason: "code_limit" }, err.retryAfterSeconds);
+    }
   }
 
   /** POST /auth/setup/totp. */
   async setupTotp(token: string, meta: RequestMeta): Promise<{ secret: string; uri: string; qrSvg: string }> {
     await this.s.limiter.hit(`auth:codes:${meta.ipKey}`, PER_IP.codes.limit, PER_IP.codes.seconds);
-    const { account } = await this.pendingAccount(token, "setup");
+    const { account } = await this.pendingAccount(token, "setup", meta);
     return this.startTotp(account);
   }
 
   /** POST /auth/setup/totp/confirm: the authenticator counts from now; recovery codes and a session come back. */
   async confirmSetupTotp(token: string, code: string, meta: RequestMeta): Promise<SignInStep> {
     await this.s.limiter.hit(`auth:codes:${meta.ipKey}`, PER_IP.codes.limit, PER_IP.codes.seconds);
-    const { account } = await this.pendingAccount(token, "setup");
+    const { account } = await this.pendingAccount(token, "setup", meta);
     await this.accountCodeLimit(account.id);
     const checks = await this.reserveCheck(token, "setup", meta);
     if (checks === null) throw await this.gone(token, "setup");
@@ -385,7 +397,7 @@ export class SecondFactors {
 
   /** POST /auth/setup/postpone: only within the 7 days given to someone promoted without a factor. */
   async postpone(token: string, meta: RequestMeta): Promise<SignInStep> {
-    const { account } = await this.pendingAccount(token, "setup");
+    const { account } = await this.pendingAccount(token, "setup", meta);
     return this.s.sql.begin(async (tx) => {
       const [fresh] = await tx<{ due: boolean }[]>`SELECT second_factor_due_at > now() AS due FROM console_users WHERE id = ${account.id}`;
       const pending = await this.takePending(tx, token, "setup");
@@ -401,13 +413,15 @@ export class SecondFactors {
   /**
    * Checks a step-up: the current password, or a current code of the person's authenticator app (its time
    * step is taken, so it works once). A wrong one is audited (`auth.step-up-denied`) and counts toward the
-   * person's code checks.
+   * person's code checks. A refused code says why (`cause`), as the sign-in does: someone who goes straight from the
+   * sign-in to an action still has the code they signed in with on their phone.
    */
   async stepUp(account: AccountRow, input: StepUp, action: string, meta: RequestMeta): Promise<void> {
     if (input.proofs && !input.proofs.length) throw confirmUnavailable();
     await this.accountCodeLimit(account.id);
     let ok = false;
     let check: "password" | "code" | "none" = "none";
+    let cause: CodeCause | undefined;
     const passwordAllowed = !input.proofs || input.proofs.includes("password");
     const codeAllowed = !input.proofs || input.proofs.includes("totp");
     if (input.current && account.password_hash && passwordAllowed) {
@@ -418,10 +432,11 @@ export class SecondFactors {
       const secret = this.totpSecret(account, account.totp_secret_enc);
       const step = secret ? totpStep(secret, input.code) : null;
       ok = step !== null && (await claimTotpStep(this.s.sql, account.id, step));
+      cause = step === null ? "code_wrong" : "code_used";
     }
     if (ok) return;
     await this.signIns.audit(this.s.sql, account, "auth.step-up-denied", { check, action }, meta).catch((err) => this.signIns.logAuditError(err));
-    throw stepUpRefused(input.proofs);
+    throw stepUpRefused(input.proofs, cause);
   }
 
   /** Ends the person's other sessions (the current one stays). */
@@ -465,16 +480,18 @@ export class SecondFactors {
     return this.startTotp(account);
   }
 
-  /** POST /v1/admin/me/totp/confirm: returns new recovery codes when the person had none left. */
+  /** POST /v1/admin/me/totp/confirm: returns new recovery codes when the person had none left; a wrong code is `401 code_wrong` with `checksLeft`. */
   async confirmAddTotp(account: AccountRow, code: string, currentToken: string | undefined): Promise<{ recoveryCodes?: string[] }> {
     await this.accountCodeLimit(account.id);
     const out = await this.s.sql.begin(async (tx) => {
-      if (!(await this.confirmTotp(tx, account, code))) throw codeWrong();
+      if (!(await this.confirmTotp(tx, account, code))) return null;
       await this.endOtherSessions(tx, account.id, currentToken);
       await this.endSetups(tx, account.id);
       await this.endPending(tx, account.id);
       return (await this.codesLeft(tx, account.id)) > 0 ? {} : { recoveryCodes: await replaceRecoveryCodes(tx, this.keys, account.id) };
     });
+    // How many checks the person still has, so that the page can warn before the last one.
+    if (!out) throw codeWrong({ checksLeft: await this.s.limiter.left(accountCodes(account.id), CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds) });
     this.mail(account, { kind: "factor-added", organisation: account.tenant_name, email: account.email, at: new Date(), factor: "totp" });
     return out;
   }
@@ -562,7 +579,7 @@ export class SecondFactors {
     return r?.challenge ?? null;
   }
 
-  /** The name the authenticator shows for this console: its brand, else the organization. */
+  /** The name a passkey shows for this console: the one its pages show. */
   private async rpName(account: AccountRow): Promise<string> {
     return (await this.appNames(account))[0];
   }
@@ -570,7 +587,7 @@ export class SecondFactors {
   /** POST /auth/passkey/options: a challenge for one of the person's passkeys. */
   async passkeyOptions(token: string, meta: RequestMeta): Promise<PublicKeyCredentialRequestOptionsJSON> {
     await this.s.limiter.hit(`auth:codes:${meta.ipKey}`, PER_IP.codes.limit, PER_IP.codes.seconds);
-    const { account } = await this.pendingAccount(token, "second-factor");
+    const { account } = await this.pendingAccount(token, "second-factor", meta);
     const options = await this.passkeys.authenticationOptions(this.s.sql, account.id);
     if (!options.allowCredentials?.length) throw conflictBecause("this account has no passkey for this address of the console: use a code", "no_passkey");
     await this.setChallenge(token, "second-factor", options.challenge);
@@ -580,13 +597,13 @@ export class SecondFactors {
   /** POST /auth/passkey: the passkey's answer finishes the sign-in. It counts like a code. */
   async passkeySignIn(token: string, response: AuthenticationResponseJSON, meta: RequestMeta): Promise<SignInStep> {
     await this.s.limiter.hit(`auth:codes:${meta.ipKey}`, PER_IP.codes.limit, PER_IP.codes.seconds);
-    const { account } = await this.pendingAccount(token, "second-factor");
+    const { account } = await this.pendingAccount(token, "second-factor", meta);
     const attempt = await this.countCodeCheck(account, meta);
     const checks = await this.reserveCheck(token, "second-factor", meta);
     if (checks === null) throw pendingExpired();
     const challenge = await this.takeChallenge(token, "second-factor");
     try {
-      return await this.s.sql.begin(async (tx) => {
+      return await this.signIns.completing(account, meta, token, async (tx) => {
         if (!challenge) throw new WrongCode();
         const taken = await this.takePending(tx, token, "second-factor");
         if (!taken) throw pendingExpired();
@@ -604,7 +621,7 @@ export class SecondFactors {
   /** POST /auth/setup/passkey/options. */
   async setupPasskeyOptions(token: string, meta: RequestMeta): Promise<PublicKeyCredentialCreationOptionsJSON> {
     await this.s.limiter.hit(`auth:codes:${meta.ipKey}`, PER_IP.codes.limit, PER_IP.codes.seconds);
-    const { account } = await this.pendingAccount(token, "setup");
+    const { account } = await this.pendingAccount(token, "setup", meta);
     const options = await this.passkeys.registrationOptions(this.s.sql, account, await this.rpName(account));
     await this.setChallenge(token, "setup", options.challenge);
     return options;
@@ -613,7 +630,7 @@ export class SecondFactors {
   /** POST /auth/setup/passkey: the new passkey counts from now; recovery codes and a session come back. */
   async setupPasskey(token: string, response: RegistrationResponseJSON, name: string, meta: RequestMeta): Promise<SignInStep> {
     await this.s.limiter.hit(`auth:codes:${meta.ipKey}`, PER_IP.codes.limit, PER_IP.codes.seconds);
-    const { account } = await this.pendingAccount(token, "setup");
+    const { account } = await this.pendingAccount(token, "setup", meta);
     await this.accountCodeLimit(account.id);
     const checks = await this.reserveCheck(token, "setup", meta);
     if (checks === null) throw await this.gone(token, "setup");

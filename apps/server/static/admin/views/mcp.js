@@ -27,6 +27,12 @@ export function connectProblem(x) {
 /** What Edit and Tools say of a server someone else removed after the page listed it (see readItem). */
 const gone = (x) => tx("The MCP server “{0}” was deleted meanwhile.", x.title);
 
+/** «Protocol 2025-06-18», the version whole: a narrow column breaks the line before it, never inside the date. */
+function protocolLine(version) {
+  const [before, after = ""] = tx("Protocol {0}", "\u0001").split("\u0001");
+  return h("div", { class: "muted" }, before, h("span", { style: "white-space:nowrap", text: version }), after);
+}
+
 export async function mcpServers(main) {
   const list = await api("GET", "/mcp-servers");
   const write = allowed("config:write");
@@ -49,7 +55,7 @@ export async function mcpServers(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked mcp-list" },
             headRow(tx("Server"), tx("Tools"), tx("Status"), ""),
             h(
               "tbody",
@@ -58,7 +64,7 @@ export async function mcpServers(main) {
                 h(
                   "tr",
                   { "data-id": x.id },
-                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted mono" }, address(x.url))),
+                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", {}, address(x.name))), h("div", { class: "small muted mono" }, address(x.url))),
                   h(
                     "td",
                     { class: "small", "data-label": tx("Tools") },
@@ -69,7 +75,7 @@ export async function mcpServers(main) {
                           return h(
                             "div",
                             { class: off ? "muted" : "" },
-                            h("code", { text: t.name }),
+                            h("code", {}, address(t.name)),
                             waiting ? h("span", { class: "badge warn", text: TOOL_STATE()[t.approval][1] }) : null,
                             // Only for a tool in use: whether a call asks the visitor, as the server works it out.
                             t.confirm === true ? h("span", { class: "badge", text: tx("asks first") }) : null,
@@ -90,12 +96,12 @@ export async function mcpServers(main) {
                             return h("div", { class: "bad" }, p.why, technicalDetails(p.raw));
                           })()
                         : // Its state in the chip; the protocol's version, a date that read as an old one there, on a grey line.
-                          [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? h("div", { class: "muted", text: tx("Protocol {0}", x.protocolVersion) }) : null],
+                          [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? protocolLine(x.protocolVersion) : null],
                     x.pendingTools ? h("div", {}, h("span", { class: "badge warn", text: plural(x.pendingTools, tx("1 tool to approve"), tx("{0} tools to approve", x.pendingTools)) })) : null,
-                    // The chips a gap apart, not touching each other.
-                    !x.enabled || x.requireUser
-                      ? h("div", { style: "display:inline-flex;flex-wrap:wrap;gap:4px" }, x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }), x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null)
-                      : null,
+                    // The chips are the cell's own, a gap apart by the styles (admin.css, two badges in a row): a phone's row then
+                    // says «disabled» in its head and not again under it.
+                    x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
+                    x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
                     h("div", { class: "muted", text: x.refreshedAt ? tx("Checked {0}", fmtDate(x.refreshedAt)) : "" }),
                   ),
                   h(

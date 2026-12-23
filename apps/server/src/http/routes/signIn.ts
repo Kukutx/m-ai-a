@@ -2,25 +2,37 @@
  * Console sign-in with the console's own accounts: e-mail and password, set-password links, forgot
  * password. Single sign-on stays in routes/auth.ts; both end in the same bearer session (`ga_cs_`).
  *
+ * A sign-in asked from a page of the new console (the console header, where that console is served) ends in the browser's
+ * cookie instead (ADR 0008): every step of it passes the checks of the calls that set the cookie, and its answer names the
+ * session and holds no token.
+ *
  * The POST routes here accept JSON only (a cross-site HTML form cannot post a sign-in) and, when an
  * Origin header is sent, only PUBLIC_BASE_URL's origin; answers are not cached. There is no CORS on /auth.
  */
-import type { Hono } from "hono";
-import { AuthMethods, ErrorCode, ForgotPassword, PasswordLinkCheck, PasswordLinkInfo, PasswordLinkUse, PasswordSignIn, SignInStep } from "@m-ai-a/protocol";
+import type { Context, Hono } from "hono";
+import { AuthMethods, CONSOLE_HEADER, ErrorCode, ForgotPassword, PasswordLinkCheck, PasswordLinkInfo, PasswordLinkUse, PasswordSignIn, SignInStep } from "@m-ai-a/protocol";
 import { enabledSsoTenants } from "../../auth/console.js";
 import { PER_IP, LINK_SECONDS, FORGOT_PER_ACCOUNT } from "../../auth/limits.js";
-import { findLink, issueLink, linkUrl, useLink } from "../../auth/links.js";
+import { findLink, issueLink, linkFor, useLink } from "../../auth/links.js";
 import { mailText } from "../../auth/mailTexts.js";
 import { passwordRule } from "../../auth/password.js";
-import { qualifies, requestMeta, SignIns, type AccountRow } from "../../auth/signIn.js";
+import { qualifies, requestMeta, SignIns, type AccountRow, type RequestMeta } from "../../auth/signIn.js";
+import { newConsoleOn, type Config } from "../../config.js";
 import { inBackground } from "../../lib/background.js";
 import { ApiError, badRequest, conflictBecause, forbidden } from "../../lib/errors.js";
 import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { trySend } from "../../lib/mail.js";
+import { cookieValues, sessionCookieName, sessionInfo, setSessionCookie, setsCookie } from "../consoleSession.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
 const TAG = "Console sign-in";
+
+/** What a sign-in from the new console changes in the answers of a sign-in's steps. */
+export const NEW_CONSOLE =
+  "From a page of the new console where it is served (`x-m-ai-a-console: 1`, 1.0.57) the sign-in ends in the browser's cookie: `done` has `session` and no " +
+  "`token`, `Origin` is required (`403 origin`), and with `CONSOLE_PREVIEW=platform` only the provider's staff sign in there (`403 console_platform_only`). " +
+  "A sign-in goes on where it started: a `pending` of the other console is `410 pending_expired`.";
 
 /** The POST routes that take the JSON-only and same-origin rules. */
 const GUARDED = /^\/auth\/(password|password-link|password-link\/check|forgot-password|second-factor|passkey|passkey\/options|setup\/[a-z/-]+)$/;
@@ -42,6 +54,34 @@ export const signIns = (s: Services): SignIns => {
   if (!x) signInsOf.set(s, (x = new SignIns(s)));
   return x;
 };
+
+/**
+ * Who asks for a step of a sign-in, and where it ends: in the browser's cookie when a page of the new console asks (the
+ * console header, which no page of another site can send), after the checks of a call that sets it. Without the header,
+ * or where the new console is not served, as ever: a bearer token in the answer, and no cookie.
+ */
+export function signInMeta(c: Context<AppEnv>, cfg: Config): RequestMeta {
+  const meta = requestMeta(c);
+  if (!newConsoleOn(cfg) || c.req.header(CONSOLE_HEADER) !== "1") return meta;
+  setsCookie(c, cfg);
+  return { ...meta, cookie: { replaces: cookieValues(c.req.header("cookie"), sessionCookieName(cfg)), issued: null } };
+}
+
+/** A step of a sign-in, answered. One that opened a session in the browser's cookie sets it here (the sign-in is committed by now) and names it. */
+export async function answerStep(c: Context<AppEnv>, cfg: Config, step: (meta: RequestMeta) => Promise<SignInStep>): Promise<Response> {
+  const meta = signInMeta(c, cfg);
+  const out = await step(meta);
+  const issued = meta.cookie?.issued;
+  if (!issued || out.next !== "done") return c.json(out);
+  setSessionCookie(c, cfg, issued.session.token);
+  const p = issued.person;
+  const session = sessionInfo(
+    cfg,
+    { tokenHash: Buffer.alloc(0), publicId: issued.session.publicId, expiresAt: issued.session.expiresAt, method: "password", factor: issued.factor, tenantId: p.tenant_id, userId: p.id, keyId: null, name: p.name, email: p.email, role: p.role },
+    p,
+  );
+  return c.json({ ...out, session } satisfies SignInStep);
+}
 
 export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
@@ -96,23 +136,23 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
         "password (also of a disabled account), organization suspended or without passwords, attempts held off. `403 account_disabled`: the " +
         "password is right, but only for disabled accounts (before the second factor). `409 tenant_required`: the password is right for " +
         "accounts in several organizations, send `tenant` (`details.organizations` lists them, id and name, since 1.0.51, unless one of the accounts has a second factor: then nothing about them is said). `429`: too many attempts from this address. `503 busy`: the server is at capacity, " +
-        "retry after Retry-After.",
+        "retry after Retry-After. " + NEW_CONSOLE,
       auth: "none", body: PasswordSignIn, response: { status: 200, schema: SignInStep },
     },
-    async (c, { body }) => c.json(await accounts.signIn(body, requestMeta(c))));
+    (c, { body }) => answerStep(c, cfg, (meta) => accounts.signIn(body, meta)));
 
   route(app, {
       method: "post", path: "/auth/forgot-password", tag: TAG, summary: "E-mail a link to set a new password",
       description:
         "Always `202`, at once: whether an account exists, and the e-mail, are dealt with after the answer. A link (30 minutes, single use) " +
         "goes only to accounts that have a password, are enabled and whose organization allows passwords, at most 3 an hour each. " +
-        "`console: \"new\"` (1.0.55): the link opens the new console (`/console/#/set-password`) while its preview (CONSOLE_PREVIEW) is on; " +
-        "otherwise, and without it, the classic console (`/admin/#/set-password`).",
+        "`console: \"new\"` (1.0.55): the link opens the new console (`/console/#/set-password`) where that one is served to the person: to everyone " +
+        "with `CONSOLE_PREVIEW=true`, to the provider's staff with `platform` (1.0.57); otherwise, and without it, the classic console (`/admin/#/set-password`).",
       auth: "none", body: ForgotPassword, response: { status: 202 },
     },
     async (c, { body }) => {
       const meta = requestMeta(c);
-      const opens = body.console === "new" && cfg.CONSOLE_PREVIEW ? "new" : "classic";
+      const askedFrom = body.console ?? "classic";
       // Per address before the answer (the same for every e-mail), so no address piles up work; 202 all the same.
       const allowed = await s.limiter.hit(`auth:forgot:${meta.ipKey}`, PER_IP.forgot.limit, PER_IP.forgot.seconds).then(
         () => true,
@@ -128,8 +168,8 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
             }
             const link = await issueLink(sql, a.id, "reset", "forgot-password");
             await accounts.audit(sql, a, "auth.password-reset-requested", null, meta).catch((err) => accounts.logAuditError(err));
-            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name }, cfg);
-            const text = mailText({ kind: "reset", organisation, url: linkUrl(cfg.PUBLIC_BASE_URL, link.token, opens), minutes: LINK_SECONDS.reset / 60 });
+            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name });
+            const text = mailText({ kind: "reset", organisation, url: await linkFor(sql, cfg, { tenantId: a.tenant_id }, link.token, askedFrom), minutes: LINK_SECONDS.reset / 60 });
             await trySend(s.mailer, s.log, "reset", { to: a.email, ...text });
           }
         });
@@ -143,7 +183,8 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
     const link = await findLink(sql, token);
     if (!link || link.account.disabled || !link.account.tenant_active) throw linkInvalid();
     if (!link.account.local_passwords) throw passwordsOff();
-    return link;
+    // The organization as the link's page names it and as the new password must not: as in the e-mail that brought the link.
+    return { ...link, organisation: await organizationForPeople(sql, { id: link.account.tenant_id, name: link.account.tenant_name }) };
   };
 
   route(app, {
@@ -156,7 +197,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
       const [tenants] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants WHERE kind = 'customer' LIMIT 2) t`;
       const info: PasswordLinkInfo = {
         email: link.account.email,
-        organisation: link.account.tenant_name,
+        organisation: link.organisation,
         purpose: link.purpose,
         expiresAt: link.expires_at.toISOString(),
         sharedInstallation: tenants!.n > 1,
@@ -168,17 +209,16 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/auth/password-link", tag: TAG, summary: "Set a password with a link, then go on signing in",
       description:
         "Sets the password (rules: `400`, `reason: password_rule`, `rule`), ends the person's sessions and sign-in holds, and answers like " +
-        "POST /auth/password: a second factor is still asked when the account has one. `410 link_invalid` for a link that cannot be used.",
+        "POST /auth/password: a second factor is still asked when the account has one. `410 link_invalid` for a link that cannot be used. " + NEW_CONSOLE,
       auth: "none", body: PasswordLinkUse, response: { status: 200, schema: SignInStep },
     },
-    async (c, { body }) => {
-      const meta = requestMeta(c);
+    (c, { body }) => answerStep(c, cfg, async (meta) => {
       const link = await usableLink(body.token, meta.ipKey);
-      const rule = passwordRule(body.password, { email: link.account.email, organisation: link.account.tenant_name });
+      const rule = passwordRule(body.password, { email: link.account.email, organisation: link.organisation });
       if (rule) throw passwordRuleError(rule);
       const phc = await s.passwords.hash(body.password);
       const id = link.account.id;
-      const step = await sql.begin(async (tx) => {
+      return sql.begin(async (tx) => {
         // The person's row first, as a role change takes it: then the link.
         await tx`SELECT 1 FROM console_users WHERE id = ${id} FOR NO KEY UPDATE`;
         const issuedBy = await useLink(tx, body.token, id);
@@ -199,6 +239,5 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
         // No password attempt was counted for this step: a sign-in that completes from it takes none back.
         return accounts.next(tx, account, meta, false);
       });
-      return c.json(step);
-    });
+    }));
 }

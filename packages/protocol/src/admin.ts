@@ -1333,7 +1333,7 @@ export const PrivacyAckSettings = z.object({
   /**
    * What else waits for the acknowledgement (1.0.46), besides questions, requests for a person, messages to them and
    * uploads, which always do: `conversation` (starting one), `search` (POST /v1/search and the help center's search).
-   * Absent or empty = neither; the data protection officer decides. Not part of the version: visitors are not asked again.
+   * Absent or empty = neither. Not part of the version: visitors are not asked again.
    */
   alsoBefore: z
     .array(z.enum(PRIVACY_ACK_ALSO_BEFORE))
@@ -2720,8 +2720,8 @@ export const ModelConnection = z.object({
   contextTokens: z.number().int().nullable(),
   enabled: z.boolean(),
   /**
-   * An outside service trusted with the data of `private` assistants: a contracted provider your
-   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
+   * An outside service trusted with the data of `private` assistants: a contracted provider that
+   * may receive them. Without it, a model outside this network cannot serve `private`. It holds for
    * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
    * the key saved then: a change that sends another key (a new one, or `null` to remove it) drops it too, unless it sets it again; the
    * key stored sent again changes nothing (1.0.55).
@@ -3068,15 +3068,15 @@ export const PushSubscriptionInput = z.object({
 });
 export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
 
-/** Alerts on this computer for the signed-in person (1.0.55). */
+/** Alerts on this device for the signed-in person (1.0.55). */
 export const MyAlerts = z.object({
   /** Whether the server sends alerts while the console is closed (Web Push); false: only while a console tab is open. */
   push: z.boolean(),
   /** The server's public key, for PushManager.subscribe; null without push. */
   publicKey: z.string().nullable(),
-  /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
+  /** Whether this sign-in has a device registered (this browser, as far as the server knows). */
   device: z.boolean(),
-  /** When the push service last accepted an alert for that computer; null: none yet, or none registered. */
+  /** When the push service last accepted an alert for that device; null: none yet, or none registered. */
   lastSentAt: Timestamp.nullable(),
   /** Alerts in a row its push service did not accept (unreachable from the server, or refused); 0 after one it accepts. */
   failures: z.number().int(),
@@ -3272,7 +3272,11 @@ export const ActionInput = z.object({
   method: ActionFields.method.default("POST"),
   url: ActionFields.url,
   headers: ActionFields.headers.default({}),
-  confirm: ActionFields.confirm.default(false),
+  /**
+   * Ask the visitor before each call. Left out, it follows the method (1.0.57): an action that writes (POST, PUT, PATCH,
+   * DELETE) asks, a GET does not. An administrator may still turn it off, such as for a POST that only reads.
+   */
+  confirm: ActionFields.confirm.optional(),
   requireUser: ActionFields.requireUser.default(false),
   timeoutMs: ActionFields.timeoutMs.default(10_000),
   enabled: ActionFields.enabled.default(true),
@@ -3585,13 +3589,19 @@ export const BRAND_LOGO_MAX_BYTES = 200 * 1024;
 /** One line of visible text (see VisibleLine). */
 const BrandText = (max: number) => VisibleLine().min(1).max(max);
 
+/** An e-mail address after `before`: one @, and a dot inside its host. Read in one pass, however long the text. */
+const isMailbox = (value: string, before: RegExp, name: RegExp): boolean => {
+  const [user, host, ...rest] = value.replace(before, "").split("@");
+  return !rest.length && name.test(user!) && host !== undefined && /^[^\s/?#]+$/.test(host) && /.\../.test(host);
+};
+
 /**
  * A contact that looks like a link must be safe to open: https:// or mailto: (or a bare e-mail address).
  * Any other text (an office, a phone extension) is kept as plain text.
  */
 export function isSafeContact(value: string): boolean {
   if (/\s/.test(value)) return true;
-  if (/^mailto:/i.test(value)) return /^mailto:[^\s@/?#]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value);
+  if (/^mailto:/i.test(value)) return isMailbox(value, /^mailto:/i, /^[^\s/?#]+$/);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^(javascript|vbscript|data|file|blob):/i.test(value)) return true;
   return /^https:\/\//i.test(value) && isWebUrl(value);
 }
@@ -3992,7 +4002,7 @@ export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
 
 /** A security contact for security.txt (RFC 9116): an e-mail address (optionally `mailto:`) or an https:// page. */
 export const isSecurityContact = (value: string): boolean =>
-  /^(?:mailto:)?[^\s@/?#:]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
+  isMailbox(value, /^mailto:/i, /^[^\s/?#:]+$/) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
 
 /**
  * The vendor's identity and commitments, for the documents a data-protection officer or a tender asks for
@@ -4219,7 +4229,7 @@ export const Overview = z.object({
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
     /**
      * A request for a person made now, within the operator hours, would be heard by nobody with the console closed
-     * (1.0.56): no alert on a computer, no webhook, no e-mail. Always false outside the hours and while requests are off.
+     * (1.0.56): no alert on a device, no webhook, no e-mail. Always false outside the hours and while requests are off.
      * Only for those who manage people, never through support access; absent for others and when the server sends no alerts.
      */
     nobodyAlerted: z.boolean().optional(),
@@ -4593,7 +4603,7 @@ export const ConsoleUser = z.object({
    */
   widgetScope: z.array(Id).nullable().optional(),
   /**
-   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a computer
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a device
    * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
    * there arrived). Never through support access; absent when the server sends no alerts.
    */
@@ -4705,7 +4715,7 @@ export const Me = z.object({
   tenantName: z.string().optional(),
   /**
    * True while the organization has the name the installation's first setup gave it ("Default", 1.0.55): the console
-   * does not show that name. False once it is renamed, and for every other organization.
+   * does not show that name, also beside other organizations (1.0.57). False once it is renamed, and for every other.
    */
   tenantNameFromSetup: z.boolean().optional(),
   /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
@@ -4730,6 +4740,13 @@ export const Me = z.object({
    * are and how many of them the caller belongs to (`mine`, 1.0.56; none for an API key).
    */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int(), mine: z.number().int().optional() }).optional(),
+  /**
+   * The provider's console is at `/console/platform` (1.0.57): only for an operator, where the new console is served; left
+   * out for everyone else. `this-sign-in`: it goes on with this sign-in, so the classic console takes the operator there
+   * after the sign-in and from its menu. `own-sign-in`: this one cannot be moved there (single sign-on, a passkey as the
+   * only second factor), so the menu opens it in another tab, where it asks for a sign-in of its own.
+   */
+  providerConsole: z.enum(["this-sign-in", "own-sign-in"]).optional(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -4802,7 +4819,7 @@ export const AuthMethods = z.object({
   password: z.object({ enabled: z.boolean(), forgotPassword: z.boolean() }),
   /** No console account has a password and no single sign-on is set up (a new installation): the admin key comes first. */
   keyFirst: z.boolean(),
-  /** The new console's preview is on (`CONSOLE_PREVIEW`): the session in the browser's cookie exists. Left out when off. */
+  /** The new console is offered to everyone (`CONSOLE_PREVIEW=true`). Left out when off, and with `platform`. */
   consolePreview: z.literal(true).optional(),
 });
 export type AuthMethods = z.infer<typeof AuthMethods>;
@@ -4820,14 +4837,41 @@ export const PasswordSignIn = z.object({ email: SignInEmail, password: PasswordT
 export const SecondFactorMethod = z.enum(["totp", "passkey", "recovery"]);
 export type SecondFactorMethod = z.infer<typeof SecondFactorMethod>;
 
+/** How a session confirms: a code of the person's authenticator app, the person's password (only without a second factor), or the key again (a key's session). */
+export const ConfirmProof = z.enum(["totp", "password", "key"]);
+export type ConfirmProof = z.infer<typeof ConfirmProof>;
+
+/** A session held in the browser's cookie, as the probe and the calls that set the cookie describe it (more on it below, at CONSOLE_HEADER). */
+export const ConsoleSessionInfo = z.object({
+  /** Public id: send it as CONSOLE_SESSION_HEADER. Not a credential. */
+  id: z.string(),
+  expiresAt: Timestamp,
+  /** The session ends this many minutes after the last request from a console page (0: no such limit): send POST /v1/admin/session/keep-alive while a page is open. */
+  idleMinutes: z.number().int().min(0),
+  method: z.enum(["sso", "password", "key"]),
+  factor: SecondFactorMethod.nullable(),
+  actor: z.object({ type: z.enum(["api_key", "user"]), id: Id, name: z.string().nullable(), email: z.string().nullable(), role: Role }),
+  tenantId: Id,
+  /** The proofs this session can confirm with now (empty: none in this version, e.g. single sign-on). */
+  confirmWith: z.array(ConfirmProof),
+});
+export type ConsoleSessionInfo = z.infer<typeof ConsoleSessionInfo>;
+
 /**
  * Where a password sign-in goes next: `done` (a console session, as POST /auth/session gives), `second-factor`
  * (send a code or passkey with `pending`), or `setup` (owners and admins set up a second factor first; `postponable`
- * until `dueAt`). `pending` lasts 5 minutes and opens nothing but the next step.
+ * until `dueAt`). `pending` lasts 5 minutes and opens nothing but the next step, asked from the same console.
+ *
+ * Asked from a page of the new console (CONSOLE_HEADER) where it is served, the sign-in ends in the browser's cookie
+ * (1.0.57): `done` then has `session`, which names it, and no `token`.
  */
 export const SignInStep = z.discriminatedUnion("next", [
   ConsoleLogin.extend({
     next: z.literal("done"),
+    /** The session's bearer token; left out when the session is in the browser's cookie. */
+    token: z.string().optional(),
+    /** The session in the browser's cookie, when the sign-in was asked from the new console. */
+    session: ConsoleSessionInfo.optional(),
     /** Shown once, right after a second factor was set up. */
     recoveryCodes: z.array(z.string()).optional(),
     /** After signing in with a recovery code: how many are left. */
@@ -4860,7 +4904,7 @@ export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
 /**
  * POST /auth/forgot-password. `console` (1.0.55): the console it was asked from; the link opens the new console only for
- * `new` while its preview is on, else the classic one.
+ * `new` where that one is served to the person (since 1.0.57 also to the provider's staff alone), else the classic one.
  */
 export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice, console: z.enum(["classic", "new"]).optional() });
 
@@ -4927,16 +4971,20 @@ export const MySecurity = z.object({
 export type MySecurity = z.infer<typeof MySecurity>;
 
 // ---------------------------------------------------------------------------
-// The console's session in the browser (1.0.52, only with CONSOLE_PREVIEW; ADR 0008). An HttpOnly cookie the page
-// cannot read; every request with it carries CONSOLE_HEADER (value "1") and, to /v1/admin, CONSOLE_SESSION_HEADER with
-// the session's public id. Refusals carry `details.reason`: console_header, fetch_site, origin (+ `expected`),
-// session_ended, session_changed (+ `session`), cookie_ambiguous, json_required, credential_invalid,
-// confirm_unavailable, confirm_required (+ `action`, `methods`), step_up (+ `methods`), cookie_only.
+// The console's session in the browser (1.0.52, where the new console is served: CONSOLE_PREVIEW; ADR 0008). An HttpOnly
+// cookie the page cannot read; every request with it carries CONSOLE_HEADER (value "1") and, to /v1/admin,
+// CONSOLE_SESSION_HEADER with the session's public id. Refusals carry `details.reason`: console_header, fetch_site,
+// origin (+ `expected`), session_ended, session_changed (+ `session`), cookie_ambiguous, json_required,
+// credential_invalid, confirm_unavailable, confirm_required (+ `action`, `methods`), step_up (+ `methods`),
+// cookie_only, support_ended (the support session the tab names is over; the operator's own is not).
 // ---------------------------------------------------------------------------
 
 /** Sent with every request of a console page (the value is "1"): a page of another site cannot send it. */
 export const CONSOLE_HEADER = "x-m-ai-a-console";
-/** The public id of the session the tab believes it is in, with every request to /v1/admin on the cookie. */
+/**
+ * The public id of the session the tab believes it is in, with every request to /v1/admin on the cookie. An operator's
+ * tab inside a customer's console names its support session instead (SupportSessionStarted.session).
+ */
 export const CONSOLE_SESSION_HEADER = "x-m-ai-a-session";
 
 /**
@@ -4971,25 +5019,6 @@ export const ConfirmAction = z.enum([
 ]);
 export type ConfirmAction = z.infer<typeof ConfirmAction>;
 
-/** How a session confirms: a code of the person's authenticator app, the person's password (only without a second factor), or the key again (a key's session). */
-export const ConfirmProof = z.enum(["totp", "password", "key"]);
-export type ConfirmProof = z.infer<typeof ConfirmProof>;
-
-/** A session held in the browser's cookie, as the probe, the hand-over and the key sign-in describe it. */
-export const ConsoleSessionInfo = z.object({
-  /** Public id: send it as CONSOLE_SESSION_HEADER. Not a credential. */
-  id: z.string(),
-  expiresAt: Timestamp,
-  /** The session ends this many minutes after the last request from a console page (0: no such limit): send POST /v1/admin/session/keep-alive while a page is open. */
-  idleMinutes: z.number().int().min(0),
-  method: z.enum(["sso", "password", "key"]),
-  factor: SecondFactorMethod.nullable(),
-  actor: z.object({ type: z.enum(["api_key", "user"]), id: Id, name: z.string().nullable(), email: z.string().nullable(), role: Role }),
-  tenantId: Id,
-  /** The proofs this session can confirm with now (empty: none in this version, e.g. single sign-on). */
-  confirmWith: z.array(ConfirmProof),
-});
-export type ConsoleSessionInfo = z.infer<typeof ConsoleSessionInfo>;
 /** GET /auth/console-session: the cookie's session, or null. */
 export const ConsoleSessionProbe = z.object({ session: ConsoleSessionInfo.nullable() });
 export type ConsoleSessionProbe = z.infer<typeof ConsoleSessionProbe>;
@@ -5260,6 +5289,8 @@ export const RunTrace = z.object({
     startedMs: z.number().int(),
     durationMs: z.number().int().nullable(),
     isError: z.boolean().nullable(),
+    /** The step may have been done, but no clear answer came back (1.0.57); `isError` is true too. Absent otherwise. */
+    outcome: z.literal("unknown").optional(),
   })),
   handoff: z.boolean(),
   /** The run offered the visitor a person (the Yes/No card, 1.0.47) instead of handing over. Absent otherwise. */
@@ -5386,7 +5417,8 @@ export const ReadinessConfirmation = z.object({
   /**
    * True when what it confirmed has changed since (the notice's text, the privacy address, the models the
    * assistant uses…, as each check lists in docs/operations.md): the item is open again until a person confirms it
-   * again. Absent before 1.0.43.
+   * again; one for later (`later`) stays confirmed and can be confirmed again as it is now. A confirmation from before
+   * 1.0.43 does not say what it covered: true, except for one for later (1.0.57). Absent before 1.0.43.
    */
   outdated: z.boolean().optional(),
 });
@@ -5409,11 +5441,17 @@ export const ReadinessItem = z.object({
   params: z.record(z.string(), z.unknown()),
   /** Where it is fixed: a console page (`#/<page>`) and the item to open there, if any. */
   fix: z.object({ page: z.string(), id: z.string().nullable() }),
+  /**
+   * For later (1.0.57): nothing waits for it. Shown apart from the rest, never counted in `open`, and once confirmed it
+   * stays `confirmed` (`confirmation.outdated` still says when what it covered has changed since). Absent: an ordinary item.
+   */
+  later: z.boolean().optional(),
   /** The confirmation that holds (state `confirmed`), or one that no longer does (`outdated: true`, state `todo`); null otherwise. */
   confirmation: ReadinessConfirmation.nullable(),
   /**
-   * What a confirmation given now would cover, for an item a person can confirm now (open, manual or
-   * confirmable); null otherwise. Send it back with the confirmation: it then covers what was shown.
+   * What a confirmation given now would cover, for an item a person can confirm now (manual or confirmable, and open; one
+   * for later also while its confirmation is `outdated`, 1.0.57); null otherwise. Send it back with the confirmation: it
+   * then covers what was shown.
    */
   fingerprint: z.string().nullable(),
   /**
@@ -5434,7 +5472,7 @@ export const WidgetReadiness = z.object({
   /** No blocking item is open. */
   ready: z.boolean(),
   open: z.object({ blocking: z.number().int(), advice: z.number().int() }),
-  /** Open blocking items first, then open advice, then the rest; each group in the checks' order. */
+  /** Open blocking items first, then open advice, then the rest, then those for later; each group in the checks' order. */
   items: z.array(ReadinessItem),
   checkedAt: Timestamp,
 });

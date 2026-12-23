@@ -13,7 +13,7 @@ const inputVariants = cva("", {
     },
     inputSize: {
       default: "",
-      lg: "h-12.5 rounded-xl px-3.5 text-base md:text-base",
+      lg: "h-12.5 px-3.5 text-base md:text-base",
     },
   },
   compoundVariants: [
@@ -41,7 +41,7 @@ function Input({
       data-size={inputSize}
       className={cn(
         // m-ai-a: the designer's field: the field surface, the theme's control border (at 3:1), a larger radius.
-        "h-9 w-full min-w-0 rounded-lg border-(length:--control-border) border-input bg-field px-3 py-1 text-base transition-[color,box-shadow] outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-placeholder disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+        "h-9 pointer-coarse:min-h-(--target-touch) w-full min-w-0 rounded-lg border-(length:--control-border) border-input bg-field px-3 py-1 text-base transition-[color,box-shadow] outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-placeholder disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
         "focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50",
         // m-ai-a: a search field's clear button (Chromium, Safari) keeps its room while hidden, which cut the end of the
         // placeholder («Titolo o visitator»); while the placeholder shows there is nothing to clear, so it takes none.

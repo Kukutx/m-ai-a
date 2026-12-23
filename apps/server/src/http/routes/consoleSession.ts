@@ -1,8 +1,10 @@
 /**
- * The console's session in the browser (ADR 0008), only with CONSOLE_PREVIEW: off, every route here answers 404 and no
- * cookie is set or read anywhere. The probe says who the cookie is; the hand-over moves a classic console's sign-in into
- * the cookie; the key sign-in turns a typed admin key into a session (the browser keeps nothing); the keep-alive holds a
- * session while a console page is open (CONSOLE_IDLE_MINUTES). Sign out is POST /v1/admin/logout.
+ * The console's session in the browser (ADR 0008), only where the new console is served (CONSOLE_PREVIEW `true` or
+ * `platform`): off, every route here answers 404 and no cookie is set or read anywhere. The probe says who the cookie is;
+ * the hand-over moves a classic console's sign-in into the cookie (with `platform`, of the provider's staff alone: for
+ * anyone else it is as with the preview off); the key sign-in turns a typed admin key into a session (the browser keeps
+ * nothing); the keep-alive holds a session while a console page is open (CONSOLE_IDLE_MINUTES). A password sign-in from
+ * the new console sets the cookie itself (routes/signIn.ts). Sign out is POST /v1/admin/logout.
  */
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -22,6 +24,9 @@ import {
   type NewCookieSession,
 } from "../../auth/cookieSession.js";
 import { PER_IP } from "../../auth/limits.js";
+import { newConsoleOn } from "../../config.js";
+import { platformOnly } from "../../platform/consoleGate.js";
+import { platformRoleOf } from "../../platform/organization.js";
 import { requestMeta, type AccountRow, type RequestMeta } from "../../auth/signIn.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ApiError, conflictBecause, forbidden } from "../../lib/errors.js";
@@ -37,8 +42,7 @@ import type { Sql } from "../../db/pool.js";
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 const TAG = "Console sign-in";
-const PREVIEW = "Only with `CONSOLE_PREVIEW` on; otherwise `404`.";
-
+const PREVIEW = "Only with `CONSOLE_PREVIEW` on (`true` or `platform`); otherwise `404`.";
 /** The same answer as an unknown route: with the preview off these routes do not exist. */
 const routeNotFound = () => new ApiError(ErrorCode.NotFound, "route not found");
 
@@ -47,7 +51,7 @@ export const CONSOLE_SESSION_PATHS = ["/auth/console-session/*", "/v1/admin/sess
 
 export function consoleSessionGate(s: Services): MiddlewareHandler<AppEnv> {
   return async (_c, next) => {
-    if (!s.cfg.CONSOLE_PREVIEW) throw routeNotFound();
+    if (!newConsoleOn(s.cfg)) throw routeNotFound();
     await next();
   };
 }
@@ -81,6 +85,12 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
       request_id: meta.requestId, trace_id: "trace_id" in ids ? ids.trace_id : null, changes,
     });
   };
+
+  /**
+   * A credential that is not handed over. With `platform` only a live session of the provider's staff is: every other
+   * credential, whatever it is, gets the answer of a route that does not exist, as with the preview off.
+   */
+  const notHandedOver = () => (cfg.CONSOLE_PREVIEW_PLATFORM ? routeNotFound() : credentialInvalid());
 
   /** A key's session (the hand-over of a typed key, or the key sign-in). */
   const keySession = async (c: Context<AppEnv>, key: string, via: "handover" | "key", meta: RequestMeta) => {
@@ -133,7 +143,8 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "in `Set-Cookie`. POST, JSON (`415 json_required`), the console header and an `Origin` equal to the server's (`403 origin`). " +
         "`401 credential_invalid` for a credential that cannot be handed over; `409 confirm_unavailable` for a sign-in that cannot confirm " +
         "actions again in this version (single sign-on, or a person whose only second factor is a passkey): it stays as it was. `403 https_required` in " +
-        "production on a plain http address other than localhost: no session is made in the cookie there. " + PREVIEW,
+        "production on a plain http address other than localhost: no session is made in the cookie there. With `CONSOLE_PREVIEW=platform` only a live session " +
+        "of the provider's staff is moved (1.0.57): any other credential gets `404` and stays as it was. " + PREVIEW,
       auth: "none", body: z.object({}), bodyOptional: true, response: { status: 200, schema: ConsoleSessionStarted },
     },
     async (c) => {
@@ -141,18 +152,21 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
       const meta = requestMeta(c);
       await s.limiter.hit(`auth:console-cookie:${meta.ipKey}`, PER_IP.cookieSignIn.limit, PER_IP.cookieSignIn.seconds);
       const credential = bearer(c);
-      if (!credential) throw credentialInvalid();
+      if (!credential) throw notHandedOver();
       if (hasKeyPrefix(credential, ADMIN_KEY_PREFIX)) {
-        const info = await keySession(c, credential, "handover", meta);
-        if (!info) throw credentialInvalid();
+        // An admin key is a customer's: with `platform` none is looked at.
+        const info = cfg.CONSOLE_PREVIEW_PLATFORM ? null : await keySession(c, credential, "handover", meta);
+        if (!info) throw notHandedOver();
         return c.json({ session: info } satisfies ConsoleSessionStarted);
       }
-      if (!hasKeyPrefix(credential, CONSOLE_SESSION_PREFIX)) throw credentialInvalid();
+      if (!hasKeyPrefix(credential, CONSOLE_SESSION_PREFIX)) throw notHandedOver();
       // A refusal for a known person is recorded after the transaction, which it rolls back (the classic sign-in stays).
       let refused: { person: AccountRow; method: string } | null = null;
       const out = await sql.begin(async (tx) => {
         const taken = await takeBearerSession(tx, credential);
-        if (!taken) throw credentialInvalid();
+        if (!taken) throw notHandedOver();
+        // The person's row is locked by now, so a role taken away at this moment counts. Rolled back: their session stays.
+        if (cfg.CONSOLE_PREVIEW_PLATFORM && !(await platformRoleOf(tx, taken.userId))) throw notHandedOver();
         const person = (await accounts.account(taken.userId, tx))!;
         // Stage 1: only sessions that can confirm actions again here (a code, or the password without a second factor).
         if (!confirmWith({ method: taken.method }, person).length) {
@@ -179,13 +193,15 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "The key is sent once and becomes a key's session in the cookie: it acts as the key (owner), lasts `CONSOLE_SESSION_HOURS` and ends " +
         "at once when the key is revoked or the organization suspended. The browser keeps no key. Ends the session of any cookie the request " +
         "came with. Every failure is `401 invalid_key`. Same rules as the hand-over (POST, JSON, console header, `Origin`, `403 https_required`); `429` past the " +
-        "limit per address. " + PREVIEW,
+        "limit per address. With `CONSOLE_PREVIEW=platform` the new console is not for admin keys: `403 console_platform_only`, and no key is looked at. " + PREVIEW,
       auth: "none", body: ConsoleKeySignIn, response: { status: 200, schema: ConsoleSessionStarted },
     },
     async (c, { body }) => {
       setsCookie(c, cfg);
       const meta = requestMeta(c);
       await s.limiter.hit(`auth:console-cookie:${meta.ipKey}`, PER_IP.cookieSignIn.limit, PER_IP.cookieSignIn.seconds);
+      // An admin key is a customer's, never the provider's staff: the same answer for every key, a right one included.
+      if (cfg.CONSOLE_PREVIEW_PLATFORM) throw platformOnly();
       const info = await keySession(c, body.key, "key", meta);
       if (!info) throw keyInvalid();
       return c.json({ session: info } satisfies ConsoleSessionStarted);
@@ -198,7 +214,7 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "the browser's cookie. Send the exact request it is about to repeat (`method`, `path` with its query, `body` as JSON, or none) with one " +
         "proof: `code` (a person with an authenticator app), `password` (a person without a second factor) or `key` (a key's session: the " +
         "same key). The proof is kept for that session and that exact request for two minutes, once; then repeat the request. " +
-        "`403 step_up` for a wrong or missing proof (with `methods`); `409 confirm_unavailable` when this session has no proof it can give " +
+        "`403 step_up` for a wrong or missing proof (with `methods`, and `cause` `code_wrong` or `code_used` for a code); `409 confirm_unavailable` when this session has no proof it can give " +
         "in this version; `409 cookie_only` in Authorization (nothing is asked there); `429` past the limit per address. " + PREVIEW,
       auth: "admin", body: ConfirmInput, response: { status: 204 },
     },

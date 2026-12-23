@@ -1,6 +1,6 @@
 /**
  * Who may call the platform API (1.0.55), set as `c.get("operator")`:
- * - an operator: a console session (in Authorization, or the browser's cookie with CONSOLE_PREVIEW) of a person of the
+ * - an operator: a console session (in Authorization, or the browser's cookie of the new console) of a person of the
  *   platform organization, enabled, with an authenticator app (403 `second_factor_required` until they set one up in
  *   My account). A passkey alone is not enough here: every marked call (entering a customer's console, making a
  *   customer managed) is confirmed with a fresh code of the app, claimed once, and the console has no passkey proof for
@@ -8,8 +8,9 @@
  * - a named platform key (`ga_platform_…`): alive, with its role.
  * - the installation's PLATFORM_ADMIN_TOKEN, while it is set (scripts).
  * Off (PLATFORM_API), every route answers 404, as if it did not exist. Each caller is limited per minute, and failed
- * credentials per address. Marked calls on an operator's session in Authorization take a current authenticator code in
- * PLATFORM_CODE_HEADER; on the cookie they are confirmed again as on /v1/admin.
+ * credentials per address. Marked calls on an operator's session take a current authenticator code in
+ * PLATFORM_CODE_HEADER, used up by that one call; on the cookie, without that header, they are confirmed again as on
+ * /v1/admin.
  */
 import type { Context, MiddlewareHandler } from "hono";
 import { CONSOLE_SESSION_HEADER, ErrorCode, PLATFORM_CODE_HEADER, PLATFORM_TOKEN_PERMISSIONS, type PlatformRole } from "@m-ai-a/protocol";
@@ -17,6 +18,7 @@ import { hasKeyPrefix } from "../auth/adminKey.js";
 import { CONSOLE_SESSION_PREFIX, findSessionUser } from "../auth/console.js";
 import { findCookieSession } from "../auth/cookieSession.js";
 import { platformRolePermissions, type PlatformActor } from "../auth/permissions.js";
+import { newConsoleOn } from "../config.js";
 import { requestMeta } from "../auth/signIn.js";
 import { safeEqual, sha256 } from "../lib/crypto.js";
 import { ApiError, forbidden, unauthorized } from "../lib/errors.js";
@@ -63,7 +65,7 @@ async function operatorOf(s: Services, user: { id: string; email: string; tenant
   };
 }
 
-/** In Authorization: a marked call takes a current code of the operator's authenticator app in the header. */
+/** A marked call takes a current code of the operator's authenticator app in the header (always in Authorization; on the cookie, when it is sent). */
 function codeConfirmation(c: Context<AppEnv>, s: Services, operatorId: string): AppEnv["Variables"]["confirm"] {
   return async (action) => {
     if (c.get("confirmed")) return null;
@@ -95,7 +97,7 @@ export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
     if (!on) throw new ApiError(ErrorCode.NotFound, "route not found");
 
     // An operator's session in the browser's cookie: read only without Authorization, with the cookie's checks.
-    if (s.cfg.CONSOLE_PREVIEW && c.req.header("authorization") === undefined) {
+    if (newConsoleOn(s.cfg) && c.req.header("authorization") === undefined) {
       const cookie = sessionCookie(c, s.cfg);
       if (cookie !== null) {
         noStore(c);
@@ -113,7 +115,8 @@ export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
         await limit(op);
         c.set("operator", op);
         c.set("cookieSession", session);
-        c.set("confirm", (action, tx) => requireConfirmation(c, s, action, account, tx));
+        // The code with the call itself, or a proof given for this exact call before it: never neither.
+        c.set("confirm", c.req.header(PLATFORM_CODE_HEADER) !== undefined ? codeConfirmation(c, s, session.userId) : (action, tx) => requireConfirmation(c, s, action, account, tx));
         await next();
         noStoreOnResponse(c);
         return;

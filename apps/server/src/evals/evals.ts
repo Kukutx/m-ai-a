@@ -459,23 +459,48 @@ export function judgeAlias(models: ModelRegistry, alias: string): string {
 }
 
 /**
- * A score from 1 to 5 that a judge's reply names, in whatever form: `SCORE: 4`, `**Score:** 4/5`, `"score": 4`,
- * `Score (1-5): 4`, `a score of 4`.
+ * What may stand between «score» and its number: the scale or a remark in brackets («(1 to 5)», «[out of 5]», «(1 = wrong,
+ * 5 = correct)»), or the scale before a colon («Score 1-5: 4»). Brackets that hold a score alone are none («(1/5)»).
  */
-const NAMED_SCORE = /(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?(?:\s*\(1\s*[-–—]\s*5\))?[^\p{L}\p{N}.,;!?]{0,8}([1-5])(?!\d|\s*\/(?!\s*5(?!\d)))/giu;
-/** The form the prompt asks for, also in Markdown: the score, its reason on one line, and nothing else. */
-const ASKED_FORM = /^[\s>*_#-]*score[\s*_:=#]{0,8}[1-5](?:\s*\/\s*5)?[\s>*_#.,;|-]*reason\W*?[:=][^\n]*\s*$/iu;
+const SCALE = String.raw`(?:\s*[([](?!\s*[1-5]\s*(?:/\s*5\s*)?[)\]])[^()[\]\n]{0,60}[)\]](?=[^\p{L}\p{N}.,;!?]{0,4}[:=\uff1a]|\s*[1-5])|\s+(?:from\s+|on\s+a\s+)?1\s*(?:[-–—]|to)\s*5(?:\s+scale)?(?=\s*[:=\uff1a]))?`;
+/**
+ * A score from 1 to 5 that a judge's reply names, in whatever form: `SCORE: 4`, `**Score:** 4/5`, `"score": 4`,
+ * `Score (1 to 5): 4`, `a score of 4`.
+ */
+const NAMED_SCORE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?${SCALE}[^\p{L}\p{N}.,;!?]{0,8}([1-5])(?!\d|\s*/(?!\s*5(?!\d))|\s*(?:[-–—]|to)\s*5\s*[)\]])`,
+  "giu",
+);
+/**
+ * The form the prompt asks for, also in Markdown or in a code fence: the score, its reason on one line, and nothing else.
+ * The reason starts after the last colon before its first word.
+ */
+const ASKED_FORM = new RegExp(
+  String.raw`^(?:\s*(?:${"```"}|~~~)[\w-]*[^\S\n]*\n)?[\s>*_#-]*score${SCALE}[\s*_:=#]{0,8}[1-5](?:\s*/\s*5)?[\s>*_#.,;|-]*reason(?:[^\w:=]*[:=])+(?![^\w:=]*[:=])[^\n]*(?:\n\s*(?:(?:${"```"}|~~~)\s*)?)?$`,
+  "iu",
+);
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
+/**
+ * «A score of 1 would need a contradiction»: a score that cannot be the one the judge gives. Only of a number named in a
+ * sentence (`SCORE: 1` is always the judge's), and only in these words: any other sentence may be its verdict, and then a
+ * line forged in the answer would count in its place.
+ */
+const IN_A_SENTENCE = /^score(?:\s+of)?\s+["'«“(*_`]*[1-5]$/iu;
+const ANOTHER_CASE = /^(?:\s*\/\s*5)?["'»”)*_`]*[^\S\n]+(?:would|could|might)\s+(?:only\s+|also\s+)?(?:need|require|take|have\s+(?:needed|required|taken))(?!\s+no|\w)/i;
 
 /**
  * The judge's score, and where it ends (for the reason after it): in the form asked for the first one, whatever the
- * reason quotes; in any other reply the lowest it names, since a higher one may be quoted from the texts it grades.
- * Null when it names none.
+ * reason quotes; in any other reply the lowest it gives, since a higher one may be quoted from the texts it grades. One it
+ * names only to say what another case would need does not count. Null when it gives none.
  */
 export function judgeScore(reply: string): { score: number; end: number } | null {
-  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length }));
-  if (!named.length || ASKED_FORM.test(reply)) return named[0] ?? null;
-  return named.reduce((low, n) => (n.score < low.score ? n : low));
+  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length, text: m[0] }));
+  const given = ASKED_FORM.test(reply)
+    ? named.slice(0, 1)
+    : named.filter((n) => !(IN_A_SENTENCE.test(n.text) && ANOTHER_CASE.test(reply.slice(n.end))));
+  if (!given.length) return null;
+  const { score, end } = given.reduce((low, n) => (n.score < low.score ? n : low));
+  return { score, end };
 }
 
 /** Characters that show nothing (a zero-width space, a soft hyphen, a variation selector): a tag reads the same with them. */
@@ -515,7 +540,7 @@ export async function judgeAnswer(
   if (m) {
     const score = (m.score - 1) / 4;
     // The reason after the score, else the first one.
-    const reason = (REASON.exec(out.text!.slice(m.end)) ?? REASON.exec(out.text!))?.[1]?.replace(/[\s*_]+$/, "").trim() || null;
+    const reason = (REASON.exec(out.text!.slice(m.end)) ?? REASON.exec(out.text!))?.[1]?.replace(/(?<![\s*_`])[\s*_`]+$/, "").trim() || null;
     return {
       name: "judge",
       passed: score >= JUDGE_PASS,

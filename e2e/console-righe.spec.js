@@ -2,7 +2,7 @@
 // the server's operator sets show their values as text. A topic's suggested article shows two points, the rest behind
 // «Show all». The operator-set cards and the topics are answered here (page.route): nothing on the server changes for
 // them.
-import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 import { openCards, openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
@@ -211,12 +211,16 @@ test("Analytics' top questions: what «Add» does said once under the title, no 
   }
 });
 
-/** A schedule with two special days, one closed and one with a range, as the page reads it (answered here). */
-async function hoursWithSpecialDays(page) {
+/**
+ * A schedule with two special days, one closed and one with a range, as the page reads it (answered here); `more`:
+ * that many closed days after them.
+ */
+async function hoursWithSpecialDays(page, more = 0) {
   const weekly = { mon: [{ from: "09:00", to: "13:00" }, { from: "14:00", to: "17:30" }], tue: [{ from: "09:00", to: "17:00" }], wed: [], thu: [], fri: [], sat: [], sun: [] };
   const exceptions = [
     { date: "2026-12-25", yearly: true, ranges: [], note: "Christmas" },
     { date: "2026-12-31", yearly: false, ranges: [{ from: "09:00", to: "12:00" }], note: "" },
+    ...Array.from({ length: more }, (_, i) => ({ date: `2027-0${i + 1}-15`, yearly: false, ranges: [], note: "" })),
   ];
   await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly, exceptions, outsideHours: "contact", message: null }, status: null } }) : route.fallback()));
 }
@@ -322,27 +326,46 @@ test("Operator hours: a range that overlaps another is refused with its day and 
   await expect(second.locator("xpath=following-sibling::*[1]")).toContainText("overlaps another range");
 });
 
-test("Operator hours: a special day saved without its date says so right under the date, at 1526, 1024 and 390 px", async ({ page }) => {
-  await hoursWithSpecialDays(page);
+test("Operator hours: a special day saved without its date says so right under the date, the date and its message in sight, five days, at 1526, 1024 and 390 px", async ({ page }) => {
+  // Five special days, the last added without its date: on a phone the group is taller than the window, and its name
+  // («Special days») far above the date.
+  await hoursWithSpecialDays(page, 2);
   await page.setViewportSize({ width: 1526, height: 900 });
   await signIn(page);
   await openPage(page, "hours");
   await shownPage(page).getByRole("button", { name: "Add a special day" }).click();
   const date = shownPage(page).locator("input[type=date]").last();
+  await expect(shownPage(page).locator(".hours-special")).toHaveCount(5);
   await expect(date).toHaveValue("");
-  for (const width of [1526, 1024, 390]) {
-    await page.setViewportSize({ width, height: 900 });
+  for (const [width, height] of [[1526, 900], [1024, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    // From the page's top, the date out of sight and not focused: the console brings it into view.
+    await date.evaluate((el) => {
+      el.blur();
+      let s = el.parentElement;
+      while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+      (s ?? document.scrollingElement).scrollTop = 0;
+    });
     // The browser refuses the empty date: nothing is sent.
     await shownPage(page).getByRole("button", { name: "Save", exact: true }).click();
     await expect(date).toHaveAttribute("aria-invalid", "true");
+    await expect(date).toBeFocused();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const at = await date.evaluate((el) => {
       const msg = document.getElementById(el.dataset.errorId) ?? el.closest(".hours-special").querySelector("[data-field-error]");
       const [d, m] = [el.getBoundingClientRect(), msg.getBoundingClientRect()];
-      return { left: Math.round(m.left - d.left), below: Math.round(m.top - d.bottom) };
+      // The window less what stays over it: the phone's bar at the top, the form's bar at the bottom.
+      const bar = document.querySelector(".mobilebar");
+      const top = bar && getComputedStyle(bar).display !== "none" ? bar.getBoundingClientRect().bottom : 0;
+      const foot = el.closest("form")?.querySelector(".save-bar");
+      const end = foot && getComputedStyle(foot).position === "sticky" ? foot.getBoundingClientRect().top : innerHeight;
+      return { left: Math.round(m.left - d.left), below: Math.round(m.top - d.bottom), top: Math.round(d.top - top), end: Math.round(end - m.bottom) };
     });
     expect(at.left, `${width} px: from the date's left edge`).toBe(0);
     expect(at.below, `${width} px: right under the date`).toBeGreaterThanOrEqual(0);
     expect(at.below, `${width} px: right under the date`).toBeLessThanOrEqual(8);
+    expect(at.top, `${width} px: the date below the window's top`).toBeGreaterThanOrEqual(0);
+    expect(at.end, `${width} px: its message above the window's foot`).toBeGreaterThanOrEqual(0);
   }
 });
 
@@ -448,8 +471,57 @@ test("Playbooks: «3 steps» and «1 step» on one line at 1366 and 1526 px; «d
     const name = shownPage(page).locator("tr", { hasText: "Righe one step" }).locator("td").first();
     const gap = await name.evaluate((td) => td.querySelector(".badge").getBoundingClientRect().left - td.querySelector("strong").getBoundingClientRect().right);
     expect(gap).toBeGreaterThanOrEqual(4);
+    // Wrapped to a line of its own, «disabled» starts where the title does (the room is after the title, not before it).
+    const flush = await name.evaluate((td) => {
+      const strong = td.querySelector("strong");
+      td.style.width = `${Math.ceil(strong.getBoundingClientRect().width) + 4}px`;
+      const badge = td.querySelector(".badge").getBoundingClientRect();
+      const title = strong.getBoundingClientRect();
+      const out = { below: badge.top >= title.bottom - 1, from: Math.round(badge.left - title.left) };
+      td.style.removeProperty("width");
+      return out;
+    });
+    expect(flush).toEqual({ below: true, from: 0 });
+    // On a phone «disabled» is said once, closed or open: in the row's head, not again under it.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const row = shownPage(page).locator("tr", { hasText: "Righe one step" });
+    const said = () => row.getByText("disabled", { exact: true }).filter({ visible: true }).count();
+    await expect(row.locator(".row-head")).toBeVisible();
+    expect(await said(), "closed").toBe(1);
+    await openRow(row);
+    expect(await said(), "open").toBe(1);
   } finally {
     for (const x of made) if (x?.id) await request.delete(`/v1/admin/playbooks/${x.id}`, { headers: auth() });
+  }
+});
+
+test("On a phone «disabled» is said once beside a second chip, closed or open: an action that asks first, an MCP server for signed-in people", async ({ page, request }) => {
+  const action = await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Righe chips action", description: "Finds a request by its number.", url: "https://api.example.com/requests", enabled: false, confirm: true, requireUser: false } })).json();
+  const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `chips${stamp().slice(-6)}`, title: "Righe chips desk", url: "http://127.0.0.1:9/mcp" } })).json();
+  try {
+    await page.route("**/v1/admin/mcp-servers", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: (await res.json()).map((x) => (x.id === server.id ? { ...x, enabled: false, requireUser: true } : x)) });
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [view, title] of [["actions", "Righe chips action"], ["mcp", "Righe chips desk"]]) {
+      await page.evaluate((v) => (location.hash = `#/${v}`), view);
+      await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
+      const row = shownPage(page).locator("tr", { hasText: title });
+      const said = () => row.getByText("disabled", { exact: true }).filter({ visible: true }).count();
+      await expect(row.locator(".row-head")).toBeVisible();
+      expect(await said(), `${view}, closed`).toBe(1);
+      await openRow(row);
+      expect(await said(), `${view}, open`).toBe(1);
+      // The second chip is still said, once.
+      await expect(row.getByText(view === "actions" ? "asks first" : "signed-in only", { exact: true }).filter({ visible: true })).toHaveCount(1);
+    }
+  } finally {
+    await request.delete(`/v1/admin/actions/${action.id}`, { headers: auth() });
+    await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
   }
 });
 
@@ -470,6 +542,13 @@ test("MCP servers: a connected server says «Connected» in its chip and its pro
     await expect(status.getByText("Protocol 2025-11-25")).toHaveClass(/muted/);
     const [off, signedIn] = [await status.getByText("disabled").boundingBox(), await status.getByText("signed-in only").boundingBox()];
     expect(signedIn.x - (off.x + off.width) >= 4 || signedIn.y >= off.y + off.height, JSON.stringify([off, signedIn])).toBe(true);
+    // The version whole: a narrow column breaks the line before it, never inside the date.
+    for (const width of [768, 1024]) {
+      await page.setViewportSize({ width, height: 1024 });
+      const version = status.locator("span", { hasText: "2025-11-25" });
+      await expect(version).toBeVisible();
+      expect(await version.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size), `${width} px`).toBe(1);
+    }
   } finally {
     await request.delete(`/v1/admin/mcp-servers/${made.id}`, { headers: auth() });
   }
@@ -532,6 +611,504 @@ test("Channels: «Switch on» is quiet while fields are missing and the main act
   } finally {
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }
+});
+
+/**
+ * A channel of `provider` saved with `connection` (settings, secrets), off; removed by `done`, in a `finally` whose `try`
+ * holds every check, the first too: a channel left over changes what other tests count (an assistant's texts).
+ */
+async function channelWith(request, provider, connection) {
+  const name = `Righe channel ${stamp()}${Math.random().toString(36).slice(2, 6)}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  const saved = await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider, settings: {}, ...connection } });
+  expect(saved.status()).toBe(200);
+  return { name, widget, missing: (await saved.json()).missing, done: () => request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() }) };
+}
+
+test("Channels: a row's «Switch on» with fields to fill in opens the window at the first of them, marked; nothing is saved or switched on", async ({ page, request }) => {
+  const ch = await channelWith(request, "telegram", {});
+  try {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    const writes = [];
+    page.on("request", (r) => r.method() !== "GET" && r.url().includes(ch.widget.id) && writes.push(`${r.method()} ${new URL(r.url()).pathname}`));
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Switch on" }).click();
+    const dlg = page.locator("dialog[open]");
+    const token = dlg.locator('input[name="secrets.botToken"]');
+    await expect(token).toBeFocused();
+    await expect(token).toHaveAccessibleDescription(/Required to switch the channel on\./);
+    await expect(dlg.locator("p.bad", { hasText: "To fill in before switching on" })).toContainText("Bot token");
+    // The field's name in words, never its code name, and no error's title.
+    await expect(page.getByText("botToken")).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect(writes).toEqual([]);
+    // Closed, the focus is back on the row's button that opened it.
+    await page.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
+    await expect(shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Switch on" })).toBeFocused();
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: «Switch on» in the window follows the choice of how calls are checked: with the header check no app secret is needed", async ({ page, request }) => {
+  const ch = await channelWith(request, "whatsapp", {});
+  try {
+    expect(ch.missing).toContain("appSecret");
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    // The line above names what is missing now, as the button counts it.
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(line).toContainText("Phone number ID");
+    await dlg.locator('input[name="settings.phoneNumberId"]').fill("1234567890");
+    await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token");
+    // With Meta's signature the app secret is still to fill in, and only it.
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    const how = dlg.locator('select[name="settings.verification"]');
+    await how.evaluate((s) => (s.closest("details").open = true));
+    await how.selectOption("header");
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+    await how.selectOption("signature");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: «Switch on» in the window goes quiet when a required field saved before is emptied", async ({ page, request }) => {
+  const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
+  try {
+    expect(ch.missing).toEqual([]);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    await expect(on).toHaveClass(/primary/);
+    // A saved secret's empty box keeps it: still the main action.
+    await dlg.locator('input[name="secrets.accessToken"]').fill("");
+    await expect(on).toHaveClass(/primary/);
+    const phone = dlg.locator('input[name="settings.phoneNumberId"]');
+    await phone.fill("");
+    await expect(on).not.toHaveClass(/primary/);
+    await phone.fill("1234567890");
+    await expect(on).toHaveClass(/primary/);
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: the window's badge says what its line and «Switch on» say as it is typed, never announced; the list keeps the saved state", async ({ page, request }) => {
+  const ch = await channelWith(request, "telegram", {});
+  try {
+    expect(ch.missing).toEqual(["botToken"]);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    const row = shownPage(page).locator("tr", { hasText: ch.name });
+    await row.getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    // The badge beside the window's «Switch on» (a `has` locator is looked for inside the row, so from the page).
+    const badge = dlg.locator("div.row").filter({ has: page.getByRole("button", { name: "Switch on" }) }).locator(".badge");
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(badge).toHaveText("Off: fields to fill in");
+    const token = dlg.locator('input[name="secrets.botToken"]');
+    await token.fill("123456:righe-test-token");
+    // Nothing missing now: the line goes, «Switch on» is the main action, and the badge no longer says fields to fill in.
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+    await expect(badge).toHaveText("Switched off");
+    // The list behind the window: the state as saved.
+    await expect(row.getByText("Off: fields to fill in")).toHaveCount(1);
+    // Emptied again: the three say it again.
+    await token.fill("");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toBeVisible();
+    await expect(badge).toHaveText("Off: fields to fill in");
+    // Read with the window, not at each key: no live region around it.
+    expect(await badge.evaluate((b) => !!b.closest("[aria-live], [role=status], [role=alert], output"))).toBe(false);
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: what a setting requires is counted as the window is typed: the signature's app secret, a template's language, the header's name", async ({ page, request }) => {
+  // Saved complete with the header check: nothing missing.
+  const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
+  try {
+    expect(ch.missing).toEqual([]);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(on).toHaveClass(/primary/);
+    // The line is what the button is described by, empty while nothing is missing.
+    await expect(on).toHaveAttribute("aria-describedby", `missing-${ch.widget.id}`);
+    await expect(dlg.locator(`#missing-${ch.widget.id}`)).toBeHidden();
+    // Its label says whether the app secret is needed, as the line counts it.
+    const appSecret = dlg.locator('input[name="secrets.appSecret"]');
+    const named = () => appSecret.evaluate((el) => document.getElementById(el.getAttribute("aria-labelledby")).textContent);
+    await expect.poll(named).toBe("App secret (optional)");
+    await expect(appSecret).not.toHaveAttribute("aria-required");
+    // Meta's signature chosen: the app secret is needed now.
+    const how = dlg.locator('select[name="settings.verification"]');
+    await how.evaluate((s) => (s.closest("details").open = true));
+    await how.selectOption("signature");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    await expect.poll(named).toBe("App secret");
+    await expect(appSecret).toHaveAttribute("aria-required", "true");
+    await how.selectOption("header");
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+    await expect.poll(named).toBe("App secret (optional)");
+    await expect(appSecret).not.toHaveAttribute("aria-required");
+    // A template without its language: the language is needed; emptied, no more.
+    const template = dlg.locator('input[name="settings.reopenTemplate"]');
+    await template.fill("riapri_chat");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: Template language");
+    // Both missing, the header chosen: the language stays named.
+    await how.selectOption("signature");
+    await expect(line).toHaveText("To fill in before switching on: App secret, Template language");
+    await how.selectOption("header");
+    await expect(line).toHaveText("To fill in before switching on: Template language");
+    await template.fill("");
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+    // The header's name emptied: needed with the header check, as the server counts it.
+    await dlg.locator('input[name="settings.verifyHeader"]').fill("");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: Header with the verify token");
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: opened by the row's «Switch on», a field marked as missing loses its mark once a setting no longer needs it", async ({ page, request }) => {
+  const ch = await channelWith(request, "whatsapp", {});
+  try {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Switch on" }).click();
+    const dlg = page.locator("dialog[open]");
+    const secret = dlg.locator('input[name="secrets.appSecret"]');
+    await expect(secret).toHaveAttribute("aria-invalid", "true");
+    await dlg.locator('input[name="settings.phoneNumberId"]').fill("1234567890");
+    await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token");
+    const how = dlg.locator('select[name="settings.verification"]');
+    await how.evaluate((s) => (s.closest("details").open = true));
+    await how.selectOption("header");
+    await expect(dlg.getByRole("button", { name: "Switch on" })).toHaveClass(/primary/);
+    await expect(secret).not.toHaveAttribute("aria-invalid");
+    await expect(dlg.getByText("Required to switch the channel on.")).toHaveCount(0);
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: secrets the server cannot read are to enter again; what it makes itself is not named", async ({ page, request }) => {
+  const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
+  try {
+    // As the server answers when its key changed: every secret to enter again, the verify token too.
+    await page.route(`**/v1/admin/widgets/${ch.widget.id}/channel`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({ response: res, json: { ...json, secretsUnreadable: true, secrets: {}, missing: ["accessToken", "verifyToken"] } });
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(line).toHaveText("To fill in before switching on: Access token");
+    await expect(on).not.toHaveClass(/primary/);
+    await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token");
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: a moved provider address names the saved secrets it clears, judged against the address last saved, both ways", async ({ page, request }) => {
+  // Instagram's two hosts, both allowed in production: another origin. Saved with its token and without its app secret,
+  // «Switch on» saves, then stops at the app secret with the window open.
+  const ch = await channelWith(request, "instagram", { settings: { accountId: "17841400000000000" }, secrets: { accessToken: "righe-test-token" } });
+  try {
+    expect(ch.missing).toEqual(["appSecret"]);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator(`#missing-${ch.widget.id}`);
+    const address = dlg.locator('input[name="settings.apiBaseUrl"]');
+    await address.evaluate((el) => (el.closest("details").open = true));
+    const warn = dlg.locator("p.warn", { hasText: "With this address" });
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    // Before a save: another origin clears the saved token, so it is to enter again; back to the default, kept.
+    await address.fill("https://graph.facebook.com");
+    await expect(warn).toBeVisible();
+    await expect(warn).toContainText("Access token");
+    await expect(line).toHaveText("To fill in before switching on: Access token, App secret");
+    // (An emptied box would be the address to fill in: required.)
+    await address.fill("https://graph.instagram.com");
+    await expect(warn).toBeHidden();
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    // Saved with the moved address and its token typed again: that address is the saved one now, and the token kept.
+    await address.fill("https://graph.facebook.com");
+    await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token-2");
+    await on.click();
+    await expect(dlg.locator('input[name="secrets.appSecret"]')).toHaveAttribute("aria-invalid", "true");
+    await expect(warn).toBeHidden();
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    await address.fill("https://graph.facebook.com/");
+    await expect(warn).toBeHidden();
+    // The old address typed back moves it again: the server would clear the token just saved, so it says so.
+    await address.fill("https://graph.instagram.com");
+    await expect(warn).toBeVisible();
+    await expect(warn).toContainText("Access token");
+    await expect(line).toHaveText("To fill in before switching on: Access token, App secret");
+    await address.fill("https://graph.instagram.com/");
+    await expect(warn).toBeVisible();
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: a provider address saved empty is asked for, and its default typed in moves nothing: no warning, the token kept", async ({ page, request }) => {
+  // Required, so saved empty it is missing; for what saving clears the server reads it as its default.
+  const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header", apiBaseUrl: null }, secrets: { accessToken: "righe-test-token" } });
+  try {
+    expect(ch.missing).toEqual(["apiBaseUrl"]);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator(`#missing-${ch.widget.id}`);
+    const address = dlg.locator('input[name="settings.apiBaseUrl"]');
+    await address.evaluate((el) => (el.closest("details").open = true));
+    await expect(address).toHaveValue("");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: Provider address");
+    await address.fill("https://graph.facebook.com");
+    await expect(dlg.locator("p.warn", { hasText: "With this address" })).toBeHidden();
+    await expect(line).toBeHidden();
+    await expect(on).toHaveClass(/primary/);
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: a simulator whose only unreadable secret is the one the server makes: «Switch on» the main action, nothing named or marked", async ({ page, request }) => {
+  const ch = await channelWith(request, "simulator", {});
+  try {
+    await page.route(`**/v1/admin/widgets/${ch.widget.id}/channel`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({ response: res, json: { ...json, secretsUnreadable: true, secrets: {}, missing: ["secret"] } });
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    await expect(dlg.getByRole("button", { name: "Switch on" })).toHaveClass(/primary/);
+    await expect(dlg.locator(`#missing-${ch.widget.id}`)).toBeHidden();
+    await expect(dlg.locator("[aria-invalid]")).toHaveCount(0);
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Playbooks: who may only read sees a playbook's fields without typing in them, and leaves without a question", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/playbooks", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Righe read-only playbook", description: "When someone asks to change an appointment.", instructions: "Ask for the number." } })).json();
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await signInAs(page, "viewer");
+    await openPage(page, "playbooks");
+    await shownPage(page).locator("tr", { hasText: "Righe read-only playbook" }).getByRole("button", { name: /^View/ }).click();
+    const dlg = page.locator("dialog[open]");
+    for (const label of ["Title", "When to use", "Steps"]) await expect(dlg.getByLabel(label, { exact: true })).not.toBeEditable();
+    await expect(dlg.getByLabel("Playbook enabled")).toBeDisabled();
+    // Typed into: nothing changes, so leaving asks nothing.
+    await dlg.getByLabel("Title", { exact: true }).press("x");
+    await dlg.getByLabel("Steps", { exact: true }).press("Enter");
+    await expect(dlg.getByLabel("Title", { exact: true })).toHaveValue("Righe read-only playbook");
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Leave without saving your changes?")).toHaveCount(0);
+    await expect(dlg).toHaveCount(0);
+  } finally {
+    await request.delete(`/v1/admin/playbooks/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Quick setup: «Create» with no choice says so on a line above the cards; every card keeps its row and column, at 1366 and 390 px", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  await openPage(page, "assistants");
+  const places = (dialog) =>
+    dialog.locator(".choices").evaluate((grid) => {
+      const cards = [...grid.children].filter((c) => !c.hasAttribute("data-field-error"));
+      const boxes = cards.map((c) => c.getBoundingClientRect());
+      const index = (values) => (v) => [...new Set(values.map(Math.round))].sort((a, b) => a - b).indexOf(Math.round(v));
+      const [row, col] = [index(boxes.map((b) => b.top)), index(boxes.map((b) => b.left))];
+      const error = grid.querySelector(":scope > [data-field-error]");
+      return { cards: boxes.map((b) => `${row(b.top)},${col(b.left)}`), above: error ? error.getBoundingClientRect().bottom <= Math.min(...boxes.map((b) => b.top)) : null };
+    });
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole("button", { name: "Quick setup" }).click();
+    const dialog = page.getByRole("dialog", { name: "Quick setup" });
+    const before = await places(dialog);
+    expect(before.cards.length).toBeGreaterThan(1);
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(dialog.locator(".choices > [data-field-error]")).toBeVisible();
+    const after = await places(dialog);
+    expect(after, `${width} px`).toEqual({ cards: before.cards, above: true });
+    await page.keyboard.press("Escape");
+    const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+    if (await leave.count()) await leave.click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+});
+
+test("Quick setup on a phone, text 125 %: Enter with no choice and the first card half under the head brings «Choose one of the options.» into view with the window's own room above it", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  await openPage(page, "assistants");
+  // A phone hides the side menu: the page opened first.
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Text 125 %: at 100 % the window holds every card without scrolling.
+  const cdp = await page.context().newCDPSession(page);
+  for (const text of [20]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    await page.getByRole("button", { name: "Quick setup" }).click();
+    const dialog = page.getByRole("dialog", { name: "Quick setup" });
+    // The first card reached with Tab and no choice made, then the window scrolled until its radio is half under the
+    // head, and Enter: the radio keeps the focus without moving, and the message put above the cards comes into view
+    // from above. (A click on «Create» focuses the radio again, which centres it and the message with it.)
+    await dialog.locator(".dlg-body").evaluate((b) => {
+      const radio = b.querySelector(".choices input[type=radio]");
+      b.scrollTop += radio.getBoundingClientRect().top - b.getBoundingClientRect().top + radio.offsetHeight / 2;
+      radio.focus({ preventScroll: true });
+    });
+    await page.keyboard.press("Enter");
+    const message = dialog.locator(".choices > [data-field-error]");
+    await expect(message).toHaveText("Choose one of the options.");
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    // Its distance from the top of the window's body, and the room the body leaves above its first thing (its padding).
+    const at = await message.evaluate((m) => {
+      const b = m.closest(".dlg-body");
+      return { gap: Math.round(m.getBoundingClientRect().top - b.getBoundingClientRect().top), room: parseFloat(getComputedStyle(b).paddingTop), scrolled: Math.round(b.scrollTop) };
+    });
+    expect(at.room).toBeGreaterThan(8);
+    expect(at.scrolled, `text ${text} px: the body was scrolled`).toBeGreaterThan(0);
+    expect(at.gap, `text ${text} px: ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.room - 1);
+    await expect(message).toBeInViewport();
+    await page.keyboard.press("Escape");
+    const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+    if (await leave.count()) await leave.click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+});
+
+test("A dialog saved with its first field empty and half out of sight: the field shows with its name, at 1526x790, text 100 and 125 %", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  const cdp = await page.context().newCDPSession(page);
+  for (const text of [16, 20]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    for (const [view, open] of [["playbooks", "New playbook"], ["mcp", "Connect MCP server"]]) {
+      await openPage(page, view);
+      await shownPage(page).getByRole("button", { name: open }).click();
+      const dialog = page.locator("dialog[open]");
+      const body = dialog.locator(".dlg-body");
+      // Half of the first field under the dialog's head: focusing it scrolls it by the least (a field out of sight is
+      // centred instead, and one in sight does not move).
+      await body.evaluate((el) => {
+        const first = el.querySelector("form :invalid");
+        el.scrollTop += first.getBoundingClientRect().top - el.getBoundingClientRect().top + first.offsetHeight / 2;
+      });
+      await dialog.locator(".form-actions button[type=submit]").click();
+      // The console focuses the first refused field once the browser has named them all, then fits it above the footer.
+      await expect(dialog.locator(":is(input, textarea, select):focus")).toHaveCount(1);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const at = await dialog.evaluate((d) => {
+        const el = document.activeElement;
+        const field = el.closest(".fm-field") ?? el.labels?.[0] ?? null;
+        const name = field?.querySelector(".fm-label") ?? field;
+        const top = d.querySelector(".dlg-body").getBoundingClientRect().top;
+        return { field: `${el.tagName} ${el.name || el.id || el.className}`, gap: name ? Math.round(name.getBoundingClientRect().top - top) : null };
+      });
+      expect(at.gap, `${view}, text ${text} px: ${at.field} is focused, with its name`).not.toBeNull();
+      expect(at.gap, `${view}, text ${text} px: the name of ${at.field} under the dialog's head`).toBeGreaterThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+      if (await leave.count()) await leave.click();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
+  }
+});
+
+test("A dialog, text 125 %: a field reached with Tab while half under the dialog's head comes into view with its name", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await openPage(page, "playbooks");
+  // At 100 % the window scrolls too little to put the field under its head.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await shownPage(page).getByRole("button", { name: "New playbook" }).click();
+  const dialog = page.locator("dialog[open]");
+  // A field with a name of its own after the first stop of Tab: half of it under the dialog's head, and what Tab leaves
+  // before it focused without scrolling. The browser then scrolls only the field's caret into view.
+  const before = await dialog.evaluate((d) => {
+    const body = d.querySelector(".dlg-body");
+    const stops = [...body.querySelectorAll("input, select, textarea, button, a[href], [tabindex]")].filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+    const i = stops.findIndex((x, k) => k > 0 && x.matches("input, textarea") && x.closest(".fm-field")?.querySelector(".fm-label"));
+    const el = stops[i];
+    el.dataset.tabProbe = "";
+    body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top + el.offsetHeight / 2;
+    stops[i - 1].focus({ preventScroll: true });
+    return { field: `${el.tagName} ${el.name}`, top: Math.round(el.getBoundingClientRect().top - body.getBoundingClientRect().top) };
+  });
+  expect(before.top, `${before.field} under the head before Tab`).toBeLessThan(0);
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("[data-tab-probe]")).toBeFocused();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const at = await dialog.evaluate((d) => {
+    const el = d.querySelector("[data-tab-probe]");
+    const top = d.querySelector(".dlg-body").getBoundingClientRect().top;
+    return { name: Math.round(el.closest(".fm-field").querySelector(".fm-label").getBoundingClientRect().top - top), field: Math.round(el.getBoundingClientRect().top - top) };
+  });
+  expect(at.name, `${before.field}: its name under the dialog's head`).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+  if (await leave.count()) await leave.click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
 test("Knowledge on a wide screen: Test search beside the search glossary, the sources' list across both; Analytics' cards keep one gap", async ({ page, request }) => {
@@ -728,7 +1305,7 @@ test("Knowledge, a source's answers: the two CSV buttons side by side, «Add an 
   }
 });
 
-test("Channels at 360 px: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
+test("Channels at 360 px, in Italian, text 100 and 125 %, and at 320 px, text 200 %: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const made = [];
   try {
@@ -738,21 +1315,33 @@ test("Channels at 360 px: no word of a hint takes a field of the channel's windo
       expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider, settings: {} } })).status()).toBe(200);
     }
     await page.setViewportSize({ width: 1366, height: 900 });
-    await signIn(page);
+    await signIn(page, { lang: "it" });
     await openPage(page, "channels");
-    await page.setViewportSize({ width: 360, height: 740 });
-    for (const widget of made) {
+    const cdp = await page.context().newCDPSession(page);
+    for (const [widget, width, text] of made.flatMap((w) => [[w, 360, 16], [w, 360, 20], [w, 320, 32]])) {
+      await page.setViewportSize({ width, height: 740 });
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+      // A phone's row shows its head only: opened, for its actions.
       const row = await openRow(shownPage(page).locator("tr", { hasText: widget.name }));
-      await row.getByRole("button", { name: "Set up" }).click();
+      await row.getByRole("button", { name: "Configura" }).click();
       const body = page.locator("dialog[open] .dlg-body");
       await expect(body).toBeVisible();
+      // The advanced settings too.
+      await body.evaluate((el) => el.querySelectorAll("details").forEach((d) => (d.open = true)));
+      // Each control, hint and name inside the inner edge of its own box (the box's padding and border are not room).
       const past = await body.evaluate((el) => {
-        const edge = el.getBoundingClientRect().right + 1;
+        const inner = (box) => {
+          const r = box.getBoundingClientRect();
+          const st = getComputedStyle(box);
+          return r.right - parseFloat(st.borderRightWidth) - parseFloat(st.paddingRight) + 1;
+        };
         return [...el.querySelectorAll("input:not([type=hidden]), select, textarea, .hint, label")]
-          .filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > edge)
-          .map((x) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
+          .filter((x) => x.getClientRects().length)
+          .map((x) => [x, inner(x.parentElement.closest("fieldset") ?? el)])
+          .filter(([x, edge]) => x.getBoundingClientRect().right > edge)
+          .map(([x, edge]) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
       });
-      expect(past, widget.name).toEqual([]);
+      expect(past, `${widget.name}, ${width} px, text ${text} px`).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(page.locator("dialog[open]")).toHaveCount(0);
     }
@@ -873,6 +1462,34 @@ test("Actions on a phone: a name of 64 characters wraps inside its card", async 
   }
 });
 
+test("Actions: «Ask the visitor before each call» right under Method and URL, in sight where the method is chosen", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await openPage(page, "actions");
+  await shownPage(page).getByRole("button", { name: "New action" }).click();
+  const dialog = page.getByRole("dialog", { name: "New action" });
+  const method = dialog.locator("select[name=method]");
+  const asks = dialog.getByLabel("Ask the visitor before each call");
+  const box = dialog.locator("label.fm-check-label", { hasText: "Ask the visitor before each call" });
+  await expect(asks).toBeChecked();
+  await dialog.locator(".dlg-body").evaluate((el) => el.scrollTo(0, 0));
+  await method.selectOption("GET");
+  await expect(asks).not.toBeChecked();
+  // Seen without scrolling, above the dialog's foot, right after the URL's field.
+  await expect(box).toBeInViewport({ ratio: 1 });
+  const at = await asks.evaluate((input) => {
+    const d = input.closest("dialog");
+    const check = input.closest(".fm-check");
+    const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return {
+      aboveFoot: check.getBoundingClientRect().bottom <= d.querySelector(".form-actions").getBoundingClientRect().top,
+      afterUrl: follows(d.querySelector('input[name="url"]'), check),
+      beforeParameters: follows(check, d.querySelector('textarea[name="parameters"]')),
+    };
+  });
+  expect(at).toEqual({ aboveFoot: true, afterUrl: true, beforeParameters: true });
+});
+
 test("Code names: whole in a table at 1366 and 1526 px (an MCP tool of 24 letters, an action's name), never under Actions' pinned buttons at 1024 px, inside the card at 390 px", async ({ page, request }) => {
   const tool = "cerca_pratica_anagrafica";
   const short = `righe_${stamp()}_polifunzionale`;
@@ -972,6 +1589,75 @@ test.describe("on a tablet, upright and sideways", () => {
       }
     } finally {
       for (const path of made) await request.delete(`/v1/admin${path}`, { headers: auth() });
+    }
+  });
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+  test("MCP servers on a touch tablet: the list does not scroll sideways and no tool name passes under the row's pinned buttons or is cut inside a piece that fits, 1024x768 and 820x1180, text 100 and 125 %, and 1180x820, text 100 %", async ({ page, request }) => {
+    const names = ["prenota_appuntamento_cie", "richiedi_certificato_di_residenza", "verifica_stato_pagamento_tassa_rifiuti_online"];
+    const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `touch${stamp().slice(-6)}`, title: "Righe touch desk", url: "http://127.0.0.1:9/mcp" } })).json();
+    try {
+      expect(names.map((n) => n.length)).toEqual([24, 33, 45]);
+      // The server's tools as the list would show them once connected (nothing to reach at its address).
+      await page.route("**/v1/admin/mcp-servers", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const tools = names.map((name) => ({ name, description: "", approval: "approved", confirm: true }));
+        await route.fulfill({ response: res, json: (await res.json()).map((x) => (x.id === server.id ? { ...x, lastError: null, tools, allowedTools: null } : x)) });
+      });
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await signIn(page);
+      const cdp = await page.context().newCDPSession(page);
+      // By its address: an upright tablet hides the side menu.
+      await page.evaluate(() => (location.hash = "#/mcp"));
+      await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/mcp/);
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      const row = shownPage(page).locator("tr", { hasText: "Righe touch desk" });
+      for (const [width, height, text] of [[1024, 768, 16], [1024, 768, 20], [820, 1180, 16], [820, 1180, 20], [1180, 820, 16]]) {
+        await page.setViewportSize({ width, height });
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect(row).toBeVisible();
+        const at = await row.evaluate((tr) => {
+          const card = tr.closest(".card");
+          const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect().left;
+          const ends = [...tr.querySelectorAll("td[data-label] code")].map((c) => Math.max(...[...c.getClientRects()].map((r) => r.right)));
+          // A name breaks after its «_»: a piece of it («appuntamento_») drawn on two lines though it fits its column is a cut.
+          const cut = [...tr.querySelectorAll("td[data-label] code")].flatMap((c) => {
+            const nodes = [];
+            const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            const at = (index) => {
+              let left = index;
+              for (const n of nodes) {
+                if (left <= n.length) return [n, left];
+                left -= n.length;
+              }
+            };
+            const s = getComputedStyle(c.closest("td"));
+            const room = c.closest("td").clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 10;
+            return [...c.textContent.matchAll(/[^_]+_*/g)]
+              .filter((m) => {
+                const range = document.createRange();
+                range.setStart(...at(m.index));
+                range.setEnd(...at(m.index + m[0].length));
+                const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+                return new Set(rects.map((r) => Math.round(r.top))).size > 1 && rects.reduce((sum, r) => sum + r.width, 0) <= room;
+              })
+              .map((m) => `${c.textContent}: ${m[0]}`);
+          });
+          return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned), cut };
+        });
+        const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
+        expect(at.coarse, where).toBe(true);
+        expect(at.sideways, where).toBeLessThanOrEqual(0);
+        expect(at.under, where).toBeLessThanOrEqual(0);
+        expect(at.cut, where).toEqual([]);
+      }
+    } finally {
+      await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
     }
   });
 });

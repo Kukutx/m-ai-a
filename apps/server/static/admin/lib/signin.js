@@ -48,7 +48,8 @@ export const passkeyCancelText = (err) =>
 
 /** The sign-in failures this page explains itself; others go to errorNotice. */
 export function signInErrorText(err) {
-  switch (reason(err)) {
+  // An action confirmed with a code names what is wrong with it as the refusal's cause.
+  switch (reason(err) === "step_up" ? err.details.cause : reason(err)) {
     case "sign_in_failed":
       return tx("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.");
     // Only after the right password (the server says so for no one else).
@@ -72,6 +73,8 @@ export function signInErrorText(err) {
       return tx("The code is wrong. Check that your phone's time is correct.");
     case "code_used":
       return tx("This code was already used. Wait for the next code (at most 30 seconds).");
+    case "code_limit":
+      return tx("Too many codes or passwords in a short time. Wait a few minutes and try again.");
     case "too_many_codes":
       return tx("Too many wrong codes. For your safety, sign in again from the start.");
     case "held":
@@ -99,6 +102,8 @@ function lastTry(err, text) {
 }
 /** Refusals after which this sign-in cannot go on: only going back is left. */
 const ENDED = new Set(["pending_expired", "too_many_codes", "factor_added"]);
+/** What was typed is wrong: its field is marked, with the focus, until it is typed in again. */
+const MISTYPED = new Set(["sign_in_failed", "code_wrong", "code_used"]);
 const RULES = () => ({
   too_short: tx("Too short: use at least 15 characters."),
   too_long: tx("Too long: use at most 128 characters."),
@@ -212,8 +217,9 @@ function signInOrganization(b = currentBrand()) {
 }
 
 /**
- * The panel beside the form (decorative): the installation's picture, still, on its background (signInDecor). None
- * without either; a picture that does not load leaves the background, or takes the panel away.
+ * The panel beside the form (decorative): the installation's picture, still, on one even tint; without a picture, its
+ * background (signInDecor). None without either; a picture that does not load gives way to the background, or takes
+ * the panel away.
  */
 function signInMascot(b = currentBrand()) {
   const { mascot: src, background } = b.page ?? {};
@@ -377,9 +383,9 @@ const PAGE = {
     prefillEmail = typedEmail;
     render();
   },
-  async done() {
+  async done(address) {
     history.replaceState(null, "", "/admin/#/");
-    await signedIn();
+    await signedIn(address);
     announce(tx("Signed in."));
   },
 };
@@ -390,10 +396,11 @@ export async function continueSignIn(step, flow = PAGE) {
     sessionStorage.setItem(KEY, step.token);
     sessionStorage.setItem(WAY_KEY, "password");
     typedEmail = "";
+    const opened = location.hash;
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
     const finish = async () => {
       const address = location.hash;
-      await flow.done();
+      await flow.done(opened);
       if (step.recoveryCodesLeft === undefined) return;
       // Opening the console may have moved to its first page: a dialog opened before that move would close with it.
       if (location.hash !== address) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
@@ -432,7 +439,9 @@ const backTo = (flow) => backLink(() => flow.back(), flow.backLabel);
 function endStep(card, back) {
   for (const b of card.querySelectorAll("button")) if (b !== back) b.hidden = true;
   for (const i of card.querySelectorAll("input")) i.disabled = true;
-  const again = h("button", { class: "btn primary block", type: "button", text: back.textContent, onclick: () => back.click() });
+  // The lines about those buttons, and the ones that held them, go with them.
+  for (const p of card.querySelectorAll(":scope > p.small, .login-links")) p.hidden = true;
+  const again = h("button", { class: "btn primary block login-again", type: "button", text: back.textContent, onclick: () => back.click() });
   card.append(again);
   back.hidden = true;
   again.focus();
@@ -495,7 +504,7 @@ function secondFactorView(step, flow) {
     msg.replaceChildren(r === "code_wrong" && useRecovery ? lastTry(err, tx("This recovery code is wrong or was already used.")) : failure(err));
     if (ENDED.has(r)) return endStep(back.parentNode, back);
     const input = useRecovery ? recovery : code;
-    if (r === "code_wrong" || r === "code_used") input.setAttribute("aria-invalid", "true");
+    if (MISTYPED.has(r)) input.setAttribute("aria-invalid", "true");
     input.select();
     input.focus();
   };
@@ -514,21 +523,29 @@ function secondFactorView(step, flow) {
                 const response = await startAuthentication({ optionsJSON });
                 await continueSignIn(await authPost("/auth/passkey", { pending: step.pending, response }), flow);
               } catch (err) {
-                msg.replaceChildren(failure(err));
+                // The server refuses a passkey as it refuses a code; the person typed none.
+                msg.replaceChildren(reason(err) === "code_wrong" ? lastTry(err, tx("The passkey was not accepted. Try again, or use another way.")) : failure(err));
                 if (ENDED.has(reason(err))) endStep(back.parentNode, back);
               }
             }),
         })
       : null;
-  // After the password on this page: whose account this is, and a way to another one.
+  // After the password on this page: whose account this is, its address whole, and a way to another one.
+  const at = Math.max(0, typedEmail.lastIndexOf("@"));
   const account =
     flow === PAGE && typedEmail
       ? h(
           "div",
           { class: "login-account" },
           h("span", { class: "login-avatar", "aria-hidden": "true", text: initials(typedEmail) }),
-          h("div", {}, h("strong", { dir: "auto", text: typedEmail }), h("span", { text: tx("Password correct") })),
-          h("button", { class: "login-link", type: "button", text: tx("Change account"), onclick: () => ((typedEmail = ""), flow.back()) }),
+          h(
+            "div",
+            {},
+            // An address longer than the line goes on under it from its "@".
+            h("strong", { dir: "auto" }, typedEmail.slice(0, at), h("wbr"), typedEmail.slice(at)),
+            h("span", { text: tx("Password correct") }),
+            h("button", { class: "login-link", type: "button", text: tx("Change account"), onclick: () => ((typedEmail = ""), flow.back()) }),
+          ),
         )
       : null;
   const form = h(
@@ -565,6 +582,8 @@ function secondFactorView(step, flow) {
     lead.textContent = tx("Confirm with your passkey to finish signing in.");
     toggle.onclick = () => {
       useRecovery = true;
+      // The code's button is the main one now.
+      passkey.classList.remove("primary");
       recoveryField.hidden = false;
       recovery.required = true;
       submit.hidden = false;
@@ -588,7 +607,7 @@ function setupView(step, flow) {
     ? h("button", {
         class: "btn ghost block",
         type: "button",
-        text: tx("Later (required from {0})", fmtDate(step.dueAt)),
+        text: tx("Later (due by {0})", fmtDate(step.dueAt)),
         onclick: (e) =>
           busy(e.currentTarget, async () => {
             try {
@@ -726,13 +745,15 @@ export function totpSetupPanel(setup, onCode, { ended } = {}) {
               return ended(err, msg);
             }
             msg.replaceChildren(failure(err));
+            if (MISTYPED.has(reason(err))) code.setAttribute("aria-invalid", "true");
             code.select();
             code.focus();
           }
         }),
     },
-    field(tx("Enter the 6-digit code it shows"), code),
+    // Above the field, as at the sign-in's code step.
     msg,
+    field(tx("Enter the 6-digit code it shows"), code),
     h("button", { class: "btn primary block", type: "submit", text: tx("Confirm") }),
   );
   const panel = h(
@@ -763,7 +784,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
   const text = [tx("Recovery codes for {0}", email ?? ""), ...codes, ""].join("\n");
   const saved = h("input", { type: "checkbox" });
   const go = h("button", { class: "btn primary block", type: "button", text: tx("Continue"), disabled: true, onclick: (e) => busy(e.currentTarget, onDone) });
-  saved.onchange = () => (go.disabled = !saved.checked);
+  saved.onchange = () => {
+    go.disabled = !saved.checked;
+    if (saved.checked) delete panel.dataset.uncopied;
+    else panel.dataset.uncopied = question;
+  };
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = h("a", { href: url, download: "recovery-codes.txt" });
@@ -772,9 +797,11 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return h(
+  // Until they are said to be saved, leaving them asks first (lib/ui.js mayLeave).
+  const question = tx("Close without saving the recovery codes? They are not shown again.");
+  const panel = h(
     "div",
-    { class: "recovery-codes" },
+    { class: "recovery-codes", "data-uncopied": question },
     heading ? h("h2", { text: tx("Recovery codes") }) : null,
     h("p", { text: tx("Each code works once. Keep them somewhere safe: they are shown only now.") }),
     h("ol", { class: "mono codes" }, codes.map((c) => h("li", { text: c }))),
@@ -782,6 +809,7 @@ export function recoveryCodesPanel(codes, email, onDone, { heading = true } = {}
     h("label", { class: "check" }, saved, tx("I have saved them")),
     go,
   );
+  return panel;
 }
 
 /**
@@ -792,6 +820,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, spellcheck: "false", autocapitalize: "off", value: account?.email ?? prefillEmail, readonly: !!account });
   prefillEmail = "";
   const password = passwordInput("current-password");
+  password.addEventListener("input", () => password.removeAttribute("aria-invalid"));
   const tenant = h("input", { name: "tenant", placeholder: "ten_…", maxlength: 100, autocomplete: "off" });
   const tenantField = field(tx("Organization id"), tenant, tx("Ask your administrator."));
   tenantField.hidden = true;
@@ -835,7 +864,8 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
                 tenantField.hidden = false;
                 tenant.focus();
               }
-            } else if (reason(err) === "sign_in_failed") {
+            } else if (MISTYPED.has(reason(err))) {
+              password.setAttribute("aria-invalid", "true");
               password.select();
               password.focus();
             }
@@ -856,14 +886,29 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   return form;
 }
 
+/**
+ * "Forgot password?" has an entry of its own in the browser's history, so Back (also Android's) returns to the sign-in
+ * with the address in it, as in the new console, instead of leaving the page. Null while it is not open; else gives the
+ * address typed so far.
+ */
+let forgotAddress = null;
+function forgotOpen(address) {
+  if (!forgotAddress) history.pushState(history.state, "");
+  forgotAddress = address;
+}
+window.addEventListener("popstate", () => {
+  if (!forgotAddress) return;
+  prefillEmail = forgotAddress();
+  forgotAddress = null;
+  render();
+});
+
 /** Forgot password: the address, then always the same answer, whether it has an account or not. */
 function forgotView(prefill) {
   const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, spellcheck: "false", autocapitalize: "off", value: prefill });
   const msg = h("div");
-  const back = backLink(() => {
-    prefillEmail = email.value.trim();
-    render();
-  });
+  forgotOpen(() => email.value.trim());
+  const back = backLink(() => history.back());
   const form = h(
     "form",
     {
@@ -889,10 +934,8 @@ function forgotView(prefill) {
 
 /** The link is on its way, if the address has an account with a password: the page does not say whether it has. */
 function sentView(address) {
-  const back = backLink(() => {
-    prefillEmail = address;
-    render();
-  });
+  forgotOpen(() => address);
+  const back = backLink(() => history.back());
   showStep(
     {
       title: tx("Check your e-mail"),

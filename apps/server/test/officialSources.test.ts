@@ -1127,7 +1127,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(await searchOf()).toBe("ready");
   });
 
-  it("opens the data-protection review again while it is on, and only then", async () => {
+  it("is covered by the data-protection review while it is on, and only then", async () => {
     await setOfficial({ enabled: false, domains: [] });
     const review = async () => (await admin("GET", `/widgets/${widgetId}/readiness`)).items.find((i: { id: string }) => i.id === "privacy_review");
     const shown = await review();
@@ -1135,11 +1135,12 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect((await review()).state).toBe("confirmed");
     // Websites listed while it is off change nothing.
     await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
-    expect((await review()).state).toBe("confirmed");
+    expect(await review()).toMatchObject({ state: "confirmed", confirmation: { outdated: false } });
+    // On: what was reviewed has changed, and the list says so without asking again (1.0.57).
     await setOfficial({ enabled: true, domains: ["interno.gov.it"] });
-    expect(await review()).toMatchObject({ state: "todo", confirmation: { outdated: true } });
+    expect(await review()).toMatchObject({ state: "confirmed", later: true, confirmation: { outdated: true } });
     await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
-    expect((await review()).state).toBe("confirmed");
+    expect(await review()).toMatchObject({ state: "confirmed", confirmation: { outdated: false } });
   });
 
   it("stops at the assistant's daily limit, across conversations", async () => {

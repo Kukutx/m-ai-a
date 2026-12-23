@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { adminKeyForm, allowConsoleError, consolePages, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -39,13 +39,16 @@ async function visitor(request, baseURL, question, { person = false } = {}) {
   if (person) await post(`/v1/conversations/${conversation.id}/handoff`, { reason: "a question for the office" }, token);
 }
 
+/** Nobody waits for a person: a try of these tests that failed later on leaves its visitor waiting for the next one. */
+async function nobodyWaiting(request) {
+  const headers = { authorization: `Bearer ${key()}` };
+  const { items } = await (await request.get("/v1/admin/conversations?handoff=waiting&limit=100", { headers })).json();
+  for (const { id } of items) expect((await request.post(`/v1/admin/conversations/${id}/release`, { headers, data: {} })).ok()).toBe(true);
+}
+
 async function signIn(page, path = "/console/overview") {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay)).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
 }
@@ -115,6 +118,7 @@ test.describe("the Overview in the new console", () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
+    await nobodyWaiting(request);
     await visitor(request, baseURL, "How do I add the assistant to my website?");
     await visitor(request, baseURL, "What does the assistant do with my data?");
     await visitor(request, baseURL, "Can a person help me with my invoice?", { person: true });
@@ -308,16 +312,11 @@ test.describe("the Overview in the new console", () => {
     await expect(quick).toHaveAttribute("target", "_blank");
     const [tab] = await Promise.all([page.context().waitForEvent("page"), quick.click()]);
 
-    // The classic console asks for its own sign-in, then opens Quick setup itself, once: the address forgets it.
+    // The classic console goes on with the browser's session, without a sign-in of its own, and opens Quick setup
+    // itself, once: the address forgets it.
     const dialog = tab.getByRole("dialog", { name: "Quick setup" });
-    const login = tab.locator(".login");
-    await expect(login.or(dialog)).toBeVisible();
-    if (await login.isVisible()) {
-      const form = await adminKeyForm(tab);
-      await form.locator("input").fill(key());
-      await form.locator('button[type="submit"]').click();
-    }
     await expect(dialog).toBeVisible();
+    await expect(tab.locator(".login")).toHaveCount(0);
     await expect(tab).toHaveURL(/\/admin\/#\/overview$/);
     await tab.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -422,8 +421,8 @@ test.describe("Conversations in the new console", () => {
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
       await expect(page).toHaveURL(new RegExp(`/console/conversations\\?q=${visitorId}$`));
       await expect(table.getByRole("row")).toHaveCount(3);
-      // The address opened anew (the development session is in memory: a reload signs in again) shows the same list.
-      await signIn(page, `/console/conversations?q=${visitorId}`);
+      // The address opened anew shows the same list, still signed in.
+      await page.goto(`/console/conversations?q=${visitorId}`);
       await expect(table.getByRole("row")).toHaveCount(3);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
       const row = table.getByRole("row").filter({ hasText: `anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
@@ -484,7 +483,7 @@ test.describe("Conversations in the new console", () => {
 
       // Closed by the team: the list and the conversation say so, and nothing leads to the Inbox any more.
       expect((await request.post(`/v1/admin/conversations/${c.id}/release`, { headers: admin(), data: {} })).ok()).toBe(true);
-      await signIn(page, `/console/conversations?q=${visitorId}`);
+      await page.goto(`/console/conversations?q=${visitorId}`);
       await expect(row.getByText("Resolved request")).toBeVisible();
       await expect(row.getByText(/Handoff requested|Handled by/)).toHaveCount(0);
       await title.click();
@@ -562,7 +561,8 @@ test.describe("Conversations in the new console", () => {
       await expect(page.locator("#main")).toContainText("No conversation matches.");
       // The delete is said where the list's status is read, in sight as well.
       await expect(page.locator("#main").getByRole("status").filter({ hasText: "Conversation deleted." })).toBeVisible();
-      await signIn(page, `/console/conversations?q=${visitorId}-gone`);
+      // Loaded anew: still signed in, and still gone.
+      await page.goto(`/console/conversations?q=${visitorId}-gone`);
       await expect(page.locator("#main")).toContainText("No conversation matches.");
 
       // The keyboard reaches every control of the page in order, each with a visible ring.
@@ -667,9 +667,12 @@ test.describe("Conversations in the new console", () => {
     await list.getByRole("button").first().click();
     const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messaggi" }) });
     await expect(transcript.getByText("Visitatore", { exact: true })).toBeVisible();
-    await expect(transcript.getByRole("button", { name: "Dettagli" })).toBeVisible();
+    await transcript.getByRole("button", { name: /^Altre azioni per / }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Dettagli", "Correggi questa risposta"]);
+    await page.keyboard.press("Escape");
     await expectScreenOk(page);
-    await transcript.getByRole("button", { name: "Dettagli" }).click();
+    await transcript.getByRole("button", { name: /^Altre azioni per / }).click();
+    await page.getByRole("menuitem", { name: "Dettagli" }).click();
     await expect(page.getByRole("dialog", { name: "Dettagli della risposta" })).toBeVisible();
     await expectScreenOk(page);
   });
@@ -722,8 +725,10 @@ test.describe("Insights in the new console", () => {
       // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
       const gap = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
       await expect(gap).toContainText("3×");
-      // Each row's button says which question it adds.
-      const toSuite = gap.getByRole("button", { name: `Add to a test set: ${question}`, exact: true });
+      // Each row's menu says which question it is about.
+      const more = gap.getByRole("button", { name: `More actions for ${question}`, exact: true });
+      const toSuite = page.getByRole("menu").getByRole("menuitem", { name: "Add to a test set" });
+      await more.click();
       await toSuite.click();
       const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
       await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
@@ -736,13 +741,10 @@ test.describe("Insights in the new console", () => {
       await expectScreenOk(page);
       await suiteDialog.getByRole("button", { name: "Add" }).click();
       await expect(suiteDialog).toBeHidden();
-      // The row says it is added, on the same button, which keeps the focus and adds nothing more.
-      const addedToSuite = gap.getByRole("button", { name: `Added to a test set: ${question}`, exact: true });
-      await expect(addedToSuite).toBeFocused();
-      await expect(addedToSuite).toHaveAttribute("aria-disabled", "true");
-      // Playwright waits for an aria-disabled button to be enabled: the click is forced to show it does nothing.
-      await addedToSuite.click({ force: true });
-      await expect(suiteDialog).toHaveCount(0);
+      // The row says it is added, and has the focus there: the menu it was chosen from had nothing else, and is gone.
+      await expect(gap.getByText("Added to a test set")).toBeVisible();
+      await expect(gap.locator("[data-slot=written-mark]")).toBeFocused();
+      await expect(more).toHaveCount(0);
       const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
       expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
 
@@ -809,7 +811,7 @@ test.describe("Insights in the new console", () => {
       await expect(topics.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
 
       const stops = await keyboardWalk(page);
-      for (const name of ["Period", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+      for (const name of ["Period", "Write the answer: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
     } finally {
       await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
       await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });
@@ -885,7 +887,8 @@ test.describe("Insights in the new console", () => {
     await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Risposte basate sulle fonti");
     await expect(card(page, "Domande più frequenti").getByRole("listitem").first()).toBeVisible();
     await expectScreenOk(page);
-    await card(page, "Domande più frequenti").getByRole("button", { name: "Aggiungi alle domande suggerite" }).first().click();
+    await card(page, "Domande più frequenti").getByRole("button", { name: /^Altre azioni per / }).first().click();
+    await page.getByRole("menuitem", { name: "Aggiungi alle domande suggerite" }).click();
     const suggest = page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" });
     await expect(suggest.getByRole("textbox", { name: "Domanda suggerita" })).toBeVisible();
     await expectScreenOk(page);
@@ -1055,6 +1058,50 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect(await now()).toBe("Online only.");
   });
 
+  test("a gap answered and added to a test set: its question keeps half the row, and what was done wraps inside the other", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.emulateMedia({ colorScheme: "light" });
+    const question = `Which documents do I need to renew a child's identity card, and who comes to the office with them ${Date.now().toString(36)}?`;
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
+    await page.route("**/v1/admin/evals", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [{ id: "evs_e2e", name: "Opening hours", assistantId: null, cases: 2 }] } }) : route.fallback()));
+    await page.route("**/v1/admin/evals/*/cases", (route) => (route.request().method() === "POST" ? route.fulfill({ json: {} }) : route.fallback()));
+    await insightsWith(page, { gaps: [question], assistantIds: [assistantId] });
+    await signIn(page, "/console/insights?days=7");
+    const row = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
+    await row.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Add to a test set" }).click();
+    await page.getByRole("dialog", { name: "Add to a test set" }).getByRole("button", { name: "Add", exact: true }).click();
+    await expect(row.getByText("Added to a test set")).toBeVisible();
+    await expect(row.getByRole("button", { name: /^More actions for / })).toHaveCount(0);
+    await row.getByRole("button", { name: /^Write the answer: / }).click();
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByRole("textbox", { name: "Answer" }).fill("The child's old card and one parent.");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row.getByRole("button", { name: /^(Answer written on|Saved as a verified answer)/ })).toBeFocused();
+    await expect(row.getByRole("button", { name: /^See the answer: / })).toBeVisible();
+    // A phone, and the two widths where the list is wide and what was done would take more than half of the row.
+    for (const width of [390, 768, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const seen = await row.evaluate((li) => {
+        const box = li.getBoundingClientRect();
+        const done = [...li.querySelectorAll("button, [data-slot=written-mark]")].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
+        const looks = [...li.querySelectorAll("[data-done]")].map((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).color].join(" "));
+        const [eye, saved, tested, ...ticks] = ["[data-row-action=clear]", "button[data-done]", "[data-slot=written-mark]", "button[data-done] svg", "[data-slot=written-mark] svg"].map((s) => li.querySelector(s).getBoundingClientRect());
+        const middle = (r) => r.top + r.height / 2;
+        const units = { eyeAfter: eye.left >= saved.right - 0.5, level: Math.abs(middle(eye) - middle(saved)) <= 1, under: tested.top >= Math.max(eye.bottom, saved.bottom) - 0.5, ticks: Math.abs(ticks[0].left - ticks[1].left) <= 0.5 };
+        return { looks: [looks.length, new Set(looks).size], units, share: li.querySelector("p").getBoundingClientRect().width / box.width, out: done.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length };
+      });
+      expect(seen.share, `${width} px`).toBeGreaterThan(0.45);
+      expect(seen.out, `${width} px`).toBe(0);
+      // Both say what is done in the same look.
+      expect(seen.looks, `${width} px`).toEqual([2, 1]);
+      // The eye stays with the answer it opens, and the two ticks stand one under the other.
+      expect(seen.units, `${width} px`).toEqual({ eyeAfter: true, level: true, under: true, ticks: true });
+    }
+  });
+
   for (const [name, size] of [["a laptop", { width: 1366, height: 768 }], ["a phone", { width: 390, height: 844 }]])
     test(`${name}: with many assistants the keyboard brings every tick box clear of the window's pinned header and footer`, async ({ page }) => {
       await page.setViewportSize(size);
@@ -1126,11 +1173,13 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await page.getByRole("button", { name: "Export", exact: true }).click();
     await refused("Export", "Download");
 
-    await signIn(page, "/console/insights?days=7");
-    await card(page, "Top questions").getByRole("button", { name: /^Add to suggested questions/ }).click();
+    await page.goto("/console/insights?days=7");
+    await card(page, "Top questions").getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Add to suggested questions" }).click();
     await (await refused("Add to suggested questions", "Add")).getByRole("button", { name: "Cancel" }).click();
     const gaps = card(page, "Knowledge gaps");
-    await gaps.getByRole("button", { name: /^Add to a test set/ }).click();
+    await gaps.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Add to a test set" }).click();
     await (await refused("Add to a test set", "Add")).getByRole("button", { name: "Cancel" }).click();
     await gaps.getByRole("button", { name: /^Write the answer/ }).click();
     await page.getByRole("dialog").getByRole("textbox", { name: "Answer" }).fill("The child's old card and one parent.");
@@ -1169,20 +1218,35 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(transcript).toBeVisible();
-    const saved = transcript.getByRole("button", { name: said("Corrected on", question) });
+    // The reply says it in place of the button, and the focus is there.
+    const saved = transcript.locator("[data-slot=written-mark]", { hasText: /^Corrected on / });
     await expect(saved).toBeFocused();
-    await expect(saved).toHaveAttribute("aria-disabled", "true");
+    await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
     const stored = (await verifiedAnswers(request)).find((a) => a.question.includes(`residence change ${tag}`));
     expectMasked(stored, tag);
     expect(stored.answer).toBe("An identity document and the new address, at the registry office.");
     // Read again, the conversation says it to everyone, from what the server keeps, with the way to that answer.
-    await signIn(page, `/console/conversations?q=${visitorId}`);
+    await page.goto(`/console/conversations?q=${visitorId}`);
     await table.getByRole("row").nth(1).getByRole("button").first().click();
     await expect(transcript.getByText(/^Corrected on /)).toBeVisible();
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
     await transcript.getByRole("button", { name: /^See the answer: / }).click();
     await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
     await expectWindowOk(page);
+    await page.keyboard.press("Escape");
+    await expect(transcript.getByRole("button", { name: /^See the answer: / })).toBeFocused();
+    // On a phone, where no icon says its name, the eye alone stays outside, and the menu has both in words; closed, the
+    // focus is back on what opened it.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(transcript.getByRole("button", { name: "Details" })).toHaveCount(0);
+    await expect(transcript.getByRole("button", { name: /^See the answer: / })).toBeVisible();
+    const more = transcript.getByRole("button", { name: /^More actions for / });
+    await more.click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Details", "See the answer"]);
+    await page.getByRole("menuitem", { name: "See the answer" }).click();
+    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
   });
 
   test("a phone in Italian with larger text: the dialog over the full-screen transcript, scrolled, and the focus back", async ({ page, request, baseURL }) => {
@@ -1222,14 +1286,18 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("textbox", { name: /^Risposta/ }).fill("Dalla sezione Widget: copia il codice e incollalo nel sito.");
     await dialog.getByRole("button", { name: "Salva", exact: true }).click();
     await expect(dialog).toBeHidden();
-    const saved = transcript.getByRole("button", { name: /^Corretta il .+: / });
+    const saved = transcript.locator("[data-slot=written-mark]", { hasText: /^Corretta il / });
     await expect(saved).toBeFocused();
-    const inside = await saved.evaluate((b) => {
-      const r = b.getBoundingClientRect();
-      const reply = b.closest("li").getBoundingClientRect();
-      return r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5;
+    const seen = await saved.evaluate((b) => {
+      const [r, reply, head, eye] = [b, b.closest("li"), b.parentElement, b.closest("li").querySelector("[data-row-action=clear]")].map((x) => x.getBoundingClientRect());
+      return {
+        inside: r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5,
+        // The eye stands beside the words, level with the head they are in, not on a line of its own under them.
+        beside: eye.left >= r.right && eye.top < r.bottom && eye.bottom > r.top,
+        level: eye.top <= head.top + 1,
+      };
     });
-    expect(inside).toBe(true);
+    expect(seen).toEqual({ inside: true, beside: true, level: true });
     await expectWindowOk(page);
   });
 
@@ -1248,14 +1316,10 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password } })).status()).toBe(200);
     await insightsWith(page, { gaps: [`When is the pool open ${tag}?`], downvoted: [{ question: `Where is the library ${tag}?`, answer: "In Via Roma [1]." }] });
 
-    // The console keeps its sign-in in the tab's memory: each address opened anew signs in again.
-    const signInAsAnalyst = async (path) => {
-      await page.goto(path);
-      await page.getByLabel("E-mail").fill(email);
-      await page.getByLabel("Password", { exact: true }).fill(password);
-      await page.getByLabel("Password", { exact: true }).press("Enter");
-    };
-    await signInAsAnalyst("/console/insights?days=7");
+    await page.goto("/console/insights?days=7");
+    await page.getByLabel("E-mail").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByLabel("Password", { exact: true }).press("Enter");
     await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
     const gapRow = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: `pool open ${tag}` });
     const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `library ${tag}` });
@@ -1263,7 +1327,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(ratedRow).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Write the answer|Correct this answer)/ })).toHaveCount(0);
 
-    await signInAsAnalyst(`/console/conversations?q=${visitorId}`);
+    await page.goto(`/console/conversations?q=${visitorId}`);
     await page.getByRole("table", { name: "Conversations" }).getByRole("row").nth(1).getByRole("button").first().click();
     const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
     await expect(transcript.getByRole("button", { name: "Details" }).first()).toBeVisible();

@@ -7,10 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { ThemeProvider } from "../src/prefs";
-import { CONSOLE_HEADER, api, bridgeSignIn, bridgeSignOut } from "../src/session/api";
+import { CONSOLE_HEADER, SESSION_HEADER, api, runOn } from "../src/session/api";
 import { CodeField } from "../src/signin/CodeField";
 import { RecoveryCodesView } from "../src/signin/RecoveryCodes";
-import { OtherWays, passwordChecks } from "../src/signin/parts";
+import { AccountChip, OtherWays, initials, passwordChecks } from "../src/signin/parts";
 import { SetPasswordStep, SignInStep } from "../src/signin/screens";
 import { inertOthers } from "../src/signin/SignInAgain";
 import { SignIn } from "../src/signin/SignIn";
@@ -31,7 +31,7 @@ const wrap = (ui: React.ReactNode) =>
 
 afterEach(() => {
   vi.restoreAllMocks();
-  bridgeSignOut();
+  runOn(null);
 });
 
 describe("signing in again", () => {
@@ -77,16 +77,16 @@ describe("signing in again", () => {
     const note = document.getElementById(sso.getAttribute("aria-describedby") ?? "");
     expect(note?.textContent).toBe("Single sign-on reloads the page: what you typed is lost.");
     const steps = history.length;
-    fireEvent.click(screen.getByRole("button", { name: "Sign in with the admin key" }));
-    expect(await screen.findByLabelText("Admin key")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Forgot password?" })).toBeTruthy();
     expect(history.length).toBe(steps);
     over.unmount();
-    // On its own page, the sign-in has nothing to lose, and the key's step comes back with Back.
+    // On its own page, the sign-in has nothing to lose, and "Forgot password?" comes back with Back.
     typed.unmount();
     signIn(false);
     expect((await screen.findByRole("button", { name: "Sign in with single sign-on" })).hasAttribute("aria-describedby")).toBe(false);
     expect(screen.queryByText("Single sign-on reloads the page: what you typed is lost.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Sign in with the admin key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     expect(history.length).toBe(steps + 1);
     cleanup();
   });
@@ -169,6 +169,16 @@ describe("code field", () => {
     wrap(<CodeField kind="totp" busy={false} error="The code is wrong." onSubmit={() => {}} submitLabel="Verify" />);
     expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toContain("The code is wrong.");
+  });
+});
+
+describe("the account at the code step", () => {
+  it("has the letters the classic console gives an address, and the address whole", () => {
+    expect(["anna.rossi@example.org", "sara@example.org", "m_bianchi-verdi@example.org", ""].map(initials)).toEqual(["AR", "SE", "MB", "?"]);
+    wrap(<AccountChip email="anna.rossi@example.org" onChange={() => undefined} />);
+    // One place to go on under itself: before the "@".
+    expect(screen.getByText("anna.rossi@example.org").innerHTML).toBe("anna.rossi<wbr>@example.org");
+    expect(screen.getByText("AR")).toBeTruthy();
   });
 });
 
@@ -292,27 +302,24 @@ describe("sign-in page", () => {
 });
 
 describe("session module", () => {
-  it("sends the console header on every call and the bridge credential only to /v1", async () => {
+  it("sends the console header on every call, names its session only to /v1, and holds no credential to send", async () => {
     const fetch = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } })));
     vi.stubGlobal("fetch", fetch);
-    bridgeSignIn("ga_cs_test");
+    runOn("ses_1");
     await api("/auth/methods");
     await api("/v1/admin/me");
     const [auth, admin] = fetch.mock.calls.map((c) => c[1].headers as Record<string, string>);
-    expect(auth![CONSOLE_HEADER]).toBe("1");
-    expect(auth!.Authorization).toBeUndefined();
-    expect(admin![CONSOLE_HEADER]).toBe("1");
-    expect(admin!.Authorization).toBe("Bearer ga_cs_test");
+    expect(auth).toEqual({ Accept: "application/json", [CONSOLE_HEADER]: "1" });
+    expect(admin).toEqual({ Accept: "application/json", [CONSOLE_HEADER]: "1", [SESSION_HEADER]: "ses_1" });
     expect(fetch.mock.calls.every((c) => c[1].credentials === "same-origin" && c[1].cache === "no-store")).toBe(true);
   });
 
-  it("keeps nothing in storage", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
-    bridgeSignIn("ga_cs_secret_value");
-    await api("/v1/admin/me");
-    const stored = [...Object.keys(localStorage).map((k) => localStorage.getItem(k)), ...Object.keys(sessionStorage).map((k) => sessionStorage.getItem(k))].join();
-    expect(stored).not.toContain("ga_cs_secret_value");
-    expect(document.cookie).not.toContain("ga_cs_secret_value");
+  it("never lets a call replace the console's own headers", async () => {
+    const fetch = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetch);
+    runOn("ses_1");
+    await api("/v1/admin/me", { headers: { [CONSOLE_HEADER]: "0", [SESSION_HEADER]: "ses_other", "x-m-ai-a-code": "123456" } });
+    expect(fetch.mock.calls[0]![1].headers).toMatchObject({ [CONSOLE_HEADER]: "1", [SESSION_HEADER]: "ses_1", "x-m-ai-a-code": "123456" });
   });
 });
 
