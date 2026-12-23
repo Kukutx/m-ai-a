@@ -65,6 +65,8 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
       env: {
         ...process.env, E2E_PORT: String(platform.port), E2E_DATABASE_URL: platform.database, E2E_STATE: platform.state,
         CONSOLE_PREVIEW: "platform", PLATFORM_API: "on", PLATFORM_ADMIN_TOKEN: platform.token,
+        // A mail port of its own: the preview's server, still running, holds the one a runner set for it.
+        E2E_PREVIEW_MAIL_PORT: process.env.E2E_PLATFORM_MAIL_PORT ?? "0",
       },
       stdio: ["ignore", "ignore", "inherit"],
     });

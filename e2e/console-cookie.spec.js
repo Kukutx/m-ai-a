@@ -342,8 +342,9 @@ async function hold(page, url) {
 /**
  * A tab on the cookie with a new knowledge source's name typed (`draft`, in the field `name`), at "Sign in again"
  * (`again`): its session ended, and it was refused before anyone signed in again (`end()` does the same another time).
+ * Not `typed`: on Conversations, with nothing typed.
  */
-async function refusedInTheGap({ page, context, request, baseURL }) {
+async function refusedInTheGap({ page, context, request, baseURL }, typed = true) {
   await fromSources(page);
   allowConsoleError(page, /status of (401|409|429|503) .*\/v1\/admin\//);
   // Someone else's session in the cookie loads the page again for them: the browser asks first, and the person stays.
@@ -369,10 +370,10 @@ async function refusedInTheGap({ page, context, request, baseURL }) {
   });
   const email = await editorWithPassword(request, baseURL);
   await cookieOf(context, baseURL, email);
-  await page.goto("/admin/#/knowledge");
-  await expect(title(page)).toHaveText(/Knowledge/);
+  await page.goto(typed ? "/admin/#/knowledge" : "/admin/#/conversations");
+  await expect(title(page)).toHaveText(typed ? /Knowledge/ : /Conversations/);
   const draft = `Kept over the gap ${Date.now()}`;
-  const form = await typedSource(page, draft);
+  const form = typed ? await typedSource(page, draft) : null;
   const again = page.getByRole("dialog", { name: "Sign in again" });
   const end = async () => {
     // Asked again only once the dialog of the time before has left the page, with the next frame after it closed.
@@ -388,7 +389,7 @@ async function refusedInTheGap({ page, context, request, baseURL }) {
     email,
     draft,
     form,
-    name: form.locator('input[name="name"]'),
+    name: form?.locator('input[name="name"]'),
     again,
     password: again.locator('input[autocomplete="current-password"]'),
     end,
@@ -613,6 +614,71 @@ test("a tab that cannot be told who the person is now asks again when next looke
   await expect(again).toHaveCount(0);
   expect(await runsOn()).toBe(email);
   await expect(name).toHaveValue(draft);
+});
+
+test("someone else signs in while a tab goes on by itself: after Stay it asks as before, and goes on once its person is back", async ({ page, context, request, baseURL }) => {
+  const { asked, email, draft, name, again, lookedAt, runsOn } = await refusedInTheGap({ page, context, request, baseURL });
+  const other = await editorWithPassword(request, baseURL);
+  // The tab is told of its person's session; who they are now is asked when someone else's is there.
+  await cookieOf(context, baseURL, email);
+  await page.route(
+    SESSION,
+    async (route) => {
+      const response = await route.fetch();
+      await cookieOf(context, baseURL, other);
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await lookAgain(page);
+  await expect.poll(() => asked.prompts).toEqual(["beforeunload"]);
+  await expect(again.locator(".dlg-body")).toHaveJSProperty("inert", false);
+  expect(await runsOn()).toBeNull();
+  // Looked at again: it keeps asking, and the browser does not.
+  await lookedAt();
+  await expect(again).toBeVisible();
+  expect(await runsOn()).toBeNull();
+  await cookieOf(context, baseURL, email);
+  await lookAgain(page);
+  await expect(again).toHaveCount(0);
+  expect(await runsOn()).toBe(email);
+  await expect(name).toHaveValue(draft);
+  expect(asked.prompts).toEqual(["beforeunload"]);
+});
+
+test("a tab that goes on by itself for other sites, with nothing typed: a password being typed goes nowhere while the page is drawn afresh", async ({ page, context, request, baseURL }) => {
+  const { email, again, password, end, runsOn } = await refusedInTheGap({ page, context, request, baseURL }, false);
+  const id = (await (await admin(request, "GET", "/users")).json()).find((u) => u.email === email).id;
+  const assistantId = (await (await admin(request, "POST", "/assistants", { name: "Other sites" })).json()).id;
+  const site = (await (await admin(request, "POST", "/widgets", { assistantId, name: "One site" })).json()).widget.id;
+  // The focus is in the page's search when its session ends.
+  await cookieOf(context, baseURL, email);
+  await lookAgain(page);
+  await expect(again).toHaveCount(0);
+  const search = page.getByPlaceholder("Search titles and people");
+  await search.click();
+  await end();
+
+  expect((await admin(request, "PATCH", `/users/${id}`, { widgetScope: [site] })).status()).toBe(200);
+  await cookieOf(context, baseURL, email);
+  let open = () => {};
+  const opened = new Promise((r) => (open = r));
+  let asked = 0;
+  await page.route(ME, async (route) => {
+    if (++asked === 2) await opened;
+    await route.continue().catch(() => {});
+  });
+  await password.click();
+  await lookAgain(page);
+  // Who they are is asked anew for the page to be drawn; the old one is still there.
+  await expect.poll(() => asked).toBe(2);
+  await expect(again).toHaveCount(0);
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.type("a quiet bookshelf");
+  await expect(search).toHaveValue("");
+  open();
+  await expect.poll(() => page.evaluate(() => import("/admin/lib/auth.js").then(({ me }) => me?.widgetScope ?? null))).toEqual([site]);
+  expect(await runsOn()).toBe(email);
 });
 
 /**
@@ -893,9 +959,9 @@ async function atRecoveryCodes(page) {
   return { dialog: dialog.filter({ has: page.locator("ol.codes") }), list };
 }
 
-for (const { lang, width, question, stay, leave, close } of [
-  { lang: "en", width: 1366, close: "Close", question: "Close without saving the recovery codes?", stay: "Cancel", leave: "Close anyway" },
-  { lang: "it", width: 390, close: "Chiudi", question: "Chiudere senza salvare i codici di recupero?", stay: "Annulla", leave: "Chiudi comunque" },
+for (const { lang, width, question, stay, leave } of [
+  { lang: "en", width: 1366, question: "Close without saving the recovery codes?", stay: "Cancel", leave: "Close anyway" },
+  { lang: "it", width: 390, question: "Chiudere senza salvare i codici di recupero?", stay: "Annulla", leave: "Chiudi comunque" },
 ])
   test(`closing the recovery codes before they are saved asks first (${width} wide, ${lang})`, async ({ page, context, request, baseURL }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -903,7 +969,7 @@ for (const { lang, width, question, stay, leave, close } of [
     await cookieOf(context, baseURL, await editorWithPassword(request, baseURL));
     const { dialog, list } = await atRecoveryCodes(page);
     const sure = page.getByRole("dialog", { name: question });
-    await dialog.getByRole("button", { name: close, exact: true }).click();
+    await dialog.locator(".dlg-close").click();
     await expect(sure).toBeVisible();
     // The question is whole on the screen, and nothing in it is wider than its window.
     const box = await sure.evaluate((el) => {

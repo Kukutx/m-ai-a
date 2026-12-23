@@ -527,6 +527,7 @@ async function resumed(before, close = () => {}, quiet = false) {
       return;
     }
     // Someone else, another organization, or nothing typed: start afresh (signedIn forgets what was on screen first).
+    close();
     for (const d of document.querySelectorAll("dialog[open]")) d.close();
     // Not drawn for them after all: the sign-in page, not the page of the one before.
     return signedIn().catch((err) => toSignInPage(errorText(err)));
