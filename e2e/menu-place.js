@@ -54,7 +54,8 @@ export const menuRows = (page, where) =>
 
 /**
  * The edge pulled from the largest width to near the rail: each name stays whole on one line, and no row of the menu moves or
- * changes its height. Folding, the entries keep their height, and the last of them moves as little as the groups' titles ask.
+ * changes its height. Folding, the entries keep their height and the first its place; only where a group's title gives way to a
+ * line do those under it come nearer.
  */
 export async function expectRowsStay(page, where, { label }) {
   const usual = await menuRows(page, where);
@@ -79,7 +80,10 @@ export async function expectRowsStay(page, where, { label }) {
   await page.waitForTimeout(300);
   const rail = await entries();
   expect(rail.map((r) => Math.round(r.height)), `${label}, folded`).toEqual(open.map((r) => Math.round(r.height)));
-  expect(Math.abs(rail.at(-1).top - open.at(-1).top), `${label}, folded`).toBeLessThan(12);
+  expect(Math.abs(rail[0].top - open[0].top), `${label}, folded`).toBeLessThanOrEqual(1);
+  const [was, now] = [open, rail].map((all) => all.slice(1).map((r, i) => r.top - all[i].top - all[i].height));
+  const moved = was.map((gap, i) => (gap < 4 ? Math.abs(now[i] - gap) <= 1 : now[i] > 4 && now[i] <= gap));
+  expect(moved, `${label}, folded: gaps ${was.map(Math.round)} then ${now.map(Math.round)}`).not.toContain(false);
   await page.mouse.up();
 }
 
@@ -98,6 +102,12 @@ export async function expectNoTrembling(page, where) {
   await page.mouse.up();
   expect(forms).toEqual(["140 open", "128 open", "125 open", "128 open", "125 open", "120 folded", "126 folded", "130 folded", "126 folded", "130 folded", "144 folded", "150 open", "143 open", "130 open", "126 open"]);
 }
+
+/** In a menu of the usual width the brand's and the account card's words have the room they had before they could keep their lines: nothing of them is cut. */
+export const wordsRoom = (page, { side }) =>
+  page.locator(`${side} :is(.keeps, [data-slot=sidebar-words])`).evaluateAll((els) =>
+    els.map((el) => [el.textContent, parseFloat(getComputedStyle(el, "::before").width) - el.getBoundingClientRect().width]).filter(([, over]) => over > 0.1 || over < -1),
+  );
 
 /** Text as large as the browser is told to make it: 1.25 for 125 %. */
 export async function textAt(page, scale) {

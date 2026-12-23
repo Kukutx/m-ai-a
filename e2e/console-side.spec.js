@@ -2,7 +2,7 @@
 // button and with the keyboard; kept in the browser and there before the first paint; the page beside it never scrolls
 // sideways, with the installation's frame on and off.
 import { expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectNothingMoves, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames } from "./menu-place.js";
+import { CLASSIC, expectNothingMoves, expectNoTrembling, expectOnePiece, expectRowsStay, finger, fingerFaults, longPage, menuRows, textAt, withLongNames, wordsRoom } from "./menu-place.js";
 
 const KEPT = "m-ai-a-admin-side";
 const [USUAL, NARROW, WIDE, RAIL] = [248, 210, 320, 60];
@@ -18,7 +18,7 @@ test.afterAll(async ({ playwright, baseURL }) => {
   await api.dispose();
 });
 
-const edge = (page) => page.getByRole("separator", { name: "Menu width" });
+const edge = (page) => page.getByRole("separator", { name: /^(Menu width|Larghezza del menu)$/ });
 const button = (page) => page.locator(".side .side-fold");
 const kept = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "null"), KEPT);
 /** The menu's width, once nothing of it moves. */
@@ -336,7 +336,7 @@ for (const frame of [true, false]) {
   });
 }
 
-test("at the smallest width, in every language, no word of the menu breaks and nothing is cut", async ({ page, request }) => {
+test("at the smallest width, in every language, no word of the menu breaks, and only the brand's and the account's may end in «…»", async ({ page, request }) => {
   await setFrame(request, false);
   await withWaiting(page, 150);
   await signIn(page, { lang: "it" });
@@ -354,6 +354,12 @@ test("at the smallest width, in every language, no word of the menu breaks and n
       while (texts.nextNode()) {
         const text = texts.currentNode;
         if (!text.parentElement.checkVisibility() || text.parentElement.closest(".account-menu, .sr-only, .nav-count")) continue;
+        const kept = text.parentElement.closest(".keeps");
+        if (kept) {
+          const { left, right } = kept.getBoundingClientRect();
+          if (right - left < 60 || right > menu.right - 4) found.push(`${kept.dataset.text}: past the edge`);
+          continue;
+        }
         for (const { index, 0: word } of text.data.matchAll(/[^\s\u3000-\u9fff]+/g)) {
           range.setStart(text, index);
           range.setEnd(text, index + word.length);
@@ -452,6 +458,7 @@ for (const text of [1, 1.25]) {
       await page.setViewportSize({ width: w, height: h });
       expect(await width(page), `${w}x${h}`).toBe(USUAL);
       expect(await page.locator('.side [data-view="inbox"]').evaluate((el) => Math.round(el.getBoundingClientRect().right - el.querySelector(".nav-count").getBoundingClientRect().right))).toBe(8);
+      expect(await wordsRoom(page, CLASSIC)).toEqual([]);
     }
     expect(await kept(page)).toBeNull();
   });
