@@ -99,26 +99,36 @@
   initial-value: 0;
 }
 
+/* On a touch screen the rail's icons are as wide as a finger needs. */
+@media (pointer: coarse) {
+  :root {
+    --sidebar-width-icon: calc(var(--target-touch) + var(--spacing) * 4.25);
+  }
+}
+
 /* menu-edge: the line between the side menu and the page, as long as the page (sidebar.tsx): it is pulled from a little on
-   both sides of it, more on a touch screen, and has a grip at the window's middle. As the classic console's .side-edge. */
+   both sides of it, and has a grip at the window's middle; on a touch screen from as much of the blank on both sides as leaves
+   the menu's entries and the page's controls free. As the classic console's .side-edge. */
 @utility menu-edge {
+  --edge-in: calc(var(--spacing) * 1.25);
+  --edge-out: calc(var(--spacing) * 1.25);
   position: absolute;
   inset-block: 0;
-  inset-inline-end: calc(var(--spacing) * -1.25);
-  width: calc(var(--spacing) * 2.5);
+  inset-inline-end: calc(var(--edge-out) * -1);
+  width: calc(var(--edge-in) + var(--edge-out));
   z-index: 20;
   cursor: col-resize;
   touch-action: none;
   user-select: none;
   @media (pointer: coarse) {
-    inset-inline-end: calc(var(--spacing) * -3);
-    width: calc(var(--spacing) * 6);
+    --edge-in: calc(var(--spacing) * 2);
+    --edge-out: calc(var(--spacing) * 5);
   }
   &::before {
     content: "";
     position: absolute;
     inset-block: 0;
-    inset-inline-start: calc(50% - var(--spacing) * 0.25);
+    inset-inline-start: calc(var(--edge-in) - var(--spacing) * 0.25);
     width: calc(var(--spacing) * 0.5);
     transition: background-color 0.12s;
   }
@@ -126,7 +136,8 @@
     position: sticky;
     top: 0;
     display: grid;
-    place-items: center;
+    align-items: center;
+    padding-inline-start: calc(var(--edge-in) - var(--spacing) * 0.375);
     height: min(100svh - var(--cf-top, 0rem), 100%);
     border-radius: var(--radius-sm);
   }

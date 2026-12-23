@@ -3,9 +3,10 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", edge: ".side-edge", head: ".brand", entries: ".side .nav .nav-item", icon: ".icon", card: ".side .account > .who", help: ".side .help-open", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-container"]',
+  edge: '[data-slot="sidebar-edge"]',
   head: "[data-sidebar=header]",
   entries: '[data-slot="sidebar-container"] nav a',
   // The entry's own, not the sign beside the name of one that opens the classic console.
@@ -20,6 +21,28 @@ export const APP = {
 
 /** Makes the page, and those opened after it, 2400 px longer, so it scrolls at every window size. */
 export const longPage = (page, { main }) => page.locator(main).last().evaluate((el) => void (el.style.paddingBottom = "2400px"));
+
+/**
+ * What a finger would miss: the menu's controls that are not 44 px each way, and the controls, the menu's and the page's,
+ * that the menu's edge lies over (a finger on them would pull it).
+ */
+export const fingerFaults = (page, { side, edge }) =>
+  page.evaluate(
+    ([side, edge]) => {
+      const pull = document.querySelector(edge).getBoundingClientRect();
+      const faults = pull.width < 28 ? [`the edge is ${pull.width} px wide`] : [];
+      for (const el of document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary, [role=tab], [role=combobox]")) {
+        const r = el.getBoundingClientRect();
+        // Not drawn, or for screen readers only.
+        if (!el.checkVisibility({ visibilityProperty: true }) || r.width < 2 || r.height < 2) continue;
+        const name = `"${(el.getAttribute("aria-label") ?? el.textContent).trim().slice(0, 30)}"`;
+        if (el.closest(side) && Math.min(r.width, r.height) < 43.9) faults.push(`${name} is ${r.width}×${r.height}`);
+        if (r.right > pull.left && r.left < pull.right && r.bottom > pull.top && r.top < pull.bottom) faults.push(`${name}, ${r.left}–${r.right}, is under the edge, ${pull.left}–${pull.right}`);
+      }
+      return faults;
+    },
+    [side, edge],
+  );
 
 /** Scrolls the page to a part of its length (0 its top, 1 its end), the menu left as it is, and measures the menu. */
 export async function menuAt(page, where, part) {

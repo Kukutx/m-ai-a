@@ -2,7 +2,7 @@
 // button and with the keyboard; kept in the browser and there before the first paint; the page beside it never scrolls
 // sideways, with the installation's frame on and off.
 import { expect, expectAccessible, openPage, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectNothingMoves, expectOnePiece, longPage } from "./menu-place.js";
+import { CLASSIC, expectNothingMoves, expectOnePiece, fingerFaults, longPage } from "./menu-place.js";
 
 const KEPT = "m-ai-a-admin-side";
 const [USUAL, NARROW, WIDE, RAIL] = [248, 200, 320, 60];
@@ -491,6 +491,8 @@ test("under 901 px the menu is the phone's drawer, whatever was chosen; wider ag
 
 test.describe("with a finger", () => {
   test.use({ hasTouch: true });
+  /** There its icons are 44 px wide. */
+  const TOUCH_RAIL = RAIL + 1;
   test("the edge is pulled as with the mouse", async ({ page, request }) => {
     await setFrame(request, false);
     await signIn(page);
@@ -504,9 +506,29 @@ test.describe("with a finger", () => {
     await go(USUAL + 3, 303);
     expect(await width(page)).toBe(300);
     await go(302, 80);
-    expect(await width(page)).toBe(RAIL);
-    await go(RAIL + 4, 284);
+    expect(await width(page)).toBe(TOUCH_RAIL);
+    await go(TOUCH_RAIL + 4, 284);
     expect(await width(page)).toBe(280);
     expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
+  test("everything in the menu is big enough, and the edge lies over no control, of the menu or of a page", async ({ page, request }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await setFrame(request, true);
+    await signIn(page, { lang: "it" });
+    expect(await page.evaluate(() => matchMedia("(pointer:coarse)").matches)).toBe(true);
+    const found = [];
+    for (const menu of ["open", "folded"]) {
+      if (menu === "folded") await button(page).tap();
+      await expect(button(page)).toHaveAttribute("aria-expanded", String(menu === "open"));
+      await width(page);
+      const views = await page.locator(".side .nav [data-view]").evaluateAll((els) => els.map((el) => el.dataset.view));
+      for (const view of views) {
+        await openPage(page, view);
+        for (const fault of await fingerFaults(page, CLASSIC)) found.push(`${view}, menu ${menu}: ${fault}`);
+      }
+    }
+    expect(found).toEqual([]);
   });
 });

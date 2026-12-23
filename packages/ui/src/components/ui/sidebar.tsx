@@ -330,7 +330,7 @@ function SidebarEdge() {
 const FoldIcon = menuIcon("fold")
 const UnfoldIcon = menuIcon("unfold")
 
-/** m-ai-a: the button that folds the menu to its icons and opens it again; nothing in the phone's drawer. */
+/** m-ai-a: the button that folds the menu to its icons and opens it again, as wide as a finger needs on a touch screen; nothing in the phone's drawer. */
 function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof SidebarMenuButton>, "tooltip" | "children">) {
   const { open, isMobile, toggleSidebar, menuId } = useSidebar()
   if (isMobile) return null
@@ -347,7 +347,7 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
         onClick={toggleSidebar}
         {...props}
         data-slot="sidebar-fold"
-        className={cn("w-auto group-data-[collapsible=icon]:w-full", className)}
+        className={cn("w-auto group-data-[collapsible=icon]:w-full pointer-coarse:group-data-[state=expanded]:px-3.25", className)}
       >
         <Icon aria-hidden="true" />
       </SidebarMenuButton>

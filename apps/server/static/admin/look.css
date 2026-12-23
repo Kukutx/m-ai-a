@@ -67,14 +67,15 @@
 .who-text .role,.who-text .place{overflow-wrap:anywhere}
 
 /* The menu's width (1.0.57, lib/side.js). The edge is the line between the menu and the page, as long as the page: it is
-   pulled from 5 px on both sides of it, and has a grip at the window's middle. Under 901 px the menu is the phone's drawer. */
+   pulled from 5 px on both sides of it, and has a grip at the window's middle; on a touch screen from as much of the blank
+   on both sides as leaves the menu's entries and the page's controls free. Under 901 px the menu is the phone's drawer. */
 .side-edge,.side-fold{display:none}
 @media (min-width:901px){
   .side-col{position:relative}
-  .side-edge{display:block;position:absolute;inset-block:0;inset-inline-end:-5px;width:10px;z-index:21;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none}
-  .side-edge::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(50% - 1px);width:2px;transition:background-color .12s}
+  .side-edge{--edge-in:5px;--edge-out:5px;display:block;position:absolute;inset-block:0;inset-inline-end:calc(0px - var(--edge-out));width:calc(var(--edge-in) + var(--edge-out));z-index:21;cursor:col-resize;touch-action:none;-webkit-user-select:none;user-select:none}
+  .side-edge::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--edge-in) - 1px);width:2px;transition:background-color .12s}
   .side-edge:is(:hover,:has(:focus-visible))::before{background:color-mix(in srgb,var(--accent) 55%,transparent)}
-  .side-edge>[role=separator]{position:sticky;top:0;display:grid;align-items:center;justify-items:center;height:min(100dvh - var(--cf-top,0px),100%);border-radius:var(--radius-small)}
+  .side-edge>[role=separator]{position:sticky;top:0;display:grid;align-items:center;padding-inline-start:calc(var(--edge-in) - 1.5px);height:min(100dvh - var(--cf-top,0px),100%);border-radius:var(--radius-small)}
   .side-edge>[role=separator]:focus-visible{outline-offset:-1px}
   .side-edge>[role=separator]::before{content:"";width:3px;height:1.75rem;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--border-strong) 50%,var(--menu-ground));transition:background-color .12s}
   .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:var(--accent)}
@@ -115,7 +116,12 @@
   [data-side="rail"] .side .who:has(.who-away:not(:empty))>.avatar::after{content:"";position:absolute;inset:auto -1px -1px auto;width:.625rem;height:.625rem;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--menu-ground)}
   [data-side="rail"] .side .account-menu{left:calc(100% + var(--space-1));bottom:var(--space-2)}
 }
-@media (min-width:901px) and (pointer:coarse){.side-edge{inset-inline-end:-12px;width:24px}}
+@media (min-width:901px) and (pointer:coarse){
+  .side-edge{--edge-in:8px;--edge-out:20px}
+  .side-fold{min-width:44px;justify-content:center}
+  /* The icons are as wide as a finger needs. */
+  :root{--rail-w:max(61px,3.125rem)}
+}
 @media (min-width:901px) and (forced-colors:active){
   .side-edge::before,.side-edge>[role=separator]::before{forced-color-adjust:none}
   .side-edge>[role=separator]::before{background:ButtonBorder}

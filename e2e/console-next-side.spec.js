@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, expectOnePiece, longPage } from "./menu-place.js";
+import { APP, expectOnePiece, fingerFaults, longPage } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -337,4 +337,52 @@ test("under 1024 px the menu is the phone's drawer, whatever was chosen; wider a
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1024, height: 768 });
   expect(await width(page)).toBe(RAIL);
+});
+
+test.describe("with a finger", () => {
+  test.use({ hasTouch: true });
+  /** There its icons are 44 px wide. */
+  const TOUCH_RAIL = RAIL + 1;
+  test("the edge is pulled as with the mouse", async ({ page, request }) => {
+    await setFrame(request, false);
+    await signIn(page);
+    const session = await page.context().newCDPSession(page);
+    const touch = (type, x) => session.send("Input.dispatchTouchEvent", { type, touchPoints: x === null ? [] : [{ x, y: 420 }] });
+    const go = async (from, to) => {
+      await touch("touchStart", from);
+      for (let i = 1; i <= 8; i++) await touch("touchMove", from + ((to - from) * i) / 8);
+      await touch("touchEnd", null);
+    };
+    await go(USUAL + 3, 303);
+    expect(await width(page)).toBe(300);
+    await go(302, 80);
+    expect(await width(page)).toBe(TOUCH_RAIL);
+    await go(TOUCH_RAIL + 4, 284);
+    expect(await width(page)).toBe(280);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
+  test("everything in the menu is big enough, and the edge lies over no control, of the menu or of a page", async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, true);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    expect(await page.evaluate(() => matchMedia("(pointer:coarse)").matches)).toBe(true);
+    const found = [];
+    for (const menu of ["open", "folded"]) {
+      if (menu === "folded") await button(page).tap();
+      await expect(button(page)).toHaveAttribute("aria-expanded", String(menu === "open"));
+      await width(page);
+      const hrefs = await page.locator(`${APP.entries}[href^="/console"]`).evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+      for (const href of hrefs) {
+        await page.locator(`${APP.entries}[href="${href}"]`).click();
+        await expect(page.locator(`${APP.entries}[href="${href}"]`)).toHaveAttribute("aria-current", "page");
+        await expect(page.locator("main h1")).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        for (const fault of await fingerFaults(page, APP)) found.push(`${href}, menu ${menu}: ${fault}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
 });
