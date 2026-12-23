@@ -3272,7 +3272,11 @@ export const ActionInput = z.object({
   method: ActionFields.method.default("POST"),
   url: ActionFields.url,
   headers: ActionFields.headers.default({}),
-  confirm: ActionFields.confirm.default(false),
+  /**
+   * Ask the visitor before each call. Left out, it follows the method (1.0.57): an action that writes (POST, PUT, PATCH,
+   * DELETE) asks, a GET does not. An administrator may still turn it off, such as for a POST that only reads.
+   */
+  confirm: ActionFields.confirm.optional(),
   requireUser: ActionFields.requireUser.default(false),
   timeoutMs: ActionFields.timeoutMs.default(10_000),
   enabled: ActionFields.enabled.default(true),
@@ -3585,13 +3589,19 @@ export const BRAND_LOGO_MAX_BYTES = 200 * 1024;
 /** One line of visible text (see VisibleLine). */
 const BrandText = (max: number) => VisibleLine().min(1).max(max);
 
+/** An e-mail address after `before`: one @, and a dot inside its host. Read in one pass, however long the text. */
+const isMailbox = (value: string, before: RegExp, name: RegExp): boolean => {
+  const [user, host, ...rest] = value.replace(before, "").split("@");
+  return !rest.length && name.test(user!) && host !== undefined && /^[^\s/?#]+$/.test(host) && /.\../.test(host);
+};
+
 /**
  * A contact that looks like a link must be safe to open: https:// or mailto: (or a bare e-mail address).
  * Any other text (an office, a phone extension) is kept as plain text.
  */
 export function isSafeContact(value: string): boolean {
   if (/\s/.test(value)) return true;
-  if (/^mailto:/i.test(value)) return /^mailto:[^\s@/?#]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value);
+  if (/^mailto:/i.test(value)) return isMailbox(value, /^mailto:/i, /^[^\s/?#]+$/);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^(javascript|vbscript|data|file|blob):/i.test(value)) return true;
   return /^https:\/\//i.test(value) && isWebUrl(value);
 }
@@ -3992,7 +4002,7 @@ export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
 
 /** A security contact for security.txt (RFC 9116): an e-mail address (optionally `mailto:`) or an https:// page. */
 export const isSecurityContact = (value: string): boolean =>
-  /^(?:mailto:)?[^\s@/?#:]+@[^\s@/?#]+\.[^\s@/?#]+$/i.test(value) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
+  isMailbox(value, /^mailto:/i, /^[^\s/?#:]+$/) || (/^https:\/\/\S+$/i.test(value) && isWebUrl(value));
 
 /**
  * The vendor's identity and commitments, for the documents a data-protection officer or a tender asks for
@@ -5260,6 +5270,8 @@ export const RunTrace = z.object({
     startedMs: z.number().int(),
     durationMs: z.number().int().nullable(),
     isError: z.boolean().nullable(),
+    /** The step may have been done, but no clear answer came back (1.0.57); `isError` is true too. Absent otherwise. */
+    outcome: z.literal("unknown").optional(),
   })),
   handoff: z.boolean(),
   /** The run offered the visitor a person (the Yes/No card, 1.0.47) instead of handing over. Absent otherwise. */
