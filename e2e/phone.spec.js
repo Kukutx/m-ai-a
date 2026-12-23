@@ -46,6 +46,16 @@ test("uses the menu drawer on a phone", async ({ page }) => {
 
 test("Conversations on a phone: the filters and the formats behind a button each, the list on the first screen", async ({ page }) => {
   await signIn(page);
+  // One conversation at least, whatever ran before: without any, a phone shows no filters.
+  await page.evaluate(async (widgetId) => {
+    const post = async (path, body, token) => {
+      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`${path}: ${res.status}`);
+      return res.json();
+    };
+    const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-filters-visitor-${Date.now()}` });
+    await post("/v1/conversations", {}, token);
+  }, seed().widgetId);
   // From the menu drawer, as on a phone.
   await page.locator(".mobilebar button[aria-label='Menu']").click();
   await openPage(page, "conversations");

@@ -16,6 +16,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Opened by its address or from another page, slowly (admin.js route): once the box is there its place is the one it keeps,
    and the line that says «Loading…» above it goes. */
 .ib-page>.loading:has(+.content>.ib){display:none}
+/* On a phone a request opens at its newest message, known once all of it is there: until then «Loading…» stays, where it is,
+   and the request shows at once in its place. */
+@media (max-width:900px){
+  .ib-page[aria-busy]>.loading:has(+.content>.ib.has-open){display:flex}
+  .ib-page[aria-busy]>.loading+.content>.ib.has-open{visibility:hidden}
+}
 /* A low window (a laptop at 125 %, a tablet): the menu and the list say where one is, the room is the conversation's. The
    title stays for screen readers. */
 @media (min-width:901px) and (max-height:47.5em){.ib-page>.page-head{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}}
@@ -59,6 +65,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-saved .ib-view{flex:1}
 .ib-x{all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--muted);opacity:0}
 .ib-saved:hover .ib-x,.ib-x:focus-visible{opacity:1}
+.ib-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .ib-x:hover{background:var(--hover);color:var(--fg)}
 /* Always in sight, also where the views above it scroll (many saved views, a large text). */
 .ib-rail-foot{position:sticky;bottom:calc(-1*var(--rail-end));z-index:1;margin:auto 0 calc(-1*var(--rail-end));display:grid;gap:2px;padding:10px 0 var(--rail-end);border-top:1px solid var(--border);background:inherit}
@@ -111,7 +118,13 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-chip-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (hover:none){.ib-chip{padding-block:0}.ib-chip-x{width:44px;height:44px}}
 .ib-search{width:100%;text-overflow:ellipsis}
-.ib-filters{display:flex;flex-wrap:wrap;gap:8px}
+/* A view with nothing in it and nothing that narrows it (inbox.js drawList): no search and no filters over it. «Filters»
+   keeps its width, so the title and the bell stay where they are when the first request brings both back. */
+.ib-bare .ib-search{display:none}
+.ib-bare .ib-filters-btn{visibility:hidden}
+/* Over the list, under the line of its button: opening them moves no request. The fields are as wide as the search. */
+.ib-filters{position:absolute;top:calc(100% + 18px);inset-inline:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px}
+.ib-filters::before{content:"";position:absolute;inset:-12px -10px;z-index:-1;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .ib-filters[hidden]{display:none}
 .ib-filters select{flex:1 1 140px;min-width:0}
 .ib-filters>form{flex-basis:100%}
@@ -155,11 +168,16 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-newpill{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;border-radius:999px;box-shadow:var(--shadow-md)}
 @media (max-width:900px){.ib-newpill{position:fixed;bottom:16px}}
 .ib-item.picked{background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
-.ib-check{margin:3px 0 0;flex:none;opacity:0;transition:opacity .1s}
+.ib-check{margin:calc(3px + var(--spare,0px)) 0 0;flex:none;opacity:0;transition:opacity .1s}
 .ib-item:hover .ib-check,.ib-check:focus-visible,.ib-check:checked,.ib-list:has(.ib-check:checked) .ib-check{opacity:1}
 /* Touch: no hover, so every control shows, and each is at least 44 px tall. */
 @media (hover:none){
-  .ib-item .ib-check{opacity:1;width:24px;height:24px;margin:0 4px 0 0}
+  /* No tick box until «Select» asks for them (inbox.js pick): then at the end of the row's last line, which keeps its room
+     for it, so no text wraps anew; a tap anywhere on the row ticks it. */
+  .ib-list:not(.picking) .ib-check{display:none}
+  .ib-list.picking .ib-check{position:absolute;inset:auto 12px calc(8px + var(--spare,0px)) auto;margin:0;opacity:1;width:24px;height:24px}
+  .ib-check~.ib-open :is(.ib-line3,.ib-text:last-child>.ib-line2){padding-inline-end:36px}
+  .ib-list.picking .ib-open{pointer-events:none}
   .qr-keys{display:none}
   .ib-item{padding-top:10px;padding-bottom:10px}
   .ib-view,.ib-more>summary{min-height:44px;display:flex;align-items:center}
@@ -170,19 +188,30 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .org-choice label.check,.tm-scope-form label.check{min-height:44px}
   .ib-filters-btn,.ib-back{min-height:44px}
 }
-.ib-open{flex:1;min-width:0;display:grid;gap:3px;color:var(--fg);text-decoration:none}
+.ib-open{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;color:var(--fg);text-decoration:none}
 .ib-open::after{content:"";position:absolute;inset:0;border-radius:var(--radius-control)}
 .ib-check{position:relative;z-index:1}
+/* «Select», where there is no pointer to show a row's box: the word where the view's name leaves it the room, else its icon. */
+.ib-pick{display:none}
+@media (hover:none){.ib-pick:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}}
+.ib-pick>span{display:none}
+@media (28rem<=width<=900px){.ib-pick>.icon{display:none}.ib-pick>span{display:inline}}
 .ib-open:focus-visible{outline:none}
 .ib-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
 .ib-line1{display:flex;align-items:baseline;gap:8px;min-width:0}
 .ib-title{flex:1;min-width:0;font-weight:600;line-height:1.35;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 /* Even rows (1.0.56): while a title of the list takes two lines every row has their height; a row whose title takes one
-   gives the second to the text under it (inbox.js evenRows counts the lines), which stays right under its title. */
-.ib-text{display:grid;grid-template-rows:auto 1fr;gap:3px;min-width:0}
-.ib-list.tall .ib-text{min-height:calc(1.35em + 5px + 2 * 1.5 * .8125rem)}
-.ib-text>.ib-line2{align-self:start}
+   gives the second to the text under it (inbox.js evenRows counts the lines). The text stays under its title and the
+   channel ends every row, so none ends in empty room; a row with nothing under its text has it in the middle, and its tick
+   box follows (--spare). --row-under: what most rows have under the text, the channel first. */
+.ib-text{flex:1 0 auto;display:grid;align-content:start;gap:3px;min-width:0}
+.ib-text:last-child{align-content:center}
+.ib-list{--row-text:calc(1.35em + 5px + 1.5 * .8125rem)}
+.ib-list.tall{--row-text:max(2.7em + 5px + 1.5 * .8125rem,1.35em + 5px + 3 * .8125rem)}
+.ib-list .ib-open{min-height:calc(var(--row-text) + var(--row-under,0px))}
 .ib-list.tall .ib-text.short>.ib-line2{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+/* Who handles it, before what was asked: no taller than the line it is on, cut with «…» (whole in its tip). */
+.ib-line2>.ib-by{display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -198,7 +227,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-from>.ib-team{flex-shrink:.5}
 .ib-line3 .badge{font-size:.75rem;padding:0 7px}
 .ib-waited{flex:0 1 auto}
-.ib-empty{margin:auto;padding:40px 20px;max-width:30ch;text-align:center;color:var(--muted)}
+/* Near the top, under what the view has: the eye finds it where the first request will be. */
+.ib-empty{margin:0 auto;padding:var(--space-8) 20px;max-width:34ch;text-align:center;color:var(--muted)}
 .ib-empty>.btn{display:flex;width:max-content;max-width:100%;margin:12px auto 0}
 .ib-empty>.btn[hidden]{display:none}
 
@@ -208,8 +238,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    and the dividers still span the pane. --ib-pad is the side space; 100cqi is the width of the column it is used in
    (the pane, or the conversation beside Details). */
 .ib-pane{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;--ib-pad:max(18px,calc((100cqi - 52rem) / 2))}
-.ib-pane>.notice,.ib-conv>.notice{margin:10px var(--ib-pad,18px) 0}
-.ib-none{margin:auto;padding:40px 24px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;min-width:0;max-width:100%}
+.ib-pane>.notice{margin:10px var(--ib-pad,18px) 0}
+/* Near the top too, beside what the list says: the column may be much taller than the window. */
+.ib-none{margin:0 auto;padding:clamp(40px,12vh,96px) 24px 40px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;min-width:0;max-width:100%}
 .ib-none>.icon{width:36px;height:36px;stroke-width:1.25;opacity:.55}
 .ib-none p{margin:0;max-width:32ch}
 .ib-none p:has(>.btn){max-width:100%}
@@ -217,6 +248,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-none .btn{max-width:100%;white-space:normal}
 .ib-head{display:grid;gap:3px;padding:12px var(--ib-pad,18px);border-bottom:1px solid var(--border);min-width:0}
 .ib-back{display:none}
+/* The request changed while it was open here (views/inbox.js checkOnce): said under the header, over the messages, so
+   nothing under the pointer moves. */
+.ib-head{position:relative}
+.ib-head-top>.ib-stale{position:absolute;z-index:3;top:100%;inset-inline:var(--ib-pad,18px);margin:8px 0 0;padding-inline-end:48px;box-shadow:var(--shadow-lg)}
+.ib-stale>.ib-x{position:absolute;top:2px;inset-inline-end:2px;width:44px;height:44px;opacity:1;color:inherit;font-size:1.25rem;line-height:1}
 /* On a phone: the other buttons and the name, under the row that stays in sight (views/inbox.js placeHead). */
 .ib-head-rest:empty{display:none}
 /* The title and the buttons share a row while the title keeps 12em (1.0.54): the buttons stand side by side when there
@@ -265,10 +301,16 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 /* Under the buttons: the name the person will see, with where to change it. */
 .ib-as{max-width:100%;text-align:end;font-size:.78125rem;color:var(--muted)}
 .ib-nowrap{white-space:nowrap}
+.ib-short{display:none}
 /* «Change»: opens a dialog, worded and underlined as a link. */
 .ib-link{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .ib-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
 .ib-thread{flex:1;min-height:0;overflow-y:auto;padding:16px var(--ib-pad,18px);display:flex;flex-direction:column;gap:10px}
+/* What came in while one reads further up (views/inbox.js missed): over the reply box, over the messages' end. */
+.ib-newmsg{position:absolute;left:50%;width:max-content;max-width:100%;bottom:calc(100% + 10px);transform:translateX(-50%);z-index:4;border-radius:999px;box-shadow:var(--shadow-md)}
+.ib-newmsg[hidden]{display:none}
+.ib-newmsg-at{position:relative;height:0}
+@media (max-width:900px){.ib-newmsg-at{position:sticky;bottom:6px}}
 /* A short conversation sits on the reply box, as in a chat, not under the title with the room left empty below it. */
 .ib-thread>:first-child{margin-top:auto}
 .ib-day{align-self:center;font-size:.75rem;color:var(--muted);padding:2px 0}
@@ -342,7 +384,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-details .ib-contact{margin-top:12px}
 
 /* Quick replies: a list above the composer, opened with its button or with "/" at the start of the reply. */
-.qr-pop{position:absolute;left:var(--ib-pad,18px);right:var(--ib-pad,18px);bottom:calc(100% - 6px);z-index:5;display:flex;flex-direction:column;gap:6px;max-height:min(360px,55vh,var(--qr-room,100vh));padding:8px;
+.qr-pop{position:absolute;left:var(--ib-pad,18px);right:var(--ib-pad,18px);bottom:calc(100% - 6px - var(--qr-down,0px));z-index:5;display:flex;flex-direction:column;gap:6px;max-height:min(360px,55vh,var(--qr-room,100vh));padding:8px;
   background:var(--panel);border:1px solid var(--border-strong);border-radius:12px;box-shadow:var(--shadow-lg)}
 .qr-pop[hidden]{display:none}
 .qr-list{flex:1 1 auto;overflow-y:auto;display:grid;align-content:start;gap:1px;min-height:0}
@@ -355,6 +397,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .qr-foot a{margin-left:auto}
 .qr-empty{padding:10px;color:var(--muted);font-size:.8125rem}
 .qr-again{margin:0;padding:6px 10px 2px;font-size:.8125rem}
+/* Open on a phone it stands over the title that stays in sight, so a low screen shows the search and the first replies; it
+   is as wide as the reply box. */
+@media (max-width:900px){.ib-composer:has(>.qr-pop:not([hidden])){z-index:4}.qr-pop{left:0;right:0}}
 
 /* Quick replies page. */
 .rp-back{display:inline-flex;margin:-4px 0 12px -8px;padding:4px 8px}
@@ -403,14 +448,27 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-rail>.ib-rail-foot{grid-column:1/-1;margin-top:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:16px}
   /* The title and the bell, then the search and «Filters», in two columns; what narrows the list, named and removable. */
   .ib-listhead{gap:8px}
-  .ib-listtop{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .ib-listtop{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px}
   .ib-listtop>*{grid-column:1/-1}
   .ib-listtitle{display:contents}
-  .ib-listtitle>h2{grid-area:1/1;overflow:visible}
-  .ib-listtitle>.ib-bell{grid-area:1/2;justify-self:end}
-  .ib-listtop>.ib-search{grid-area:2/1}
-  .ib-listtitle>.ib-filters-btn{grid-area:2/2;margin:0}
+  .ib-listtitle>h2{grid-area:1/1/auto/3;overflow:visible}
+  .ib-listtitle>.ib-pick{grid-area:1/2;margin:0;padding-inline:6px}
+  .ib-listtitle>.ib-bell{grid-area:1/3;justify-self:end}
+  .ib-listtop>.ib-search{grid-area:2/1/auto/3}
+  .ib-listtitle>.ib-filters-btn{grid-area:2/3;margin:0}
+  .ib-bare .ib-listtop{row-gap:0}
+  .ib-bare .ib-filters-btn{height:0;min-height:0;padding-block:0;border-block:0}
+  /* The bell and «Filters» end where the fields and the cards do: what shows of them, not the room around it («Filters»
+     with a choice in it shows its ground). */
+  .ib-listtitle>:is(.ib-bell,.ib-filters-btn:not(.on)){justify-content:flex-end;padding-inline:10px;margin-inline-end:-10px}
   .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>h2,.ib-listtop:not(:has(.ib-filters-btn))>.ib-search{grid-column:1/-1}
+  @media (hover:none){.ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1}}
+  /* As an icon «Select» stands beside the bell, over «Filters»: the view's name keeps its room. */
+  @media (hover:none) and (width<28rem),(hover:none) and (width>900px){
+    .ib-listtop:has(.ib-pick:not([hidden])){grid-template-columns:minmax(0,1fr) auto minmax(78px,auto)}
+    .ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1/3}
+    .ib-listtitle>.ib-pick{grid-area:1/3;justify-self:start}
+  }
   .ib-chips{display:flex}
   /* The conversation's column is narrow here too: who asks and where from take its whole width, «Show all» beside
      the wait (as on a phone, below). */
@@ -440,6 +498,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start}
     .ib-head-top .ib-buttons{justify-content:flex-start}
     .ib-head-top .btn{padding-inline:10px}
+    /* «Take over» and «Hand back» take turns in a place as wide as both: taking over moves no other button, and gives the
+       buttons no other row. */
+    .ib-buttons>.btn[data-other]{display:inline-grid;justify-items:center;align-content:center;gap:0}
+    .ib-buttons>.btn[data-other]::after{content:attr(data-other);height:0;visibility:hidden;overflow:hidden;font-weight:600}
+    .ib-buttons>.btn.primary[data-other]::after{font-weight:500}
     .ib-head .ib-as{text-align:start}
     .ib-head:not(:has(.ib-head-lines.open)) :is(.ib-as,.ib-team-history,.ib-head-from){display:none}
     .ib-head-info{align-items:baseline}
@@ -454,11 +517,24 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     .ib-head-top .btn{padding-inline:8px}
     .ib-head:not(:has(.ib-head-lines.open)) .ib-head-meta{display:none}
   }
+  /* The same in an installation's frame, which takes some more. */
+  @container ib-pane (max-width:19rem){
+    .ib-head-top .btn{padding-inline:6px}
+    .ib-head-top .ib-buttons{gap:4px}
+  }
 }
 @media (max-width:900px){
   .ib{display:block;flex:none;height:auto;min-height:0;border:0;background:none;box-shadow:none;overflow:visible}
-  .ib-listpane,.ib-pane{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel)}
+  .ib-pane{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel)}
+  /* No frames in frames: the list's head and its cards stand on the page, as wide as its title, and a request open takes
+     the screen's whole width. */
+  .ib>.ib-listpane{border:0;background:none}
+  .ib-listpane>.ib-listhead{padding:0 0 var(--space-3);border:0;background:none}
+  .ib-listpane>.ib-list{padding:0}
+  .ib>.ib-pane{margin-inline:calc(-1*var(--main-pad-x));border-inline:0;border-radius:0;--ib-pad:max(var(--main-pad-x),calc((100cqi - 52rem) / 2))}
   .ib-list{overflow:visible}
+  /* Right under the console's bar, when nothing is said over it. */
+  .update-slot:empty+.page.ib-page:not([aria-busy])>.content>.ib.has-open:first-child>.ib-pane{margin-top:calc(-1*var(--main-pad-top));border-top:0}
   .ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
   .page.ib-page{display:block;height:auto;min-height:0}
@@ -466,33 +542,35 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
      mature inboxes: the way back, the title on one line, the main action. The other buttons, the name, who asks and
      why scroll with the messages (views/inbox.js placeHead); the newest message opens in sight under the row. */
   .ib-head{display:contents}
-  .ib-head-top{position:sticky;top:var(--mobilebar-h,49px);z-index:3;flex-wrap:nowrap;align-items:center;gap:6px;margin:0;padding:6px 10px 6px 4px;
+  .ib-head-top{position:sticky;top:var(--mobilebar-h,49px);z-index:3;flex-wrap:nowrap;align-items:center;gap:6px;margin:0;padding:6px var(--ib-pad) 6px calc(var(--ib-pad) - 8px);
     background:var(--panel);border-bottom:1px solid var(--border)}
   /* Its corners follow the pane's while at the top; held under the bar, it runs straight across. Clipped, not
      scrolled: the page still scrolls, so the row stays in sight. */
   .ib-pane{overflow:clip}
-  .ib-back{display:inline-flex;flex:none;gap:2px;margin:0;padding:4px 8px 4px 4px}
+  .ib-back{display:inline-flex;flex:none;gap:2px;margin:0 0 0 -4px;padding:4px 8px 4px 4px}
   .ib-back>.icon{width:20px;height:20px}
   .ib-head-top h2{flex:1 1 0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
   .ib-head-top>.ib-actions{flex:none}
-  .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px 12px 0}
+  .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px var(--ib-pad) 0}
   .ib-head-rest .ib-buttons{justify-content:flex-start}
-  .ib-head-rest .btn{white-space:normal;text-align:center}
-  .ib-head-info{padding:8px 12px 10px}
+  .ib-head-rest .btn{white-space:normal;text-align:center;padding-inline:10px}
+  .ib-head-info{padding:8px var(--ib-pad) 10px}
   /* Who asks and where from take the whole width; «Show all» goes beside the wait, under them, so a short channel and
      assistant are not cut for its sake (inbox.js measures the parts it holds). */
   .ib-head-lines{display:contents}
   .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
-  .ib-head>.chan-bar-slot{padding:0 12px 10px}
+  .ib-head>.chan-bar-slot{padding:0 var(--ib-pad) 10px}
   .ib-thread{max-height:none;overflow:visible;border-top:1px solid var(--border)}
   .ib-msg{max-width:92%}
   /* A conversation open on a phone: the chat gets the screen, the reply box stays at hand. */
-  .page:has(.ib.has-open) .page-head{display:none}
+  .page:not([aria-busy]):has(.ib.has-open) .page-head{display:none}
   .ib-composer{position:sticky;bottom:0;z-index:2;background:var(--panel);border-radius:0 0 var(--radius) var(--radius);padding:8px 10px;gap:6px}
   .ib-input{min-height:0;height:62px;padding:8px 10px}
   .ib-as{text-align:start}
   .ib-actions .btn{padding:6px 12px}
 }
+/* «Hand back» where the room is short: whole for screen readers, and in its tip what it does. */
+@container ib-pane (max-width:44rem){.ib-long{display:none}.ib-short{display:inline}}
 /* The way back as its arrow alone on a phone, so the title keeps its room; its name stays for screen readers. */
 @container ib-pane (max-width:36rem){.ib-back-text{display:none}.ib-back{padding:4px 6px}}
 /* A narrow reply box at a larger text size too (the box's width in rem): the actions as icons, Send on their row. */
@@ -541,15 +619,19 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .tm-word select{width:auto}
 @media (max-width:760px){.tm-word{margin-inline-start:0}}
 @media (max-width:900px){.ib-team-events>summary{padding:10px 0}}
-/* Alerts on this computer (1.0.55): the bell in the list's title row, and the offer above the list until they are on. */
+/* Alerts (1.0.55): the bell in the list's title row, and the offer above the list until they are on: one line, its button
+   and × at its end, and under it why the browser refused. */
 .ib-listtitle>.btn~.btn{margin-left:0}
 .ib-listtitle>.ib-bell{padding:4px 8px;color:var(--muted)}
 .ib-listtitle>.ib-bell.on{background:none;color:var(--accent)}
-.ib-bell .icon{width:18px;height:18px}
-.ib-alerts-offer{display:flex;align-items:flex-start;gap:8px;margin:8px 0 0}
-.ib-alerts-offer>.alerts-panel{flex:1;min-width:0}
-.ib-alerts-offer>.ib-x{opacity:1;flex:none;width:32px;height:32px}
-@media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px;justify-content:center}}
+:is(.ib-bell,.ib-pick) .icon{width:18px;height:18px}
+.ib-alerts-offer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 var(--space-1);padding:4px 4px 4px var(--space-3)}
+.ib-alerts-offer>.btn{padding:4px 12px}
+.ib-alerts-offer>.ib-x{opacity:1;width:32px;height:32px;font-size:1.25rem;line-height:1}
+.ib-offer-note{grid-column:1/-1;padding-block:4px 6px;padding-inline-end:8px}
+.ib-offer-note:empty{display:none}
+@media (hover:none),(max-width:760px){.ib-alerts-offer>.btn{min-height:44px}.ib-alerts-offer>.ib-x{width:44px;height:44px}}
+@media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px}}
 
 /* Available or away for visitors (1.0.55, lib/presence.js): a switch first in the rail's foot, green while available;
    while away, one line on what that means. The checkbox drawn as a switch: the track in the muted text colour (3:1 and
@@ -581,12 +663,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   @container ib-foot (max-width:11.25rem){.ib-foot-link:not(.ib-presence-switch)>.ib-foot-text{display:block}.ib-foot-value{font-size:inherit;white-space:normal}}
 }
 @media (width>=1280px) and (width>=75em) and (hover:hover){@container ib-foot (min-width:14rem){.ib-foot-link{min-height:calc(1.5em + 12px)}}}
-/* The frame of a phone's list: no shadow of the box that is not drawn there (look.css sets it again), the head inside the
-   list's round corners. */
-@media (max-width:900px){
-  .ib-page .ib{box-shadow:none}
-  .ib-listhead{border-radius:calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0}
-}
+/* No shadow of the box that is not drawn on a phone (look.css sets it again). */
+@media (max-width:900px){.ib-page .ib{box-shadow:none}}
 /* «Filters» and the views' button open a panel under them: the same small arrow as a row's «Details» (admin.css .row-details). */
 .ib-filters-btn{display:inline-flex;align-items:center;gap:6px}
 .ib-views-btn::after{grid-column:3;align-self:center;justify-self:end}

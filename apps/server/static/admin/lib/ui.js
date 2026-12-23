@@ -111,11 +111,12 @@ export const MAX_TOKEN_BUDGET = 2147483647;
 /** An access tag in words: public and users have a meaning of their own; other tags are the organization's groups. */
 export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone signed in") })[tag] ?? tag;
 /**
- * A text with addresses (web addresses, sites, e-mails) in a table, with a break point after each run of their punctuation
- * (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `,`), which only a narrow card uses (admin.css .addr).
+ * A text with addresses (web addresses, sites, e-mails) or a code name (a tool's, an action's) in a table, with a break
+ * point after each run of their punctuation (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `_`, `,`), which only a narrow
+ * card uses (admin.css .addr). The text itself, copied or read aloud, stays the same.
  */
 export const address = (text) =>
-  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,-])(?=[^\s/.?&=,:-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
+  h("span", { class: "addr" }, String(text).split(/(?<=[/.?&=,_-])(?=[^\s/.?&=,:_-])/).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
 
 // ------------------------------------------------------------------ screen readers
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
@@ -785,21 +786,38 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
-  // The focus scrolls a control half in sight by the least, or not at all: its message in sight, then the control's top,
-  // from its name when they fit together (see shownPart). Where nothing is laid out (tests without a browser), the focus
-  // is all.
-  if (typeof getComputedStyle === "function" && el.getBoundingClientRect) {
-    const scroller = scrollerOf(el);
-    // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
-    const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
-    const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-    const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
-    said?.scrollIntoView?.({ block: "nearest" });
-    (name ?? el).scrollIntoView?.({ block: "nearest" });
-  }
+  inSight(el);
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
   nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
 }
+
+/**
+ * After the focus's own scroll (by the least, or none for a control in sight; for a text field only its caret): its
+ * message in sight, then the control's top, from its name when they fit together (see shownPart), each by the least.
+ * Where nothing is laid out (tests without a browser), nothing moves.
+ */
+function inSight(el) {
+  if (typeof getComputedStyle !== "function" || !el.getBoundingClientRect) return;
+  const scroller = scrollerOf(el);
+  // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
+  const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
+  const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
+  const { name, said } = shownPart(el, Math.min(scroller?.clientHeight ?? Infinity, globalThis.innerHeight ?? 0) - covered - 16);
+  said?.scrollIntoView?.({ block: "nearest" });
+  (name ?? el).scrollIntoView?.({ block: "nearest" });
+}
+
+// Tab into a field of a window half under its head: the browser brings only the field's caret into view, so the field
+// stayed cut and its name hidden (a select, by its box). After that scroll, the name and the field by the least, as a
+// refused field is shown; a click leaves the window where it is.
+let tabbing = false;
+document.addEventListener("keydown", (e) => (tabbing = e.key === "Tab"), true);
+document.addEventListener("pointerdown", () => (tabbing = false), true);
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!tabbing || !el?.matches?.("input:not([type=checkbox],[type=radio]), select, textarea") || !el.closest?.("dialog .dlg-body")) return;
+  nextFrame(() => document.activeElement === el && inSight(el));
+});
 
 /**
  * What of a control to keep in sight as it is shown (its mark, the focus): its message (`said`), and its name above it
@@ -2200,6 +2218,8 @@ const ICONS = {
   suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
   open: "M5 12h14M13 6l6 6-6 6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  // A tick box: choosing several of a list.
+  pick: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 12.2l2.4 2.4 4.6-5",
   plus: "M12 5v14M5 12h14",
   copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
   power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
@@ -2238,7 +2258,14 @@ export function brand(subtitle, b = currentBrand()) {
   };
   const mark = markOf(brandLogos(b));
   const sub = subtitle ? b.subtitle || subtitle : null;
-  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, brandName(b), sub ? h("small", { text: sub }) : null));
+  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text", title: [brandName(b), sub].filter(Boolean).join("\n") }, keeps("span", {}, brandName(b)), sub ? keeps("small", {}, sub) : null));
+}
+/** Words of the side menu, which stay on the lines they take in one of the usual width (look.css). */
+export function keeps(tag, attrs, ...words) {
+  const el = h(tag, attrs, h("span", {}, h("span", {}, ...words)));
+  el.classList.add("keeps");
+  el.dataset.text = el.textContent;
+  return el;
 }
 
 /** "Need help? …" with the support contact set in Settings; empty and hidden without one. */

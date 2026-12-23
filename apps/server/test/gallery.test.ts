@@ -347,7 +347,8 @@ describe.skipIf(!DB)("demo gallery", () => {
     expect((await app.request("/demo/demo.js")).headers.get("content-type")).toMatch(/^text\/javascript/);
     // No inline script, which the rule would block: the page's script is its own file.
     const html = await (await app.request("/demo")).text();
-    expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script src="/demo/demo.js">']);
+    expect(html).toContain('<script src="/demo/demo.js">');
+    expect(html.toLowerCase().split("<script")).toHaveLength(2);
   });
 
   it("serves the console with a rule that lets a form post to this server only", async () => {

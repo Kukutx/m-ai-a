@@ -2,16 +2,13 @@
  * The organization the first setup makes (cli/seed.ts) and the name it gives it. Until it has another name (only the
  * platform API names organizations), the console does not show that name: «Owner · Default» says nothing to anyone.
  */
-import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
-import { hasPlatformDefaultName, platformApiOn } from "../platform/organization.js";
+import { hasPlatformDefaultName, isCustomer } from "../platform/organization.js";
 import { readBrand } from "./brand.js";
 import { readInstanceSetting, writeInstanceSetting } from "./instanceSettings.js";
 import { readSignInPage, signInPageFor } from "./signInPage.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
-/** What says whether the platform API is on (platformApiOn): PLATFORM_API, else the token. */
-type ApiConfig = Pick<Config, "PLATFORM_API" | "PLATFORM_ADMIN_TOKEN">;
 
 export const FIRST_RUN_ORGANIZATION = "Default";
 /** The product's own name, as the console writes it (static/admin/lib/brand.js PRODUCT_NAME). */
@@ -27,27 +24,32 @@ export async function markFirstRunOrganization(sql: Tx, tenantId: string, name: 
 }
 
 /**
- * Whether this organization still has the name the first setup gave it, and is the installation's only one: with
- * several, even the setup's name tells them apart. An installation set up before 1.0.55 has no mark: there the first
- * setup's organization is the only one, named «Default», while no platform API (the only way to make or rename
- * organizations) is on.
+ * Whether this organization still has the name the first setup gave it. That name says nothing to a person, also
+ * beside other organizations and with the platform API on (since 1.0.57). An installation set up before 1.0.55 has no
+ * mark: there it is the oldest customer organization, while it is named «Default».
  */
-export async function hasFirstRunName(sql: Tx, tenant: { id: string; name: string }, cfg: ApiConfig): Promise<boolean> {
+export async function hasFirstRunName(sql: Tx, tenant: { id: string; name: string }): Promise<boolean> {
   const mark = (await readInstanceSetting(sql, KEY)).value as { tenantId?: unknown; name?: unknown };
-  if (typeof mark.tenantId === "string") {
-    if (mark.tenantId !== tenant.id || mark.name !== tenant.name) return false;
-  } else if (platformApiOn(cfg) || tenant.name !== FIRST_RUN_ORGANIZATION) return false;
-  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
-  return r!.n === 1;
+  if (typeof mark.tenantId === "string") return mark.tenantId === tenant.id && mark.name === tenant.name;
+  if (tenant.name !== FIRST_RUN_ORGANIZATION) return false;
+  const [first] = await sql<{ id: string }[]>`SELECT id FROM tenants t WHERE ${isCustomer(sql)} ORDER BY created_at, id LIMIT 1`;
+  return first?.id === tenant.id;
 }
 
 /**
- * The organization's name as the console's e-mails and authenticator apps give it: while it still has the first
- * setup's name, or the one the provider's own organization is made with, the name the console itself shows (its brand,
- * the sign-in page's unless another organization saved it, else the product's, as in the console's brandName); with a
- * name of its own, or a customer's beside other organizations, that name.
+ * The name the console itself shows to an organization's people: its brand, the sign-in page's unless another
+ * organization saved it, else the product's (as in the console's brandName).
  */
-export async function organizationForPeople(sql: Tx, tenant: { id: string; name: string }, cfg: ApiConfig): Promise<string> {
-  if (!(await hasPlatformDefaultName(sql, tenant)) && !(await hasFirstRunName(sql, tenant, cfg))) return tenant.name;
-  return (await readBrand(sql, tenant.id)).name?.trim() || signInPageFor(await readSignInPage(sql), tenant.id).logoName?.trim() || PRODUCT_NAME;
+export async function consoleNameFor(sql: Tx, tenantId: string): Promise<string> {
+  return (await readBrand(sql, tenantId)).name?.trim() || signInPageFor(await readSignInPage(sql), tenantId).logoName?.trim() || PRODUCT_NAME;
+}
+
+/**
+ * The organization's name as the console gives it to people (e-mails, authenticator apps, the page of an invitation):
+ * while it still has the first setup's name, or the one the provider's own organization is made with, the name the
+ * console itself shows; else its own.
+ */
+export async function organizationForPeople(sql: Tx, tenant: { id: string; name: string }): Promise<string> {
+  const unnamed = (await hasPlatformDefaultName(sql, tenant)) || (await hasFirstRunName(sql, tenant));
+  return unnamed ? consoleNameFor(sql, tenant.id) : tenant.name;
 }

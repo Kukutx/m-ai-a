@@ -100,7 +100,9 @@ describe.skipIf(!DB)("widget icon from the organization logo (postgres)", () => 
     const { theme } = await config("a");
     // Visitors get a built-in icon (for older widgets) and the logo's absolute address.
     expect(theme.icon).toBe("chat");
-    expect(theme.iconUrl).toMatch(new RegExp(`^${BASE}/v1/widgets/${org.a.widgetId}/logo\\?v=[\\w-]{16}$`));
+    const icon = new URL(theme.iconUrl!);
+    expect(icon.origin + icon.pathname).toBe(`${BASE}/v1/widgets/${org.a.widgetId}/logo`);
+    expect(icon.search).toMatch(/^\?v=[\w-]{16}$/);
 
     const r = await app.request(theme.iconUrl!.slice(BASE.length));
     expect(r.status).toBe(200);

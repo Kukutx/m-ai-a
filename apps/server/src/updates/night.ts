@@ -15,6 +15,7 @@ import type { Logger } from "pino";
 import { mailLanguage, type MailLanguage } from "../auth/mailTexts.js";
 import type { Sql } from "../db/pool.js";
 import { badRequest } from "../lib/errors.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { readInstanceSetting, tenantMayChangeInstance, writeInstanceSetting } from "../lib/instanceSettings.js";
 import { trySend, type Mailer } from "../lib/mail.js";
 import { availableUpdate, BEFORE, readUpdateCheck, type UpdateCheck } from "./releases.js";
@@ -343,11 +344,14 @@ export function nightMail(o: Outcome, lang: MailLanguage = mailLanguage()): { su
 /** E-mails the outcome to every owner and admin of the installation's organisation; how many were sent. */
 export async function mailNightOutcome(sql: Tx, mailer: Mailer, log: Pick<Logger, "warn">, run: NightUpdateRun, running: string): Promise<number> {
   if (!mailer.configured) return 0;
-  const people = await sql<{ email: string; name: string }[]>`
-    SELECT u.email, t.name FROM console_users u JOIN tenants t ON t.id = u.tenant_id
+  const people = await sql<{ email: string; tenant_id: string; name: string }[]>`
+    SELECT u.email, u.tenant_id, t.name FROM console_users u JOIN tenants t ON t.id = u.tenant_id
     WHERE u.role IN ('owner', 'admin') AND NOT u.disabled ORDER BY u.email`;
   let sent = 0;
-  for (const p of people) if (await trySend(mailer, log, "night-update", { to: p.email, ...nightMail({ organisation: p.name, run, running }) })) sent++;
+  for (const p of people) {
+    const organisation = await organizationForPeople(sql, { id: p.tenant_id, name: p.name });
+    if (await trySend(mailer, log, "night-update", { to: p.email, ...nightMail({ organisation, run, running }) })) sent++;
+  }
   return sent;
 }
 
