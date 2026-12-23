@@ -107,20 +107,20 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
   };
   /** Each sign-in left takes the next number. */
   const left = React.useRef(0);
+  /** The session of an answer already here, until the pages go on with it: whoever leaves then ends it. */
+  const waiting = React.useRef<ConsoleSessionInfo | null>(null);
   const leaveFor = (next: React.SetStateAction<Step>) => {
     left.current++;
+    if (waiting.current) end(waiting.current);
+    waiting.current = null;
     setStep(next);
   };
 
   /** Every sign-in ends here, wherever it went through. Left while the server is asked who this is, nobody goes on. */
   const enter = async (started: ConsoleSessionInfo) => {
     const mine = left.current;
-    const wanted = () => mine === left.current;
-    try {
-      await session.signedIn(started, wanted);
-    } finally {
-      if (!wanted()) end(started);
-    }
+    waiting.current = started;
+    await session.signedIn(started, () => mine === left.current);
   };
   /**
    * After a page that waits for the person (the recovery codes, or how many are left): the session it came with may be
@@ -130,6 +130,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
   const enterAfterCodes = (answer: Done) =>
     enter(answer.session!).catch(async (err: unknown) => {
       if (!(err instanceof ApiError && (err.status === 401 || err.status === 409))) throw err;
+      waiting.current = null; // it is over already
       restart();
       if (!kept) await session.retry();
     });
@@ -190,6 +191,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
 
   /** Where the server's answer leads; `email`: the account's, shown on the code step. */
   const follow = async (answer: SignInAnswer, email: string) => {
+    if (answer.next === "done") waiting.current = answer.session ?? null;
     if (answer.next === "second-factor") {
       // The app's code first; without the app, the passkey where this browser has them.
       const mode = answer.methods.includes("totp") ? "totp" : answer.methods.includes("passkey") && passkeysAvailable() ? "passkey" : "recovery";
