@@ -1,6 +1,7 @@
-import { messages } from "../i18n/messages.js";
+import { messages, textLanguage } from "../i18n/messages.js";
 import { withPageNames } from "../i18n/phrases.js";
 import { answerPart, tablesAsText } from "../knowledge/answerText.js";
+import { excerpt } from "../knowledge/excerpt.js";
 import { quotablePassages } from "../knowledge/relevance.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "./types.js";
 
@@ -30,6 +31,9 @@ export function quotedPassages(req: Pick<ChatRequest, "sources" | "question" | "
  * term with this one, perhaps not this one.
  */
 export const teamAnswerFirst = (p: SourcePassage | undefined): p is SourcePassage => !!p?.verified && !p.glossary && !p.glossaryRaised;
+
+/** About how much of a passage is quoted, in characters: to the end of a sentence (excerpt). */
+const QUOTED = 420;
 
 export class ExtractiveChat implements ChatModel {
   readonly provider = "builtin";
@@ -62,7 +66,7 @@ export class ExtractiveChat implements ChatModel {
     } else if (top.length === 0) {
       text = t.extractiveNothing;
     } else {
-      const quoted = parts.map(({ s, at }) => `**${withPageNames(at.heading ?? s.title, req.language)}** [${s.index}]\n\n${summarize(at.content, 420)}`);
+      const quoted = parts.map(({ s, at }) => `**${withPageNames(at.heading ?? s.title, req.language)}** [${s.index}]\n\n${excerpt(tablesAsText(at.content), QUOTED, textLanguage(at.content))}`);
       text = `${t.extractiveIntro}\n\n${quoted.join("\n\n")}`;
     }
     // What it cites, as a copy may stand in for a passage under its number.
@@ -75,28 +79,4 @@ export class ExtractiveChat implements ChatModel {
     }
     yield { type: "usage", inputTokens: 0, outputTokens: 0 };
   }
-}
-
-/** A Markdown link, `[text](address)`, as the page reader writes links; group 1 is its text. */
-const LINK = /\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/g;
-
-function summarize(content: string, max: number): string {
-  const clean = tablesAsText(content).replace(/\s+/g, " ").trim();
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max);
-  const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("。"));
-  let excerpt = stop > max * 0.5 ? cut.slice(0, stop + 1) : cut.replace(/\s+\S*$/, "");
-  // Never half a link: the whole link when its text fits (the address does not count), else its text only.
-  // A word trim drops the whole last word, also a link in it, so there the raw cut is the limit.
-  const reach = stop > max * 0.5 ? excerpt.length : max;
-  for (const m of clean.matchAll(LINK)) {
-    const start = m.index;
-    const end = start + m[0].length;
-    if (start >= reach) break;
-    if (excerpt.length >= end) continue;
-    if (start + 1 + m[1]!.length <= max) excerpt = clean.slice(0, end);
-    else if (start < excerpt.length) excerpt = clean.slice(0, start) + excerpt.slice(start + 1);
-    break;
-  }
-  return `${excerpt} …`;
 }
