@@ -6,7 +6,7 @@
 ### Fixes
 
 - **A notification about a request already in the list reaches a person who has the console in front.** A request asked again after ten minutes, a contact left on an open one and the reminder to the administrators were left to the console's tab, which said only requests new to its list, so nobody said them. Now the tab says them, once, in the same words and with the sound when on, in the Inbox too, where the message stands clear of the reply box and its **Send**.
-- **A device is no longer forgotten for faults that are not its own**: no answer at all (a server without a way out to the internet for ten minutes) or a push service's own error (5xx). They count up to three, enough for **My account** to say that notifications do not reach the device. Ten refusals in a row of that very device still end its notifications until its person opens the console there again.
+- **A device is no longer forgotten for faults that are not its own**: no answer at all (a server without a way out to the internet for ten minutes) or a push service's own error (5xx). They count up to three, enough for **My account** to say that notifications do not reach the device. Refusals of that very device (4xx) still end its notifications until its person opens the console there again, at the tenth failure in a row: an outage just before counts for three of them.
 - **A message to one person sounds also within 20 seconds of one shown to another on the same device**, for the same request.
 
 ## Per i clienti

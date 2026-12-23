@@ -160,6 +160,19 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 /** Where an alert opens: its request, in the view it is in. */
 export const requestHash = (conversationId, view) => (conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox");
 
+const alertTag = (conversationId) => (conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test");
+/** Whether a notification's `data` is of the alert `event` of this person's. */
+const sameAlert = (d, event) => !!event && d?.event === event && d.who === ownerId();
+/** Whether this alert is on screen already as a notification: the worker showed it while no console tab was in front. */
+export async function onScreen(event, conversationId) {
+  try {
+    const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
+    return ((await reg?.getNotifications({ tag: alertTag(conversationId) })) ?? []).some((n) => sameAlert(n.data, event));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
  * same request shows once whichever comes first (the same `event` still on screen is left out, as the worker does; so
@@ -167,15 +180,14 @@ export const requestHash = (conversationId, view) => (conversationId ? `#/inbox?
  * what anyone wrote: `title` and `body` are fixed words and a site's name.
  */
 export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request", event = "" } = {}) {
-  const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
+  const tag = alertTag(conversationId);
   const hash = requestHash(conversationId, view);
   try {
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
       const who = ownerId();
-      const same = ({ data: d }) => event && d?.event === event && d.who === who;
       const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && (!d.who || d.who === who) && Date.now() - (d.at ?? 0) < 20_000;
-      const shown = (await reg.getNotifications({ tag })).some((n) => same(n) || recent(n));
+      const shown = (await reg.getNotifications({ tag })).some((n) => sameAlert(n.data, event) || recent(n));
       if (!shown) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), event, who } });
       return true;
     }

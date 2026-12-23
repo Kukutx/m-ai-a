@@ -745,6 +745,196 @@ test("an alert about a request already in the list, with the person's own tab in
   await expect.poll(() => onScreen(page), { timeout: 8000 }).toEqual([{ tag: `m-ai-a-${v.id}`, silent: false, renotify: true, event: `${alert.event}+`, who: alert.who }]);
 });
 
+/** Someone who answers requests, with the alerts on and pushes delivered to this browser, on My account. */
+async function ready(page, context, baseURL) {
+  await fromSources(page);
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  allowConsoleError(page, /favicon|status of 401/);
+  const push = await pushes(page, context, baseURL);
+  await prepare(page);
+  const id = await signInAs(page, "agent");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  await page.waitForTimeout(1500);
+  /** The push of the request `v` asked again, for `who`: an alert the tab's own list does not change for. */
+  let n = 0;
+  const askedAgain = async (v, who = id) => {
+    const alert = await named(page.request, v.id, who);
+    await push({ ...alert, event: `${alert.event}+${++n}` });
+  };
+  return { push, id, askedAgain };
+}
+/** Requests that wait already, which no event told the tab of. */
+async function waits(page, count) {
+  const all = [];
+  for (let i = 0; i < count; i++) all.push(await visitor(page));
+  await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now(), handoff_asked_at = now() WHERE id IN ${sql(all.map((v) => v.id))}`);
+  return all;
+}
+/** Another person signs in in this page, with the alerts on here. */
+const signsIn = (page, { id, token }) =>
+  page.evaluate(
+    async ({ id, token }) => {
+      for (const k of Object.keys(localStorage)) if (k.startsWith("m-ai-a-admin-alerts:")) localStorage.setItem(k.replace(/:[^:]+$/, `:${id}`), "1");
+      sessionStorage.setItem("m-ai-a-admin-key", token);
+      await (await import("/admin/lib/auth.js")).signedIn();
+    },
+    { id, token },
+  );
+
+test("signed out with an alert's message on screen, it goes at once, also with the pointer on it, and does not come back for the next person", async ({ page, context, baseURL }) => {
+  const { askedAgain } = await ready(page, context, baseURL);
+  const next = await anotherPerson(page, "agent");
+  const [v] = await waits(page, 1);
+  const toast = page.locator(".toast-host");
+  await askedAgain(v);
+  await expect(toast).toBeVisible({ timeout: 8000 });
+  await toast.hover();
+  await page.evaluate(() => import("/admin/lib/auth.js").then((a) => a.signOut()));
+  await expect(page.locator(".login")).toBeVisible();
+  await expect(toast).toBeHidden({ timeout: 1000 });
+  await signsIn(page, next);
+  await expect(title(page)).toBeVisible();
+  await expect(toast).toBeHidden({ timeout: 1000 });
+});
+
+test("an alert is its person's: one said to them is not counted for the next, and one handed over when they had just left is neither said nor remembered", async ({ page, context, baseURL }) => {
+  const { askedAgain } = await ready(page, context, baseURL);
+  const [second, third] = [await anotherPerson(page, "agent"), await anotherPerson(page, "agent")];
+  const [a, b, c] = await waits(page, 3);
+  const said = await messages(page);
+  await askedAgain(a);
+  await expect.poll(said, { timeout: 8000 }).toHaveLength(1);
+  const one = (await said())[0];
+  await signsIn(page, second);
+  await askedAgain(b, second.id);
+  await expect.poll(said, { timeout: 8000 }).toEqual([one, one]);
+  // Handed to the tab for the second person; within the two seconds it waits, the third signs in.
+  await askedAgain(c, second.id);
+  await page.waitForTimeout(500);
+  await signsIn(page, third);
+  await page.waitForTimeout(4000);
+  expect(await said()).toEqual([one, one]);
+  expect(await page.evaluate((id) => Object.keys(localStorage).filter((k) => k.startsWith("m-ai-a-admin-alerted:") && k.endsWith(id)), third.id)).toEqual([]);
+});
+
+test("the focus on an alert's button stays in the message when another alert comes, and goes back to the field the person was in once it is closed", async ({ page, context, baseURL }) => {
+  const { askedAgain } = await ready(page, context, baseURL);
+  const [a, b] = await waits(page, 2);
+  const toast = page.locator(".toast-host");
+  const field = page.locator('section.page:not(.pending) input[name="publicName"]');
+  await field.focus();
+  await askedAgain(a);
+  await expect(toast).toBeVisible({ timeout: 8000 });
+  await expect(field).toBeFocused();
+  await toast.getByRole("button", { name: "Open" }).focus();
+  await askedAgain(b);
+  await expect(toast.locator(".toast-text")).toHaveText("2 requests to look at", { timeout: 8000 });
+  await expect(toast.getByRole("button", { name: "Open" })).toBeFocused();
+  // It stays while the focus is in it, past its nine seconds.
+  await page.waitForTimeout(10_000);
+  await expect(toast).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(toast.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(toast).toBeHidden();
+  await expect(field).toBeFocused();
+});
+
+test("a save's message takes an alert's place only for a while: the alert is shown again after it, until the person closes it", async ({ page, context, baseURL }) => {
+  const { askedAgain } = await ready(page, context, baseURL);
+  const [v] = await waits(page, 1);
+  const said = await messages(page);
+  const toast = page.locator(".toast-host");
+  const form = page.locator("section.page:not(.pending) form", { has: page.locator('input[name="publicName"]') });
+  const save = async (name) => {
+    await form.locator('input[name="publicName"]').fill(name);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(toast.locator(".toast-text")).toHaveText(/^Saved/);
+  };
+  await askedAgain(v);
+  await expect(toast).toBeVisible({ timeout: 8000 });
+  const alert = (await said())[0];
+  await save("Anna R.");
+  await expect(toast.locator(".toast-text")).toHaveText(alert, { timeout: 8000 });
+  await toast.getByRole("button", { name: "Close" }).click();
+  await expect(toast).toBeHidden();
+  await save("Anna Rossi");
+  await expect(toast).toBeHidden({ timeout: 8000 });
+  expect((await said()).filter((x) => x === alert)).toHaveLength(2);
+});
+
+test("many requests at once: one message with their number, which only grows while it is there, three sounds, and three notifications from a tab in the background", async ({ page, context, baseURL }) => {
+  test.setTimeout(90_000);
+  await ready(page, context, baseURL);
+  const chimes = await countChimes(page);
+  const text = page.locator(".toast-text");
+  const asks = async () => expect(await asksForPerson(page, await visitor(page))).toBe(200);
+  // Twenty no event told of, found with the one that comes now.
+  await waits(page, 20);
+  await asks();
+  await expect(text).toHaveText("21 new requests", { timeout: 15_000 });
+  expect(await chimes()).toBe(3);
+  // Others come one by one, past ten seconds after the first.
+  for (const n of [22, 23]) {
+    await page.waitForTimeout(5500);
+    await asks();
+    await expect(text).toHaveText(`${n} new requests`, { timeout: 3000 });
+  }
+  expect(await chimes()).toBe(5);
+
+  await clearNotifications(page);
+  await waits(page, 5);
+  await page.evaluate(() => window.__background(true));
+  await asks();
+  await expect.poll(async () => (await notifications(page)).length, { timeout: 15_000 }).toBe(3);
+  await page.waitForTimeout(1500);
+  expect([(await notifications(page)).length, await chimes()]).toEqual([3, 8]);
+});
+
+test("in the Inbox, an alert handed to the tab is said for a request elsewhere, not for the one open; two are «2 requests to look at», which open the list", async ({ page, context, baseURL }) => {
+  const { askedAgain } = await ready(page, context, baseURL);
+  const [open, a, b] = await waits(page, 3);
+  await page.goto(`/admin/#/inbox?tab=waiting&c=${open.id}`);
+  await expect(page.locator("section.page:not(.pending) .ib-thread")).toBeVisible();
+  await page.waitForTimeout(1500);
+  const said = await messages(page);
+  await askedAgain(open);
+  await page.waitForTimeout(3500);
+  expect(await said()).toEqual([]);
+  await askedAgain(a);
+  await expect.poll(said, { timeout: 8000 }).toEqual(["New request: Test site"]);
+  await askedAgain(b);
+  await expect.poll(said, { timeout: 8000 }).toEqual(["New request: Test site", "2 requests to look at"]);
+  await page.locator(".toast-action").click();
+  await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+});
+
+test("a request the worker showed while no console tab was open is not said again by the console opened after it", async ({ page, context, baseURL }) => {
+  const { push, id } = await ready(page, context, baseURL);
+  await page.goto("/healthz");
+  const v = await visitor(page);
+  expect(await asksForPerson(page, v)).toBe(200);
+  await push(await named(page.request, v.id, id));
+  await expect.poll(async () => (await onScreen(page)).length, { timeout: 10_000 }).toBe(1);
+  await page.addInitScript(() => {
+    window.__said = [];
+    new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n.nodeType === 1 && n.classList.contains("toast")) window.__said.push(n.querySelector(".toast-text").textContent);
+    }).observe(document, { subtree: true, childList: true });
+  });
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
+  await expect(waitingCount(page)).toBeVisible();
+  await page.waitForTimeout(4000);
+  expect(await page.evaluate(() => window.__said)).toEqual([]);
+  expect(await onScreen(page)).toHaveLength(1);
+  // One that comes now is said.
+  expect(await asksForPerson(page, await visitor(page))).toBe(200);
+  await expect.poll(() => page.evaluate(() => window.__said), { timeout: 15_000 }).toHaveLength(1);
+});
+
 test("a tab in the background shows a message to its person, though one to someone else is on screen for the same request since a few seconds", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["notifications"], { origin: baseURL });
   await prepare(page);

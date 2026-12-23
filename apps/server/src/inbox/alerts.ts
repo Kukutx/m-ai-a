@@ -353,7 +353,7 @@ export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, 
 export type PushAnswer = number | { status: number; retryAfterMs?: number | undefined };
 /** The time given went by without an answer. */
 const NO_ANSWER = 0;
-/** It failed at once: the push could not be prepared, its address not reached, or it led elsewhere (no redirect is followed). That is about one computer, and costs the others no time. */
+/** It failed at once: the push could not be prepared, its address not reached, or it led elsewhere (no redirect is followed). It costs the other computers no time, and counts as an outage: it may be this server without a way out. */
 const FAILED = -1;
 /** Sends one notification and gives the push service's answer, or NO_ANSWER after `timeoutMs`, or FAILED. */
 export type PushSender = (subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys, timeoutMs: number) => Promise<PushAnswer>;
@@ -468,7 +468,10 @@ export function reachOf(key: Buffer, stored: string, keys: PushKeys): { to: Brow
   return pair ? { to: { endpoint: s.endpoint, keys: s.keys }, keys: { ...pair, subject: keys.subject } } : "kept";
 }
 
-/** Failed sends in a row after which a computer refused for its own sake is forgotten (it registers again by opening the console). */
+/**
+ * Failed sends in a row after which a computer refused for its own sake is forgotten (it registers again by opening the
+ * console). An outage before those refusals counts in the row, up to MAX_OUTAGE_FAILURES.
+ */
 const MAX_FAILURES = 10;
 /**
  * How far the failures that are not a computer's own count: this server without a way out, a push service that is down or
