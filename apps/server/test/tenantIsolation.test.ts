@@ -564,6 +564,8 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const has = (v: unknown, at: string[]): boolean => !at.length || (!!v && typeof v === "object" && !Array.isArray(v) && at[0] !== "*" && has((v as Record<string, unknown>)[at[0]!], at.slice(1)));
     for (const f of r.bodyIds) {
       const k = fieldKind(r, f);
+      // Of fields that exclude each other, the one its body has.
+      if (ONE_OF[r.key]?.includes(f.name) && !(f.name in ((body ?? {}) as object))) continue;
       if (k && ofAnOrganisation(k) && has(body, f.at)) body = withIds(body, f, [idOf(side, k)]);
     }
     for (const f of r.queryIds) {

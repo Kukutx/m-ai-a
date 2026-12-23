@@ -1,5 +1,5 @@
 /** Live agent inbox: take over a handed-off chat, reply in real time, hand back. */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -342,6 +342,8 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     const draft = (query = "", status = 200) => json(req("POST", `${at}/draft${query}`, { token: elena }), status);
     const asked = () => model.requests.findLast((r) => r.system.includes("You draft a reply"))!;
 
+    await admin("PUT", "/saved-replies/greeting", { enabled: true });
+    onTestFinished(async () => void (await admin("PUT", "/saved-replies/greeting", { enabled: false })));
     await json(req("POST", `/v1/conversations/${c}/handoff`, { token, body: {} }), 200);
     await json(req("POST", `${at}/assign`, { token: elena, body: {} }), 200);
     const hello = await last();
