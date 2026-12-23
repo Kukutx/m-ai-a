@@ -3,6 +3,7 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
+import { leftToPublish, sentences } from "../lib/readiness.js";
 import { announce, api, ApiError, busy, confirmAction, fmtNumber, h, opener, showError } from "../lib/ui.js";
 import { quickStart } from "./quickstart.js";
 
@@ -47,10 +48,11 @@ export async function setupCard() {
 }
 
 function stepRow(step, { title, hint, after, view, place }) {
-  const line = step.done ? after : hint;
+  // A site allowed with items open in its check: what to finish there, before the code goes into the pages.
+  const line = step.left ? sentences(tx("Address allowed."), leftToPublish(step.left)) : step.done ? after : hint;
   // A step done that leaves something to do outside keeps its link: the page has the code.
   const link = opens(view) && line;
-  const href = `#/${view}${step.widgetId ? `?open=${encodeURIComponent(step.widgetId)}${place ?? ""}` : ""}`;
+  const href = `#/${view}${step.widgetId ? `?${step.left ? "readiness" : "open"}=${encodeURIComponent(step.widgetId)}${place ?? ""}` : ""}`;
   return h(
     "li",
     { class: step.done ? "done" : "", "data-step": step.id },

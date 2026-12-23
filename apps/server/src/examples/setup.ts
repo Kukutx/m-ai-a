@@ -10,6 +10,7 @@ import { deleteAssistant, deleteSource, deleteWidget, retryDeletion } from "../d
 import { deleteSuite } from "../evals/evals.js";
 import { eligible } from "../inbox/eligible.js";
 import { conflictBecause } from "../lib/errors.js";
+import { widgetReadiness, type ReadinessDeps } from "../readiness/readiness.js";
 import { examplesOf, type ExampleItem, type Examples } from "./marks.js";
 
 type Tx = Sql | postgres.TransactionSql<{}>;
@@ -33,6 +34,7 @@ export interface SetupDeps {
   languageModel: boolean;
   /** Whether a mail server is set. */
   mail: boolean;
+  readiness: ReadinessDeps;
 }
 
 /** `mayRemove`: whether this caller may delete the examples (owners); `sites`: the widgets a limited person works on. */
@@ -73,7 +75,15 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
     questions: facts!.asked,
   };
   const about = unlinked.find((w) => !o.sites || o.sites.includes(w.id));
-  const step = (id: SetupStepId) => ({ id, done: done[id], ...(id === "privacy" && about ? { widgetId: about.id } : {}) });
+  // A site allowed is not one to publish yet: what its check has open, read only while there are steps to show.
+  const checks = live.length && SETUP_STEPS.some((id) => !done[id]) ? await widgetReadiness(d.readiness, tenantId, { sites: o.sites }) : [];
+  const unready = live.map((w) => checks.find((r) => r.widgetId === w.id)).find((r) => r && !r.ready);
+  const step = (id: SetupStepId) => ({
+    id,
+    done: done[id],
+    ...(id === "privacy" && about ? { widgetId: about.id } : {}),
+    ...(id === "website" && unready ? { widgetId: unready.widgetId, left: unready.open.blocking } : {}),
+  });
   const plan = o.mayRemove && examples.items.length ? await removal(sql, tenantId, examples) : null;
   return {
     steps: SETUP_STEPS.map(step),

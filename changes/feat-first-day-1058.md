@@ -15,6 +15,11 @@
   organizations, in two languages, by themselves: start `install.sh` with `SEED_DEMO_GALLERY=true`, or add them later
   with `seed.js --demo-gallery`. Installations that have them keep them.
 
+- **The end of Quick setup says one thing.** The assistant is created, and so many items are left before publishing, the
+  ones below; it is ready only when nothing blocks. The readiness check of both consoles and the site's step of Getting
+  started say it in the same words (`left` in `GET /v1/admin/setup`). While the site is being read, it says that the
+  assistant answers only from the pages read so far.
+
 ### Fixes
 
 - **An organization's first assistant from the public-services template sets its wording also on a new installation**,
@@ -30,3 +35,4 @@
 ### Modifiche
 
 - **I siti di esempio si aggiungono solo su richiesta.** Una nuova installazione non crea più da sola le organizzazioni immaginarie; chi le ha già le conserva.
+- **Alla fine della Configurazione rapida leggi una cosa sola:** l'assistente è creato e restano tot punti prima di pubblicare, elencati sotto. Le stesse parole sono nella **Verifica prima della pubblicazione** e in **Primi passi**; «pronto» compare solo quando non resta nulla di bloccante.

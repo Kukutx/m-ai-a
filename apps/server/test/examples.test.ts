@@ -320,6 +320,12 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(done(s)).toEqual(["account", "knowledge", "assistant", "website"]);
     expect(s.quickSetup).toBe(false);
     expect(s.steps.find((x) => x.id === "privacy")).toEqual({ id: "privacy", done: false, widgetId: site.widget.id });
+    // Allowed is not ready: the step says how many items the site's own check has open.
+    const check = async () => (await a.admin("GET", `/widgets/${site.widget.id}/readiness`)).body;
+    const website = async () => (await setup()).steps.find((x) => x.id === "website");
+    const { open } = await check();
+    expect(open.blocking).toBeGreaterThan(1);
+    expect(await website()).toEqual({ id: "website", done: true, widgetId: site.widget.id, left: open.blocking });
     await a.admin("PATCH", `/widgets/${site.widget.id}`, { theme: { privacyUrl: "https://www.example.org/privacy" } });
     expect(await steps()).toEqual(["account", "knowledge", "assistant", "website", "privacy"]);
     // A second site without one opens it again.
@@ -350,6 +356,12 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(await steps()).toContain("team");
     await a.admin("PATCH", `/users/${colleague.id}`, { disabled: true });
     expect(await steps()).not.toContain("team");
+    // Nothing blocking open in its check any more: what is left is the code in the pages.
+    await a.sql`UPDATE tenants SET retention_days = 30 WHERE id = ${a.tenant}`;
+    for (const item of (await check()).items.filter((i: any) => i.state === "todo" && i.severity === "blocking" && i.confirmable))
+      expect((await a.admin("POST", `/widgets/${site.widget.id}/readiness/confirm`, { check: item.id, note: null, fingerprint: item.fingerprint, revision: item.revision })).status).toBeLessThan(300);
+    expect((await check()).items.filter((i: any) => i.state === "todo" && i.severity === "blocking").map((i: any) => i.id)).toEqual([]);
+    expect(await website()).toEqual({ id: "website", done: true });
     // Read by everyone who reads the configuration, the examples only by who may remove them.
     expect((await setup(owner.token)).examples?.remove.map((x) => x.kind) ?? []).toEqual((await setup()).examples?.remove.map((x) => x.kind) ?? []);
   }, 60_000);

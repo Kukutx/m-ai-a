@@ -17,7 +17,8 @@ import { ErrorNotice } from "../../shell/ErrorNotice";
 import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
-import { listOf } from "../../words";
+import { LEFT_TO_PUBLISH } from "../../readiness/readinessText";
+import { listOf, sentences } from "../../words";
 import { RemoveExamplesDialog } from "./RemoveExamplesDialog";
 
 export interface SetupStep {
@@ -26,6 +27,8 @@ export interface SetupStep {
   title: string;
   /** What to do, or, once done, what is still to do outside the console; null: nothing more to say. */
   line: string | null;
+  /** How many items the readiness check of the site allowed has open: said in place of the line. */
+  left?: number;
   to: PageRef;
 }
 
@@ -56,7 +59,8 @@ export function setupSteps(state: Pick<SetupState, "steps">): SetupStep[] {
   return state.steps.flatMap((s) => {
     const w = STEPS[s.id];
     if (!w) return [];
-    return [{ id: s.id, done: s.done, title: w.title, line: s.done ? (w.after ?? null) : w.hint, to: { pageId: w.pageId, ...(s.widgetId ? { open: s.widgetId, query: w.query } : {}) } }];
+    const about = !s.widgetId ? {} : s.left ? { query: { readiness: s.widgetId } } : { open: s.widgetId, query: w.query };
+    return [{ id: s.id, done: s.done, title: w.title, line: s.done ? (w.after ?? null) : w.hint, ...(s.left ? { left: s.left } : {}), to: { pageId: w.pageId, ...about } }];
   });
 }
 
@@ -118,7 +122,9 @@ export function SetupCard() {
  * only; on a wide page side by side in even rows (app.css .setup-steps).
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
-  const { t } = useI18n();
+  const { t, lang, plural } = useI18n();
+  // A site allowed with items open in its check: what to finish there, before the code goes into the pages.
+  const said = (s: SetupStep) => (s.left ? sentences(lang, t("Address allowed."), plural(s.left, ...LEFT_TO_PUBLISH)) : s.line && t(s.line));
   const { can } = useSession();
   const ref = useRef<HTMLOListElement>(null);
   useTiles(ref, 1, 16);
@@ -139,7 +145,7 @@ function Steps({ steps }: { steps: SetupStep[] }) {
             ) : (
               <strong className="font-semibold">{t(s.title)}</strong>
             )}
-            {s.line ? <p className={cn("text-sm break-words text-muted-foreground", !s.done && s !== next && "max-sm:hidden")}>{whole(t(s.line))}</p> : null}
+            {s.line ? <p className={cn("text-sm break-words text-muted-foreground", !s.done && s !== next && "max-sm:hidden")}>{whole(said(s)!)}</p> : null}
           </div>
         </li>
       ))}

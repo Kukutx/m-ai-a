@@ -4129,8 +4129,10 @@ export const SetupState = z.object({
     z.object({
       id: z.enum(SETUP_STEPS),
       done: z.boolean(),
-      /** The widget the step is about, when it is one: the first site without a privacy notice. */
+      /** The widget the step is about, when it is one: the first site without a privacy notice, or the first with `left`. */
       widgetId: Id.optional(),
+      /** `website`, done: how many blocking items its readiness check has open, before the code goes into the pages. */
+      left: z.number().int().optional(),
     }),
   ),
   /** Whether Quick setup is still worth offering: no assistant of the organization's own is on a site yet. */

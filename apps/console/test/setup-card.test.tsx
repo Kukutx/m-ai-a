@@ -88,6 +88,20 @@ describe("getting started", () => {
     expect(screen.queryByRole("button", { name: "Delete the examples" })).toBeNull();
   });
 
+  it("says of a site allowed what its check has open, as the check says it, before the code goes into the pages", async () => {
+    const steps = (left: number) => SETUP_STEPS.map((id) => (id === "website" ? { id, done: true, widgetId: "wgt_1", left } : { id, done: false }));
+    const server = serve(state([], { steps: steps(4) }));
+    show();
+    await screen.findByRole("heading", { name: "Getting started · 1 of 8 done" });
+    expect(step("website").textContent).toContain("Address allowed. Before publishing, 4 items are left.");
+    expect(step("website").textContent).not.toContain("paste the code");
+    cleanup();
+    server.now.setup = state([], { steps: steps(1) });
+    show();
+    await screen.findByRole("heading", { name: "Getting started · 1 of 8 done" });
+    expect(step("website").textContent).toContain("Address allowed. Before publishing, 1 item is left.");
+  });
+
   it("offers Quick setup only while the server says so and to who may use it", async () => {
     serve(state([], { quickSetup: false }));
     const { unmount } = show();

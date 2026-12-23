@@ -8,6 +8,9 @@ import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import { languageName } from "../languages/installation";
 import { calendarDay, dateTime, isOne, listOf, pauseText, sentences } from "../words";
 
+/** What is open before publishing, in the same words wherever it is said: the check and Getting started. */
+export const LEFT_TO_PUBLISH = [msg("Before publishing, 1 item is left."), msg("Before publishing, {0} items are left.")] as const;
+
 export type Words = Pick<I18n, "t" | "plural" | "lang">;
 
 /** The model alias every assistant starts with (the protocol's default). */

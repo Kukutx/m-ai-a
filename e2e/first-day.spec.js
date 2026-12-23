@@ -166,3 +166,25 @@ test("the classic console deletes the examples in one go, after saying what goes
   expect((await call(request, "GET", "/widgets")).map((w) => w.name).sort()).toEqual(["Il nostro negozio", "Il nostro sito"]);
   await expect(steps(page)).toHaveText(NOTHING_DONE);
 });
+
+test("Quick setup ends with one state, the check's, and the first page says the same of the site", async ({ page }) => {
+  await signIn(page);
+  await shown(page).getByRole("button", { name: "Configurazione rapida" }).click();
+  const dialog = page.getByRole("dialog", { name: "Configurazione rapida" });
+  await dialog.getByRole("radio").last().check();
+  await dialog.getByLabel(/^Indirizzo del tuo sito/).fill("https://www.comune.example");
+  await dialog.getByRole("button", { name: "Crea", exact: true }).click();
+  const todo = dialog.locator(".rd-blocking");
+  await expect(todo.first()).toBeVisible();
+  const left = `Prima di pubblicare restano ${await todo.count()} punti.`;
+  await expect(dialog.locator(".qs-done > .notice")).toHaveText(`L'assistente è creato. ${left}`);
+  await expect(dialog).not.toContainText(/pronto/i);
+  await expect(dialog).toContainText("Finché non termina, l'assistente risponde solo con le pagine già lette");
+  await dialog.getByRole("button", { name: "Chiudi" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const site = shown(page).locator('[data-step="website"]');
+  await expect(site).toContainText(`Indirizzo autorizzato. ${left}`);
+  await site.getByRole("link").click();
+  await expect(page.getByRole("dialog", { name: /^Verifica prima della pubblicazione/ }).locator(".rd-summary")).toContainText(left);
+});

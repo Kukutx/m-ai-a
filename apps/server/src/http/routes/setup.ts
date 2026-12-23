@@ -4,6 +4,7 @@ import { RemovedExamples, RemoveExamplesQuery, SetupState } from "@m-ai-a/protoc
 import { keepExamples } from "../../examples/marks.js";
 import { removeExamples, setupState } from "../../examples/setup.js";
 import { hostingCountry } from "../../lib/vendor.js";
+import { healthDeps } from "../../platform/health.js";
 import { actorName, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
@@ -16,7 +17,7 @@ export function setupRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "get", path: "/v1/admin/setup", tag: A, summary: "The organization's first steps",
       description:
         "Each step with `done`, read from what is there: `account` (an owner or administrator has signed in), `model` (a language model works), `knowledge` (documents), " +
-        "`assistant`, `website` (a widget is allowed on a site: not this computer, not this server's own address), `privacy` (every such widget has a privacy notice; `widgetId`: the first without), " +
+        "`assistant`, `website` (a widget is allowed on a site: not this computer, not this server's own address; `left`: how many blocking items the readiness check of the first such widget not ready, `widgetId`, has open), `privacy` (every such widget has a privacy notice; `widgetId`: the first without), " +
         "`team` (two people answer, or whoever answers is told: a device with alerts, the office e-mail, a webhook for `handoff.requested`; or no assistant offers a person), `questions` (one was asked). " +
         "What the installation made by itself to try the product (the first setup's source, assistant and widget, the example sites) never counts while nobody changed it: in the lists it has `example: true`. " +
         "For owners, `examples` says what DELETE /v1/admin/examples would remove now, what stays because it is in use, and `offered`: false once the organization chose to keep them.",
@@ -25,7 +26,7 @@ export function setupRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c) => {
       const actor = c.get("actor");
       const languageModel = s.models.forTenant(tid(c)).describe(await hostingCountry(s.sql)).some((m) => m.deployments.some((d) => d.available && d.model !== "extractive"));
-      return c.json(await setupState({ sql: s.sql, publicBaseUrl: s.cfg.PUBLIC_BASE_URL, languageModel, mail: s.mailer.configured }, tid(c), { mayRemove: actor.owner, sites: actor.widgetScope ?? null }));
+      return c.json(await setupState({ sql: s.sql, publicBaseUrl: s.cfg.PUBLIC_BASE_URL, languageModel, mail: s.mailer.configured, readiness: healthDeps(s).readiness }, tid(c), { mayRemove: actor.owner, sites: actor.widgetScope ?? null }));
     });
 
   route(app, {

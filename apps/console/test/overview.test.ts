@@ -297,6 +297,9 @@ describe("getting started", () => {
     const [site, privacy] = setupSteps({ steps: [{ id: "website", done: true, widgetId: "wgt_1" }, { id: "privacy", done: false, widgetId: "wgt_2" }] });
     expect(classicHref(site!.to)).toBe("/admin/#/widgets?open=wgt_1");
     expect(classicHref(privacy!.to)).toBe("/admin/#/widgets?open=wgt_2&section=texts&field=privacyUrl");
+    // One with items open in its check: the check.
+    const [unready] = setupSteps({ steps: [{ id: "website", done: true, widgetId: "wgt_1", left: 4 }] });
+    expect(classicHref(unready!.to)).toBe("/admin/#/widgets?readiness=wgt_1");
   });
 
   it("keeps a web address in a hint whole, so a narrow screen breaks the line around it", () => {

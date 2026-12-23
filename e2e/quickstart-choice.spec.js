@@ -44,7 +44,7 @@ test("Quick setup chooses no template, can be cancelled, and keeps the focus aft
   await expect(choices.first()).toHaveAttribute("required", "");
   // Create without a choice creates nothing: the browser asks for one.
   await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(dialog).not.toContainText("Your assistant is ready.");
+  await expect(dialog).not.toContainText("Your assistant is created.");
   expect(await choices.first().evaluate((r) => r.validity.valueMissing)).toBe(true);
   // Cancel closes it, as in every other dialog.
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -60,9 +60,16 @@ test("Quick setup chooses no template, can be cancelled, and keeps the focus aft
     const body = (await sent).postDataJSON();
     expect(body.name).toBe(name);
     expect(body.nameIsSuggestion).toBeUndefined();
-    const ready = dialog.getByText("Your assistant is ready.");
-    await expect(ready).toBeVisible();
-    await expect(ready).toBeFocused();
+    const state = dialog.getByText("Your assistant is created.");
+    await expect(state).toBeVisible();
+    await expect(state).toBeFocused();
+    // One state: what is left before publishing, as many as the check below has to do, those first.
+    const todo = dialog.locator(".rd-blocking");
+    await expect(todo.first()).toBeVisible();
+    const n = await todo.count();
+    await expect(state).toHaveText(`Your assistant is created. ${n === 1 ? "Before publishing, 1 item is left." : `Before publishing, ${n} items are left.`}`);
+    await expect(dialog.locator(".rd-item").first()).toHaveClass(/rd-blocking/);
+    await expect(dialog.locator(".rd-summary")).toHaveCount(0);
   } finally {
     // What it made goes again.
     const headers = auth();
@@ -96,6 +103,11 @@ test("Quick setup names a second assistant of one template apart, and «Fine-tun
     ours.push((await res.json()).id);
   }
   const second = nextFree(stem, await listed());
+  // As with nothing blocking left in its check: only then it is said to be ready.
+  await page.route(/\/v1\/admin\/widgets\/[^/]+\/readiness\?/, async (route) => {
+    const r = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...r, ready: true, open: { ...r.open, blocking: 0 }, items: r.items.filter((x) => x.state !== "todo" || x.severity !== "blocking") } });
+  });
   try {
     await page.getByRole("button", { name: "Quick setup" }).click();
     await template.check();
@@ -106,7 +118,7 @@ test("Quick setup names a second assistant of one template apart, and «Fine-tun
     if (createdRes.ok()) ours.push((await createdRes.json()).id);
     expect(createdRes.request().postDataJSON()).toMatchObject({ name: stem, nameIsSuggestion: true });
     expect((await createdRes.json()).name).toBe(second);
-    await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
+    await expect(dialog.getByText("Your assistant is ready.", { exact: true })).toBeVisible();
     // Without a website its widget has the assistant's name as the server gave it, number included.
     expect(await widgetNames(page, (await createdRes.json()).id)).toEqual([second]);
     // «Fine-tune the assistant» opens the assistant just made, not the list behind the dialog.
@@ -159,7 +171,7 @@ test("Quick setup creates at once with a suggestion the server makes free, also 
     expect(res.request().postDataJSON()).toMatchObject({ name: stem, nameIsSuggestion: true });
     // Not a second assistant of that name: the server took the first free number.
     expect(made.name).toBe(fresh);
-    await expect(dialog.getByText("Your assistant is ready.")).toBeVisible();
+    await expect(dialog.getByText("Your assistant is created.")).toBeVisible();
     await expect(dialog).toContainText(`Assistant "${fresh}"`);
     expect(await widgetNames(page, made.id)).toEqual([fresh]);
   } finally {
