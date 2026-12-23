@@ -7,7 +7,6 @@ import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { USAGE_EXPORT_MAX_DAYS, type CapacityBudget, type CapacityDeployment, type CapacityReport, type ModelKind, type UsageBucket, type UsageGroup, type UsageSummary } from "@m-ai-a/protocol";
-import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
@@ -17,15 +16,16 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import { csvSemicolon, dayInZone, formats, type Formats } from "../../format";
-import { DEFAULT_PERIOD, PERIODS, type Period } from "../../period";
+import { DEFAULT_PERIOD, type Period } from "../../period";
 import { api, download } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
+import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
+import { PeriodRow } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { TileGrid } from "../../shell/TileGrid";
 import { withZone } from "../../zone";
@@ -70,37 +70,12 @@ export function UsagePage() {
         actions={<ExportDialog days={days} />}
       />
       <div className="flex flex-col gap-8">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={String(days)}
-            onValueChange={(v) => {
-              // A second click on the chosen period would clear it: the period stays.
-              if (v) void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: Number(v) as Period } });
-            }}
-            aria-label={t("Period")}
-          >
-            {PERIODS.map((d) => (
-              <ToggleGroupItem key={d} value={String(d)}>
-                {t("{0} days", d)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            {updating ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Updating…")}
-              </>
-            ) : null}
-          </p>
-        </div>
+        <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: d } })} />
 
         {usage.isPending ? (
           <Loading />
         ) : usage.isError ? (
-          <LoadError title={t("The usage could not be loaded")} retry={() => void usage.refetch()} />
+          <LoadError title={t("The usage could not be loaded")} error={usage.error} retry={() => void usage.refetch()} />
         ) : (
           <Figures usage={usage.data} cost={capacity.data?.cost ?? null} f={f} />
         )}
@@ -108,7 +83,7 @@ export function UsagePage() {
         {capacity.isPending ? (
           <Loading />
         ) : capacity.isError ? (
-          <LoadError title={t("The health report could not be loaded.")} retry={() => void capacity.refetch()} />
+          <LoadError title={t("The health report could not be loaded.")} error={capacity.error} retry={() => void capacity.refetch()} />
         ) : (
           <>
             <Budgets budgets={capacity.data.budgets} f={f} />
@@ -129,22 +104,6 @@ function Loading() {
         <Skeleton key={i} className="h-32 w-full" />
       ))}
     </TileGrid>
-  );
-}
-
-function LoadError({ title, retry }: { title: string; retry: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Alert variant="destructive">
-      <AlertCircle />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>
-        <p>{t("Check the connection and try again.")}</p>
-        <Button variant="outline" size="sm" className="mt-2" onClick={retry}>
-          {t("Try again")}
-        </Button>
-      </AlertDescription>
-    </Alert>
   );
 }
 
@@ -317,7 +276,7 @@ export function ExportDialog({ days }: { days: Period }) {
   const [bucket, setBucket] = React.useState<UsageBucket>("day");
   const [by, setBy] = React.useState<UsageGroup>("organisation");
   const [busy, setBusy] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failed, setFailed] = React.useState<unknown>(null);
   // The server refuses hourly rows over a longer range.
   const hourly = days <= USAGE_EXPORT_MAX_DAYS.hour;
   const rows = bucket === "hour" && !hourly ? "day" : bucket;
@@ -325,7 +284,7 @@ export function ExportDialog({ days }: { days: Period }) {
 
   const save = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       await withZone((tz) => {
         const query = new URLSearchParams({ format: "csv", ...(csvSemicolon(lang) ? { separator: "semicolon" } : {}), from: dayInZone(tz, days - 1), tz, bucket: rows, by });
@@ -334,7 +293,7 @@ export function ExportDialog({ days }: { days: Period }) {
       setOpen(false);
     } catch (err) {
       // Stopped because the person changed: nothing failed for them to read.
-      if ((err as Error).name !== "AbortError") setFailed(true);
+      if ((err as Error).name !== "AbortError") setFailed(err);
     } finally {
       setBusy(false);
     }
@@ -345,7 +304,7 @@ export function ExportDialog({ days }: { days: Period }) {
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setFailed(false);
+        if (next) setFailed(null);
       }}
     >
       <DialogTrigger asChild>
@@ -392,13 +351,7 @@ export function ExportDialog({ days }: { days: Period }) {
             </RadioGroup>
           </FieldSet>
         </FieldGroup>
-        {failed ? (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>{t("The file could not be downloaded")}</AlertTitle>
-            <AlertDescription>{t("Check the connection and try again.")}</AlertDescription>
-          </Alert>
-        ) : null}
+        {failed ? <ErrorNotice title={t("The file could not be downloaded")} error={failed} /> : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline">{t("Cancel")}</Button>

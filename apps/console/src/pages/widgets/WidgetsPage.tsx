@@ -2,16 +2,17 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
-import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, Globe, Lock, SquareMousePointer, Users } from "lucide-react";
+import { Globe, Lock, SquareMousePointer, Users } from "lucide-react";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
+import { LoadError } from "../../shell/ErrorNotice";
+import { LongText } from "../../shell/LongText";
 import { PageHeading } from "../../shell/PageHeading";
 import { ClassicConsoleLink } from "../ClassicPage";
 
@@ -35,16 +36,7 @@ export function WidgetsPage() {
           ))}
         </div>
       ) : widgets.isError ? (
-        <Alert variant="destructive">
-          <AlertCircle />
-          <AlertTitle>{t("The widgets could not be loaded")}</AlertTitle>
-          <AlertDescription>
-            <p>{t("Check the connection and try again.")}</p>
-            <Button variant="outline" size="sm" className="mt-2" onClick={() => void widgets.refetch()}>
-              {t("Try again")}
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <LoadError title={t("The widgets could not be loaded")} error={widgets.error} retry={() => void widgets.refetch()} />
       ) : widgets.data.length === 0 ? (
         <Empty variant="outline">
           <EmptyHeader>
@@ -77,7 +69,7 @@ export function WidgetsPage() {
                   <div className="flex gap-2">
                     <dt className="sr-only">{t("Sites")}</dt>
                     <Globe className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <dd className="min-w-0 break-words">
+                    <dd className="min-w-0 wrap-anywhere">
                       <Sites origins={w.allowedOrigins} />
                     </dd>
                   </div>
@@ -149,13 +141,15 @@ function Sites({ origins }: { origins: string[] }) {
     return (
       <ul className="flex flex-col gap-0.5">
         {origins.map((o) => (
-          <li key={o}>{host(o)}</li>
+          <li key={o}>
+            <LongText>{host(o)}</LongText>
+          </li>
         ))}
       </ul>
     );
   return (
     <span>
-      {host(first!)}
+      <LongText>{host(first!)}</LongText>
       {rest.length ? (
         <>
           {" "}

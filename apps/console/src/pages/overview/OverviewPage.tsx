@@ -15,18 +15,17 @@ import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader,
 import { ProgressRing, Sparkline, TrendChart, TrendLegend } from "@m-ai-a/ui/components/chart";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
-import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { ArrowDown, ArrowUp, CircleCheck, Minus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { PageLink, type PageRef } from "../../links";
-import { PERIODS, type Period } from "../../period";
+import type { Period } from "../../period";
 import { ReadinessList, useReadinessList } from "../../readiness/ReadinessList";
 import { api, ApiError } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
+import { PeriodRow } from "../../shell/PeriodRow";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
 import { calendarDay, channelOffText, isOne, pauseText, sentences } from "../../words";
@@ -34,7 +33,7 @@ import { withZone } from "../../zone";
 import { ExportDialog } from "../usage/UsagePage";
 import { alertText } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
-import { SetupCard } from "./SetupCard";
+import { SetupCard, useSetup, type SetupFacts } from "./SetupCard";
 import { TileGrid } from "../../shell/TileGrid";
 import { LongText } from "../../shell/LongText";
 
@@ -66,46 +65,23 @@ export function OverviewPage() {
   // Widgets not ready and tools waiting for approval: none listed when they cannot be read.
   const readiness = useReadinessList(config);
   const mcp = useQuery({ queryKey: key("mcp-servers"), queryFn: ({ signal }) => api<McpServer[]>("/v1/admin/mcp-servers", { signal }), enabled: config });
+  const setup = useSetup(config);
   const updating = overview.isPlaceholderData || capacity.isPlaceholderData;
 
   return (
     <>
       <PageHeading title={t("Overview")} description={t("How your assistants are doing, and what needs a person.")} actions={<ExportDialog days={days} />} />
       <div className="flex flex-col gap-8">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={String(days)}
-            onValueChange={(v) => {
-              // A second click on the chosen period would clear it: the period stays.
-              if (v) void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: Number(v) as Period } });
-            }}
-            aria-label={t("Period")}
-          >
-            {PERIODS.map((d) => (
-              <ToggleGroupItem key={d} value={String(d)}>
-                {t("{0} days", d)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            {updating ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Updating…")}
-              </>
-            ) : null}
-          </p>
-        </div>
+        <PeriodRow days={days} updating={updating} onChange={(d) => void navigate({ to: "/$pageId", params: { pageId: "overview" }, search: { days: d } })} />
 
-        {overview.isPending ? (
-          <Loading />
-        ) : overview.isError ? (
+        {overview.isError ? (
           <ErrorNotice title={t("The overview could not be loaded")} error={overview.error} retry={() => void overview.refetch()} />
+        ) : overview.isPending || setup.waiting ? (
+          <Loading />
         ) : (
           <Body
             overview={overview.data}
+            setup={setup.facts}
             alerts={capacity.data?.alerts ?? null}
             notReady={(readiness.data ?? []).filter((w) => !w.ready)}
             toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
@@ -147,6 +123,7 @@ function Loading() {
 
 interface BodyProps {
   overview: Overview;
+  setup: SetupFacts | null;
   alerts: CapacityAlert[] | null;
   notReady: WidgetReadiness[];
   toApprove: McpServer[];
@@ -154,7 +131,7 @@ interface BodyProps {
   f: Formats;
 }
 
-function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps) {
+function Body({ overview: ov, setup, alerts, notReady, toApprove, days, f }: BodyProps) {
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
   const lines = attentionLines(
@@ -166,7 +143,7 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
   return (
     <div className="flex flex-col gap-4">
       <Welcome overview={ov} lines={lines} days={days} f={f} />
-      {can("config:read") ? <SetupCard /> : null}
+      <SetupCard facts={setup} />
       <Figures overview={ov} days={days} f={f} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         <div className="xl:col-span-3">
@@ -358,10 +335,11 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
         <CardTitle role="heading" aria-level={2}>
           {t("Conversations per day")}
         </CardTitle>
-        <CardAction>
+        {/* Under the name where they have no room side by side. */}
+        <CardAction className="@max-3xs/card-header:col-span-full @max-3xs/card-header:row-span-1 @max-3xs/card-header:row-start-auto @max-3xs/card-header:justify-self-start">
           <Badge variant="neutral">{t("Last {0} days", daily.length)}</Badge>
         </CardAction>
-        {total ? <TrendLegend series={series} /> : null}
+        {total ? <TrendLegend series={series} className="@max-3xs/card-header:col-span-full" /> : null}
       </CardHeader>
       <CardContent>
         {total ? (

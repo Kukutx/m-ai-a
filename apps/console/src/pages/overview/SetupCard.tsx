@@ -71,23 +71,33 @@ export function whole(text: string): ReactNode[] {
   );
 }
 
-export function SetupCard() {
-  const { t } = useI18n();
+/**
+ * What the card needs: the same reads as the pages they come from (one cache). `waiting`: until all have answered or one
+ * failed; the page shows its figures only then, or the card would arrive above them and push them down.
+ */
+export function useSetup(enabled: boolean): { facts: SetupFacts | null; waiting: boolean } {
   const key = useQueryKey();
-  const { can } = useSession();
-  // The same reads as the pages they come from (one cache): nothing is shown until all have answered, and nothing
-  // when one fails, as in the classic console.
-  const [models, sources, assistants, widgets, usage30] = useQueries({
+  const reads = useQueries({
     queries: [
-      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }) },
-      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }) },
-      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) },
-      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) },
-      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }) },
+      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }), enabled },
+      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }), enabled },
+      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }), enabled },
+      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }), enabled },
+      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }), enabled },
     ],
   });
-  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return null;
-  const { steps, quick } = setupSteps({ models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data });
+  const [models, sources, assistants, widgets, usage30] = reads;
+  const failed = reads.some((r) => r.failureCount > 0 || r.isError);
+  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return { facts: null, waiting: enabled && !failed };
+  return { facts: { models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data }, waiting: false };
+}
+
+/** Nothing is shown until all its reads have answered, and nothing when one fails, as in the classic console. */
+export function SetupCard({ facts }: { facts: SetupFacts | null }) {
+  const { t } = useI18n();
+  const { can } = useSession();
+  if (!facts) return null;
+  const { steps, quick } = setupSteps(facts);
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
   return (

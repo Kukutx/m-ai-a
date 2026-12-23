@@ -38,6 +38,17 @@
 - **The new console (preview): a conversation with a file attached no longer scrolls sideways on a phone** with large
   text, its edge cut off. The file's name is whole in its button, on as many lines as it needs, on every screen.
 - **The new console (preview): «Advanced settings» and «Model types» answer a finger over 44 px** on a touch screen.
+- **The new console (preview): on a small phone (360 px) with large text nothing passes the page's edge any more.** The
+  period of Overview and Usage is a list of choices there, the days of Overview's chart stand under its name, Insights'
+  figures are one to a row, and a widget's address goes on under itself.
+- **The new console (preview): Overview's figures no longer jump down when «Getting started» appears above them.** They
+  come together, and the figures alone when the first steps cannot be read.
+- **The new console (preview): in Insights the bars of the most asked questions are all as long,** with their count and
+  their menu on one line, on every screen; the period is as wide as the site's filter beside it.
+- **The new console (preview): a page that could not be read says why, with the server's words folded, in Usage, Widgets
+  and Settings too,** as in the others. They said «Check the connection» whatever had happened.
+- **The new console (preview): in the provider's pages the bars of today's use are all as long, a customer's four figures
+  stand on one line,** and in the customers' cards the use stands beside the activity or under it, alike in every card.
 
 ## Per i clienti
 
@@ -63,3 +74,11 @@
   cestino,** senza una riga vuota sopra, e il segno di «nuova scheda» sta dopo la sua ultima parola.
 - **Nuova console (anteprima): sul telefono con il testo ingrandito ogni parola resta intera e nel suo riquadro,** e con il
   telefono in orizzontale nella finestra delle risposte verificate ricerca e pulsanti stanno su una riga e l'elenco si vede.
+- **Nuova console (anteprima): su un telefono piccolo con il testo ingrandito in Panoramica e in Consumi il periodo si
+  sceglie da un elenco,** e non esce più dal bordo della pagina.
+- **Nuova console (anteprima): in Panoramica i numeri non si spostano più verso il basso quando compaiono i «Primi
+  passi».** Arrivano insieme.
+- **Nuova console (anteprima): in Analisi le barre delle domande più frequenti sono tutte lunghe uguali,** così si
+  confrontano a colpo d'occhio.
+- **Nuova console (anteprima): in Consumi, Widget e Impostazioni, quando la pagina non si carica, si legge il motivo,** come
+  nelle altre pagine, e non più sempre «Controlla la connessione».

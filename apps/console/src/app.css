@@ -79,6 +79,13 @@
   }
 }
 
+/* narrow-period: a page too narrow for its period's three buttons side by side (a small phone with large text), PeriodRow.tsx. */
+@custom-variant narrow-period {
+  @container period (width < 17rem) {
+    @slot;
+  }
+}
+
 /* narrow-figure: a figure where a long word («dall'assistente») leaves no room for its «?» after it: two to a row on a
    phone with large text. It goes to the top right. */
 @custom-variant narrow-figure {

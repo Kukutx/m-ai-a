@@ -286,6 +286,13 @@ beside the actions and as wide as the row below them; a line that would wrap mor
 lists of questions share one row: the question across, then a line with the date, the count and the actions at its end; in
 a wide list the actions stand beside the question.
 
+**What is the same is drawn by one piece.** A page or a part that could not be read is `LoadError`, a refused action
+`ErrorNotice` (`apps/console/src/shell/ErrorNotice.tsx`): the sentence for that error, the server's words folded, and Try
+again. The period of a page with figures is `PeriodRow`: its buttons, or a list of choices where they have no room side
+by side. In a list with bars every bar starts and ends at the same place, so their lengths compare: the figure beside
+one has its own column, or a fixed room (`BudgetShare`). A part above others comes with them, not after them: what
+would push the page down is waited for (Overview's first steps, `useSetup`), or keeps its place.
+
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
 Where the place can be narrower than the two together (a figure, a narrow row, a phone with the text at 200 %) the words

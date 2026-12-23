@@ -1,7 +1,7 @@
 // The new console in Italian (its longest words) on the screens people work on: a phone upright and held sideways, with
 // the text at 100 % and 125 %, and a laptop's window. No word runs past the inner margin of what holds it, and a window on
 // a low screen keeps its room for what it was opened for.
-import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -107,6 +107,24 @@ const past = (area) =>
           if (over > 0.5) out.push(`«${word}» ${Math.round(over * 10) / 10} px past its edge`);
         }
       }
+    }
+    return out;
+  });
+
+/** The words of `area` that run past its own inner edge, with how far. */
+const beyond = (area) =>
+  area.evaluate((area) => {
+    const out = [];
+    const style = getComputedStyle(area);
+    const right = area.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+    const texts = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (texts.nextNode()) {
+      const node = texts.currentNode;
+      if (!node.data.trim() || node.parentElement.closest(".sr-only") || !node.parentElement.checkVisibility()) continue;
+      range.selectNodeContents(node);
+      const over = Math.max(...[...range.getClientRects()].map((r) => r.right)) - right;
+      if (over > 0.5) out.push(`«${node.data.trim()}» ${Math.round(over * 10) / 10} px past`);
     }
     return out;
   });
@@ -532,6 +550,104 @@ for (const [width, height] of [
     const foot = await dialog.locator("[data-slot=dialog-footer]").boundingBox();
     expect(chosen.y).toBeGreaterThan((await dialog.boundingBox()).y);
     expect(chosen.y + chosen.height).toBeLessThan(foot.y);
+  });
+
+test("360 × 780, text at 125 %: the period of Overview and Usage stays inside the page, a list of choices where its buttons do not fit", async ({ page }) => {
+  await busyOverview(page);
+  await open(page, "/console/overview", { width: 360, height: 780, text: 1.25 });
+  const list = page.locator("main").getByRole("combobox", { name: "Periodo" });
+  const buttons = page.locator("main").getByRole("radio", { name: "30 giorni" });
+  for (const [path, title] of [["overview", "Panoramica"], ["usage", "Consumi"]]) {
+    await page.evaluate((to) => history.pushState({}, "", to), `/console/${path}`);
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(list).toBeVisible();
+    await expect(buttons).toBeHidden();
+    const [box, all] = [await list.boundingBox(), await page.locator("main [data-slot=card]").first().boundingBox()];
+    expect(box.x + box.width, path).toBeLessThanOrEqual(all.x + all.width + 0.5);
+    await list.selectOption({ label: "Ultimi 90 giorni" });
+    await expect(page).toHaveURL(new RegExp(`/${path}\\?days=90$`));
+    await expect(list).toHaveValue("90");
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(buttons).toBeVisible();
+  await expect(list).toBeHidden();
+});
+
+for (const width of [360, 390])
+  test(`${width} px, text at 125 %: the chart's name and its period stay inside the card`, async ({ page }) => {
+    await busyOverview(page);
+    await open(page, "/console/overview", { width, height: 800, text: 1.25 });
+    const header = page.locator("main [data-slot=card-header]").filter({ has: page.getByRole("heading", { name: "Conversazioni al giorno" }) });
+    await expect(header.locator("[data-slot=badge]")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await beyond(header)).toEqual([]);
+    // One under the other, all from the same edge.
+    const lefts = await header.evaluate((h) => [...h.children].map((c) => Math.round(c.getBoundingClientRect().left)));
+    expect(new Set(lefts).size, JSON.stringify(lefts)).toBe(1);
+  });
+
+test("360 × 780, text at 125 %: a widget's address stays inside its card and breaks after a sign", async ({ page }) => {
+  const widget = (id, name, origins) => ({ id, name, assistantId: "ast_small", allowedOrigins: origins, access: "public", paused: false });
+  await page.route(/\/v1\/admin\/widgets(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: [widget("wgt_small", "Sportello telematico dell'edilizia privata", ["https://sportello-telematico.comune.example.it", "https://www.example.org"])] }) : route.fallback()));
+  await open(page, "/console/widgets", { width: 360, height: 780, text: 1.25 });
+  const card = page.getByRole("list", { name: "Widget" }).getByRole("listitem").first();
+  await expect(card).toContainText("sportello-telematico.comune.example.it");
+  await page.evaluate(() => document.fonts.ready);
+  expect(await beyond(card)).toEqual([]);
+  expect(await midWord(card)).toEqual([]);
+});
+
+test("360 × 780, text at 125 %: Insights' figures hold their words", async ({ page }) => {
+  await open(page, "/console/insights", { width: 360, height: 780, text: 1.25 });
+  const figures = page.getByRole("region", { name: "I dati del periodo" });
+  await expect(figures.getByText("Soddisfazione")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await past(figures)).toEqual([]);
+});
+
+for (const [width, height] of [
+  [950, 700],
+  [1526, 780],
+])
+  test(`${width} px, text at 125 %: Insights' period and its one filter are as wide as each other`, async ({ page }) => {
+    const widget = (id, name) => ({ id, name, assistantId: "ast_small", allowedOrigins: [], access: "public", paused: false });
+    await page.route(/\/v1\/admin\/widgets(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: [widget("wgt_small_1", "Sito istituzionale"), widget("wgt_small_2", "Sportello telematico")] }) : route.fallback()));
+    await page.route(/\/v1\/admin\/assistants(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: [{ id: "ast_small", name: "Assistente" }] }) : route.fallback()));
+    await open(page, "/console/insights", { width, height, text: 1.25 });
+    const site = page.getByRole("combobox", { name: "Sito" });
+    await expect(site).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Assistente" })).toHaveCount(0);
+    const [a, b] = [await page.getByRole("combobox", { name: "Periodo" }).boundingBox(), await site.boundingBox()];
+    expect(Math.abs(a.y - b.y)).toBeLessThan(1);
+    expect(Math.abs(a.width - b.width), `${a.width} and ${b.width}`).toBeLessThan(1);
+  });
+
+test("Overview's figures come with the first steps above them, which never push them down", async ({ page }) => {
+  // One of the steps' reads answers late; a step is still to do, whatever this database holds.
+  await page.route(/\/v1\/admin\/models(\?|$)/, (route) => route.fulfill({ json: [] }));
+  await page.route(/\/v1\/admin\/usage\?days=30$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 1_500));
+    await route.fulfill({ json: { runs: 0 } });
+  });
+  await open(page, "/console/overview", { width: 1366, height: 700, text: 1 });
+  await expect(page.getByRole("region", { name: "I dati del periodo" })).toBeVisible();
+  expect(await page.getByRole("heading", { name: /^Primi passi/ }).isVisible()).toBe(true);
+});
+
+for (const [id, read, title] of [
+  ["usage", /\/v1\/admin\/usage\?/, "Non è stato possibile caricare i consumi"],
+  ["widgets", /\/v1\/admin\/widgets(\?|$)/, "Non è stato possibile caricare i widget"],
+  ["settings", /\/v1\/admin\/settings(\?|$)/, "Non è stato possibile caricare le impostazioni"],
+])
+  test(`${id}: a page that cannot be read says why as the others do, with the server's words folded`, async ({ page }) => {
+    allowConsoleError(page, /status of 503/);
+    await page.route(read, (route) => (route.request().method() === "GET" ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "database is starting" } } }) : route.fallback()));
+    await open(page, `/console/${id}`, { width: 1366, height: 700, text: 1 });
+    const alert = page.getByRole("alert").filter({ hasText: title });
+    await expect(alert).toContainText("(errore 503)", { timeout: 15_000 });
+    await expect(alert.getByRole("button", { name: "Riprova" })).toBeVisible();
+    await alert.getByText("Dettagli tecnici").click();
+    await expect(alert.getByText("database is starting")).toBeVisible();
   });
 
 test.describe("a finger", () => {
