@@ -2,6 +2,352 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.57
+
+### Before you upgrade
+
+- **The new console signs in only over https in production.** With `CONSOLE_PREVIEW=platform` or `true`, and `NODE_ENV=production`, its sign-in needs an `https` `PUBLIC_BASE_URL` (or this machine's own address). On plain `http` it is refused (`403 https_required`), and the server says so in its log at start. The classic console is not affected.
+- **Operators reload the new console.** A tab of the new console left open during the upgrade cannot sign in or enter a customer's console until it is loaded again: save what is being written first, then reload every open tab and sign in again. There is no migration, and going back to the previous version loses nothing: people sign in again there.
+- **The readiness check's data protection review is an item for later.** With the default `READINESS_PRIVACY_REVIEW=advice` it moves to a group of its own at the end of the list, *When you sign the contract*. It is no longer counted among the open items, in both consoles and in the API's counts, and it is confirmed once: a later change of a setting no longer opens it again. The confirmation says that something in the chat has changed since, and **Update the confirmation…** gives it again in place, starting from its note. An installation with `READINESS_PRIVACY_REVIEW=block` keeps the earlier behaviour: the item blocks, counts and opens again.
+- **A new action that writes asks the visitor first, unless told otherwise.** `POST /v1/admin/actions` without `confirm` now follows the method: POST, PUT, PATCH and DELETE ask, GET does not. A script that creates a POST action meant to run without asking (one that only reads, say) sends `confirm: false`. Actions already saved keep their setting.
+  - On a channel (WhatsApp, Telegram and the like) nobody can be asked, so an action that asks is never performed there: one meant to run on a channel needs `confirm: false`.
+  - Changing the method of a saved action from GET to one that writes, without `confirm` in the same save, makes it ask.
+- **An action that only reads with POST counts as one that writes.** There is no setting yet that says otherwise. When it gets no answer in time, its outcome is now «not known»: the model does not call it again in the same answer, where before it could. Once it was done, «Try again» after an answer cut short does not call it again either and has no result to show: the visitor asks in other words; after a finished answer, the same words sent again ask the visitor first. Use GET where the other system offers it.
+- **Going back to 1.0.56 loses nothing.** Actions keep the setting they were saved with. 1.0.56 does not read the outcome kept with an answer's steps: it shows an unknown one as failed, and may call an action again after a time-out, as before.
+- **While servers of 1.0.56 and 1.0.57 run side by side,** what the fixes below say of repeated actions and of answers cut short holds only for what 1.0.57 servers answer and end: update every server in one go, or in quiet hours, when an assistant has actions that write.
+
+### New
+
+- **Inside a customer's console, a reload stays inside.** Entering a customer's console from the provider's console no longer gives the page a token: the tab names its support session, which counts only beside the operator's own session in that browser. `POST /v1/platform/tenants/{id}/enter` and `POST /v1/platform/support-grants/{id}/enter` answer `session` to every operator, and `token` only to one whose own session is in `Authorization`, as before.
+- **An operator who signs in to the classic console is at the customers at once.** Where the new console is served, a sign-in of the provider's staff at `/admin/` moves to the provider's console by itself, without a second one. `/admin/#/account` and the other pages of the classic console they may open still open there, and its menu has **Customers**. With single sign-on, or a passkey as the only second factor, the operator stays in the classic console for now, and **Customers** opens the provider's console in another tab, with a sign-in of its own: the entry says so. Nothing changes for customers. `GET /v1/admin/me` has `providerConsole` for an operator there (`this-sign-in` or `own-sign-in`).
+- **The side menu can be narrowed, widened and folded away (classic console, windows of 901 px and more).** Its edge is dragged from 210 to 320 px, and in a window under 1280 px to a quarter of it, never to less than the usual width. A menu nobody has pulled is as wide as before, whatever the size of the text. The two limits grow with the text, the smallest up to the usual width: with text of 118 % and more the menu is widened or folded, not narrowed. Pulled well under the smallest width the menu folds to a rail of its icons, 60 px wide, and pulled out it opens again. While it closes the edge goes over the menu like a curtain and the words fade. A double click on the edge gives the usual width back. On a touch screen the edge is taken from more of the blank beside it, over no entry and no control of the page, and the button and the rail's icons are 44 px wide. What a narrower menu gives goes to the page while the edge is still held, also in a window under 1600 px, where the page has a largest width. Escape gives a drag up. At every width under the usual one each entry is one line and stays at its height in the menu: there the number of waiting requests stands on the Inbox's icon, and the brand and the account card keep their lines, ending in «…». Under 901 px the menu is the phone's drawer, as before.
+- **Folding needs no dragging:** a button beside «Help» folds the menu and opens it again. The edge is a separator for the keyboard and for screen readers: arrows, Home and End set the width, Enter folds and opens.
+- **On the rail** each entry keeps its height and its name, which shows beside the icon after a moment under the pointer, at once on the next one and with the keyboard; the number of waiting requests stands on the Inbox's icon, a line stands for each group's title, and who is away sees a mark on their picture. The account's menu opens beside the rail and says whose it is.
+- **The choice stays in the browser** (`m-ai-a-admin-side`) and is there before the page paints: nothing jumps when the console opens or from page to page. Folding takes 180 ms, none for a person who asked for less motion.
+- **The new console's menu does the same**, in windows of 1024 px and more, in its provider area too: the same edge, button, keys and rail, and one choice for both consoles. An entry that opens the classic console says so beside its icon on the rail, and in a narrow menu in its tip alone.
+- **Readiness check: actions that may change data ask first.** An item of advice names the assistant's actions that write and run without asking, and on a channel, those that ask and are therefore never performed there. Each list can be confirmed as it is; it opens again when an action joins it.
+
+### Changed
+
+- **Provider console: signing in leads to the customers.** An operator who signs in to the new console, at any of its
+  addresses, is at the list of customers. Without an authenticator app, its set-up comes first, in the same console:
+  the password again, the QR code, a code, the recovery codes, then the customers. Before, the platform's pages stayed
+  closed until the app had been set up in the classic console.
+- **Provider console: an operator's link opens it.** The invitation, a new link or a password reset sent by an
+  administrator, and the command line's `password-link`, open the new console for the provider's operators where it is
+  served to them (`CONSOLE_PREVIEW` `platform` or `true`): from the link to the customers without the classic console. A
+  reset asked for on a sign-in page opens the console it was asked from, now with `platform` too. Everyone else's links,
+  and every link with `false`, open the classic console, as before; links sent before the update still work.
+- **New console: the sign-in looks and works like the classic one.** The same panel, words, fields with their icons,
+  "Show" inside the password field, and the admin key under "Other ways to sign in"; the same steps after the password:
+  the code or a passkey, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
+  and after too many wrong codes the step stays, says why, and offers the way back. The admin key, single sign-on and the
+  choice of the organization have the same words, places and icons too; without an installation's logo the product's mark
+  heads the texts in both. A test compares the two pages.
+- **New console: an empty field at the sign-in is marked in the page's language.** The browser's own bubble spoke the
+  browser's language and hid when the page scrolled; now the line stands under the field, as in the classic console. A
+  server that is busy or cannot be reached is told in the same words in both.
+- **Sign-in, both consoles: the field to correct is marked.** After a wrong password, and after a wrong code while the
+  authenticator app is set up, its field is outlined in red and has the focus, as at the code step. In the classic
+  console's set-up a refused code is now said above the field, and a long button wraps instead of leaving the card.
+  "Later (due by …)" says in fewer words until when the set-up can wait.
+- **New console: signing in with a passkey.** The code step offers "Use a passkey" under the code, and first where the
+  account has no authenticator app, as the classic console does; it asked such an account for a recovery code. A passkey
+  that is refused is now said as such in both consoles, not as a wrong code.
+- **Sign-in page, both consoles: a plain panel for the picture beside the form.** The panel is one light tint of the
+  theme's colour, as tall as the form's card, with the picture centred in it and larger. The background picture no longer
+  shows behind it: it fills the panel only when no picture is set.
+- **Provider console: cards or list, chosen beside the title.** The choice stood alone on a row under the filters on a
+  1366-pixel screen. In the list, "Last activity" takes two short lines instead of five: when the last conversation was,
+  and when somebody last signed in.
+- **Sign-in code step, both consoles: the account's address is whole.** A long one was cut with dots; it now goes on
+  under itself.
+- **Provider console: the filters have their names, and no half of the board is empty.** "State" and "Management" stand
+  before their choices at every width; both began with an unexplained "All". A column no customer is in is not drawn, and
+  the other takes the whole width with its cards from the left. The bar is the one of Conversations and Insights: on a
+  phone the filters unfold with their names above them, and folded again, each one that is on is a chip that takes it off.
+- **Provider console: wide screens are used.** From 1600 pixels its pages take the width the other pages take, with short
+  cards side by side, and its tables are as wide as the page, the room shared among their columns.
+- **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address.
+- **Provider console: one name for each platform role.** "Platform owner" is now "Provider administrator", the name the
+  customers already read on their Settings page.
+- **Signing out ends every tab.** Signing out of the new console in one tab signs out the others at once, and closes the customers' consoles the operator had open. Signing in again in one tab brings the others along, also with a sign-in that moves over from the classic console; if it is someone else, they start afresh. The classic console's own sign-in is separate, the one **My account** of the provider's console opens with included: sign out there too.
+- **The sign-in steps answer a session instead of a token to the new console.** `POST /auth/password` and the steps after it, called with the console's header (`x-m-ai-a-console: 1`) where the new console is served, set the session's cookie and answer `session` without `token`. Without the header they answer as before.
+- The way back to the new console, for who came from it, has a line of its own under «Help», where the button that folds the menu now stands.
+- **The console says what a switch does, not whom to ask first.** The texts of the AI models page, the Overview's alerts and the readiness check no longer send people to a data protection officer before they use a feature. They say what the switch does and where the data go, with at most one reminder to say so in the privacy notice.
+- **AI models: where a provider processes the data reads as a fact.** The line under **Provider** for a model outside the EU, and the one under **Approved for confidential data**, are plain text instead of an amber warning.
+- **API: `later` on a readiness item.** `GET /v1/admin/widgets/{id}/readiness` and `GET /v1/admin/readiness` mark the review with `later: true`. Such an item is last, is not in the counts of open items, and once confirmed stays `confirmed`, also with `confirmation.outdated: true`: it then carries its `fingerprint`, and `POST …/readiness/confirm` accepts it and replaces who, when and the note. A confirmation from before 1.0.43, which does not say what it covered, reads `outdated: false` on such an item.
+- **Readiness list: a confirmation's note stands on its own line.** It is no longer run together with the console's own sentence, and in the new console a long web address in it wraps on a phone.
+- **Readiness check: a note someone else saved meanwhile is shown before it is replaced.** When an item changed while the confirmation dialog was open, the dialog shows it again; where confirming would replace a colleague's note saved in the meantime, that note is there too, with who and when, in both consoles. If a colleague has already confirmed the same item, nothing is replaced and the dialog says that the item is not open any more.
+- **Guides: what to write in the privacy notice is in one place.** The privacy guide has a section with a sentence to paste for each feature that sends or keeps data (attachments, voice input, contacts left, replies by e-mail, webhooks, actions, channels, search services, a model outside the EU…) and the example text; the other guides point to it. *Who receives data* now also lists the messaging services of the channels, a partner's gateway included, the web search for official websites, Normattiva and the official websites that are opened, and the browser's notification service; it says what each kind of webhook event carries.
+- **Authenticator apps and passkeys name the console as its pages do.** The entry in the app is the console's own name
+  (its brand, else the sign-in page's, else the product's) with the organization and the e-mail; before, without a brand,
+  it was the organization's name twice. The entries people have already keep their name and go on working: to get the new
+  one, set the app up again in *My account* and delete the old entry, or rename the entry in the app.
+- **With the console in front, a new request is said on every page, not only as a number in the menu.** For a person whose notifications are on for this device, a short message at the bottom says «New request» and the channel's name, or «New message in a request» for one they handle, with a button that opens it; several within a few seconds make one, with their number («3 new requests»). In the Inbox the lists show it, as before. With notifications off nothing changes: the number in the menu, and the sound when on.
+- **The texts about notifications say «this device», no longer «this computer»**, as they can be on for a phone too; the button says **Turn on notifications**.
+- **A step nobody can vouch for says «outcome not known».** In an answer's details, both consoles showed «failed» for a call that may have been done. They now say that its outcome is not known and to check in the other system before repeating it. Clients read it in `tool.completed` as `outcome: "unknown"`; `isError` stays true beside it, so a client that does not know the field works as before.
+- **On a messaging channel, anything else next to a Yes to the erasure keeps the person's data, and they are asked again.** A person who asks for the erasure by chat command confirms it with an option. When they also wrote, sent or pressed something else after it, before the erasure was done, nothing is erased, and one line says so at once. What they wrote is answered as usual, then the question comes again with its two options, as the last message of the chat, on every channel. The words are not read for this, so it holds in every language. A message that is only a no, sent after the Yes, is an answer: one line, and no new question. During the update, while servers of 1.0.56 still run, and after going back to 1.0.56, a question that is still to come goes out without its options: whoever gets it writes the command again.
+- **A Yes to a question about erasing that is no longer the chat's last one with options, or older than 10 minutes, says why it did nothing.** One line says that nothing was deleted, and the question comes again. A Yes to that one erases.
+- **Nobody who has just written is asked to write again.** The message that asks a person to write again is withdrawn when they write while it waits for its turn to go.
+- **The new console (preview): a row's actions are icons, at every size of screen.** In Conversations, Insights,
+  Knowledge, a conversation's messages, the verified answers and the documents each row had one or two outlined buttons
+  with their words, which filled the row on a computer and wrapped on a phone. What people do most is now an icon at the
+  end of the row, with its name under the pointer, on the keyboard's focus and for a screen reader; the rest is behind
+  «⋯», each with its icon and its word, a delete last and apart. On a phone or a tablet, where nothing says an icon's
+  name, only an icon that is clear alone (edit, sync, upload, delete, the eye of «Vedi la risposta») stays outside, one
+  a row, and «⋯» has every action in words. «Aggiorna ora» cannot be pressed while an update runs, and says so under the
+  pointer, in the menu and to a screen reader. What was just done is said in the row and is no longer in its menu. One
+  action has one icon everywhere: adding to a test set is a list with a plus, no longer a flask, and reactivating a
+  customer the power sign, no longer the triangle of «Test». The room this leaves stays empty. «Domande più frequenti»
+  says in one line what its button does, a question already answered says so in words with a tick, and a page's main
+  button, a window's buttons and «Approva» keep their words.
+- **The new console (preview): a row's second line stands close under its name,** however tall the actions beside them, and
+  has the row's whole width where it would wrap more for them; a date and its time part only where the line is narrower
+  than the two together, and then before the time. In a conversation a message's actions stand at the end of its first
+  line, the eye beside «Corretta il…». Insights' three lists of questions read alike: the question across the row, under
+  it its date and how often it was asked; in a wide list the actions take half of the row at most.
+- **The widget's test page opens from «Apri la prova»** in the classic console's Italian menu: it was «Prova», the word of
+  what runs a test in the page. The texts and the guide that send there say the same.
+- **The new console (preview): what floats over the page is lighter.** A tooltip was a dark chip and a menu a flat card.
+  Both are now on the panel's colour with the page showing through a little, blurred, with a thin edge and a soft shadow, in
+  light and dark and in every theme. Their text keeps 4.5:1 over anything behind them, and they are solid for a person
+  who asks for less transparency, more contrast or a contrast theme, and where the browser cannot blur. «Aiuto» in the bar
+  at the top and its panel's «Chiudi» say their names in the same tooltip. A menu cut by
+  the screen shows a shade where more of it is hidden.
+- **The new console (preview): 44 px for a finger.** On a touch screen buttons with words, fields, lists to choose from and
+  toggles are 44 px tall, at every text size (no taller with larger text, never lower than the control itself); a button
+  without words keeps its look and answers over 44 × 44 px; a tick box, a radio or a switch answers over its whole row.
+  With a mouse nothing changes.
+- **The new console (preview), Conversations on a phone: «Esporta» and an answer's details take the whole screen,** as
+  every other window with a form or a list.
+- **The keyword search puts first the page that holds the question, not the one that repeats a word of it.** Two words
+  such as "library hours" could give a page that says "hours" many times, or a long text full of articles, before the
+  library's own page. Passages are now ordered by how much of the question they hold: what it is about counts in full,
+  what it asks of it (hours, cost, documents…) half, words without a topic nothing, and a word in the page's title
+  twice. A word is also searched in its other number ("orario" and "orari"). In every language; nothing to configure and
+  nothing indexed again ([knowledge guide](docs/knowledge.md)).
+  - A page that shares only words without a topic with the question is no longer found. In a question of several words,
+    the other number of one of them is not enough: the words of "tassa di soggiorno" (tourist tax) do not find "Tasse
+    universitarie" (university fees). A question of one word finds its other number: "tassa" finds that page.
+  - A verified answer goes before a page for its question's words only when more than half of its question is asked: "Is
+    the old town permit valid for motorbikes?" no longer answers "old town permit" in the page's place.
+- **On a phone the list and an open request have the screen's width.** No frame in a frame: the cards start where the page's
+  title does, the messages run from edge to edge, and the bell and «Filters» end where the cards end.
+- **A view with no request says so near the top, without a search and filters over nothing.** Both come back with the first
+  request, and nothing else moves then: the notices stand over the list's title. Beside it, the empty column of the
+  conversation says what to do near the top too.
+- **The offer of alerts is one line** («Alerts for new requests», «Turn on», ×) in place of a paragraph and a wide button;
+  what alerts do is said in the dialog behind the bell. The line about closed hours is short too, the whole of it in its
+  tip. The × of the offer is 44 px wide on a phone.
+- **On a touch screen the rows have no tick boxes until «Select», beside the bell, asks for them.** Then a tap anywhere on a
+  row ticks it, and × ends it; no row moves or changes its height. With a mouse the boxes show as before.
+- **No row of the list ends in empty room.** The rows keep one height, so none grows when a request is taken over: with a
+  short text the channel's line stands at the row's end, and with one channel only the text in its middle.
+- **Rows with the same title also say who asked**, before the reason, for people signed in to the website.
+- **A new message does not take the conversation away from whoever is reading further up.** The place read stays, and a
+  button over the reply box says how many messages came («1 new message ↓») and leads to the first of them. At the newest
+  message the conversation goes on following it, and one's own reply is always brought in sight.
+- **«Take over» and «Hand back» share one place of one width**, so taking a request over moves no other button and gives
+  the buttons no other row, at any window width and with the installation's frame on. In a narrow conversation the button
+  reads «Hand back»; its tip and its name for screen readers stay «Hand back to assistant».
+- **A row of the list names who handles the request before its last message**, on the same line, in place of a line of its
+  own: taking a request over changes no row's height, and a short title leaves no gap above its text.
+- **«Filters» opens over the list** instead of pushing it down. It closes with Esc, with «Filters» or with a press outside.
+- **An empty view says whose requests it is about.** With one's own groups chosen, «In progress», «Assigned to me» and
+  «Resolved» say that nobody waits there for one's groups, and offer all of them.
+- **Files and pages: long texts read faster.** API sources and the law site's articles too.
+- **Files and pages are read apart from the server, with a time limit.** It is the one PDF and Word files already had: 30 seconds for a visitor's file, 3 minutes for knowledge; a text over it is refused with the same message («the file took too long to read»). No size limit changes. Reading takes up to 1 GiB of heap. Nothing to set.
+- **A Markdown file whose front matter leaves the title empty** (nothing after `title:`, or only quotes) gets its title from its first heading, or its name, as a file without that line does.
+- **Checking a contact's e-mail address takes the same short time however long the text is.** The support contact of the
+  console and the contacts of the installation's provider accept and refuse what they did before.
+- **Channel adapters: a field required only with some settings says so as data**, `neededWith: { field, value }` (any
+  value when `value` is absent) beside `onlyWith`, in the fields the API lists for each provider: the server counts it
+  as missing, and the console as the form is typed. It replaces an adapter's `requiredFor` (WhatsApp's app secret,
+  header name and template language).
+- **The console on a phone gives the width to the words.** On a screen of 760 px or less, on every page, list and window:
+  a page starts at its title (the line with its group's name above it is gone there); cards and windows have the same
+  16 px at the sides at any text size, and a group inside them is a line with its name instead of a second frame, so a
+  text has about 80 % of a 360 px screen where it had 70 to 74 %. Notices keep their colour and their text its width.
+- **The widget's and the assistant's settings on a phone: the categories are a menu under one button**, as the Inbox's
+  views, in place of a row that showed two of six. The button says the category shown and the mark of any with changes
+  not saved or a value to correct; a refused save still opens the right one. A category opens at its title.
+- **The notice of a new version on a phone is as low as its words**: the icon beside them, «What's new» after the last
+  one, × in the corner.
+- **Overview on a phone: a step of «Getting started» is pressed anywhere on its row.** The empty circle says it is to do;
+  the badge that repeated it stays for screen readers.
+- **Tests: three tests of the messaging channels** look at what is still to be sent once the server is done with the chat, so
+  they no longer fail now and then on a busy machine. Nothing changes in the product.
+- **Tests: an answer stopped while its conversation is deleted** waits for each step before the next one, so the test no
+  longer fails now and then on a busy machine. Nothing changes in the product.
+
+### Fixes
+
+- **Provider console: a refused code is told as such.** Changing a customer's management, entering its console, suspending
+  or deleting it and recovering its access answered a wrong code with "Your role does not allow this", and so a right
+  code just used to sign in. The dialog now says whether the code is wrong or was already used, at its field, in view and
+  with the focus in it; a code used a moment ago is refused before anything is sent. Only a missing right speaks of the
+  role. On a phone the message stood behind the buttons. In the API a refused code keeps `403 step_up` and adds `cause`
+  (`code_wrong`, `code_used`); the limit of 10 checks in 15 minutes answers `429` with `code_limit`.
+- **Provider console: an operator's invitation names the console.** Its page, the operators' e-mails and the
+  authenticator app said "Platform operators", in English everywhere; until the provider's organization has a name of its
+  own, they now give the console's: the sign-in page's name, else the product's.
+- **New console: a busy server is called busy.** A 503 or 508 from a proxy in front of the server read as a server that
+  cannot be reached; it now has the classic console's words.
+- **New console, sign-in: with more than one organization the choice has the focus.** It could stay in the password.
+- **New console: a wrong code while adding the authenticator app no longer ends the session.** The step stays open and
+  says what is wrong. It warns before the last code the account may try, then says that the account has to wait; before,
+  it blamed the network. In the API a wrong code at `POST /v1/admin/me/totp/confirm` adds `checksLeft`.
+- **Provider console: the customers no longer move while a search or a filter runs.** A line that came and went above the
+  list pushed it down and back; the sign that turns is now in the search field.
+- **Provider console: nothing goes past the screen on a phone with large text.** With the browser's text at 200 % the
+  board and a customer's page went sideways.
+- **New console: a part of it that does not download no longer leaves an empty screen.** A file the server refuses is
+  asked for once more by itself; if it does not come then either, the page says so with a button to reload, and never
+  reloads by itself.
+- **Classic sign-in on a phone: the page no longer zooms in when a field is touched.** The fields' text is 16 pixels on
+  touch screens.
+- **New console, Getting started: the state of each step no longer touches the step's title.** It stood four pixels from
+  it; it now has the distance of the other lists.
+- **Provider console on a phone: the first customer is on the first screen.** Search stays in view, the filters open
+  with their button, which says how many are on. The bar at the top says "Provider console" whole, at any text size, and
+  the page no longer repeats it; it was cut there and written again under it.
+- **Operators can change their own sign-in.** In the classic console, **My account** told the provider's staff that they were signed in with an admin key, their menu did not have it, and after a session that ended they were asked for a key. It was so since 1.0.55. They now change their password and second factor, make new recovery codes and end their other sessions there; **My account** of the provider's console opens that page, and says before the click that it may ask to sign in again. An admin key, which has no account, reads the same sentence as before.
+- **Classic console: a refused code says why.** Where a code of the authenticator app confirms an action, and in **My
+  account**, a right code that had just been used was called wrong. The console now says that it was already used and to
+  wait for the next one; after too many checks in a short time it says to wait a few minutes.
+- **Closing the recovery codes asks first.** They are shown once: in the classic console, closing their window in **My
+  account** now asks first, until **I have saved them** is ticked. In both consoles a sign-in in another tab does not take
+  them off the page.
+- **New console: a sign-in that is left stays left.** After **Change account** or **Back to sign-in**, an answer still on
+  its way signs nobody in and shows nothing. Whoever leaves while the first code of a new authenticator app is checked may
+  find the app set up: they sign in with its code, and **My account** makes new recovery codes.
+- **New console: after too many wrong codes the sign-in says how many minutes to wait.** It said a few minutes; the
+  classic console gives the number.
+- **A tab of the classic console whose session ended does not stay on someone else's.** On the browser's session (`CONSOLE_PREVIEW=true`), when someone else signed in meanwhile the page is loaded again for them, once. Whoever stays on the page to keep what they typed reads in the form that nothing was saved and why, and saves it after signing in again; its button stayed busy before. A tab whose own sign-in ends does the same: it goes on with the browser's session only when that is the same person's, and the browser asks before typed text is lost. In the new console what is typed stays under a sign-in when someone else signs in in another tab.
+- **The new console stays signed in.** With `CONSOLE_PREVIEW=platform` or `true`, reloading the page, opening a new tab or following a link in a new one signed the person out. The new console now keeps the session in a cookie its page cannot read (`docs/access.md`, "The console session in the browser").
+- **The example privacy text no longer promises masking that is off.** The sentence saying that some data is hidden automatically is now one of its optional parts, in square brackets: masking is off until it is turned on for an assistant. The sentence on deleting a conversation from the assistant is optional too: it holds where the conversation history is on. Whoever copied the example should check these two sentences in their own privacy notice.
+- **«Default» is no longer shown to people as an organization's name.** The name the first setup gives is left out also
+  where the installation has other organizations or the platform API: in authenticator apps, in the e-mails to the office
+  and to the console's people, on the page where a password is set, beside the account in the console, and as the sender of
+  the e-mail replies visitors get. There the console's own name stands instead, until the organization has a name, except in the
+  notice that an organization will be deleted.
+- **A notification about a request already in the list reaches a person who has the console in front.** A request asked again after ten minutes, a contact left on an open one and the reminder to the administrators were left to the console's tab, which said only requests new to its list, so nobody said them. Now the tab says them, once, in the same words and with the sound when on, in the Inbox too, where the message stands clear of the reply box and its **Send**.
+- **A device is no longer forgotten for faults that are not its own**: no answer at all (a server without a way out to the internet for ten minutes) or a push service's own error (5xx). They count up to three, enough for **My account** to say that notifications do not reach the device. Refusals of that very device (4xx) still end its notifications until its person opens the console there again, at the tenth failure in a row: an outage just before counts for three of them.
+- **A message to one person sounds also within 20 seconds of one shown to another on the same device**, for the same request.
+- **An alert waits for a save's message**: a request that comes while the console says how a save went is shown, and read
+  out, once that message is gone. Before, it took its place, and the message could be missed.
+- **A new request is said even when the list of sites does not answer**: after a second and a half, without the site's
+  name.
+- **An action that may have been done is not repeated by itself.** When a call that writes went out and gets no clear answer (no answer in time, a dropped connection, a server error, a redirect that does not say, an answer too large to read), the model is told that the outcome is unknown, not to call it again, and to tell the visitor how to check. The same call with the same details is not sent again in that answer. This holds for actions, tools of MCP servers and page tools, also when the page was closed or reloaded meanwhile. What only reads may still be tried again: a GET, or a tool its server marks read-only that a person approved to run without asking.
+- **An answer cut short keeps what it did.** Each call is written to the answer as it starts and as it ends, so the next question's model knows what was done and what may have been, instead of doing it again. A call is not made any more once the visitor has stopped the answer, whichever server took the stop.
+- **The visitor is told what was done when the answer could not say it.** After a failure, a stop, or with quotes or a refusal in place of the answer, a line in the chat's language names the steps done and those whose outcome is not known, and how to have one done again.
+- **«Try again» does not book twice by itself.** The same question sent again, its files included, does not repeat a call done, or perhaps done, by an answer that was cut short; the same action with other details asks the visitor first, whatever its setting, and on a channel it is not performed. After an answer that was finished, the confirmation card appears, also for an action set not to ask, and says that a request to the same service was already sent in this conversation: that answer may never have reached the visitor. On a channel, which has no card, the same action is not repeated until the answer that tells of it has been sent; after that it is made. Asked for in other words, it is made as it is set. A new conversation does not know what an earlier one did. A page tool that was done runs again, since its result is only on the page.
+- **A request nobody can vouch for asks before it is sent again.** When the outcome of a call to an action or an MCP tool is not known and the visitor wants it once more, in any words, the confirmation card appears also for an action set not to ask, and says that the first request may already have been done. On a channel, which has no card, the request is sent once the visitor has been told: their words are the answer. Clients get the sentence as `note` in `tool.input_required`. A page tool never gets this card and runs each time the visitor asks for it, because one that loads another page always ends without a known outcome: one that must not run twice asks in its own handler.
+- **A call that never left is a plain error.** When no connection could be made (also when the wait for it ran out), nothing was sent, so the step counts as not done and may be tried again.
+- **An answer that was stored is not shown as failed.** When the connection to the database is lost just as an answer is stored, the server reads what was stored. Whatever fails once an answer is stored (sending it, its follow-up questions, the end of its run, the server itself), the visitor gets the answer without «Try again», and the consoles and webhooks count it as completed. An answer another server has already ended as failed stays failed: it no longer changes afterwards.
+- **An answer whose failure cannot be stored either no longer stays «being written».** The run and its answer now end together; when the database refuses that, another pass ends both within seconds, with the line on the steps done. On a channel, an answer left so by an earlier version no longer holds back the ones after it: a chat that was stuck gets its waiting answers in a row soon after the update.
+- **Deleting a conversation while its answer is being written no longer fails now and then.** The deletion, by the visitor or in the console, is tried again when the database stops it in favour of the answer.
+- **Quality tests: a score named only for what it would need does not count** («a score of 1 would need a contradiction»), so it no longer lowers a good one; in any other sentence it does. A reply of exactly the form asked for keeps its own score also in a code fence.
+- **The new console (preview): Insights fits a small phone with large text.** At 320 px with the text at 200 % the page
+  scrolled sideways: the figures stand one to a row where a long name would not fit two, and «Analizza gli ultimi 30
+  giorni» wraps.
+- **The new console (preview): a window opened from a menu shows no ring round its title.** The title takes the focus so
+  that a screen reader starts there; it is no control.
+- **The new console (preview): a tooltip never names another button.** When the pointer went quickly from a row's button to
+  the next, the first one's name stayed: over the bin it could say «Documenti». It now goes as soon as the pointer is
+  neither on its button nor on it; Escape or a press takes it away, and a pressed button's stays away until the pointer
+  has left it. The name of a button reached with the keyboard stays while the page scrolls to it. Where a tooltip covered a button of the row above
+  that button could not be pressed; now the tooltip gives way to it. After a menu, a window or the help panel closes, its button's
+  name no longer comes up over the page.
+- **Short follow-ups about another service find its page when its title is long.** "And the library card?" after a
+  question on another service found nothing when the page is titled "Request a card for loans at the library". A
+  follow-up that names two or more things, all in such a title, from what it is to what it is for, and at least half of
+  the title's own words, now goes to that page. A longer title ("Apply for a permit to drive and park in the old town
+  centre" for "and the permit for the old town?") still finds nothing, and so may a follow-up that names a single thing
+  ("and the refund?"): it can ask about the service before, and a page about another matter would be a wrong answer.
+- **Follow-ups with "who" and a condition are read right.** "Who has to pay the waste tax if they are not resident?"
+  asks who pays (in the languages with such a condition), and "who cannot request it?" stays on the service before.
+- **The requests ticked stay ticked when a colleague changes the request open beside them**, on a tablet as with a mouse.
+  The page says that it changed, as when one is writing. While choosing, a row is ticked and never opened, with the keyboard or a screen reader too.
+- **«Select» takes no room from the name of the view.** On a phone held upright and on a tablet held sideways it is an
+  icon beside the bell; its word shows where both fit.
+- **On a low phone «Quick replies» shows its search and the first replies whole.** The list may stand over the request's
+  title, and over the reply box's text, while it is open; a second press on its button closes it.
+- **A request open on a phone starts right under the console's bar**, and its buttons, texts, messages and reply box begin at
+  one left edge.
+- **The search in use stays in its place** when what one looked for is deleted and the view is empty.
+- **A second press right after «Take over» no longer undoes it.** The button that comes in the same place («Hand back», and on
+  a phone «Resolve») does not answer to a mouse or a finger for one second; the keyboard and the other buttons do. The same
+  after every action that changes the buttons. While the action is on its way the other buttons are off.
+- **After transferring one's own request, sending a reply or handing it back, the page no longer says that the conversation
+  changed meanwhile.** The notice stays for what a colleague changes, and shows over the messages without moving them. It can
+  be put away; «Show the latest» brings the focus back to the reply box when something is written there.
+- **The page no longer changes by itself while the question about leaving is open**, on every page of the console, nor, on a
+  request, under any other dialog: it waits for the answer. Whoever stays is on the page they were on, with what they wrote.
+- **What is being written in the reply box stays when a colleague changes the request** and the page is read again, with the
+  parts of a draft still to fill in. The box is emptied by what was sent, from the chat or by e-mail, and by nothing else.
+- **A colleague's reply is a new message also when they show the same name as oneself.**
+- **On a phone a request opened by its address shows once, in its place.** It came up under «Loading…» and moved twice.
+- **On a phone «Back» returns to the row one came from**, not to the start of the list, and that row has the focus; so does
+  the browser's own Back.
+- **Selecting the name of a view with the mouse no longer closes «Filters»** when the press ends outside.
+- **Choosing a view, a channel or a filter, and searching, keep the keyboard's focus** where it was, and the text typed
+  while the list is read again is not lost.
+- **A static file replaced while the server reads it** is no longer kept with the previous file's `ETag`.
+- **The console opens a test set by its id.**
+- **A file with a % in its name** («sconto 20%.txt») is read.
+- **Channels: a channel's window shows its state as typed, as «Switch on» does; an off channel reads «Switched off».**
+  The simulator's «Try it» has the icon of «Test».
+- **Quick setup on a phone: «Choose one of the options.» keeps the window's space above it.**
+- **Windows: a field reached with Tab under the window's title comes into view with its name.**
+- **MCP servers on a tablet: the list no longer scrolls sideways; long tool and action names wrap after «_».**
+- **Actions: «Ask the visitor before each call» stands right under Method and URL.** It follows the method until it is
+  touched; under the headers it changed out of sight, so a new action seen ticked could be saved without asking once GET
+  was chosen.
+- **Channels: a row's «Switch on» with fields still to fill in opens the channel's window at the first of them**, marked
+  with «Required to switch the channel on.», as the window's own button does. Before, WhatsApp answered «not possible»
+  without naming a field and Telegram showed a code name under an error's title. Nothing is saved or switched on.
+- **Channels: «Switch on» in the window is the main action only when it can work.** It counts every field the provider
+  always needs, also one emptied after saving (a saved secret's empty box keeps it), and follows the settings: with the
+  header check the app secret is not needed, with a template that reopens the chat its language is. Secrets the server
+  cannot read count as missing until entered again; a saved secret that a new provider address would clear counts as
+  missing too, judged against the address last saved (also after «Switch on» saved a new one); a provider address
+  saved empty is asked for, and its default typed in is not a move. What the server makes itself (a simulator's signing
+  secret) is never asked for. Pressed, it still checks by itself. The line «To fill in before switching on» above it
+  names only what is missing now, and goes when nothing is; a field needed only with some settings is named optional
+  or not as they stand.
+- **Dialogs: a field focused after a refused save stops with its name above it**, not right under the dialog's head with
+  its name hidden, when the name, the field and its message fit together; otherwise the field and its message win. A
+  long group's name is never what is shown: in Operator hours on a phone, a special day saved without its date no
+  longer sends the page up to «Special days» with the date out of sight.
+- **Channels on a 360 px phone with larger text: the fields of a channel's window stay inside their box.** 1.0.56 left
+  some of them a few pixels past it at 125 %.
+- **Playbooks: who may only read cannot type in a playbook** and is not asked about leaving without saving, as in
+  Actions, MCP servers and Channels.
+- **Small looks:** an MCP server's protocol version is never broken inside its date on a tablet; «disabled» on its own
+  line in Playbooks starts where the title does; on a phone a disabled action or MCP server with a second chip says
+  «disabled» once, in its row's head; a channel's name in the questions about switching it off or deleting it, and a
+  model's name in the readiness check's lines about searching official websites, stand between «» in Italian and “” in
+  Chinese; in Quick setup, «Create» with no choice says so on a line above the cards instead of moving every card one
+  place (the same in every list of choices).
+- **A tab left at «Sign in again» goes on by itself** when the same person has signed in to this browser again: looked at
+  again, it closes the request and keeps the page and what was typed. Before, a tab whose request was refused between the
+  end of the session and the new sign-in kept asking, although the browser was signed in. Another person's session is
+  never taken, and nothing closes over a password being typed there. It concerns tabs that run on the browser's session
+  (`CONSOLE_PREVIEW=true`, off by default). A sign-in made inside «Sign in again» of another tab counts for that tab
+  only: the others keep asking.
+- **Conversations on a phone: no search, filters or export over an empty page** before the first conversation. With a
+  filter or a search they always show.
+- **Conversations in a window of 900 to 1100 px fits its card, with whole dates**: the time goes under the date where every
+  column has no room. In 1.0.56 the end of the date came out again to the right of «…». Any list that still scrolls under
+  its actions now has them at the very edge of the card, head included, with nothing showing beyond them.
+- **Overview on a phone: a long name in «Health and forecast»** goes on to the next line instead of past the card.
+- **A figure of many digits stays whole inside its tile** where two stand on a row of a phone: its tile takes a row of its own.
+- **Channels on a phone: a channel not connected yet says so once**, in its badge, not again in the words beside it.
+- **Quick replies, Knowledge's search glossary, a test set's «Run» and the general hours say in one line what they are
+  for**, the rest behind «?».
+
 ## 1.0.56
 
 ### Before you upgrade
