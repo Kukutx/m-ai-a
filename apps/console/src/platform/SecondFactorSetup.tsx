@@ -106,7 +106,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
         title={t("Set up two-step verification")}
         description={
           elsewhere === "passkey"
-            ? t("The provider console asks for the code of an authenticator app. With your passkey you can add the app only in the classic console: open My account there, then come back.")
+            ? t("The provider console asks for the code of an authenticator app. With your passkey you can add the app only in the classic console: open My account, sign in there again if it asks you to, then come back.")
             : t("The provider console asks for the code of an authenticator app, which goes with a password, and your account signs in without one. Ask a provider administrator for an account with a password.")
         }
         back={back}

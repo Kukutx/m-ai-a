@@ -18,7 +18,8 @@ export function signInWords(err: unknown, t: T): { text: string; technical: stri
 }
 
 function ownWords(err: unknown, t: T): string | null {
-  switch (err instanceof ApiError ? err.reason : undefined) {
+  const refused = err instanceof ApiError ? err : null;
+  switch (refused?.reason) {
     case "sign_in_failed":
       return t("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.");
     case "account_disabled":
@@ -38,7 +39,7 @@ function ownWords(err: unknown, t: T): string | null {
     case "factor_added":
       return t("This sign-in has ended: two-step verification was set up meanwhile (in another tab, say). Sign in again and use it.");
     case "held":
-      return t("Too many wrong codes. Wait a few minutes and try again.");
+      return t("Too many wrong codes. Wait {0} minutes and try again.", Math.max(1, Math.ceil((refused?.retryAfter ?? 60) / 60)));
     case "not_postponable":
       return t("Two-step verification is required now: set it up.");
     case "secret_unreadable":
@@ -46,9 +47,11 @@ function ownWords(err: unknown, t: T): string | null {
     case "link_invalid":
       return t("This link has expired, was used or was replaced. Ask whoever invited you for a new one.");
     case "password_rule":
-      return passwordRuleText((err as ApiError).details?.rule, t);
+      return passwordRuleText(refused?.details?.rule, t);
+    case "https_required":
+      return t("On this server this console signs in only over https. Until its address starts with https://, use the classic console at /admin/.");
   }
-  return err instanceof ApiError && err.status === 429 ? t("Too many attempts from this network. Wait a few minutes and try again.") : null;
+  return refused?.status === 429 ? t("Too many attempts from this network. Wait a few minutes and try again.") : null;
 }
 
 /** A new password the server refused, by its rule (as the classic console says it). */

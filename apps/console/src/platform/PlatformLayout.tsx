@@ -273,6 +273,7 @@ function OperatorMenu({ me, role }: { me: Me; role: PlatformRole | null }) {
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
   const label = me.name?.trim() || (me.email ?? "");
+  const account = React.useId();
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -286,9 +287,15 @@ function OperatorMenu({ me, role }: { me: Me; role: PlatformRole | null }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <a {...ACCOUNT_IN_CLASSIC} onClick={() => setOpenMobile(false)}>
+              {/* Where it leads is said before the click: another console, with a sign-in of its own. */}
+              <a {...ACCOUNT_IN_CLASSIC} aria-labelledby={account} aria-describedby={`${account}-where`} onClick={() => setOpenMobile(false)}>
                 <UserRound aria-hidden="true" />
-                {t("My account")}
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span id={account}>{t("My account")}</span>
+                  <span id={`${account}-where`} className="text-xs text-muted-foreground">
+                    {t("Opens in the classic console, which may ask you to sign in again.")}
+                  </span>
+                </span>
                 <ExternalLink aria-hidden="true" className="ms-auto" />
               </a>
             </DropdownMenuItem>
