@@ -1,10 +1,12 @@
 {
   "Admin console": "Console di amministrazione",
   "Admin key": "Chiave di amministrazione",
+  "An updated version of the console is available.": "È disponibile una versione aggiornata della console.",
   "Cancel": "Annulla",
   "Channels": "Canali",
   "Check the connection and try again.": "Controlla la connessione e riprova.",
   "Key": "Chiave",
+  "Reload": "Ricarica",
   "Try again": "Riprova",
   "Widgets": "Widget"
 }

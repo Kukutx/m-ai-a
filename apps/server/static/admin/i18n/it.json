@@ -950,6 +950,7 @@
 "Your organization does not allow passwords: sign in with single sign-on, or ask an owner.": "La tua organizzazione non consente le password: accedi con il single sign-on oppure chiedi a un proprietario.",
 "This password cannot be used: choose another one.": "Questa password non può essere usata: scegline un'altra.",
 "This sign-in has expired. Start again.": "Questo accesso è scaduto. Ricomincia.",
+"The server is not answering yet. Your sign-in goes on by itself as soon as it does: stay on this page.": "Il server non risponde ancora. Appena risponde l'accesso continua da solo: resta su questa pagina.",
 "Too many attempts from this network. Wait a few minutes and try again.": "Troppi tentativi da questa rete. Attendi qualche minuto e riprova.",
 "Too short: use at least 15 characters.": "Troppo corta: usa almeno 15 caratteri.",
 "Too long: use at most 128 characters.": "Troppo lunga: usa al massimo 128 caratteri.",
