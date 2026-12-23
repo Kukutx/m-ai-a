@@ -253,7 +253,7 @@ describe("the number of requests waiting", () => {
 
 describe("a server that refuses, or takes its time", () => {
   it("is asked after waits that grow, whatever changes; then the number is right, and changes count at once again", async () => {
-    await open();
+    const tab = await open();
     await pass(5000);
     world.asked = 0;
     world.refuses = true;
@@ -263,13 +263,14 @@ describe("a server that refuses, or takes its time", () => {
       change(`conv_${i}`);
       await pass(3000);
     }
-    expect(world.asked).toBeGreaterThanOrEqual(3);
-    expect(world.asked).toBeLessThanOrEqual(5);
+    expect(world.asked).toBeGreaterThanOrEqual(5);
+    expect(world.asked).toBeLessThanOrEqual(9);
     expect(world.shown[0]).toBe("");
     // No more changes: asked again all the same, not at the next routine check.
     world.refuses = false;
-    await pass(76_000);
+    await pass(27_000);
     expect(world.shown[0]).toBe("40");
+    expect(tab.pause.pausedUntil()).toBe(0);
     world.waiting = [];
     change();
     await pass(1000);
@@ -279,20 +280,24 @@ describe("a server that refuses, or takes its time", () => {
   it("is asked sooner when the person comes back to the page or acts", async () => {
     const tab = await open();
     await pass(5000);
-    world.refuses = true;
+    /** Refused three times, the last one 6 s ago: the next one is 16 s after it at least. */
+    const refusedThrice = async () => {
+      world.refuses = true;
+      world.asked = 0;
+      change();
+      for (let i = 0; i < 600 && world.asked < 3; i++) await pass(100);
+      await pass(6000);
+      expect(world.asked).toBe(3);
+      world.asked = 0;
+    };
     world.waiting = ["conv_1"];
-    change();
-    await pass(80_000);
-    world.asked = 0;
+    await refusedThrice();
     world.refuses = false;
     tab.tell("focus");
     await pass(100);
     expect(world.asked).toBe(1);
     expect(world.shown[0]).toBe("1");
-    world.refuses = true;
-    change();
-    await pass(80_000);
-    world.asked = 0;
+    await refusedThrice();
     void tab.checkWaitingNow();
     await pass(100);
     expect(world.asked).toBe(1);
@@ -414,6 +419,8 @@ describe("two tabs of one person", () => {
     expect(first.inboxLive()).toBe(false);
     world.streams[1]!.onRefused(404, "old");
     await pass(5 * 60_000);
+    world.signIn();
+    await pass(10);
     expect(world.streams).toHaveLength(2);
   });
 

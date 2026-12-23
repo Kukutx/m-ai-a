@@ -295,16 +295,16 @@ async function check(since = null, { lent = null, byPage = false } = {}) {
 }
 
 /**
- * What `ask(signal)` answers, or a rejection when it has no answer in time (its requests are given up then: `late`) or
+ * What `begin(signal)` answers, or a rejection when it has no answer in time (its requests are given up then: `late`) or
  * someone else signs in (an answer that never comes, session.js).
  */
-function inTime(ask) {
+function inTime(begin) {
   const over = new AbortController();
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(reject, answerWithin(), Object.assign(new Error("no answer"), { late: true }));
     over.signal.addEventListener("abort", () => clearTimeout(timeout));
     identitySignal().addEventListener("abort", () => reject(new Error("signed out")), { signal: over.signal });
-    ask(over.signal).then(resolve, reject);
+    begin(over.signal).then(resolve, reject);
   }).finally(() => over.abort());
 }
 

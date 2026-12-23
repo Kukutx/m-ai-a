@@ -2,8 +2,8 @@
 // waiting (waiting.js). A server that refuses or does not answer is asked again after a wait that grows, whatever
 // changes meanwhile, and at once when the person comes back to the page; an answer ends it.
 
-/** After the first refusal, the second …: a little apart for each tab. */
-const WAITS_MS = [8000, 16_000, 32_000, 60_000];
+/** After the first refusal, the second …: a little apart for each tab. No longer than this: the page is behind for as long. */
+const WAITS_MS = [8000, 12_000, 20_000];
 /** For the person too, not sooner than this after a refusal. */
 const PERSON_MS = 5000;
 /** How long an answer is waited for: longer after one that did not come in time, and as the server's last one took. */

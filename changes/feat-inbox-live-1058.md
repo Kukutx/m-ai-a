@@ -17,7 +17,7 @@
 - **Fewer requests to the server.** While the console's stream is open the Inbox checks once a minute instead of every
   8 seconds; several requests that come together are read at once, at most one round a second; open tabs ask for the shared
   number once. Without the stream it checks every 8 seconds, as before.
-- **A server that refuses is asked less and less**: again after about 8, 16, 32 and then 60 seconds, whatever happens
+- **A server that refuses is asked less and less**: again after about 8, 12 and then 20 seconds, whatever happens
   meanwhile, and within 5 seconds for someone who comes back to the page. One that takes longer than 15 seconds is waited for
   longer the next time, up to a minute.
 - The new console's preview reads its Overview again each minute and when the window is looked at again.

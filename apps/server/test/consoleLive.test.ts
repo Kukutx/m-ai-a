@@ -404,17 +404,18 @@ describe("a page that keeps up by itself", () => {
       await pass(1000);
     }
     const waits = p.rounds.slice(1).map((at, i) => (at - p.rounds[i]!) / 1000);
-    for (const [i, about] of [8, 16, 32, 60, 60].entries()) {
-      if (waits[i] === undefined) break;
-      expect(waits[i]).toBeGreaterThanOrEqual(about * 0.8);
-      expect(waits[i]).toBeLessThanOrEqual(about * 1.2 + 0.2);
+    for (const [i, wait] of waits.entries()) {
+      const about = [8, 12][i] ?? 20;
+      expect(wait).toBeGreaterThanOrEqual(about * 0.8);
+      expect(wait).toBeLessThanOrEqual(about * 1.2 + 0.2);
     }
-    expect(waits.length).toBeGreaterThanOrEqual(4);
+    expect(waits.length).toBeGreaterThanOrEqual(8);
     // Every change of the pause is in the round after it; once answered, a change is read at once again.
     p.fails = false;
-    for (let i = 0; i < 73 && !p.drawn.length; i++) await pass(1000);
+    for (let i = 0; i < 25 && !p.drawn.length; i++) await pass(1000);
     expect(p.drawn).toHaveLength(1);
     expect([...p.whys.at(-1)!.ids].sort()).toEqual(["conv_0", "conv_1", "conv_2"]);
+    await pass(1000);
     const before = p.rounds.length;
     event("conv_1");
     await pass(700);
@@ -433,9 +434,10 @@ describe("a page that keeps up by itself", () => {
     await pass(5000);
     p.fails = true;
     event("conv_1");
-    // The fourth wait is a minute.
-    await pass(85_000);
-    expect(p.rounds).toHaveLength(4);
+    for (let i = 0; i < 600 && p.rounds.length < 3; i++) await pass(100);
+    // The third wait is 16 s at least.
+    await pass(6000);
+    expect(p.rounds).toHaveLength(3);
     p.fails = false;
     again();
     await pass(100);
@@ -483,6 +485,19 @@ describe("a page that keeps up by itself", () => {
     await pass(100);
     pause.answered(Date.now());
     expect(pause.pausedUntil()).toBe(0);
+  });
+
+  it("takes what was refused together, for the page and for the number, as one refusal", async () => {
+    const at = Date.now();
+    pause.refused(at, { page: true });
+    const until = pause.pausedUntil();
+    pause.refused(at);
+    expect(pause.pausedUntil()).toBe(until);
+    await pass(1000);
+    pause.refused(Date.now());
+    const wait = pause.pausedUntil() - Date.now();
+    expect(wait).toBeGreaterThanOrEqual(12_000 * 0.8);
+    expect(wait).toBeLessThanOrEqual(12_000 * 1.2);
   });
 
   it("asks once more, after a pause, for a page that had not everything when it was drawn", async () => {
@@ -584,6 +599,11 @@ describe("a page that keeps up by itself", () => {
     event("conv_1");
     await pass(3000);
     expect(q.rounds.length).toBeGreaterThanOrEqual(2);
+    // Behind a dialog it says from the first that it cannot: the number is asked for already.
+    state.dialog = true;
+    expect(event("conv_1")).toEqual([false]);
+    await pass(5000);
+    expect(state.counted).toEqual([]);
     q.root.isConnected = false;
     await pass(10_000);
     expect(state.counted).toEqual([]);

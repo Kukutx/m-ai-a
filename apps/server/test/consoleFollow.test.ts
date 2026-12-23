@@ -293,5 +293,16 @@ describe("the console's stream reader", () => {
       expect(asked).toHaveLength(tries);
       expect(f.live()).toBe(false);
     });
+
+    it("answered without a word for longer than that, it says so too", async () => {
+      const { told } = await start();
+      frames = [];
+      await pass(5 * 60_000);
+      expect(streams.length).toBeGreaterThanOrEqual(5);
+      expect(told).toEqual(["open"]);
+      frames = [": ready\nid: p9\n\n"];
+      await pass(47_000);
+      expect(told).toEqual(["open", "open"]);
+    });
   });
 });

@@ -644,7 +644,7 @@ test("a host that refuses is asked less and less, whatever happens; back, the pa
     await page.waitForTimeout(2500);
   }
   const n = asked.since(at);
-  // Three rounds: at once, after about 8 s and after about 16 s.
+  // Three rounds: at once, after about 8 s and after about 12 s more.
   expect(n.list, JSON.stringify(n)).toBeLessThanOrEqual(3);
   expect(n.counts).toBe(n.list);
   expect(n.number ?? 0).toBeLessThanOrEqual(3);
