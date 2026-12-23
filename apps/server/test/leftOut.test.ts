@@ -605,6 +605,12 @@ describe.skipIf(!DB)("pages and folders left out (postgres)", () => {
     // Its own mark put back, the folder still holds.
     expect(await putBack(id, { externalId: at("/news/1") })).toMatchObject({ leftOut: "folder", folder: "/news/" });
     expect(await open(id)).toEqual(["/", "/newsletter", "/servizi/a"]);
+    // A read in part removes nothing else, but the folder left out goes: it is no loss to protect from.
+    const whole = site.pages;
+    site.pages = { ...whole, "/newsletter": { ...whole["/newsletter"]!, status: 500 }, "/servizi/a": { ...whole["/servizi/a"]!, status: 500 } };
+    expect(await sync(id)).toMatchObject({ status: "succeeded", leftOutPages: 0, documentCount: 3 });
+    expect(await state(id)).toEqual({ "/": "used", "/newsletter": "used", "/servizi/a": "used" });
+    site.pages = whole;
     site.fetched = [];
     const after = await sync(id);
     expect(after).toMatchObject({ status: "succeeded", syncNotes: [], leftOutFolders: ["/news/"], leftOutPages: 0, documentCount: 3 });
