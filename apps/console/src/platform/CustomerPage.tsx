@@ -23,7 +23,7 @@ import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
 import { GrantsList } from "./GrantsPage";
 import { Half, Halves } from "./Halves";
-import { type Customer, ShareBar, StatusBadge, signals } from "./health";
+import { type Customer, ShareBar, StatusBadge, signals, stopped } from "./health";
 import { CeilingValue, LifecycleNotice, LifecycleSection, Recoveries } from "./lifecycle";
 import { LogList } from "./LogPage";
 import { ManagementBadge, ManagementCard } from "./management";
@@ -168,7 +168,7 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
               </ul>
             </AlertDescription>
           </Alert>
-        ) : (
+        ) : stopped(i18n, c) ? null : (
           <p className="flex items-center gap-2 text-muted-foreground">
             <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
             {t("All in order: no site blocked, no source failing, every owner with two-step verification.")}

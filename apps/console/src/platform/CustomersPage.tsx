@@ -17,14 +17,14 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Building2, CircleCheck, Columns2, List, Search, TriangleAlert } from "lucide-react";
+import { Building2, CircleCheck, CirclePause, Columns2, List, Search, TriangleAlert } from "lucide-react";
 import { formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
 import { FilterBar, type SelectFilter } from "../sites";
-import { type Customer, ShareBar, StatusBadge, signals } from "./health";
+import { type Customer, ShareBar, StatusBadge, signals, stopped } from "./health";
 import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
 import type { CustomerManagement, CustomersSearch, CustomerStatus } from "./search";
@@ -237,8 +237,8 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       head: t("Needs a look"),
       stack: true,
       line: true,
-      glance: (c) => (c.health && signals(i18n, c.health).length ? <SignalLines h={c.health} customerId={c.id} /> : null),
-      cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
+      glance: (c) => (c.health && signals(i18n, c.health).length ? <SignalLines h={c.health} customer={c} /> : null),
+      cell: (c) => (c.health ? <SignalLines h={c.health} customer={c} /> : "—"),
     },
   ];
   return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} fill />;
@@ -302,7 +302,7 @@ function CustomerCard({ customer: c }: { customer: Customer }) {
         </div>
         <Labels customer={c} />
       </CardHeader>
-      <CardContent className="grow">{h ? <SignalLines h={h} customerId={c.id} /> : null}</CardContent>
+      <CardContent className="grow">{h ? <SignalLines h={h} customer={c} /> : null}</CardContent>
       <CardFooter>
         <div className="@container/foot flex w-full flex-wrap items-end justify-between gap-x-4 gap-y-2 text-sm">
           {h ? <Activity h={h} /> : <span />}
@@ -393,19 +393,29 @@ function AllInOrder() {
   );
 }
 
-/** What needs a look, one per line, each leading to the tab that shows it: a long one wraps where there is no room. */
-function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string }) {
+/**
+ * What needs a look, one per line, each leading to the tab that shows it: a long one wraps where there is no room. A
+ * customer suspended or about to be deleted says so first, and is never «all in order».
+ */
+function SignalLines({ h, customer }: { h: TenantHealth; customer: Customer }) {
   const i18n = useI18n();
   const list = signals(i18n, h);
-  if (!list.length) return <AllInOrder />;
+  const state = stopped(i18n, customer);
+  if (!list.length && !state) return <AllInOrder />;
   return (
     <ul className="flex flex-col gap-1.5 text-sm">
+      {state ? (
+        <li className="flex items-start gap-2 text-muted-foreground">
+          <CirclePause aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 break-words">{state}</span>
+        </li>
+      ) : null}
       {list.map((s) => (
         <li key={s.text} className="flex items-start gap-2">
           <TriangleAlert aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${s.tone === "attention" ? "text-attention" : "text-warning"}`} />
           <Link
             to="/platform/customers/$tenantId/$tab"
-            params={{ tenantId: customerId, tab: s.tab }}
+            params={{ tenantId: customer.id, tab: s.tab }}
             className="min-w-0 font-medium break-words underline-offset-4 hover:underline"
           >
             {s.text}

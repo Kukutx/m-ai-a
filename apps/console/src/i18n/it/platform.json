@@ -376,5 +376,7 @@
   "{0} tokens a day": "{0} token al giorno",
   "{0} tokens today": "{0} token oggi",
   "{0} used today": "{0} usato oggi",
-  "{0} visitor waiting for a person": "{0} visitatore in attesa di un operatore"
+  "{0} visitor waiting for a person": "{0} visitatore in attesa di un operatore",
+  "Deletion on {0}": "Eliminazione il {0}",
+  "Suspended: its sites do not answer": "Sospeso: i suoi siti non rispondono"
 }

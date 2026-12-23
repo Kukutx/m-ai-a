@@ -42,6 +42,12 @@ export function signals({ t, plural }: Pick<I18n, "t" | "plural">, h: TenantHeal
   return out;
 }
 
+/** What a customer that is not working says in place of «All in order»; null while it is active. */
+export function stopped({ t, lang }: Pick<I18n, "t" | "lang">, c: Pick<Customer, "status" | "deletion">): string | null {
+  if (c.deletion) return t("Deletion on {0}", day(lang, c.deletion.scheduledFor));
+  return c.status === "suspended" ? t("Suspended: its sites do not answer") : null;
+}
+
 /** One under the other, from the left. */
 const STACKED = "flex flex-col items-start gap-1";
 
