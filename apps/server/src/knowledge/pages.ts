@@ -6,6 +6,7 @@
  */
 import type { Sql } from "../db/pool.js";
 import type { SourcePassage } from "../models/types.js";
+import { dropParams } from "./crawl.js";
 
 /** Characters of one part of a page given to the model: a long table or listing fits in one, a whole manual does not. */
 export const PAGE_TEXT_MAX = 16_000;
@@ -57,7 +58,7 @@ export function addressForms(raw: string): string[] | null {
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   u.hash = "";
   const given = u.href;
-  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+  dropParams(u, TRACKING);
   // As written too (without its fragment): a source may store an address in a form the parser would rewrite.
   const forms = new Set<string>([raw.trim().split("#")[0]!]);
   const otherSlash = (href: string) => {

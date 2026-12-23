@@ -18,7 +18,7 @@ const OUTCOMES = { answer: tx("Answer"), refuse: tx("Refuse"), handoff: tx("Hand
 const CHECKS = { must_include: tx("Must include"), must_not_include: tx("Must not include"), sources: tx("Must cite"), outcome: tx("Expected behavior"), judge: tx("Reference answer") };
 
 export async function evals(main) {
-  const id = location.hash.split(/[/?]/)[2];
+  const id = encodeURIComponent(location.hash.split(/[/?]/)[2] ?? "");
   if (id) return evalSuite(main, id);
   const [suites, assistantsList] = await Promise.all([api("GET", "/evals"), api("GET", "/assistants")]);
   const names = new Map(assistantsList.map((a) => [a.id, a.name]));

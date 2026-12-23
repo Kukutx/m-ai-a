@@ -1457,7 +1457,7 @@ export async function inbox(main) {
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
     // Back to the list: the focus on the row of the request left.
     const back = () => (wantControl((box) => box.querySelector(`.ib-item[data-id="${CSS.escape(openId)}"] .ib-open`)), go({ c: null }));
-    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, own, drawAgain, back, follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
+    if (conv) await conversationPane(pane, conv.id, conv, canReply, { src, siteName, own, drawAgain, back, follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
     else
       pane.append(
         h(
