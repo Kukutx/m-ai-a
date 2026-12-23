@@ -1751,8 +1751,9 @@ test.describe("on a touch screen", () => {
         await expect(row).toBeVisible();
         const at = await row.evaluate((tr) => {
           const card = tr.closest(".card");
-          const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect().left;
-          const ends = [...tr.querySelectorAll("td[data-label] code")].map((c) => Math.max(...[...c.getClientRects()].map((r) => r.right)));
+          // Only what stands beside the buttons: since 1.0.58 the tools are on a line of their own, under them.
+          const pinned = tr.querySelector("td.row:last-child").getBoundingClientRect();
+          const beside = [...tr.querySelectorAll("code")].flatMap((c) => [...c.getClientRects()]).filter((r) => r.top < pinned.bottom && r.bottom > pinned.top);
           // A name breaks after its «_»: a piece of it («appuntamento_») drawn on two lines though it fits its column is a cut.
           const cut = [...tr.querySelectorAll("td[data-label] code")].flatMap((c) => {
             const nodes = [];
@@ -1777,7 +1778,7 @@ test.describe("on a touch screen", () => {
               })
               .map((m) => `${c.textContent}: ${m[0]}`);
           });
-          return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(...ends) - pinned), cut };
+          return { coarse: matchMedia("(pointer: coarse)").matches, sideways: card.scrollWidth - card.clientWidth, under: Math.round(Math.max(0, ...beside.map((r) => r.right - pinned.left))), cut };
         });
         const where = `${width}x${height}, text ${text} px: ${JSON.stringify(at)}`;
         expect(at.coarse, where).toBe(true);
