@@ -284,7 +284,7 @@ describe("sign-in page", () => {
   it("puts the key first on a new installation", () => {
     page(methods({ keyFirst: true, password: { enabled: false, forgotPassword: false } }));
     expect(screen.getByLabelText("Admin key").closest("details")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("No account has a password yet");
+    expect(screen.getByText(/No account has a password yet/).closest('[role="status"]')).toBeTruthy();
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 
