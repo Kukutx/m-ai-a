@@ -33,6 +33,7 @@ import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
+import { LongText } from "../../shell/LongText";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences, shortTime } from "../../words";
@@ -134,7 +135,7 @@ export function ConversationsPage() {
                   with how a request for a person stands; a line cut ends where the room does, not at its last whole
                   word, so titles that start alike differ as far as they can. */}
               <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1 @max-lg/rows:break-all">
-                {c.title ? maskedText(t, c.title) : t("(untitled)")}
+                {c.title ? <LongText>{maskedText(t, c.title)}</LongText> : t("(untitled)")}
               </span>
             </Button>
             <RequestBadge conversation={c} className="@max-lg/rows:hidden" />
@@ -380,7 +381,7 @@ function DeleteDialog({ conversation, onClose, onDeleted }: { conversation: Admi
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Delete this conversation permanently?")}</DialogTitle>
-          <DialogDescription dir="auto">{conversation.title ? maskedText(t, conversation.title) : t("(untitled)")}</DialogDescription>
+          <DialogDescription dir="auto">{conversation.title ? <LongText>{maskedText(t, conversation.title)}</LongText> : t("(untitled)")}</DialogDescription>
         </DialogHeader>
         {failed ? (
           <div ref={intoView}>

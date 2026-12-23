@@ -291,13 +291,13 @@ function Times({ count, f }: { count: number; f: Formats }) {
 }
 
 /**
- * A visitor's question: up to three lines, all of it on hover. A long word (an address) breaks anywhere, so it never sets
- * the card's width.
+ * A visitor's question: up to three lines, all of it on hover. A long word (an address) breaks, so it never sets the
+ * card's width.
  */
 function Asked({ text, className }: { text: string; className?: string }) {
   return (
     <p dir="auto" className={cn("line-clamp-3 min-w-0 wrap-anywhere", className)} title={text.slice(0, 1000)}>
-      {text}
+      <LongText>{text}</LongText>
     </p>
   );
 }
@@ -536,11 +536,11 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 }
               >
                 <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
-                  {maskedText(t, d.answer)}
+                  <LongText>{maskedText(t, d.answer)}</LongText>
                 </p>
                 {d.comment ? (
                   <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
-                    {t("“{0}”", d.comment)}
+                    <LongText>{t("“{0}”", d.comment)}</LongText>
                   </p>
                 ) : null}
               </QuestionRow>

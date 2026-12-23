@@ -294,9 +294,9 @@ function AnswerList({
                 className="px-3 py-3"
                 name={
                   <div className="flex flex-wrap items-center gap-2">
-                    {/* A visitor's words, maybe: a long one (an address) breaks anywhere, within the window. */}
+                    {/* A visitor's words, maybe: a long one (an address) breaks within the window. */}
                     <span className="line-clamp-3 min-w-0 font-medium wrap-anywhere @sm/row:line-clamp-2 text-heading" dir="auto">
-                      {main}
+                      <LongText>{main}</LongText>
                     </span>
                     {a.questionFromVisitor ? <Badge variant="warning">{t("A visitor's words")}</Badge> : null}
                   </div>
@@ -320,12 +320,12 @@ function AnswerList({
               >
                 {more.length ? (
                   <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
-                    {t("Also asked as: {0}", more.join(" · "))}
+                    <LongText>{t("Also asked as: {0}", more.join(" · "))}</LongText>
                   </p>
                 ) : null}
                 {/* Beside the actions if it fits there, else as wide as the row: its two lines never show less of it. */}
                 <p className="line-clamp-2 w-max max-w-full text-sm wrap-anywhere" dir="auto">
-                  {a.answer}
+                  <LongText>{a.answer}</LongText>
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}

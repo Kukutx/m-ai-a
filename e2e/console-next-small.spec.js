@@ -413,6 +413,42 @@ for (const [width, height, text] of [
     expect(copied).toBe(FILE);
   });
 
+for (const [width, height, text] of [
+  [360, 780, 1.25],
+  [390, 844, 1.25],
+  [1366, 700, 1],
+])
+  test(`${width} × ${height}, text at ${text * 100} %: a conversation with a file of a long name stands whole in its window, which does not scroll sideways`, async ({ page }) => {
+    const talk = { id: "conv_small", assistantId: "ast_small", widgetId: "wgt_small", subjectId: "ada.lovelace.of.the.registry@comune.example.org", subjectKind: "user", title: `Il modulo ${ADDRESS} non si apre`, messageCount: 2, handoffRequestedAt: null, handoffReason: null, handoffResolvedAt: null, waitingSince: null, mode: "assistant", assignee: null, team: null, privacyAcknowledgedAt: null, createdAt: at(1), updatedAt: at(0) };
+    const say = (id, role, content, over) => ({ id: `msg_small_${id}`, conversationId: talk.id, role, content, citations: [], status: "complete", feedback: null, createdAt: at(1), ...over });
+    const messages = [
+      say(0, "user", `Ho mandato il modulo ${ADDRESS} con la delibera`, { attachments: [{ id: "att_small", mediaType: "application/pdf", name: FILE, size: 482_133 }] }),
+      say(1, "assistant", `Il modulo è qui: ${ADDRESS}`, { citations: [{ index: 1, documentId: "doc_small_1", title: FILE, url: ADDRESS, snippet: "" }] }),
+    ];
+    await page.route(/\/v1\/admin\/conversations\?/, (route) => route.fulfill({ json: { items: [talk], nextCursor: null } }));
+    await page.route(/\/v1\/admin\/conversations\/conv_small\/messages/, (route) => route.fulfill({ json: { items: messages, nextCursor: null } }));
+    await page.route(/\/v1\/admin\/conversations\/conv_small\/runs/, (route) => route.fulfill({ json: { items: [] } }));
+    await open(page, "/console/conversations", { width, height, text });
+    await page.locator("main").getByRole("button", { name: /^Il modulo https/ }).filter({ visible: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    const file = dialog.getByRole("button", { name: `Scarica ${FILE}` });
+    await expect(file).toBeVisible();
+    await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth), "px the window scrolls sideways").toBe(0);
+    expect([...(await midWord(dialog)), ...(await past(dialog))]).toEqual([]);
+    const seen = await file.evaluate((b) => {
+      const range = document.createRange();
+      range.selectNodeContents(b);
+      const words = [...range.getClientRects()].filter((r) => r.width > 5);
+      const [box, icon] = [b.getBoundingClientRect(), b.querySelector("svg").getBoundingClientRect()];
+      const cut = [...b.querySelectorAll("*")].filter((e) => !e.closest(".sr-only") && getComputedStyle(e).overflowX === "hidden" && e.scrollWidth > e.clientWidth);
+      return { cut: cut.length, below: box.bottom - Math.max(...words.map((r) => r.bottom)), above: icon.top - box.top };
+    });
+    expect(seen.cut, "parts of the file's name out of sight").toBe(0);
+    expect(seen.below, "px from its last line to the button's edge").toBeGreaterThan(2);
+    expect(seen.above, "px from the button's edge to its icon, by the first line").toBeLessThan(text * 16);
+  });
+
 /** A link's lines of words, its sign («opens in a new tab») and, in its row, the action at the end. */
 const linkAt = (link) =>
   link.evaluate((a) => {

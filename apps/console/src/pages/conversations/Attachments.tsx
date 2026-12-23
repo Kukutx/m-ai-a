@@ -25,7 +25,7 @@ export function Attachments({ conversationId, attachments }: { conversationId: s
     <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("Attachments")}>
       {attachments.map((raw) => {
         const a = { ...raw, name: attachmentName(raw) };
-        return <li key={a.id}>{a.mediaType.startsWith("image/") ? <Picture path={path(conversationId, a)} attachment={a} /> : <FileButton path={path(conversationId, a)} attachment={a} />}</li>;
+        return <li key={a.id} className="min-w-0 max-w-full">{a.mediaType.startsWith("image/") ? <Picture path={path(conversationId, a)} attachment={a} /> : <FileButton path={path(conversationId, a)} attachment={a} />}</li>;
       })}
     </ul>
   );
@@ -42,6 +42,7 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
       type="button"
       variant="outline"
       size="sm"
+      wrap
       disabled={busy}
       onClick={() => {
         setBusy(true);
@@ -50,13 +51,18 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
           .finally(() => setBusy(false));
       }}
     >
-      <FileText aria-hidden="true" />
-      {/* Its name is what it shows, after the verb: "Download notes.txt 21 B". */}
-      <span className="sr-only">{t("Download")} </span>
-      <span className="max-w-48 truncate" dir="auto">
-        {a.name || t("File")}
+      {/* The name whole, on as many lines as it needs, the icon by the first. */}
+      <span className="flex items-start gap-1.5 text-start">
+        <FileText aria-hidden="true" />
+        <span className="min-w-0 wrap-anywhere">
+          {/* Its name is what it shows, after the verb: "Download notes.txt 21 B". */}
+          <span className="sr-only">{t("Download")} </span>
+          <span dir="auto">
+            <LongText>{a.name || t("File")}</LongText>
+          </span>{" "}
+          <span className="whitespace-nowrap text-muted-foreground">{formats(lang).bytes(a.size)}</span>
+        </span>
       </span>
-      <span className="text-muted-foreground">{formats(lang).bytes(a.size)}</span>
     </Button>
   );
 }

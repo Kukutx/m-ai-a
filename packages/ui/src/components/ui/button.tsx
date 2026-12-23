@@ -70,13 +70,14 @@ const buttonVariants = cva(
         false: "",
       },
     },
-    // m-ai-a: a wrapped button keeps its size's box; its icon sits in the label span, so has-[>svg] needs it named.
+    // m-ai-a: a wrapped button keeps its size's box, with a little room above and below several lines (one line is no taller
+    // for it); its icon sits in the label span, so has-[>svg] needs it named.
     compoundVariants: [
       { wrap: true, size: "default", class: "min-h-8.5 has-[>[data-slot=button-label]>svg]:px-3" },
-      { wrap: true, size: "xs", class: "min-h-6 has-[>[data-slot=button-label]>svg]:px-1.5" },
-      { wrap: true, size: "sm", class: "min-h-7 has-[>[data-slot=button-label]>svg]:px-2.5" },
-      { wrap: true, size: "lg", class: "min-h-10 has-[>[data-slot=button-label]>svg]:px-4" },
-      { wrap: true, size: "xl", class: "min-h-13 has-[>[data-slot=button-label]>svg]:px-5" },
+      { wrap: true, size: "xs", class: "min-h-6 py-0.5 has-[>[data-slot=button-label]>svg]:px-1.5" },
+      { wrap: true, size: "sm", class: "min-h-7 py-1 has-[>[data-slot=button-label]>svg]:px-2.5" },
+      { wrap: true, size: "lg", class: "min-h-10 py-2 has-[>[data-slot=button-label]>svg]:px-4" },
+      { wrap: true, size: "xl", class: "min-h-13 py-3 has-[>[data-slot=button-label]>svg]:px-5" },
     ],
     defaultVariants: {
       variant: "default",

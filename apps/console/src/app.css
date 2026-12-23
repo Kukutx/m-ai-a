@@ -61,6 +61,10 @@
   max-width: 100%;
   vertical-align: top;
   text-decoration: inherit;
+  /* A text cut after some lines counts them: a box of several lines would be one. */
+  [class*="line-clamp-"] & {
+    display: inline;
+  }
   @media (hover: hover) {
     .hover\:underline:hover & {
       text-decoration-line: underline;
