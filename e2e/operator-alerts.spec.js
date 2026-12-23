@@ -1052,10 +1052,13 @@ async function withPassword(request, baseURL) {
   const { secret } = await post("/auth/setup/totp", { pending });
   const totp = new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret.replace(/\s/g, "")) });
   let last = 0;
-  /** A code works once, one step (30 s) before or after its time: the next one, waited for when it is too early. */
+  /**
+   * A code works once, one step (30 s) before or after its time: the next one, waited for when it is too early. Not the
+   * step before when this one is about to end: its code would arrive too late.
+   */
   const code = async () => {
     const step = () => Math.floor(Date.now() / 30_000);
-    last = Math.max(last + 1, step() - 1);
+    last = Math.max(last + 1, Math.floor((Date.now() + 10_000) / 30_000) - 1);
     while (last > step() + 1) await new Promise((r) => setTimeout(r, 500));
     return totp.generate({ timestamp: last * 30_000 + 1000 });
   };
