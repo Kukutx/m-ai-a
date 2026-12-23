@@ -9,7 +9,7 @@ import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
-import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
+import { alertsOn, alertsPanel, answers, blockedText, notificationsSupported, turnAlertsOn } from "../lib/alerts.js";
 import { readMarker, readPosition, reminderSwitch } from "../lib/reminders.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
@@ -405,8 +405,8 @@ function drawBells() {
 
 const OFFER_CLOSED = () => `m-ai-a-admin-alerts-offer:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
 /**
- * Above the list, for people who answer, until they turn alerts on here or close it: what alerts do, and the button
- * that turns them on (the browser asks only after that click).
+ * Above the list, for people who answer, until they turn alerts on here or close it: one line with the button that turns
+ * them on (the browser asks only after that click). What alerts do is said in the dialog behind the bell.
  */
 function alertsOffer() {
   if (!answers() || !notificationsSupported() || alertsOn() || Notification.permission === "denied") return null;
@@ -427,7 +427,30 @@ function alertsOffer() {
       box.remove();
     },
   });
-  box.append(alertsPanel({ onChange: drawBells }), close);
+  const note = h("span", { class: "ib-offer-note", role: "status" });
+  const text = h("span", { class: "ib-offer-text", id: "ib-offer-text", text: tx("Alerts for new requests") });
+  const turnOn = h("button", {
+    class: "btn",
+    type: "button",
+    "aria-describedby": text.id,
+    text: tx("Turn on"),
+    onclick: (e) =>
+      busy(e.currentTarget, async () => {
+        note.textContent = "";
+        const r = await turnAlertsOn();
+        if (!r.on) {
+          note.textContent = blockedText() ?? tx("The browser did not allow notifications. Try again and choose Allow.");
+          return;
+        }
+        // The offer goes: the focus on the bell, which says they are on.
+        const bell = box.closest(".ib-listpane")?.querySelector(".ib-bell");
+        checkWaitingNow();
+        drawBells();
+        bell?.focus({ preventScroll: true });
+        toast(tx("Alerts are on."));
+      }),
+  });
+  box.append(text, turnOn, close, note);
   return box;
 }
 
@@ -986,6 +1009,10 @@ export async function inbox(main) {
     // A list only with items in it (an empty "list" role is an error for screen readers).
     if (items.length) list.setAttribute("role", "list");
     else list.removeAttribute("role");
+    // Nothing in the view and nothing that narrows it: no search and no filters over it until a request comes. Not while
+    // someone is using them.
+    const used = search.value.trim() || !filters.hidden || search === document.activeElement || filtersButton === document.activeElement;
+    listPane.classList.toggle("ib-bare", !items.length && !filtered && !used);
     evenRows();
     more.hidden = !cursor;
     drawBulk();
@@ -1000,7 +1027,6 @@ export async function inbox(main) {
     cursor = page.nextCursor;
     drawList();
   });
-  drawList();
 
   // Search and filters: the search always there, the rest behind «Filters».
   const search = h("input", { type: "search", class: "ib-search", value: q, placeholder: tx("Search requests"), "aria-label": tx("Search requests") });
@@ -1147,9 +1173,8 @@ export async function inbox(main) {
     h(
       "div",
       { class: "ib-listhead" },
-      // What the actions for the requests ticked stand in for; the notices under it stay.
-      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
-      ...present(outsideHoursBanner(hoursView)),
+      // The notices first: what comes and goes under them (the search, with the first request) moves none of them.
+      ...present(outsideHoursBanner(hoursView, new Date(), { short: true })),
       alertsOffer(),
       resolvedBox,
       skipped
@@ -1159,11 +1184,14 @@ export async function inbox(main) {
             skipped.taken ? tx("Not resolved, a colleague took them over meanwhile: {0}.", skipped.titles.join(", ")) : tx("Not resolved, they changed meanwhile: {0}.", skipped.titles.join(", ")),
           )
         : null,
+      // What the actions for the requests ticked stand in for; the notices over it stay.
+      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
     ),
     list,
     more,
     newPill,
   );
+  drawList();
 
   // ------------------------------------------------------------ conversation (right)
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });

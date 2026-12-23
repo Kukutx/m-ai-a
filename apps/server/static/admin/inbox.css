@@ -117,6 +117,10 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-chip-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (hover:none){.ib-chip{padding-block:0}.ib-chip-x{width:44px;height:44px}}
 .ib-search{width:100%;text-overflow:ellipsis}
+/* A view with nothing in it and nothing that narrows it (inbox.js drawList): no search and no filters over it. «Filters»
+   keeps its width, so the title and the bell stay where they are when the first request brings both back. */
+.ib-bare .ib-search{display:none}
+.ib-bare .ib-filters-btn{visibility:hidden}
 /* Over the list, under the line of its button: opening them moves no request. The fields are as wide as the search. */
 .ib-filters{position:absolute;top:calc(100% + 18px);inset-inline:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px}
 .ib-filters::before{content:"";position:absolute;inset:-12px -10px;z-index:-1;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
@@ -210,7 +214,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-from>.ib-team{flex-shrink:.5}
 .ib-line3 .badge{font-size:.75rem;padding:0 7px}
 .ib-waited{flex:0 1 auto}
-.ib-empty{margin:auto;padding:40px 20px;max-width:30ch;text-align:center;color:var(--muted)}
+/* Near the top, under what the view has: the eye finds it where the first request will be. */
+.ib-empty{margin:0 auto;padding:var(--space-8) 20px;max-width:34ch;text-align:center;color:var(--muted)}
 .ib-empty>.btn{display:flex;width:max-content;max-width:100%;margin:12px auto 0}
 .ib-empty>.btn[hidden]{display:none}
 
@@ -426,13 +431,17 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-rail>.ib-rail-foot{grid-column:1/-1;margin-top:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:16px}
   /* The title and the bell, then the search and «Filters», in two columns; what narrows the list, named and removable. */
   .ib-listhead{gap:8px}
-  .ib-listtop{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .ib-listtop{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
   .ib-listtop>*{grid-column:1/-1}
   .ib-listtitle{display:contents}
   .ib-listtitle>h2{grid-area:1/1;overflow:visible}
   .ib-listtitle>.ib-bell{grid-area:1/2;justify-self:end}
   .ib-listtop>.ib-search{grid-area:2/1}
   .ib-listtitle>.ib-filters-btn{grid-area:2/2;margin:0}
+  .ib-bare .ib-listtop{row-gap:0}
+  .ib-bare .ib-filters-btn{height:0;min-height:0;padding-block:0;border-block:0}
+  /* The bell and «Filters» end where the fields and the cards do: what shows of them, not the room around it. */
+  .ib-listtitle>:is(.ib-bell,.ib-filters-btn){justify-content:flex-end;padding-inline:10px;margin-inline-end:-10px}
   .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>h2,.ib-listtop:not(:has(.ib-filters-btn))>.ib-search{grid-column:1/-1}
   .ib-chips{display:flex}
   /* The conversation's column is narrow here too: who asks and where from take its whole width, «Show all» beside
@@ -490,7 +499,13 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 }
 @media (max-width:900px){
   .ib{display:block;flex:none;height:auto;min-height:0;border:0;background:none;box-shadow:none;overflow:visible}
-  .ib-listpane,.ib-pane{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel)}
+  .ib-pane{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel)}
+  /* No frames in frames: the list's head and its cards stand on the page, as wide as its title, and a request open takes
+     the screen's whole width. */
+  .ib>.ib-listpane{border:0;background:none}
+  .ib-listpane>.ib-listhead{padding:0 0 var(--space-3);border:0;background:none}
+  .ib-listpane>.ib-list{padding:0}
+  .ib>.ib-pane{margin-inline:calc(-1*var(--main-pad-x));border-inline:0;border-radius:0;--ib-pad:max(var(--main-pad-x),calc((100cqi - 52rem) / 2))}
   .ib-list{overflow:visible}
   .ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
@@ -576,15 +591,19 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .tm-word select{width:auto}
 @media (max-width:760px){.tm-word{margin-inline-start:0}}
 @media (max-width:900px){.ib-team-events>summary{padding:10px 0}}
-/* Alerts on this computer (1.0.55): the bell in the list's title row, and the offer above the list until they are on. */
+/* Alerts (1.0.55): the bell in the list's title row, and the offer above the list until they are on: one line, its button
+   and × at its end, and under it why the browser refused. */
 .ib-listtitle>.btn~.btn{margin-left:0}
 .ib-listtitle>.ib-bell{padding:4px 8px;color:var(--muted)}
 .ib-listtitle>.ib-bell.on{background:none;color:var(--accent)}
 .ib-bell .icon{width:18px;height:18px}
-.ib-alerts-offer{display:flex;align-items:flex-start;gap:8px;margin:8px 0 0}
-.ib-alerts-offer>.alerts-panel{flex:1;min-width:0}
-.ib-alerts-offer>.ib-x{opacity:1;flex:none;width:32px;height:32px}
-@media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px;justify-content:center}}
+.ib-alerts-offer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 var(--space-1);padding:4px 4px 4px var(--space-3)}
+.ib-alerts-offer>.btn{padding:4px 12px}
+.ib-alerts-offer>.ib-x{opacity:1;width:32px;height:32px;font-size:1.25rem;line-height:1}
+.ib-offer-note{grid-column:1/-1;padding-block:4px 6px;padding-inline-end:8px}
+.ib-offer-note:empty{display:none}
+@media (hover:none),(max-width:760px){.ib-alerts-offer>.btn{min-height:44px}.ib-alerts-offer>.ib-x{width:44px;height:44px}}
+@media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px}}
 
 /* Available or away for visitors (1.0.55, lib/presence.js): a switch first in the rail's foot, green while available;
    while away, one line on what that means. The checkbox drawn as a switch: the track in the muted text colour (3:1 and
@@ -616,12 +635,8 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   @container ib-foot (max-width:11.25rem){.ib-foot-link:not(.ib-presence-switch)>.ib-foot-text{display:block}.ib-foot-value{font-size:inherit;white-space:normal}}
 }
 @media (width>=1280px) and (width>=75em) and (hover:hover){@container ib-foot (min-width:14rem){.ib-foot-link{min-height:calc(1.5em + 12px)}}}
-/* The frame of a phone's list: no shadow of the box that is not drawn there (look.css sets it again), the head inside the
-   list's round corners. */
-@media (max-width:900px){
-  .ib-page .ib{box-shadow:none}
-  .ib-listhead{border-radius:calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0}
-}
+/* No shadow of the box that is not drawn on a phone (look.css sets it again). */
+@media (max-width:900px){.ib-page .ib{box-shadow:none}}
 /* «Filters» and the views' button open a panel under them: the same small arrow as a row's «Details» (admin.css .row-details). */
 .ib-filters-btn{display:inline-flex;align-items:center;gap:6px}
 .ib-views-btn::after{grid-column:3;align-self:center;justify-self:end}
