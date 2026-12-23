@@ -426,8 +426,8 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 318 KB (2026-12-23, 1.0.58; measured 325,446 B, was 315,463). 4,848 B: the second request beside the first, answers
 // that come late, a stop that finds its question again, messages to a person told apart. 5,135 B: reading in the chat:
 // earlier messages on scrolling up, new ones counted instead of moving the reader, what another tab added, CSS zoom.
-// App 309 KB (2026-12-24, 1.0.59; measured 315,777 B, was 325,626 before), lowered so the saving is not used up unseen: `?.`
-// kept as written, as in the loader (see `chains`), 10,178 B less. 329 B more: a proxy's 404 told from the API's own, what
+// App 309 KB (2026-12-24, 1.0.59; measured 315,838 B, was 325,626 before), lowered so the saving is not used up unseen: `?.`
+// kept as written, as in the loader (see `chains`), 10,178 B less. 390 B more: a proxy's 404 told from the API's own, what
 // another tab asked before a person wrote, a text with many masked addresses compared at once.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 309 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;

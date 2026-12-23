@@ -154,6 +154,8 @@ export class MessageView {
   /** Every message, or the start screen when there is none (also under passive notices). */
   render() {
     const { body } = this;
+    // Drawn over itself (what another tab asked came in between): the end stays in view, nothing glides past.
+    const again = body.querySelector(".ga-msg");
     body.replaceChildren();
     this.els.clear();
     this.grown?.disconnect();
@@ -168,7 +170,7 @@ export class MessageView {
       body.scrollTop = 0;
     } else {
       this.told();
-      this.scrollToEnd();
+      this.scrollToEnd(!!again);
     }
   }
 
@@ -401,11 +403,13 @@ export class MessageView {
 
   /**
    * The end of the conversation; a card offering a person, or a notice with the office's contacts or the leave-a-contact
-   * form, that is taller than the panel shows from its start.
+   * form, that is taller than the panel shows from its start. `once`: at once, not with the smooth scrolling.
    */
-  private scrollToEnd() {
+  private scrollToEnd(once?: boolean) {
     const b = this.body;
-    b.scrollTop = Math.min(b.scrollHeight, this.cardTop());
+    const top = Math.min(b.scrollHeight, this.cardTop());
+    if (once) scrollAt(b, top);
+    else b.scrollTop = top;
     this.ended();
     this.news = [];
   }

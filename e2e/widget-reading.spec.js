@@ -375,18 +375,28 @@ test("another tab asked the assistant, then a person answered and closed: shown 
   await expect(there.locator(".ga-msg-person")).toBeVisible();
   await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
   await expect(closedLine(there)).toBeVisible();
+  // How far the end is below the view, at each frame once all of it is here.
+  await bodyOf(page).evaluate((b) => {
+    window.seen = [];
+    const look = () => {
+      if (b.querySelectorAll(".ga-msg").length === 7) window.seen.push(b.scrollHeight - b.scrollTop - b.clientHeight);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
   await turn(page, false);
   const order = (p) => p.locator(".ga-msg").allTextContents().then((all) => ["Quando apre lo sportello?", "Risponde ", "Buongiorno, sono", "Richiesta chiusa."].map((x) => all.findIndex((m) => m.includes(x))));
   expect(await order(there)).toEqual([2, 4, 5, 6]);
   await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
   await expect(panel.locator(".ga-msg")).toHaveCount(7);
   await expect(closedLine(panel)).toBeInViewport();
-  // As after a reload: the same order, the same place.
-  const below = await belowEnd(page);
+  await page.waitForFunction(() => window.seen.length > 30);
+  const seen = await page.evaluate(() => window.seen.map(Math.round));
+  // As after a reload: the same order, the same place, from the first frame.
   await page.reload();
   await openChat(page, w.widget.id, { goto: false });
   await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
-  await expect.poll(() => belowEnd(page)).toBe(below);
+  await expect.poll(async () => [Math.round(await belowEnd(page))]).toEqual([...new Set(seen)]);
 });
 
 test("after a short message of another tab the end is still in view: the team's reply comes into view", async ({ page, request }) => {
