@@ -385,8 +385,11 @@ const parsed = (v: string | null): unknown => {
 const reasonOf = (err: unknown): string | null =>
   err instanceof ApiError && typeof (err.details as { reason?: unknown } | null)?.reason === "string" ? (err.details as { reason: string }).reason : null;
 
+/** Where the API has what is `id`, and what is under it. */
+const pathOf = (kind: string, id: string, rest = "") => `/v1/${kind}/${encodeURIComponent(id)}${rest}`;
+const ofConv = (id: string, rest?: string) => pathOf("conversations", id, rest);
 /** Where the server closes an anonymous id to conversation `id`, the only one it owns. */
-const CLOSE = (id: string) => `/v1/conversations/${encodeURIComponent(id)}/close-identity`;
+const CLOSE = (id: string) => ofConv(id, "/close-identity");
 
 /** A short, stable tag for an id (the id itself is not kept). */
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7).toString(36);
@@ -919,7 +922,7 @@ export class Client {
   /** The conversations reached under another id than this tab's (held), as the server has them now; one it no longer gives is left out, its id gone if ended. */
   async heldConversations(): Promise<Conversation[]> {
     // Gone, ended or unknown now: not listed.
-    const all = await Promise.all(this.held().map((h) => this.asHeld<Conversation>(h, "GET", `/v1/conversations/${encodeURIComponent(h.c)}`).catch(() => null)));
+    const all = await Promise.all(this.held().map((h) => this.asHeld<Conversation>(h, "GET", ofConv(h.c)).catch(() => null)));
     return all.filter((c) => c !== null);
   }
 
@@ -1394,7 +1397,7 @@ export class Client {
 
   /** The visitor read the privacy notice of this version: recorded on the conversation (see PrivacyAck). */
   privacyAck(conversationId: string, version: string): Promise<PrivacyAckResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/privacy-ack`, { version });
+    return this.request("POST", ofConv(conversationId, "/privacy-ack"), { version });
   }
   /** `ack`: the version of the privacy notice the visitor acknowledged, recorded on the new conversation (and needed where the widget asks for it first). */
   async createConversation(ack?: string | null): Promise<Conversation> {
@@ -1417,7 +1420,7 @@ export class Client {
   }
   /** A request about conversation `id` from History: one reached under another id (held) with that id's own session. */
   private about<T>(method: string, id: string, rest = ""): Promise<T> {
-    const path = `/v1/conversations/${encodeURIComponent(id)}${rest}`;
+    const path = ofConv(id, rest);
     const h = this.held().find((x) => x.c === id);
     return h ? this.asHeld<T>(h, method, path) : this.request<T>(method, path);
   }
@@ -1447,7 +1450,7 @@ export class Client {
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       idempotencyKey,
     };
-    const q: Asked = { path: `/v1/conversations/${encodeURIComponent(conversationId)}/runs`, s: await this.ensureSession() };
+    const q: Asked = { path: ofConv(conversationId, "/runs"), s: await this.ensureSession() };
     this.questions.set(idempotencyKey, q);
     const taken = (r?: CreateRunResponse) => {
       if (!r) return;
@@ -1493,23 +1496,23 @@ export class Client {
     return this.request("GET", `/v1/help/articles${qs ? `?${qs}` : ""}`);
   }
   helpArticle(id: string): Promise<HelpArticle> {
-    return this.request("GET", `/v1/help/articles/${encodeURIComponent(id)}`);
+    return this.request("GET", pathOf("help/articles", id));
   }
   /** `o.onProgress`: the share sent so far (0 to 1), where the browser tells it; `o.signal` stops the upload. */
   uploadAttachment(conversationId: string, file: Blob, name?: string, o?: Transfer): Promise<Attachment> {
     const q = name ? `?name=${encodeURIComponent(name.slice(0, 200))}` : "";
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments${q}`, file, true, false, "json", undefined, o);
+    return this.request("POST", ofConv(conversationId, `/attachments${q}`), file, true, false, "json", undefined, o);
   }
   /** An upload not sent yet, removed. */
   deleteAttachment(conversationId: string, id: string): Promise<void> {
-    return this.request("DELETE", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(id)}`);
+    return this.request("DELETE", ofConv(conversationId, `/attachments/${encodeURIComponent(id)}`));
   }
   /** The image or file bytes (sent with the session token, so they cannot be loaded with a plain <img src> or link). */
   attachmentBlob(conversationId: string, id: string): Promise<Blob> {
-    return this.request("GET", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(id)}`, undefined, true, false, "blob");
+    return this.request("GET", ofConv(conversationId, `/attachments/${encodeURIComponent(id)}`), undefined, true, false, "blob");
   }
   toolResult(runId: string, body: { callId: string; approved?: boolean; output?: unknown; isError?: boolean }): Promise<void> {
-    return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/tool-results`, body);
+    return this.request("POST", pathOf("runs", runId, "/tool-results"), body);
   }
   /**
    * A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button;
@@ -1518,42 +1521,42 @@ export class Client {
    * twice when nothing answers (an open request keeps its place and its time).
    */
   handoff(conversationId: string, proposalId?: string, teamId?: string | null, ask?: boolean, change?: boolean, again = () => false): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, { proposalId, teamId, ask, change }, true, false, "json", undefined, { again });
+    return this.request("POST", ofConv(conversationId, "/handoff"), { proposalId, teamId, ask, change }, true, false, "json", undefined, { again });
   }
   /**
    * A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message; `teamId`: the
    * group chosen on the card whose answer offered the form (1.0.55; null: none), left out otherwise.
    */
   handoffContact(conversationId: string, body: { email?: string; phone?: string; message?: string; teamId?: string | null }): Promise<HandoffResult> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/contact`, body);
+    return this.request("POST", ofConv(conversationId, "/handoff/contact"), body);
   }
   /** The visitor cancels their waiting request (1.0.47): the conversation as it is now (unchanged when nothing waits). */
   cancelHandoff(conversationId: string): Promise<Conversation> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/cancel`);
+    return this.request("POST", ofConv(conversationId, "/handoff/cancel"));
   }
   getConversation(id: string): Promise<Conversation> {
-    return this.request("GET", `/v1/conversations/${encodeURIComponent(id)}`);
+    return this.request("GET", ofConv(id));
   }
   /** A message to the person handling the conversation (human mode). */
   /** A message to the person handling the conversation, with files uploaded for it (1.0.50). */
   sendMessage(conversationId: string, content: string, attachmentIds?: string[]): Promise<Message> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/messages`, { content, ...(attachmentIds?.length ? { attachmentIds } : {}) });
+    return this.request("POST", ofConv(conversationId, "/messages"), { content, ...(attachmentIds?.length ? { attachmentIds } : {}) });
   }
   cancelRun(runId: string): Promise<unknown> {
-    return this.asAsker(this.questions.get(runId)?.s, "POST", `/v1/runs/${encodeURIComponent(runId)}/cancel`);
+    return this.asAsker(this.questions.get(runId)?.s, "POST", pathOf("runs", runId, "/cancel"));
   }
   /** What the assistant remembers about the signed-in user (empty for anonymous visitors). */
   listMemories(): Promise<MemoryList> {
     return this.request("GET", "/v1/memories");
   }
   deleteMemory(id: string): Promise<void> {
-    return this.request("DELETE", `/v1/memories/${encodeURIComponent(id)}`);
+    return this.request("DELETE", pathOf("memories", id));
   }
   deleteAllMemories(): Promise<void> {
     return this.request("DELETE", "/v1/memories");
   }
   feedback(messageId: string, rating: "up" | "down"): Promise<void> {
-    return this.request("POST", `/v1/messages/${encodeURIComponent(messageId)}/feedback`, { rating });
+    return this.request("POST", pathOf("messages", messageId, "/feedback"), { rating });
   }
 
   newIdempotencyKey(): string {
@@ -1596,7 +1599,7 @@ export class Client {
       try {
         const session = await this.ensureSession();
         w = watchedStream(signal, patience(ANSWER_MS));
-        const res = await fetch(`${this.base}/v1/runs/${encodeURIComponent(runId)}/events`, {
+        const res = await fetch(this.base + pathOf("runs", runId, "/events"), {
           headers: { authorization: `Bearer ${session.token}`, accept: "text/event-stream", ...(lastSeq ? { "last-event-id": String(lastSeq) } : {}) },
           credentials: "omit",
           signal: w.signal,
@@ -1694,7 +1697,7 @@ export class Client {
       try {
         const session = await this.ensureSession();
         w = watchedStream(signal, ANSWER_MS);
-        const res = await fetch(`${this.base}/v1/conversations/${encodeURIComponent(conversationId)}/events`, {
+        const res = await fetch(this.base + ofConv(conversationId, "/events"), {
           headers: { authorization: `Bearer ${session.token}`, accept: "text/event-stream", ...(lastId ? { "last-event-id": lastId } : {}) },
           credentials: "omit",
           signal: w.signal,

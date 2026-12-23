@@ -92,6 +92,10 @@ class Server {
     this.state.set(conv, { ...this.state.get(conv), ...state });
     this.tell(conv, "conversation.updated", { conversation: this.conv(conv) });
   }
+  /** The streams of conversations open now. */
+  get following() {
+    return this.listeners.size;
+  }
   /** A person writes in conversation `conv`. */
   write(conv: string, content: string, name = "Anna") {
     const m = { conv, id: `p_${++this.n}`, content, role: "assistant" as const, author: { type: "human" as const, name }, createdAt: new Date().toISOString() };
@@ -1421,9 +1425,41 @@ describe("what a person writes while the page has no position in the conversatio
     expect(theirs(p)).toEqual([]);
     expect(refused).toBeGreaterThan(1);
     expect(refused).toBeLessThan(8);
+    // The streams opened for it did not stay open.
+    expect(server.following).toBeLessThanOrEqual(1);
     server.fate = () => undefined;
     await after(31_000);
     expect(theirs(p)).toEqual(["Meanwhile"]);
+  });
+
+  it("a server that takes 40 s for each answer: read all the same, though it takes longer than a stream may stay silent", async () => {
+    server.fate = () => undefined;
+    await loaded();
+    server.fate = (r) => (r.method === "GET" && !isEvents(r) && server.seen.some(isEvents) ? wait(40) : undefined);
+    await after(10_000);
+    server.write(conv, "Meanwhile");
+    await after(75_000);
+    expect(theirs(p)).toEqual(["Meanwhile"]);
+    expect(server.seen.filter(isEvents)).toHaveLength(1);
+  });
+
+  it("a person asked for while it is read: how the conversation stood before does not undo that", async () => {
+    await loaded();
+    const slow = deferred();
+    server.fate = (r) => (r.method === "GET" && r.path.endsWith(conv) && server.seen.some(isEvents) ? slow.promise : undefined);
+    await after(1000);
+    void p.chat.human.request();
+    await after(1000);
+    expect(p.chat.human.pending).toBe(true);
+    // Its own news waits behind the reading.
+    let undone = false;
+    const { chat } = p;
+    const synced = vi.spyOn(chat.human, "setMode").mockImplementation(() => void (undone = true));
+    server.fate = (r) => (isRead(r) ? "lost" : undefined);
+    slow.done();
+    await after(1000);
+    synced.mockRestore();
+    expect([undone, chat.human.pending]).toEqual([false, true]);
   });
 
   it("what the stream brings while the rest is read comes after it, each once", async () => {
