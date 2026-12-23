@@ -154,11 +154,14 @@ describe.skipIf(!DB)("evaluation limits (postgres)", () => {
       });
       await isWritten;
       const started = runEvalJob({ sql, models: s.models, log: s.log, limits: { concurrency: 1, caseTimeoutMs: 5000 } }, job!);
-      for (let i = 0; !(await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE eval_runs SET status = ''running''%'`).length; i++) {
-        if (i > 200) throw new Error("the run never waited for the cancel");
-        await new Promise((r) => setTimeout(r, 25));
+      try {
+        for (let i = 0; !(await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE eval_runs SET status = ''running''%'`).length; i++) {
+          if (i > 200) throw new Error("the run never waited for the cancel");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      } finally {
+        commit();
       }
-      commit();
       await cancel;
       await started;
     } finally {

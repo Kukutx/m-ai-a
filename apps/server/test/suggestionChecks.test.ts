@@ -551,8 +551,7 @@ describe.skipIf(!DB)("checks of suggested questions while other work goes on (po
     };
     const first = w.tick(["check_suggestions"]);
     // The worker passes the waiting check by (or, wrongly, starts it on the settings before the edit).
-    await Promise.race([first, running()]);
-    save();
+    await Promise.race([first, running()]).finally(save);
     await edit;
     await first;
     while (await w.tick(["check_suggestions"]));
