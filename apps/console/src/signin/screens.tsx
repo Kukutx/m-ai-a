@@ -28,6 +28,8 @@ export interface SignInOrganization {
 }
 
 const strong = (text: string) => <strong className="font-semibold text-heading">{text}</strong>;
+/** An organization's name stays whole on a line where it fits in one («M-AI-A» does not break at its hyphens). */
+const strongName = (name: string) => <strong className="inline-block max-w-full font-semibold wrap-anywhere text-heading">{name}</strong>;
 
 /**
  * The admin key's field and button: under "Other ways to sign in", or the page itself on a new installation, whose notice
@@ -567,7 +569,7 @@ export function SetPasswordStep({
           named ? (
             <>
               {lead1}
-              {strong(organisation)}
+              {strongName(organisation)}
               {lead2}
             </>
           ) : (
@@ -578,7 +580,7 @@ export function SetPasswordStep({
             {lead1}
             {strong(email)}
             {mid}
-            {named ? strong(organisation) : null}
+            {named ? strongName(organisation) : null}
             {end}
           </>
         )

@@ -3,7 +3,7 @@
 // leads to the provider's pages, never to those of the provider's own organisation; without an authenticator app the
 // set-up comes first and goes on to the customers; the card at the foot names the person and their platform role.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager, onlineManager } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLATFORM_ROLE_PERMISSIONS, type PlatformRole } from "@m-ai-a/protocol";
@@ -67,9 +67,10 @@ afterEach(() => {
 
 /** The console's routes at `path`, in a router of its own. */
 let router: typeof app;
+let client: QueryClient;
 async function open(path: string) {
   router = createRouter({ ...app.options, history: createMemoryHistory({ initialEntries: [path] }) }) as typeof app;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     render(
       <I18nProvider initial="en" catalogs={CATALOGS}>
@@ -145,6 +146,23 @@ describe("the card at the foot of the menu", () => {
   });
 });
 
+describe("asking again who is calling, with a page open", () => {
+  it.each([["the server is busy", 503], ["the session ended, under the sign-in", 401]])("keeps the page when %s", async (_what, status) => {
+    await open("/console/platform");
+    const page = await heading("Customers");
+    server["GET /v1/platform/me"] = refusal(status);
+    await act(() => client.invalidateQueries({ queryKey: ["ten_platform", "operator:usr_op", "platform", "me"] }));
+    expect(client.getQueryState(["ten_platform", "operator:usr_op", "platform", "me"])?.status).toBe("error");
+    expect(page.isConnected).toBe(true);
+  });
+
+  it("says it could not be opened when nothing was ever read", async () => {
+    server["GET /v1/platform/me"] = refusal(503);
+    await open("/console/platform");
+    expect(await screen.findByText("The provider console could not be opened")).toBeTruthy();
+  });
+});
+
 describe("an operator without an authenticator app", () => {
   const confirmPassword = async (password: string) => {
     fireEvent.change(await screen.findByLabelText("Password"), { target: { value: password } });
@@ -184,6 +202,46 @@ describe("an operator without an authenticator app", () => {
     await heading("Customers");
     expect(at()).toBe("/console/platform");
     expect(sent.map((s) => s.call)).toEqual(["POST /v1/admin/me/totp", "POST /v1/admin/me/totp", "POST /v1/admin/me/totp/confirm", "POST /v1/admin/me/totp/confirm"]);
+  });
+
+  const asked = () => api.mock.calls.filter(([path]) => path === "/v1/platform/me").length;
+  /** What makes the console ask again who is calling, while the set-up is open. */
+  it.each<[string, () => void]>([
+    ["the connection comes back", () => (onlineManager.setOnline(false), onlineManager.setOnline(true))],
+    ["the window gets the focus back", () => (focusManager.setFocused(false), focusManager.setFocused(true))],
+    ["something else asks for the same", () => void client.invalidateQueries()],
+  ])("stays open, with its key and its codes, when %s", async (_what, again) => {
+    // An answer takes its time, as over a network: the wait must not show either.
+    const answer = server["GET /v1/platform/me"] as () => unknown;
+    server["GET /v1/platform/me"] = () => new Promise((resolve, reject) => setTimeout(() => ((v) => (v instanceof Error ? reject(v) : resolve(v)))(answer()), 20));
+    const askAgain = async (shown: string) => {
+      const before = asked();
+      const el = screen.getByText(shown);
+      await act(async () => {
+        again();
+        await new Promise((r) => setTimeout(r, 5));
+      });
+      expect(asked(), "asked again").toBe(before + 1);
+      expect(el.isConnected, `${shown}, while it asks`).toBe(true);
+      await act(() => new Promise((r) => setTimeout(r, 60)));
+      expect(el.isConnected, `${shown}, once answered`).toBe(true);
+    };
+    try {
+      await open("/console/");
+      await confirmPassword("right");
+      await heading("Authenticator app");
+      await askAgain("ABCD EFGH");
+      fireEvent.change(screen.getByLabelText("Enter the 6-digit code it shows"), { target: { value: "123456" } });
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await heading("Recovery codes");
+      await askAgain("aaaa-bbbb-cccc");
+      fireEvent.click(screen.getByLabelText("I have saved them"));
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await heading("Customers");
+    } finally {
+      focusManager.setFocused(undefined);
+      onlineManager.setOnline(true);
+    }
   });
 
   it("warns before the last code the account may try, then says that the account has to wait", async () => {
@@ -233,5 +291,8 @@ describe("an operator without an authenticator app", () => {
     await confirmPassword("right");
     const link = await screen.findByRole("link", { name: "My account" });
     expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual(["/admin/#/account", "_blank"]);
+    // Still refused: it starts again from the password.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByLabelText("Password");
   });
 });

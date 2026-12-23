@@ -3068,15 +3068,15 @@ export const PushSubscriptionInput = z.object({
 });
 export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
 
-/** Alerts on this computer for the signed-in person (1.0.55). */
+/** Alerts on this device for the signed-in person (1.0.55). */
 export const MyAlerts = z.object({
   /** Whether the server sends alerts while the console is closed (Web Push); false: only while a console tab is open. */
   push: z.boolean(),
   /** The server's public key, for PushManager.subscribe; null without push. */
   publicKey: z.string().nullable(),
-  /** Whether this sign-in has a computer registered (this browser, as far as the server knows). */
+  /** Whether this sign-in has a device registered (this browser, as far as the server knows). */
   device: z.boolean(),
-  /** When the push service last accepted an alert for that computer; null: none yet, or none registered. */
+  /** When the push service last accepted an alert for that device; null: none yet, or none registered. */
   lastSentAt: Timestamp.nullable(),
   /** Alerts in a row its push service did not accept (unreachable from the server, or refused); 0 after one it accepts. */
   failures: z.number().int(),
@@ -4219,7 +4219,7 @@ export const Overview = z.object({
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
     /**
      * A request for a person made now, within the operator hours, would be heard by nobody with the console closed
-     * (1.0.56): no alert on a computer, no webhook, no e-mail. Always false outside the hours and while requests are off.
+     * (1.0.56): no alert on a device, no webhook, no e-mail. Always false outside the hours and while requests are off.
      * Only for those who manage people, never through support access; absent for others and when the server sends no alerts.
      */
     nobodyAlerted: z.boolean().optional(),
@@ -4593,7 +4593,7 @@ export const ConsoleUser = z.object({
    */
   widgetScope: z.array(Id).nullable().optional(),
   /**
-   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a computer
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a device
    * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
    * there arrived). Never through support access; absent when the server sends no alerts.
    */

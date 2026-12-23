@@ -1,7 +1,7 @@
 /**
  * A click on a notification (static/admin/alerts/sw.js, 1.0.56): the open console tab of the person the alert is for
- * comes to the front, on the request; only without one a new tab opens. And a push: silent only while its person's own tab
- * is in front, and without a second sound while the same alert is on screen. The worker runs on a small stand-in for the
+ * comes to the front, on the request; only without one a new tab opens. And a push: left only to its person's own tab
+ * in front, which is handed the alert to say, and without a second sound while the same alert is on screen. The worker runs on a small stand-in for the
  * browser's (a real one brings a tab forward only for a click by hand); e2e/operator-alerts.spec.js asks real tabs whose
  * they are.
  */
@@ -138,6 +138,11 @@ interface Shown {
   renotify?: boolean;
   data?: { kind?: string; at?: number; event?: string; who?: string };
 }
+/** What the worker handed to a tab to say. */
+let handed: { tab: string; alert: unknown }[] = [];
+beforeEach(() => {
+  handed = [];
+});
 const ANNA = "ten_1:usr_anna";
 const BEA = "ten_1:usr_bea";
 
@@ -162,7 +167,8 @@ function computer({ chromium = true } = {}) {
           url: `${ORIGIN}/admin/#/overview`,
           focused: t.focused ?? false,
           visibilityState: t.visibilityState ?? "hidden",
-          postMessage: (m: { who?: unknown }, ports: MessagePort[]) => {
+          postMessage: (m: { type: string; who?: unknown; alert?: unknown }, ports: MessagePort[]) => {
+            if (m.type === "m-ai-a-say") return void handed.push({ tab: t.name, alert: m.alert });
             asked.push(m.who);
             if (t.says) ports[0]!.postMessage({ tab: t.says });
           },
@@ -193,7 +199,7 @@ function computer({ chromium = true } = {}) {
       await done;
     },
     /** A tab in the background shows an alert itself (alerts.js). */
-    tabShows: (event: string, who = ANNA) => void onScreen.push({ title: "New request", tag: "m-ai-a-cnv_1", silent: false, data: { kind: "request", at: now, event, who } }),
+    tabShows: (event: string, who: string | undefined = ANNA, kind = "request") => void onScreen.push({ title: "New request", tag: "m-ai-a-cnv_1", silent: false, data: { kind, at: now, event, who } }),
   };
 }
 
@@ -240,6 +246,25 @@ describe("a push of an alert that is on screen", () => {
     expect(c.rings()).toBe(4);
   });
 
+  it("a message to someone else on the same computer sounds, also within 20 s of the last one's", async () => {
+    const message = (event: string, who?: string) => ({ kind: "message", title: "New message in a request", event, who });
+    const c = computer();
+    c.tabShows("message:msg_1", ANNA, "message");
+    c.pass(5);
+    await c.push(message("message:msg_2", ANNA));
+    expect(c.rings()).toBe(0);
+    c.pass(5);
+    await c.push(message("message:msg_3", BEA));
+    expect(c.shown.at(-1)).toMatchObject({ silent: false, renotify: true, data: { who: BEA } });
+    c.pass(5);
+    await c.push(message("message:msg_4", BEA));
+    expect(c.rings()).toBe(1);
+    // One that does not say whose it is (a tab or a server before 1.0.56): once in 20 s, as before.
+    c.pass(5);
+    await c.push(message("message:msg_5", undefined));
+    expect(c.rings()).toBe(1);
+  });
+
   it("a server before 1.0.56 does not say what it is about: once in 20 s", async () => {
     const c = computer();
     await c.push({ who: undefined });
@@ -253,11 +278,16 @@ describe("a push of an alert that is on screen", () => {
 });
 
 describe("a push with a console tab in front", () => {
-  it("is silent only when the tab is its person's: that one says it", async () => {
+  it("is silent only when the tab is its person's: that one is handed the alert, to say it unless it has", async () => {
     const c = computer();
-    c.tabs.push({ name: "anna", says: "mine", focused: true });
-    await c.push({ event: A });
+    c.tabs.push({ name: "anna, behind", says: "mine" }, { name: "anna", says: "mine", focused: true });
+    await c.push({ event: A, title: "Request still waiting" });
     expect([c.shown, asked]).toEqual([[], [ANNA]]);
+    expect(handed).toEqual([{ tab: "anna", alert: { kind: "request", conversationId: "cnv_1", event: A, who: ANNA, title: "Request still waiting", body: "Site" } }]);
+    // An alert queued before 1.0.56 has no name: the tab could not tell whether it said it.
+    handed = [];
+    await c.push({});
+    expect([c.shown, handed]).toEqual([[], []]);
     // Other browsers want a notification for every push: one that goes at once, without a sound.
     const other = computer({ chromium: false });
     other.tabs.push({ name: "anna", says: "mine", focused: true });
@@ -266,6 +296,7 @@ describe("a push with a console tab in front", () => {
     // A test always sounds.
     await c.push({ kind: "test", title: "Test notification", conversationId: "" });
     expect(c.rings()).toBe(1);
+    expect(handed).toHaveLength(1);
   });
 
   it.each<[string, Tab["says"]]>([["someone else is signed in there", "other"], ["it shows the sign-in page", "out"], ["it does not answer in time", undefined]])("is told when %s, also with the person's own tab behind it", async (_, says) => {
@@ -273,12 +304,13 @@ describe("a push with a console tab in front", () => {
     c.tabs.push({ name: "front", says, focused: true, visibilityState: "visible" }, { name: "anna", says: "mine" });
     await c.push({ event: A });
     expect(c.shown).toMatchObject([{ silent: false, renotify: true }]);
+    expect(handed).toEqual([]);
   });
 
   it("is silent with any tab in front when it does not say whose it is (a server before 1.0.56)", async () => {
     const c = computer();
     c.tabs.push({ name: "front", says: "other", focused: true });
-    await c.push({ who: undefined });
-    expect([c.shown, asked]).toEqual([[], []]);
+    await c.push({ who: undefined, event: A });
+    expect([c.shown, asked, handed]).toEqual([[], [], []]);
   });
 });

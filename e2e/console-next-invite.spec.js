@@ -95,6 +95,12 @@ for (const mode of ["platform", "true"]) {
           await page.goto(mailedLink(email));
           await expect(page.getByRole("heading", { name: "Attiva il tuo account", level: 1 })).toBeVisible();
           expect(new URL(page.url()).hash).toBe("");
+          const lines = await page.locator("strong", { hasText: "M-AI-A" }).evaluate((el) => {
+            const words = document.createRange();
+            words.selectNodeContents(el);
+            return new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size;
+          });
+          expect(lines, "the console's name on one line").toBe(1);
           await step("invito");
           await page.getByLabel("Password", { exact: true }).fill(PW);
           await page.getByLabel("Ripeti la password").fill(PW);
