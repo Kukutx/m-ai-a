@@ -79,7 +79,7 @@ export function InsightsPage() {
               aria-label={t("Period")}
               value={String(days)}
               onChange={(e) => go({ days: Number(e.target.value) as Period })}
-              className={`min-w-0 grow basis-40 ${sourceFilters.length || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
+              className={`min-w-0 grow basis-40 ${sourceFilters.length > 1 || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
             >
               {PERIODS.map((d) => (
                 <NativeSelectOption key={d} value={String(d)}>
@@ -255,11 +255,12 @@ function ListCard({ title, hint, empty, rows = "", foot, children }: { title: st
  */
 const BARS = {
   questions: {
-    list: "@4xl/list:grid @4xl/list:gap-x-3 @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
+    list: "grid grid-cols-[1fr_auto] gap-x-3 @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
     /** With a button at the end. */
-    action: "@4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
-    row: "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 @4xl/list:col-span-full @4xl/list:grid @4xl/list:grid-cols-subgrid",
-    bar: "min-w-24 flex-1",
+    action: "grid-cols-[1fr_auto_auto] @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
+    row: "col-span-full grid grid-cols-subgrid items-center gap-y-2 py-3 first:pt-0 last:pb-0",
+    /** The question, over its bar or, in a wide list, before it. */
+    name: "col-span-full @4xl/list:col-span-1",
   },
   names: {
     list: "@lg/list:grid @lg/list:gap-x-4 @lg/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
@@ -271,7 +272,7 @@ const BARS = {
 } as const;
 
 /** A row's bar against the longest of its list; the figure beside it says it in words. */
-function Bar({ share, className }: { share: number; className: string }) {
+function Bar({ share, className }: { share: number; className?: string }) {
   return (
     <span aria-hidden="true" className={cn("h-2 overflow-hidden rounded-full bg-track", className)}>
       <span className="block h-full w-(--bar) rounded-full bg-primary bg-(image:--button-fill)" style={{ "--bar": `${share}%` } as React.CSSProperties} />
@@ -554,8 +555,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             const add = () => setOpen({ kind: "suggestion", question: text });
             return (
               <li key={i} className={BARS.questions.row}>
-                <Asked text={text} className="basis-full" />
-                <Bar share={barShare(q.count, most)} className={BARS.questions.bar} />
+                <Asked text={text} className={BARS.questions.name} />
+                <Bar share={barShare(q.count, most)} />
                 <Times count={q.count} f={f} />
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
