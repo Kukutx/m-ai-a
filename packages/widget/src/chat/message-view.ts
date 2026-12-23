@@ -761,13 +761,14 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
 /** The leave-a-contact form under a notice or an answer that offers only the office's contacts (null: the widget has it off). */
 function appendForm(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // A contact left for the open request (1.0.54): known to the newest notice with the form, also after a reload.
-  const given = d.chat.human.contactGiven ? vm === [...d.chat.messages].reverse().find((m) => m.contacts || formAfter(m.handoff)) : undefined;
+  const newest = vm === [...d.chat.messages].reverse().find((m) => m.contacts || formAfter(m.handoff));
+  const given = d.chat.human.contactGiven ? newest : undefined;
   // In the request's language (1.0.54), as its notice; at the limit of a wait, the interface's, as its line.
   const [t, lang] = d.env.in(langOf(vm.handoff));
   // To the group chosen on the card that led here (1.0.55), only under a request not passed on (it makes the request):
   // under one passed on, or at its limit, none is sent and the server keeps the request's own group, also after a move.
   const team = vm.handoff?.recorded === false ? vm.handoff.team : undefined;
-  const form = contactForm({ env: { ...d.env, t }, lang, client: d.client, chat: d.chat, announce: (text) => d.announce(text), ...(team !== undefined ? { team } : {}) }, vm, given);
+  const form = contactForm({ env: { ...d.env, t }, lang, client: d.client, chat: d.chat, announce: (text) => d.announce(text), ...(team !== undefined ? { team } : {}) }, vm, given, newest);
   if (form) wrap.appendChild(form);
 }
 

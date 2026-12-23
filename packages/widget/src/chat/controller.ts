@@ -412,7 +412,15 @@ export class ChatController {
     }
   }
 
+  /**
+   * What is typed in the contact form of conversation `id`, under its notice `vm` (1.0.58): in this page's memory only,
+   * for the form drawn again when the conversation comes back (setConversation).
+   */
+  contactDraft: { id: string; vm: ViewMessage; typed: string[] } | null = null;
+
   setConversation(id: string | null) {
+    // Another conversation, or none and no way back to it (New conversation, No, a deletion, another visitor): gone.
+    if (this.contactDraft?.id !== (id ?? this.d.client.previous)) this.contactDraft = null;
     const held = this.held;
     this.held = null;
     if (id !== this.conversationId) {
