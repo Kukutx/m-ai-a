@@ -696,13 +696,14 @@ test.describe("Knowledge, phone", () => {
 
   // A refusal is said under the window's fields; on a phone those run past the pinned footer, and a press that seemed
   // to do nothing left its reason out of sight. Each window's reason, measured inside the part of the window in view.
-  for (const height of [844, 500])
-    test(`390 x ${height}, text at 125 %: why a save, a delete, an upload, an import or an acceptance failed is in sight`, async ({ page, request }) => {
+  // At 100 % too, where a finger's buttons are taller than a mouse's.
+  for (const [height, text] of [[844, 1.25], [500, 1.25], [844, 1]])
+    test(`390 x ${height}, text at ${text * 100} %: why a save, a delete, an upload, an import or an acceptance failed is in sight`, async ({ page, request }) => {
       test.setTimeout(180_000);
       await page.setViewportSize({ width: 390, height });
-      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
       allowConsoleError(page, /status of 503/);
-      const s = await admin(request, "POST", "/sources", { name: `E2E reasons ${height}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+      const s = await admin(request, "POST", "/sources", { name: `E2E reasons ${height} ${text}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
       await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
       const down = (method) => (route) =>
         route.request().method() === method ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "The database is not reachable." } } }) : route.fallback();
