@@ -852,6 +852,51 @@ async function takenOver(page) {
   return { v, hash, shown, reply: shown.locator(".ib-input") };
 }
 
+/** Where the console's short message stands: whether it covers the reply box, the newest message or the head of the request open. */
+const covers = (page) =>
+  page.evaluate(() => {
+    const t = document.querySelector(".toast-host").getBoundingClientRect();
+    const open = document.querySelector("main > section.page:not(.pending)");
+    const over = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+    };
+    return { reply: over(open.querySelector(".ib-composer")), newest: over([...open.querySelectorAll(".ib-thread .ib-msg")].at(-1)), head: over(open.querySelector(".ib-head")) };
+  });
+
+test("in the Inbox, an alert handed to the tab stands clear of the reply box, so Send is pressed where it is, and of the newest message", async ({ page, context, request, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  allowConsoleError(page, /favicon/);
+  test.setTimeout(90_000);
+  const push = await pushes(page, context, baseURL);
+  await prepare(page);
+  const anna = await signInAs(page, "agent");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  const { v: mine, shown, reply } = await takenOver(page);
+  for (let i = 1; i <= 6; i++) expect(await writes(page, mine, `Una domanda abbastanza lunga da riempire la finestra con le altre, numero ${i}.`)).toBe(201);
+  await expect(shown.locator(".ib-thread .ib-msg.visitor")).toHaveCount(6, { timeout: 10_000 });
+  const other = await visitor(page);
+  await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${other.id}`);
+  const alert = await named(request, other.id, anna);
+  const toast = page.locator(".toast-host");
+  for (const [width, height] of [[1366, 768], [1920, 1080], [390, 700]]) {
+    await page.setViewportSize({ width, height });
+    const text = `Risposta scritta a ${width}`;
+    await reply.fill(text);
+    await push({ ...alert, event: `${alert.event}+${width}` });
+    await expect(toast).toBeVisible({ timeout: 8000 });
+    expect(await covers(page), `${width}x${height}`).toEqual({ reply: false, newest: false, head: false });
+    // Pressed where it stands, as a hand does.
+    const send = await shown.locator(".ib-composer").getByRole("button", { name: "Send", exact: true }).boundingBox();
+    await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
+    await expect(shown.locator(".ib-thread .ib-msg.person", { hasText: text })).toHaveCount(1);
+    await expect(reply).toHaveValue("");
+    await expect(toast).toBeVisible();
+    await toast.getByRole("button", { name: "Close" }).click();
+    await expect(toast).toBeHidden();
+  }
+});
+
 test("the sign-in ending while a reply is being written does not cut into it: «Sign in again» waits for a pause, and takes none of it", async ({ page }) => {
   await fromSources(page);
   test.setTimeout(150_000);
