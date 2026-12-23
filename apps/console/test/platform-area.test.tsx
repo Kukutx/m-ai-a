@@ -118,6 +118,8 @@ describe("where an operator's addresses lead", () => {
     await open("/console/no/such/page");
     await screen.findByText("Page not found");
     expect(screen.getByRole("link", { name: "Customers" })).toBeTruthy();
+    // Where a newer console is said (UpdateLine; update.test.tsx).
+    expect(document.querySelectorAll("main#main [data-slot=update]")).toHaveLength(1);
   });
 
   it("with the platform API off, says it and leads to the classic console instead of a dead end", async () => {

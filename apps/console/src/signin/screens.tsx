@@ -16,6 +16,7 @@ import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Clock, Info } from "lucide-react";
+import { UpdateLine } from "../shell/UpdateLine";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
 import { KeyIcon } from "./icons";
@@ -253,6 +254,7 @@ export function SignInStep({
     ) : null;
   return (
     <AuthLayout title={t("Sign in")} description={ways.password && !keyPage ? t("Enter the details of your account.") : undefined}>
+      <UpdateLine className="mb-5" />
       <div className="flex flex-col gap-5">
         {notice ? (
           <Alert variant="warning" role="alert">

@@ -53,6 +53,7 @@ import { AppShell } from "../shell/AppShell";
 import { MENU_KEPT, MenuPages } from "../shell/menu";
 import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
+import { UpdateLine } from "../shell/UpdateLine";
 import { BrandMark } from "../signin/AuthLayout";
 import { ACCOUNT_IN_CLASSIC } from "./account";
 import { PlatformProvider, usePlatformMe } from "./platformSession";
@@ -233,7 +234,10 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
           <PlatformBrand me={me} compact />
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">{children}</div>
+          <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">
+            <UpdateLine closable className="mb-6" />
+            {children}
+          </div>
         </main>
       </SidebarInset>
     </SidebarProvider>

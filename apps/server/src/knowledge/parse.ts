@@ -258,7 +258,8 @@ export function parseInWorker(kind: "pdf" | "docx", bytes: Buffer, limits: Parse
             ),
           ),
         );
-        worker.on("exit", (code) => finish(() => reject(new ParseError(`the reader stopped (exit ${code})`, false))));
+        // It ended with no answer and no error: this file, not the server (a new reader is started for each one).
+        worker.on("exit", (code) => finish(() => reject(new ParseError(`the reader stopped (exit ${code})`, true))));
       }),
     signal,
   );
