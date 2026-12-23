@@ -696,8 +696,8 @@ test.describe("Knowledge, phone", () => {
 
   // A refusal is said under the window's fields; on a phone those run past the pinned footer, and a press that seemed
   // to do nothing left its reason out of sight. Each window's reason, measured inside the part of the window in view.
-  // At 100 % too, where a finger's buttons are taller than a mouse's.
-  for (const [height, text] of [[844, 1.25], [500, 1.25], [844, 1]])
+  // At 100 % too, where a finger's buttons are taller than a mouse's: on a low screen, where the small windows scroll.
+  for (const [height, text] of [[844, 1.25], [500, 1.25], [500, 1]])
     test(`390 x ${height}, text at ${text * 100} %: why a save, a delete, an upload, an import or an acceptance failed is in sight`, async ({ page, request }) => {
       test.setTimeout(180_000);
       await page.setViewportSize({ width: 390, height });
