@@ -1,61 +1,62 @@
 /**
- * Getting started: what is still missing before visitors get good answers, hidden once everything is done (the
- * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it
- * there at once (#/overview?open=quick-setup).
+ * Getting started: what is still missing before visitors get good answers, and the installation's own examples, offered
+ * for removal; hidden once every step is done and no example is offered. What counts is the server's one rule
+ * (GET /v1/admin/setup), shared with the classic console (views/setup.js). Quick setup itself is still the classic
+ * console's (wave 4): its entry opens it there at once (#/overview?open=quick-setup).
  */
-import { useRef, type ReactNode } from "react";
-import { useQueries } from "@tanstack/react-query";
-import type { Assistant, KnowledgeSource, ModelAliasInfo, UsageSummary, Widget } from "@m-ai-a/protocol";
+import { useRef, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SetupExamples, SetupState, SetupStepId } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { PageLink } from "../../links";
+import { PageLink, type PageRef } from "../../links";
+import { ErrorNotice } from "../../shell/ErrorNotice";
 import { useTiles } from "../../shell/TileGrid";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
-
-/** An address that only the person's own computer opens (or every site): a widget allowed only there is not live yet. */
-const localOrigin = (o: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
-
-export interface SetupFacts {
-  models: ModelAliasInfo[];
-  sources: KnowledgeSource[];
-  assistants: Assistant[];
-  widgets: Widget[];
-  usage30: UsageSummary;
-}
+import { listOf } from "../../words";
+import { RemoveExamplesDialog } from "./RemoveExamplesDialog";
 
 export interface SetupStep {
+  id: SetupStepId;
   done: boolean;
   title: string;
-  hint: string;
-  pageId: string;
+  /** What to do, or, once done, what is still to do outside the console; null: nothing more to say. */
+  line: string | null;
+  to: PageRef;
 }
 
-/** The five steps, in order, and whether Quick setup is still worth offering (no assistant on a live site yet). */
-export function setupSteps({ models, sources, assistants, widgets, usage30 }: SetupFacts): { steps: SetupStep[]; quick: boolean } {
-  const realModel = models.some((m) => m.deployments.some((d) => d.available && d.model !== "extractive"));
-  const docs = sources.reduce((n, x) => n + (x.documentCount ?? 0), 0);
-  const liveWidget = widgets.some((w) => (w.allowedOrigins ?? []).some((o) => !localOrigin(o)));
-  const steps: SetupStep[] = [
-    {
-      done: realModel,
-      title: msg("Connect an AI model"),
-      hint: msg("Without a model the assistant answers only with quotes from your knowledge."),
-      pageId: "models",
-    },
-    { done: docs > 0, title: msg("Add your knowledge"), hint: msg("A website (start page), a sitemap, files or documents pushed through the API."), pageId: "knowledge" },
-    { done: assistants.length > 0, title: msg("Set up an assistant"), hint: msg("Greeting, suggested questions, tone and where to hand off when it cannot help."), pageId: "assistants" },
-    {
-      done: liveWidget,
-      title: msg("Allow your website"),
-      hint: msg("Add your site to a widget and paste the code into its pages."),
-      pageId: "widgets",
-    },
-    { done: usage30.runs > 0, title: msg("Get the first questions"), hint: msg("Open your site and ask something, or use Try on the widget."), pageId: "widgets" },
-  ];
-  return { steps, quick: !(assistants.length > 0 && liveWidget) };
+/** Each step's words and page; `after`: what is still to do outside the console once it is done. */
+const STEPS: Record<SetupStepId, { title: string; hint: string; after?: string; pageId: string; query?: Record<string, string> }> = {
+  account: { title: msg("Create your account"), hint: msg("Sign in with your own e-mail; the admin key stays for emergencies."), pageId: "team" },
+  model: { title: msg("Connect an AI model"), hint: msg("Without a model the assistant answers only with quotes from your knowledge."), pageId: "models" },
+  knowledge: { title: msg("Add your knowledge"), hint: msg("A website (start page), a sitemap, files or documents pushed through the API."), pageId: "knowledge" },
+  assistant: { title: msg("Set up an assistant"), hint: msg("Greeting, suggested questions, tone and where to hand off when it cannot help."), pageId: "assistants" },
+  website: {
+    title: msg("Allow your website"),
+    hint: msg("Add your site to a widget and paste the code into its pages."),
+    after: msg("Address allowed. Now paste the code into the pages."),
+    pageId: "widgets",
+  },
+  privacy: {
+    title: msg("Link the privacy notice"),
+    hint: msg("Its address in the widget: visitors open it from the chat."),
+    pageId: "widgets",
+    query: { section: "texts", field: "privacyUrl" },
+  },
+  team: { title: msg("Invite who answers"), hint: msg("When a visitor asks for a person, a colleague or the office must hear of it."), pageId: "team" },
+  questions: { title: msg("Get the first questions"), hint: msg("Open your site and ask something, or use Try on the widget."), pageId: "widgets" },
+};
+
+/** The steps as the server read them, with their words; one this console does not know yet is left out. */
+export function setupSteps(state: Pick<SetupState, "steps">): SetupStep[] {
+  return state.steps.flatMap((s) => {
+    const w = STEPS[s.id];
+    if (!w) return [];
+    return [{ id: s.id, done: s.done, title: w.title, line: s.done ? (w.after ?? null) : w.hint, to: { pageId: w.pageId, ...(s.widgetId ? { open: s.widgetId, query: w.query } : {}) } }];
+  });
 }
 
 /** A text with its web addresses kept whole: a line breaks before or after an address, never inside it. */
@@ -75,31 +76,24 @@ export function SetupCard() {
   const { t } = useI18n();
   const key = useQueryKey();
   const { can } = useSession();
-  // The same reads as the pages they come from (one cache): nothing is shown until all have answered, and nothing
-  // when one fails, as in the classic console.
-  const [models, sources, assistants, widgets, usage30] = useQueries({
-    queries: [
-      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }) },
-      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }) },
-      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) },
-      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) },
-      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }) },
-    ],
-  });
-  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return null;
-  const { steps, quick } = setupSteps({ models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data });
+  // Nothing is shown until the server has answered, and nothing when it fails, as in the classic console.
+  const setup = useQuery({ queryKey: key("setup"), queryFn: ({ signal }) => api<SetupState>("/v1/admin/setup", { signal }) });
+  if (!setup.data) return null;
+  const steps = setupSteps(setup.data);
   const done = steps.filter((s) => s.done).length;
-  if (done === steps.length) return null;
+  const all = done === steps.length;
+  const offer = setup.data.examples?.offered ? <Examples examples={setup.data.examples} /> : null;
+  if (all && !offer) return null;
   return (
     <Card>
       <CardHeader>
         <CardTitle role="heading" aria-level={2}>
-          {t("Getting started · {0} of {1} done", done, steps.length)}
+          {all ? t("Examples") : t("Getting started · {0} of {1} done", done, steps.length)}
         </CardTitle>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-4">
-          {quick && can("config:write") ? (
+          {!all && setup.data.quickSetup && can("config:write") ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button asChild>
                 <PageLink pageId="overview" open="quick-setup">
@@ -109,7 +103,8 @@ export function SetupCard() {
               <p className="text-sm text-muted-foreground">{t("Website, assistant and embed code in one step.")}</p>
             </div>
           ) : null}
-          <Steps steps={steps} />
+          {all ? null : <Steps steps={steps} />}
+          {offer}
         </div>
       </CardContent>
     </Card>
@@ -122,27 +117,74 @@ export function SetupCard() {
  */
 function Steps({ steps }: { steps: SetupStep[] }) {
   const { t } = useI18n();
+  const { can } = useSession();
   const ref = useRef<HTMLOListElement>(null);
   useTiles(ref, 1, 16);
   return (
     <ol ref={ref} className="setup-steps grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3">
       {steps.map((s) => (
-        <li key={s.title} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+        <li key={s.id} data-step={s.id} className="flex flex-col items-start gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
           <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
             {s.done ? t("done") : t("to do")}
           </Badge>
           <div className="flex min-w-0 flex-col gap-0.5">
-            {s.done ? (
-              <strong className="font-semibold">{t(s.title)}</strong>
-            ) : (
-              <PageLink pageId={s.pageId} className="font-semibold text-primary underline-offset-4 hover:underline">
+            {/* A step that says what to do links where it is done; the page of the people opens only for who manages access. */}
+            {s.line && (s.to.pageId !== "team" || can("security:manage")) ? (
+              <PageLink {...s.to} className="font-semibold text-primary underline-offset-4 hover:underline">
                 {t(s.title)}
               </PageLink>
+            ) : (
+              <strong className="font-semibold">{t(s.title)}</strong>
             )}
-            {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(t(s.hint))}</p>}
+            {s.line ? <p className="text-sm break-words text-muted-foreground">{whole(t(s.line))}</p> : null}
           </div>
         </li>
       ))}
     </ol>
+  );
+}
+
+/** What the installation's examples are, in one line, with the two choices. */
+function Examples({ examples }: { examples: SetupExamples }) {
+  const { t, lang, plural } = useI18n();
+  const key = useQueryKey();
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const open = useRef<HTMLButtonElement>(null);
+  const keep = useMutation({
+    mutationFn: () => api("/v1/admin/examples/keep", { method: "POST" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key("setup") }),
+  });
+  const count = (kind: SetupExamples["remove"][number]["kind"]) => examples.remove.filter((x) => x.kind === kind).length;
+  const [widgets, assistants, sources, suites] = [count("widget"), count("assistant"), count("source"), count("suite")];
+  const what = [
+    widgets ? plural(widgets, "1 widget", "{0} widgets") : null,
+    assistants ? plural(assistants, "1 assistant", "{0} assistants") : null,
+    sources ? plural(sources, "1 knowledge source", "{0} knowledge sources") : null,
+    suites ? plural(suites, "1 test set", "{0} test sets") : null,
+  ].filter((x) => x !== null);
+  return (
+    <div className="flex flex-col gap-3 not-first:border-t not-first:pt-4">
+      <p className="text-sm">{t("Examples to try the product: {0}.", listOf(lang, what))}</p>
+      {keep.isError ? <ErrorNotice error={keep.error} /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button ref={open} variant="outline" onClick={() => setAsking(true)}>
+          {t("Delete the examples")}
+        </Button>
+        <Button variant="ghost" disabled={keep.isPending} onClick={() => keep.mutate()}>
+          {t("Keep them")}
+        </Button>
+      </div>
+      {asking ? (
+        <RemoveExamplesDialog
+          examples={examples}
+          onClose={() => setAsking(false)}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            open.current?.focus();
+          }}
+        />
+      ) : null}
+    </div>
   );
 }

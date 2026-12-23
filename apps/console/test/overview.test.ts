@@ -2,14 +2,15 @@
 // problem, C18), the health report's alerts, and the getting-started steps.
 import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { CapacityAlertCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
+import { CapacityAlertCode, SETUP_STEPS, type CapacityAlert, type McpServer, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
 import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
+import { classicHref } from "../src/links";
 import { alertText } from "../src/pages/overview/alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
 import { channelOffText } from "../src/words";
-import { setupSteps, whole, type SetupFacts } from "../src/pages/overview/SetupCard";
+import { setupSteps, whole } from "../src/pages/overview/SetupCard";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
 const w = { t: en, lang: "en" as const };
@@ -270,37 +271,32 @@ describe("the health report's alerts", () => {
 });
 
 describe("getting started", () => {
-  const model = (available: boolean, name = "gpt"): ModelAliasInfo => ({ alias: "standard", deployments: [{ id: "d", provider: "p", model: name, available }] }) as ModelAliasInfo;
-  const facts = (over: Partial<SetupFacts> = {}): SetupFacts =>
-    ({
-      models: [model(true)],
-      sources: [{ documentCount: 3 }],
-      assistants: [{ id: "a" }],
-      widgets: [{ allowedOrigins: ["https://www.example.com"] }],
-      usage30: { runs: 5 },
-      ...over,
-    }) as SetupFacts;
+  const all = (done: boolean) => setupSteps({ steps: SETUP_STEPS.map((id) => ({ id, done })) });
 
-  it("counts the five steps the classic console counts", () => {
-    expect(setupSteps(facts()).steps.every((s) => s.done)).toBe(true);
-    const fresh = setupSteps(facts({ models: [model(true, "extractive"), model(false)], sources: [{ documentCount: 0 } as never], assistants: [], widgets: [], usage30: { runs: 0 } as never }));
-    expect(fresh.steps.map((s) => [s.title, s.done, s.pageId])).toEqual([
-      ["Connect an AI model", false, "models"],
-      ["Add your knowledge", false, "knowledge"],
-      ["Set up an assistant", false, "assistants"],
-      ["Allow your website", false, "widgets"],
-      ["Get the first questions", false, "widgets"],
+  it("has words and a page for every step the server names, in its order", () => {
+    expect(all(false).map((s) => [s.title, s.to.pageId])).toEqual([
+      ["Create your account", "team"],
+      ["Connect an AI model", "models"],
+      ["Add your knowledge", "knowledge"],
+      ["Set up an assistant", "assistants"],
+      ["Allow your website", "widgets"],
+      ["Link the privacy notice", "widgets"],
+      ["Invite who answers", "team"],
+      ["Get the first questions", "widgets"],
     ]);
-    expect(fresh.quick).toBe(true);
+    expect(all(false).every((s) => s.line)).toBe(true);
+    // One a newer server names and this console does not know is left out, not shown without words.
+    expect(setupSteps({ steps: [{ id: "later" as never, done: false }] })).toEqual([]);
   });
 
-  it("does not count a widget allowed only on this computer or everywhere as live", () => {
-    for (const origin of ["http://localhost:5173", "http://127.0.0.1", "http://[::1]:8080", "*"]) {
-      const r = setupSteps(facts({ widgets: [{ allowedOrigins: [origin] } as never] }));
-      expect(r.steps[3]!.done, origin).toBe(false);
-      expect(r.quick, origin).toBe(true);
-    }
-    expect(setupSteps(facts()).quick).toBe(false);
+  it("says of a step done only what is still to do outside the console: the code in the site's pages", () => {
+    expect(all(true).filter((s) => s.line).map((s) => [s.id, s.line])).toEqual([["website", "Address allowed. Now paste the code into the pages."]]);
+  });
+
+  it("opens the widget a step is about, the privacy notice at its field", () => {
+    const [site, privacy] = setupSteps({ steps: [{ id: "website", done: true, widgetId: "wgt_1" }, { id: "privacy", done: false, widgetId: "wgt_2" }] });
+    expect(classicHref(site!.to)).toBe("/admin/#/widgets?open=wgt_1");
+    expect(classicHref(privacy!.to)).toBe("/admin/#/widgets?open=wgt_2&section=texts&field=privacyUrl");
   });
 
   it("keeps a web address in a hint whole, so a narrow screen breaks the line around it", () => {

@@ -24,6 +24,7 @@ import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
+import { ExampleBadge } from "../../shell/ExampleBadge";
 import { MomentText } from "../../shell/MomentText";
 import { PageHeading } from "../../shell/PageHeading";
 import { actionName, dateTime, sentences } from "../../words";
@@ -260,8 +261,11 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
   return (
     // The name is the address until someone writes one: a long word breaks anywhere, so it never sets the table's width.
     <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="font-medium wrap-anywhere text-heading" dir="auto">
-        {s.name}
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 font-medium wrap-anywhere text-heading" dir="auto">
+          {s.name}
+        </span>
+        <ExampleBadge item={s} />
       </span>
       <span className="text-sm wrap-anywhere text-muted-foreground">
         {s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}

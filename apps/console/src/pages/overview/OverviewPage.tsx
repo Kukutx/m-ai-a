@@ -106,7 +106,7 @@ export function OverviewPage() {
           <Body
             overview={overview.data}
             alerts={capacity.data?.alerts ?? null}
-            notReady={(readiness.data ?? []).filter((w) => !w.ready)}
+            notReady={(readiness.data ?? []).filter((w) => !w.ready && !w.example)}
             toApprove={(mcp.data ?? []).filter((x) => x.enabled && (x.pendingTools ?? 0) > 0)}
             days={days}
             f={f}
