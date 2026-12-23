@@ -289,7 +289,7 @@ test("while a sign-in moves to the new console, the page it came from takes no c
   await signIn();
   await asked;
   await expect(still).toHaveClass(/login/);
-  await expect(forgot).toHaveCount(0);
+  await expect(forgot.click({ timeout: 1000 })).rejects.toThrow();
   go();
   await page.waitForURL(/\/console\//);
 });

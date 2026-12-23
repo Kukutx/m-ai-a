@@ -74,16 +74,19 @@ async function answerOnItsWay(page, path) {
   const done = new Promise((r) => (over = r));
   let come;
   const answered = new Promise((r) => (come = r));
+  let asked = false;
   await page.route(
     (url) => url.pathname === path,
     async (route) => {
+      // Once, by hand: with `times` the end of one such answer would let go of another one still held.
+      if (asked) return route.fallback();
+      asked = true;
       const response = await route.fetch();
       come({ json: await response.json().catch(() => null), sentWith: route.request().headers().authorization?.replace("Bearer ", "") });
       await gate;
       await route.fulfill({ response }).catch(() => {});
       over();
     },
-    { times: 1 },
   );
   return {
     answered,
