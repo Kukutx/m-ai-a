@@ -1433,6 +1433,8 @@ function uploadProblem(r) {
       // The limits themselves (`pageLimits`) are in the server's words under Technical details.
       if (r.pageLimits) return tx("The file has too much content to read whole: split it into smaller files.");
       return r.limit ? tx("The file is too large (at most {0}).", fmtBytes(r.limit)) : tx("The file is too large.");
+    case "busy":
+      return tx("The server is busy. Try again in a moment.");
     default:
       return null;
   }

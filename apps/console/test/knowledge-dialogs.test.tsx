@@ -150,6 +150,16 @@ describe("the other Knowledge forms", () => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  it("Upload says of a file the server had no room to read to try again, not that the file is damaged", async () => {
+    const source = { id: "src_1", name: "Help", type: "manual" } as unknown as KnowledgeSource;
+    api.mockImplementation(async () => ({ results: [{ name: "resi.pdf", documentId: null, title: null, changed: false, code: "busy", error: "the server is busy reading other files" }] }));
+    show(<UploadDialog source={source} onClose={noop} onCloseAutoFocus={noop} />);
+    fireEvent.change(await screen.findByLabelText("Files"), { target: { files: [new File(["x"], "resi.pdf", { type: "application/pdf" })] } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    expect(await screen.findByText("The server is busy. Try again in a moment.")).toBeTruthy();
+    expect(screen.queryByText(/damaged/)).toBeNull();
+  });
+
   it("Search says beside its button, in the warning colour, why an assistant without sources finds nothing", async () => {
     show(<SearchDialog assistants={[{ id: "a1", name: "Front desk", sourceIds: [] } as never]} onClose={noop} onCloseAutoFocus={noop} />);
     const search = await screen.findByRole("button", { name: "Search" });
