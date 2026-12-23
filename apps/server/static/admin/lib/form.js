@@ -115,12 +115,13 @@ export function unit(input, text) {
 }
 
 /**
- * A line in a form that must be seen, not only read in a list's value (a processor outside the EU, a setting that
- * leaves data elsewhere): the console's warning colour, with an optional «?».
+ * A line in a form that must be seen, not only read in a list's value (a setting that leaves the chat on no site, a
+ * box unticked meanwhile): the console's warning colour, with an optional «?». `plain`: a fact to know, nothing wrong
+ * (where a provider processes the data): the colour of a hint.
  */
-export function note(text, more) {
+export function note(text, more, { plain = false } = {}) {
   const help = more ? helpToggle(more, { tag: "p", cls: "small help-text" }) : null;
-  return h("div", { class: "notice warn fm-note", role: "status" }, h("p", { class: "fm-note-line" }, h("span", { text }), help?.button), help?.text);
+  return h("div", { class: plain ? "muted fm-note" : "notice warn fm-note", role: "status" }, h("p", { class: "fm-note-line" }, h("span", { text }), help?.button), help?.text);
 }
 
 /**

@@ -878,7 +878,9 @@ attention**. Over the API: `GET /v1/admin/widgets/{id}/readiness` and `GET /v1/a
 Each item has a stable id, a severity (`blocking`: do not go live without it; `advice`: worth doing) and
 a state (`ok`, `todo`, or `confirmed` by a person). Some apply only to some audiences: a check with a tag
 applies only to widgets whose assistant was created from a template with that tag (`minors` for public
-services and education).
+services and education). An item with `later: true` (1.0.57; the data protection officer's review) is for when the
+contract is signed: it is listed last, in a group of its own (*When you sign the contract*), and never counted as
+open.
 
 | Check | Severity | Open when (`reason`) | Fix |
 |---|---|---|---|
@@ -901,7 +903,7 @@ services and education).
 | `suggestions_feed` | advice | the assistant's [feed of suggested questions](knowledge.md#a-feed-of-suggested-questions) has failed for more than a day, or for one read less often for longer than its interval (by an hour: the next read has failed too; 25 hours for a daily feed or one synced by hand), counted from its first failed read since the last good one (`failing`; `params.lastReadAt`, and `keepDays`: its last items show for 7 days after that read; a read in progress is not a failure). A shorter outage is not shown: it loses nothing. Whatever its status, also for a feed synced only by hand: its items stop showing within a day (`expiring`) or have stopped (`expired`); `params.until`. Only for an assistant with a feed | Knowledge → the feed |
 | `suggestions_quotes` | advice | a language the widget offers has suggested questions while a model answers, but none while answers are only quotes: none of them is ready for quotes (`none_left`), or some have not been checked yet (`not_checked`); `params.languages`. Only for a widget with suggested questions, of an assistant with knowledge sources | Assistants → Suggested questions, or Knowledge |
 | `security_contact` | advice | the installation has no security contact in its vendor settings (`not_set`): `/.well-known/security.txt` answers 404 and the page `/security` names no one; or `PUBLIC_BASE_URL` is not `https://` (`not_https`), so security.txt cannot name its own address or its policy ([reporting vulnerabilities](security.md#reporting-vulnerabilities)). The same on every widget | Settings → Vendor details (the operator with the platform API) |
-| `privacy_review` | blocking, manual | until a person confirms that the data-protection officer has reviewed the privacy notice and the processing of this chat; open again when a setting that changes how visitors' personal data is processed changes (listed below) | Confirm in the readiness list |
+| `privacy_review` | advice, manual, for later (`later: true`); blocking with `READINESS_PRIVACY_REVIEW=block` | until a person confirms that the data protection officer has reviewed the privacy notice and the processing of this chat. Once confirmed it stays confirmed; with `block`, it is open again when a setting that changes how visitors' personal data is processed changes (listed below) | Confirm in the readiness list |
 | `minors_safeguards` (tag `minors`) | advice, manual | until a person confirms that the safeguards are on and that the AI model's terms allow these users; open again when the safeguards or the models that may write the answers (as configured) change | Confirm in the readiness list |
 
 Manual items are never decided by the server. A person with `config:write` confirms them, and the open items
@@ -913,21 +915,24 @@ assistant, deletes its confirmations.
 A confirmation holds for what the item judged when it was given (its `covers` in `checks.ts`, kept as a
 fingerprint): the notice's text, the assistant and alias for quotes only, the safeguard settings and the
 template's, and for the manual items what the table says. When that changes, the item is open again and shows
-the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again. Only an open item
-can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the person
-read: each open item that can be confirmed carries its `fingerprint`, sent back with the confirmation; when the
+the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again; an item for later
+keeps its confirmation instead, says that something has changed since, and *Update the confirmation…* gives it again
+as it is now (who, when and the note are replaced). Only an open item, or one for later whose confirmation is
+outdated, can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the
+person read: each item that can be confirmed now carries its `fingerprint`, sent back with the confirmation; when the
 item changed meanwhile (another tab or admin saved another text), nothing is recorded, the API answers `409` with
-`reason: "changed"` and the console shows the item again as it is now. A confirmation stored by someone else after
+`reason: "changed"` and the console shows the item again as it is now, with the note someone else saved meanwhile. A confirmation stored by someone else after
 the item was read is kept, never replaced (`409`: `not_open` when it covers the same, else `changed`); one sent
 while the widget is being deleted is not stored. Each item also carries a `revision`, which counts its
 confirmations and withdrawals and is sent back with both: once another one was recorded since the item was read
 (also one confirmed and withdrawn again, which looks the same), nothing is recorded (`409 changed`), so a
 confirmation read before a withdrawal does not bring it back and a withdrawal removes only the confirmation it
-showed. A withdrawn confirmation keeps its row for the revision only, without who, the note or what it covered. Confirmations given before 1.0.43 have no fingerprint and are
-open again once.
+showed. A withdrawn confirmation keeps its row for the revision only, without who, the note or what it covered. Confirmations given before 1.0.43 have no fingerprint and
+count as outdated once, except on an item for later: there they stay, with no change claimed (`outdated: false`).
 
 The data-protection officer's review (`privacy_review`) covers the settings that change how visitors' personal
-data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of these opens it again:
+data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of these marks its confirmation as
+outdated: by default the item stays confirmed, says so and can be confirmed again in place, with `READINESS_PRIVACY_REVIEW=block` it opens again:
 
 - the assistant the widget uses;
 - the websites the widget may run on (`allowedOrigins`): another site is another place visitors' data comes
@@ -944,7 +949,7 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
   connection, address or model does (a `vertex` deployment's address is its project and location: moving it to
   another location, `global` included, is another address; its region follows the location,
   [regions](configuration.md#where-a-model-processes-the-data)). Fewer of them does not: the review holds while each model is one it covered (a model
-  disconnected, an alias whose last run left the 90 days), and opens again once one is new;
+  disconnected, an alias whose last run left the 90 days), and is outdated once one is new;
 - masking of personal data;
 - how long conversations are kept;
 - memory of a visitor across conversations;
@@ -964,9 +969,9 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
   of the site;
 - attachments, voice input (the browser's speech service), and signed-in visitors only.
 
-Anything else keeps the confirmation: a save that changes nothing, the greeting, the tone, the instructions
+Anything else changes nothing: a save that changes nothing, the greeting, the tone, the instructions
 and other texts, the sources, the safeguards (their own item), the look. The websites and feedback comments are
-in the list as a safe default, until the customer's data-protection officer decides they need no new review. A
+in the list as a safe default. A
 setting added later that changes the processing is added to `PRIVACY_REVIEW_COVERS`, its test and this list.
 
 A new check is one entry in `apps/server/src/readiness/checks.ts` (id, severity, optional tags, fix page,

@@ -4,7 +4,7 @@ Scheda per il responsabile della protezione dei dati (RPD/DPO) o per il referent
 
 > **Le informazioni che seguono servono a supportare la tua valutazione e non costituiscono una consulenza legale.** Descrivono il software così come viene fornito (versione 1.0.46). La tua installazione può differire per luogo di esecuzione, fornitori utilizzati e durata dei backup: l'assistenza tecnica può confermarti i dettagli.
 
-Indice: [In sintesi](#in-sintesi) · [Dati trattati](#quali-dati-vengono-trattati) · [Oscuramento automatico](#oscuramento-automatico-e-suoi-limiti) · [Dove sono conservati](#dove-sono-conservati-i-dati) · [Chi riceve i dati](#chi-riceve-i-dati) · [Conservazione](#tempi-di-conservazione) · [Richieste degli interessati](#richieste-degli-interessati) · [Accessi e registro](#controllo-degli-accessi-e-registro-delle-attività) · [Misure di sicurezza](#misure-di-sicurezza) · [Nel browser](#nel-browser-del-visitatore) · [Trasparenza sull'IA](#trasparenza-sulluso-dellia) · [Lista di controllo](#lista-di-controllo-per-il-rpddpo) · [Decisioni](#che-cosa-deve-decidere-lorganizzazione) · [Testo per l'informativa](#testo-di-esempio-per-linformativa)
+Indice: [In sintesi](#in-sintesi) · [Dati trattati](#quali-dati-vengono-trattati) · [Oscuramento automatico](#oscuramento-automatico-e-suoi-limiti) · [Dove sono conservati](#dove-sono-conservati-i-dati) · [Chi riceve i dati](#chi-riceve-i-dati) · [Conservazione](#tempi-di-conservazione) · [Richieste degli interessati](#richieste-degli-interessati) · [Accessi e registro](#controllo-degli-accessi-e-registro-delle-attività) · [Misure di sicurezza](#misure-di-sicurezza) · [Nel browser](#nel-browser-del-visitatore) · [Trasparenza sull'IA](#trasparenza-sulluso-dellia) · [Lista di controllo](#lista-di-controllo-per-il-rpddpo) · [Decisioni](#che-cosa-deve-decidere-lorganizzazione) · [Che cosa scrivere nell'informativa](#che-cosa-scrivere-nellinformativa)
 
 ## In sintesi
 
@@ -59,7 +59,7 @@ L'IA non vede mai il dato oscurato, quindi non può trasmetterlo: se prova a inv
 - ciò che restituiscono i vostri altri sistemi (azioni, server MCP) arriva al modello di IA così com'è, senza oscuramento;
 - l'opzione è **disattivata** nell'assistente da zero (alcuni modelli di partenza la attivano).
 
-Per questo la chat dovrebbe anche invitare i visitatori a non inserire dati personali non necessari (vedi il [testo di esempio](#testo-di-esempio-per-linformativa)) e gli operatori non dovrebbero chiederli.
+Per questo la chat dovrebbe anche invitare i visitatori a non inserire dati personali non necessari (vedi il [testo di esempio](#testo-di-esempio)) e gli operatori non dovrebbero chiederli.
 
 ## Dove sono conservati i dati
 
@@ -73,24 +73,28 @@ I dati escono dal server solo verso i servizi configurati.
 
 | Destinatario | Che cosa riceve | Quando |
 | --- | --- | --- |
-| **Il fornitore del modello di IA che collegate** (ad esempio Anthropic, OpenAI o un altro servizio compatibile con l'interfaccia di OpenAI) | Le istruzioni dell'assistente, la conversazione, gli estratti trovati nelle fonti, indirizzo e titolo della pagina, data e ora, gli allegati (immagini, testo dei file), le informazioni in memoria | A ogni risposta e per i compiti di supporto: interpretazione delle domande successive, suggerimenti, riepiloghi per gli operatori, controllo degli argomenti bloccati, analisi per argomento, bozze per gli operatori, test di qualità |
+| **Il fornitore del modello di IA che collegate** (ad esempio Anthropic, OpenAI o un altro servizio compatibile con l'interfaccia di OpenAI) | Le istruzioni dell'assistente, la conversazione, gli estratti trovati nelle fonti, indirizzo e titolo della pagina, data e ora, gli allegati (immagini, testo dei file), le informazioni in memoria, le risposte delle azioni e dei server MCP | A ogni risposta e per i compiti di supporto: interpretazione delle domande successive, suggerimenti, riepiloghi per gli operatori, controllo degli argomenti bloccati, analisi per argomento, bozze per gli operatori, test di qualità |
 | **Un modello installato sui vostri server** («modello locale») | Gli stessi dati, che però restano nella vostra infrastruttura | Come sopra. **Non esce nulla dai vostri server** |
 | Modalità *Solo citazioni* (nessun modello) | Niente | — |
 
-Solo se l'assistenza tecnica li ha configurati:
+Solo se li attivate voi nella console o se li configura l'assistenza tecnica:
 
 | Destinatario | Che cosa riceve |
 | --- | --- |
 | Servizio per la ricerca «per significato» (embeddings) o per il riordino dei risultati (reranker), se distinto dal precedente | Estratti delle fonti, domande e ricerche. Può funzionare anche in locale. I vostri contenuti vanno al servizio di embeddings a ogni aggiornamento delle fonti, anche per gli assistenti che tengono i dati nella vostra rete: questi proteggono le domande dei visitatori, non i contenuti. Se nemmeno i contenuti devono uscire, fate funzionare questo servizio sui vostri server |
-| Webhook (ad esempio il vostro helpdesk) | Gli eventi scelti; le richieste di un operatore includono la conversazione |
-| Azioni e server MCP (altri vostri sistemi) | I dati che l'assistente compila per interrogarli (ad esempio un numero di pratica o d'ordine) |
+| Webhook (ad esempio il vostro helpdesk) | Gli eventi scelti. Quelli su risposte, messaggi, valutazioni e protezioni includono le domande, le risposte e i commenti; le richieste di un operatore, la conversazione, la pagina e il recapito lasciato dal visitatore, e quando terminano anche il titolo della conversazione (di solito le prime parole della domanda) e il motivo. Tutti questi, e l'avviso di una nuova conversazione, dicono anche chi è l'utente, se ha effettuato l'accesso. Il riepilogo settimanale include alcune domande di esempio; il registro delle attività, il nome e l'indirizzo IP del personale |
+| Azioni e server MCP (altri vostri sistemi) | I dati che l'assistente compila per interrogarli (ad esempio un numero di pratica o d'ordine). Un'azione riservata agli utenti autenticati riceve anche chi è l'utente (identificativo, e-mail, nome, gruppi) |
+| Il servizio di messaggistica dei canali accesi: Telegram, Meta (WhatsApp, Messenger, Instagram) o, per WhatsApp, il gateway di un partner se il canale passa da lì | Tutti i messaggi nei due sensi, il numero o l'identificativo e il nome di chi scrive |
+| La ricerca sul web del fornitore del modello di IA, per gli assistenti che cercano nei siti ufficiali | Le parole cercate, senza indirizzi e-mail, numeri di telefono, codici fiscali, IBAN, partite IVA e numeri di carta, e senza il nome dell'utente che ha effettuato l'accesso. Gli altri nomi scritti nella domanda possono restare |
+| Normattiva e i siti ufficiali, per gli assistenti che li consultano | La legge e l'articolo cercati, oppure la pagina da aprire. Nulla dei visitatori |
+| Il servizio di notifiche del browser (Google, Microsoft, Mozilla, Apple), quando un operatore attiva le notifiche sul suo computer | Una notifica cifrata, che il servizio non può leggere, e l'ora di invio. Nella notifica non c'è mai ciò che ha scritto il visitatore |
 | Sistema di single sign-on | Gli accessi del personale alla console |
 | Archivio dei backup fuori sede | Copie complete del database |
 | Pagina delle versioni del prodotto (per impostazione GitHub: `api.github.com` e `raw.githubusercontent.com`), solo se è attivo il controllo delle versioni nuove (`UPDATE_CHECK`, spento per impostazione predefinita) | Nulla delle organizzazioni né dei visitatori: una richiesta al giorno con il numero di versione del server. Come ogni connessione, mostra l'indirizzo IP del server e l'ora |
 | Tracciamento (monitoraggio) | Identificativi, nomi dei modelli, tempi; nessun testo dei messaggi |
 | Server di posta (`SMTP_URL`) | Le e-mail della console al personale, l'e-mail all'ufficio sulle richieste di un operatore (senza testo del visitatore) e, dove l'organizzazione risponde per e-mail (**Impostazioni → Risposta per e-mail**, attiva per impostazione predefinita), l'indirizzo e-mail del visitatore e la risposta scritta per lui |
 
-**Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal browser del visitatore; Chrome ed Edge inviano l'audio al servizio online del produttore. Il server riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
+**Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal servizio del browser del visitatore, che può inviare l'audio ai server del suo produttore (Chrome ed Edge lo fanno). Il server dell'assistente riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
 
 **Lettura ad alta voce delle risposte** (impostazione del widget, attiva di base con lo stile Istituzionale): la risposta viene letta da una voce installata sul dispositivo del visitatore; il widget non la invia altrove e, se il dispositivo ha solo voci online, il pulsante non compare. La dimensione del testo scelta dal visitatore nel menu della chat resta nel suo browser con gli altri dati del widget.
 
@@ -169,7 +173,7 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 - La chat mostra sempre la dicitura **IA** nella lingua del visitatore (AI, KI…) sotto ogni risposta dell'assistente («Assistente virtuale · IA · 11:39»); i lettori di schermo leggono «Assistente con intelligenza artificiale», anche all'apertura della chat. Non si può disattivare. I messaggi scritti dagli operatori riportano il loro nome, senza la dicitura.
 - Il titolo della chat è il nome dell'assistente: un nome come «Assistente virtuale» aiuta.
 - **Informativa privacy** (**Widget → Modifica**) aggiunge il collegamento alla vostra informativa nel menu della chat (⋯) e, quando l'avviso sull'IA è sotto la casella di testo, anche lì.
-- **Chiedi ai visitatori di confermare di aver letto l'informativa privacy** (stesso punto, spenta di default) mostra prima della prima domanda un breve testo con il link e il pulsante **Confermo**: una volta per visitatore e widget, di nuovo quando cambiano l'indirizzo dell'informativa o il testo che quel visitatore legge (un testo in una lingua viene chiesto di nuovo solo a chi lo legge), oppure dopo i giorni che scegliete. Fino ad allora domande, file, richieste di un operatore e messaggi all'operatore vengono rifiutati e non vengono salvati. Ricerche e nuove conversazioni la attendono solo se le spuntate in **Chiedila anche prima di** (entrambe spente di default; decide il RPD/DPO): altrimenti le parole cercate sono conservate a fini statistici e vanno al servizio di ricerca, come ogni ricerca (vedi [Dati trattati](#quali-dati-vengono-trattati) e [Chi riceve i dati](#chi-riceve-i-dati)). Ogni conversazione registra quando è iniziata con la presa visione; il momento in cui il visitatore l'ha data la prima volta nel browser non viene salvato sul server. È una presa visione, non un consenso, e non è una base giuridica del trattamento. Il testo predefinito è «Ho letto l'informativa privacy» nella lingua del visitatore; potete scriverne uno vostro per ogni lingua, con link ad altre pagine, oppure una variante per i minori approvata dal RPD/DPO. Non sostituisce l'avviso sull'intelligenza artificiale.
+- **Chiedi ai visitatori di confermare di aver letto l'informativa privacy** (stesso punto, spenta di default) mostra prima della prima domanda un breve testo con il link e il pulsante **Confermo**: una volta per visitatore e widget, di nuovo quando cambiano l'indirizzo dell'informativa o il testo che quel visitatore legge (un testo in una lingua viene chiesto di nuovo solo a chi lo legge), oppure dopo i giorni che scegliete. Fino ad allora domande, file, richieste di un operatore e messaggi all'operatore vengono rifiutati e non vengono salvati. Ricerche e nuove conversazioni la attendono solo se le spuntate in **Chiedila anche prima di** (entrambe spente di default): altrimenti le parole cercate sono conservate a fini statistici e vanno al servizio di ricerca, come ogni ricerca (vedi [Dati trattati](#quali-dati-vengono-trattati) e [Chi riceve i dati](#chi-riceve-i-dati)). Ogni conversazione registra quando è iniziata con la presa visione; il momento in cui il visitatore l'ha data la prima volta nel browser non viene salvato sul server. È una presa visione, non un consenso, e non è una base giuridica del trattamento. Il testo predefinito è «Ho letto l'informativa privacy» nella lingua del visitatore; potete scriverne uno vostro per ogni lingua, con link ad altre pagine, oppure una variante per i minori approvata dal RPD/DPO. Non sostituisce l'avviso sull'intelligenza artificiale.
 - Le risposte indicano le fonti, e quelle basate su risposte controllate dalla redazione sono contrassegnate come «Verificata dal team» («Verificata dalla redazione» per una pubblica amministrazione).
 
 ## Lista di controllo per il RPD/DPO
@@ -181,7 +185,7 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 - [ ] **Registro delle attività di trattamento** (art. 30) aggiornato.
 - [ ] **Dati del fornitore** compilati (**Impostazioni → Dati del fornitore**: chi fornisce e gestisce l'installazione, contatti, periodo di supporto, fornitore e paese dell'hosting), per il registro dei trattamenti e le gare.
 - [ ] **Conservazione** decisa e impostata in **Impostazioni**; nota la durata dei backup.
-- [ ] **Informativa** aggiornata (vedi il testo di esempio più sotto) e collegata nel widget.
+- [ ] **Informativa** aggiornata (vedi [Che cosa scrivere nell'informativa](#che-cosa-scrivere-nellinformativa)) e collegata nel widget.
 - [ ] **Trasparenza sull'IA**: l'avvertenza predefinita, o una vostra, in ogni assistente il cui widget la mostra; altrove lo dice la sigla «IA» accanto al nome.
 - [ ] **Oscuramento** attivato; decisi allegati, dettatura vocale e memoria.
 - [ ] **Valutazione d'impatto** (DPIA, art. 35): valuta se è necessaria. Elementi da considerare: l'uso di una tecnologia nuova (l'IA), il numero di persone coinvolte, i servizi con accesso che trattano dati personali, la possibile presenza di persone vulnerabili, l'elenco dei trattamenti soggetti a valutazione pubblicato dall'autorità di controllo nazionale.
@@ -209,22 +213,44 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 | Contenuti pubblici e riservati | **Chi può leggerla**, per ogni fonte | **Base di conoscenza** |
 | Ubicazione del server, cifratura dei dischi, backup, log | Secondo l'hosting | Assistenza tecnica |
 
-## Testo di esempio per l'informativa
+## Che cosa scrivere nell'informativa
 
-Un punto di partenza per la sezione dell'informativa dedicata all'assistente. Sostituisci le parti tra parentesi quadre e adatta il testo con il tuo RPD/DPO.
+Nell'informativa privacy del sito serve una sezione sull'assistente: parti dal [testo di esempio](#testo-di-esempio) qui sotto. Poi, per ogni funzione attiva, aggiungi la frase della tabella e sostituisci le parti tra parentesi quadre. L'elenco completo di chi riceve i dati è in [Chi riceve i dati](#chi-riceve-i-dati).
+
+| Se è attivo | Frase da aggiungere all'informativa |
+| --- | --- |
+| Un modello di IA che tratta i dati fuori dall'UE | Le domande sono elaborate da [fornitore] in [paese], fuori dall'Unione europea, con queste garanzie: [garanzie previste dal contratto]. |
+| Un altro fornitore per la ricerca «per significato» o per il riordino dei risultati | Domande e ricerche sono elaborate anche da [fornitore], in [luogo], per trovare i contenuti utili alla risposta. |
+| La ricerca nei siti ufficiali | Quando l'assistente cerca nei siti ufficiali, le parole cercate vengono inviate a [fornitore del modello di IA], che le usa per una ricerca sul web. |
+| **Allegati** | I visitatori possono allegare file e immagini: l'assistente li legge per rispondere e li conserva con la conversazione. |
+| **File agli operatori** | I file inviati a un operatore sono letti dal personale incaricato e conservati con la conversazione. |
+| **Dettatura vocale** | La voce viene riconosciuta dal servizio del browser, che può inviare l'audio ai server del suo produttore (Chrome ed Edge lo fanno). L'assistente riceve solo il testo. |
+| **Ricorda gli utenti autenticati tra una conversazione e l'altra** | L'assistente ricorda brevi informazioni che l'utente condivide, per le conversazioni successive. L'utente può vederle e cancellarle nella chat. |
+| Il passaggio a un operatore | Se si chiede di parlare con un operatore, la conversazione viene letta dal personale incaricato. |
+| **Modulo per lasciare un recapito** | L'indirizzo e-mail o il numero di telefono lasciato serve al personale per rispondere. Nell'assistente viene cancellato con la conversazione. |
+| **Risposta per e-mail** a chi lascia un indirizzo (**attiva per impostazione predefinita**; si spegne in **Impostazioni**) | A chi lascia un indirizzo e-mail il personale può rispondere per e-mail. L'indirizzo e la risposta passano dal servizio di posta [fornitore]; l'e-mail inviata non viene cancellata con la conversazione. |
+| Un webhook, ad esempio verso il vostro helpdesk | Le richieste di un operatore, con la conversazione, il recapito lasciato e, per chi ha effettuato l'accesso, il nome e l'e-mail, arrivano anche a [nome del sistema], che le conserva per [durata]. [Se invii anche gli eventi su risposte, messaggi, valutazioni o protezioni: Lo stesso sistema riceve anche le domande e le risposte.] [Se invii altri eventi: indica quali dati.] |
+| Azioni e server MCP | Per rispondere su [argomento, ad esempio lo stato di una pratica], l'assistente invia a [nome del sistema] i dati necessari, come [ad esempio il numero di pratica]. [Se l'azione è riservata agli utenti autenticati: Il sistema riceve anche l'identificativo, l'e-mail, il nome e i gruppi dell'utente.] |
+| I canali **Telegram**, **WhatsApp**, **Messenger** e **Instagram** | Chi scrive da [servizio] usa una piattaforma di [Telegram / Meta], che riceve tutti i messaggi e li conserva secondo le proprie condizioni. |
+| WhatsApp attraverso il gateway di un partner | I messaggi di WhatsApp passano anche da [nome del partner], che riceve il testo, il numero e il nome di chi scrive. |
+| Copie di sicurezza fuori sede | Le copie di sicurezza sono conservate da [fornitore], in [luogo], per [durata]. |
+
+### Testo di esempio
+
+Sostituisci le parti tra parentesi quadre e adatta il testo alla vostra organizzazione.
 
 > **Assistente virtuale**
 >
 > Su questo sito è disponibile un assistente virtuale basato sull'intelligenza artificiale, che risponde utilizzando i contenuti pubblicati sul sito. Le risposte sono generate automaticamente e possono contenere errori: si raccomanda di verificare le informazioni importanti nelle pagine indicate come fonti.
 >
-> **Dati trattati.** Il testo delle domande e delle risposte, l'indirizzo della pagina da cui si scrive e un identificativo casuale salvato nel browser [per gli utenti che hanno effettuato l'accesso: l'identificativo utente]. [Se attivo: i file e le immagini allegati.] Si raccomanda di non inserire dati personali non necessari e in particolare informazioni sulla salute, password o dati di pagamento. Alcuni dati, come indirizzi e-mail e numeri di telefono, vengono oscurati automaticamente.
+> **Dati trattati.** Il testo delle domande e delle risposte, l'indirizzo della pagina da cui si scrive e un identificativo casuale salvato nel browser [per gli utenti che hanno effettuato l'accesso: l'identificativo utente]. [Se attivo: i file e le immagini allegati.] Si raccomanda di non inserire dati personali non necessari e in particolare informazioni sulla salute, password o dati di pagamento. [Se l'oscuramento è attivo: alcuni dati, come indirizzi e-mail e numeri di telefono, vengono oscurati automaticamente.]
 >
 > **Finalità e base giuridica.** Rispondere alle domande degli utenti e migliorare il servizio [base giuridica, ad esempio: esecuzione di un compito di interesse pubblico / legittimo interesse del titolare a offrire un servizio di informazione].
 >
-> **Destinatari.** Le domande sono elaborate da [fornitore del modello di IA], nominato responsabile del trattamento [luogo del trattamento; in caso di trasferimento fuori dallo Spazio economico europeo, le garanzie adottate]. [Se si chiede di parlare con un operatore: la conversazione viene letta dal personale incaricato.]
+> **Destinatari.** Le domande sono elaborate dai fornitori dei modelli di IA, nominati responsabili del trattamento: [nome di ogni fornitore collegato, compresi quelli di riserva, e luogo del trattamento; in caso di trasferimento fuori dallo Spazio economico europeo, le garanzie adottate]. [Se si chiede di parlare con un operatore: la conversazione viene letta dal personale incaricato.]
 >
 > **Conservazione.** Le conversazioni sono conservate per [numero] giorni e poi cancellate automaticamente.
 >
 > **Browser.** L'assistente non utilizza cookie. Conserva nella memoria locale del browser un identificativo casuale, il riferimento alla conversazione e alcune impostazioni necessarie al suo funzionamento (ad esempio la lingua scelta e la conferma di lettura di questa informativa). [Sui computer condivisi vengono cancellati alla chiusura della scheda.]
 >
-> **Diritti.** È possibile eliminare in qualsiasi momento una conversazione direttamente dall'assistente. Per accedere ai propri dati, chiederne la cancellazione o esercitare gli altri diritti previsti dal GDPR è possibile rivolgersi a [contatti del titolare] o al responsabile della protezione dei dati all'indirizzo [contatto del RPD/DPO]. È inoltre possibile proporre reclamo al Garante per la protezione dei dati personali [o all'autorità di controllo competente].
+> **Diritti.** [Se la cronologia delle conversazioni è attiva: è possibile eliminare in qualsiasi momento una conversazione direttamente dall'assistente.] Per accedere ai propri dati, chiederne la cancellazione o esercitare gli altri diritti previsti dal GDPR è possibile rivolgersi a [contatti del titolare e, se nominato, del responsabile della protezione dei dati]. È inoltre possibile proporre reclamo al Garante per la protezione dei dati personali [o all'autorità di controllo competente].
