@@ -126,6 +126,11 @@ const VIEWER_ROUTES = [
   // The same answers as a CSV file (1.0.52).
   "GET /v1/admin/sources/{id}/answers/export",
   "GET /v1/admin/sources/{id}/documents",
+  // A source's own texts, as the search test gives them, and in how many answers each page is cited (1.0.59): the
+  // organization's words and counts, nothing of the conversations.
+  "GET /v1/admin/sources/{id}/documents/{docId}",
+  "GET /v1/admin/sources/{id}/folders",
+  "GET /v1/admin/sources/{id}/pages",
   // Groups (1.0.55): names, what each handles, hours, contacts and how many are online; no visitor text, members' names
   // only with config:write.
   "GET /v1/admin/teams",
