@@ -482,7 +482,7 @@ export async function channels(main) {
                 ),
               ),
             )
-          : h("p", { class: "muted", text: assistants.length ? tx("No messaging service is connected: the assistant answers only on websites.") : tx("Create an assistant first.") }),
+          : h("p", { class: "muted", text: assistants.length ? tx("No messaging service in this list. Without one, the assistant answers only on websites.") : tx("Create an assistant first.") }),
         items.length > 0 && write && !isOwner() ? ownerNote(tx("Only an Owner can delete a channel: its conversations are deleted with it.")) : null,
       ),
       allowed("conversations:reply") && items.length ? findPerson() : null,

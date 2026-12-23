@@ -2688,7 +2688,7 @@
 "One text to one person was not delivered.": "Un messaggio a una persona non è stato consegnato.",
 "Tried with the values typed here; the saved connection is unchanged until you save.": "Provato con i valori inseriti qui; il collegamento salvato non cambia finché non salvi.",
 "Delete channel \"{0}\"? Its conversations are deleted too.": "Eliminare il canale «{0}»? Vengono eliminate anche le sue conversazioni.",
-"No messaging service is connected: the assistant answers only on websites.": "Nessun servizio di messaggistica è collegato: l'assistente risponde solo sui siti.",
+"No messaging service in this list. Without one, the assistant answers only on websites.": "Nessun servizio di messaggistica in questo elenco. Senza, l'assistente risponde solo sui siti.",
 "Only an Owner can delete a channel: its conversations are deleted with it.": "Solo un proprietario può eliminare un canale, perché vengono eliminate anche le sue conversazioni.",
 "Switch off": "Spegni",
 "Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on.": "Spegnere «{0}»? Chi scrive riceve l'avviso che l'assistente è sospeso; ciò che invia nel frattempo non riceverà risposta in seguito. Le conversazioni con un operatore continuano.",
