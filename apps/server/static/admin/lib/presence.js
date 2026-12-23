@@ -109,7 +109,14 @@ export function presenceBox() {
 /** «· Away» after the role in the account card, on every page, while the person is away; nothing for those who do not answer. */
 export function awayMark() {
   const mark = h("span", { class: "who-away" });
-  views.add({ el: mark, draw: (state) => (mark.textContent = state.answers && state.away ? ` ·\u00a0${tx("Away")}` : "") });
+  views.add({
+    el: mark,
+    draw: (state) => {
+      mark.textContent = state.answers && state.away ? ` ·\u00a0${tx("Away")}` : "";
+      const line = mark.closest(".keeps");
+      if (line) line.dataset.text = line.textContent;
+    },
+  });
   read();
   return mark;
 }

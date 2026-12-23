@@ -26,6 +26,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import {
   Sidebar,
   SidebarContent,
+  SidebarFold,
   SidebarFooter,
   SidebarHeader,
   SidebarInset,
@@ -33,6 +34,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
+  SidebarWords,
   useSidebar,
 } from "@m-ai-a/ui/components/sidebar";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -46,9 +48,9 @@ import { useThemeChoice } from "../prefs";
 import { ApiError, CLASSIC_CONSOLE, api } from "../session/api";
 import { covered } from "../session/covered";
 import { useQueryKey, useSession } from "../session/session";
-import { AccountCard, AccountDetails } from "../shell/AccountCard";
+import { AccountCard, AccountDetails, MENU_WORDS } from "../shell/AccountCard";
 import { AppShell } from "../shell/AppShell";
-import { MenuPages } from "../shell/menu";
+import { MENU_KEPT, MenuPages } from "../shell/menu";
 import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
 import { BrandMark } from "../signin/AuthLayout";
@@ -216,7 +218,7 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
   }, [theme, under]);
   useTabIcon(brandLogos({ page: me.brand.page ?? null }));
   return (
-    <SidebarProvider>
+    <SidebarProvider kept={MENU_KEPT}>
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2"
@@ -231,7 +233,7 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
           <PlatformBrand me={me} compact />
         </header>
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          <div className="mx-auto w-full max-w-7xl wide-page:max-w-page-wide">{children}</div>
+          <div className="mx-auto w-full max-w-[calc(var(--container-7xl)+var(--menu-gives))] motion-safe:transition-[max-width] motion-safe:duration-180 in-data-pulling:transition-none! wide-page:max-w-page-wide wide-page:transition-none">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>
@@ -245,14 +247,17 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
 function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
   const name = brandName({ page: me.brand.page ?? null });
+  const subtitle = t("Provider console");
   return (
-    <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start"}`}>
+    <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--words-room:calc(var(--sidebar-usual)-(--spacing(16.75)))]"}`}>
       <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
-      <div className="grid min-w-0 leading-tight">
-        <span className={`${compact ? "truncate" : "wrap-anywhere"} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
-          {name}
+      <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
+        <span className={`${compact ? "truncate" : "wrap-anywhere"} font-heading text-lg font-bold text-heading`} title={name}>
+          {compact ? name : <SidebarWords>{name}</SidebarWords>}
         </span>
-        <span className={`${compact ? "text-2xs" : "text-xs"} font-semibold wrap-anywhere tracking-label text-primary uppercase`}>{t("Provider console")}</span>
+        <span className={`${compact ? "text-2xs" : "text-xs"} font-semibold wrap-anywhere tracking-label text-primary uppercase`} title={compact ? undefined : subtitle}>
+          {compact ? subtitle : <SidebarWords>{subtitle}</SidebarWords>}
+        </span>
       </div>
     </div>
   );
@@ -262,7 +267,7 @@ function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe | null
   const { t } = useI18n();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
-    <Sidebar aria-label={t("Main menu")}>
+    <Sidebar collapsible="icon" aria-label={t("Main menu")}>
       <SidebarHeader>
         <PlatformBrand me={me} />
       </SidebarHeader>
@@ -274,6 +279,9 @@ function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe | null
         />
       </SidebarContent>
       <SidebarFooter>
+        <SidebarMenu className="items-end">
+          <SidebarFold />
+        </SidebarMenu>
         <OperatorMenu me={me} role={platform?.role ?? null} />
       </SidebarFooter>
     </Sidebar>

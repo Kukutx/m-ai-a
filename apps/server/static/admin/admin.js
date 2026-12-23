@@ -11,7 +11,8 @@ import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { mountSide } from "./lib/side.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, keeps, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -306,9 +307,10 @@ function render(error) {
     h(
       "div",
       { class: "layout" },
-      h("div", { class: "side-col" }, h(
-        "aside",
-        { class: "side", "aria-label": tx("Menu") },
+      // The landmark is the column: the menu's edge (lib/side.js) stands in it beside the menu.
+      h("aside", { class: "side-col", "aria-label": tx("Menu") }, h(
+        "div",
+        { class: "side" },
         brand(tx("Admin console")),
         h("nav", { class: "nav" }, customers ? h("div", { class: "nav-group" }, customers) : null, groups),
         // «Help» (lib/help.js) and the account after the pages, at the menu's foot where there is room to spare (look.css).
@@ -323,13 +325,14 @@ function render(error) {
             // The state for visitors («Away») is said on the role's line and the organization has its own, so the card is
             // as tall in both states.
             h("span", { class: "who-text" },
-              h("span", { class: "name", text: who }), icon("chevron"),
-              h("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
-              org ? h("span", { class: "place", dir: "auto", text: org }) : null),
+              keeps("span", { class: "name" }, who), icon("chevron"),
+              keeps("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
+              org ? keeps("span", { class: "place", dir: "auto" }, org) : null),
           ),
           h(
             "div",
             { class: "account-menu" },
+            h("p", { class: "account-who" }, h("b", { text: who }), h("span", { text: roleLine })),
             organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),
@@ -365,6 +368,8 @@ function render(error) {
   watchWaiting();
   // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
   mountHelp();
+  // The side menu's edge to pull and the button that folds it (lib/side.js).
+  mountSide();
   // The side menu moves with the page, when the window is shorter than it (lib/menu.js).
   mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
@@ -377,7 +382,7 @@ function render(error) {
  * sign-in page with the e-mail and that organization chosen. Nothing shows with only one.
  */
 function organizations() {
-  if (me.type === "user") learnOrganizationName(me.email ?? "", me.tenantId, me.tenantName);
+  if (me.type === "user" && !me.tenantNameFromSetup) learnOrganizationName(me.email ?? "", me.tenantId, me.tenantName);
   const all = me.type === "user" ? knownOrganizations(me.email ?? "") : [];
   const others = all.filter((o) => o.id !== me.tenantId);
   if (!others.length) return null;

@@ -144,7 +144,7 @@ export default {
         eraseNo: "No, non cancellare",
         eraseKept: "Non è stato cancellato nulla.",
         erased: "Fatto: le conversazioni in questa chat e il contatto sono stati cancellati. Per ricominciare da capo basta scrivere di nuovo.",
-        captionOnly: "Non riesco ancora ad aprire gli allegati: rispondo alle parole scritte nel messaggio.",
+        captionOnly: "Non posso ancora aprire gli allegati né ascoltare i messaggi vocali: rispondo a quanto scritto.",
         menu: "Opzioni",
         privateOnly: "Per i dati personali occorre scrivere in una chat privata.",
       },
