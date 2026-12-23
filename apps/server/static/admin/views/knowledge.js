@@ -785,8 +785,8 @@ async function glossaryCard() {
     { class: "card", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
-      tx("Words visitors use and the words on your pages for the same thing: one group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area."),
-      tx("A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case; write them as your pages spell them (the search also tries them without accents). A phrase matches its words in that order. Common words and single letters alone (such as IT) are recognised in questions but not searched in pages. Check the result with Test search above."),
+      tx("Words visitors use and the words on your pages for the same thing: one per line."),
+      tx("One group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area. A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case; write them as your pages spell them (the search also tries them without accents). A phrase matches its words in that order. Common words and single letters alone (such as IT) are recognised in questions but not searched in pages. Check the result with Test search above."),
     ),
     form,
   );

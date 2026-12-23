@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, helpLine, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -383,7 +383,7 @@ async function evalSuite(main, id) {
                 })
               : null,
           ),
-          h("p", { class: "muted small", text: tx("Runs answer every question like a visitor would (no conversations are stored; actions, MCP and page tools never run) and use model tokens. Pick an earlier version to check whether a change helped, or another assistant to compare a changed copy on the same questions.") }),
+          helpLine(tx("A run answers every question as for a visitor and uses model tokens."), tx("No conversations are stored; actions, MCP and page tools never run. Pick an earlier version to check whether a change helped, or another assistant to compare a changed copy on the same questions.")),
           runMsg,
         )
       : "",

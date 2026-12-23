@@ -8,7 +8,7 @@ import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask, rowAction } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, helpLine, icon, modal, notice, opener, present, safely, savedMeanwhile, ask, rowAction } from "../lib/ui.js";
 import { check, field, row, saveBar } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 
@@ -467,7 +467,7 @@ export async function replies(main) {
     h(
       "div",
       { class: "row", style: "justify-content:space-between;margin-bottom:16px" },
-      h("p", { class: "muted", style: "margin:0;max-width:62ch", text: tx("Answers the team gives often. In the Inbox, insert one with Quick replies or by typing / at the start of the reply, then change it if needed before sending.") }),
+      h("div", { style: "flex:1 1 16rem;min-width:0;max-width:62ch" }, helpLine(tx("Answers the team gives often."), tx("In the Inbox, insert one with Quick replies or by typing / at the start of the reply, then change it if needed before sending."), "muted")),
       h("button", { class: "btn primary", type: "button", text: tx("New quick reply"), onclick: () => open(null) }),
     ),
     list.length
