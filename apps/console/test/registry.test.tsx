@@ -200,7 +200,7 @@ describe("a page downloaded when opened", () => {
 
   it("brings the other pages this person may open in the background, once the first one is on screen", async () => {
     const downloads = new Map([...PAGES.values()].map((p) => [p.id, vi.spyOn(p, "load").mockResolvedValue(Fake)]));
-    session.value = { can: (perm: string | null) => perm === "config:read" };
+    session.value = { state: { status: "signed-in", me: { type: "user" } }, can: (perm: string | null) => perm === "config:read" };
     open(widgets);
     await screen.findByRole("heading", { name: "Widgets, downloaded" });
     const mayOpen = GROUPS.flatMap((g) => g.pages).filter((p) => p.built && p.perm === "config:read").map((p) => p.id);

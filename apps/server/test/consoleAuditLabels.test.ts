@@ -23,7 +23,7 @@ beforeAll(async () => {
   localStorage.setItem("m-ai-a-admin-lang", "en");
   view = await import("../static/admin/lib/auditLabels.js");
   // By its address: another package's source, outside this one's types.
-  platformLog = await import(/* @vite-ignore */ new URL("../../console/src/platform/logWords.ts", import.meta.url).href);
+  platformLog = await import(/* @vite-ignore */ join(import.meta.dirname, "..", "..", "console", "src", "platform", "logWords.ts"));
 });
 
 /** Every action the audit middleware writes for the app's admin routes. */
