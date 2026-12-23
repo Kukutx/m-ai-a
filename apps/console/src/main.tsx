@@ -7,6 +7,7 @@ import { I18nProvider, initialLang } from "@m-ai-a/ui/i18n";
 import { TooltipProvider } from "@m-ai-a/ui/components/tooltip";
 import { applyTheme, savedTheme } from "@m-ai-a/ui/lib/theme";
 import { CATALOGS } from "./i18n";
+import { lazyFile } from "./lazyFile";
 import { ThemeProvider } from "./prefs";
 import { router } from "./router";
 import { ApiError } from "./session/api";
@@ -17,8 +18,8 @@ import { SignInAgain } from "./signin/SignInAgain";
 
 /** The tab an operator opens to enter a customer's console (platform/management.tsx): it signs in from its opener. */
 const atSupportEntry = () => /^\/console\/assistenza\/?$/.test(window.location.pathname);
-const SupportEntry = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEntry })));
-const SupportEnded = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEnded })));
+const SupportEntry = lazyFile(() => import("./platform/SupportEntry").then((m) => m.SupportEntry), { whole: true });
+const SupportEnded = lazyFile(() => import("./platform/SupportEntry").then((m) => m.SupportEnded), { whole: true });
 
 // Before the first paint: light or dark as the person chose.
 applyTheme(savedTheme());

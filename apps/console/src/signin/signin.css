@@ -1,0 +1,697 @@
+/* The sign-in pages' places and measures, the same as the classic console's (admin.css, "sign-in"): one design in both,
+   held together by e2e/console-next-signin-parity.spec.js, which renders the two and compares them. A measure changes in
+   both files. Sizes in rem, so the page follows the person's text size; colours, corners and depth are the theme's.
+   Outside the layers, so a measure here takes over from the kit's own on these pages only.
+
+   A computer: the installation's texts | the form | a panel with its picture, or its background without one; a tablet:
+   the texts and the picture | the form; a phone: a short header and the form below at full width. Without a picture and
+   a background the texts and the form stand side by side.
+
+   data-panel: there is a picture or a background; data-picture: the picture shows; data-background: a background is set. */
+
+/* The page's scroll bar as the classic console's: thin, its room kept also while there is none, so the page stands in the
+   same place in both and stays there when it grows past the window. The room is there while a menu holds the page still
+   (data-scroll-locked) too: nothing more to make up for. */
+html:has(.signin-page) {
+  scrollbar-gutter: stable;
+}
+html:has(.signin-page) body[data-scroll-locked] {
+  margin-right: 0 !important;
+}
+@media (pointer: fine) {
+  html:has(.signin-page)::-webkit-scrollbar {
+    width: 0.625rem;
+    height: 0.625rem;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-thumb {
+    min-height: 2rem;
+    border: 0.125rem solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--input) padding-box;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--muted-foreground);
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  html:has(.signin-page) {
+    scrollbar-width: thin;
+  }
+}
+
+.signin-page {
+  position: relative;
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  grid-template: "intro form" / minmax(0, 1fr) minmax(23.75rem, 27.5rem);
+  align-items: center;
+  gap: 5rem;
+  padding: 2.5rem 12% 2.5rem 3.5rem;
+  background: var(--background);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.signin-page[data-panel] {
+  grid-template: "intro form panel" / minmax(0, 1fr) minmax(23.75rem, 27.5rem) minmax(0, 1fr);
+  gap: 3.5rem;
+  padding: 2.5rem 3.5rem;
+}
+
+/* A wide screen: one group of at most 80rem by 56rem, centred, so no part drifts to the window's edges. */
+@media (min-width: 87.5rem) {
+  .signin-page {
+    grid-template-rows: minmax(min(56rem, calc(100dvh - 5rem)), auto);
+    align-content: center;
+  }
+}
+@media (min-width: 73.8125rem) {
+  .signin-page:not([data-panel]) {
+    grid-template-columns: minmax(0, 26rem) minmax(23.75rem, 27.5rem);
+    justify-content: center;
+    padding-inline: 3.5rem;
+  }
+  .signin-page[data-panel] {
+    grid-template:
+      "intro . ." minmax(0, 1fr)
+      "intro form panel" auto
+      "intro . ." minmax(0, 1fr) / minmax(0, 1fr) minmax(23.75rem, 27.5rem) minmax(0, 1fr);
+    row-gap: 0;
+  }
+}
+@media (min-width: 87.5rem) {
+  .signin-page[data-panel] {
+    padding-block: max(2.5rem, calc((100dvh - 56rem) / 2));
+    padding-inline: calc((100% - 80rem) / 2);
+  }
+}
+
+/* ---- the texts */
+.signin-intro {
+  grid-area: intro;
+  align-self: stretch;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.signin-mark {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  & img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: 2.5rem;
+  }
+}
+.signin-mark-name {
+  font-size: var(--text-2xl);
+  line-height: 1;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+/* Without the installation's mark: the organisation's logo and name, or the product's; the mark by the name's first line. */
+.signin-product {
+  --mark: 2.5rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  & > img {
+    width: var(--mark);
+    height: var(--mark);
+    margin-top: calc((2.775rem - var(--mark)) / 2);
+    border-radius: var(--radius);
+  }
+  & > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 1.25rem;
+    line-height: 1.5;
+    & > :last-child {
+      font-size: 0.75rem;
+      line-height: 0.9rem;
+    }
+  }
+}
+.signin-text {
+  max-width: 25rem;
+  margin-block: auto;
+}
+.signin-eyebrow {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+.signin-title {
+  margin-block: 0.5rem 0.75rem;
+  font-size: 2.5rem;
+  line-height: 1.1;
+  overflow-wrap: break-word;
+}
+.signin-lead {
+  font-size: 1.0625rem;
+  line-height: 1.55;
+}
+.signin-service {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  font-size: 0.75rem;
+  /* A wide wordmark or a square mark: either fits. */
+  & img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 7.5rem;
+    max-height: 1.75rem;
+  }
+}
+
+/* ---- the form's card */
+.signin-form {
+  grid-area: form;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  padding: 2.5rem 2.375rem 1.75rem;
+  border-radius: calc(var(--radius) * 2.4);
+}
+.signin-card,
+.signin-foot {
+  width: 100%;
+  max-width: 25rem;
+}
+.signin-organisation {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 1.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  & img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 10rem;
+    max-height: 2.25rem;
+  }
+}
+.signin-back {
+  display: flex;
+  margin-bottom: 1.125rem;
+  /* Its arrow says it is a control: underlined under the pointer only. */
+  & [data-slot="button"]:not(:hover) {
+    text-decoration: none;
+  }
+}
+.signin-step {
+  margin-bottom: 0.375rem;
+  font-size: var(--text-3xl);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.signin-page :is(p, [data-slot="field-error"]) {
+  text-wrap: pretty;
+}
+.signin-sub {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.signin-step + .signin-body {
+  margin-top: 1.25rem;
+}
+.signin-sub + .signin-body {
+  margin-top: 1.625rem;
+}
+.signin-foot {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.625rem;
+  padding-top: 1.125rem;
+}
+.signin-foot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+.signin-powered {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  & img {
+    display: block;
+    width: auto;
+    max-width: 10rem;
+    height: 0.9375rem;
+  }
+}
+
+/* ---- the kit's controls in the card: the sizes of the classic console's */
+.signin-page {
+  & [data-slot="field-label"] {
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  & :is([data-slot="field-description"], [data-slot="field-error"]) {
+    font-size: 0.78125rem;
+    line-height: 1.45;
+  }
+  & [data-slot="input-group-icon"] {
+    color: var(--icon);
+  }
+  /* 16 px on a touch screen: with less, a phone's browser zooms the page when the field is touched. */
+  & [data-slot="input"] {
+    color: var(--heading);
+  }
+  & [data-slot="input"][data-variant="default"] {
+    font-size: 0.9375rem;
+    @media (pointer: coarse) {
+      font-size: 1rem;
+    }
+  }
+  & [data-slot="input"]:is(:focus, [aria-invalid="true"]) {
+    background: var(--card);
+  }
+  & [data-slot="input"]:disabled {
+    background: var(--muted);
+    opacity: 1;
+  }
+  & [data-slot="button"][data-size="inline"] {
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.5;
+    text-underline-offset: 0.15em;
+  }
+  & [data-slot="input-group-button"] {
+    font-size: 0.8125rem;
+  }
+  /* The authenticator app's code: empty, it reads as empty, in a light weight unlike a typed code. */
+  & [data-slot="input"][data-variant="otp"] {
+    padding-inline: 1.125rem;
+    text-indent: 0.42em;
+    font-size: 1.875rem;
+    letter-spacing: 0.42em;
+    &::placeholder {
+      font-weight: 300;
+    }
+  }
+  /* A message: an icon before it, its words at one line's start; a warning has a line along its side. */
+  & [data-slot="alert"] {
+    grid-template-columns: 1.125rem minmax(0, 1fr);
+    column-gap: 0.5rem;
+    padding: 0.75rem 0.875rem;
+    border-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    & > svg {
+      width: 1.125rem;
+      height: 1.125rem;
+      translate: 0 0.0625rem;
+    }
+  }
+  & [data-slot="alert"][data-variant="warning"] {
+    border-inline-start-width: 0.25rem;
+    padding-inline-start: 0.625rem;
+  }
+  & [data-slot="alert-description"] {
+    font-size: inherit;
+    line-height: inherit;
+    & details {
+      margin-top: 0.125rem;
+      font-size: 0.78125rem;
+      line-height: inherit;
+    }
+    /* The classic page's disclosure: a small chevron that turns down (form.css). */
+    & summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0.5rem 0.25rem 0;
+      font-weight: 500;
+      color: inherit;
+      list-style: none;
+      &::-webkit-details-marker {
+        display: none;
+      }
+      &::before {
+        content: "";
+        flex: none;
+        box-sizing: content-box;
+        width: 0.4375rem;
+        height: 0.4375rem;
+        margin: 0 0.1875rem 0.1875rem 0.125rem;
+        border: solid var(--muted-foreground);
+        border-width: 0 0.125rem 0.125rem 0;
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+      }
+    }
+    & details[open] > summary::before {
+      margin-bottom: 0.3125rem;
+      transform: rotate(45deg);
+    }
+  }
+  /* A second way under the main one, and one that can wait: a quiet line around the first, none around the other. */
+  & [data-slot="button"][data-variant="outline"] {
+    border-color: color-mix(in srgb, var(--input) 75%, var(--card));
+  }
+  & [data-slot="button"][data-variant="outline"][data-size="xl"] {
+    min-height: 3rem;
+  }
+  & [data-slot="button"][data-variant="ghost"] {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--primary);
+  }
+  /* The language menu: the classic console's select. Its slot is the menu's trigger, not a button's. */
+  & [data-variant="field"] {
+    height: 2.375rem;
+    margin-inline-start: auto;
+    padding-inline: 0.6875rem;
+    gap: 0.4375rem;
+    font-size: 0.84375rem;
+    font-weight: 400;
+    & svg {
+      color: var(--muted-foreground);
+    }
+    & svg:first-child {
+      width: 0.875rem;
+      height: 0.875rem;
+      margin: 0.0625rem;
+    }
+    @media (pointer: coarse) {
+      height: var(--target-touch);
+    }
+  }
+}
+/* Whose account the step is for: the address, whole, on lines of its own; under it "Change account" at the end of the
+   password's line, or below it where the two do not fit. */
+.signin-account {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 1.375rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius);
+  & > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    min-width: 0;
+    flex: 1;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+  & strong {
+    flex: 0 0 100%;
+    overflow-wrap: anywhere;
+    font-size: 0.875rem;
+  }
+  & [data-slot="button"][data-size="inline"] {
+    font-size: 0.8125rem;
+    line-height: inherit;
+    white-space: nowrap;
+  }
+}
+/* ---- the steps that set up two-step verification */
+.signin-notices > [data-slot="alert"] {
+  margin-bottom: 1.25rem;
+  &[data-variant="destructive"] {
+    margin-bottom: 0.75rem;
+  }
+}
+/* About the button above it. */
+.signin-hint {
+  margin-block: 0.75rem 1rem;
+  font-size: 0.78125rem;
+}
+.signin-sub + .signin-body:has(> :is(.signin-qr, .signin-codes)) {
+  margin-top: 1rem;
+}
+.signin-qr {
+  display: block;
+  width: 12.5rem;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 0.75rem;
+  padding: 0.5rem;
+  border-radius: var(--radius);
+}
+.signin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  & [data-slot="button"] {
+    height: 3rem;
+    padding-inline: 0.75rem;
+    font-size: 1rem;
+  }
+  .signin-qr + & {
+    margin-bottom: 1rem;
+  }
+}
+.signin-key {
+  min-width: 0;
+  padding: 0.0625rem 0.3125rem;
+  border-radius: calc(var(--radius) * 0.6);
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+/* Two columns where a code fits whole in each, else one (a phone, large text): a code never breaks across lines. */
+.signin-codes {
+  columns: 2 9rem;
+  column-gap: 1.75rem;
+  margin-bottom: 0.875rem;
+  padding-inline-start: 4ch;
+  font-size: 0.9375rem;
+  list-style: decimal;
+  & li {
+    padding-block: 0.125rem;
+    break-inside: avoid;
+    white-space: nowrap;
+  }
+}
+.signin-saved {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block: 0.5rem 0.25rem;
+  font-size: 0.875rem;
+  & [data-slot="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  /* The whole line answers a press. */
+  & [data-slot="label"] {
+    flex: 1;
+    align-self: stretch;
+    font-size: inherit;
+  }
+}
+/* The organizations to choose from: their name as a field's, each one's as large as what is typed in a field. */
+.signin-organizations [data-slot="label"] {
+  font-size: 0.875rem;
+  &[data-variant="option"] {
+    font-size: 0.9375rem;
+  }
+}
+/* On the password's own line, nearer to it than the next field is. */
+.signin-forgot {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: -0.5rem 0.25rem;
+}
+/* Between the ways to sign in: a word on a line across the card, nothing behind it. */
+.signin-or {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block: 1rem 0.5rem;
+  font-size: 0.8125rem;
+}
+.signin-other {
+  margin-top: 1.25rem;
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  &[open] > summary {
+    margin-bottom: 1rem;
+  }
+}
+.signin-other-icon {
+  display: grid;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  place-items: center;
+}
+
+/* ---- the picture, on a panel in an even, light tint of the primary colour with the form's top and bottom: centred, as
+   large as the panel carries, and nothing behind it. Without a picture the installation's background fills the panel (in
+   dark, dimmed: it is made for a light page). */
+.signin-panel {
+  grid-area: panel;
+  position: relative;
+  justify-self: center;
+  & img {
+    display: block;
+    width: min(100%, 16rem);
+    height: auto;
+  }
+}
+@media (min-width: 73.8125rem) {
+  .signin-panel {
+    align-self: stretch;
+    justify-self: stretch;
+    border-radius: calc(var(--radius) * 2.4);
+    background: color-mix(in srgb, var(--primary) 12%, var(--background));
+    & img {
+      position: absolute;
+      inset: 2rem;
+      width: calc(100% - 4rem);
+      height: calc(100% - 4rem);
+      object-fit: contain;
+    }
+  }
+  [data-background]:not([data-picture]) > .signin-panel {
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: var(--signin-background) center / cover no-repeat;
+      opacity: 0.7;
+    }
+    /* Around the pseudo-element, never inside it: the variant's :where() does not match one. */
+    @variant dark {
+      &::before {
+        filter: brightness(0.45);
+        opacity: 0.5;
+      }
+    }
+  }
+}
+
+/* ---- a tablet: the picture under the texts, the form beside them */
+@media (max-width: 73.75rem) {
+  .signin-page,
+  .signin-page[data-panel] {
+    grid-template: "intro form" / minmax(0, 1fr) minmax(22.5rem, 26.25rem);
+    gap: 1.25rem 3rem;
+    padding: 2.25rem 2.5rem;
+  }
+  .signin-page[data-picture] {
+    grid-template: "intro form" "panel form" / minmax(0, 1fr) minmax(22.5rem, 26.25rem);
+  }
+  .signin-page[data-picture] .signin-intro {
+    align-self: end;
+  }
+  .signin-page[data-panel] .signin-text {
+    margin-block: 0;
+  }
+  .signin-title {
+    font-size: 2.125rem;
+  }
+  .signin-panel {
+    align-self: start;
+    justify-self: start;
+    width: min(60%, 11rem);
+    margin-top: 3rem;
+  }
+  .signin-page:not([data-picture]) .signin-panel {
+    display: none;
+  }
+}
+
+/* ---- a phone: a short header with the small picture, the form rising over it at full width */
+@media (max-width: 47.5rem) {
+  .signin-page,
+  .signin-page[data-panel],
+  .signin-page[data-picture] {
+    grid-template: "intro" auto "form" 1fr / minmax(0, 1fr);
+    align-items: start;
+    justify-content: stretch;
+    gap: 0;
+    padding: 0;
+  }
+  .signin-intro {
+    gap: 1.125rem;
+    padding: 1.375rem 1.375rem 2.125rem;
+  }
+  .signin-mark img {
+    height: 2rem;
+  }
+  .signin-product {
+    --mark: 2rem;
+  }
+  .signin-mark-name {
+    font-size: var(--text-xl);
+  }
+  .signin-text {
+    margin-block: 0;
+  }
+  .signin-page[data-picture] .signin-text {
+    max-width: 64%;
+  }
+  .signin-eyebrow {
+    font-size: 0.875rem;
+  }
+  .signin-title {
+    margin-block: 0.625rem 0;
+    font-size: 1.4375rem;
+  }
+  .signin-lead,
+  .signin-service {
+    display: none;
+  }
+  .signin-panel {
+    position: absolute;
+    top: 4.125rem;
+    right: 5%;
+    width: 26%;
+    max-width: 7.5rem;
+    margin: 0;
+  }
+  .signin-form {
+    align-self: stretch;
+    margin-top: -1.125rem;
+    padding: 1.875rem 1.375rem 2.125rem;
+    border-inline-width: 0;
+    border-bottom-width: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    box-shadow: none;
+  }
+  .signin-step {
+    font-size: var(--text-2xl);
+  }
+  .signin-foot-row {
+    flex-direction: column-reverse;
+    justify-content: center;
+  }
+  .signin-page [data-variant="field"] {
+    margin: 0;
+  }
+}

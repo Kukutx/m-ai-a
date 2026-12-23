@@ -6,11 +6,15 @@
 // each page is photographed there. How we look after each customer («Managed by us» or «Status only») shows on the
 // customers' board and changes with the operator's code; entering a managed customer's console opens a new tab that
 // signs in from the page that opened it, under a banner that says so. A customer's lifecycle: suspending and
-// scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value.
+// scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value. An operator's way
+// in: every address of the console leads to the provider's pages, first through the authenticator app's set-up where
+// there is none; the card names the person and their platform role, whole. The customers' names never break inside a
+// word, and on a phone the first customer is on the first screen. Once settled, nothing on these pages moves by itself.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { allowConsoleError, clearSignInLimits, expect, seed, test as base } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
+import { moving, movingWhilePressed } from "./still.js";
 
 const test = base.extend({
   // The browser's own text size, 1.25 for 125 % (as console-next-devices.spec.js).
@@ -36,21 +40,20 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 /** Signs in with the admin key on the page at `path` (a new page load signs out: the credential stays in memory). */
 async function signIn(page, path = "/console/overview") {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await expect(field).toBeHidden();
 }
 
-/** Moves inside the console without loading a page, as a link does. */
-const go = (page, path) =>
-  page.evaluate((to) => {
-    history.pushState({}, "", to);
-    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
-  }, path);
+/**
+ * Moves inside the console without loading a page, as a link does (the router hears pushState by itself); once a page is
+ * shown, as nobody follows a link before.
+ */
+const go = async (page, path) => {
+  await expect(page.locator("h1, [data-slot=empty]").first()).toBeVisible();
+  await page.evaluate((to) => history.pushState({}, "", to), path);
+};
 
 test("a customer's person who opens the provider console finds no page, and nothing asks the platform API", async ({ page }) => {
   const platformCalls = [];
@@ -80,10 +83,7 @@ test("with CONSOLE_PREVIEW=platform, a customer's person who signs in to the new
     return route.fulfill({ status: 204 });
   });
   await page.goto("/console/");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await page.waitForURL(/\/admin\//);
@@ -156,13 +156,13 @@ const CUSTOMERS = [
     status: "suspended",
     suspendedAt: at(6 * DAY),
     suspensionReason: { category: "contract_ended", text: "Contratto scaduto il 30 novembre" },
-    health: health({ tokensToday: 0, budgetUsedToday: 0, lastConversationAt: at(7 * DAY) }),
+    health: health({ tokensToday: 0, budgetUsedToday: 0, lastConversationAt: at(7 * DAY), lastSignInAt: at(29 * DAY) }),
   }),
   tenant(6, "Consorzio di esempio per i servizi sociali con un nome molto lungo", {
     status: "suspended",
     suspendedAt: at(2 * DAY),
     deletion: { scheduledFor: at(-5 * DAY), requestedAt: at(2 * DAY), requestedBy: "Operatrice di esempio", reason: "Richiesta del cliente" },
-    health: health({ tokensToday: 0, budgetUsedToday: null, sites: { total: 0, paused: 0, notReady: 0, blockingSteps: 0 }, lastConversationAt: null }),
+    health: health({ tokensToday: 0, budgetUsedToday: null, sites: { total: 0, paused: 0, notReady: 0, blockingSteps: 0 }, lastConversationAt: null, lastSignInAt: at(40 * DAY) }),
   }),
 ];
 
@@ -234,7 +234,7 @@ const SUPPORT_SESSION = "ga_sp_e2e_example";
  * The platform API as the test gives it, and the console's own `/me` as an operator's. What the console sent to change
  * a customer's management or to enter its console is in the answer's `changed` and `entered`.
  */
-async function asOperator(page) {
+async function asOperator(page, { name = ME.name, customers = CUSTOMERS } = {}) {
   const changed = [];
   const entered = [];
   const lifecycle = [];
@@ -243,7 +243,7 @@ async function asOperator(page) {
   await page.route("**/v1/admin/me", async (route) => {
     const res = await route.fetch();
     if (!res.ok()) return route.fulfill({ response: res });
-    return route.fulfill({ response: res, json: { ...(await res.json()), type: "operator" } });
+    return route.fulfill({ response: res, json: { ...(await res.json()), type: "operator", id: ME.id, name, email: ME.email } });
   });
   await page.route("**/v1/platform/**", (route) => {
     const url = new URL(route.request().url());
@@ -255,7 +255,7 @@ async function asOperator(page) {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status");
       const management = url.searchParams.get("management");
-      const items = CUSTOMERS.map(now)
+      const items = customers.map(now)
         .filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!status || c.status === status) && (!management || c.management === management))
         .map((c) => ({ ...c, health: { ...c.health, siteList: undefined } }));
       return json({ items, nextCursor: null });
@@ -330,16 +330,38 @@ async function fits(page, label) {
   expect(over, `${label}: wider than the screen by ${over}px; sticking out: ${out.join(" | ")}`).toBeLessThanOrEqual(0);
 }
 
-/** A dialog's alert is in view whole: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
+/** What moves on the page has arrived (a loading sign, which never ends, aside). */
+const settled = (page) =>
+  page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+
+/** A dialog's alert is in view whole, and so is the field it speaks of: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
 async function alertInView(dialog) {
   const hidden = () =>
     dialog.evaluate((d) => {
-      const a = d.querySelector('[role="alert"]').getBoundingClientRect();
       const box = d.getBoundingClientRect();
       const foot = d.querySelector('[data-slot="dialog-footer"]')?.getBoundingClientRect().top ?? box.bottom;
-      return Math.round(Math.max(box.top - a.top, a.bottom - Math.min(box.bottom, foot)));
+      const parts = [...d.querySelectorAll('[role="alert"], [aria-invalid="true"]')].map((el) => el.getBoundingClientRect());
+      return parts.length ? Math.round(Math.max(...parts.map((a) => Math.max(box.top - a.top, a.bottom - Math.min(box.bottom, foot))))) : "no alert";
     });
-  await expect.poll(hidden, { message: "pixels of the alert out of view" }).toBeLessThanOrEqual(0);
+  await expect.poll(hidden, { message: "pixels of the alert or of its field out of view" }).toBeLessThanOrEqual(0);
+}
+
+/** On a phone the bar alone says whose console this is: once, whole, no word of it split, inside the bar with the name above it. */
+async function saysWhoseConsole(page) {
+  const whose = page.getByText("Console del fornitore", { exact: true }).filter({ visible: true });
+  await expect(whose).toHaveCount(1);
+  const seen = await whose.evaluate((el) => {
+    const bar = el.closest("header").getBoundingClientRect();
+    const words = [...el.firstChild.data.matchAll(/\S+/g)].map((w) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild, w.index);
+      range.setEnd(el.firstChild, w.index + w[0].length);
+      return [w[0], range.getClientRects().length];
+    });
+    const all = el.parentElement.getBoundingClientRect();
+    return { cut: el.scrollWidth > el.clientWidth, split: words.filter(([, lines]) => lines > 1).map(([w]) => w), out: all.top < bar.top || all.bottom > bar.bottom || all.right > bar.right };
+  });
+  expect(seen, "the console's name in the bar").toEqual({ cut: false, split: [], out: false });
 }
 
 const PAGES = [
@@ -360,6 +382,8 @@ const PAGES = [
 ];
 
 const SIZES = [
+  // A 1366×768 window under Windows' 125 %.
+  ["1093", { viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 }],
   ["1366", { viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 }],
   ["1920", { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }],
   ["2576", { viewport: { width: 2576, height: 1449 }, deviceScaleFactor: 1 }],
@@ -391,7 +415,14 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
         }
         if (use.isMobile) {
           await page.getByRole("button", { name: /^(Open the menu|Apri il menu)$/ }).click();
-          await expect(page.getByRole("dialog")).toBeVisible();
+          const menu = page.getByRole("dialog");
+          await expect(menu).toBeVisible();
+          // Once it has come in, the menu starts at the screen's edge: nothing of it is cut.
+          await settled(page);
+          const box = await menu.boundingBox();
+          test.info().annotations.push({ type: "the menu's left edge", description: `${box.x} px, ${box.width} px wide` });
+          expect(Math.round(box.x), "the menu's left edge").toBe(0);
+          await fits(page, "the menu");
           if (dir) await page.screenshot({ path: join(dir, "menu.png") });
         }
       });
@@ -402,6 +433,524 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
 /** What the list says of a customer: its row, with the line under it where the columns that do not fit stand. */
 const said = (page, name) =>
   page.getByRole("row").filter({ hasText: name }).first().evaluate((tr) => tr.textContent + (tr.nextElementSibling?.querySelector("dl") ? tr.nextElementSibling.textContent : ""));
+
+/** With PLATFORM_SHOTS: a picture of what is on the screen, in its folder's "steps". */
+const step = async (page, name) => {
+  if (!SHOTS) return;
+  mkdirSync(join(SHOTS, "steps"), { recursive: true });
+  // What is still fading in would be photographed half-transparent.
+  await settled(page);
+  await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
+};
+
+test.describe("an operator's way in", () => {
+  test.use({ locale: "it-IT", viewport: { width: 1366, height: 768 } });
+  const CUSTOMERS_URL = /\/console\/platform\/?$/;
+  const title = (page, name) => page.getByRole("heading", { level: 1, name });
+
+  for (const [from, url, name] of [
+    ["/console/", CUSTOMERS_URL, "Clienti"],
+    ["/console/overview", CUSTOMERS_URL, "Clienti"],
+    ["/console/team", /\/console\/platform\/operators$/, "Operatori del fornitore"],
+  ]) {
+    test(`signing in at ${from} opens «${name}»`, async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, from);
+      await expect(title(page, name)).toBeVisible();
+      await expect(page).toHaveURL(url);
+      await expect(page.getByRole("navigation").getByRole("link", { name: "Clienti", exact: true })).toBeVisible();
+    });
+  }
+
+  test("the card names the person and their platform role, whole; My account opens the classic console's page beside", async ({ page, context }) => {
+    // A long name, which needs a second line in the menu.
+    await asOperator(page, { name: "Maria Antonietta Operatrice di esempio" });
+    await signIn(page, "/console/");
+    const card = page.getByRole("button", { name: /Maria Antonietta Operatrice di esempio/ });
+    await expect(card).toContainText("Amministratore del fornitore");
+    await page.evaluate(() => document.fonts.ready);
+    const cut = () =>
+      card.evaluate((el) =>
+        [...el.querySelectorAll("span")]
+          // A card not on the screen measures 0 everywhere: nothing would seem cut.
+          .filter((s) => !s.clientWidth || s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
+          .map((s) => s.textContent),
+      );
+    await expect.poll(cut, { message: "texts of the card that do not fit it" }).toEqual([]);
+    await card.click();
+    await step(page, "account-menu");
+    const opened = context.waitForEvent("page");
+    await page.getByRole("menuitem", { name: "Il mio account" }).click();
+    await expect.poll(async () => (await opened).url()).toMatch(/\/admin\/#\/account$/);
+    await expect(page).toHaveURL(CUSTOMERS_URL);
+  });
+
+  test("once shown, the menu stays on the screen: on the way to the customers, and when a page opens for the first time", async ({ page }) => {
+    await page.addInitScript(() => {
+      let seen = false;
+      window.__away = 0;
+      const look = () => {
+        const there = !!document.querySelector("[data-sidebar=footer] button")?.getClientRects().length;
+        if (seen && !there) window.__away += 1;
+        seen ||= there;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const away = () => page.evaluate(() => window.__away);
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await expect(title(page, "Clienti")).toBeVisible();
+    expect(await away(), "frames without the menu after the sign-in").toBe(0);
+    for (const [link, name] of [
+      ["Accesso di assistenza", "Accesso di assistenza"],
+      ["Operatori del fornitore", "Operatori del fornitore"],
+      ["Registro", "Registro della piattaforma"],
+      ["Impostazioni", "Impostazioni del fornitore"],
+      ["Clienti", "Clienti"],
+    ]) {
+      await page.getByRole("navigation").getByRole("link", { name: link, exact: true }).click();
+      await expect(title(page, name)).toBeVisible();
+    }
+    await page.getByRole("main").getByRole("link", { name: "Comune di esempio", exact: true }).first().click();
+    await expect(title(page, "Comune di esempio")).toBeVisible();
+    expect(await away(), "frames without the menu while the pages open").toBe(0);
+  });
+
+  /** An operator with a password and no authenticator app: the platform API refuses until the app is confirmed. */
+  const withoutApp = async (page) => {
+    // The server's refusals of a wrong password and a wrong code, and of the platform API until the app is there.
+    allowConsoleError(page, /status of 40[13] .*\/v1\/(platform\/me|admin\/me\/totp)/);
+    await asOperator(page);
+    let app = false;
+    const refuse = (route, status, reason) => route.fulfill({ status, json: { error: { code: "refused", message: reason, details: { reason } } } });
+    await page.route("**/v1/platform/me", (route) => (app ? route.fallback() : refuse(route, 403, "second_factor_required")));
+    await page.route("**/v1/admin/me/security", (route) =>
+      route.fulfill({ json: { password: true, localPasswords: true, sso: false, totp: null, secondFactors: [], passkeys: [], recoveryCodesLeft: 0, sessions: [] } }),
+    );
+    await page.route("**/v1/admin/me/totp", (route) =>
+      route.request().postDataJSON().current === "example password"
+        ? route.fulfill({
+            json: {
+              secret: "ABCD EFGH IJKL MNOP",
+              uri: "otpauth://totp/example",
+              qrSvg: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h3v3H0zM5 0h3v3H5zM0 5h3v3H0zM4 4h2v2H4z"/></svg>')}`,
+            },
+          })
+        : refuse(route, 403, "step_up"),
+    );
+    await page.route("**/v1/admin/me/totp/confirm", (route) => {
+      if (route.request().postDataJSON().code !== "123456") return refuse(route, 401, "code_wrong");
+      app = true;
+      return route.fulfill({ json: { recoveryCodes: Array.from({ length: 10 }, (_, i) => `ab${i}d-ef${i}h`) } });
+    });
+  };
+
+  test("without an authenticator app its set-up comes first, here, and goes on to the customers", async ({ page }) => {
+    await withoutApp(page);
+    await signIn(page, "/console/");
+    await expect(title(page, "Attiva la verifica in due passaggi")).toBeVisible();
+    const password = page.getByLabel("Password", { exact: true });
+    await step(page, "second-factor-1-password");
+    await password.fill("not this one");
+    await password.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("La password non è corretta.");
+    await password.fill("example password");
+    await password.press("Enter");
+
+    await expect(title(page, "App di autenticazione")).toBeVisible();
+    await fits(page, "the app's step");
+    await step(page, "second-factor-2-app");
+    const code = page.getByLabel("Inserisci il codice di 6 cifre mostrato dall'app");
+    await code.fill("000000");
+    await page.getByRole("button", { name: "Conferma" }).click();
+    // A wrong code keeps the step and the session.
+    await expect(page.getByRole("alert")).toContainText("Il codice è errato.");
+    await expect(page.getByText("ABCD EFGH IJKL MNOP")).toBeVisible();
+    await code.fill("123456");
+    await page.getByRole("button", { name: "Conferma" }).click();
+
+    await expect(page.getByText("ab0d-ef0h")).toBeVisible();
+    await step(page, "second-factor-3-codes");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Continua" }).click();
+    await expect(title(page, "Clienti")).toBeVisible();
+    await expect(page).toHaveURL(CUSTOMERS_URL);
+  });
+
+  /** The connection drops and comes back; the console then asks the platform API again who is calling. */
+  const reconnect = async (page) => {
+    const asked = page.waitForResponse("**/v1/platform/me");
+    await page.context().setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await page.context().setOffline(false);
+    await asked;
+  };
+  /** The window loses the focus and gets it back, as after the authenticator app on the same phone. */
+  const awayAndBack = (page) =>
+    page.evaluate(() => {
+      for (const state of ["hidden", "visible"]) {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+        dispatchEvent(new Event(state === "hidden" ? "blur" : "focus"));
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      }
+    });
+  for (const [what, happens] of [["the connection drops and comes back", reconnect], ["the window loses the focus and gets it back", awayAndBack]]) {
+    test(`the set-up keeps its key and its recovery codes when ${what}`, async ({ page }) => {
+      allowConsoleError(page, /ERR_INTERNET_DISCONNECTED/);
+      await withoutApp(page);
+      let keys = 0;
+      page.on("request", (r) => (keys += r.method() === "POST" && r.url().endsWith("/v1/admin/me/totp") ? 1 : 0));
+      await signIn(page, "/console/");
+      const password = page.getByLabel("Password", { exact: true });
+      await password.fill("example password");
+      await password.press("Enter");
+      const still = async (text) => {
+        await expect(page.getByText(text)).toBeVisible();
+        const drawn = await page.getByText(text).elementHandle();
+        await happens(page);
+        await page.waitForTimeout(300);
+        expect(await drawn.evaluate((el) => el.isConnected), `${text}: the same one, never taken away`).toBe(true);
+      };
+      await still("ABCD EFGH IJKL MNOP");
+      await page.getByLabel("Inserisci il codice di 6 cifre mostrato dall'app").fill("123456");
+      await page.getByRole("button", { name: "Conferma" }).click();
+      await still("ab0d-ef0h");
+      expect(keys, "keys made").toBe(1);
+      await page.getByRole("checkbox").check();
+      await page.getByRole("button", { name: "Continua" }).click();
+      await expect(title(page, "Clienti")).toBeVisible();
+    });
+  }
+});
+
+test.describe("a file of the provider console that does not come", () => {
+  test.use({ locale: "it-IT" });
+  // A busy server answered so on some of the console's files.
+  const busy = (route) => route.fulfill({ status: 508, body: "" });
+  const FAILED = "Non è stato possibile caricare questa pagina";
+  const LOADED = /status of 508|Failed to fetch dynamically imported module|a file of the console could not be loaded/;
+
+  for (const [what, file] of [["the frame's", /\/console\/assets\/PlatformLayout[-.][\w-]*\.js/], ["a page's", /\/console\/assets\/CustomersPage[-.][\w-]*\.js/]]) {
+    test(`refused once, ${what} file is asked for again by itself`, async ({ page }) => {
+      allowConsoleError(page, LOADED);
+      let asked = 0;
+      await page.route(file, (route) => (asked++ ? route.fallback() : busy(route)));
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await expect(page.getByRole("heading", { level: 1, name: "Clienti" })).toBeVisible();
+      await expect(page.getByText(FAILED)).toHaveCount(0);
+      expect(asked).toBeGreaterThan(1);
+    });
+
+    test(`refused again, ${what} place says so, and the console loads again on request only`, async ({ page }) => {
+      allowConsoleError(page, LOADED);
+      await page.route(file, busy);
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const alert = page.getByRole("alert").filter({ hasText: FAILED });
+      await expect(alert).toBeVisible();
+      await step(page, `not-loaded-${what.replace(/\W+/g, "-")}`);
+      let loads = 0;
+      page.on("framenavigated", (f) => (loads += f === page.mainFrame() ? 1 : 0));
+      await page.waitForTimeout(2_000);
+      expect(loads, "the console loaded again by itself").toBe(0);
+      await page.unroute(file);
+      await alert.getByRole("button", { name: "Ricarica la pagina" }).click();
+      const customers = page.getByRole("heading", { level: 1, name: "Clienti" });
+      const signingIn = page.getByRole("heading", { level: 1, name: "Accedi" });
+      await expect(customers.or(signingIn).first()).toBeVisible();
+      if (await signingIn.isVisible()) {
+        const field = await nextKeyField(page);
+        await field.fill(key());
+        await field.press("Enter");
+      }
+      await expect(customers).toBeVisible();
+    });
+  }
+});
+
+/** The words of the customers' names that are split over two lines, and how far the list scrolls sideways. */
+const namesAndList = (page) =>
+  page.evaluate(() => {
+    const broken = [];
+    for (const link of document.querySelectorAll('main a[href*="/platform/customers/"]')) {
+      const walk = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode())
+        for (const word of node.data.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const tops = new Set([...range.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top)));
+          if (tops.size > 1) broken.push(word[0]);
+        }
+    }
+    const list = document.querySelector('main [data-slot="table-container"]');
+    // What the list says needs a look reads whole too.
+    for (const line of list?.querySelectorAll("td li a") ?? []) if (line.scrollWidth > line.clientWidth + 1) broken.push(line.textContent);
+    return { broken, sideways: list ? list.scrollWidth - list.clientWidth : 0 };
+  });
+
+// 1230: the narrowest window whose list is a table.
+for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920", "2576"].includes(s)), ["1230", { viewport: { width: 1230, height: 700 } }]]) {
+  test.describe(`the customers' names, ${size}`, () => {
+    test.use({ ...use, locale: "it-IT" });
+
+    test("never break inside a word, and the list needs no sideways scrolling", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      for (const [view, path] of [["board", "/console/platform"], ["list", "/console/platform?view=list"]]) {
+        await go(page, path);
+        await expect(page.getByRole("link", { name: "Azienda sanitaria di esempio", exact: true })).toBeVisible();
+        await step(page, `names-${size}-${view}`);
+        expect(await namesAndList(page), view).toEqual({ broken: [], sideways: 0 });
+      }
+    });
+  });
+}
+
+for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].includes(s)), ["1366, text at 125 %", { viewport: { width: 1366, height: 768 }, textScale: 1.25 }]]) {
+  test.describe(`the customers' page, ${size}`, () => {
+    test.use({ ...use, locale: "it-IT" });
+
+    test("each filter has its name before it, in the page's language, and nothing goes sideways", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      for (const name of ["Stato", "Gestione"]) {
+        const label = page.locator("main label").filter({ hasText: new RegExp(`^${name}$`) });
+        await expect(label).toBeVisible();
+        const [words, choices] = [await label.boundingBox(), await page.getByRole("combobox", { name, exact: true }).boundingBox()];
+        expect(words.width, `«${name}», seen and not only read out`).toBeGreaterThan(20);
+        expect(words.x + words.width, `«${name}», before its choices`).toBeLessThanOrEqual(choices.x);
+        expect(Math.abs(words.y + words.height / 2 - choices.y - choices.height / 2), `«${name}», on its choices' line`).toBeLessThanOrEqual(1);
+      }
+      await fits(page, "the customers");
+      await step(page, `filters-${size.replace(/\W+/g, "-")}`);
+    });
+
+    test("the view is chosen at the end of the title's row, and the last activity takes two lines", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const title = await page.getByRole("heading", { level: 1, name: "Clienti" }).locator("xpath=../..").boundingBox();
+      const views = page.locator('[data-slot="toggle-group"][aria-label="Vista"]').filter({ visible: true });
+      await expect(views).toHaveCount(1);
+      const box = await views.boundingBox();
+      expect(Math.round(title.x + title.width - box.x - box.width), "from the switch to the end of the title's row").toBe(0);
+      expect(box.y + box.height, "the switch, above the end of the title's row").toBeLessThanOrEqual(title.y + title.height + 1);
+      const search = await page.getByRole("searchbox").boundingBox();
+      expect(search.y, "the search, below the title's row").toBeGreaterThan(title.y + title.height);
+      await page.getByRole("radio", { name: "Elenco" }).click();
+      await expect(page).toHaveURL(/view=list/);
+      // Each of the two in few words on a line of its own; read out, and under the mouse, the whole sentence.
+      const rows = page.getByRole("row").or(page.getByRole("listitem"));
+      // A row and the line under it, where what does not fit in its columns stands.
+      const whole = (name) => rows.filter({ hasText: name }).or(rows.filter({ hasText: name }).locator("xpath=following-sibling::*[1][.//dl]"));
+      const row = whole("Azienda sanitaria di esempio");
+      const never = whole("Camera di commercio di esempio");
+      const longest = whole("Consorzio di esempio");
+      const words = [[row, "2 ore fa"], [row, "accesso: ieri"], [never, "mese scorso"], [never, "accesso: mai"], [longest, "Ancora nessuna"], [longest, "accesso: mese scorso"]];
+      for (const line of words.map(([of, text]) => of.getByText(text, { exact: true }))) {
+        await expect(line).toBeVisible();
+        expect(await line.evaluate((el) => el.getClientRects().length), "lines").toBe(1);
+      }
+      await expect(row.getByTitle(/^Ultima conversazione 2 ore fa · /)).toBeVisible();
+      await expect(row.getByTitle(/^Ultimo accesso alla console ieri · /)).toBeVisible();
+      await expect(row.getByText("Ultimo accesso alla console ieri", { exact: true })).toHaveCount(1);
+    });
+  });
+}
+
+test.describe("the provider's pages once settled", () => {
+  test.use({ viewport: { width: 1526, height: 780 }, locale: "it-IT" });
+
+  // A usual laptop window, then each side of the widths where these pages change their layout (sm, side-menu, wide-page).
+  test("nothing moves by itself at any width, nor while a control is pressed", async ({ page }) => {
+    test.setTimeout(180_000);
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await expect(page.getByRole("heading", { level: 1, name: "Clienti" })).toBeVisible();
+    const tab = "/console/platform/customers/ten_e2e_1";
+    for (const path of ["/console/platform", "/console/platform?view=list", `${tab}/overview`, `${tab}/people`, `${tab}/usage`, `${tab}/settings`, "/console/platform/operators", "/console/platform/settings"]) {
+      await go(page, path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      for (const width of [1526, 1599, 1601, 1025, 1023, 641, 639]) {
+        await page.setViewportSize({ width, height: 780 });
+        // Data in place, and what fades in done.
+        await expect(page.locator('main [data-slot="skeleton"], main .animate-spin')).toHaveCount(0);
+        await page.waitForTimeout(300);
+        expect(await moving(page, "main"), `${path} at ${width} px`).toEqual([]);
+      }
+      await page.setViewportSize({ width: 1526, height: 780 });
+      await page.waitForTimeout(300);
+      expect(await movingWhilePressed(page, "main"), `${path}: a press moves the page`).toEqual([]);
+    }
+  });
+});
+
+test.describe("the customers on a phone, text at 125 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], locale: "it-IT" });
+
+  test("the first customer is on the first screen; the filters open on request and say how many are on", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    const first = page.locator('main a[href*="/platform/customers/"]').first();
+    await expect(first).toBeVisible();
+    const box = await first.boundingBox();
+    expect(box.y + box.height, "the first customer's name, from the top of the page").toBeLessThan(page.viewportSize().height);
+    await saysWhoseConsole(page);
+    const filters = page.getByRole("button", { name: /^Filtri/ });
+    const choice = (name) => page.getByRole("combobox", { name, exact: true });
+    await expect(page.locator("main select")).toHaveCount(3);
+    // Cards or list too: it waits with the filters, and takes no row under the title.
+    await expect(page.getByRole("combobox")).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(0);
+    await step(page, "phone-customers");
+    await filters.click();
+    await expect(filters).toHaveAttribute("aria-expanded", "true");
+    // Each with its name above it, one under the other, all as wide as the search and its button; the phone's own list
+    // then shows one choice per line.
+    const seen = [];
+    for (const name of ["Stato", "Gestione", "Vista"]) {
+      const [words, field] = [await page.locator("main label").filter({ hasText: new RegExp(`^${name}$`) }).boundingBox(), await choice(name).boundingBox()];
+      expect(words.y + words.height, `«${name}», above its choices`).toBeLessThanOrEqual(field.y);
+      if (seen.length) expect(words.y, `«${name}», under the one before`).toBeGreaterThan(seen.at(-1).y + seen.at(-1).height);
+      seen.push(field);
+    }
+    expect(new Set(seen.map((s) => `${Math.round(s.x)} ${Math.round(s.width)}`)).size, "one edge, one width").toBe(1);
+    await choice("Gestione").selectOption("Solo stato");
+    await expect(page).toHaveURL(/management=status_only/);
+    await expect(filters).toHaveAccessibleName("Filtri (1)");
+    // How the customers are shown is chosen here too, and is not a filter.
+    await choice("Vista").selectOption("Elenco");
+    await expect(page).toHaveURL(/view=list/);
+    await expect(filters).toHaveAccessibleName("Filtri (1)");
+    await choice("Vista").selectOption("Schede");
+    await expect(page).not.toHaveURL(/view=/);
+    await fits(page, "the filters");
+    await step(page, "phone-filters");
+    // Folded again, the filter that is on is said by its name, and goes with a tap.
+    await filters.click();
+    await expect(page.getByRole("list", { name: "Filtri attivi" }).getByRole("listitem")).toHaveText(["Gestione: Solo stato"]);
+    await step(page, "phone-filter-on");
+    await page.getByRole("button", { name: "Rimuovi il filtro «Gestione: Solo stato»" }).click();
+    await expect(page).not.toHaveURL(/management=/);
+    await expect(filters).toHaveAccessibleName("Filtri");
+  });
+});
+
+for (const [size, text] of [["1366", 1], ["phone-390-125", 1.25], ["phone-390-125", 1.5]]) {
+  test.describe(`the customers looked for, ${size}, text at ${text * 100} %`, () => {
+    test.use({ ...SIZES.find(([s]) => s === size)[1], textScale: text, locale: "it-IT" });
+
+    test("they do not move while a search or a filter runs, nor once it has answered", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const board = page.locator('main section[aria-labelledby^="board-"]').first();
+      await expect(board).toBeVisible();
+      const phone = size !== "1366";
+      if (phone) await page.getByRole("button", { name: "Filtri" }).click();
+      // The server answers when the test says.
+      let answer = () => undefined;
+      await page.route("**/v1/platform/tenants?**", async (route) => {
+        await new Promise((go) => (answer = go));
+        await route.fallback();
+      });
+      const top = async () => Math.round((await board.boundingBox()).y + (await page.evaluate(() => scrollY)));
+      const running = page.getByRole("status").filter({ hasText: "Aggiornamento…" });
+      const before = await top();
+      for (const [what, ask] of [
+        ["a filter", () => page.getByRole("combobox", { name: "Gestione", exact: true }).selectOption("Solo stato")],
+        ["a search", () => page.getByRole("searchbox").fill("esempio")],
+      ]) {
+        await ask();
+        await expect(running).toHaveCount(1);
+        await expect(page.locator("main .animate-spin")).toHaveCount(1);
+        expect(await top(), `${what}, while it runs`).toBe(before);
+        if (what === "a filter") await step(page, `running-${size}-${text * 100}`);
+        answer();
+        await expect(running).toHaveCount(0);
+        expect(await top(), `${what}, once answered`).toBe(before);
+      }
+    });
+  });
+}
+
+test.describe("the board without half of it empty", () => {
+  test.use({ viewport: { width: 1366, height: 768 }, locale: "it-IT" });
+  const only = (management) => CUSTOMERS.map((c) => ({ ...c, management }));
+
+  for (const [name, customers, heading] of [
+    ["every customer is only looked after by its state", only("status_only"), /^Solo stato/],
+    ["we manage every customer", only("managed"), /^Gestito da noi/],
+    ["there is one customer", CUSTOMERS.slice(1, 2), /^Solo stato/],
+  ])
+    test(`${name}: one column, as wide as the page, its cards from the left`, async ({ page }) => {
+      await asOperator(page, { customers });
+      await signIn(page, "/console/");
+      const columns = page.locator('main section[aria-labelledby^="board-"]');
+      await expect(columns.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3 }) }).or(columns.locator("ul > li")).first()).toBeVisible();
+      await expect(columns).toHaveCount(1);
+      await expect(columns.getByRole("heading", { level: 2 })).toHaveText(heading);
+      const [column, title] = [await columns.boundingBox(), await page.getByRole("heading", { level: 1, name: "Clienti" }).locator("xpath=../..").boundingBox()];
+      expect([column.x, column.width].map(Math.round), "the column, as wide as the page").toEqual([title.x, title.width].map(Math.round));
+      const cards = await columns.locator("ul").first().evaluate((ul) => [...ul.children].map((li) => li.getBoundingClientRect()).map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width) })));
+      expect(cards).toHaveLength(customers.length);
+      // The first row from the left edge, and with more than one customer more than one card in it.
+      expect(cards[0].x - Math.round(column.x), "the first card, from the column's edge").toBeLessThanOrEqual(16);
+      if (cards.length > 1) expect(cards[1].y, "the second card, beside the first").toBe(cards[0].y);
+      expect(new Set(cards.map((c) => c.width)).size, "one width").toBe(1);
+      await step(page, `board-${customers.length}-${heading.source.replace(/\W+/g, "")}`);
+    });
+});
+
+test.describe("the provider's pages on a phone, text at 200 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], textScale: 2, locale: "it-IT" });
+
+  for (const [name, path, heading] of PAGES)
+    test(`${name}: nothing is wider than the screen`, async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, path);
+      await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+      await expect(page.locator('main [data-slot="skeleton"], main .animate-spin')).toHaveCount(0);
+      await step(page, `text-200-${name}`);
+      await fits(page, name);
+      if (name === "customers") {
+        await saysWhoseConsole(page);
+        await page.getByRole("button", { name: "Filtri" }).click();
+        await step(page, `text-200-filters`);
+        await fits(page, "the filters");
+      }
+    });
+
+  test("a step's dialog keeps its words and its buttons inside it", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    for (const [path, open, name] of [
+      ["ten_e2e_1/overview", "Entra nella console", "enter"],
+      ["ten_e2e_1/settings", "Sospendi", "suspend"],
+      ["ten_e2e_5/settings", "Programma l'eliminazione", "delete"],
+    ]) {
+      await go(page, `/console/platform/customers/${path}`);
+      await page.getByRole("button", { name: open }).first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await settled(page);
+      await step(page, `text-200-dialog-${name}`);
+      const wide = await dialog.evaluate((d) => {
+        const inner = d.getBoundingClientRect().right;
+        const out = [...d.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > inner + 0.5 || el.scrollWidth > el.clientWidth + 1);
+        return d.scrollWidth > d.clientWidth ? out.map((el) => `${el.tagName} ${Math.round(el.getBoundingClientRect().right - inner)} ${(el.textContent ?? "").slice(0, 40)}`) : [];
+      });
+      expect.soft(wide, `${name}: wider than the dialog`).toEqual([]);
+      // Lines of a name on two lines do not touch each other.
+      const lines = await dialog.locator("label").evaluateAll((all) => all.filter((el) => parseFloat(getComputedStyle(el).lineHeight) < 1.2 * parseFloat(getComputedStyle(el).fontSize)).map((el) => el.textContent));
+      expect(lines, `${name}: names whose lines touch`).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  });
+});
 
 test.describe("the provider console's customers", () => {
   test.use({ locale: "it-IT" });
@@ -415,6 +964,9 @@ test.describe("the provider console's customers", () => {
     await expect.poll(() => said(page, "Comune di esempio")).toContain("1 sito non pronto");
     await expect.poll(() => said(page, "Azienda sanitaria di esempio")).toContain("Verifica non disponibile");
     await expect.poll(() => said(page, "Unione dei comuni di esempio")).toContain("Tutto in ordine");
+    // The state in one word, and under it what goes with it: why it is suspended, or the day it is deleted.
+    await expect.poll(() => said(page, "Ente parco di esempio")).toMatch(/Sospeso\s*Contratto terminato/);
+    await expect.poll(() => said(page, "Consorzio di esempio")).toMatch(/Eliminazione\s*\d{1,2} \p{L}+ \d{4}/u);
     await page.getByRole("table", { name: "Clienti" }).getByRole("link", { name: "1 sito non pronto" }).first().click();
     await expect(page).toHaveURL(/\/console\/platform\/customers\/ten_e2e_1\/sites$/);
     await expect(row("Sportello telematico")).toContainText("2 punti bloccanti");
@@ -424,7 +976,7 @@ test.describe("the provider console's customers", () => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await asOperator(page);
     await signIn(page, "/console/");
-    /** Where each value under the rows starts, by its label; whether the table passes its box, or its names are held wide. */
+    /** Where each value under the rows starts, by its label; whether the table passes its box, and whether it is as wide as it. */
     const drawn = (path) => async () => {
       await go(page, path);
       await expect(page.locator('[role="status"][aria-label]')).toHaveCount(0);
@@ -435,14 +987,14 @@ test.describe("the provider console's customers", () => {
           (starts[label.textContent] ??= new Set()).add(Math.round(text.getBoundingClientRect().left));
         }
         const { left, right } = table.parentElement.getBoundingClientRect();
-        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0, held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0 };
+        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0, fills: Math.abs(table.getBoundingClientRect().width - (right - left)) <= 1 };
       });
     };
     for (const [path, columns] of [["/console/platform/operators", 5], ["/console/platform/access", 5]]) {
-      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false, held: false });
+      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false, fills: true });
     }
     const customers = await drawn("/console/platform?view=list")();
-    expect(customers.past).toBe(false);
+    expect(customers).toMatchObject({ past: false, fills: true });
     expect(Object.keys(customers.starts).length, "columns under the row").toBeGreaterThan(0);
     expect(Object.values(customers.starts).every((n) => n === 1), JSON.stringify(customers.starts)).toBe(true);
   });
@@ -511,14 +1063,6 @@ test.describe("the provider console's customers", () => {
 test.describe("how the provider looks after each customer", () => {
   test.use({ locale: "it-IT" });
   const CODE = "Codice dell'app di autenticazione";
-  /** With PLATFORM_SHOTS: a picture of this step, in its folder's "steps". */
-  const shot = async (page, name) => {
-    if (!SHOTS) return;
-    mkdirSync(join(SHOTS, "steps"), { recursive: true });
-    // A dialog that is still fading in would be photographed half-transparent.
-    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
-    await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
-  };
 
   test("the board shows the customers we manage apart from the others, and the filter keeps one column", async ({ page }) => {
     await asOperator(page);
@@ -531,7 +1075,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(card(managed, "Unione dei comuni di esempio")).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
     await expect(card(statusOnly, "Comune di esempio")).toHaveCount(0);
-    await page.getByRole("radio", { name: "Solo stato" }).click();
+    await page.getByRole("combobox", { name: "Gestione", exact: true }).selectOption("Solo stato");
     await expect(page).toHaveURL(/management=status_only/);
     await expect(managed).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
@@ -556,7 +1100,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(save).toBeDisabled();
     await dialog.getByLabel(CODE).fill("12 34 56");
     await expect(save).toBeEnabled();
-    await shot(page, "management-dialog");
+    await step(page, "management-dialog");
     await save.click();
     await expect(dialog).toBeHidden();
     expect(sent.changed).toEqual([{ id: "ten_e2e_2", body: { management: "managed" }, code: "123456" }]);
@@ -610,7 +1154,7 @@ test.describe("how the provider looks after each customer", () => {
     const enterNow = dialog.getByRole("button", { name: "Entra", exact: true });
     await expect(enterNow).toBeDisabled();
     await dialog.getByLabel(CODE).fill("654321");
-    await shot(page, "enter-dialog");
+    await step(page, "enter-dialog");
     const opened = page.waitForEvent("popup");
     await enterNow.click();
     const tab = await opened;
@@ -621,7 +1165,7 @@ test.describe("how the provider looks after each customer", () => {
     // The person at the foot of the menu is the operator, as the banner and the customer's audit log say.
     const person = tab.getByRole("button", { name: /Operatrice di esempio/ });
     await expect(person).toContainText("Assistenza del fornitore");
-    await shot(tab, "support-tab");
+    await step(tab, "support-tab");
     await expect(dialog).toBeHidden();
     expect(sent.entered).toEqual([{ id: "ten_e2e_1", body: { scope: "write", reason: "Gestione per conto del cliente" }, code: "654321" }]);
     // The token passed between the two pages only: never in the address.
@@ -631,6 +1175,8 @@ test.describe("how the provider looks after each customer", () => {
     const closed = tab.waitForEvent("close");
     await banner.getByRole("button", { name: "Esci" }).click();
     await closed;
+    // What the closed tab still asked for ends with this test, not in the next one.
+    await context.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   test("a tab ready before the server answers still gets its session, and lets go of the provider console's tab", async ({ page, context }) => {
@@ -671,7 +1217,7 @@ test.describe("how the provider looks after each customer", () => {
     const over = tab.getByRole("dialog", { name: "La sessione di assistenza è terminata" });
     await expect(over).toBeVisible();
     await expect(over.getByRole("button", { name: "Chiudi questa scheda" })).toBeVisible();
-    await shot(tab, "support-ended");
+    await step(tab, "support-ended");
     await expect(tab.locator("#signin-key")).toHaveCount(0);
     await tab.close();
     await context.unrouteAll({ behavior: "ignoreErrors" });
@@ -712,14 +1258,107 @@ test.describe("how the provider looks after each customer", () => {
     await alertInView(dialog);
     // The tab opened for nothing is closed.
     await expect.poll(() => tab.isClosed()).toBe(true);
-    await shot(page, "enter-paused");
+    await step(page, "enter-paused");
   });
 
   test("the entry tab opened on its own signs nobody in and says where to start", async ({ page }) => {
     await page.goto("/console/assistenza");
     await expect(page.getByText("Questa pagina si apre dalla console del fornitore")).toBeVisible();
     await expect(page.getByRole("link", { name: "Vai alla console" })).toBeVisible();
-    await shot(page, "entry-alone");
+    await step(page, "entry-alone");
+  });
+});
+
+test.describe("a refused code, on a phone with the text at 125 %", () => {
+  test.use(SIZES.find(([s]) => s === "phone-390-125")[1]);
+  const REFUSALS = {
+    wrong: { reason: "step_up", cause: "code_wrong", methods: ["totp"] },
+    used: { reason: "step_up", cause: "code_used", methods: ["totp"] },
+    right: { reason: "platform_permission", permission: "platform:tenants.write", role: "viewer" },
+  };
+  const LANGS = [
+    {
+      locale: "it-IT", code: "Codice dell'app di autenticazione", change: "Cambia gestione", managed: "Gestito da noi", save: "Salva",
+      said: { wrong: "Il codice è errato.", used: "Questo codice è già stato usato. Attendi il codice successivo", right: "Il tuo ruolo (Visualizzatore) non consente questa operazione." },
+    },
+    {
+      locale: "en-GB", code: "Code from your authenticator app", change: "Change management", managed: "Managed by us", save: "Save",
+      said: { wrong: "The code is wrong.", used: "This code was already used. Wait for the next code", right: "Your role (Viewer) does not allow this." },
+    },
+  ];
+  /** Every call that carries a code is refused as the test says; how many were. */
+  const refusing = async (page) => {
+    allowConsoleError(page, /status of 403 .*\/v1\/platform\/tenants\//);
+    const now = { why: "wrong", calls: 0 };
+    await page.route("**/v1/platform/tenants/**", (route) => {
+      if (!route.request().headers()["x-m-ai-a-code"]) return route.fallback();
+      now.calls += 1;
+      return route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "refused", details: REFUSALS[now.why] } } });
+    });
+    return now;
+  };
+  const open = async (page, path, button) => {
+    await signIn(page, "/console/");
+    await go(page, path);
+    await page.getByRole("button", { name: button, exact: true }).click();
+    return page.getByRole("dialog");
+  };
+
+  for (const { locale, code, change, managed, save, said } of LANGS) {
+    test.describe(locale, () => {
+      test.use({ locale });
+      test("changing the management: wrong, used or no right, each is read above the buttons", async ({ page }) => {
+        await asOperator(page);
+        const now = await refusing(page);
+        const dialog = await open(page, "/console/platform/customers/ten_e2e_2/overview", change);
+        await dialog.getByRole("radio", { name: managed }).click();
+        const field = dialog.getByLabel(code);
+        for (const [why, typed] of [["wrong", "000000"], ["used", "123456"], ["right", "123457"]]) {
+          now.why = why;
+          await field.fill(typed);
+          await dialog.getByRole("button", { name: save }).click();
+          await expect(dialog.getByRole("alert")).toContainText(said[why]);
+          await alertInView(dialog);
+          if (why === "right") await expect(field).not.toHaveAttribute("aria-invalid");
+          else {
+            await expect(field).toBeFocused();
+            await expect(field).toHaveAttribute("aria-invalid", "true");
+          }
+          await step(page, `code-${locale.slice(0, 2)}-${why}`);
+        }
+        // The code the server called used is not sent again.
+        const calls = now.calls;
+        await field.fill("123456");
+        await dialog.getByRole("button", { name: save }).click();
+        await expect(dialog.getByRole("alert")).toContainText(said.used);
+        await alertInView(dialog);
+        expect(now.calls).toBe(calls);
+      });
+    });
+  }
+
+  test.describe("the other dialogs", () => {
+    test.use({ locale: "it-IT" });
+    const [{ code, said }] = LANGS;
+    for (const [name, path, button, submit, fill] of [
+      ["entering a customer's console", "ten_e2e_1/overview", "Entra nella console", "Entra", {}],
+      ["suspending", "ten_e2e_2/settings", "Sospendi", "Sospendi", {}],
+      ["scheduling a deletion", "ten_e2e_5/settings", "Programma l'eliminazione", "Programma l'eliminazione", { "Scrivi il nome del cliente per confermare": "Ente parco di esempio", Motivo: "Contratto terminato" }],
+      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
+    ]) {
+      test(`${name}: a wrong code is read above the buttons`, async ({ page }) => {
+        await asOperator(page);
+        await refusing(page);
+        const dialog = await open(page, `/console/platform/customers/${path}`, button);
+        for (const [label, value] of Object.entries(fill)) await dialog.getByLabel(label, { exact: true }).fill(value);
+        await dialog.getByLabel(code).fill("000000");
+        await dialog.getByRole("button", { name: submit, exact: true }).click();
+        await expect(dialog.getByRole("alert")).toContainText(said.wrong);
+        await alertInView(dialog);
+        await expect(dialog.getByLabel(code)).toBeFocused();
+        await step(page, `code-${path.replace("/", "-")}`);
+      });
+    }
   });
 });
 
@@ -735,7 +1374,7 @@ test.describe("a customer's lifecycle", () => {
         if (!SHOTS) return;
         const dir = join(SHOTS, `lifecycle-${size}`);
         mkdirSync(dir, { recursive: true });
-        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+        await settled(page);
         await page.screenshot({ path: join(dir, `${name}.png`), fullPage: !(await page.getByRole("dialog").count()) });
       };
 
