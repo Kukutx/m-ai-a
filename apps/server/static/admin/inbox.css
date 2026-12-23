@@ -167,15 +167,15 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-newpill{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;border-radius:999px;box-shadow:var(--shadow-md)}
 @media (max-width:900px){.ib-newpill{position:fixed;bottom:16px}}
 .ib-item.picked{background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
-.ib-check{margin:3px 0 0;flex:none;opacity:0;transition:opacity .1s}
+.ib-check{margin:calc(3px + var(--spare,0px)) 0 0;flex:none;opacity:0;transition:opacity .1s}
 .ib-item:hover .ib-check,.ib-check:focus-visible,.ib-check:checked,.ib-list:has(.ib-check:checked) .ib-check{opacity:1}
 /* Touch: no hover, so every control shows, and each is at least 44 px tall. */
 @media (hover:none){
-  /* No tick box until «Select» asks for them (inbox.js pick): then at the end of the row's last line, so the lines over
-     it stay as they are, and a tap anywhere on the row ticks it. */
+  /* No tick box until «Select» asks for them (inbox.js pick): then at the end of the row's last line, which keeps its room
+     for it, so no text wraps anew; a tap anywhere on the row ticks it. */
   .ib-list:not(.picking) .ib-check{display:none}
-  .ib-list.picking .ib-check{position:absolute;inset:auto 12px 8px auto;margin:0;opacity:1;width:24px;height:24px}
-  .ib-list.picking :is(.ib-line3,.ib-text:last-child>.ib-line2){padding-inline-end:36px}
+  .ib-list.picking .ib-check{position:absolute;inset:auto 12px calc(8px + var(--spare,0px)) auto;margin:0;opacity:1;width:24px;height:24px}
+  .ib-check~.ib-open :is(.ib-line3,.ib-text:last-child>.ib-line2){padding-inline-end:36px}
   .ib-list.picking .ib-open{pointer-events:none}
   .qr-keys{display:none}
   .ib-item{padding-top:10px;padding-bottom:10px}
@@ -187,7 +187,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .org-choice label.check,.tm-scope-form label.check{min-height:44px}
   .ib-filters-btn,.ib-back{min-height:44px}
 }
-.ib-open{flex:1;min-width:0;display:grid;align-content:start;gap:3px;color:var(--fg);text-decoration:none}
+.ib-open{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;color:var(--fg);text-decoration:none}
 .ib-open::after{content:"";position:absolute;inset:0;border-radius:var(--radius-control)}
 .ib-check{position:relative;z-index:1}
 /* «Select», where there is no pointer to show a row's box: the word where the list has the width of a phone, else its icon. */
@@ -200,9 +200,11 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-line1{display:flex;align-items:baseline;gap:8px;min-width:0}
 .ib-title{flex:1;min-width:0;font-weight:600;line-height:1.35;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 /* Even rows (1.0.56): while a title of the list takes two lines every row has their height; a row whose title takes one
-   gives the second to the text under it (inbox.js evenRows counts the lines). What a row has stays together at its top, the
-   room it does not need at its end. --row-under: what most rows have under it, the channel first. */
-.ib-text{display:grid;gap:3px;min-width:0}
+   gives the second to the text under it (inbox.js evenRows counts the lines). The text stays under its title and the
+   channel ends every row, so none ends in empty room; a row with nothing under its text has it in the middle, and its tick
+   box follows (--spare). --row-under: what most rows have under the text, the channel first. */
+.ib-text{flex:1 0 auto;display:grid;align-content:start;gap:3px;min-width:0}
+.ib-text:last-child{align-content:center}
 .ib-list{--row-text:calc(1.35em + 5px + 1.5 * .8125rem)}
 .ib-list.tall{--row-text:max(2.7em + 5px + 1.5 * .8125rem,1.35em + 5px + 3 * .8125rem)}
 .ib-list .ib-open{min-height:calc(var(--row-text) + var(--row-under,0px))}
@@ -452,8 +454,9 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-listtitle>.ib-filters-btn{grid-area:2/3;margin:0}
   .ib-bare .ib-listtop{row-gap:0}
   .ib-bare .ib-filters-btn{height:0;min-height:0;padding-block:0;border-block:0}
-  /* The bell and «Filters» end where the fields and the cards do: what shows of them, not the room around it. */
-  .ib-listtitle>:is(.ib-bell,.ib-filters-btn){justify-content:flex-end;padding-inline:10px;margin-inline-end:-10px}
+  /* The bell and «Filters» end where the fields and the cards do: what shows of them, not the room around it («Filters»
+     with a choice in it shows its ground). */
+  .ib-listtitle>:is(.ib-bell,.ib-filters-btn:not(.on)){justify-content:flex-end;padding-inline:10px;margin-inline-end:-10px}
   .ib-listtop:not(:has(.ib-bell))>.ib-listtitle>h2,.ib-listtop:not(:has(.ib-filters-btn))>.ib-search{grid-column:1/-1}
   @media (hover:none){.ib-listtop:has(.ib-pick:not([hidden]))>.ib-listtitle>h2{grid-column:1}}
   .ib-chips{display:flex}

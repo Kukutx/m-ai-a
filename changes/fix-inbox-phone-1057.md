@@ -10,6 +10,8 @@
   tip. The × of the offer is 44 px wide on a phone.
 - **On a touch screen the rows have no tick boxes until «Select», beside the bell, asks for them.** Then a tap anywhere on a
   row ticks it, and × ends it; no row moves or changes its height. With a mouse the boxes show as before.
+- **No row of the list ends in empty room.** The rows keep one height, so none grows when a request is taken over: with a
+  short text the channel's line stands at the row's end, and with one channel only the text in its middle.
 - **Rows with the same title also say who asked**, before the reason, for people signed in to the website.
 
 ## Per i clienti

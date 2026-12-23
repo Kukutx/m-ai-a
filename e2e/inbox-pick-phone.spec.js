@@ -36,9 +36,9 @@ test.afterAll(async ({ request }) => {
 });
 
 const shownPage = (page) => page.locator("section.page:not(.pending):not([aria-busy])");
-async function inboxAt(page, tab) {
+async function inboxAt(page, tab, by = `site=${made.widget.id}`) {
   await page.goto("about:blank");
-  await page.goto(`/admin/#/inbox?tab=${tab}&site=${made.widget.id}`);
+  await page.goto(`/admin/#/inbox?tab=${tab}&${by}`);
   const shown = shownPage(page);
   await expect(shown.locator(".ib")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
@@ -53,10 +53,24 @@ const places = (shown) =>
     }),
   );
 
+/** Some shorter: one that fills its line on the narrowest screen, one of two words. */
+const REASONS = { 2: "Vorrei parlare con una persona della mensa", 3: "Chiedo aiuto" };
+/** For each row: from its tick box to its last line, and the room over its first line and under its last. */
+const endsOf = (rows) =>
+  rows.evaluateAll((els) =>
+    els.map((el) => {
+      const box = (x) => x.getBoundingClientRect();
+      const [row, first, last, check] = [box(el), box(el.querySelector(".ib-line1")), el.querySelector(".ib-line3") ?? el.querySelector(".ib-line2"), box(el.querySelector(".ib-check"))];
+      // The last line of a text of two.
+      const end = box(last).bottom - parseFloat(getComputedStyle(last).fontSize) * 0.75;
+      return { box: Math.round(Math.abs(check.y + check.height / 2 - end)), over: Math.round(first.top - row.top), under: Math.round(row.bottom - box(last).bottom) };
+    }),
+  );
+
 for (const width of [360, 390, 768]) {
   test(`at ${width} px «Seleziona» shows the tick boxes: nothing moves, a tap on a row ticks it, «×» puts them away`, async ({ page }) => {
     const ids = [];
-    for (const [i, title] of ["Certificato di residenza", "Iscrizione alla mensa scolastica per l'anno prossimo: documenti", "Carta d'identità", "Avviso TARI"].entries()) ids.push(await add(title, 60 - i));
+    for (const [i, title] of ["Certificato di residenza", "Iscrizione alla mensa scolastica per l'anno prossimo: documenti", "Carta d'identità", "Avviso TARI"].entries()) ids.push(await add(title, 60 - i, REASONS[i] ? { handoff_reason: REASONS[i] } : {}));
     await signInAs(page, "agent", { lang: "it" });
     await page.setViewportSize({ width, height: 800 });
     const shown = await inboxAt(page, "waiting");
@@ -70,6 +84,9 @@ for (const width of [360, 390, 768]) {
     const box = await select.boundingBox();
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     const before = await places(shown);
+    // «Filtri (1)» shows its ground: it ends where the cards do.
+    const [filters, card] = [await shown.locator(".ib-filters-btn.on").boundingBox(), await rows.first().boundingBox()];
+    expect(Math.abs(filters.x + filters.width - card.x - card.width)).toBeLessThanOrEqual(1);
 
     await select.tap();
     await expect(select).toHaveAttribute("aria-pressed", "true");
@@ -77,6 +94,10 @@ for (const width of [360, 390, 768]) {
     await expect(bar).toContainText("Selezionate: 0");
     await expect(bar.getByRole("button", { name: "Prendi in carico" })).toBeDisabled();
     expect(await places(shown)).toEqual(before);
+    // On the line that ends the row, also where the text takes one line only; no row ends in empty room.
+    const ends = await endsOf(rows);
+    expect(Math.max(...ends.map((r) => r.box)), `from the box to the row's last line: ${JSON.stringify(ends)}`).toBeLessThanOrEqual(3);
+    expect(Math.max(...ends.map((r) => Math.abs(r.over - r.under))), JSON.stringify(ends)).toBeLessThanOrEqual(5);
     await expectAccessible(page, { include: ".ib-listpane" });
     // On the row's title, and on the box itself.
     await rows.nth(0).tap({ position: { x: 60, y: 20 } });
@@ -108,6 +129,21 @@ for (const width of [360, 390, 768]) {
     await expect.poll(() => new URL(page.url()).hash).toContain(`c=${ids[1]}`);
   });
 }
+
+test("with the channel under each row too the box is on the row's last line, and no row ends in empty room", async ({ page }) => {
+  await add("Iscrizione alla mensa scolastica per l'anno prossimo: documenti", 60);
+  await add("Avviso TARI", 50, { handoff_reason: "Chiedo aiuto" });
+  await add("Certificato di residenza", 40);
+  await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize({ width: 360, height: 800 });
+  // By the assistant, not by the site: the channel is said in every row.
+  const shown = await inboxAt(page, "waiting", `assistant=${made.assistant.id}`);
+  await expect(shown.locator(".ib-line3")).toHaveCount(3);
+  await shown.getByRole("button", { name: "Seleziona", exact: true }).tap();
+  const ends = await endsOf(shown.locator(".ib-item"));
+  expect(Math.max(...ends.map((r) => r.box)), JSON.stringify(ends)).toBeLessThanOrEqual(3);
+  expect(Math.max(...ends.map((r) => Math.abs(r.over - r.under))), JSON.stringify(ends)).toBeLessThanOrEqual(5);
+});
 
 test("«Seleziona» is there only where several requests can be handled together, and goes with the last of them", async ({ page }) => {
   const [open, closed] = [await add("Certificato di residenza", 60), await add("Avviso TARI", 50, { handoff_resolved_at: new Date(), handoff_wait_ended_at: new Date() })];

@@ -383,15 +383,15 @@ test("the rows keep one height when a request is taken over, and what a row has 
       };
       return {
         heights: rows.map((r) => Math.round(box(r).height)),
-        // From the title to the last message, and from that to the channel under it.
+        // From the title to the last message, and from the channel to the row's end.
         gaps: rows.map((r) => Math.round(box(r.querySelector(".ib-line2")).top - end(r.querySelector(".ib-title")))),
-        under: rows.map((r) => Math.round(box(r.querySelector(".ib-line3")).top - end(r.querySelector(".ib-line2")))),
+        ends: rows.map((r) => Math.round(box(r).bottom - box(r.querySelector(".ib-line3")).bottom)),
       };
     }, ids);
   await expect(shown.locator(`.ib-item[data-id="${ids[3]}"]`)).toHaveCount(1);
   const before = await read();
   expect(new Set(before.heights).size, `rows of ${before.heights}`).toBe(1);
-  for (const at of ["gaps", "under"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
+  for (const at of ["gaps", "ends"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
   await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
   await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
   await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");
@@ -400,7 +400,7 @@ test("the rows keep one height when a request is taken over, and what a row has 
   expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);
   const after = await read();
   expect(after.heights).toEqual(before.heights);
-  for (const at of ["gaps", "under"]) after[at].forEach((n, i) => expect(Math.abs(n - before[at][i]), `${at}: ${before[at]}, then ${after[at]}`).toBeLessThanOrEqual(1));
+  for (const at of ["gaps", "ends"]) after[at].forEach((n, i) => expect(Math.abs(n - before[at][i]), `${at}: ${before[at]}, then ${after[at]}`).toBeLessThanOrEqual(1));
 });
 
 test("with only one's own offices shown, an empty view or filter says so and how many there are in all; «Assegnate a me» says none anywhere", async ({ page, request }) => {

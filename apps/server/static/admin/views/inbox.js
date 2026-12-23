@@ -1001,6 +1001,9 @@ export async function inbox(main) {
     }
     list.classList.toggle("tall", listTall.tall);
     list.style.setProperty("--row-under", `${listTall.under}px`);
+    // Over the text of a row with nothing under it, which stands in the middle: its tick box goes with it.
+    const spare = texts.map((t) => (t.nextElementSibling ? 0 : Math.max(0, t.firstElementChild.getBoundingClientRect().top - t.getBoundingClientRect().top)));
+    texts.forEach((t, i) => t.closest(".ib-item").style.setProperty("--spare", `${spare[i]}px`));
   };
   let listWidth = 0;
   new ResizeObserver(() => {
