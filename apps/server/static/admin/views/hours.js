@@ -50,8 +50,11 @@ export function statusText(status, timeZone, now = new Date(), visitors = status
   return status.opensAt ? tx("Now: outside hours. Next opening: {0}.", whenText(status.opensAt, timeZone, now)) : tx("Now: outside hours, with no opening in the next 400 days.");
 }
 
-/** The Inbox's line while the saved schedule is closed; null while open or without a schedule. */
-export function outsideHoursBanner(view, now = new Date()) {
+/**
+ * The Inbox's line while the saved schedule is closed; null while open or without a schedule. `short`: one or two lines
+ * above the list, with the whole of it in its tip.
+ */
+export function outsideHoursBanner(view, now = new Date(), { short = false } = {}) {
   if (!view?.hours || !view.status || view.status.open) return null;
   const tz = view.hours.timeZone;
   const when = view.status.opensAt ? whenText(view.status.opensAt, tz, now) : null;
@@ -63,6 +66,17 @@ export function outsideHoursBanner(view, now = new Date()) {
       : when
         ? tx("Outside operator hours, next opening {0}. Whoever asks for a person now gets the contacts, and no request comes in here.", when)
         : tx("Outside operator hours. Whoever asks for a person now gets the contacts, and no request comes in here.");
+  if (short) {
+    const line =
+      view.hours.outsideHours === "message"
+        ? when
+          ? tx("Outside hours. Requests are answered from {0}.", when)
+          : tx("Outside hours. Requests wait here.")
+        : when
+          ? tx("Outside hours. No new requests until {0}.", when)
+          : tx("Outside hours. No new requests come in here.");
+    return h("p", { class: "notice warn", role: "status", title: text }, line, " ", h("a", { href: "#/hours", text: tx("Opening hours") }));
+  }
   return h("p", { class: "notice warn", role: "status" }, text, " ", h("a", { href: "#/hours", text: tx("Operator hours") }));
 }
 
