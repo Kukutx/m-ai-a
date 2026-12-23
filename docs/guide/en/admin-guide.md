@@ -354,8 +354,22 @@ The list shows **Source**, **Access** (who can read it), **Status** (**ready**, 
 
 ### Check what was read
 
-- **Documents** lists the documents of a source, with their link and date. For a manual source you can also paste a document under **Add or replace a document**.
+- **Documents** lists the documents of a source, with their address and date; they are searched by title or address. For a manual source you can also paste a document under **Add or replace a document**.
+- **Read**, beside a document, shows the text the assistant answers from, without pictures, menus and layout, and the day it was read. What is missing there, the assistant does not know: when a page looks right on the site but is empty or incomplete here, its content probably appears only with JavaScript. **Open the original page** opens it on the site, to compare.
 - **Test search** (bottom of the page): pick an assistant, type a question as a visitor would, optionally add access groups, and press **Search**. You see the passages the assistant would read. If the right page is not among them, the assistant cannot answer well: fix the source first.
+
+### Do not use a page or a folder
+
+A source also reads pages that are of no use or that confuse: news of years ago, rules since replaced, test pages. Under **Documents** you can take them out of the answers.
+
+- **Do not use**, beside a document: the answers stop using it at once, also in conversations already open, in the widget's search and in the help center. It holds for good: after every sync, when the page's text changes, and when the page moves to another address of the same site with the same title and text. When the same page is in other sources you may change, it is taken out of those too, and the message says which.
+- **Use again** puts it back in the answers, at once and with its latest text: a page not used **stays up to date, but is not used in the answers**.
+- **Do not use a folder** (website and sitemap sources) holds for every page under a path, such as `/news/2019/`: choose one of the site's folders or type its address. Its pages leave the answers at once, are no longer read, and the next sync removes them from the list; they do not count against **Max pages**. Pages reached **only** from there are not found any more either: when you need one, add it as a source of type **Single page**. **Use again** puts the folder back, and a sync reads it at once.
+- A page you took out by itself stays out also when its folder is used again. While a folder is not used, its pages cannot be put back one by one: put back the folder.
+
+**Not using is not erasing.** The text of a page not used stays in the system and shows under **Documents**. When a page really has to go, for example because it holds personal data, have it taken off the site and then **delete** it under **Documents**. Answers already given stay in the visitors' conversations, but the assistant no longer goes back to them when they cited that page. A verified answer that links to the page stays in use: **Read** says how many there are. The **Audit log** says who took out or put back what.
+
+People who work only on some sites can take pages out only of the sources used by no assistant outside those sites.
 
 ### Who can read it
 
@@ -431,7 +445,7 @@ You can also **Filter**, **Edit** and **Delete** answers, and **Import CSV** / *
 **What not to do.**
 
 - **Delete** a source. **Cannot be undone**: all its documents go, and for a verified answers source all its answers. Uploaded files and verified answers exist only here: keep the originals, or **Export CSV** first.
-- **Delete** a document under **Documents** without thinking. An uploaded file cannot be recovered: upload it again. A page still on its site may come back at a later sync.
+- **Delete** a document under **Documents** without thinking. An uploaded file cannot be recovered: upload it again. A page still on its site comes back at a later sync: to keep it out of the answers, choose **Do not use**.
 - Put passwords or keys in a URL: use **Headers** in an API source.
 
 ## AI models

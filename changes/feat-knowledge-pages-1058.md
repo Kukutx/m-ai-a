@@ -1,0 +1,44 @@
+### Before you upgrade
+
+- **Migration 111** adds a table (`left_out_pages`), a column on `knowledge_sources` and one on `documents`; passages are
+  not rewritten. Going back to an earlier version keeps them, but that version does not know them: a page left out is
+  answered from again once its text changes or its source is saved there, and folders left out are read again. The first
+  start of this version takes them out again.
+
+### New
+
+- **Knowledge: read what the assistant has read of a page.** *Knowledge → Documents → Read* shows a document's text as
+  the assistant answers from it: by section, tables as tables, in plain text and never the page's HTML, with the day it
+  was read and a link to the original page. API: `GET /v1/admin/sources/{id}/documents/{docId}`.
+- **Knowledge: a page can be left out of the answers, for good.** *Do not use* beside a document takes it out of every
+  answer, search, list, help page and MCP call at once, also in conversations already open, whose earlier answers citing
+  it are no longer given back to the model. It holds through every sync, when the page's text changes, and when it moves
+  to another address of its source with the same title and text. *Use again* puts it back with its current text. The same
+  address in other sources follows, where the person may change them. The audit log says who and which.
+- **Knowledge: folders of a website or sitemap source can be left out** (*Do not use a folder*). Their pages leave the
+  answers at once, are not read any more, do not count against *Max pages* and are never taken for a list that shrank.
+- API: `GET /v1/admin/sources/{id}/pages` and `/folders`, `POST` and `DELETE /v1/admin/sources/{id}/left-out`;
+  `leftOutFolders` when a source is created; `leftOutFolders` and `leftOutPages` on a source, `leftOut` on a document.
+  See [Knowledge sources](docs/knowledge.md#what-was-read-and-what-is-left-out).
+
+### Changed
+
+- **Knowledge: the list of a source's documents** is searched by title or address over all of them (before, only over the
+  ones shown), and filtered by what the answers use. Delete is behind «⋯» and says that a page still on its site comes
+  back.
+
+## Per i clienti
+
+### Novità
+
+- **Base di conoscenza: si legge che cosa l'assistente ha letto di una pagina.** In **Documenti**, **Leggi** mostra il
+  testo da cui risponde, con le tabelle, il giorno in cui è stato letto e il collegamento alla pagina originale.
+- **Base di conoscenza: una pagina si può togliere dalle risposte, per sempre.** Con **Non usare** le risposte smettono
+  subito di usarla, anche nelle conversazioni già aperte, e continuano a non usarla dopo ogni aggiornamento, anche se la
+  pagina cambia testo o indirizzo. **Usa di nuovo** la rimette, con il testo più recente. Vale anche per un'intera
+  cartella del sito, ad esempio le notizie di anni fa.
+
+### Modifiche
+
+- **Base di conoscenza:** nell'elenco **Documenti** si cerca per titolo o indirizzo tra tutti i documenti della fonte.
+  **Elimina** è nel menu **⋯**.

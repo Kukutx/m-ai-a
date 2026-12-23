@@ -18,6 +18,24 @@ Uploaded files and pushed documents are kept as their passages only: the server 
 
 `website`, `sitemap`, `url` and `api` sources are read in the background when they are created, on demand (`POST /v1/admin/sources/{id}/sync`) and, with `syncIntervalHours`, on a schedule. What is no longer there is removed, but a sync that failed too often to be sure keeps what it had, and so does a sync that read only part of a source ([below](#sitemap-llmstxt-and-website-sources)).
 
+## What was read, and what is left out
+
+In the console, *Knowledge → Documents* lists what a source holds; **Read** shows a document's text as stored, by section, in plain text (`GET /v1/admin/sources/{id}/documents/{docId}`, the first 200,000 characters). The list, with what is left out, is `GET /v1/admin/sources/{id}/pages` (1.0.59).
+
+**A page left out** (*Do not use*, `POST /v1/admin/sources/{id}/left-out` with `documentId` or `externalId`) is in no answer, search, list, help page or MCP call from the moment the request returns. Nobody's access groups match its passages any more: they stay stored and embedded, and the syncs go on reading the page, so its text is current when it is put back (`DELETE` on the same address, with the access its source has then). The mark is kept apart from the document, so it survives a changed text, a page that goes and comes back, a full read and an upgrade; it goes with the source. Documents that were pushed or uploaded are left out the same way.
+
+- **A page that moves** within its source stays out: a page a crawl stores for the first time takes the mark over when its title and whole text are those of a page left out, or when the address left out now leads to it (a redirect, another canonical address) with the same title. The audit log says so (`sources.leave-out-moved`). A copy that was already stored stays in use.
+- **The same address in the organization's other sources** is left out, and put back, there too, when that source has one document for it and the person may change it; the answer names those sources (`alsoIn`). Anything else is not said.
+- **Official websites** searched live (1.0.50) skip the addresses and folders the assistant's sources leave out, also when another address leads there.
+- **Answers already given** stay in the visitors' conversations. When the conversation goes on, the model gets a line in place of an answer that cited a page now left out. A caller that keeps the history itself (the MCP tool `ask`, a preview) sends it as it has it.
+- **Verified answers** are the organization's own words: one that links to the page stays in use; the page's text view counts them.
+
+**A folder left out** (`folder`, only `website` and `sitemap` sources; `leftOutFolders` when a source is created) is a path of the site: `/news/` holds `/news`, `/News/2019/a` and not `/newsletter`. Its documents are out at once and the next sync removes them. Its pages are not read, are not counted against **Max pages**, and never make a list look shorter than it was. The pages linked only from there are not found any more. Refused, with the reason: the whole site, a folder that holds the start address, one that would leave the source without a document, another site's address, the address of one page. At most 100 folders a source. Used again, it queues a sync; its pages that were left out one by one stay out.
+
+**Who may.** Reading needs `config:read`, leaving out `knowledge:write`. A person limited to some sites reads the sources an assistant of those sites answers from, and changes only those that no assistant outside them uses.
+
+**Going back to a version before 1.0.59** puts a page left out back in the answers when its text changes or its source is saved there, and reads the folders left out again. The marks stay in the database and are applied again at the first start of the newer version.
+
 ## Search
 
 A question is searched by keywords and, with an embeddings model, by meaning; the two result lists are merged, then reordered by the reranker when one is configured.

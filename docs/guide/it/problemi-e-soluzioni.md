@@ -21,13 +21,14 @@ Che cosa vede il visitatore: una risposta come «Non ho trovato nulla su questo 
 | La fonte esiste ma non è selezionata nell'assistente | **Assistenti → Modifica → Fonti** |
 | La fonte è riservata (non leggibile da **Tutti**) e il visitatore non ha effettuato l'accesso | Controlla la colonna **Accesso** della fonte: le informazioni pubbliche devono essere leggibili da **Tutti** |
 | La pagina non è stata letta (protetta da login, costruita solo con JavaScript, fuori dalla cartella di partenza, oltre il **Numero massimo di pagine**) | Cercala in **Documenti** della fonte; vedi [Una fonte non si aggiorna](#una-fonte-non-si-aggiorna-o-mancano-delle-pagine) |
+| La pagina, o la sua cartella, è tra quelle non usate | **Documenti** della fonte, **Mostra: Non usati**: **Usa di nuovo** la rimette nelle risposte |
 | I visitatori usano parole diverse da quelle delle pagine | Aggiungi quelle formulazioni come righe in più nella domanda di una risposta verificata |
 
 ### Risposte sbagliate o superate
 
 | Causa probabile | Che cosa fare |
 | --- | --- |
-| La pagina stessa è superata, o una pagina più vecchia dice altro | Correggi la pagina del sito, poi usa **Aggiorna ora** sulla fonte; oppure scrivi una risposta verificata, che ha la precedenza |
+| La pagina stessa è superata, o una pagina più vecchia dice altro | Se la pagina vecchia non serve più, toglila dalle risposte: **Base di conoscenza → Documenti → Non usare**. Altrimenti correggi la pagina del sito, poi usa **Aggiorna ora** sulla fonte; oppure scrivi una risposta verificata, che ha la precedenza |
 | La fonte non è stata riletta dopo la modifica | **Base di conoscenza → Aggiorna ora**; imposta **Aggiornamento automatico** su **Ogni giorno** |
 | **Rispondi solo in base alle fonti** non è selezionato, quindi il modello usa anche conoscenze generali | Selezionalo nell'assistente |
 | Il modello ha interpretato male estratti corretti | **Dettagli** sulla risposta: se in **Fonti usate** ci sono gli estratti giusti, scrivi una risposta verificata con **Correggi questa risposta** oppure chiarisci le istruzioni |

@@ -354,8 +354,22 @@ L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta*
 
 ### Controllare che cosa è stato letto
 
-- **Documenti** elenca i documenti della fonte, con collegamento e data. Per una fonte manuale puoi anche incollare un testo in **Aggiungi o sostituisci un documento**.
+- **Documenti** elenca i documenti della fonte, con indirizzo e data; si cercano per titolo o indirizzo. Per una fonte manuale puoi anche incollare un testo in **Aggiungi o sostituisci un documento**.
+- **Leggi**, accanto a un documento, mostra il testo da cui l'assistente risponde, senza immagini, menu e grafica, e il giorno in cui è stato letto. Quello che lì manca, l'assistente non lo sa: se una pagina si vede bene sul sito ma qui è vuota o incompleta, probabilmente il contenuto compare solo con JavaScript. **Apri la pagina originale** la apre sul sito, per confrontare.
 - **Prova la ricerca** (in fondo alla pagina): scegli un assistente, scrivi una domanda come la scriverebbe un visitatore, aggiungi se serve dei gruppi di accesso e premi **Cerca**. Vedi gli estratti che l'assistente leggerebbe. Se tra questi non c'è la pagina giusta, l'assistente non potrà rispondere bene: correggi prima la fonte.
+
+### Non usare una pagina o una cartella
+
+Una fonte legge anche pagine che non servono o che confondono: notizie di anni fa, un regolamento superato, pagine di prova. In **Documenti** puoi toglierle dalle risposte.
+
+- **Non usare**, accanto a un documento: le risposte smettono subito di usarlo, anche nelle conversazioni già aperte, nella ricerca del widget e nel centro assistenza. Vale per sempre: anche dopo ogni aggiornamento, quando il testo della pagina cambia, e quando la pagina passa a un altro indirizzo dello stesso sito con lo stesso titolo e lo stesso testo. Se la stessa pagina è in altre fonti che puoi modificare, viene tolta anche da quelle, e il messaggio dice quali.
+- **Usa di nuovo** la rimette nelle risposte, subito e con il testo più recente: una pagina non usata **resta aggiornata, ma non è usata nelle risposte**.
+- **Non usare una cartella** (fonti sito web e sitemap) vale per tutte le pagine che stanno sotto un percorso, ad esempio `/notizie/2019/`: scegli tra le cartelle del sito o scrivi l'indirizzo. Le sue pagine escono subito dalle risposte, non vengono più lette e il prossimo aggiornamento le toglie dall'elenco; non contano nel **Numero massimo di pagine**. Non si trovano più nemmeno le pagine raggiungibili **solo** da lì: se ne serve una, aggiungila come fonte **Pagina singola**. **Usa di nuovo** la rimette, e un aggiornamento la rilegge subito.
+- Una pagina che hai tolto da sola resta fuori anche quando la sua cartella torna in uso. Finché una cartella non è usata, le sue pagine non si possono rimettere una per una: va rimessa la cartella.
+
+**Non usare non è cancellare.** Il testo di una pagina non usata resta nel sistema e si vede in **Documenti**. Se una pagina va tolta davvero, per esempio perché contiene dati personali, falla togliere dal sito e poi **eliminala** in **Documenti**. Le risposte già date restano nelle conversazioni dei visitatori, ma l'assistente non le riprende più se citavano quella pagina. Una risposta verificata che rimanda alla pagina resta in uso: **Leggi** dice quante sono. Il **Registro delle attività** dice chi ha tolto o rimesso che cosa.
+
+Chi lavora solo su alcuni siti può togliere pagine soltanto dalle fonti usate esclusivamente dagli assistenti di quei siti.
 
 ### Chi può leggerla
 
@@ -431,7 +445,7 @@ Puoi anche cercare, modificare ed eliminare le risposte (**Filtra**, **Modifica*
 **Che cosa non fare.**
 
 - **Eliminare** una fonte. **Non si può annullare**: spariscono tutti i suoi documenti e, per una fonte di risposte verificate, tutte le risposte. File caricati e risposte verificate esistono solo qui: conserva gli originali, oppure usa prima **Esporta CSV**.
-- **Eliminare** con leggerezza un documento in **Documenti**. Un file caricato non si può recuperare: bisogna caricarlo di nuovo. Una pagina ancora presente sul sito potrebbe tornare con un aggiornamento successivo.
+- **Eliminare** con leggerezza un documento in **Documenti**. Un file caricato non si può recuperare: bisogna caricarlo di nuovo. Una pagina ancora presente sul sito torna con un aggiornamento successivo: per tenerla fuori dalle risposte usa **Non usare**.
 - Inserire password o chiavi in un URL: in una fonte API usa le **Intestazioni**.
 
 ## Modelli di IA
