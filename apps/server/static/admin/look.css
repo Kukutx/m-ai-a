@@ -187,7 +187,7 @@ main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
      menu's column, and it is held in it at its own place. In the frame the footer, after the box, then moves it up. */
   .layout>div:has(>main>.page.ib-page:not(.pending)){display:flex;flex-direction:column}
   .layout>div>main:has(>.page.ib-page:not(.pending)){flex:1 0 auto}
-  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px) + var(--update-h,0px))}
+  .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--ib-over))}
 }
 @media (min-width:901px) and (max-width:1100px){main{--ib-top:24px}}
 .ib-page>.page-head{position:static;z-index:auto;padding:0;background:none}

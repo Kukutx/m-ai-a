@@ -268,7 +268,12 @@ export function mountHelp() {
         const open = h("button", { class: "btn ghost notes-open", type: "button", onclick: () => void showNotes([info.current], info.version) }, svg(NEW_ICON), tx("What's new in version {0}", info.version));
         menu.lastElementChild ? menu.lastElementChild.before(open) : menu.append(open);
       }
-      if (info.unseen.length && !document.querySelector(".whats-new")) main.before(notesBanner(info));
+      if (!info.unseen.length || document.querySelector(".whats-new")) return;
+      const bar = notesBanner(info);
+      main.before(bar);
+      // The room it takes above the page, for the Inbox, which fills the window under it (inbox.css).
+      const room = () => Math.round(main.getBoundingClientRect().top - (main.parentElement?.getBoundingClientRect().top ?? 0));
+      new ResizeObserver(() => document.documentElement.style.setProperty("--news-h", `${room()}px`)).observe(bar, { box: "border-box" });
     })
     .catch(() => {});
 }

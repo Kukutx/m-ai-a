@@ -361,7 +361,7 @@ test("taking a request over keeps the header's height, two rows of buttons at mo
   }
 });
 
-test("the rows keep one height when a request is taken over, and what a row has stays together", async ({ page }) => {
+test("a row is as tall as what it says, with no empty line in it or under it, and keeps its height when the request is taken over", async ({ page }) => {
   await signInAs(page, "agent", { lang: "it" });
   await page.setViewportSize(LAPTOP);
   const titles = ["Avviso TARI", "Pratica SCIA", "Iscrizione alla mensa scolastica per l'anno prossimo: quali documenti servono", "Orari"];
@@ -383,15 +383,19 @@ test("the rows keep one height when a request is taken over, and what a row has 
       };
       return {
         heights: rows.map((r) => Math.round(box(r).height)),
-        // From the title to the last message, and from the channel to the row's end.
+        // From the title to what was asked, from that to the channel, and from the channel to the row's end.
         gaps: rows.map((r) => Math.round(box(r.querySelector(".ib-line2")).top - end(r.querySelector(".ib-title")))),
+        channel: rows.map((r) => Math.round(box(r.querySelector(".ib-line3")).top - end(r.querySelector(".ib-line2")))),
         ends: rows.map((r) => Math.round(box(r).bottom - box(r.querySelector(".ib-line3")).bottom)),
       };
     }, ids);
   await expect(shown.locator(`.ib-item[data-id="${ids[3]}"]`)).toHaveCount(1);
   const before = await read();
-  expect(new Set(before.heights).size, `rows of ${before.heights}`).toBe(1);
-  for (const at of ["gaps", "ends"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
+  // A row of three lines of text for one with a long title or a long question, of two for the others.
+  expect(before.heights[1], `rows of ${before.heights}`).toBeGreaterThan(before.heights[0] + 10);
+  expect(before.heights[2], `rows of ${before.heights}`).toBeGreaterThan(before.heights[0] + 10);
+  expect(before.heights[3], `rows of ${before.heights}`).toBe(before.heights[0]);
+  for (const at of ["gaps", "channel", "ends"]) expect(Math.max(...before[at]) - Math.min(...before[at]), `${at}: ${before[at]}`).toBeLessThanOrEqual(1);
   await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
   await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
   await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");
@@ -400,7 +404,7 @@ test("the rows keep one height when a request is taken over, and what a row has 
   expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);
   const after = await read();
   expect(after.heights).toEqual(before.heights);
-  for (const at of ["gaps", "ends"]) after[at].forEach((n, i) => expect(Math.abs(n - before[at][i]), `${at}: ${before[at]}, then ${after[at]}`).toBeLessThanOrEqual(1));
+  for (const at of ["gaps", "channel", "ends"]) after[at].forEach((n, i) => expect(Math.abs(n - before[at][i]), `${at}: ${before[at]}, then ${after[at]}`).toBeLessThanOrEqual(1));
 });
 
 test("with only one's own offices shown, an empty view or filter says so and how many there are in all; «Assegnate a me» says none anywhere", async ({ page, request }) => {
@@ -587,17 +591,20 @@ test("a view with no request has no search and no filters over it, and says so n
     await expect(size === LAPTOP ? shown.locator('.ib-rail [data-view="active"]') : shown.locator(".ib-views-btn"), what).toBeVisible();
     const [head, line] = [await shown.locator(".ib-listhead").boundingBox(), await says.locator("span").first().boundingBox()];
     expect(line.y - head.y - head.height, `${what}: from the head of the list to what it says`).toBeLessThanOrEqual(48);
-    // Beside it, the other column's sentence near the top too.
-    if (size.width > 900) {
-      const [pane, sign] = [await shown.locator(".ib-pane").boundingBox(), await shown.locator(".ib-none > .icon").boundingBox()];
-      expect(sign.y - pane.y, `${what}: from the top of the other column to what it says`).toBeLessThanOrEqual(100);
-    }
+    // Said once: the column beside it is empty, no view or title has a «0», and «Risolte» alone may have a number.
+    await expect(shown.locator(".ib-none"), what).toBeHidden();
+    expect(await shown.locator('.ib-listtitle .muted, .ib-views-btn .muted, .ib-view:not([data-view="resolved"]) .ib-count').allTextContents(), what).not.toContain("0");
     await expectAccessible(page, { include: ".ib-listpane" });
     await watch(page, { title: { at: size === LAPTOP ? ".ib-listtitle h2" : ".ib-views-btn" }, bell: { at: ".ib-bell" }, offer: { at: ".ib-alerts-offer" }, hours: { at: ".ib-listhead > .notice.warn" } });
     empty = false;
     await expect(shown.locator(".ib-item").first(), what).toBeVisible({ timeout: 20_000 });
     await expect(shown.locator(".ib-search"), what).toBeVisible();
     await expect(shown.locator(".ib-filters-btn"), what).toBeVisible();
+    // The other column says what to do with it, near the top.
+    if (size.width > 900) {
+      const [pane, sign] = [await shown.locator(".ib-pane").boundingBox(), await shown.locator(".ib-none > .icon").boundingBox()];
+      expect(sign.y - pane.y, `${what}: from the top of the other column to what it says`).toBeLessThanOrEqual(100);
+    }
     const was = await seen(page);
     for (const [name, places] of Object.entries(was)) expect(places, `${what}, ${name}`).toHaveLength(1);
   }

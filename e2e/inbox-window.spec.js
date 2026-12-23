@@ -29,7 +29,7 @@ test.beforeAll(async ({ request }) => {
   const admin = api(request);
   made.assistant = await admin("POST", "/assistants", { name: `Sportello ${Date.now()}`, mainLanguage: "it" });
   // Channels: requests wait on four, two of them with names of two lines in the column. As many idle ones as a large
-  // organization has: the list behind «Altri canali» is longer than its box.
+  // organization has: the list of every channel is longer than its box.
   for (let i = 1; i <= 40; i++) {
     const name = i === 2 ? "Portale dei servizi online del Comune" : i === 4 ? "Sportello unico per l'edilizia privata" : `Canale finestra ${i}`;
     made.widgets.push((await admin("POST", "/widgets", { name, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" })).widget);
@@ -171,7 +171,7 @@ for (const frame of [false, true]) {
     expect(await covered(large, ".ib-rail .ib-view, .ib-rail .ib-foot-link, .ib-more > summary"), "text at 125 %").toEqual([]);
   });
 
-  test(`${how} the column of views fits whole on a laptop, its foot in sight; the channels it has no room for are behind «Altri canali»`, async ({ page, request }) => {
+  test(`${how} the column of views fits whole on a laptop, its foot in sight; «Canali» counts what waits where it has no room, and lists every channel in the column, whole rows only`, async ({ page, request }) => {
     test.setTimeout(120_000);
     await api(request)("PATCH", "/settings/console-frame", frame ? FRAME : NO_FRAME);
     await signInAs(page, "admin", { lang: "it" });
@@ -187,29 +187,33 @@ for (const frame of [false, true]) {
       expect((await shown.locator(".ib-teams > .ib-rail-label").boundingBox()).height, what).toBeGreaterThan(12);
       await expect(shown.locator('[data-team="mine"]'), what).toHaveText("I miei uffici e quelle senza ufficio");
       const inSight = shown.locator(".ib-sites > .ib-views > .ib-site").filter({ visible: true });
-      const behind = shown.locator(".ib-more .ib-site");
-      // Every channel once; the one with the most waiting is always in the column, and what waits behind is counted there.
-      expect((await inSight.count()) + (await behind.count()), what).toBe(all);
+      // The one with the most waiting is always in the column; none idle is, and what waits where there is no room is
+      // counted by the group's name.
       await expect(inSight.first(), what).toHaveText(new RegExp(`^${made.widgets[0].name}10$`));
-      const waits = (await behind.locator(".ib-count").allTextContents()).reduce((sum, n) => sum + Number(n), 0);
-      await expect(shown.locator(".ib-more > summary .ib-count"), what).toHaveText(waits ? [String(waits)] : []);
-      if (waits) await expect(shown.locator(".ib-more > summary .ib-count"), what).toHaveAttribute("aria-label", `${waits} in attesa`);
-      // Idle ones only where all fit.
-      const idle = await inSight.evaluateAll((els) => els.filter((el) => !el.querySelector(".ib-count")).length);
-      if (idle) expect(await behind.locator(".ib-count").count(), what).toBe(0);
-      // The list they open in lies over the page whole, over its title too.
-      const more = shown.locator(".ib-more > summary");
-      if (await more.isVisible()) {
-        await more.click();
-        const over = await shown.locator(".ib-more > .ib-views").evaluate((list) => {
-          const b = list.getBoundingClientRect();
-          const found = [];
-          for (let y = b.top + 4; y < b.bottom - 4; y += 8) for (const x of [b.left + 12, b.left + b.width / 2]) if (!list.contains(document.elementFromPoint(x, y))) found.push(`${Math.round(x)},${Math.round(y)}`);
-          return found;
-        });
-        expect(over, what).toEqual([]);
-        await page.keyboard.press("Escape");
-      }
+      const numbers = async (at) => (await at.locator(".ib-count").allTextContents()).map(Number);
+      const seen = await numbers(inSight);
+      expect(seen, what).toHaveLength(await inSight.count());
+      const summary = shown.locator(".ib-more > summary");
+      await summary.click();
+      const every = shown.locator(".ib-more .ib-site");
+      await expect(every, what).toHaveCount(all);
+      const waits = (await numbers(every)).reduce((sum, n) => sum + n, 0) - seen.reduce((sum, n) => sum + n, 0);
+      await expect(summary.locator(".ib-count"), what).toHaveText(waits ? [String(waits)] : []);
+      if (waits) await expect(summary.locator(".ib-count"), what).toHaveAttribute("aria-label", `${waits} in attesa`);
+      // The list lies over what is under it in the column, to its end and no further, and ends with a whole row.
+      const box = await shown.locator(".ib-more-box").evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        const rail = el.closest(".ib-rail").getBoundingClientRect();
+        const list = el.querySelector(".ib-views").getBoundingClientRect();
+        const under = [];
+        for (let y = b.top + 4; y < b.bottom - 4; y += 8) for (const x of [b.left + 12, b.left + b.width / 2]) if (!el.contains(document.elementFromPoint(x, y))) under.push(`${Math.round(x)},${Math.round(y)}`);
+        const cut = [...el.querySelectorAll(".ib-site")].map((a) => a.getBoundingClientRect()).filter((r) => r.top < list.bottom - 1 && r.bottom > list.bottom + 1).length;
+        return { under, cut, inside: b.left >= rail.left && b.right <= rail.right && b.bottom <= rail.bottom, end: Math.round(rail.bottom - b.bottom), wide: el.scrollWidth - el.clientWidth };
+      });
+      expect(box, what).toEqual({ under: [], cut: 0, inside: true, end: expect.any(Number), wide: 0 });
+      expect(box.end, `${what}: to the column's end`).toBeLessThan(24);
+      await page.keyboard.press("Escape");
+      await expect(shown.locator(".ib-more"), what).not.toHaveAttribute("open", /.*/);
     }
   });
 }
@@ -245,12 +249,6 @@ test("the channel chosen stays in the column, marked, also when nothing waits th
   const summary = shown.locator(".ib-more > summary");
   await summary.click();
   const link = shown.locator(".ib-more .ib-site", { hasText: last.name });
-  // The list opens by its button, over the page, whole on screen and never over the side menu.
-  const place = await shown.locator(".ib-more > .ib-views").evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { inside: r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, menu: r.left >= document.querySelector(".side").getBoundingClientRect().right };
-  });
-  expect(place).toEqual({ inside: true, menu: true });
   // Open and longer than its box, it scrolls inside, and it alone: its last channel is reached, the page stays.
   expect((await scrollers(page)).filter((s) => s !== "ib-list")).toEqual(["ib-views"]);
   await shown.locator(".ib-more .ib-site").last().scrollIntoViewIfNeeded();

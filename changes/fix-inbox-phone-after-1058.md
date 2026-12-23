@@ -10,6 +10,19 @@
   panel of the views start at the height of the views, and the bell and «Help» say their name in the console's own hint.
 - **In the assistant's settings on a phone** the name of the note for the history is on one line, over its box and «Save».
 
+- **With many channels the Inbox names only those with requests waiting and the one chosen.** With nothing waiting there is one
+  line, «Channels (18)». It opens the list of them all inside the column, in whole rows, those with requests waiting first,
+  with a search. Escape, a click elsewhere and a choice close it. Taking a request over moves no channel.
+- **An empty Inbox says so once.** The list says it; no view shows a «0» and the column beside it stays empty.
+- **The marks of the channels have one colour**: colours made from their ids looked alike with a few channels.
+- **A row of the list is as tall as what it says**, with no empty line in it or under it. It keeps its lines while the list is
+  open, so a longer wait or a colleague's name moves no row.
+- **«Send» ends the row of the reply box at every width.** What the row says about delivery gives way.
+- **Under the notice of a new version the Inbox ends inside the window**, with its reply box whole.
+- **A request with one button has it beside its title**, which takes two lines, and the facts under it are whole.
+- **On a phone the audit log folds its filters into «Filters»**, as Conversations does; its search comes first everywhere.
+- **«Groups» says what happens without any**: every request reaches everyone who can answer.
+
 ## Per i clienti
 
 ### Correzioni
@@ -17,3 +30,8 @@
 - **Con il telefono in orizzontale l'elenco delle Risposte rapide non copre più i pulsanti** accanto alla casella di risposta.
 - **Le richieste spuntate restano spuntate** anche dopo aver preso in carico la richiesta aperta accanto.
 - **Sul telefono gli avvisi dentro un riquadro sono allineati** con ciò che hanno intorno.
+- **Con molti canali le Richieste all'operatore mostrano solo quelli con richieste in attesa.** Gli altri sono nell'elenco che si
+  apre da «Canali», con una ricerca per nome.
+- **L'elenco delle richieste non ha più righe vuote** e, se non attende nessuno, lo dice una volta sola.
+- **«Invia» resta sempre in fondo alla riga** e la casella di risposta è sempre intera nella finestra.
+- **Sul telefono i filtri del Registro delle attività** sono raccolti in «Filtri».

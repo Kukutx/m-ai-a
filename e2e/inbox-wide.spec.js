@@ -1,6 +1,6 @@
 // The Inbox on a laptop and on wide external screens (1.0.54): the list column holds its rows without a sideways scroll
 // and grows a little with the screen, the conversation reads in a column of bounded width, and the column of views lists
-// the channels with requests waiting first, eight in sight with the one chosen and the idle others behind «More channels».
+// the channels with requests waiting and the one chosen in sight, all of them in the list that «Channels» opens.
 // Then, after the review of the screens: a row's channel is one unit on a line of its own; every number on screen
 // refreshes together and no channel moves; the channel chosen stays named on narrow screens; the header keeps who asks and
 // why to a line each, with the rest on demand, and leaves the messages their room on a laptop; the focus follows the work;
@@ -193,40 +193,44 @@ test("a reason that only repeats the title gives way to who asked; the channel i
   expect((await overflow(shown)).rows).toBeLessThanOrEqual(0);
 });
 
-test("channels with requests waiting come first; «More channels» counts and lists only the idle others", async ({ page, request }) => {
+test("of many channels only those with requests waiting are in sight; «Channels» says how many there are and lists them all, those first", async ({ page, request }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signIn(page);
   const all = await (await request.get("/v1/admin/widgets", { headers: headers() })).json();
   expect(all.length).toBeGreaterThan(8);
   const shown = await inboxAt(page, "#/inbox");
   const group = shown.locator(".ib-sites");
-  await expect(group.locator(".ib-rail-label")).toHaveText("Channels");
   const inSight = group.locator(":scope > .ib-views > .ib-site");
-  await expect(inSight).toHaveCount(8);
   await expect(inSight.nth(0)).toContainText("Zz canale e2e 10");
+  // Each with its number: one with nothing waiting is not in sight.
+  expect(await inSight.evaluateAll((els) => els.filter((el) => !el.querySelector(".ib-count")).map((el) => el.textContent))).toEqual([]);
   // A channel's number is of the requests waiting there: said in its tip and to screen readers.
   await expect(inSight.nth(0).locator(".ib-count")).toHaveText("26");
   await expect(inSight.nth(0).locator(".ib-count")).toHaveAttribute("title", "26 waiting");
   await expect(inSight.nth(0).locator(".ib-count")).toHaveAttribute("aria-label", "26 waiting");
-  // Its kind, by an icon in its colour.
+  // Its kind, by an icon.
   await expect(inSight.nth(0).locator(".ib-kind")).toHaveAttribute("title", "Website");
   await expect(inSight.nth(0).locator(".ib-kind svg")).toHaveCount(1);
   await expect(inSight.nth(1)).toContainText("Zz canale e2e 09");
   const more = group.locator("details.ib-more");
-  await expect(more.locator("summary")).toHaveText(`More channels (${all.length - 8})`);
+  // The group's name is one, and says it once.
+  await expect(group.locator(".ib-rail-label")).toBeHidden();
+  await expect(more.locator("summary")).toHaveText(`Channels (${all.length})`);
   await expect(more).not.toHaveAttribute("open", /.*/);
-  await expect(more.locator(".ib-site")).toHaveCount(all.length - 8);
-  // Behind it only idle channels.
-  await expect(more.locator(".ib-site .ib-count")).toHaveCount(0);
-  // Every channel once: none in sight is repeated behind the expander.
-  const names = [...(await inSight.allTextContents()), ...(await more.locator(".ib-site").allTextContents())];
-  expect(new Set(names).size).toBe(all.length);
+  await more.locator("summary").click();
+  // Every channel once, those with requests waiting first, as in the column.
+  const names = await more.locator(".ib-site .ib-view-name").allTextContents();
+  expect(names).toHaveLength(all.length);
+  expect(new Set(names)).toEqual(new Set(all.map((w) => w.name)));
+  const waiting = await inSight.locator(".ib-view-name").allTextContents();
+  expect(names.slice(0, waiting.length)).toEqual(waiting);
+  await expect(more.locator(".ib-site .ib-count")).toHaveCount(waiting.length);
 });
 
-test("a channel chosen behind «More channels» joins the column, marked, after those with requests waiting", async ({ page }) => {
+test("a channel chosen in the list of all of them joins the column, marked, after those with requests waiting", async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1440 });
   await signIn(page);
-  // «Zz … 11» sorts last and has nothing waiting: behind the expander.
+  // «Zz … 11» sorts last and has nothing waiting: only in the list.
   const last = made.widgets[10];
   const shown = await inboxAt(page, "#/inbox");
   const more = shown.locator(".ib-sites details.ib-more");
@@ -237,7 +241,7 @@ test("a channel chosen behind «More channels» joins the column, marked, after 
   await expect(current).toHaveText(last.name);
   await expect(current).toBeInViewport({ ratio: 1 });
   await expect(page.locator("section.page:not(.pending) .ib-sites details.ib-more")).not.toHaveAttribute("open", /.*/);
-  // Straight from an address too, and in a low window, where most of the others are behind.
+  // Straight from an address too, and in a low window.
   for (const height of [1080, 660]) {
     await page.setViewportSize({ width: 1366, height });
     const direct = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
@@ -278,7 +282,7 @@ test("requests that start waiting on an idle channel: every number refreshes tog
     }
   });
   try {
-    // Within a refresh: the list shows them, «More channels» counts them, and the view, the list's own number and the
+    // Within a refresh: the list shows them, «Channels» counts them, and the view, the list's own number and the
     // menu all say the organization's number now.
     await expect(shown.locator(`.ib-item .ib-open[href*="${ids[0]}"]`)).toHaveCount(1, { timeout: 20_000 });
     await expect(shown.locator(".ib-more > summary .ib-count")).toHaveAttribute("aria-label", "3 waiting");

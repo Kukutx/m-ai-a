@@ -6,11 +6,11 @@ main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
 /* The line about a newer console (admin.css .update) above the Inbox, whose title has no space of its own above it. */
 main:has(>.page.ib-page:not(.pending))>.update-slot{max-width:none;padding-bottom:var(--space-3)}
 main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
-/* The Inbox fills the window (1.0.56), under the installation's band when it is on (--cf-top, frame.css) and the line about
-   a newer console (--update-h, lib/update.js): the list and the conversation scroll in it, each on its own. It is as tall as
+/* The Inbox fills the window (1.0.56), under the installation's band when it is on (--cf-top, frame.css), the notice of a
+   version just installed (--news-h, lib/help.js) and the line about a newer console (--update-h, lib/update.js): the list and the conversation scroll in it, each on its own. It is as tall as
    that, and stays there (look.css), while the menu, taller than the window, goes by with the page as on every page. A window
    too low for that scrolls as any page. */
-.page.ib-page{--ib-less:calc(var(--ib-top,28px) + 16px);--ib-over:calc(var(--cf-top,0px) + var(--update-h,0px));display:flex;flex-direction:column;
+.page.ib-page{--ib-less:calc(var(--ib-top,28px) + 16px);--ib-over:calc(var(--cf-top,0px) + var(--news-h,0px) + var(--update-h,0px));display:flex;flex-direction:column;
   height:calc(100vh - var(--ib-less) - var(--ib-over));height:calc(100dvh - var(--ib-less) - var(--ib-over));min-height:calc(24rem - var(--ib-less))}
 .ib-page>.content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 /* Opened by its address or from another page, slowly (admin.js route): once the box is there its place is the one it keeps,
@@ -34,7 +34,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
    the text, and a list that grows past its column moves nothing sideways. */
 @media (pointer:fine) and (min-width:901px){
   @supports selector(::-webkit-scrollbar){
-    :is(.ib-rail,.ib-list,.ib-thread,.ib-details,.ib-more>.ib-views)::-webkit-scrollbar{width:8px}
+    :is(.ib-rail,.ib-list,.ib-thread,.ib-details,.ib-more-box>.ib-views)::-webkit-scrollbar{width:8px}
     .ib-page :is(.ib-list,.ib-thread){scrollbar-gutter:stable}
     .ib-page .ib-list{padding-inline-end:0}
     .ib-page .ib-thread{padding-inline-end:calc(var(--ib-pad,18px) - 8px)}
@@ -50,16 +50,17 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-view-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* What «My groups» also has, under its name. */
 .ib-view-also{display:block;font-size:.75rem;font-weight:400;line-height:1.3;white-space:normal}
-.ib-count{margin-left:auto;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
+/* It adds nothing to its row's height: a number that comes or goes moves no row under it. */
+.ib-count{margin:-4px 0 -4px auto;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-view.urgent .ib-count{min-width:20px;padding:0 6px;border-radius:99px;background:var(--danger);color:var(--danger-fg);font-weight:600;line-height:20px;text-align:center}
 .ib-view.warn,.ib-view.warn .ib-count{color:var(--warn)}
 .ib-view.warn .ib-count{font-weight:600}
 .ib-rail-label{font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:0 10px 4px}
 /* A site's name takes two lines in the column of views rather than being cut off. */
 .ib-site .ib-view-name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
-.ib-dot{width:8px;height:8px;border-radius:50%;flex:none;background:hsl(var(--hue,220) 58% 52%)}
-/* In the column of views: what kind of channel (a website's chat, a messaging channel), in the channel's colour. */
-.ib-kind{display:inline-flex;flex:none;color:hsl(var(--hue,220) 58% 52%)}
+.ib-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--muted)}
+/* In the column of views: what kind of channel (a website's chat, a messaging channel). */
+.ib-kind{display:inline-flex;flex:none}
 .ib-kind>.icon{width:15px;height:15px}
 .ib-saved{display:flex;align-items:center}
 .ib-saved .ib-view{flex:1}
@@ -69,21 +70,32 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-x:hover{background:var(--hover);color:var(--fg)}
 /* Always in sight, also where the views above it scroll (many saved views, a large text). */
 .ib-rail-foot{position:sticky;bottom:calc(-1*var(--rail-end));z-index:1;margin:auto 0 calc(-1*var(--rail-end));display:grid;gap:2px;padding:10px 0 var(--rail-end);border-top:1px solid var(--border);background:inherit}
-/* The channels past the column's height (views/inbox.js fitChannels) are behind «More channels», a list by its button. */
-.ib-site.ib-off{display:none}
-.ib-more[hidden]{display:none}
-/* A row as the channels above it, its arrow in their icon's place and its requests waiting at the end. */
-.ib-more>summary{cursor:pointer;display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:8px;color:var(--muted);font-size:.8125rem;list-style:none}
+/* The channels that are not all in sight (views/inbox.js channelRail, fitChannels): the group's name opens the list of every
+   one, with an arrow as «Filters» has and the requests waiting out of sight at its end. */
+.ib-site.ib-off,:is(.ib-more,.ib-rail-label)[hidden]{display:none}
+.ib-more{position:relative}
+.ib-more>summary{cursor:pointer;display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:var(--radius-control);color:var(--muted);font-weight:500;list-style:none}
 .ib-more>summary::-webkit-details-marker{display:none}
-.ib-more>summary::before{content:"";flex:none;width:6px;height:6px;margin-inline:3px 6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
-.ib-more[open]>summary::before{transform:translateY(1px) rotate(-135deg)}
+.ib-more>summary:hover,.ib-more[open]>summary{background:var(--hover);color:var(--fg)}
 .ib-more-name{min-width:0}
-.ib-more>summary:hover{background:var(--hover);color:var(--fg)}
+.ib-more-name::after{content:"";display:inline-block;width:6px;height:6px;margin-inline-start:9px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-3px) rotate(45deg)}
+.ib-more[open]>summary>.ib-more-name::after{transform:translateY(0) rotate(-135deg)}
 /* Closed, it is not on the page: nothing in it to lay out, or to scroll. */
-.ib-more:not([open])>.ib-views{display:none}
+.ib-more:not([open])>.ib-more-box{display:none}
+.ib-more-box{display:grid;align-content:start;gap:6px;min-width:0}
+.ib-more-box>.ib-views{overflow-y:auto;overscroll-behavior:contain;scroll-snap-type:y proximity}
+.ib-more-box .ib-view{scroll-snap-align:start}
+.ib-more-box .ib-view-name{display:block;overflow:visible;overflow-wrap:anywhere}
+.ib-more-none{margin:0;padding:6px 10px;color:var(--muted)}
+.ib-more-none:empty{padding:0}
+/* In the column it opens over what is under it, inside the column (views/inbox.js fitList). */
 @media (width>=1280px) and (width>=75em){
-  .ib-more>.ib-views{position:fixed;z-index:6;width:max-content;min-width:14rem;max-width:min(26rem,70vw);max-height:min(60vh,26rem);overflow-y:auto;
-    padding:6px;background:var(--panel);border:1px solid var(--border-strong);border-radius:10px;box-shadow:var(--shadow-lg)}
+  .ib-more-box{position:absolute;z-index:2;inset:calc(100% + 2px) 0 auto;padding:6px;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius-control);box-shadow:var(--shadow-lg)}
+}
+/* In the panel it opens in its place: the channels under it are in it too. */
+@media (width<1280px),(width<75em){
+  .ib-more-box{padding-block:4px}
+  .ib-more[open]~.ib-views{display:none}
 }
 .ib-more-body{display:grid;gap:8px}
 .ib-more-body .check{align-items:flex-start}
@@ -168,14 +180,14 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-newpill{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;border-radius:999px;box-shadow:var(--shadow-md)}
 @media (max-width:900px){.ib-newpill{position:fixed;bottom:16px}}
 .ib-item.picked{background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
-.ib-check{margin:calc(3px + var(--spare,0px)) 0 0;flex:none;opacity:0;transition:opacity .1s}
+.ib-check{margin:3px 0 0;flex:none;opacity:0;transition:opacity .1s}
 .ib-item:hover .ib-check,.ib-check:focus-visible,.ib-check:checked,.ib-list:has(.ib-check:checked) .ib-check{opacity:1}
 /* Touch: no hover, so every control shows, and each is at least 44 px tall. */
 @media (hover:none){
   /* No tick box until «Select» asks for them (inbox.js pick): then at the end of the row's last line, which keeps its room
      for it, so no text wraps anew; a tap anywhere on the row ticks it. */
   .ib-list:not(.picking) .ib-check{display:none}
-  .ib-list.picking .ib-check{position:absolute;inset:auto 12px calc(8px + var(--spare,0px)) auto;margin:0;opacity:1;width:24px;height:24px}
+  .ib-list.picking .ib-check{position:absolute;inset:auto 12px 8px auto;margin:0;opacity:1;width:24px;height:24px}
   .ib-check~.ib-open :is(.ib-line3,.ib-text:last-child>.ib-line2){padding-inline-end:36px}
   .ib-list.picking .ib-open{pointer-events:none}
   .qr-keys{display:none}
@@ -199,17 +211,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-open:focus-visible{outline:none}
 .ib-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
 .ib-line1{display:flex;align-items:baseline;gap:8px;min-width:0}
-.ib-title{flex:1;min-width:0;font-weight:600;line-height:1.35;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
-/* Even rows (1.0.56): while a title of the list takes two lines every row has their height; a row whose title takes one
-   gives the second to the text under it (inbox.js evenRows counts the lines). The text stays under its title and the
-   channel ends every row, so none ends in empty room; a row with nothing under its text has it in the middle, and its tick
-   box follows (--spare). --row-under: what most rows have under the text, the channel first. */
-.ib-text{flex:1 0 auto;display:grid;align-content:start;gap:3px;min-width:0}
-.ib-text:last-child{align-content:center}
-.ib-list{--row-text:calc(1.35em + 5px + 1.5 * .8125rem)}
-.ib-list.tall{--row-text:max(2.7em + 5px + 1.5 * .8125rem,1.35em + 5px + 3 * .8125rem)}
-.ib-list .ib-open{min-height:calc(var(--row-text) + var(--row-under,0px))}
-.ib-list.tall .ib-text.short>.ib-line2{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+.ib-title{flex:1;min-width:0;font-weight:600;line-height:1.35;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--title-lines,2);line-clamp:var(--title-lines,2);min-height:calc(var(--title-lines,1) * 1.35em)}
+/* A row is as tall as what it says, with no empty line in it nor under it: a title of one line gives its second to the text
+   under it. A row then keeps the lines it had when it was drawn (inbox.js keepLines): who handles it, or a longer wait,
+   comes into them, and no row under it moves. */
+.ib-text{display:grid;align-content:start;gap:3px;min-width:0}
+.ib-text.short>.ib-line2{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--text-lines,2);line-clamp:var(--text-lines,2);line-height:1.5;min-height:calc(var(--text-lines,1) * 1.5em)}
 /* Who handles it, before what was asked: no taller than the line it is on, cut with «…» (whole in its tip). */
 .ib-line2>.ib-by{display:inline-block;max-width:60%;margin-inline-end:6px;padding:0 7px;font-size:.6875rem;line-height:1.5;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
@@ -241,6 +248,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-pane>.notice{margin:10px var(--ib-pad,18px) 0}
 /* Near the top too, beside what the list says: the column may be much taller than the window. */
 .ib-none{margin:0 auto;padding:clamp(40px,12vh,96px) 24px 40px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;min-width:0;max-width:100%}
+.ib-none[hidden]{display:none}
 .ib-none>.icon{width:36px;height:36px;stroke-width:1.25;opacity:.55}
 .ib-none p{margin:0;max-width:32ch}
 .ib-none p:has(>.btn){max-width:100%}
@@ -358,9 +366,13 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-note{font-size:.78125rem;color:var(--muted)}
 .ib-note:empty{display:none}
 .ib-note .notice{margin:0}
-.ib-tools{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ib-tools{display:flex;align-items:center;gap:4px}
+.ib-tools>.btn{flex:none}
 .ib-tool .icon{width:17px;height:17px}
-.ib-hint{margin-left:auto;font-size:.75rem;color:var(--muted);padding:0 6px}
+/* It takes the room the buttons leave, on two lines when it needs them, and «Send» stays at the row's end. */
+.ib-hint{flex:1 1 0;min-width:0;font-size:.75rem;line-height:1.35;color:var(--muted);padding:0 6px;text-align:end}
+/* Three tools leave a sentence too little: as icons, until the box is wide enough for their names. */
+@container (max-width:46rem){.ib-tool~.ib-tool~.ib-tool>.ib-tool-text,.ib-tool:has(~.ib-tool~.ib-tool)>.ib-tool-text,.ib-tool+.ib-tool:has(+.ib-tool)>.ib-tool-text{display:none}}
 /* A narrow reply box: the actions as icons (their names stay for screen readers and as tips), Send on the same row. */
 @container (max-width:420px){.ib-hint,.ib-tool-text{display:none}.ib-tools{flex-wrap:nowrap}.ib-tool{padding:6px 10px}.ib-tools>[type=submit]{margin-left:auto}}
 .ib-pane{container:ib-pane / inline-size}
@@ -511,6 +523,17 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     .ib-head-info>.ib-head-lines:not(.open){display:flex;gap:.3em}
     .ib-head-lines:not(.open)>.ib-head-meta{flex:none;max-width:50%}
     .ib-head-lines:not(.open)>.ib-head-why{flex:1 1 0;flex-wrap:nowrap}
+    /* One button (a request resolved), or none: it stands beside the title, and the row it does not need goes to the words:
+       two lines for the title and three for who asked, how it ended and why. */
+    .ib-head:not(:has(.ib-buttons>.btn+.btn)){
+      >.ib-head-top{flex-wrap:nowrap}
+      >.ib-head-top>h2{flex:1 1 0;padding-inline-end:0;-webkit-line-clamp:2;line-clamp:2}
+      >.ib-head-top>.ib-actions{flex:none;max-width:50%;align-items:flex-end}
+      >.ib-head-info>.ib-head-all{position:static}
+      .ib-head-lines:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
+      .ib-head-lines:not(.open)>*{display:inline;white-space:normal}
+      .ib-head-lines:not(.open)>*>span{overflow:visible}
+    }
   }
   /* The narrowest (a window of 944 px, less the page's scroll bar): less space at the sides, and the buttons still on two
      rows, not three. */

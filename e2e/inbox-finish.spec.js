@@ -303,7 +303,7 @@ test("on a phone a request whose only cut part is its title offers «Mostra tutt
 });
 
 test("on a short tablet screen at larger text the reply box stays whole in sight, and the panel of views opens within the screen", async ({ page }) => {
-  // More channels than the panel shows (8), so «Altri canali» is there.
+  // More than eight channels, so the list of all of them is there.
   const extra = [];
   for (let i = 1; i <= 4; i++) extra.push((await (await page.request.post("/v1/admin/widgets", { headers: headers(), data: { name: `Rifiniture extra ${i}`, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" } })).json()).widget);
   const w = made.widgets[1];
@@ -324,7 +324,7 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
     // The wait has the line, «Mostra tutto» at its end opens who asks and where from on the column's whole width.
     await shown.getByRole("button", { name: "Mostra tutto" }).click();
     expect(await shown.locator(".ib-head-info").evaluate((i) => Math.abs(i.querySelector(".ib-head-meta").getBoundingClientRect().width - i.clientWidth) <= 2), "the whole width").toBe(true);
-    // The views open under the list's title, whole and on top; «Altri canali» opens in its place there, its foot in sight.
+    // The views open under the list's title, whole and on top; the list of every channel opens in its place there, its foot in sight.
     await shown.locator(".ib-views-btn").click();
     const panel = shown.locator(".ib-rail");
     const more = panel.locator(".ib-more");

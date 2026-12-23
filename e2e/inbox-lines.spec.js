@@ -1,0 +1,171 @@
+// Nothing cut and no empty line in the Inbox (1.0.58): a row keeps the lines it was drawn with, whatever comes into them; a
+// request with one button has its title beside it and its facts whole; «Invia» ends the reply box's row at every width; and
+// under the notice of a new version the Inbox still ends inside the window.
+import { randomBytes } from "node:crypto";
+import { expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+
+const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
+const FRAME = { enabled: true, bandLogo: LOGO, bandLogoName: "Example City", footerText: "A project of", footerLogo: LOGO, footerLogoName: "Example Foundation", legalName: "Example S.r.l. - VAT 00000000000" };
+const NO_FRAME = { ...Object.fromEntries(Object.keys(FRAME).map((k) => [k, null])), enabled: false };
+const id = (prefix) => `${prefix}_E2ELN${randomBytes(8).toString("hex").toUpperCase()}`;
+const made = { assistant: null, widgets: [], tenantId: null };
+const api = (request) => async (method, path, data) => {
+  const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, ...(data === undefined ? {} : { data }) });
+  expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+};
+const change = (cid, to) => withTestDatabase((sql) => sql`UPDATE conversations SET ${sql(to)} WHERE id = ${cid}`);
+
+/** A request that waits since `minutes`, with a few messages: its id. */
+async function add(title, minutes, row = {}) {
+  const from = new Date(Date.now() - minutes * 60_000);
+  const cid = id("conv");
+  await withTestDatabase(async (sql) => {
+    await sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: made.tenantId, assistant_id: made.assistant.id, widget_id: made.widgets[0].id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title, created_at: from, updated_at: from, handoff_at: from, handoff_asked_at: from, handoff_notified_at: from, ...row })}`;
+    for (let k = 0; k < 8; k++) await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: k % 2 ? "assistant" : "user", content: `Messaggio ${k + 1} allo sportello.`, status: "complete", created_at: new Date(from.getTime() + k * 1000) })}`;
+  });
+  return cid;
+}
+
+test.beforeAll(async ({ request }) => {
+  const admin = api(request);
+  made.assistant = await admin("POST", "/assistants", { name: `Righe ${Date.now()}`, mainLanguage: "it" });
+  for (const name of ["Sito righe", "Portale righe"]) made.widgets.push((await admin("POST", "/widgets", { name, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" })).widget);
+  await withTestDatabase(async (sql) => {
+    [{ tenant_id: made.tenantId }] = await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widgets[0].id}`;
+  });
+});
+// The page first: it goes on reading its request.
+test.afterEach(async ({ page }) => {
+  await page.goto("about:blank");
+  await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE widget_id IN ${sql(made.widgets.map((w) => w.id))}`);
+});
+test.afterAll(async ({ request }) => {
+  const admin = api(request);
+  await admin("PATCH", "/settings/console-frame", NO_FRAME);
+  for (const w of made.widgets) await admin("DELETE", `/widgets/${w.id}`);
+  if (made.assistant) await admin("DELETE", `/assistants/${made.assistant.id}`);
+});
+
+const at = (page) => page.locator("section.page:not(.pending):not([aria-busy])");
+async function inboxAt(page, hash) {
+  await page.goto("about:blank");
+  await page.goto(`/admin/${hash}`);
+  await expect(at(page).locator(".ib")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  return at(page);
+}
+/** A text as wide as `el`'s line has room for, but for less than a letter, in `el`'s letters. */
+const filling = (el) =>
+  el.evaluate((el) => {
+    const ruler = document.createElement("canvas").getContext("2d");
+    const { fontWeight, fontSize, fontFamily } = getComputedStyle(el);
+    ruler.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+    let text = "Una domanda ";
+    while (ruler.measureText(`${text}i`).width < el.clientWidth - 1) text += "i";
+    return text;
+  });
+const lines = (el) => el.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)));
+const cut = (el) => el.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+const box = (el) => el.evaluate((el) => (({ x, y, width, height }) => [x, y, width, height].map(Math.round).join())(el.getBoundingClientRect()));
+
+test("a longer wait, and the name of who takes a request over, come into the lines a row has: neither it nor the rows under it move", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const [first, second] = [await add("Domanda", 9.2, { handoff_reason: "Chiede aiuto" }), await add("Orari", 3)];
+  const hash = `#/inbox?tab=waiting&groups=all&assistant=${made.assistant.id}&c=${first}`;
+  await inboxAt(page, hash);
+  const row = (cid) => at(page).locator(`.ib-item[data-id="${cid}"]`);
+  // A title and a question of one line each, with room for hardly a letter more.
+  await change(first, { title: await filling(row(first).locator(".ib-title")), handoff_reason: await filling(row(first).locator(".ib-line2")) });
+  await inboxAt(page, hash);
+  await expect(row(first).locator(".ib-time")).toHaveText("9 min");
+  for (const line of [".ib-title", ".ib-line2"]) expect([await lines(row(first).locator(line)), await cut(row(first).locator(line))], `${line} whole on one line`).toEqual([1, false]);
+  const was = [await box(row(first)), await box(row(second))];
+  // The wait has a figure more: the title would take a second line.
+  await expect(row(first).locator(".ib-time")).toHaveText("10 min", { timeout: 75_000 });
+  expect(await cut(row(first).locator(".ib-title")), "the title has less room").toBe(true);
+  expect([await box(row(first)), await box(row(second))]).toEqual(was);
+  // Taken over: who handles it stands before the question, which would take a second line.
+  await at(page).locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
+  await expect(row(first).locator(".ib-by")).toHaveText("Agent");
+  expect(await cut(row(first).locator(".ib-line2")), "the question has less room").toBe(true);
+  expect([await box(row(first)), await box(row(second))]).toEqual(was);
+});
+
+test("a request with one button has it beside its title, both whole with the facts under them, down to a window of 950 px", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "admin", { lang: "it" });
+  const ago = new Date(Date.now() - 3600_000);
+  const cid = await add("Come richiedo la palestra comunale?", 240, { handoff_wait_ended_at: ago, handoff_resolved_at: ago });
+  for (const frame of [false, true]) {
+    await api(request)("PATCH", "/settings/console-frame", frame ? FRAME : NO_FRAME);
+    for (const width of [1509, 1366, 1100, 950]) {
+      const what = `${width} px${frame ? ", in the frame" : ""}`;
+      await page.setViewportSize({ width, height: 768 });
+      const shown = await inboxAt(page, `#/inbox?tab=resolved&groups=all&c=${cid}`);
+      const head = shown.locator(".ib-head");
+      await expect(head.getByRole("button", { name: "Riapri" }), what).toBeVisible();
+      expect(await cut(head.locator("h2")), `${what}: the title is cut`).toBe(false);
+      expect(await cut(head.locator(".ib-head-lines")), `${what}: the facts are cut`).toBe(false);
+      const [heading, button, pane] = [await head.locator("h2").boundingBox(), await head.getByRole("button", { name: "Riapri" }).boundingBox(), await shown.locator(".ib-pane").boundingBox()];
+      expect(button.y, `${what}: the button is beside the title`).toBeLessThan(heading.y + heading.height);
+      expect(button.x, what).toBeGreaterThan(heading.x + heading.width - 1);
+      expect(pane.x + pane.width - button.x - button.width, `${what}: at the end of the line`).toBeLessThan(24);
+    }
+  }
+});
+
+test("«Invia» ends the row of the reply box, beside its other buttons, at every width; what the row says gives way", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "admin", { lang: "it" });
+  const cid = await add("Orari della palestra", 5);
+  const hash = `#/inbox?tab=waiting&groups=all&c=${cid}`;
+  for (const folded of [false, true]) {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await inboxAt(page, hash);
+    if (folded) await page.locator(".side").getByRole("button", { name: "Riduci il menu" }).click();
+    for (const width of [950, 1100, 1280, 1366, 1440, 1509, 1600, 1920]) {
+      const what = `${width} px, menu ${folded ? "folded" : "open"}`;
+      await page.setViewportSize({ width, height: 768 });
+      const seen = await at(page).locator(".ib-tools").evaluate((row) => {
+        const middle = (el) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+        const parts = [...row.children].filter((el) => el.checkVisibility());
+        const send = row.querySelector("[type=submit]");
+        const hint = row.querySelector(".ib-hint");
+        return {
+          lines: parts.some((el) => Math.abs(middle(el) - middle(send)) > 3),
+          end: Math.round(row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - send.getBoundingClientRect().right),
+          cut: !!hint?.checkVisibility() && (hint.scrollWidth > hint.clientWidth + 1 || hint.scrollHeight > hint.clientHeight + 1 || hint.getBoundingClientRect().height > send.getBoundingClientRect().height + 1),
+        };
+      });
+      expect(seen, what).toEqual({ lines: false, end: 0, cut: false });
+    }
+  }
+});
+
+test("under the notice of a new version the Inbox ends inside the window, «Invia» in sight; put away, it takes the room back", async ({ page, request }) => {
+  await signInAs(page, "admin", { lang: "it" });
+  const cid = await add("Orari della palestra", 5);
+  await page.route("**/v1/admin/me/whats-new", (route) => route.fulfill({ json: { version: "9.9.9", unseen: [{ version: "9.9.9", sections: [] }], current: null } }));
+  await page.route("**/v1/admin/me/whats-new/seen", (route) => route.fulfill({ status: 204 }));
+  for (const [frame, width, height] of [[false, 1366, 768], [true, 1366, 768], [true, 1093, 614]]) {
+    const what = `${width} px${frame ? ", in the frame" : ""}`;
+    await api(request)("PATCH", "/settings/console-frame", frame ? FRAME : NO_FRAME);
+    await page.setViewportSize({ width, height });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&groups=all&c=${cid}`);
+    const notice = page.locator(".whats-new");
+    await expect(notice, what).toBeVisible();
+    const under = () => shown.locator(".ib").evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom));
+    await expect.poll(under, `${what}: the space under the Inbox`).toBeGreaterThan(8);
+    const before = await under();
+    expect(before, `${what}: the space under the Inbox`).toBeLessThan(24);
+    await expect(shown.locator('.ib-tools [type="submit"]'), what).toBeInViewport({ ratio: 1 });
+    const tall = (await shown.locator(".ib").boundingBox()).height;
+    await notice.getByRole("button").last().click();
+    await expect(notice, what).toHaveCount(0);
+    await expect.poll(async () => (await shown.locator(".ib").boundingBox()).height, `${what}: the room is back`).toBeGreaterThan(tall + 40);
+    expect(await under(), what).toBe(before);
+  }
+});
