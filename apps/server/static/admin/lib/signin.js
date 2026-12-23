@@ -5,22 +5,83 @@ import { brandName, currentBrand, signInTexts } from "./brand.js";
 import { fetchRead } from "./busy.js";
 import { tx } from "./i18n.js";
 import { render } from "./nav.js";
-import { ApiError, KEY, announce, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
+import { ApiError, KEY, announce, authHeaders, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar. */
 const LINK_KEY = "m-ai-a-set-password";
 /** How this tab signed in ("password"), so that "Sign in again" offers the same way. */
 export const WAY_KEY = "m-ai-a-sign-in-way";
 
+const unreachable = () => {
+  throw new ApiError(0, { error: { code: "unreachable", message: "network error" } });
+};
 /** POST to a sign-in route: JSON in and out; a refusal throws ApiError (status, code, details). */
-export async function authPost(path, body) {
-  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {
-    throw new ApiError(0, { error: { code: "unreachable", message: "network error" } });
-  });
+async function authPost(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(unreachable);
   const data = res.status === 202 || res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: Number(res.headers.get("retry-after")) || null });
   return data;
 }
+
+/** Whose this credential is, asked with it before the tab takes it. */
+async function whoseIs(credential) {
+  const res = await fetchRead("/v1/admin/me", { headers: authHeaders(credential) }).catch(unreachable);
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new ApiError(res.status, data);
+  return data;
+}
+
+/** Ends on the server a session this tab does not go on with (an admin key is none). */
+function endSession(credential) {
+  if (!credential?.startsWith("ga_cs_")) return;
+  void fetch("/v1/admin/logout", { method: "POST", headers: authHeaders(credential), keepalive: true }).catch(() => {});
+}
+
+/** How a sign-in stops that nobody waits for any more: nothing is said of it. */
+const LEFT = new Error("left");
+/** The sign-in sent last in this tab, as a number. */
+let sent = 0;
+/**
+ * Everything a card of the sign-in sends goes through here (`card`: anything on it; the page's or the dialog's): an
+ * answer that comes once the card is gone (Back to sign-in, another step, the dialog closed), or once another sign-in was
+ * sent from it, goes nowhere. Nothing of it is shown or kept, and a session it opened ends on the server.
+ * `send` gets `post(path, body)`, a request of the sign-in, and `whose(credential)`, asked before the tab takes one;
+ * `failed(err)` hears of a failure only while the card is there.
+ */
+export async function fromCard(card, send, failed) {
+  const mine = ++sent;
+  const here = () => mine === sent && card.isConnected;
+  const goOn = () => {
+    if (!here()) throw LEFT;
+  };
+  const post = async (path, body) => {
+    // Something else may have been waited for since (the passkey's own window).
+    goOn();
+    const step = await authPost(path, body);
+    if (!here()) endSession(step?.token);
+    goOn();
+    return step;
+  };
+  const whose = async (credential) => {
+    try {
+      const who = await whoseIs(credential);
+      goOn();
+      return who;
+    } catch (err) {
+      endSession(credential);
+      throw err;
+    }
+  };
+  try {
+    await send({ post, whose });
+  } catch (err) {
+    if (here()) failed(err);
+  }
+}
+/** For a form that says by itself why it failed. */
+const itself = (err) => {
+  throw err;
+};
 
 const reason = (err) => (err instanceof ApiError ? err.details?.reason : null);
 
@@ -383,16 +444,18 @@ const PAGE = {
     prefillEmail = typedEmail;
     render();
   },
-  async done(address) {
+  async done(address, who) {
     history.replaceState(null, "", "/admin/#/");
-    await signedIn(address);
+    await signedIn(address, who);
     announce(tx("Signed in."));
   },
 };
 
-/** Goes on after a correct password: a session, or the next step (a second factor, or its setup). */
-export async function continueSignIn(step, flow = PAGE) {
+/** Goes on after a correct password: a session, or the next step (a second factor, or its setup). `whose`: fromCard's. */
+async function continueSignIn(step, flow, { whose }) {
   if (step.next === "done") {
+    // Not before the recovery codes, shown this once: the tab takes the session with them.
+    const who = step.recoveryCodes?.length ? null : await whose(step.token);
     sessionStorage.setItem(KEY, step.token);
     sessionStorage.setItem(WAY_KEY, "password");
     typedEmail = "";
@@ -400,7 +463,7 @@ export async function continueSignIn(step, flow = PAGE) {
     if (flow === PAGE) history.replaceState(null, "", "/admin/#/");
     const finish = async () => {
       const address = location.hash;
-      await flow.done(opened);
+      await flow.done(opened, who);
       if (step.recoveryCodesLeft === undefined) return;
       // Opening the console may have moved to its first page: a dialog opened before that move would close with it.
       if (location.hash !== address) await new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
@@ -517,16 +580,20 @@ function secondFactorView(step, flow) {
           onclick: (e) =>
             busy(e.currentTarget, async () => {
               msg.replaceChildren();
-              try {
-                const { startAuthentication } = await loadWebAuthn();
-                const optionsJSON = await authPost("/auth/passkey/options", { pending: step.pending });
-                const response = await startAuthentication({ optionsJSON });
-                await continueSignIn(await authPost("/auth/passkey", { pending: step.pending, response }), flow);
-              } catch (err) {
-                // The server refuses a passkey as it refuses a code; the person typed none.
-                msg.replaceChildren(reason(err) === "code_wrong" ? lastTry(err, tx("The passkey was not accepted. Try again, or use another way.")) : failure(err));
-                if (ENDED.has(reason(err))) endStep(back.parentNode, back);
-              }
+              await fromCard(
+                back,
+                async (card) => {
+                  const { startAuthentication } = await loadWebAuthn();
+                  const optionsJSON = await card.post("/auth/passkey/options", { pending: step.pending });
+                  const response = await startAuthentication({ optionsJSON });
+                  await continueSignIn(await card.post("/auth/passkey", { pending: step.pending, response }), flow, card);
+                },
+                (err) => {
+                  // The server refuses a passkey as it refuses a code; the person typed none.
+                  msg.replaceChildren(reason(err) === "code_wrong" ? lastTry(err, tx("The passkey was not accepted. Try again, or use another way.")) : failure(err));
+                  if (ENDED.has(reason(err))) endStep(back.parentNode, back);
+                },
+              );
             }),
         })
       : null;
@@ -557,11 +624,7 @@ function secondFactorView(step, flow) {
           // An authenticator code has 6 digits: say so here rather than send a shorter one.
           const value = useRecovery ? recovery.value.trim() : sixDigits(code, msg);
           if (!value) return;
-          try {
-            await continueSignIn(await authPost("/auth/second-factor", { pending: step.pending, code: value }), flow);
-          } catch (err) {
-            failed(err);
-          }
+          await fromCard(back, async (card) => continueSignIn(await card.post("/auth/second-factor", { pending: step.pending, code: value }), flow, card), failed);
         }),
     },
     // A refused code is said above the field, where the eye starts again.
@@ -603,19 +666,14 @@ function secondFactorView(step, flow) {
 function setupView(step, flow) {
   const msg = h("div");
   const back = backTo(flow);
+  const failed = (err) => setupFailed(err, msg, back);
   const later = step.postponable
     ? h("button", {
         class: "btn ghost block",
         type: "button",
         text: tx("Later (due by {0})", fmtDate(step.dueAt)),
         onclick: (e) =>
-          busy(e.currentTarget, async () => {
-            try {
-              await continueSignIn(await authPost("/auth/setup/postpone", { pending: step.pending }), flow);
-            } catch (err) {
-              setupFailed(err, msg, back);
-            }
-          }),
+          busy(e.currentTarget, () => fromCard(back, async (card) => continueSignIn(await card.post("/auth/setup/postpone", { pending: step.pending }), flow, card), failed)),
       })
     : null;
   flow.show(
@@ -629,14 +687,7 @@ function setupView(step, flow) {
         class: "btn primary block",
         type: "button",
         text: tx("Authenticator app"),
-        onclick: (e) =>
-          busy(e.currentTarget, async () => {
-            try {
-              totpSetupView(step, await authPost("/auth/setup/totp", { pending: step.pending }), flow);
-            } catch (err) {
-              setupFailed(err, msg, back);
-            }
-          }),
+        onclick: (e) => busy(e.currentTarget, () => fromCard(back, async ({ post }) => totpSetupView(step, await post("/auth/setup/totp", { pending: step.pending }), flow), failed)),
       },
     ),
     h("p", { class: "small muted", text: tx("An app on your phone that shows a new 6-digit code every 30 seconds.") }),
@@ -708,12 +759,17 @@ export function passkeyNameForm(onName, { ended } = {}) {
 function passkeySetupView(step, flow) {
   const back = backTo(flow);
   const { form, focus } = passkeyNameForm(
-    async (name) => {
-      const { startRegistration } = await loadWebAuthn();
-      const optionsJSON = await authPost("/auth/setup/passkey/options", { pending: step.pending });
-      const response = await startRegistration({ optionsJSON });
-      await continueSignIn(await authPost("/auth/setup/passkey", { pending: step.pending, response, name }), flow);
-    },
+    (name) =>
+      fromCard(
+        back,
+        async (card) => {
+          const { startRegistration } = await loadWebAuthn();
+          const optionsJSON = await card.post("/auth/setup/passkey/options", { pending: step.pending });
+          const response = await startRegistration({ optionsJSON });
+          await continueSignIn(await card.post("/auth/setup/passkey", { pending: step.pending, response, name }), flow, card);
+        },
+        itself,
+      ),
     { ended: (err, msg) => setupFailed(err, msg, back) },
   );
   flow.show({ title: tx("Passkey"), back }, form);
@@ -769,9 +825,11 @@ export function totpSetupPanel(setup, onCode, { ended } = {}) {
 
 function totpSetupView(step, setup, flow) {
   const back = backTo(flow);
-  const { panel, focus } = totpSetupPanel(setup, async (code) => continueSignIn(await authPost("/auth/setup/totp/confirm", { pending: step.pending, code }), flow), {
-    ended: (err, msg) => setupFailed(err, msg, back),
-  });
+  const { panel, focus } = totpSetupPanel(
+    setup,
+    (code) => fromCard(back, async (card) => continueSignIn(await card.post("/auth/setup/totp/confirm", { pending: step.pending, code }), flow, card), itself),
+    { ended: (err, msg) => setupFailed(err, msg, back) },
+  );
   flow.show({ title: tx("Authenticator app"), back }, panel);
   focus();
 }
@@ -847,13 +905,14 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
       onsubmit: (e) =>
         busySubmit(e, async () => {
           msg.replaceChildren();
-          try {
+          const send = async (card) => {
             typedEmail = email.value.trim();
             const org = account?.tenantId ?? (!choice.hidden ? chosen() : tenantField.hidden ? "" : tenant.value.trim());
-            const step = await authPost("/auth/password", { email: typedEmail, password: password.value, ...(org ? { tenant: org } : {}) });
+            const step = await card.post("/auth/password", { email: typedEmail, password: password.value, ...(org ? { tenant: org } : {}) });
             password.value = "";
-            await continueSignIn(step, flow);
-          } catch (err) {
+            await continueSignIn(step, flow, card);
+          };
+          await fromCard(msg, send, (err) => {
             if (reason(err) === "tenant_required") {
               const orgs = err.details?.organizations;
               if (Array.isArray(orgs) && orgs.length) {
@@ -871,7 +930,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
             }
             // Choosing is the next step, not a mistake: said plainly, not as an error.
             msg.replaceChildren(reason(err) === "tenant_required" ? notice(signInErrorText(err)) : failure(err));
-          }
+          });
         }),
     },
     // A failed attempt is said above the fields, where the eye starts again.
@@ -916,12 +975,11 @@ function forgotView(prefill) {
         busySubmit(e, async () => {
           msg.replaceChildren();
           const address = email.value.trim();
-          try {
-            await authPost("/auth/forgot-password", { email: address });
+          const send = async ({ post }) => {
+            await post("/auth/forgot-password", { email: address });
             sentView(address);
-          } catch (err) {
-            msg.replaceChildren(failure(err));
-          }
+          };
+          await fromCard(msg, send, (err) => msg.replaceChildren(failure(err)));
         }),
     },
     msg,
@@ -1025,19 +1083,21 @@ export async function setPasswordView() {
     then();
   };
   const back = () => backLink(() => leave());
-  app.replaceChildren(signInCard(tx("Set your password"), h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"))));
-  let info;
-  try {
+  const loading = h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"));
+  app.replaceChildren(signInCard(tx("Set your password"), loading));
+  let info = null;
+  const check = async ({ post }) => {
     if (!token) throw new ApiError(410, { error: { code: "not_found", details: { reason: "link_invalid" } } });
-    info = await authPost("/auth/password-link/check", { token });
-  } catch (err) {
+    info = await post("/auth/password-link/check", { token });
+  };
+  await fromCard(loading, check, (err) => {
     if (reason(err) === "link_invalid") {
       sessionStorage.removeItem(LINK_KEY);
       return linkInvalidView(leave);
     }
     app.replaceChildren(signInCard({ title: tx("Set your password"), back: back() }, failure(err)));
-    return;
-  }
+  });
+  if (!info) return;
   const invite = info.purpose === "invite";
   // The organization is named only on an installation with several (older servers do not say: named, as before).
   const org = info.sharedInstallation === false ? null : info.organisation;
@@ -1056,21 +1116,22 @@ export async function setPasswordView() {
             again.focus();
             return;
           }
-          try {
-            const step = await authPost("/auth/password-link", { token, password: password.value });
+          const send = async (card) => {
+            const step = await card.post("/auth/password-link", { token, password: password.value });
             sessionStorage.removeItem(LINK_KEY);
             password.value = again.value = "";
             // The second factor names this link's account, not one typed earlier in this tab.
             typedEmail = info.email;
-            await continueSignIn(step);
-          } catch (err) {
+            await continueSignIn(step, PAGE, card);
+          };
+          await fromCard(msg, send, (err) => {
             if (reason(err) === "link_invalid") {
               sessionStorage.removeItem(LINK_KEY);
               return linkInvalidView(leave);
             }
             msg.replaceChildren(failure(err));
             if (reason(err) === "password_rule") password.focus();
-          }
+          });
         }),
     },
     // An invitation shows whose account it is; the browser's password manager saves the new password under it.

@@ -4,7 +4,7 @@ import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
-import { WAY_KEY, passwordForm, signInCard, signInErrorText, stepHead } from "./signin.js";
+import { WAY_KEY, fromCard, passwordForm, signInCard, signInErrorText, stepHead } from "./signin.js";
 import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, uncopiedSecret, writing } from "./ui.js";
 
@@ -25,17 +25,25 @@ const namesPage = (address) => {
   return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm);
 };
 
-/** `address`: what the person had opened when they signed in (the sign-in clears it before it ends). */
-export async function signedIn(address = location.hash) {
+/** `address`: what the person had opened when they signed in (the sign-in clears it before it ends); `who`: /me, once asked. */
+export async function signedIn(address = location.hash, who = null) {
   // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
   changeIdentity();
   me = null;
-  me = await api("GET", "/me");
+  me = who ?? (await api("GET", "/me"));
   // The provider's staff work in the provider's console: without a page of this one in the address, the sign-in moves
   // there. So it does for a browser that chose the new console: what the address asked is done (a sign-in). A sign-in that
   // cannot move (single sign-on, a passkey as the only second factor) goes on here.
   const toProvider = me.providerConsole === "this-sign-in" && !namesPage(address);
+  // Signed in from here on: the card they came from takes no more clicks while the page sees where they go on.
+  const shown = [...(document.getElementById("app")?.children ?? [])];
+  const still = (yes) => {
+    for (const el of shown) el.inert = yes;
+  };
+  still(true);
   if (getKey() && (toProvider || (prefersNew() && (await newConsoleOffered()))) && (await handOver(getKey())).ok) {
+    // The browser may show this page again as it was left (Back).
+    window.addEventListener("pagehide", () => still(false), { once: true });
     sessionStorage.removeItem(KEY);
     location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
     return;
@@ -87,15 +95,17 @@ function keyForm({ submitLabel, onKey, submitClass = "btn" }) {
           // Nothing to send: say so here, without asking the server.
           if (!key) return fail(notice(tx("Enter the admin key."), true));
           msg.replaceChildren();
-          sessionStorage.setItem(KEY, key);
-          try {
-            await onKey();
+          const send = async ({ whose }) => {
+            const who = await whose(key);
+            sessionStorage.setItem(KEY, key);
+            await onKey(who);
             // Signed in with a key now: "Sign in again" offers the key first.
             sessionStorage.removeItem(WAY_KEY);
-          } catch (err) {
+          };
+          await fromCard(msg, send, (err) => {
             sessionStorage.removeItem(KEY);
             fail(err.status === 401 ? notice(WRONG_KEY(), true) : errorNotice(err));
-          }
+          });
         }),
     },
     field(tx("Admin key"), input, tx("Your administrator gives you the key. It is kept only in this browser tab.")),
@@ -137,7 +147,7 @@ export function loginView(error) {
   const lead = h("p", { class: "login-sub", hidden: true, text: tx("Enter the details of your account.") });
   const methods = h("div");
   const others = h("div");
-  const { form, input, hint } = keyForm({ submitLabel: tx("Sign in with key"), submitClass: "btn block", onKey: () => (msg.replaceChildren(), signedIn()) });
+  const { form, input, hint } = keyForm({ submitLabel: tx("Sign in with key"), submitClass: "btn block", onKey: (who) => (msg.replaceChildren(), signedIn(undefined, who)) });
   const load = (again = false) => {
     methods.replaceChildren(h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…")));
     others.replaceChildren();
@@ -512,8 +522,8 @@ const sameIdentity = (a, b) =>
 const samePerson = (a, b) => a.tenantId === b.tenantId && a.type === b.type && a.id === b.id;
 
 /** Signed in again (in the dialog, which `close` closes, or found on the browser's console session): the page goes on where it was. */
-async function resumed(before, close = () => {}, quiet = false) {
-  const next = await api("GET", "/me");
+async function resumed(before, close = () => {}, quiet = false, who = null) {
+  const next = who ?? (await api("GET", "/me"));
   const to = goTo;
   goTo = null;
   if (!sameIdentity(before, next)) {
@@ -565,7 +575,7 @@ function signInAgain(person = false) {
   const before = me;
   // Signed in with a password: the same person signs in again here, with the second factor if they have one.
   const withPassword = isPerson(before) && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
-  const done = () => resumed(before, () => dlg.close());
+  const done = (who) => resumed(before, () => dlg.close(), false, who);
   const body = h("div");
   // The steps after the password (a second factor, its setup) show in this dialog, not on the page.
   const flow = {
@@ -576,7 +586,7 @@ function signInAgain(person = false) {
     },
     back: () => start(),
     backLabel: tx("Back"),
-    done,
+    done: (_address, who) => done(who),
   };
   const start = (focus = true) => {
     const { form, input } = keyForm({ submitLabel: tx("Sign in"), submitClass: withPassword ? "btn block" : "btn primary block", onKey: done });
