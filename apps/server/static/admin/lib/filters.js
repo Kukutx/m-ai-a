@@ -23,9 +23,9 @@ const elsewhere = () => {
 
 /**
  * «Filters», one control on every page (1.0.58): the button says how many are on, and opens the panel over the list, which
- * does not move; a press elsewhere, Escape or the keyboard
- * leaving it closes it. The Inbox has it on every screen (its panel is `hidden`); on the
- * other pages the panel is part of the row on a wide screen, and a phone has the button (admin.css .filter-panel).
+ * does not move; a press elsewhere, Escape or the keyboard leaving it closes it. The Inbox has it on every screen (its
+ * panel is `hidden`); on the other pages the panel is part of the row on a wide screen, and a phone has the button
+ * (admin.css .filter-panel).
  *
  * `page`: the panel's name where a choice in it opens the page again; `count`: how many filters are on; `open`: open from
  * the start; `onShow(open)`: told of every change. `listen()` once the panel is in its page.
