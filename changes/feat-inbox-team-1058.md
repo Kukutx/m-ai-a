@@ -1,6 +1,6 @@
 ### Before you upgrade
 
-- **The audit log records that a reply was sent and its length, no longer its text.** The same for the note of a transfer, a verified answer written from a conversation or with a visitor's question, a test case copied from a visitor and a message played on a simulator connection; the `audit.recorded` webhook carries what the log records. Whoever reads those texts in the log, or receives them by that webhook, reads them in the conversation instead. Entries written before keep up to the first 500 characters of the text until they expire (`AUDIT_RETENTION_DAYS`, 400 days by default).
+- **The audit log records that a reply was sent and its length, no longer its text.** The same for the note of a transfer, a verified answer written from a conversation or with a visitor's question, a test case copied from a visitor and a message played on a simulator connection; the `audit.recorded` webhook carries what the log records. Whoever reads those texts in the log, or receives them by that webhook, reads them in the conversation instead. Entries written before keep up to the first 500 characters of the text until they expire (`AUDIT_RETENTION_DAYS`, 400 days by default); erasing a person's data takes theirs out of the replies and transfer notes, and leaves who, when and that it was sent.
 
 ### Fixes
 
@@ -13,7 +13,7 @@
 
 ### Prima di aggiornare
 
-- **Il registro delle attività annota che una risposta è stata inviata e quanto era lunga, non più il testo.** Lo stesso vale per la nota di un trasferimento e per le correzioni scritte da una conversazione. Il testo si legge nella conversazione. Le voci già registrate ne conservano l'inizio finché non scadono (400 giorni, salvo diversa impostazione).
+- **Il registro delle attività annota che una risposta è stata inviata e quanto era lunga, non più il testo.** Lo stesso vale per la nota di un trasferimento e per le correzioni scritte da una conversazione. Il testo si legge nella conversazione. Le voci già registrate ne conservano l'inizio finché non scadono (400 giorni, salvo diversa impostazione) o finché non si cancellano i dati della persona.
 
 ### Correzioni
 
