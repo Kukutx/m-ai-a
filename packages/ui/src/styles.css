@@ -29,8 +29,8 @@
 /* What a finger presses answers over --target-touch or more (44 px at 100 % text), and never where a neighbour does
    (e2e touch check). A control with words, a field, a row and a segment are that tall on a touch screen (min-h).
    touch-target: a button also answers just outside its box, by half of gap-1: the smallest gap between two controls.
-   touch-icon, with it: a small one without words keeps its look and answers over the whole size, centred on it, so its
-   neighbours keep that much room. Both need a positioned box (relative) and look the same. */
+   touch-icon, with it: a small one, an icon or the button inside a field, keeps its look and answers over the whole size,
+   centred on it, so its neighbours keep that much room. Both need a positioned box (relative) and look the same. */
 @utility touch-target {
   @media (pointer: coarse) {
     &::after {
@@ -331,15 +331,13 @@
   .w-\(--bar\) {
     background-color: CanvasText;
   }
-  /* A menu, a tooltip and the box of a chart's day lie over the page: an edge sets them off. The first two also have the
-     page's own ground, solid, whatever their surface is elsewhere: what is under them never shows through their words. */
+  /* A menu, a tooltip and the box of a chart's day lie over the page: an edge sets them off, and their ground is the
+     page's own, solid, whatever their surface is elsewhere: what is under them never shows through their words. */
   [data-slot^="dropdown-menu-"][data-slot$="-content"],
-  [data-slot="tooltip-content"] {
+  [data-slot="tooltip-content"],
+  [data-slot="trend-tip"] {
     border: var(--control-border) solid CanvasText;
     background-color: Canvas;
-  }
-  [data-slot="trend-chart"] div[aria-hidden="true"] {
-    border: var(--control-border) solid CanvasText;
   }
 }
 /* Inside menus and lists that clip their overflow (a contrast theme outlines the side menu's entries too, and an item

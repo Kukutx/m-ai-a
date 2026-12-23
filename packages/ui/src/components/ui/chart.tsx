@@ -397,8 +397,9 @@ function TrendChart({
         {box ? (
           <div
             ref={boxRef}
+            data-slot="trend-tip"
             aria-hidden="true"
-            className="pointer-events-none absolute top-(--top) left-(--at) z-10 w-max max-w-full rounded-xl bg-heading px-3 py-2 text-xs text-card shadow-md"
+            className="pointer-events-none absolute top-(--top) left-(--at) z-10 w-max max-w-full rounded-lg float-surface px-3 py-2 text-xs"
             style={{ "--at": `${place?.x ?? 0}px`, "--top": `${place?.y ?? 0}px` } as React.CSSProperties}
           >
             <div className="font-semibold">{box.title}</div>

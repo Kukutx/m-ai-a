@@ -38,7 +38,8 @@ async function overlaps(page, window = null) {
         .filter((el) => ["fixed", "sticky"].includes(getComputedStyle(el).position))
         .map((el) => [el, el.getBoundingClientRect()]);
       for (const el of document.querySelectorAll(CONTROLS)) {
-        if (el.closest("[aria-hidden=true], [inert]") || el.matches(":disabled, [aria-disabled=true]") || getComputedStyle(el).pointerEvents === "none") continue;
+        // What a folded part holds has a place, but is not there.
+        if (el.closest("[aria-hidden=true], [inert]") || el.matches(":disabled, [aria-disabled=true]") || !el.checkVisibility() || getComputedStyle(el).pointerEvents === "none") continue;
         const parts = el.getClientRects();
         if (parts.length !== 1) continue;
         const r = parts[0];
@@ -82,13 +83,13 @@ const fingerSize = (page) =>
 
 /**
  * The controls a finger has less than --target-touch for, across or down, counted from their middle on the screen. Left
- * out: links and disclosures written in a line of text (WCAG 2.5.8's exception), and the button inside a field.
+ * out: links and disclosures written in a line of text (WCAG 2.5.8's exception).
  */
 async function tooSmall(page, window = null) {
   const need = (await fingerSize(page)) - 1;
   return page.evaluate(([window, need]) => {
     const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch]";
-    const IN_TEXT = '[data-size="inline"], [data-variant="link"], [data-variant="quiet"], [data-slot="input-group-button"], a:not([data-slot], [data-sidebar])';
+    const IN_TEXT = '[data-size="inline"], [data-variant="link"], [data-variant="quiet"], a:not([data-slot], [data-sidebar])';
     const small = [];
     for (const el of (window ? document.querySelector(window) : document).querySelectorAll(CONTROLS)) {
       if (el.closest("[aria-hidden=true], [inert]") || el.matches(`:disabled, ${IN_TEXT}`) || !el.checkVisibility()) continue;
@@ -165,5 +166,11 @@ for (const text of [1, 1.25]) {
     await expect(page.locator("#signin-key")).toHaveCount(0);
     expect(await overlaps(page), "/console/gallery").toEqual([]);
     expect(await tooSmall(page), "/console/gallery").toEqual([]);
+    // A field with a button inside it («Show»), on the sign-in step of the gallery.
+    await signIn(page, "/console/gallery/sign-in?screen=signin");
+    const field = '[data-slot="input-group"]:has(#signin-password)';
+    await expect(page.locator(field).getByRole("button", { name: "Show password" })).toBeVisible();
+    expect(await tooSmall(page, field), "a button inside a field").toEqual([]);
+    expect(await overlaps(page), "a button inside a field").toEqual([]);
   });
 }

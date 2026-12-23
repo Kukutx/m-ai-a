@@ -569,26 +569,26 @@ test("a contrast theme: a tooltip and the box of a chart's day have an edge", as
   expect(wrong).toEqual([]);
 });
 
-test("a contrast theme: a menu and a tooltip have an edge and a solid ground, whatever their surface is elsewhere", async ({ page, context }) => {
+test("a contrast theme: a menu, a tooltip and the box of a chart's day have an edge and a solid ground, whatever their surface is elsewhere", async ({ page, context }) => {
   test.setTimeout(120_000);
   const blank = await reader(context);
   await signIn(page, "/console/gallery");
-  // A tooltip opens on the keyboard's focus.
-  await page.keyboard.press("Tab");
   const wrong = [];
   for await (const { panel, where } of panels(page))
     for (const [name, opener, key, slot] of [
-      ["the tooltip", "Tooltip", null, "tooltip-content"],
-      ["the menu", "DropdownMenu", "Enter", "dropdown-menu-content"],
+      ["the tooltip", panel.getByRole("button", { name: "Tooltip", exact: true }), null, "tooltip-content"],
+      ["the menu", panel.getByRole("button", { name: "DropdownMenu", exact: true }), "Enter", "dropdown-menu-content"],
+      ["the day's box", panel.locator('[data-slot="trend-chart"] [role="group"]'), null, "trend-tip"],
     ]) {
-      const button = panel.getByRole("button", { name: opener, exact: true }).first();
       const box = panel.locator(`[data-slot="${slot}"]`);
+      // A tooltip opens on the keyboard's focus only, and not on the one the page gives back after Escape.
+      await page.keyboard.press("Tab");
       // A scroll closes a tooltip, and is announced at the next frame.
-      await button.evaluate(async (el) => {
+      await opener.evaluate(async (el) => {
         el.scrollIntoView({ block: "center" });
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       });
-      await button.focus();
+      await opener.focus();
       if (key) await page.keyboard.press(key);
       await expect(box).toBeVisible();
       // Without the surface its classes give it: what is left is said by its name in the kit alone.
@@ -604,6 +604,7 @@ test("a contrast theme: a menu and a tooltip have an edge and a solid ground, wh
       const shown = await sidesShown(page, blank, box, (el) => (el.style.opacity = "0"), { scroll: false });
       if (shown < 0.6) wrong.push(`${name}, ${where}: ${shown.toFixed(2)} of its worst side`);
       await page.keyboard.press("Escape");
+      await opener.blur();
       await expect(box).toHaveCount(0);
     }
   expect(wrong).toEqual([]);

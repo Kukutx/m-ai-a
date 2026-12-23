@@ -192,17 +192,17 @@ organisation if it works with any accent; the contrast test runs every pair with
   new control whose state is only a fill or a colour needs the same. The browser leaves the colours of an SVG drawing
   alone: they are the console's own light or dark, which may be the opposite of the contrast theme's, so a drawing that
   says something takes the theme's (`CanvasText`, `Canvas`).
-- **What floats over the page** (a tooltip, a menu) is light: the panel's colour with the page showing through a little,
-  blurred and evened out, a thin edge and the theme's large shadow, the same in the classic console (`float-surface` in
-  `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
+- **What floats over the page** (a tooltip, a menu, the box of a chart's day) is light: the panel's colour with the page
+  showing through a little, blurred and evened out, a thin edge and the theme's large shadow, the same in the classic
+  console (`float-surface` in `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind
   it, by the tokens' test and on the screen (`e2e/console-next-float.spec.js`). It is solid where the browser cannot
   blur and where the person asks for less transparency, more contrast or a contrast theme.
 - **A finger's 44 px** (`targetTouch` in the tokens; `pointer: coarse` only, nothing changes with a mouse; the same at
   every text size, a finger does not grow with it, and never less than the control itself; on the sign-in pages it grows
   as on the classic ones): a button with
   words, a field, a menu's entry, a tab and a row of choice are that tall (the sign-in's «Later» only answers over that
-  much: it is drawn as tall as the classic console's); an icon keeps its look and answers over
-  44 × 44 px round its middle (`touch-icon`), so its neighbours leave it that room; a tick box, a radio or a switch answers over
+  much: it is drawn as tall as the classic console's); an icon, and the button inside a field («Show»), keep their look and
+  answer over 44 × 44 px round their middle (`touch-icon`), so their neighbours leave them that room; a tick box, a radio or a switch answers over
   its whole row (`touch-option` on the row that holds it and its label). `e2e/console-next-touch.spec.js` counts the
   pixels of each control and sees that no two areas meet.
 - **Light, dark and the system's choice,** chosen by each person.
