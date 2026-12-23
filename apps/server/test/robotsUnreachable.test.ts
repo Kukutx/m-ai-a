@@ -6,6 +6,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fetchRobots, RobotsUnreachable, SiteUnreachable, whyNoAnswer } from "../src/knowledge/crawl.js";
+import { NOBODY } from "./fixtures/nobody.js";
 
 const listen = (s: Server) => new Promise<string>((ok) => s.listen(0, "127.0.0.1", () => ok(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)));
 const opts = { allowPrivate: true };
@@ -17,8 +18,6 @@ describe("robots.txt of a website source", () => {
   const silent = createServer(() => {});
   let origin = "";
   let silentOrigin = "";
-  /** An address nothing listens on: a number no test file uses, below those a system gives out by itself. */
-  const closed = "http://127.0.0.1:8939";
   beforeAll(async () => {
     origin = await listen(site);
     silentOrigin = await listen(silent);
@@ -30,10 +29,10 @@ describe("robots.txt of a website source", () => {
   });
 
   it("says the site does not answer, with the network's cause, when nothing answers", async () => {
-    const err = await fetchRobots(closed, opts).catch((e: unknown) => e);
+    const err = await fetchRobots(NOBODY, opts).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SiteUnreachable);
     expect(err).not.toBeInstanceOf(RobotsUnreachable);
-    expect((err as Error).message).toBe(`the site does not answer at ${closed} (the connection was refused), so no page was read and nothing changed`);
+    expect((err as Error).message).toBe(`the site does not answer at ${NOBODY} (the connection was refused), so no page was read and nothing changed`);
   });
 
   it("says a site that takes the connection and never answers gives no answer in time", async () => {

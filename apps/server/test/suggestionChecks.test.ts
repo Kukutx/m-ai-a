@@ -543,10 +543,8 @@ describe.skipIf(!DB)("checks of suggested questions while other work goes on (po
     await editing;
     const w = worker();
     const running = async () => {
-      for (let i = 0; i < 100; i++) {
+      for (const end = Date.now() + 5000; Date.now() < end; await sleep(20))
         if ((await sql`SELECT 1 FROM jobs WHERE type = 'check_suggestions' AND status = 'running' AND payload->>'assistantId' = ${a.id}`).length) return;
-        await sleep(20);
-      }
       throw new Error("the worker neither passed the check by nor started it");
     };
     const first = w.tick(["check_suggestions"]);

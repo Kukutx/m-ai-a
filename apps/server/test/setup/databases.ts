@@ -8,12 +8,15 @@
  * locks, with room for about 7,800 and 8,700 by default: three drops at once would nearly fill it. The turn is a lock on
  * a table every database of the server shares (comments on databases and roles, which nothing here writes), taken as
  * the drop starts and kept until it commits; an advisory lock counts in its own database only.
+ * Making it takes a superuser; it then runs with that user's rights, so an ordinary user's drop in a database it was
+ * left in goes on as before.
  */
 import postgres from "postgres";
 
 const ONE_DROP_AT_A_TIME = `
   CREATE SCHEMA IF NOT EXISTS test_setup;
-  CREATE OR REPLACE FUNCTION test_setup.one_drop_at_a_time() RETURNS event_trigger LANGUAGE plpgsql AS $$
+  CREATE OR REPLACE FUNCTION test_setup.one_drop_at_a_time() RETURNS event_trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     BEGIN LOCK TABLE pg_catalog.pg_shdescription IN SHARE UPDATE EXCLUSIVE MODE; END $$;
   DROP EVENT TRIGGER IF EXISTS one_drop_at_a_time;
   CREATE EVENT TRIGGER one_drop_at_a_time ON ddl_command_start WHEN TAG IN ('DROP SCHEMA') EXECUTE FUNCTION test_setup.one_drop_at_a_time();`;
