@@ -113,6 +113,18 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       }
     });
 
+    it("names an organization that still has the setup's name as the console does, with the e-mail alone", async () => {
+      await t.sql`UPDATE tenants SET name = 'Default' WHERE id = ${t.tenantId}`;
+      try {
+        const u = await person("admin");
+        const { pending } = (await signIn(u.email)).body;
+        const setup = await t.auth("/auth/setup/totp", { pending }, { ip: ip() });
+        expect(URI.parse(setup.body.uri)).toMatchObject({ issuer: "M-AI-A", label: u.email });
+      } finally {
+        await t.sql`UPDATE tenants SET name = 'Acme' WHERE id = ${t.tenantId}`;
+      }
+    });
+
     it("lets an editor in without a second factor", async () => {
       const u = await person("editor");
       expect((await signIn(u.email)).body.next).toBe("done");

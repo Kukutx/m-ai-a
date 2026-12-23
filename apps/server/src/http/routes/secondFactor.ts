@@ -13,6 +13,7 @@ import { SecondFactors } from "../../auth/secondFactor.js";
 import { requestMeta, secondFactorRequired, type AccountRow } from "../../auth/signIn.js";
 import { sha256 } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { iso, isoOrNull } from "../../lib/time.js";
 import { confirmWith } from "../consoleSession.js";
 import { actorName, param, route } from "../define.js";
@@ -166,7 +167,8 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const a = await withPassword(c);
-      await factors.changePassword(a, body.current, body.password, c.get("consoleToken"), requestMeta(c), (p) => passwordRule(p, { email: a.email, organisation: a.tenant_name }), {
+      const organisation = await organizationForPeople(s.sql, { id: a.tenant_id, name: a.tenant_name });
+      await factors.changePassword(a, body.current, body.password, c.get("consoleToken"), requestMeta(c), (p) => passwordRule(p, { email: a.email, organisation }), {
         code: body.code,
         ...strict(c, a),
       });

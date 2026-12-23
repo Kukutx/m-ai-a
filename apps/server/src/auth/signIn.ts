@@ -381,7 +381,9 @@ export class SignIns {
       // choose from (1.0.51). While one of the accounts asks for a second factor, nothing about them is said, neither
       // ids nor how many: a password alone, say a leaked one, learns nothing more, and the person enters the id.
       if (accepted.some((a) => secondFactors(a).length)) throw conflictBecause("this e-mail and password work in more than one organization: enter the organization id", "tenant_required");
-      const organizations = await Promise.all(accepted.map(async (a) => ({ id: a.tenant_id, name: await organizationForPeople(this.s.sql, { id: a.tenant_id, name: a.tenant_name }) })));
+      const named = await Promise.all(accepted.map(async (a) => ({ id: a.tenant_id, own: a.tenant_name, name: await organizationForPeople(this.s.sql, { id: a.tenant_id, name: a.tenant_name }) })));
+      // Two that would read the same keep their own names, so the person can tell them apart.
+      const organizations = named.map((o) => ({ id: o.id, name: named.some((x) => x !== o && x.name === o.name) ? o.own : o.name }));
       throw conflictBecause("this e-mail and password work in more than one organization: choose one", "tenant_required", { organizations });
     }
     const account = accepted[0]!;

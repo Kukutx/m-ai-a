@@ -33,7 +33,9 @@ export async function ownerAddresses(sql: Services["sql"], tenantId: string): Pr
 export function mailOwners(s: Services, tenantId: string, m: LifecycleMail): void {
   if (!s.mailer.configured) return;
   inBackground(s.log, `${m.kind} notice`, async () => {
-    const text = lifecycleMailText({ ...m, organisation: await organizationForPeople(s.sql, { id: tenantId, name: m.organisation }) });
+    // What is deleted keeps its own name: the console's would read as if the whole service were.
+    const own = m.kind === "deletion-scheduled" || m.kind === "deletion-cancelled";
+    const text = lifecycleMailText(own ? m : { ...m, organisation: await organizationForPeople(s.sql, { id: tenantId, name: m.organisation }) });
     for (const to of await ownerAddresses(s.sql, tenantId)) await trySend(s.mailer, s.log, m.kind, { to, ...text });
   });
 }
