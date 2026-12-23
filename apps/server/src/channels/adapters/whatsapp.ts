@@ -103,13 +103,13 @@ export const whatsapp: ChannelAdapter = {
   fields: [
     { name: "phoneNumberId", kind: "text", label: "Phone number ID", required: true, default: null, help: "The number's ID in WhatsApp Manager (not the phone number itself).", helpUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" },
     { name: "accessToken", kind: "secret", label: "Access token", required: true, default: null, sentTo: ["apiBaseUrl"], help: "A system user's permanent token with whatsapp_business_messaging, or the partner's API key.", helpUrl: "https://developers.facebook.com/docs/whatsapp/business-management-api/get-started" },
-    { name: "appSecret", kind: "secret", label: "App secret", required: false, default: null, sentTo: [], help: "The Meta app's secret: it signs each call (X-Hub-Signature-256). Needed with the signature check.", helpUrl: "https://developers.facebook.com/docs/graph-api/webhooks/getting-started" },
+    { name: "appSecret", kind: "secret", label: "App secret", required: false, neededWith: { field: "verification", value: "signature" }, default: null, sentTo: [], help: "The Meta app's secret: it signs each call (X-Hub-Signature-256). Needed with the signature check.", helpUrl: "https://developers.facebook.com/docs/graph-api/webhooks/getting-started" },
     { name: "verifyToken", kind: "generated", label: "Verify token", required: true, default: null, shown: true, sentTo: [], help: "Paste it with the callback address in the app's WhatsApp webhook settings.", helpUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api/guides/set-up-webhooks" },
     { name: "typing", kind: "boolean", label: "Show \"typing…\"", required: false, default: true, help: "While an answer is written the person sees the typing sign; WhatsApp then also marks their message read." },
     { name: "reopenTemplate", kind: "text", label: "Template that reopens the chat", required: false, default: null, help: "Empty: a reply written more than 24 hours after the person's last message waits until they write again. A template's name (approved in WhatsApp Manager, without variables): it is sent once to ask them to write, and Meta bills it.", helpUrl: "https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates" },
-    { name: "reopenLanguage", kind: "text", label: "Template language", required: false, default: null, help: "The language code of the template's approved translation (it, en_US…)." },
+    { name: "reopenLanguage", kind: "text", label: "Template language", required: false, neededWith: { field: "reopenTemplate" }, default: null, help: "The language code of the template's approved translation (it, en_US…)." },
     { name: "verification", advanced: true, kind: "choice", label: "How calls are checked", required: true, default: "signature", options: ["signature", "header"], help: "signature: Meta's X-Hub-Signature-256. header: a gateway that sends the verify token in a header of its calls." },
-    { name: "verifyHeader", advanced: true, kind: "text", label: "Header with the verify token", required: false, default: "X-Webhook-Token", help: "Only with the header check.", onlyWith: { field: "verification", value: "header" } },
+    { name: "verifyHeader", advanced: true, kind: "text", label: "Header with the verify token", required: false, neededWith: { field: "verification", value: "header" }, default: "X-Webhook-Token", help: "Only with the header check.", onlyWith: { field: "verification", value: "header" } },
     { name: "apiBaseUrl", advanced: true, kind: "url", label: "Provider address", required: true, default: "https://graph.facebook.com", hosts: ["graph.facebook.com"], help: "Meta's Graph API, or the partner gateway's address." },
     { name: "apiVersion", advanced: true, kind: "text", label: "API version", required: false, default: "v24.0", help: "Meta retires versions: use one listed as current in the Graph API changelog." },
     { name: "messagesPath", advanced: true, kind: "text", label: "Send path", required: true, default: "{version}/{phoneNumberId}/messages", help: "Path of the send call after the provider address; a gateway may use another (e.g. messages)." },
@@ -149,10 +149,6 @@ export const whatsapp: ChannelAdapter = {
     { capability: "typing", kind: "unit_test", note: "status read with typing_indicator on the person's latest message" },
     { capability: "media", kind: "unit_test", note: "an image or document: GET of the media id for its address, then the file with the token, only from the saved address or, with Meta's API, Meta's file hosts" },
     { capability: "reopen", kind: "unit_test", note: "the template named in the settings, in its language, once per closed window when a reply the person waits for is kept, tried again when it fails for now; its quick-reply button releases what was kept, unasked" },
-  ],
-  requiredFor: (settings) => [
-    ...(str(settings.verification, "signature") === "signature" ? ["appSecret"] : ["verifyHeader"]),
-    ...(reopenTemplate(settings) ? ["reopenLanguage"] : []),
   ],
   handshake: (req, conn) => metaHandshake(req, conn.secrets.verifyToken),
   verify: (req, conn) => {
