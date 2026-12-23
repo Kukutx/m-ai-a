@@ -377,7 +377,13 @@ test("another tab asked the assistant, then a person answered and closed: shown 
   expect(await order(there)).toEqual([2, 4, 5, 6]);
   await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
   await expect(panel.locator(".ga-msg")).toHaveCount(7);
-  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  await expect(panel.getByText("Richiesta chiusa.")).toBeInViewport();
+  // As after a reload: the same order, the same place.
+  const below = await belowEnd(page);
+  await page.reload();
+  await openChat(page, w.widget.id, { goto: false });
+  await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
+  await expect.poll(() => belowEnd(page)).toBe(below);
 });
 
 test("after a short message of another tab the end is still in view: the team's reply comes into view", async ({ page, request }) => {
