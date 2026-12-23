@@ -220,7 +220,7 @@ test("what a colleague changes while one writes is said over the messages: the h
     const was = await seen(page);
     expect([was.head.length, was.thread.length, was.box.length], `${size.width}: ${JSON.stringify(was)}`).toEqual([1, 1, 1]);
     await expectAccessible(page, { include: ".ib-head-top" });
-    await notice.getByRole("button").click();
+    await notice.getByRole("button", { name: "Mostra la versione aggiornata" }).click();
     await expect(notice).toHaveCount(0);
     await expect(shown.locator(".ib-input")).toHaveValue("Sto scrivendo");
     await shown.locator(".ib-input").fill("");
