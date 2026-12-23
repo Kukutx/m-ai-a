@@ -2,7 +2,7 @@
 // Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
 // the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
 import { allowed, askToSignInAgain, findSession, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { cookieSession, useSession } from "./lib/session.js";
+import { cookieSession, saidByServer, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
@@ -97,7 +97,7 @@ async function route() {
   try {
     await view.render(content);
   } catch (err) {
-    if (err.status === 401 && !changed) {
+    if (err.status === 401 && saidByServer(err) && !changed) {
       // The session ended during a refresh: keep the page on screen (and what was typed in it).
       clearTimeout(slow);
       page.remove();

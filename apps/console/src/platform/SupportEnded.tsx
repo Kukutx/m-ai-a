@@ -40,6 +40,8 @@ export function SupportEnded() {
                   )
                 : state.status === "signed-out" && state.replaced
                 ? t("Someone signed in again in this browser, and it ended with the sign-in it was opened from. To go on, choose «Enter its console» again on the customer's page.")
+                : state.status === "signed-out" && state.withOwn
+                ? t("It ended with the sign-in it was opened from, which is over in this browser. To go on, sign in to the console again and choose «Enter its console» on the customer's page.")
                 : t("It ended after a while without use, or the customer or we closed it. To go on, choose «Enter its console» again on the customer's page.")}
             </DialogDescription>
             <Button onClick={() => window.close()}>{t("Close this tab")}</Button>

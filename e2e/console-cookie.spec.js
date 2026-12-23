@@ -1425,6 +1425,7 @@ test("Back to sign-in while the server does not say who the browser's session is
 
 /** The sign-in page says that the browser may be signed in all the same. */
 const stillIn = (page) => page.locator(".login .notice.warn").filter({ hasText: /^This browser may still be signed in/ });
+const pageInFront = (status) => (route) => route.fulfill({ status, contentType: "text/html", body: "<h1>Not here</h1>" });
 
 for (const status of [200, 403, 404])
   test(`Back to sign-in while a page with ${status} comes in the place of every answer: this browser is not taken for signed out`, async ({ page, context, request, baseURL }) => {
@@ -1570,6 +1571,52 @@ test("a tab that does not know which session it ran on: Back to sign-in shows th
   await expect(stillIn(page)).toBeVisible();
   await page.waitForTimeout(1500);
   expect(await inBrowser(context)).toBe(email);
+  // The page it names is the one where whoever is signed in is, with a way out.
+  const opened = context.waitForEvent("page");
+  await stillIn(page).getByRole("link", { name: "/console/" }).click({ modifiers: ["ControlOrMeta"] });
+  const there = await opened;
+  await there.getByRole("button", { name: email }).first().click();
+  await there.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(there.getByLabel("E-mail")).toBeVisible();
+  expect(await inBrowser(context)).toBeNull();
+});
+
+test("a page with 401 in the place of an answer, in a tab at work: nobody is asked to sign in again, and the tab goes on; the server's own 401 asks", async ({ page, context, request, baseURL }) => {
+  test.setTimeout(60_000);
+  allowConsoleError(page, /status of 401 /);
+  const email = await onTheCookie({ page, context, request, baseURL });
+  const front = (url) => url.pathname.startsWith("/v1/admin/");
+  const asked = page.getByRole("dialog", { name: "Sign in again" });
+  await page.route(front, pageInFront(401));
+  const told = page.waitForResponse("**/v1/admin/session/keep-alive");
+  await lookAgain(page);
+  expect((await told).status()).toBe(401);
+  await expect(asked).toHaveCount(0);
+  // The page read again keeps what it showed, and says that it could not be updated.
+  await page.evaluate(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+  await expect(page.locator("[data-refresh-error]")).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(asked).toHaveCount(0);
+  await expect(title(page)).toHaveText("My account");
+  await page.unroute(front);
+  await page.reload();
+  await expect(named(page)).toHaveText(email);
+
+  // The new console, on the same session.
+  await page.goto("/console/widgets");
+  const widgets = page.getByRole("heading", { name: "Widgets", level: 1 });
+  await expect(widgets).toBeVisible();
+  await page.route(front, pageInFront(401));
+  const again = page.waitForResponse("**/v1/admin/session/keep-alive");
+  await lookAgain(page);
+  expect((await again).status()).toBe(401);
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(widgets).toBeVisible();
+  await page.unroute(front);
+  await endSession(email);
+  await lookAgain(page);
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("a tab whose own sign-in ended, while the server does not say who the browser's session is: the sign-in page, and whoever is signed in stays so", async ({ page, context, request, baseURL }) => {

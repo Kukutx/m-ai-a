@@ -23,6 +23,8 @@ const consoleCookie = async (context) => (await context.cookies()).find((c) => c
 /** Everything the page's own scripts can read of the browser's storage. */
 const readable = (page) => page.evaluate(() => [...Object.entries(localStorage), ...Object.entries(sessionStorage), ["cookie", document.cookie]].map((e) => e.join("=")).join(" "));
 const signInField = (page) => page.getByLabel("E-mail");
+/** Whether the server finds a session in this browser: a cookie whose session is over opens nothing. */
+const isSignedIn = async (context) => (await (await context.request.get("/auth/console-session", { headers: { "x-m-ai-a-console": "1" } })).json()).session !== null;
 /** The server has answered `path`; the browser gets that answer, with its cookie, only with `arrive()`. */
 async function answerOnItsWay(page, path) {
   const context = page.context();
@@ -167,7 +169,7 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     expect(await consoleCookie(context)).toBeDefined();
     await page.unroute("**/v1/admin/me");
     await page.getByRole("button", { name: "Change account" }).click();
-    await expect.poll(() => consoleCookie(context)).toBeUndefined();
+    await expect.poll(() => isSignedIn(context)).toBe(false);
     await page.reload();
     await expect(signInField(page)).toBeVisible();
 
@@ -179,7 +181,7 @@ test.describe("a sign-in the person leaves while its last answer is on its way",
     expect(await consoleCookie(context)).toBeDefined();
     await page.evaluate((hash) => void (location.hash = hash), invited.link);
     await expect(page.getByRole("heading", { name: "Activate your account" })).toBeVisible();
-    await expect.poll(() => consoleCookie(context)).toBeUndefined();
+    await expect.poll(() => isSignedIn(context)).toBe(false);
     await page.getByRole("button", { name: "Back to sign-in" }).click();
     await page.reload();
     await expect(signInField(page)).toBeVisible();
@@ -422,10 +424,33 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(over).toContainText("Otherwise it is cleared at");
     expect(await tab.content()).toContain("Harbour Museum");
     await tab.clock.fastForward("11:00");
-    await expect(over).toContainText("It ended after a while without use");
+    await expect(over).toContainText("It ended with the sign-in it was opened from, which is over in this browser.");
     expect(await tab.content()).not.toContain("Harbour Museum");
     expect(await tab.evaluate(() => sessionStorage.getItem("m-ai-a-support-session"))).toBeNull();
   });
+
+  for (const status of [401, 403])
+    test(`a page with ${status} in the place of an answer does not end the customer's page: asked something or loaded again, it goes on once the server answers`, async ({ page, request }) => {
+      const op = await operator(page, request);
+      const tab = await enter(page, op, await managed(request, "Harbour Museum"));
+      allowConsoleError(tab, new RegExp(`status of ${status} `));
+      const front = (url) => url.pathname.startsWith("/v1/");
+      const over = tab.getByRole("dialog", { name: "The support session has ended" });
+      const inFront = () => tab.route(front, (route) => route.fulfill({ status, contentType: "text/html", body: "<h1>Not here</h1>" }));
+      await inFront();
+      const refused = tab.waitForResponse((r) => front(new URL(r.url())) && r.status() === status);
+      await tab.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Knowledge" }).click();
+      await refused;
+      await tab.waitForTimeout(1500);
+      await expect(over).toHaveCount(0);
+      await expect(banner(tab)).toContainText("Support access to Harbour Museum");
+      await tab.reload();
+      await expect(tab.getByText("The console could not be opened")).toBeVisible();
+      await expect(over).toHaveCount(0);
+      await tab.unroute(front);
+      await tab.getByRole("button", { name: "Try again" }).click();
+      await expect(banner(tab)).toContainText("Support access to Harbour Museum");
+    });
 
   /** Signs in to the classic console, at `address`, with the password and a code of the app. */
   const classicSignIn = async (page, op, address = "/admin/") => {
@@ -474,6 +499,43 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await next.goto("/console/platform");
     await expect(signInField(next)).toBeVisible();
     await expect(customers(next)).toHaveCount(0);
+  });
+
+  test("the classic console that may leave the browser signed in names the page where it is: from there they sign out", async ({ page, context, request }) => {
+    test.setTimeout(90_000);
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
+    await classicSignIn(page, op);
+    await expect(customers(page)).toBeVisible();
+    // Signed in again there since: a session this console's tab does not know.
+    await signOut(page);
+    await signInField(page).fill(op.email);
+    await page.getByLabel("Password", { exact: true }).fill(PW);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByLabel("Verification code").fill(await freshCode(op));
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    await expect(customers(page)).toBeVisible();
+    allowConsoleError(page, /status of (409|503) /);
+    let busy = true;
+    await page.route("**/auth/methods", (route) => (busy ? route.fulfill({ status: 503, contentType: "text/html", body: "<h1>busy</h1>" }) : route.fallback()));
+    await page.goto("/admin/");
+    await page.getByRole("button", { name: "Back to sign-in" }).click({ timeout: 20_000 });
+    const notice = page.locator(".login .notice.warn");
+    await expect(notice).toHaveText("This browser may still be signed in. Before you leave this computer, open /console/ and, if the console opens there, sign out.");
+    expect(await isSignedIn(context)).toBe(true);
+    // This console, opened again, shows the sign-in page: it does not look for that session.
+    const next = await context.newPage();
+    await next.goto("/admin/");
+    await expect(next.locator(".login form.signin-form")).toBeVisible();
+    await next.close();
+    busy = false;
+    await notice.getByRole("link", { name: "/console/" }).click();
+    await expect(customers(page)).toBeVisible();
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    expect(await isSignedIn(context)).toBe(false);
   });
 
   test("with a page of the classic console in the address the operator stays there, and its menu leads to the customers", async ({ page, request }) => {

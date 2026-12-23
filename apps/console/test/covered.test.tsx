@@ -92,6 +92,7 @@ it("a customer's console, while its operator is signing in again: the tab and th
   const router = createRouter({ routeTree: createRootRoute({ component: () => <AppShell><PageHeading title="Overview" /></AppShell> }), history: createMemoryHistory({ initialEntries: ["/"] }) });
   function Console() {
     session = useSession();
+    if (session.state.status === "signed-out" && session.state.support) return <SupportEnded />;
     if (session.state.status !== "signed-in") return null;
     return (
       <>
@@ -138,4 +139,12 @@ it("a customer's console, while its operator is signing in again: the tab and th
   await settle();
   bus.close();
   expect([document.title, document.documentElement.getAttribute("style")]).toEqual(before);
+
+  // The operator signs out: why it is over, and what to do first.
+  b.cookie = null;
+  const out = new BroadcastChannel("m-ai-a-console-session");
+  out.postMessage("out");
+  await settle();
+  out.close();
+  expect(screen.getByRole("dialog").textContent).toMatch(/It ended with the sign-in it was opened from.*sign in to the console again/);
 });

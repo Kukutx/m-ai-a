@@ -5,7 +5,7 @@ import { nextAsk } from "./busy.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
-import { WAY_KEY, endSession, fromCard, passwordForm, refusedSignIn, signInCard, signInErrorText, stepHead, waitForServer, waitToLeave } from "./signin.js";
+import { WAY_KEY, endSession, fromCard, passwordForm, refusedSignIn, sentence, signInCard, signInErrorText, stepHead, waitForServer, waitToLeave } from "./signin.js";
 import { NEVER, askSession, browserSession, changeIdentity, cookieSession, endBrowserSession, fetchOnce, firstSession, forgetKept, handOver, identitySignal, keepLeaving, leavingNow, onIdentityChange, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, onSignInElsewhere, preferNew, prefersNew, previewOn, ranOn, reloadFor, sameOwner, sessionHeaders, signInMethods, tellNewConsole, useSession, watchLooks } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, uncopiedSecret, writing } from "./ui.js";
 
@@ -92,8 +92,20 @@ function leaveWaiting() {
   toSignInPage(key ? undefined : maybeSignedIn());
 }
 
-/** What the sign-in page says to whoever asked to be out, when the browser has, or may have, a session all the same. */
-const maybeSignedIn = () => ({ text: tx("This browser may still be signed in. Before you leave this computer, open the console again and, if it opens, sign out."), warn: true });
+/** The new console: whoever this browser is signed in as is there, with a sign-out. */
+const NEW_CONSOLE = "/console/";
+/**
+ * What the sign-in page says to whoever asked to be out, when the browser has, or may have, a session all the same. Where
+ * the new console is served (`data-new-console`, consolePage.ts) it names that page: with CONSOLE_PREVIEW=platform this one
+ * does not look for the browser's session, and would show the sign-in page to somebody still signed in.
+ */
+const maybeSignedIn = () => ({
+  text:
+    "newConsole" in document.documentElement.dataset
+      ? sentence(tx("This browser may still be signed in. Before you leave this computer, open {0} and, if the console opens there, sign out."), h("a", { href: NEW_CONSOLE, text: NEW_CONSOLE }))
+      : tx("This browser may still be signed in. Before you leave this computer, open the console again and, if it opens, sign out."),
+  warn: true,
+});
 
 /**
  * Out of the browser's session of this id, asked of a page that waits: it is ended as soon as the server answers, and the
@@ -262,7 +274,7 @@ function keyForm({ submitLabel, onKey, submitClass = "btn" }) {
           };
           await fromCard(msg, send, (err) => {
             sessionStorage.removeItem(KEY);
-            fail(err.status === 401 ? notice(WRONG_KEY(), true) : errorNotice(err));
+            fail(err.status === 401 && refusedSignIn(err) ? notice(WRONG_KEY(), true) : errorNotice(err));
           });
         }),
     },
@@ -300,7 +312,7 @@ export function loginView(error) {
   // After Sign out, "Signed in." must not stay in the status line of the sign-in page.
   quietAnnouncements();
   // A session that ended is not a mistake of the person's: a warning, not an error (read out at once, as an error is).
-  const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "alert", text: error.text }) : error ? notice(error, true) : null);
+  const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "alert" }, ...[error.text].flat()) : error ? notice(error, true) : null);
   // Under the heading, with the e-mail and password form: what to enter.
   const lead = h("p", { class: "login-sub", hidden: true, text: tx("Enter the details of your account.") });
   const methods = h("div");

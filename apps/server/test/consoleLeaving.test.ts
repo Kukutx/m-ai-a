@@ -81,6 +81,28 @@ describe("ending the browser's session", () => {
   });
 });
 
+describe("the tab at work, looked at again", () => {
+  /** What the keep-alive makes of this answer: how many times the session was said to be over. */
+  const lookedAt = async (answer: () => Response) => {
+    answers["/v1/admin/session/keep-alive"] = answer;
+    const gone = vi.fn();
+    session.onSessionGone(gone);
+    session.watchLooks();
+    session.useSession({ ...OTHER, id: MINE });
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(sent.map((s) => s.path)).toContain("/v1/admin/session/keep-alive"));
+    await new Promise((r) => setTimeout(r, 20));
+    session.useSession(null);
+    return gone.mock.calls.length;
+  };
+  it("the server's 401: its session is over", async () => {
+    expect(await lookedAt(() => refusal(401, { reason: "session_ended" }))).toBe(1);
+  });
+  it.each(SAYS_NOTHING)("%s in the place of the answer: it is not over", async (_, answer) => {
+    expect(await lookedAt(answer)).toBe(0);
+  });
+});
+
 describe("who the browser's session is", () => {
   beforeEach(() => void (answers["/auth/methods"] = () => json(200, { consolePreview: true })));
 

@@ -108,6 +108,11 @@ export function fetchOnce(url, init, left = null) {
   left?.addEventListener("abort", stop, { once: true });
   return fetch(url, { ...init, signal: own.signal });
 }
+/**
+ * Of a refusal, by its `error`: the server's own, which names its code, and not a page in the place of its answer (a
+ * proxy's, a firewall's). Nothing else ends a sign-in.
+ */
+export const saidByServer = (error) => !!error?.code;
 /** An answer that says nothing of what was asked: the server is busy, or fails. */
 const notNow = (res) => Object.assign(new Error(`HTTP ${res.status}`), { retryAfter: retryAfter(res) });
 
@@ -193,13 +198,13 @@ const lookedAt = () => (current ? checkSession() : away());
 /** What happens when the keep-alive finds this tab's session ended; auth.js sets it (as for a refused request). */
 export const onSessionGone = (handler) => (gone = handler);
 
-/** The keep-alive, one at a time: the session ended (401, or someone else's and the person stayed) goes to `gone`; another person's session reloads the page (reloadFor). */
+/** The keep-alive, one at a time: the session ended (the server's 401, or someone else's and the person stayed) goes to `gone`; another person's session reloads the page (reloadFor). */
 function checkSession() {
   checking ??= requestAs("/v1/admin/session/keep-alive", { method: "POST", headers: sessionHeaders() }, (r) => (r.status === 204 ? null : r.json()))
     .then(({ res, data }) => {
       const details = data?.error?.details;
       if (!current) return;
-      if (res?.status === 401) return gone();
+      if (res?.status === 401 && saidByServer(data?.error)) return gone();
       if (res?.status !== 409 || details?.reason !== "session_changed" || sameOwner(details.session)) return;
       const stayed = reloadFor(details.session);
       if (!stayed) gone();
@@ -226,7 +231,7 @@ export async function askSession(get = fetchRead) {
     const data = await res.json().catch(() => null);
     if (res.ok && data?.session !== undefined) return data.session;
     // Refused by the server itself (two cookies of the name, say): no session for this page.
-    if (data?.error?.code && res.status !== 429 && res.status < 500) return null;
+    if (saidByServer(data?.error) && res.status !== 429 && res.status < 500) return null;
     throw notNow(res);
   };
   return inTime(session());
@@ -248,7 +253,7 @@ export async function endBrowserSession(id, keepCookie = false) {
   const res = await fetchOnce("/v1/admin/logout", { method: "POST", headers });
   if (res.status === 204) return { over: true };
   const error = (await res.json().catch(() => null))?.error;
-  if (res.status === 401 && error?.code) return { over: true };
+  if (res.status === 401 && saidByServer(error)) return { over: true };
   const now = res.status === 409 ? error?.details?.session : null;
   if (now?.id && now.id !== id) return { now };
   throw notNow(res);

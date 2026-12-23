@@ -6,7 +6,7 @@
  * name the session this tab is on by its public id, which opens nothing by itself. So a reload and a new tab find the
  * session again, and a tab left on one person never writes into another's.
  */
-import type { ConsoleSessionInfo } from "@m-ai-a/protocol";
+import type { ConsoleSessionInfo, Me } from "@m-ai-a/protocol";
 
 /** The console's own header (protocol CONSOLE_HEADER; written here so the page does not load every schema for it). */
 export const CONSOLE_HEADER = "X-M-AI-A-Console";
@@ -47,6 +47,11 @@ export class ApiError extends Error {
 
 /** The code of an answer that names no error of the server's: it came from something in front of it. */
 const UNNAMED = "unknown";
+
+/** Of a 401, 403 or 404, by its error: the server's own refusal, which names its code, and not a page in the place of its answer (a proxy's, a firewall's). Nothing else ends a session. */
+export const saidByServer = (error: { code?: string } | null | undefined): boolean => !!error?.code && error.code !== UNNAMED;
+/** A page with 200 in the place of the answer. */
+const notAnAnswer = (status: number) => new ApiError(status, UNNAMED, undefined, undefined, "not an answer");
 
 /** What the session module does when a request learns that this tab's session is over, or that the browser is on another one. */
 export interface SessionWatch {
@@ -129,7 +134,7 @@ async function request(path: string, opts: CallOptions, accept: string, again = 
   if (sentFor !== null && sentFor === current) {
     const replaced = res.status === 409 && err.reason === "session_changed" && !isSupportId(named);
     // A mistyped code (setting up the authenticator app in My account) is a 401 too, and the session is still there.
-    const over = res.status === 401 && !MISTYPED.has(err.reason ?? "");
+    const over = res.status === 401 && saidByServer(err) && !MISTYPED.has(err.reason ?? "");
     if (over || replaced) {
       // Refused before the server did anything. For the session this tab has since moved from: once more, on the one it is on.
       if (named !== current.id) return request(path, opts, accept);
@@ -196,21 +201,19 @@ export function wasLeft(id: string | null): "now" | "over" | false {
   keepLeft([]);
   return id === null && "over";
 }
-/** Of a 401, 403 or 404: the server's own refusal, which names its error, and not a page in the place of its answer (a proxy's, a firewall's). */
-export const saidByServer = (err: ApiError): boolean => err.code !== UNNAMED;
 /**
  * Asks the server to end it: "ended" (204, or over already: 401), "gone" when it names another one, in this browser by
  * now (409), or false: everything else says nothing of the session, whatever its status, and it is asked again.
- * `repeated`: asked again in the background; the cookie then stays as it is (it opens nothing any more), since a late
- * answer that cleared it would take the session of whoever signed in meanwhile.
+ * The cookie stays as it is (it opens nothing any more): a late answer that cleared it would take the session of whoever
+ * signed in meanwhile.
  */
-export async function endLeft(id: string, repeated = false): Promise<"ended" | "gone" | false> {
-  const headers = { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id, ...(repeated ? { [KEEP_COOKIE_HEADER]: "1" } : {}) };
+export async function endLeft(id: string): Promise<"ended" | "gone" | false> {
+  const headers = { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: id, [KEEP_COOKIE_HEADER]: "1" };
   const res = await fetch("/v1/admin/logout", { method: "POST", headers, credentials: "same-origin", keepalive: true }).catch(() => null);
   const body: unknown = res && res.status !== 204 ? await res.json().catch(() => null) : null;
   const error = (body as { error?: { code?: string; details?: { session?: ConsoleSessionInfo } } } | null)?.error;
   const now = error?.details?.session?.id;
-  const ended = res?.status === 204 || (res?.status === 401 && !!error?.code);
+  const ended = res?.status === 204 || (res?.status === 401 && saidByServer(error));
   if (!ended && !(res?.status === 409 && now !== undefined && now !== id)) return false;
   keepLeft(leftIds().filter((other) => other !== id));
   return ended ? "ended" : "gone";
@@ -218,19 +221,19 @@ export async function endLeft(id: string, repeated = false): Promise<"ended" | "
 /** Ends the session this tab is on. Anything but the server's 204 is an error, a page answered in its place (200) included. */
 export async function endThis(): Promise<void> {
   const res = await request("/v1/admin/logout", { method: "POST" }, "application/json");
-  if (res.status !== 204) throw new ApiError(res.status, UNNAMED, undefined, undefined, "not an answer");
+  if (res.status !== 204) throw notAnAnswer(res.status);
 }
 
 /** Ends the browser's session of this public id, even as the page leaves (the server lets this call through for whoever it does not serve); asked again until the server answers. */
 export function endSession(id: string): void {
   leaveSession(id);
   let wait = 2_000;
-  const ask = async (repeated = false) => {
-    if (await endLeft(id, repeated)) return;
+  const ask = async () => {
+    if (await endLeft(id)) return;
     const again = () => {
       clearTimeout(timer);
       removeEventListener("online", again);
-      void ask(true);
+      void ask();
     };
     const timer = setTimeout(again, wait);
     wait = Math.min(wait * 2, 60_000);
@@ -244,6 +247,13 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   // 202 answers carry what was started (a sync's source, an eval run): only 204 has no body.
   if (res.status === 204) return undefined as T;
   return (await res.json().catch(() => null)) as T;
+}
+
+/** Who is signed in: on this tab's session, or on another one (`session`). A page in the place of the answer is nobody. */
+export async function whoIs(session?: string): Promise<Me> {
+  const me = await api<Me | null>("/v1/admin/me", { session });
+  if (!me?.id) throw notAnAnswer(200);
+  return me;
 }
 
 /**

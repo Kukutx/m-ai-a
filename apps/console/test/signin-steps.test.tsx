@@ -596,6 +596,19 @@ describe("an answer that comes late", () => {
     expect(endedSessions()).toEqual([SESSION.id]);
   });
 
+  it("over the recovery codes, a page with 401 in the place of who the session's is says so where the person is: the session is not over", async () => {
+    let inFront = true;
+    await toCodeStep({ "/auth/second-factor": () => json(CODES), "/v1/admin/me": () => (inFront ? new Response("<h1>Not here</h1>", { status: 401 }) : json({ tenantId: "ten_1", type: "user", id: "usr_1", role: "owner" })) });
+    fireEvent.click(await screen.findByRole("checkbox", { name: "I have saved them" }));
+    await press("Continue");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect([sessionId(), endedSessions()]).toEqual([null, []]);
+    inFront = false;
+    await press("Continue");
+    await waitFor(() => expect(sessionId()).toBe(SESSION.id));
+  });
+
   it("over the page that says how many recovery codes are left, a session that is over leads back to the sign-in", async () => {
     await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION, recoveryCodesLeft: 3 }), "/v1/admin/me": () => refused(401, "session_ended") });
     await press("Continue");
@@ -645,6 +658,16 @@ describe("the first step", () => {
     await waitFor(() => expect(document.activeElement).toBe(key));
     expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
     expect(calls.find((c) => c.path === "/auth/console-session/key")?.body).toEqual({ key: "ga_admin_wrong" });
+  });
+
+  it("does not call an admin key wrong when a page with 401 came in the place of the server's answer", async () => {
+    server({ "/auth/console-session/key": () => new Response("<h1>Not here</h1>", { status: 401 }) });
+    signIn();
+    const key = await screen.findByLabelText("Admin key");
+    key.closest("details")!.open = true;
+    fireEvent.change(key, { target: { value: "ga_admin_right" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with key" }));
+    expect((await screen.findByRole("alert")).textContent).not.toMatch(/wrong or has been revoked/);
   });
 
   it("offers the organizations one password opens, to choose by name", async () => {

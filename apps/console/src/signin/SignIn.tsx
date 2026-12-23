@@ -14,7 +14,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { dateWithTime } from "@m-ai-a/ui/lib/moment";
 import { AlertCircle } from "lucide-react";
-import { ApiError, api, endSession, signInCall } from "../session/api";
+import { ApiError, api, endSession, saidByServer, signInCall } from "../session/api";
 import { useSession } from "../session/session";
 import { typedHere, watchTyping } from "../session/typed";
 import { codeUsed } from "../shell/codes";
@@ -129,7 +129,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
    */
   const enterAfterCodes = (answer: Done) =>
     enter(answer.session!).catch(async (err: unknown) => {
-      if (!(err instanceof ApiError && (err.status === 401 || err.status === 409))) throw err;
+      if (!(err instanceof ApiError && (err.status === 401 || err.status === 409) && saidByServer(err))) throw err;
       waiting.current = null; // it is over already
       restart();
       if (!kept) await session.retry();
@@ -383,7 +383,7 @@ function FirstStep({
           await (live() ? onKey : onKeyLeft)(session);
         },
         (err) => {
-          if (!(err instanceof ApiError && err.status === 401)) return false;
+          if (!(err instanceof ApiError && err.status === 401 && saidByServer(err))) return false;
           key.setError(t("This key is wrong or has been revoked. Check it, or ask your administrator for a new one."));
           return true;
         },

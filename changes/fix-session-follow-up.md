@@ -18,8 +18,9 @@
   session ends by itself: it is to be asked for again after signing in.
 - **Provider console: a customer's page is gone once its support session is over.** The tab says why it ended on a page of
   its own, without the customer's data behind it or the customer's name in its title. What was typed there and not saved
-  goes with it, since nobody could save it any more. When the operator's own sign-in expired or was ended elsewhere, the
-  tab covers the page and says until when it waits (as long as any covered page) before it goes.
+  goes with it, since nobody could save it any more. When it ended with the operator's own
+  sign-in, the tab says that. When the operator's own sign-in expired or was ended elsewhere, the tab covers the page and
+  says until when it waits (as long as any covered page) before it goes.
 - **Both consoles: under «Sign in again» the page is not printed.**
 - **Classic console: opened while the server is busy, it stays signed in.** It says that the server is not answering yet
   and goes on by itself, with *Back to sign-in* beside it; before, the tab lost its sign-in. A server that takes the
@@ -27,7 +28,11 @@
   minute, once in a tab nobody sees) and not before the time the server names (`Retry-After`); looked at, it asks at once.
   *Back to sign-in* is a sign-out: until the server has confirmed it, the page says that this browser may still be signed
   in, and signs it out as soon as it can. It ends the session of that tab and no other, stops this browser's alerts, and
-  says after three minutes whom to tell and what to do before leaving the computer.
+  says after three minutes whom to tell and what to do before leaving the computer. When the browser may be signed in to
+  the new console all the same, the sign-in page names and links it (`/console/`).
+- **Both consoles: a page in the place of the server's answer ends nobody's sign-in**, also while somebody works: a `401`
+  or `403` counts only when it carries the server's own error code. So it is for a customer's tab of the provider console,
+  and right after a right password, a recovery code or an admin key.
 - **Classic console: a sign-in that is refused after the right password** says «This sign-in has expired. Start again.»
   instead of «error 401», and the text of the page that waits is read out by screen readers.
 - **Provider console: a customer's tab is not lost in the moment between two sign-ins of the same operator.** What it asks

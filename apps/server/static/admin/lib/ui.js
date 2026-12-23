@@ -4,7 +4,7 @@ import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, PRODUCT_MARK, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { retryAfter } from "./busy.js";
-import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, saidByServer, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
@@ -260,10 +260,11 @@ const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
 const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
 
 /**
- * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
- * app typed while signed in (My account): that one is about the code, and its message goes beside the field.
+ * Whether an answer says the sign-in is no longer accepted: a 401 of the server's own, but for one that refuses the code
+ * of an authenticator app typed while signed in (My account): that one is about the code, and its message goes beside the
+ * field.
  */
-const signInRefused = (res, data) => res.status === 401 && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
+const signInRefused = (res, data) => res.status === 401 && saidByServer(data?.error) && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
 
 let confirmAgain = null;
 /**

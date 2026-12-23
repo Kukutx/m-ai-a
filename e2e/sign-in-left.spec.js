@@ -748,6 +748,34 @@ test("a sign-in that ended, while the ways to sign in cannot be read: the sign-i
   await expect(page.locator('.login input[name="adminKey"]')).toBeVisible();
 });
 
+test("without the new console, a tab that may have been on the browser's session says so and names no page that is not there", async ({ page }) => {
+  await open(page);
+  // As a tab kept it while the new console was on.
+  await page.evaluate(() => sessionStorage.setItem("m-ai-a-admin-cookie", "1"));
+  allowConsoleError(page, /status of (404|503) /);
+  await page.route("**/auth/methods", (route) => route.fulfill({ status: 503, contentType: "text/html", body: "<h1>busy</h1>" }));
+  await page.reload();
+  await page.getByRole("button", { name: "Back to sign-in" }).click({ timeout: 20_000 });
+  const notice = page.locator(".login .notice.warn");
+  await expect(notice).toHaveText("This browser may still be signed in. Before you leave this computer, open the console again and, if it opens, sign out.");
+  await expect(notice.getByRole("link")).toHaveCount(0);
+  expect((await page.request.get("/console/")).status()).toBe(404);
+});
+
+for (const status of [401, 403])
+  test(`a page with ${status} in the place of whose a right sign-in is: it waits as for a busy server, and goes on`, async ({ page, request, baseURL }) => {
+    const who = await person(request, baseURL);
+    await open(page);
+    allowConsoleError(page, new RegExp(`status of ${status} `));
+    let inFront = true;
+    await page.route("**/v1/admin/me", (route) => (inFront ? route.fulfill({ status, contentType: "text/html", body: "<h1>Not here</h1>" }) : route.fallback()));
+    await signIn(page, who);
+    await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".login .notice.error")).toHaveCount(0);
+    inFront = false;
+    await expect(named(page)).toHaveText(who.name, { timeout: 15_000 });
+  });
+
 test("a page with 403 in the place of who is signed in ends no sign-in: the console opened waits, and goes on", async ({ page, request, baseURL }) => {
   const who = await person(request, baseURL);
   await open(page);

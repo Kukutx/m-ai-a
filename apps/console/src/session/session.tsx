@@ -28,7 +28,7 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ConsoleSessionInfo, ConsoleSessionProbe, Me } from "@m-ai-a/protocol";
-import { abortDownloads, api, ApiError, endLeft, endThis, isSupportId, leaveSession, runOn, saidByServer, sessionId, wasLeft, watchSession } from "./api";
+import { abortDownloads, api, ApiError, endLeft, endThis, isSupportId, leaveSession, runOn, saidByServer, sessionId, wasLeft, watchSession, whoIs } from "./api";
 import { typedHere, watchDialogs } from "./typed";
 
 export type SessionState =
@@ -36,9 +36,10 @@ export type SessionState =
   | { status: "loading"; failed?: "open" | "two-sessions" | "sign-out" }
   /**
    * `ended`: a session was there and ended. `support`: this tab was inside a customer's console, and is no longer.
-   * `replaced` (a support session's end): someone signed in again in this browser since it was entered.
+   * `replaced` (a support session's end): someone signed in again in this browser since it was entered. `withOwn`: the
+   * operator's own sign-in ended, and it with that.
    */
-  | { status: "signed-out"; ended: boolean; support?: boolean; replaced?: boolean }
+  | { status: "signed-out"; ended: boolean; support?: boolean; replaced?: boolean; withOwn?: boolean }
   | { status: "signed-in"; me: Me; expired?: boolean };
 
 interface SessionApi {
@@ -106,12 +107,15 @@ const supportTab = {
   },
 };
 /** The browser's session now; null without one, or without an answer. */
-const browserSession = (): Promise<ConsoleSessionInfo | null> => api<ConsoleSessionProbe>("/auth/console-session").then((r) => r.session, () => null);
+const browserSession = (): Promise<ConsoleSessionInfo | null> => api<ConsoleSessionProbe | null>("/auth/console-session").then((r) => r?.session ?? null, () => null);
 /** Whether someone signed in again in this browser since `from`: the server gives one answer for every support session that is over. */
 const replacedSince = async (from: string | null): Promise<boolean> => {
   const now = from === null ? null : await browserSession();
   return now !== null && now.id !== from;
 };
+
+/** The server itself refuses the support session this tab asks for: it is over. */
+const refusedInside = (err: unknown): err is ApiError => err instanceof ApiError && (err.status === 401 || err.status === 403) && saidByServer(err);
 
 /** An open console says so this often, so its session ends after the last tab closed, not while someone reads. */
 const KEEP_ALIVE_MS = 4 * 60_000;
@@ -212,13 +216,13 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     [forget, setState],
   );
 
-  /** The support session this tab is on is over: nobody goes on in the customer's pages, so nothing of them stays. */
-  const supportOver = React.useCallback(() => {
+  /** The support session this tab is on is over: nobody goes on in the customer's pages, so nothing of them stays. `withOwn`: with the operator's own. */
+  const supportOver = React.useCallback((withOwn = false) => {
     const from = supportTab.from();
     supportTab.forget();
     moves.current++;
     runOn(null);
-    const over: SessionState = { status: "signed-out", ended: true, support: true };
+    const over: SessionState = { status: "signed-out", ended: true, support: true, ...(withOwn ? { withOwn } : {}) };
     setState(over);
     void forget();
     // Why, once the server says.
@@ -230,7 +234,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     async (id: string, minutes: number, wanted: () => boolean = () => true): Promise<boolean> => {
       const move = ++moves.current;
       // A session refused here is a failed sign-in, not an ended session: it is named with this check only.
-      const me = await api<Me>("/v1/admin/me", { session: id });
+      const me = await whoIs(id);
       if (move !== moves.current || !wanted()) return false;
       runOn(id);
       setIdleMinutes(minutes);
@@ -270,7 +274,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       if (left === "over") others.current?.postMessage("out");
       if (left === "now") {
         // Left before, and the server was not told: ended now, never opened for whoever is here.
-        const over = await endLeft(session!.id, true);
+        const over = await endLeft(session!.id);
         // The tabs still open on it hear of it as of any sign-out.
         if (over === "ended") others.current?.postMessage("out");
         missed.current = false;
@@ -319,7 +323,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       const heard = outs.current;
       const inside = await take(name, 0, () => outs.current === heard);
       // The operator signed out in another tab meanwhile: it ended with their session.
-      if (outs.current !== heard) throw new ApiError(401, "unauthorized", undefined, undefined, "signed out");
+      if (outs.current !== heard) throw new ApiError(401, "unauthorized", "session_ended", undefined, "signed out");
       if (!inside) return;
       supportTab.keep(name);
       const from = await browserSession();
@@ -340,11 +344,11 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     try {
       await enterSupport(name);
     } catch (err) {
-      if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) return setState({ status: "loading", failed: "open" });
+      if (!refusedInside(err)) return setState({ status: "loading", failed: "open" });
       // The name stays until it is known: without it, a sign-in in another tab meanwhile would open that person's console here.
       const replaced = await replacedSince(supportTab.from());
       supportTab.forget();
-      return setState({ status: "signed-out", ended: true, support: true, ...(replaced ? { replaced } : {}) });
+      return setState({ status: "signed-out", ended: true, support: true, ...(replaced ? { replaced } : {}), ...(err.status === 401 && err.reason !== "support_ended" ? { withOwn: true } : {}) });
     }
   }, [enterSupport, find, setState]);
 
@@ -363,21 +367,21 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       const own = await browserSession();
       if (own && supportTab.name() === name) enteredFrom(own);
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403) && now.current === over) supportOver();
+      if (refusedInside(err) && now.current === over) supportOver(true);
     }
   }, [enteredFrom, supportOver, take]);
 
   /**
    * This tab's session is over: its pages stay as they were, under a sign-in. A support session's go with it, but stay
    * covered for a while, and its name kept, when the operator's own is over (`between`, see SessionWatch): whether they are
-   * signing in again cannot be told from a session that expired or was ended elsewhere.
+   * signing in again cannot be told from a session that expired or was ended elsewhere. `withOwn`: see `supportOver`.
    */
   const ended = React.useCallback(
-    (between = false) => {
+    (between = false, withOwn = false) => {
       const s = now.current;
       if (leaving.current || s.status !== "signed-in") return;
       const support = s.me.type === "support";
-      if (support && !between) return supportOver();
+      if (support && !between) return supportOver(withOwn);
       if (s.expired) return;
       moves.current++;
       runOn(null);
@@ -394,7 +398,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   /** Someone signed in in another tab: asks whether this tab's support session went on with them, and from which sign-in. */
   const stillInside = React.useCallback(async () => {
     const name = supportTab.name();
-    await api<Me>("/v1/admin/me");
+    await whoIs();
     const from = await browserSession();
     if (from && name !== null && supportTab.name() === name) enteredFrom(from);
     // Refused, the session watch has ended it; without an answer, the next request tells.
@@ -410,7 +414,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
           // (their sites may have changed).
           const move = ++moves.current;
           setIdleMinutes(session.idleMinutes);
-          void api<Me>("/v1/admin/me", { session: session.id }).then(
+          void whoIs(session.id).then(
             (me) => {
               if (move !== moves.current) return;
               setState({ status: "signed-in", me });
@@ -450,7 +454,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       if (data === "out") outs.current++;
       if (s.status === "signed-in" && s.me.type === "support") {
         // The operator's own session ended, and the support sessions opened from it with it.
-        if (data === "out") return ended();
+        if (data === "out") return ended(false, true);
         // It was replaced: by the same operator's this tab goes on, by anyone else's it is over (the refusal says so).
         void (s.expired ? backInside() : stillInside().catch(() => undefined));
         return;
@@ -496,7 +500,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     const check = () => {
       const s = now.current;
       if (s.status !== "signed-in" || Date.now() < keptUntil + (isHeld() ? TYPING_MS : 0)) return;
-      if (s.me.type === "support") return supportOver();
+      if (s.me.type === "support") return supportOver(true);
       // Who signed in meanwhile, if anybody did, goes on here.
       missed.current = true;
       void leaveTo({ status: "signed-out", ended: true }).then(goOnWithThem);

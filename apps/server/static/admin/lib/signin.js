@@ -5,7 +5,7 @@ import { brandName, currentBrand, signInTexts } from "./brand.js";
 import { fetchRead, nextAsk, retryAfter } from "./busy.js";
 import { tx } from "./i18n.js";
 import { render } from "./nav.js";
-import { fetchOnce } from "./session.js";
+import { fetchOnce, saidByServer } from "./session.js";
 import { ApiError, KEY, announce, authHeaders, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar. */
@@ -31,15 +31,15 @@ async function whoseIs(credential) {
   if (!res.ok) throw Object.assign(new ApiError(res.status, data), { retryAfter: retryAfter(res) });
   return data ?? unreachable();
 }
-/** A failure that says nothing against the credential: the server is busy, starts again or is out of reach. */
-const passing = (err) => err instanceof ApiError && (err.status === 0 || err.status === 429 || err.status >= 500);
+/** A failure that says nothing against the credential: the server is busy, starts again or is out of reach, or a page came in the place of its answer. */
+const passing = (err) => err instanceof ApiError && (err.status === 0 || err.status === 429 || err.status >= 500 || !saidByServer(err));
 /** How often whose it is is asked again of a busy server (nextAsk), and how long a right sign-in waits. */
 const TRIES = 3;
 const PATIENCE_MS = 120_000;
 /** The page says that it waits by now, also while the first request is still without an answer. */
 const SAID_MS = 5000;
 /** The server itself refuses the sign-in; everything else (a busy server, one out of reach, a proxy's page) says nothing about it. */
-export const refusedSignIn = (err) => err instanceof ApiError && (err.status === 401 || err.status === 403) && !!err.code;
+export const refusedSignIn = (err) => err instanceof ApiError && (err.status === 401 || err.status === 403) && saidByServer(err);
 
 /** The tab goes on with this session. */
 function takeSession(token) {
@@ -269,7 +269,7 @@ function passwordField(label, input, hint, describedBy) {
 }
 
 /** A translated sentence with elements in place of {0}, {1}… (an address in bold, say). */
-function sentence(text, ...parts) {
+export function sentence(text, ...parts) {
   return text.split(/\{(\d)\}/).map((piece, i) => (i % 2 ? parts[Number(piece)] : piece)).filter((piece) => piece !== "");
 }
 const strong = (text) => h("strong", { dir: "auto", text });

@@ -6,6 +6,9 @@
  * survives a reload and ends as every other session; an operator who signs in to the classic console is taken into the new
  * one with that sign-in, and nobody else is; and an operator and a support session use the new console.
  */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PlatformRole } from "@m-ai-a/protocol";
 import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -601,6 +604,22 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     } finally {
       await open.close();
     }
+  });
+
+  it("the classic console's page says that /console/ is there exactly where it is", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "console-next-"));
+    const seen: Record<string, [boolean, number]> = {};
+    for (const [name, preview, file] of [["platform, not built", "platform", false], ["off", "false", true], ["platform", "platform", true], ["true", "true", true]] as const) {
+      if (file) writeFileSync(join(dir, "index.html"), '<!doctype html><html lang="en"></html>');
+      const app = await consoleApp(DB!, { CONSOLE_PREVIEW: preview, SERVE_CONSOLE: "true", CONSOLE_NEXT_DIST_DIR: dir }, { keepSchema: true });
+      try {
+        const classic = await (await app.app.request("/admin/")).text();
+        seen[name] = [/<html\b[^>]* data-new-console=""/.test(classic), (await app.app.request("/console/")).status];
+      } finally {
+        await app.close();
+      }
+    }
+    expect(seen).toEqual({ "platform, not built": [false, 404], off: [false, 404], platform: [true, 200], true: [true, 200] });
   });
 
   it("changes nothing where the new console is off, or cannot sign in (production on plain http)", async () => {
