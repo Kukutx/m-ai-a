@@ -9,6 +9,7 @@ import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js"
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
 import { cardColumns } from "../lib/columns.js";
+import { besideTitle, filterPanel } from "../lib/filters.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
@@ -40,12 +41,17 @@ export async function insights(main) {
       hint ? (hint instanceof Node ? hint : h("p", { class: "muted small", text: hint })) : null,
       rows.length ? h("table", { class: "stacked" }, head, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
     );
+  // On a phone the two filters are behind «Filters», at the end of the title's line: the period has the row to itself.
+  const selects = sourceSelects(src, f, go, { channels: true });
+  const filtersBox = h("div", { class: "filter-panel" }, ...selects);
+  const filtersControl = filterPanel(filtersBox, { page: "insights", count: [f.site, f.assistant].filter(Boolean).length });
+  if (selects.length) besideTitle(main, filtersControl.button);
   main.append(...present(
     h(
       "div",
       { class: "row filters source-filters", style: "margin-bottom:12px" },
       periodPick(days, (d) => go({ days: d })).el,
-      ...sourceSelects(src, f, go, { channels: true }),
+      filtersBox,
     ),
     h(
       "div",
@@ -88,6 +94,7 @@ export async function insights(main) {
   ));
   // Two columns at most: these lists have a question and its actions in a row.
   cardColumns(main, { most: 2 });
+  filtersControl.listen();
 }
 
 /** In place of the lists that quote visitors: why they are not shown, and the figures that stay. */

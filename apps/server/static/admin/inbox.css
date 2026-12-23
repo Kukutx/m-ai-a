@@ -2,6 +2,8 @@
    Calm: what needs a person now stands out, everything else is quiet. Colours come from admin.css's tokens. */
 .page.ib-page{max-width:none}
 .ib-page .page-head{margin-bottom:12px}
+/* On a phone the first control starts where every page's does. */
+@media (max-width:760px){.ib-page .page-head{margin-bottom:var(--space-4)}}
 main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
 /* The line about a newer console (admin.css .update) above the Inbox, whose title has no space of its own above it. */
 main:has(>.page.ib-page:not(.pending))>.update-slot{max-width:none;padding-bottom:var(--space-3)}
@@ -595,6 +597,12 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
   .ib-composer>.ib-tools{grid-column:2;flex-wrap:nowrap}
   .ib-composer .ib-hint,.ib-composer .ib-tool-text{display:none}
 }
+/* A phone with its keyboard open: in use, the box has the row to itself and its tools the one under it. */
+@media (max-width:480px) and (max-height:500px){
+  .ib-composer>.ib-tools{border-top-color:transparent}
+  .ib-composer:has(>.ib-input:is(:focus,:not(:placeholder-shown)))>.ib-input{grid-column:1/-1}
+  .ib-composer:has(>.ib-input:is(:focus,:not(:placeholder-shown)))>.ib-tools{justify-self:end}
+}
 /* A narrow reply box keeps its actions and Send on one row, without the shortcut beside it. */
 @container (max-width:34rem){.ib-hint{display:none}.ib-tools>[type=submit]{margin-left:auto}}
 @media (max-width:640px){
@@ -632,6 +640,15 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-offer-note:empty{display:none}
 @media (hover:none),(max-width:760px){.ib-alerts-offer>.btn{min-height:44px}.ib-alerts-offer>.ib-x{width:44px;height:44px}}
 @media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px}}
+/* The struck bell beside the offer of alerts asked the same thing twice on a phone's first lines. */
+@media (max-width:760px){
+  .ib-listhead:has(>.ib-alerts-offer:not([hidden])) .ib-bell{display:none}
+  /* «Select» as an icon has the bell's place meanwhile; «Filters» open shows a ground as wide as its words, as on every page. */
+  .ib-listtitle>.ib-filters-btn{justify-self:end}
+}
+@media (max-width:760px) and (hover:none) and (width<28rem){
+  .ib-listhead:has(>.ib-alerts-offer:not([hidden])) .ib-listtitle>.ib-pick{justify-self:end;margin-inline-end:-13px}
+}
 
 /* Available or away for visitors (1.0.55, lib/presence.js): a switch first in the rail's foot, green while available;
    while away, one line on what that means. The checkbox drawn as a switch: the track in the muted text colour (3:1 and

@@ -169,8 +169,12 @@ const NO_CONTROL: Record<string, string> = {
  */
 const RECORDS_OF_CALLS = new Set(["audit_log"]);
 
+/** The key each side's visitor asked their question with: the same, so B's conversation has a question by the key A names. */
+const QUESTION_KEY = "question-of-the-visitor";
+
 /** Bodies for routes whose schema the generator cannot fill. */
 const BODY: Record<string, unknown> = {
+  "POST /v1/conversations/{id}/runs/cancel": { idempotencyKey: QUESTION_KEY },
   "POST /v1/conversations/{id}/handoff/contact": { email: "visitor@example.com" },
   "POST /v1/admin/widgets/{id}/channel/simulate": { from: "+390000000001", text: "Hello" },
 };
@@ -383,7 +387,7 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     ids.attachment = made("att");
     await c.sql`INSERT INTO attachments (id, tenant_id, conversation_id, media_type, name, size, data)
       VALUES (${ids.attachment}, ${tenantId}, ${ids.conversation}, 'image/png', ${`dot-${M}.png`}, ${PNG.byteLength}, ${Buffer.from(PNG)})`;
-    const asked = await send(side, "visitor", "POST", `/v1/conversations/${ids.conversation}/runs`, { body: { content: `When does the office ${M} open?` } });
+    const asked = await send(side, "visitor", "POST", `/v1/conversations/${ids.conversation}/runs`, { body: { content: `When does the office ${M} open?`, idempotencyKey: QUESTION_KEY } });
     expect([200, 201, 202], asked.text).toContain(asked.status);
     const run = JSON.parse(asked.text);
     ids.run = run.runId ?? run.run?.id ?? run.id;

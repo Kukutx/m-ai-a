@@ -452,7 +452,7 @@ export function robotsAllow(robots: string, path: string): boolean {
   let inGroupHeader = false;
   for (const raw of robots.split(/\r?\n/)) {
     const line = raw.replace(/#.*/, "").trim();
-    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(line);
+    const m = /^([a-z-]+)\s*:\s*(?!\s)(.*)$/i.exec(line);
     if (!m) continue;
     const field = m[1]!.toLowerCase();
     const value = m[2]!.trim();

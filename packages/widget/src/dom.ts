@@ -203,6 +203,46 @@ export const DOTS = "<i></i><i></i><i></i>";
 /** A view's loading indicator. */
 export const loading = (): HTMLElement => h("div", { class: "ga-status ga-loading" }, h("span", { class: "ga-dots", html: DOTS }));
 
+/**
+ * How much the host page enlarges the chat with CSS `zoom` (1 also where the browser does not say). Boxes measured on
+ * screen (getBoundingClientRect, the window) are in the page's pixels: divided by it they are in the chat's own.
+ */
+export const zoomOf = (el: Element): number => (el as { currentCSSZoom?: number }).currentCSSZoom || 1;
+
+/** How far `el` starts below the top of the box `b`, as a scroll position of `b`. */
+export const topIn = (b: Element, el: Element): number => (el.getBoundingClientRect().top - b.getBoundingClientRect().top) / zoomOf(b) + b.scrollTop;
+
+/** Puts a box at `top` at once, not with the conversation's smooth scrolling. */
+export function scrollAt(b: HTMLElement, top: number) {
+  // scrollTop with the style, not scrollTo({ behavior: "instant" }): browsers before 2023 refuse that value with a TypeError.
+  const smooth = b.style.scrollBehavior;
+  b.style.scrollBehavior = "auto";
+  b.scrollTop = top;
+  b.style.scrollBehavior = smooth;
+}
+
+/**
+ * Makes `old` read as `now`, leaving in place every part that did not change, also the start of a text that grew (1.0.58): a
+ * selection in an answer still being written stays. Takes `now`'s parts.
+ */
+export function patch(old: Element, now: Element) {
+  const had = [...old.childNodes];
+  const next = [...now.childNodes];
+  next.forEach((n, i) => {
+    const o = had[i];
+    if (!o) old.append(n);
+    else if (o.isEqualNode(n)) return;
+    else if (o instanceof Text && n instanceof Text) {
+      let same = 0;
+      while (same < o.length && o.data[same] === n.data[same]) same++;
+      o.replaceData(same, o.length - same, n.data.slice(same));
+    }
+    else if (o instanceof Element && n instanceof Element && o.cloneNode().isEqualNode(n.cloneNode())) patch(o, n);
+    else o.replaceWith(n);
+  });
+  for (const o of had.slice(next.length)) o.remove();
+}
+
 /** A button's name, also shown as its tooltip. */
 export function label(b: HTMLElement, text: string) {
   b.setAttribute("aria-label", text);
