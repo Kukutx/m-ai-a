@@ -179,6 +179,34 @@ describe("a reply's text without the visitor's personal data", () => {
     for (const marked of ["a\u200b.b\u200b@\u200bc.e\u200b", "@\u200b", `${"a\u200b".repeat(90)}@${"b\u200b.".repeat(80)} `]) expect(ratio(marked, "a.b@c.example ")).toBeLessThan(12);
   }, 120_000);
 
+  it("compares a number in pairs that stands beside hours or a date, on both sides", () => {
+    for (const [near, number, kept] of [
+      ["0776 69 25 19 9.00-12.30", "0776 692519", " 9.00-12.30"],
+      ["9.00-12.30 06 29 87 69 12", "0629876912", "9.00-12.30 "],
+      ["9.00-12.10 06 29 87 69 12", "0629876912", "9.00-12.10 "],
+      ["0776 69 25 19 01/02/2027", "0776 692519", " 01/02/2027"],
+    ] as const) {
+      const r = one(`Chiamiamo: ${near}.`, said(`Il mio telefono è ${number}`));
+      expect(r.masked, near).toEqual(["phone"]);
+      expect(r.text, near).toContain(kept);
+      expect(r.text, near).not.toMatch(/69 ?25|29 ?87/);
+      expect(one(`Chiamiamo il ${number}.`, said(`Il mio telefono: ${near}`)).text, near).toBe("Chiamiamo il [phone].");
+    }
+    for (const date of ["16/12/2026", "16-12-26", "16.12.2026", "2026-12-16", "16 12 2026", "2026 12 16", "12/2026"]) {
+      expect(one(`Il ${date}.`, said(`Il mio telefono è ${date.replace(/\D/g, "")}`)).masked, date).toEqual([]);
+    }
+    // What stands in a contact's phone field is a number, however it is written.
+    expect(compareRead(readTexts(["Chiamiamo lo 06.30 12.45."]), visitorOf([], ["06.30-12.45"])).texts[0]!.given).toHaveLength(1);
+  });
+
+  it("leaves the words before an address that begin as an IBAN does", () => {
+    const v = said("ab12.anna.rossi@example.org, IBAN IT60X0542811101000000123456");
+    expect(one("Scriviamo a ab12.anna.rossi@example.org.", v).text).toBe("Scriviamo a [email].");
+    for (const iban of ["IT60 X054 2811 1010 0000 0123 456", "IT60.X054.2811.1010.0000.0123.456", "IT60/X/05428/11101/000000123456", "IT60-X-05428-11101-000000123456"]) {
+      expect(one(`Bonifico su ${iban}.`, v).text, iban).toBe("Bonifico su [iban].");
+    }
+  });
+
   it("masks every address past MAX_COMPARED, also one the masking does not take for one", () => {
     const names = Array.from({ length: MAX_COMPARED + 1 }, (_, i) => `anna${"abcdefghijklmnopqrstuvwxyz"[i]}`);
     const r = one(names.map((n) => `${n} @ example.org`).join(", "), said("Buongiorno"));

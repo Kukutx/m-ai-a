@@ -131,12 +131,16 @@ const MIN_DIGITS = 6;
 /** The longest: a card number, a phone number with its prefix. */
 const MAX_DIGITS = 20;
 
-/** A date written with digits only ("16/12/2026", "2026-12-16", "12/2026"), as a contact's phone field may hold. */
+/**
+ * A date written with digits only ("16/12/2026", "2026-12-16", "12/2026"), as a contact's phone field may hold: the same
+ * mark twice, and between spaces a whole year ("16 12 2026"), as pairs of digits are a phone number's.
+ */
 function isDate(value: string): boolean {
   if (/^(0?[1-9]|1[0-2])[./-](19|20)\d\d$/.test(value)) return true;
-  const m = /^(\d{1,4})[./ -](\d{1,2})[./ -](\d{1,4})$/.exec(value);
+  const m = /^(\d{1,4})([./ -])(\d{1,2})\2(\d{1,4})$/.exec(value);
   if (!m) return false;
-  const [a, b, c] = [m[1]!, m[2]!, m[3]!];
+  const [a, b, c] = [m[1]!, m[3]!, m[4]!];
+  if (m[2] === " " && a.length !== 4 && c.length !== 4) return false;
   const year = (y: string) => y.length === 2 || (y.length === 4 && +y >= 1900 && +y <= 2100);
   const day = (d: string) => +d >= 1 && +d <= 31;
   const month = +b >= 1 && +b <= 12;
@@ -302,12 +306,14 @@ interface Read {
 }
 /** An IBAN written with dots or slashes between its groups ("IT60/X/05428/…"): spaces for redactPii, which checks it. */
 const IBAN_GROUPS = /\b[A-Z]{2}\d{2}(?:[./][A-Z0-9]{1,12}){2,8}\b/gi;
+/** Fewer digits than any IBAN has: such a match is something else, as an address ("ab12.anna.rossi@…"). */
+const IBAN_DIGITS = 10;
 
 function read(written: string): Read {
   const p = plain(written);
   const t = p.text;
   // The one call for the whole text: what it costs grows with the text.
-  const spans = piiSpans(t.replace(IBAN_GROUPS, (m) => m.replace(/[./]/g, " ")));
+  const spans = piiSpans(t.replace(IBAN_GROUPS, (m) => (digitsOf(m).length < IBAN_DIGITS ? m : m.replace(/[./]/g, " "))));
   const numbers = spans.filter(isNumber);
   const others = spans.filter((s) => !isNumber(s));
   const details: Detail[] = [];
@@ -415,7 +421,7 @@ function givenIn(details: readonly Detail[], texts: readonly Plain[], asDetail: 
         for (const n of numbersIn(p.text, row)) {
           for (const k of numberKeys(n.digits)) {
             for (const d of numbers.get(k) ?? []) {
-              if (given.has(d) || (d.hours && (hours ??= holdsHours(p.text.slice(row[0]!.start, row.at(-1)!.end))))) continue;
+              if (given.has(d) || (asDetail !== "no" && d.hours && (hours ??= holdsHours(p.text.slice(row[0]!.start, row.at(-1)!.end))))) continue;
               if (isGiven(d, p.text, n)) given.add(d);
             }
           }
