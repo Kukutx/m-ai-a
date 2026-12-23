@@ -117,7 +117,7 @@ export default {
         eraseNo: "Nu, păstrează",
         eraseKept: "Nu s-a șters nimic.",
         erased: "Gata: conversațiile dvs. din acest chat și contactul dvs. au fost șterse. Pentru a începe de la capăt, scrieți din nou.",
-        captionOnly: "Nu pot deschide încă atașamentele: răspund la textul pe care l-ați scris împreună cu ele.",
+        captionOnly: "Nu pot deschide încă atașamente sau mesaje vocale: răspund la ceea ce ați scris.",
         menu: "Opțiuni",
         privateOnly: "Pentru datele dumneavoastră, scrieți-mi într-un chat privat.",
       },
