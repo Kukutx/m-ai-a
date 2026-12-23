@@ -131,13 +131,16 @@ function quoteLists(ins, { list, question, act }) {
           // Corrected since (1.0.55): said, with the answer to open; else the button, which gives way to that mark once saved.
           d.corrected
             ? h("td", { class: "row" }, writtenMark(d.corrected, { corrected: true }))
-            : d.question && allowed("knowledge:write")
+            : // The rules of a conversation's replies (correctButton), by the server's facts: only an answer the assistant
+              // wrote, a starting point only when it cites the knowledge.
+              d.question && d.answered !== false && allowed("knowledge:write")
               ? h("td", { class: "row" }, act("edit", tx("Correct this answer"), () => verifyAnswerDialog({
                   question: maskedText(d.question),
-                  answer: withoutCitations(d.answer ?? ""),
+                  answer: d.cited === false ? "" : withoutCitations(d.answer ?? ""),
                   assistantId: d.assistantId ?? null,
                   fromVisitor: true,
                   origin: { messageId: d.messageId },
+                  conversationId: d.conversationId,
                   // Marked once the assistant that answered reads the answer, as the server will say.
                   onSaved: (w, { inUse }) => inUse && document.querySelector(`[data-rated="${CSS.escape(d.messageId)}"] td.row`)?.replaceChildren(writtenMark(w, { corrected: true })),
                 })))
