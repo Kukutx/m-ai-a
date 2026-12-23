@@ -2,7 +2,7 @@
 // handles a request is said, a request that comes in is shown, «/word» is held once and then sent as typed, and what
 // the review asked to keep tested is.
 import { randomBytes } from "node:crypto";
-import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const id = (prefix) => `${prefix}_E2EFIN${randomBytes(8).toString("hex").toUpperCase()}`;
@@ -94,8 +94,9 @@ test("«Prendi in carico» keeps the list where it was: the request keeps its ro
     expect(await titles(shown)).toEqual(before);
     await expect(shown.locator(".ib-list .ib-item.current .badge.ok")).toBeVisible();
     await expect(shown.locator('.ib-view[data-view="mine"] .ib-count')).toHaveText(String(mine + 1));
-    // Through a refresh of the list too.
-    await page.waitForTimeout(9000);
+    // Through the list read again too.
+    await readAgain(page);
+    await page.waitForTimeout(300);
     expect(await titles(shown)).toEqual(before);
     // Another request opened: the one taken leaves «In attesa».
     await shown.locator(".ib-list .ib-item").nth(2).locator(".ib-open").click();
@@ -403,8 +404,9 @@ test("bulk «Segna come risolta» leaves out a request that changed hands after 
     const shown = await inboxAt(page, `#/inbox?tab=active&site=${w.id}`);
     const row = (t) => shown.locator(".ib-list .ib-item").filter({ hasText: t });
     for (const t of ["Chiusa con l'altra", "Passata a un collega"]) await row(t).locator(".ib-check").check();
-    // Picked while an integration handled both; then a colleague takes the second over, and the list's refresh draws it.
+    // Picked while an integration handled both; then a colleague takes the second over, and the list read again draws it.
     await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[1]}`);
+    await readAgain(page);
     await expect(row("Passata a un collega").locator(".badge.ok")).toHaveText("Collega", { timeout: 20_000 });
     await expect(row("Passata a un collega").locator(".ib-check")).toBeChecked();
     await shown.locator(".ib-bulk").getByRole("button", { name: "Segna come risolta" }).click();

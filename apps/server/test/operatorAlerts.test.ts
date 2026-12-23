@@ -1511,12 +1511,14 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: "Grazie" } }), 201);
     const read = (res: Response, until: (e: { event: string; data: { kind?: string } | null }[]) => boolean, ms = 6000) => readEvents(res, until, ms);
     const ea = await read(sa, (e) => e.some((x) => x.data?.kind === "message"));
-    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string; messageId?: string });
+    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string; request: boolean; messageId?: string });
     expect(changes.every((c) => c.conversationId === r.id && c.widgetId === widgetId)).toBe(true);
     // The message by its id, as the alert by push names it; the other changes name none.
     const [thanks] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${r.id} AND content = 'Grazie'`;
     expect(changes.at(-1)).toMatchObject({ kind: "message", messageId: thanks!.id });
     expect(changes.slice(0, -1).filter((c) => "messageId" in c)).toEqual([]);
+    // Asked for and taken over: the requests changed (1.0.57); written in: only a message came.
+    expect(changes.map((c) => c.request)).toEqual([true, true, false]);
     expect(JSON.stringify(ea)).not.toContain("Grazie");
     // Bruno works on another site: told of a request there, never of the one on Anna's site; the stranger, in another
     // organization, of nothing.

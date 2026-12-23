@@ -586,6 +586,8 @@
 "No widgets yet.": "Ancora nessun widget.",
 "{0} new conversation in this list.": "{0} nuova conversazione in questo elenco.",
 "{0} new conversations in this list.": "{0} nuove conversazioni in questo elenco.",
+"{0} new conversation ↑": "{0} nuova conversazione ↑",
+"{0} new conversations ↑": "{0} nuove conversazioni ↑",
 "This conversation changed meanwhile: someone took it over, handed it back or resolved it.": "Nel frattempo questa conversazione è cambiata: qualcuno l'ha presa in carico, restituita all'assistente o segnata come risolta.",
 "Show the latest": "Mostra la versione aggiornata",
 "None (one request)": "Nessuna (una sola richiesta)",
