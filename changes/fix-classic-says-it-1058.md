@@ -23,6 +23,7 @@
   file over 20 MB, it is said under the field before anything is sent. The window can be closed while the files are read,
   also with the button at its foot, which did nothing then: a message says that the upload goes on, then how it went, and
   opens the results when a file was not read. When files were not read, or the upload failed, it stays until it is closed.
+- **New console: an upload to a source says its limits** before anything is sent, in the same words.
 - **Classic console: «Default» of a colour leaves nothing to save when nothing changed**, in the console's look and in the
   console frame, also after a colour picked and dropped.
 - **Classic console: a long e-mail address or organization name no longer widens the sign-in page on a phone**, in «Check

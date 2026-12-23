@@ -3,7 +3,7 @@
  * intervals and who may read them; why a sync failed (C08: the server's code, never its English sentence, which
  * stays under "Technical details"); why a file was not added or an API or a feed could not be read.
  */
-import type { KnowledgeSource, SourceSyncError } from "@m-ai-a/protocol";
+import { KNOWLEDGE_FILE_MAX_BYTES, KNOWLEDGE_UPLOAD_MAX_BYTES, KNOWLEDGE_UPLOAD_MAX_FILES, type KnowledgeSource, type SourceSyncError } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import { unparted } from "@m-ai-a/ui/lib/moment";
 import { isOne } from "../../words";
@@ -246,6 +246,17 @@ export function uploadProblem(t: I18n["t"], r: { code?: string | null; limit?: n
     default:
       return null;
   }
+}
+
+/** Why the files chosen cannot be sent in one upload, in the classic console's words (views/knowledge.js); undefined when they can. */
+export function filesProblem(t: I18n["t"], files: readonly File[], bytes: (n: number) => string): string | undefined {
+  if (files.length > KNOWLEDGE_UPLOAD_MAX_FILES) return t("At most {0} files at a time: {1} are chosen.", KNOWLEDGE_UPLOAD_MAX_FILES, files.length);
+  const large = files.filter((f) => f.size > KNOWLEDGE_FILE_MAX_BYTES).map((f) => f.name);
+  if (large.length) return t("Files over {0} are not accepted: {1}", bytes(KNOWLEDGE_FILE_MAX_BYTES), large.slice(0, 3).join(", ") + (large.length > 3 ? ", …" : ""));
+  const all = files.reduce((sum, f) => sum + f.size, 0);
+  // Rounded up: never «at most 100 MB: 100 MB are chosen».
+  const MB = 1024 * 1024;
+  return all > KNOWLEDGE_UPLOAD_MAX_BYTES ? t("At most {0} at a time: the files chosen are {1} in all.", bytes(KNOWLEDGE_UPLOAD_MAX_BYTES), bytes(Math.ceil(all / MB) * MB)) : undefined;
 }
 
 /** Why reading an API or a feed failed in a test (its code; `seconds`: the test's time limit); null for an unknown code. */

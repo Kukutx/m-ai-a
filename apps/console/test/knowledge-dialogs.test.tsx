@@ -158,6 +158,30 @@ describe("the other Knowledge forms", () => {
     expect(document.getElementById("search-no-sources")!.getAttribute("data-variant") ?? document.getElementById("search-no-sources")!.className).toMatch(/warning/);
   });
 
+  it("Upload says at once that the files chosen are too many or too large, and sends nothing", async () => {
+    api.mockResolvedValue({ results: [] });
+    show(<UploadDialog source={{ id: "src_1", name: "Help", type: "manual" } as unknown as KnowledgeSource} onClose={noop} onCloseAutoFocus={noop} />);
+    const files = await screen.findByLabelText("Files");
+    expect(described(files).join(" ")).toContain("at most 25 files and 100 MB at a time, up to 20 MB each.");
+    /** `n` files of `mb` megabytes, by their size only. */
+    const choose = (n: number, mb: number) => fireEvent.change(files, { target: { files: Array.from({ length: n }, (_, i) => Object.defineProperty(new File(["x"], `sheet-${i + 1}.txt`), "size", { value: mb * 1024 * 1024 })) } });
+    for (const [n, mb, said] of [
+      [26, 1, "At most 25 files at a time: 26 are chosen."],
+      [4, 21, "Files over 20 MB are not accepted: sheet-1.txt, sheet-2.txt, sheet-3.txt, …"],
+      [6, 18, "At most 100 MB at a time: the files chosen are 108 MB in all."],
+      [6, 16.7, "At most 100 MB at a time: the files chosen are 101 MB in all."],
+    ] as const) {
+      choose(n, mb);
+      await waitFor(() => expect(described(files)).toContain(said));
+      fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    }
+    expect(api).not.toHaveBeenCalled();
+    choose(5, 20);
+    await waitFor(() => expect(described(files).join(" ")).not.toMatch(/are chosen|in all|not accepted/));
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+  });
+
   it("«Used by» says why an assistant that already reads the answers cannot be cleared", async () => {
     api.mockImplementation(async (path: string) => {
       if (path === "/v1/admin/sources") return [{ id: "src_1", name: "FAQ", type: "answers" }];
