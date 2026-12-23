@@ -131,6 +131,12 @@ for (const screen of SCREENS) {
     // On no frame does the newest message go under the box, nor anything else move.
     expect(Math.min(...was.gap), said).toBeGreaterThanOrEqual(0);
     for (const what of ["gap", "bottom", ...(screen.width > 900 ? ["head"] : [])]) expect(spread(was[what]), `${what}: ${said}`).toBeLessThanOrEqual(1);
+    // An address longer than the box breaks in it: nothing is wider.
+    const wide = () => shown.locator(".ib-composer").evaluate((f) => [Math.round(f.getBoundingClientRect().width), document.scrollingElement.scrollWidth > innerWidth]);
+    const before = await wide();
+    await box.fill(`https://example.com/${"modulo-".repeat(60)}`);
+    expect(await wide()).toEqual(before);
+    expect((await inLines(box)).shows).toBeGreaterThan(1);
     // Emptied, it is as it was.
     await box.fill("");
     expect((await inLines(box)).shows).toBe(least);
