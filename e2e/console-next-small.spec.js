@@ -480,16 +480,17 @@ for (const [width, height, text] of [
       const words = [...range.getClientRects()].filter((r) => r.width > 5);
       const [box, icon] = [b.getBoundingClientRect(), b.querySelector("svg").getBoundingClientRect()];
       const name = b.querySelector(".wrap-anywhere");
-      const lines = Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight));
+      const at = name.getBoundingClientRect();
+      const lines = Math.round(at.height / parseFloat(getComputedStyle(name).lineHeight));
       const cut = [...b.querySelectorAll("*")].filter((e) => !e.closest(".sr-only") && getComputedStyle(e).overflowX === "hidden" && e.scrollWidth > e.clientWidth);
-      return { cut: cut.length, lines, over: Math.min(...words.map((r) => r.top)) - box.top, below: box.bottom - Math.max(...words.map((r) => r.bottom)), above: icon.top - box.top };
+      return { cut: cut.length, lines, air: [at.top - box.top, box.bottom - at.bottom], below: box.bottom - Math.max(...words.map((r) => r.bottom)), above: icon.top - box.top };
     });
     expect(seen.cut, "parts of the file's name out of sight").toBe(0);
     expect(seen.below, "px from its last line to the button's edge").toBeGreaterThan(2);
     expect(seen.above, "px from the button's edge to its icon, by the first line").toBeLessThan(text * 16);
     if (width < 400) expect(seen.lines).toBeGreaterThan(2);
     // From three lines on, as much room above and below as at the sides; a short name's button is as low as before.
-    if (seen.lines > 2) for (const px of [seen.over, seen.below]) expect(px, JSON.stringify(seen)).toBeGreaterThan(text * 9);
+    if (seen.lines > 2) for (const px of seen.air) expect(px, JSON.stringify(seen)).toBeGreaterThanOrEqual(text * 10);
     expect((await dialog.getByRole("button", { name: "Scarica orari.pdf" }).boundingBox()).height).toBeLessThan(text * 28 + 2);
   });
 
@@ -604,7 +605,8 @@ test("360 × 780, text at 125 %: a long name in a window's title, in its questio
   await expect(dialog).toHaveCount(0);
 
   await openAnswers(page);
-  await dialog.getByRole("button", { name: /^Elimina la risposta a / }).click();
+  await dialog.getByRole("button", { name: /^Altre azioni per / }).click();
+  await page.getByRole("menuitem", { name: "Elimina" }).click();
   await right(page.getByRole("dialog", { name: "Conferma l'operazione" }).locator("[data-slot=dialog-description]"), FILE);
 });
 

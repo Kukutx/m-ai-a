@@ -36,7 +36,7 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
   const { t, lang } = useI18n();
   const [failed, setFailed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  // A name of three lines or more has as much room above and below it as at its sides; CSS cannot count lines.
+  // CSS cannot count lines: a name of three or more says so to the button (`data-tall`).
   const words = React.useRef<HTMLSpanElement>(null);
   React.useLayoutEffect(() => {
     const el = words.current;
@@ -55,7 +55,6 @@ function FileButton({ path, attachment: a }: { path: string; attachment: Attachm
       variant="outline"
       size="sm"
       wrap
-      className="data-tall:py-2.5"
       disabled={busy}
       onClick={() => {
         setBusy(true);
