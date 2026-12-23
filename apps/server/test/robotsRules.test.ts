@@ -147,6 +147,19 @@ describe("robots.txt rules", () => {
     expect(elapsed(() => expect(robotsAllows(full, path)).toBe(true))).toBeLessThan(5000);
   });
 
+  it("are read in linear time from lines with long runs of spaces", () => {
+    // About a millisecond here: the limit leaves room for a slower machine.
+    const spaces = " ".repeat(128 * 1024);
+    let read: Robots | undefined;
+    expect(
+      elapsed(() => {
+        read = parseRobots(`User-agent: *\nDisallow:${spaces}/a\u2028b\nDisallow${spaces}:${spaces}/private\nAllow:${spaces}/private/aperta${spaces}\n`);
+      }),
+    ).toBeLessThan(2000);
+    // A line with a line separator inside is no rule.
+    expect(read).toEqual({ allow: ["/private/aperta"], disallow: ["/private"], sitemaps: [] });
+  });
+
   it("keep every Disallow rule, whatever its length and number, and skip only Allow rules past the limits", () => {
     const long = `/${"x".repeat(ROBOTS_RULE_MAX_CHARS)}`;
     const atLimit = `/${"x".repeat(ROBOTS_RULE_MAX_CHARS - 1)}`;

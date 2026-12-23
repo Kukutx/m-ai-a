@@ -41,7 +41,7 @@ export function parseRobots(txt: string): Robots {
   let lastWasAgent = false;
   for (const raw of txt.split(/\r?\n/)) {
     const line = raw.replace(/#.*/, "").trim();
-    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(line);
+    const m = /^([a-z-]+)\s*:\s*(?!\s)(.*)$/i.exec(line);
     if (!m) continue;
     const key = m[1]!.toLowerCase();
     const value = m[2]!.trim();
