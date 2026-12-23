@@ -276,15 +276,16 @@ async function* panels(page) {
   }
 }
 
-/** A page (`open` brings it up) with the console's own light, then dark, chosen, each under a light and under a dark contrast theme. */
-async function* choices(page, open) {
+/** A page, signed in, with the console's own light, then dark, chosen, each under a light and under a dark contrast theme. */
+async function* choices(page, path) {
   await page.mouse.move(0, 0);
   for (const own of ["light", "dark"]) {
     await page.emulateMedia({ forcedColors: "none" });
     // Chosen before the console starts, from a page of the same address without it.
     await page.goto("/healthz");
     await page.evaluate((own) => localStorage.setItem("m-ai-a-console-theme", own), own);
-    await open();
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.classList.contains("dark")), "the console's own choice").toBe(own === "dark");
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ forcedColors: "active", colorScheme });
@@ -443,7 +444,8 @@ test("a contrast theme: a password's «Show» reads as pressed", async ({ page, 
   // On the sign-in step of the gallery.
   const show = page.getByRole("button", { name: "Show password" });
   const unread = [];
-  for await (const where of choices(page, () => signIn(page, "/console/gallery/sign-in?screen=signin"))) {
+  await signIn(page, "/console/gallery");
+  for await (const where of choices(page, "/console/gallery/sign-in?screen=signin")) {
     const off = await png(show);
     await show.click();
     await expect(show).toHaveAttribute("aria-pressed", "true");
@@ -522,7 +524,8 @@ test("a contrast theme: Overview's charts and link buttons, and a running widget
     await route.fulfill({ response, json: { ...rest, current: { ...current, ...figures }, daily: days, attention: { ...attention, waitingHandoffs: 2 } } });
   });
   const main = page.locator("main");
-  for await (const where of choices(page, () => signIn(page, "/console/overview?days=7"))) {
+  await signIn(page, "/console/overview");
+  for await (const where of choices(page, "/console/overview?days=7")) {
     for (const what of await unreadDrawings(page, blank, main, [0.8, 0.03, 0])) wrong.push(`Overview, ${where}: ${what}`);
     const link = page.getByRole("link", { name: "Go to the requests" });
     const shown = await sidesShown(page, blank, link, (el) => (el.style.opacity = "0"));
@@ -535,7 +538,7 @@ test("a contrast theme: Overview's charts and link buttons, and a running widget
     const response = await route.fetch();
     await route.fulfill({ response, json: (await response.json()).map((widget) => ({ ...widget, paused: null })) });
   });
-  for await (const where of choices(page, () => signIn(page, "/console/widgets"))) {
+  for await (const where of choices(page, "/console/widgets")) {
     const dot = main.locator('[data-slot="badge"]').filter({ hasText: "Running", visible: true }).first().locator("> span");
     await expect(dot).toBeVisible();
     for (const what of await unreadDots(page, blank, dot)) wrong.push(`Widgets, ${where}: ${what}`);

@@ -167,7 +167,7 @@ for (const text of [1, 1.25]) {
     expect(await overlaps(page), "/console/gallery").toEqual([]);
     expect(await tooSmall(page), "/console/gallery").toEqual([]);
     // A field with a button inside it («Show»), on the sign-in step of the gallery.
-    await signIn(page, "/console/gallery/sign-in?screen=signin");
+    await page.goto("/console/gallery/sign-in?screen=signin");
     const field = '[data-slot="input-group"]:has(#signin-password)';
     await expect(page.locator(field).getByRole("button", { name: "Show password" })).toBeVisible();
     expect(await tooSmall(page, field), "a button inside a field").toEqual([]);
