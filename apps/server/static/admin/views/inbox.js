@@ -447,7 +447,7 @@ function alertsOffer() {
         checkWaitingNow();
         drawBells();
         bell?.focus({ preventScroll: true });
-        toast(tx("Alerts are on."));
+        toast(tx("Notifications are on for this device."));
       }),
   });
   box.append(text, turnOn, close, note);

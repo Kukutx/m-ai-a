@@ -2989,7 +2989,6 @@
 "Hand back": "交还",
 "Alerts for new requests": "新请求提醒",
 "Turn on": "开启",
-"Alerts are on.": "提醒已开启。",
 "Outside hours. Requests are answered from {0}.": "当前为非服务时间，{0}起答复。",
 "Outside hours. Requests wait here.": "当前为非服务时间，请求会在此等待。",
 "Outside hours. No new requests until {0}.": "当前为非服务时间，{0}之前不会有新请求。",

@@ -602,10 +602,12 @@ test("a view with no request has no search and no filters over it, and says so n
     for (const [name, places] of Object.entries(was)) expect(places, `${what}, ${name}`).toHaveLength(1);
   }
   // A search or a filter that finds nothing keeps what one searches with.
-  const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all&q=nessuna-con-questo-testo");
-  await expect(shown.locator(".ib-empty")).toBeVisible();
-  await expect(shown.locator(".ib-search")).toBeVisible();
-  await expect(shown.locator(".ib-filters-btn")).toBeVisible();
+  for (const by of ["tab=waiting&groups=all&q=nessuna-con-questo-testo", `tab=active&groups=all&site=${made.widgets[0].id}`]) {
+    const shown = await inboxAt(page, `#/inbox?${by}`);
+    await expect(shown.locator(".ib-empty"), by).toBeVisible();
+    await expect(shown.locator(".ib-search"), by).toBeVisible();
+    await expect(shown.locator(".ib-filters-btn"), by).toBeVisible();
+  }
 });
 
 test("over the list the alerts are offered on one line and the closed hours said in two at most; on a phone each control is wide enough for a finger, and they end where the cards end", async ({ page }) => {
