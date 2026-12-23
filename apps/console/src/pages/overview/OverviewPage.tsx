@@ -356,7 +356,7 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
         <CardTitle role="heading" aria-level={2}>
           {t("Conversations per day")}
         </CardTitle>
-        <CardAction>
+        <CardAction className="row-span-1">
           <Badge variant="neutral">{t("Last {0} days", daily.length)}</Badge>
         </CardAction>
         {total ? <TrendLegend series={series} /> : null}

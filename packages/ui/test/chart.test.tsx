@@ -3,7 +3,7 @@
 // readers, and a trend whose days are reached and read with the keyboard.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { boxPlace, boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
+import { boxPlace, boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart, TrendLegend } from "../src/components/ui/chart";
 
 afterEach(cleanup);
 
@@ -221,6 +221,29 @@ describe("trend", () => {
     const day = [...svg.querySelectorAll("text")].find((t) => t.textContent === "16 Dec")!;
     expect(day.getAttribute("text-anchor")).toBe("middle");
     expect(day.getAttribute("x")).toBe(dots[0]!.getAttribute("cx"));
+  });
+
+  it("marks a figure of the day's box as the line it is, as the legend does, and one the chart does not draw not at all", async () => {
+    const series = [
+      { label: "Conversations", values: [5, 8], tone: "main" as const },
+      { label: "Handed over", values: [1, 2], tone: "second" as const },
+    ];
+    render(
+      <>
+        <TrendLegend series={series} />
+        <TrendChart label="Two lines" series={series} days={["1 Dec", "2 Dec"]} describe={() => ""} tip={() => ({ title: "2 Dec", lines: ["Conversations: 8", "Handed over: 2", "Resolved: 4"] })} />
+      </>,
+    );
+    const chart = screen.getByRole("group", { name: "Two lines" });
+    await act(async () => chart.focus());
+    const mark = (row: Element) => [...row.querySelector("span")!.classList].filter((c) => c.startsWith("bg-") || c === "rounded-full").join(" ");
+    const rows = [...chart.querySelectorAll('[data-slot="trend-tip"] > div')].slice(1);
+    expect(rows.map((row) => [row.textContent, mark(row)])).toEqual([
+      ["Conversations: 8", "rounded-full bg-chart-1"],
+      ["Handed over: 2", "rounded-full bg-chart-2"],
+      ["Resolved: 4", ""],
+    ]);
+    expect([...document.querySelectorAll('[data-slot="trend-legend"] li')].map(mark)).toEqual(["rounded-full bg-chart-1", "rounded-full bg-chart-2"]);
   });
 
   it("is one tab stop whose arrow keys, Home and End read the days", async () => {

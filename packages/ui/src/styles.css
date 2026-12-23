@@ -281,12 +281,17 @@
   [data-slot="radio-group-indicator"] svg {
     fill: currentColor;
   }
-  /* The dot before a status label's words is a fill. */
-  [data-slot="badge"] > span[aria-hidden="true"]:empty {
+  /* The dot before a status label's words is a fill, and so is the line between a menu's groups. */
+  [data-slot="badge"] > span[aria-hidden="true"]:empty,
+  [data-slot="dropdown-menu-separator"],
+  [data-slot="separator"] {
     background-color: CanvasText;
   }
   /* The browser leaves a drawing's colours alone: the console's own light or dark ones, which may be the opposite of the
-     contrast theme's. */
+     contrast theme's. An icon takes the colour of the words it stands beside, in a menu, a list or a button. */
+  svg {
+    color: inherit;
+  }
   :is([data-slot="trend-chart"] svg, [data-slot="sparkline"], [data-slot="progress-ring"]) {
     color: CanvasText;
     text {

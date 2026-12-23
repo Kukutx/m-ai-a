@@ -244,7 +244,7 @@ function TrendChart({
   days: readonly string[]
   /** The day in words, for the box's title and for screen readers ("14 December: 88 conversations, 8 to a person"). */
   describe: (index: number) => string
-  /** What the box shows for a day: its title and one line per series. */
+  /** What the box shows for a day: its title, a line for each series in their order, then figures the chart does not draw. */
   tip: (index: number) => { title: string; lines: readonly string[] }
   /** The chart's name, read when it takes focus; the keys are explained in it. */
   label: string
@@ -403,9 +403,10 @@ function TrendChart({
             style={{ "--at": `${place?.x ?? 0}px`, "--top": `${place?.y ?? 0}px` } as React.CSSProperties}
           >
             <div className="font-semibold">{box.title}</div>
+            {/* A mark says which line of the chart a figure is: one that is not drawn has its room only. */}
             {box.lines.map((l, i) => (
-              <div key={i} className="flex items-center gap-1.5">
-                <span className={cn("size-2 shrink-0 rounded-full", series[i]?.tone === "second" ? "bg-chart-2" : "bg-chart-1")} />
+              <div key={i} className="flex items-start gap-1.5">
+                <span className={cn("mt-[calc((1lh_-_--spacing(2))/2)] size-2 shrink-0", series[i] && ["rounded-full", series[i].tone === "main" ? "bg-chart-1" : "bg-chart-2"])} />
                 {l}
               </div>
             ))}
@@ -419,13 +420,16 @@ function TrendChart({
   )
 }
 
-/** The legend of a trend: a short mark in each series' colour and its name. */
+/**
+ * The legend of a trend: a short mark in each series' colour, on the first line of its name. In a card's header it has the
+ * whole width, under the title and what stands beside it.
+ */
 function TrendLegend({ series, className }: { series: readonly Pick<TrendSeries, "label" | "tone">[]; className?: string }) {
   return (
-    <ul data-slot="trend-legend" className={cn("flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground", className)}>
+    <ul data-slot="trend-legend" className={cn("col-span-full flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground", className)}>
       {series.map((s) => (
-        <li key={s.label} className="flex items-center gap-2">
-          <span aria-hidden="true" className={cn("h-1 w-4 shrink-0 rounded-full", s.tone === "main" ? "bg-chart-1" : "bg-chart-2")} />
+        <li key={s.label} className="flex items-start gap-2">
+          <span aria-hidden="true" className={cn("mt-[calc((1lh_-_--spacing(1))/2)] h-1 w-4 shrink-0 rounded-full", s.tone === "main" ? "bg-chart-1" : "bg-chart-2")} />
           {s.label}
         </li>
       ))}

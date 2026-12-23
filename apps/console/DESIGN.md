@@ -191,7 +191,10 @@ organisation if it works with any accent; the contrast test runs every pair with
   dashed, with its mark in the legend, while the grid is faint and solid (`packages/ui/src/styles.css`, same test). A
   new control whose state is only a fill or a colour needs the same. The browser leaves the colours of an SVG drawing
   alone: they are the console's own light or dark, which may be the opposite of the contrast theme's, so a drawing that
-  says something takes the theme's (`CanvasText`, `Canvas`).
+  says something takes the theme's (`CanvasText`, `Canvas`), and every icon the colour of the words beside it.
+- **A trend's marks** (`TrendLegend`, `TrendChart`) say which line of the chart a name or a figure is, so a figure the
+  chart does not draw has none, only the room of one: all start on one line. A mark stands with the first line of its
+  name, and the legend has the card's whole width under the title (`e2e/console-next-trend.spec.js`).
 - **What floats over the page** (a tooltip, a menu, the box of a chart's day) is light: the panel's colour with the page
   showing through a little, blurred and evened out, a thin edge and the theme's large shadow, the same in the classic
   console (`float-surface` in `packages/ui/src/styles.css`, values in `packages/tokens/src/float.ts`). Its text keeps 4.5:1 over any colour behind

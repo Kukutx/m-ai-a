@@ -569,6 +569,43 @@ test("a contrast theme: a tooltip and the box of a chart's day have an edge", as
   expect(wrong).toEqual([]);
 });
 
+test("a contrast theme: an icon reads as the words beside it, and the line between two groups shows", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const blank = await reader(context);
+  await signIn(page, "/console/gallery");
+  const wrong = [];
+  // Everywhere an icon is in the colour of the element it is in; a chart's drawings have their own test.
+  const strange = (part) =>
+    part.evaluate((el) =>
+      [...el.querySelectorAll("svg")]
+        .filter((icon) => icon.checkVisibility() && !icon.closest('[data-slot="trend-chart"], [data-slot="sparkline"], [data-slot="progress-ring"]'))
+        .filter((icon) => getComputedStyle(icon).color !== getComputedStyle(icon.parentElement).color)
+        .map((icon) => `${icon.closest("[data-slot]")?.dataset.slot}: ${icon.getAttribute("class")}`),
+    );
+  for await (const { panel, where } of panels(page)) {
+    for (const icon of await strange(page.locator("body"))) wrong.push(`${where}: ${icon} keeps a colour of its own`);
+    const parts = panel.locator('[data-slot="separator"]');
+    await parts.first().scrollIntoViewIfNeeded();
+    const [across] = await against(page, blank, parts.first());
+    if (Math.min(...across) < 3) wrong.push(`${where}: the line between two parts ${Math.min(...across).toFixed(1)}:1`);
+    const opener = panel.getByRole("button", { name: "DropdownMenu", exact: true });
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const menu = panel.locator('[data-slot="dropdown-menu-content"]');
+    await expect(menu).toBeVisible();
+    await menu.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
+    for (const icon of await strange(menu)) wrong.push(`${where}: in the menu ${icon} keeps a colour of its own`);
+    const icons = await against(page, blank, menu.locator("svg"));
+    const lines = await against(page, blank, menu.locator('[data-slot="dropdown-menu-separator"]'));
+    if (!icons.length || !lines.length) wrong.push(`${where}: ${icons.length} icons and ${lines.length} lines in the menu`);
+    for (const [i, points] of icons.entries()) if (Math.max(...points) < 4.5) wrong.push(`${where}: icon ${i} of the menu ${Math.max(...points).toFixed(1)}:1`);
+    for (const [i, points] of lines.entries()) if (Math.min(...points) < 3) wrong.push(`${where}: line ${i} of the menu ${Math.min(...points).toFixed(1)}:1`);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  }
+  expect(wrong).toEqual([]);
+});
+
 test("a contrast theme: a menu, a tooltip and the box of a chart's day have an edge and a solid ground, whatever their surface is elsewhere", async ({ page, context }) => {
   test.setTimeout(120_000);
   const blank = await reader(context);
