@@ -7,7 +7,7 @@ import { kitText } from "../../i18n"
 import { ACTION_ICONS, CLEAR_ALONE, type ActionName } from "./action-icons"
 import type { Button } from "./button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./dropdown-menu"
-import { NamedButton, NameTip } from "./icon-button"
+import { NamedButton, NameTip, still } from "./icon-button"
 import { Spinner } from "./spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
@@ -67,11 +67,12 @@ function RowAction({
           size={done ? "sm" : "action"}
           wrap={Boolean(done)}
           data-row-action={done ? undefined : CLEAR_ALONE.has(action) ? "clear" : ""}
+          data-done={done ? "" : undefined}
           aria-label={done || name}
           aria-busy={busy || undefined}
           off={off}
           aria-disabled={done || off ? true : undefined}
-          onClick={done || off ? undefined : onClick}
+          onClick={done || off ? still : onClick}
           className={cn(done && "max-w-full", className)}
           {...props}
         >
@@ -90,14 +91,16 @@ interface RowMenuAction {
   name: string
   /** A delete: in the danger colour, under a line of its own. */
   danger?: boolean
-  disabled?: boolean
+  /** Why it cannot be used now: said under its word, for a finger too. */
+  off?: string | null
   onSelect: () => void
 }
 
 /**
  * The row's actions, those outside too, each with its icon and its word. `label`: the «⋯»'s accessible name, which says
  * the row it is about. `touchOnly`: where a pointer hovers they are all icons outside, and need no menu; where none does,
- * it is there unless the row has one action, clear alone.
+ * it is there unless the row has one action, clear alone. What is done is not among them: the row says it, and the «⋯»
+ * goes with the last thing to do (the focus then goes to what the row says is done, lib/return-focus.ts).
  */
 function RowMenu({
   label,
@@ -125,14 +128,22 @@ function RowMenu({
         <TooltipContent>{kitText("More actions")}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end">
-        {actions.map(({ id, action, name, danger, disabled, onSelect }, i) => {
+        {actions.map(({ id, action, name, danger, off, onSelect }, i) => {
           const Icon = ACTION_ICONS[action]
           return (
             <React.Fragment key={id}>
               {danger && i > 0 ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem variant={danger ? "destructive" : "default"} disabled={disabled} onSelect={onSelect}>
-                <Icon aria-hidden="true" />
-                {name}
+              {/* Off, its name is faded and the reason is not. */}
+              <DropdownMenuItem variant={danger ? "destructive" : "default"} disabled={Boolean(off)} className={off ? "data-[disabled]:opacity-100" : undefined} onSelect={onSelect}>
+                <Icon aria-hidden="true" className={off ? "opacity-50" : undefined} />
+                {off ? (
+                  <span className="min-w-0">
+                    <span className="block opacity-50">{name}</span>
+                    <span className="block text-xs text-muted-foreground">{off}</span>
+                  </span>
+                ) : (
+                  name
+                )}
               </DropdownMenuItem>
             </React.Fragment>
           )

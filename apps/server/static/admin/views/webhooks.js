@@ -204,7 +204,7 @@ async function deliveries(w) {
     h(
       "div",
       {},
-      h("p", { class: "small muted", text: tx("Events sent with Send a test are not listed here: their result shows under the webhook's address.") }),
+      h("p", { class: "small muted", text: tx("Events sent with “Send a test” are not listed here: their result shows under the webhook's address.") }),
       rows.length
         ? h(
             "table",

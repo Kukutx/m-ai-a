@@ -376,11 +376,11 @@ function SourceActions({ source: s, show }: { source: KnowledgeSource; show: Sho
     mutationFn: () => api(`/v1/admin/sources/${s.id}/sync`, { method: "POST" }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: key("sources") }),
   });
-  const syncOff = busy(s) || sync.isPending;
+  const syncOff = busy(s) || sync.isPending ? t("A sync is already under way") : null;
   const fromMenu = (kind: "documents" | "answers" | "upload" | "edit" | "delete") => show({ kind, source: s }, trigger.current);
   // What reads the source comes first: it is the icon outside.
   const actions: RowMenuAction[] = [
-    ...(!isPushed(s.type) && rights.edit ? [{ id: "sync", action: "sync" as const, name: t("Sync"), disabled: syncOff, onSelect: () => sync.mutate() }] : []),
+    ...(!isPushed(s.type) && rights.edit ? [{ id: "sync", action: "sync" as const, name: t("Sync"), off: syncOff, onSelect: () => sync.mutate() }] : []),
     ...(s.type === "answers" ? [{ id: "answers", action: "answers" as const, name: t("Answers"), onSelect: () => fromMenu("answers") }] : []),
     ...(s.type !== "answers" && !isFeed(s.type) ? [{ id: "documents", action: "documents" as const, name: t("Documents"), onSelect: () => fromMenu("documents") }] : []),
     ...(s.type === "manual" && rights.edit ? [{ id: "upload", action: "upload" as const, name: t("Upload files"), onSelect: () => fromMenu("upload") }] : []),
@@ -396,7 +396,7 @@ function SourceActions({ source: s, show }: { source: KnowledgeSource; show: Sho
             action={main.action}
             name={main.name}
             aria-label={actionName(main.name, s.name)}
-            off={main.disabled ? t("A sync is already under way") : null}
+            off={main.off}
             busy={main.id === "sync" && sync.isPending}
             onClick={(e) => (main.id === "sync" ? sync.mutate() : show({ kind: main.id as "answers" | "documents", source: s }, e.currentTarget))}
           />

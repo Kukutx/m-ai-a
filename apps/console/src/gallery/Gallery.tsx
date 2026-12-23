@@ -711,7 +711,7 @@ function GalleryRowActions() {
       <RowMenu
         label={t("More actions for {0}", "RowMenu")}
         actions={[
-          { id: "sync", action: "sync", name: t("Sync"), disabled: busy, onSelect: () => setBusy(true) },
+          { id: "sync", action: "sync", name: t("Sync"), off: busy ? t("A sync is already under way") : null, onSelect: () => setBusy(true) },
           { id: "documents", action: "documents", name: t("Documents"), onSelect: () => undefined },
           { id: "edit", action: "edit", name: t("Edit"), onSelect: () => undefined },
           { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => undefined },

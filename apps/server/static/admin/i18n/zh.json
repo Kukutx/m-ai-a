@@ -299,7 +299,7 @@
 "{0} conversations deleted.": "已删除 {0} 个对话。",
 "{0} conversation deleted.": "已删除 {0} 个对话。",
 "Deliveries": "投递记录",
-"Events sent with Send a test are not listed here: their result shows under the webhook's address.": "用“发送测试”发送的事件不会列在这里：其结果显示在 webhook 地址下方。",
+"Events sent with “Send a test” are not listed here: their result shows under the webhook's address.": "用“发送测试”发送的事件不会列在这里：其结果显示在 webhook 地址下方。",
 "Models (in the order they take over)": "模型（按接替顺序）",
 "Description": "描述",
 "Detailed": "详细",

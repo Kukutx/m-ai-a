@@ -44,13 +44,14 @@
   --touch-reach: min(calc((100% - var(--target-touch)) / 2), calc(var(--spacing) * -0.5));
 }
 
-/* hovers: a pointer that can rest on an icon to read its name, on a screen wider than a phone. */
-@custom-variant hovers (@media (width >= 40rem) and (hover: hover));
+/* hovers: a mouse or a trackpad, which can rest on an icon to read its name, on a screen wider than a phone. The pointer
+   counts too: some phones say that they hover. */
+@custom-variant hovers (@media (width >= 40rem) and (hover: hover) and (pointer: fine));
 
 /* row-actions: where nothing hovers (a touch screen of any size) or the screen is a phone's, no icon says its name. A row
    whose menu names its actions in words keeps outside it only the first one clear alone (action-icons.ts). */
 @utility row-actions {
-  @media (width < 40rem), (hover: none) {
+  @media (width < 40rem), (hover: none), (pointer: coarse) {
     &:has(> [data-row-menu]) > :is([data-row-action=""], [data-row-action="clear"] ~ [data-row-action="clear"]) {
       display: none;
     }

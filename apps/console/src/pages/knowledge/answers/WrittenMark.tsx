@@ -16,9 +16,9 @@ import { errorWords } from "../../../shell/ErrorNotice";
 import { actionName } from "../../../words";
 import { AnswersDialog } from "./AnswersDialog";
 
-export function WrittenMark({ children, className }: { children: React.ReactNode; className?: string }) {
+export function WrittenMark({ children, className, ...props }: React.ComponentProps<"span">) {
   return (
-    <span data-slot="written-mark" className={cn("inline-flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground", className)}>
+    <span data-slot="written-mark" className={cn("inline-flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground", className)} {...props}>
       <Check aria-hidden="true" className="h-lh w-4 shrink-0" />
       <span className="min-w-0 wrap-break-word">{children}</span>
     </span>

@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
+import { IconButton } from "@m-ai-a/ui/components/icon-button";
 import { Label } from "@m-ai-a/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
@@ -149,15 +150,14 @@ export function FilterBar({
       {lead}
       {filters.length || loading ? (
         <>
-          <Button
+          <IconButton
             ref={button}
-            type="button"
+            name={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
             // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
             variant="outline"
             size={on.length ? "default" : "icon"}
-            // As tall as the search beside it, on a touch screen too.
-            className={`${on.length ? "h-9" : "size-9 pointer-coarse:size-(--target-touch)"} @lg/filters:hidden`}
-            aria-label={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
+            // As tall as the search beside it, on a touch screen too, and at once as it changes between the two.
+            className={`${on.length ? "h-9" : "size-9 pointer-coarse:size-(--target-touch) pointer-coarse:min-h-(--target-touch)"} @lg/filters:hidden`}
             aria-expanded={folded}
             aria-controls={`${id}-filters`}
             onClick={() => setFolded((open) => !open)}
@@ -169,7 +169,7 @@ export function FilterBar({
                 {num(on.length)}
               </Badge>
             ) : null}
-          </Button>
+          </IconButton>
           {!folded && on.length ? (
             <ul aria-label={t("Filters on")} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
               {on.map((f) => {

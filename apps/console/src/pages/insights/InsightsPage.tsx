@@ -368,10 +368,11 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
   const { t } = useI18n();
   const see = useSeeAnswer(write?.saved, question);
   const [writes, tests] = [t("Write the answer"), t("Add to a test set")];
+  const toTest = test?.done ? null : test;
   const actions: RowMenuAction[] = [
-    ...(write && (test || !write.done) ? [{ id: "write", action: "edit" as const, name: writes, disabled: Boolean(write.done), onSelect: write.open }] : []),
+    ...(write && !write.done ? [{ id: "write", action: "edit" as const, name: writes, onSelect: write.open }] : []),
     ...see.menu,
-    ...(test ? [{ id: "test", action: "addToTestSet" as const, name: tests, disabled: Boolean(test.done), onSelect: test.open }] : []),
+    ...(toTest ? [{ id: "test", action: "addToTestSet" as const, name: tests, onSelect: toTest.open }] : []),
   ];
   return (
     <RowActions className={ACTIONS}>
@@ -379,8 +380,13 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
       {see.icon}
       {see.rest}
       {test && !write ? <RowAction action="addToTestSet" name={tests} done={test.done} aria-label={actionName(test.done ?? tests, question)} onClick={test.open} /> : null}
-      {test && write && test.done ? <WrittenMark className="text-xs">{test.done}</WrittenMark> : null}
-      <RowMenu touchOnly={!(test && write)} label={t("More actions for {0}", shortQuestion(question))} actions={actions} />
+      {test && write && test.done ? (
+        <WrittenMark className="text-xs" data-done="" tabIndex={-1}>
+          {test.done}
+        </WrittenMark>
+      ) : null}
+      {/* Beside the pencil, the test set is in the menu only. */}
+      <RowMenu touchOnly={!(toTest && write)} label={t("More actions for {0}", shortQuestion(question))} actions={actions} />
     </RowActions>
   );
 }
@@ -552,7 +558,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                     <RowMenu
                       touchOnly
                       label={t("More actions for {0}", shortQuestion(text))}
-                      actions={[{ id: "suggest", action: "suggest", name: t("Add to suggested questions"), disabled: Boolean(added), onSelect: add }]}
+                      actions={added ? [] : [{ id: "suggest", action: "suggest", name: t("Add to suggested questions"), onSelect: add }]}
                     />
                   </RowActions>
                 ) : null}

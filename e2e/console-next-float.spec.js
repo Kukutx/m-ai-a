@@ -102,6 +102,12 @@ async function reader(context) {
 const read = (blank, png, inks = {}) => blank.evaluate(([png, inks]) => globalThis.read(png, inks), [png, inks]);
 const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 
+/** Where a name or a menu is once it has come in. */
+async function at(surface) {
+  await surface.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
+  return surface.boundingBox();
+}
+
 /** Opens one of the two; `close` leaves the page as it was. */
 async function open(page, kind, scheme) {
   await page.mouse.move(0, 0);
@@ -115,8 +121,6 @@ async function close(page) {
   await nothingBehind(page);
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
-  // Closed from the keyboard, the menu gives its button the focus back, which shows its name.
-  await page.evaluate(() => document.activeElement?.blur());
   await page.mouse.move(0, 0);
   await expect(tooltip(page)).toHaveCount(0);
 }
@@ -188,7 +192,7 @@ test("a row's name comes at once on the keyboard's focus, goes with Escape, and 
   await sync.hover();
   await expect(tooltip(page)).toHaveText(/^Sync/);
   // Over the button, 6 px from it.
-  const [button, name] = [await sync.boundingBox(), await tooltip(page).boundingBox()];
+  const [button, name] = [await sync.boundingBox(), await at(tooltip(page))];
   expect(Math.abs(button.y - (name.y + name.height) - 6)).toBeLessThan(1);
   await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2, { steps: 8 });
   await page.waitForTimeout(600);
@@ -310,7 +314,7 @@ test("a menu cut by the screen scrolls, and shows a shade only where more of it 
   await expect.poll(edges).toMatchObject({ above: false, below: true, size: "100% 0px, 100% 12px" });
   await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect.poll(edges).toMatchObject({ above: true, below: false, size: "100% 12px, 100% 0px" });
-  const [box, view] = [await menu(page).boundingBox(), page.viewportSize()];
+  const [box, view] = [await at(menu(page)), page.viewportSize()];
   expect(box.y).toBeGreaterThanOrEqual(7.5);
   expect(box.y + box.height).toBeLessThanOrEqual(view.height - 7.5);
 });

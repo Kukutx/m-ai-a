@@ -299,7 +299,7 @@
 "{0} conversations deleted.": "{0} conversazioni eliminate.",
 "{0} conversation deleted.": "{0} conversazione eliminata.",
 "Deliveries": "Invii",
-"Events sent with Send a test are not listed here: their result shows under the webhook's address.": "Gli eventi inviati con «Invia una prova» non sono elencati qui: il risultato compare sotto l'indirizzo del webhook.",
+"Events sent with “Send a test” are not listed here: their result shows under the webhook's address.": "Gli eventi inviati con «Invia una prova» non sono elencati qui: il risultato compare sotto l'indirizzo del webhook.",
 "Models (in the order they take over)": "Modelli (nell'ordine in cui subentrano)",
 "Description": "Descrizione",
 "Detailed": "Dettagliata",

@@ -737,13 +737,10 @@ test.describe("Insights in the new console", () => {
       await expectScreenOk(page);
       await suiteDialog.getByRole("button", { name: "Add" }).click();
       await expect(suiteDialog).toBeHidden();
-      // The row says it is added; the focus is back on its menu, where it can be added no more.
+      // The row says it is added, and has the focus there: the menu it was chosen from had nothing else, and is gone.
       await expect(gap.getByText("Added to a test set")).toBeVisible();
-      await expect(more).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(toSuite).toHaveAttribute("aria-disabled", "true");
-      await page.keyboard.press("Escape");
-      await expect(suiteDialog).toHaveCount(0);
+      await expect(gap.locator("[data-slot=written-mark]")).toBeFocused();
+      await expect(more).toHaveCount(0);
       const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
       expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
 
@@ -810,7 +807,7 @@ test.describe("Insights in the new console", () => {
       await expect(topics.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
 
       const stops = await keyboardWalk(page);
-      for (const name of ["Period", "Write the answer: ", "More actions for ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+      for (const name of ["Period", "Write the answer: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
     } finally {
       await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
       await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });
@@ -1072,6 +1069,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await page.getByRole("menuitem", { name: "Add to a test set" }).click();
     await page.getByRole("dialog", { name: "Add to a test set" }).getByRole("button", { name: "Add", exact: true }).click();
     await expect(row.getByText("Added to a test set")).toBeVisible();
+    await expect(row.getByRole("button", { name: /^More actions for / })).toHaveCount(0);
     await row.getByRole("button", { name: /^Write the answer: / }).click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
     await dialog.getByRole("textbox", { name: "Answer" }).fill("The child's old card and one parent.");
@@ -1079,7 +1077,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog).toBeHidden();
     await expect(row.getByRole("button", { name: /^(Answer written on|Saved as a verified answer)/ })).toBeFocused();
     await expect(row.getByRole("button", { name: /^See the answer: / })).toBeVisible();
-    for (const width of [390, 768, 1024, 1366, 1920]) {
+    // The two widths where the list is wide and what was done would take more than half of the row.
+    for (const width of [768, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       const seen = await row.evaluate((li) => {
         const box = li.getBoundingClientRect();

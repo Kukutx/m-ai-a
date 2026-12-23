@@ -230,13 +230,19 @@ test.describe("Knowledge, computer", () => {
       await expect(sync).toHaveAttribute("aria-disabled", "true");
       await expect(sync).toBeFocused();
       await page.keyboard.press("Enter");
+      // For a screen reader with no tooltip open; in sight under the pointer, and in the menu under the action's word.
+      await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0);
+      await expect(sync).toHaveAccessibleDescription(why);
       await sync.hover();
       await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(why);
-      await expect(sync).toHaveAccessibleDescription(why);
+      await row.getByRole("button", { name: `More actions for ${s.name}` }).click();
+      await expect(page.getByRole("menuitem", { name: /^Sync/ })).toContainText(why);
+      await expect(page.getByRole("menuitem", { name: /^Sync/ }).getByText(why)).toBeVisible();
+      await page.keyboard.press("Escape");
       expect(asked).toBe(1);
       await page.mouse.move(5, 5);
       answer();
-      await expect(row.getByText("under way").or(row.getByText("update failed"))).toBeVisible();
+      await expect(row.getByText("under way", { exact: true }).or(row.getByText("update failed"))).toBeVisible();
     } finally {
       await admin(request, "DELETE", `/sources/${s.id}`);
     }
