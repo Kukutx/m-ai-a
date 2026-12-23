@@ -16,6 +16,7 @@ import { cardColumns } from "../lib/columns.js";
 import { foldCards } from "../lib/foldCards.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
+import { tellAnswers } from "../lib/tokenEstimate.js";
 import { supportCard } from "./supportAccess.js";
 import { recoveryCard } from "./recoveryAccess.js";
 
@@ -142,12 +143,17 @@ export async function settings(main) {
         owner ? tx("90–180 recommended.") : tx("Only an Owner can change how long conversations are kept."),
         owner ? tx("Deletion is permanent. Personal data should not be kept longer than needed (GDPR).") : null,
       ),
-      field(
-        tx("Daily token budget per widget"),
+      tellAnswers(
+        field(
+          tx("Daily token budget per widget"),
+          budget,
+          tx("For each widget without its own limit."),
+          // The count starts again at 00:00 UTC: said on the reader's clock, which depends on the day (summer time).
+          tx("Each widget counts on its own. Once it reaches the limit, it answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
+        ),
         budget,
+        defaults.dailyTokenBudget,
         tx("For each widget without its own limit."),
-        // The count starts again at 00:00 UTC: said on the reader's clock, which depends on the day (summer time).
-        tx("Each widget counts on its own. Once it reaches the limit, it answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
       ),
     ),
     retentionWarning,
