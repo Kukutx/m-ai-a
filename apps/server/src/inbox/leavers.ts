@@ -23,7 +23,7 @@ import { endWait, type ConversationEvents } from "../runs/handoffWaits.js";
 import { queueOperatorAlert } from "./alerts.js";
 import { eligible } from "./eligible.js";
 import { queueEscalation } from "./escalation.js";
-import { getTeam } from "./teams.js";
+import { getTeam, logTeamEvent } from "./teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 type Fragment = import("postgres").PendingQuery<import("postgres").Row[]>;
@@ -78,6 +78,7 @@ export async function returnLeftRequests(deps: { sql: Sql; bus: ConversationEven
       RETURNING conversations.*, l.was, l.quiet, ${tx.unsafe(teamColumn("conversations"))}`;
     for (const r of rows) {
       await endWait(tx, r.id);
+      await logTeamEvent(tx, { tenantId: r.tenant_id, conversationId: r.id, kind: "returned", team: r.team ?? null, to: { id: null, name: r.was ?? "" } });
       await recordAudit(tx, {
         tenant_id: r.tenant_id, actor_type: "system", actor_id: null, actor_name: "inbox", action: "conversations.release", method: "POST",
         route: "/v1/admin/conversations/:id/release", target_type: "conversations", target_id: r.id, status: 200, ip: null, user_agent: null,

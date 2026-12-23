@@ -116,6 +116,7 @@ const BODY_NOT_RECORDED = new Set([
 const WORDS: Readonly<Record<string, (body: Record<string, unknown>) => unknown>> = {
   "POST /conversations/:id/reply": (b) => withoutWords(b, ["content"]),
   "POST /conversations/:id/transfer": (b) => withoutWords(b, ["note"]),
+  "POST /conversations/:id/notes": (b) => withoutWords(b, ["content"]),
   // A message as a person would write it, which it becomes: neither who nor what.
   "POST /widgets/:id/channel/simulate": (b) => withoutWords({ ...b, from: REDACTED, name: null }, ["text"]),
   "POST /evals/:id/cases": (b) => ({

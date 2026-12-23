@@ -17,7 +17,7 @@ import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { hoursStatus } from "../runs/hours.js";
-import { alertGivenUp, alertPayload, alertRecipients, liveDevices, meantFor, pushKeys, pushToDevices, stillWaiting, type AlertConversation, type AlertDeps, type AlertJob, type AlertLanguage } from "./alerts.js";
+import { alertGivenUp, alertPayload, alertRecipients, liveDevices, meantFor, pushKeys, pushToDevices, queueOperatorAlert, stillWaiting, type AlertConversation, type AlertDeps, type AlertJob, type AlertLanguage } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
 import { getTeam, hoursForTeam } from "./teams.js";
 
@@ -138,6 +138,23 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
 }
 
 /**
+ * Queues the alert that a request passed to a colleague is still not open (1.0.58), due after the same reminder time,
+ * counted within the hours of the request's group: to whoever passed it and to those who may answer it, so that one
+ * passed to somebody who is not there is not lost. Nothing with «No reminder». Never throws.
+ */
+export async function queueUnopened(sql: Sql, conv: Pick<AlertConversation, "id" | "tenant_id" | "team_id">, entry: string, from: string | null, log: Pick<Logger, "warn">): Promise<void> {
+  try {
+    const minutes = (await readHandoffMail(sql, conv.tenant_id, false)).reminderMinutes;
+    if (minutes === null) return;
+    const hours = conv.team_id ? await groupHours(sql, conv.tenant_id, conv.team_id) : await tenantOperatorHours(sql, conv.tenant_id);
+    const due = dueAt(hours, minutes, new Date());
+    if (due) await queueOperatorAlert(sql, conv, "unopened", log, { entry, ...(from ? { from } : {}) }, Math.max(0, (due.getTime() - Date.now()) / 1000));
+  } catch (err) {
+    log.warn({ err }, "the alert of a request not opened was not queued");
+  }
+}
+
+/**
  * The `operator_escalation` job: sends the request alert to the administrators it did not reach, only while the request
  * still waits, nobody has it, in the same group since the same arrival, within the group's hours (or the organization's;
  * none: always), and the reminder is not «No reminder» now; read again before each batch of computers. One too late
@@ -151,9 +168,10 @@ export async function deliverOperatorEscalation(deps: AlertDeps, job: AlertJob):
   let closed = false;
   /** The request now, while the escalation still holds; null once it does not. */
   const holding = async () => {
-    const [conv] = await sql<(AlertConversation & { site: string; since: string })[]>`
+    const [conv] = await sql<(AlertConversation & { site: string; since: string; request_number: number | null })[]>`
       SELECT c.*, w.name AS site FROM (
-        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, ${sql.unsafe(ARRIVED)} AS since FROM conversations
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, ${sql.unsafe(ARRIVED)} AS since,
+          (SELECT rn.number FROM request_numbers rn WHERE rn.conversation_id = conversations.id) AS request_number FROM conversations
         WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!} AND deleted_at IS NULL AND ${sql.unsafe(VISITOR_WAITING)}
       ) c JOIN widgets w ON w.id = c.widget_id`;
     // Taken, closed, handed back (and asked again), or moved: nothing; a move queued its own.
@@ -189,7 +207,7 @@ export async function deliverOperatorEscalation(deps: AlertDeps, job: AlertJob):
   };
   const old = Date.now() - Date.parse(p.since) > NEW_MS;
   const payloadOf = (language: AlertLanguage) => ({
-    ...alertPayload("request", language, conv.site, conv.id, `reminder:${conv.id}:${p.teamId}:${p.since}`),
+    ...alertPayload("request", language, conv.site, conv.id, `reminder:${conv.id}:${p.teamId}:${p.since}`, conv.request_number),
     ...(old ? { title: stillWaiting(language) } : {}),
   });
   return pushToDevices(deps, keys, devices, payloadOf, still, job);

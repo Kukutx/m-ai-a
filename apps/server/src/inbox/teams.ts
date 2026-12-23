@@ -187,6 +187,8 @@ interface EventRow {
   proposed_team_id: string | null;
   actor_id: string | null;
   actor_name: string | null;
+  to_user_id: string | null;
+  to_user_name: string | null;
   note: string | null;
   created_at: Date;
 }
@@ -201,14 +203,16 @@ export interface TeamEventInput {
   proposedTeamId?: string | null;
   messageId?: string | null;
   actor?: { id: string | null; name: string } | null;
+  /** The colleague it was passed to, or who had it and may no longer answer (1.0.58). */
+  to?: { id: string | null; name: string } | null;
   note?: string | null;
 }
 
 export async function logTeamEvent(sql: Tx, e: TeamEventInput): Promise<void> {
   await sql`
-    INSERT INTO team_events (id, tenant_id, conversation_id, kind, team_id, team_name, from_team_id, from_team_name, proposed_team_id, message_id, actor_id, actor_name, note)
+    INSERT INTO team_events (id, tenant_id, conversation_id, kind, team_id, team_name, from_team_id, from_team_name, proposed_team_id, message_id, actor_id, actor_name, to_user_id, to_user_name, note)
     VALUES (${newId("tev")}, ${e.tenantId}, ${e.conversationId}, ${e.kind}, ${e.team?.id ?? null}, ${e.team?.name ?? null}, ${e.from?.id ?? null},
-      ${e.from?.name ?? null}, ${e.proposedTeamId ?? null}, ${e.messageId ?? null}, ${e.actor?.id ?? null}, ${e.actor?.name ?? null}, ${e.note ?? null})`;
+      ${e.from?.name ?? null}, ${e.proposedTeamId ?? null}, ${e.messageId ?? null}, ${e.actor?.id ?? null}, ${e.actor?.name ?? null}, ${e.to?.id ?? null}, ${e.to?.name ?? null}, ${e.note ?? null})`;
 }
 
 /** What happened to a request's group, oldest first (the latest 100). */
@@ -224,6 +228,7 @@ export async function teamEvents(sql: Tx, tenantId: string, conversationId: stri
     from: r.from_team_id ? { id: r.from_team_id, name: r.from_team_name ?? "" } : null,
     proposedTeamId: r.proposed_team_id,
     actor: r.actor_name !== null ? { id: r.actor_id, name: r.actor_name } : null,
+    ...(r.to_user_name !== null ? { to: { id: r.to_user_id, name: r.to_user_name } } : {}),
     note: r.note,
     at: iso(r.created_at),
   }));

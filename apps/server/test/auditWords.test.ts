@@ -94,6 +94,9 @@ describe.skipIf(!DB)("what people write in a conversation is not in the audit lo
     await admin("POST", `/conversations/${conv}/transfer`, { teamId: team.id, note: WORDS });
     expect(await entry("conversations.transfer")).toEqual({ teamId: team.id, noteCharacters: WORDS.length });
 
+    await admin("POST", `/conversations/${conv}/notes`, { content: WORDS }, 201);
+    expect(await entry("conversations.notes")).toEqual({ characters: WORDS.length });
+
     // An answer written for a visitor's question, and changed later by somebody who does not say so.
     const source = await admin("POST", "/sources", { name: "Risposte", type: "answers" }, 201);
     const answer = await admin("PUT", `/sources/${source.id}/answers`, { question: WORDS, answer: `${WORDS}: sì`, fromVisitor: true });
@@ -118,7 +121,7 @@ describe.skipIf(!DB)("what people write in a conversation is not in the audit lo
     const log = await sql`SELECT * FROM audit_log`;
     const sent = await sql<{ body: string }[]>`SELECT payload->>'body' AS body FROM jobs WHERE type = 'deliver_webhook' AND payload->>'event' = 'audit.recorded'`;
     // The entries went out.
-    for (const action of ["conversations.reply", "conversations.transfer", "channels.simulate"]) expect(JSON.stringify(sent), action).toContain(action);
+    for (const action of ["conversations.reply", "conversations.transfer", "conversations.notes", "channels.simulate"]) expect(JSON.stringify(sent), action).toContain(action);
     expect(JSON.stringify(log)).not.toContain("ZAFFERANO");
     expect(JSON.stringify(log)).not.toContain("+390000000001");
     expect(JSON.stringify(sent)).not.toContain("ZAFFERANO");
@@ -145,6 +148,7 @@ describe.skipIf(!DB)("what people write in a conversation is not in the audit lo
       "POST :id/channel/outgoing/:outId/cancel",
       "POST :id/channel/outgoing/:outId/retry",
       "POST :id/draft",
+      "POST :id/notes",
       "POST :id/release",
       // Its length only, above; by e-mail in mailReply.test.ts.
       "POST :id/reply",

@@ -2,7 +2,7 @@ import type { HandoffCard, HandoffContactLeft, HandoffResult, OperatorHours, Pag
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
+import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, requestNumberOf, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
@@ -496,6 +496,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   await emitWebhook(sql, p.tenantId, "handoff.requested", {
     // The conversation's own, as its other webhooks and the Inbox: the site may have another assistant now.
     conversation: { id: p.conversationId, widgetId: open.widget_id, assistantId: open.assistant_id, title: open.title },
+    // Its number in the organization (1.0.58), as colleagues say it.
+    requestNumber: await requestNumberOf(sql, p.conversationId),
     subject: p.subject,
     trigger: p.trigger,
     // The open request's reason and time, also when the team is reminded of it.
