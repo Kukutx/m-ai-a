@@ -520,7 +520,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 ### Correggere una risposta
 
-**Correggi questa risposta** salva la risposta giusta come risposta verificata (vedi [Base di conoscenza](#risposte-verificate)). Il pulsante compare ai ruoli che possono modificare i contenuti.
+**Correggi questa risposta** salva la risposta giusta come risposta verificata (vedi [Base di conoscenza](#risposte-verificate)). Il pulsante compare ai ruoli che possono modificare i contenuti. Le e-mail, i numeri di telefono e gli altri numeri che la persona ha indicato vengono oscurati: lo vedi prima di salvare, e i contatti pubblici dell'organizzazione restano. Controlla tu nomi, indirizzi e numeri di documento: non vengono oscurati. Se la conversazione è molto lunga, o contiene immagini o risultati di azioni, la finestra indica che cosa non è stato controllato.
 
 ### Esportare
 
@@ -636,7 +636,7 @@ Sui canali di messaggistica gli uffici sono scelte numerate. Ogni suggerimento, 
 - **Argomenti**: premi **Analizza gli ultimi … giorni** per raggruppare le domande per esigenza. In cima ci sono i gruppi che vanno peggio, con la quota di problemi e un **Articolo suggerito** da scrivere o aggiornare, con una traccia. L'analisi avviene in background e invia le domande al modello di IA. Gli argomenti seguono il periodo scelto in alto: se non ha ancora un'analisi, vedi l'ultima, con una riga che dice quanti giorni copre.
 - **Lacune nei contenuti**: le domande senza risposta, dalle più frequenti. **Scrivi la risposta** salva una risposta verificata; **Aggiungi a una serie di test** la trasforma in una domanda di prova. Una domanda copiata da ciò che qualcuno ha scritto resta segnata come *Parole di una persona* finché non ne riscrivi la prima riga, e fino ad allora non viene proposta come domanda suggerita.
 - **Ricerche senza risultati**: ricerche fatte in un campo di ricerca collegato all'assistente che non hanno trovato nulla.
-- **Risposte valutate non utili**, con il commento della persona, e **Correggi questa risposta**.
+- **Risposte valutate non utili**, con il commento della persona, e **Correggi questa risposta** dove l'assistente ha dato una risposta.
 - **Domande più frequenti**: **Aggiungi alle domande suggerite** ne inserisce una tra le domande suggerite di un assistente, nella lingua che scegli, con i dati personali mascherati. Riformulala come la chiederebbe la redazione: finché non lo fai, resta segnata come parole di una persona.
 - **Strumenti** usati, **Protezioni** (domande rifiutate e risposte sostituite).
 

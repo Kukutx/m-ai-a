@@ -283,6 +283,10 @@ label .hint,fieldset.field .hint{font-weight:400;color:var(--muted);font-size:.7
 /* A field's error message (markField) stays red under the hint rules above and the brand form's. */
 label .hint.bad,fieldset.field .hint.bad,.brand-form .hint.bad{color:var(--danger)}
 .hint .visitor-words:not(:empty){display:block;margin-top:2px;color:var(--warn)}
+/* What is hidden in an answer written from a conversation, what could not be checked, and what is never hidden. */
+.personal-data{display:grid;gap:var(--space-2);margin-bottom:var(--space-3)}
+.personal-data p{margin:0}
+.hidden-data{font-size:.875rem;font-weight:600}
 /* One height for a row's controls (1.0.54): a field or a list is as tall as a button beside it (a search box and its
    filters, a colour and its code); a text area keeps its room. Touch screens: at the end. */
 input,textarea,select{font:inherit;color:var(--fg);background:var(--field);border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);padding:5px 10px;width:100%;transition:border-color .12s,box-shadow .12s}

@@ -217,6 +217,7 @@ html:has(.save-bar.sticky){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem
 .form-actions>.form-answer{flex:1 0 100%;min-width:0}
 .form-actions>.form-answer:empty{position:absolute}
 .form-answer>.notice{margin:0}
+.form-answer>.notice+.notice{margin-top:var(--space-2)}
 .form-actions>.save-status{display:none;margin-right:auto}
 form[data-dirty] .form-actions>.save-status{display:inline-flex}
 

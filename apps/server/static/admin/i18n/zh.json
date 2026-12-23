@@ -3760,6 +3760,7 @@
 "See what changed for you.": "查看对你有哪些变化。",
 "Close the notice": "关闭通知",
 "Question asked in Help": "在帮助中提问",
+"Personal data checked before saving an answer": "保存回答前检查了个人数据",
 "Not found in the guide. These are the parts closest to your question.": "指南中未找到。以下是与你的问题最接近的部分。",
 "Your organization's written answers for today are used up: these are the parts of the guide that fit.": "你的组织今天的书面回答已用完：以下是指南中相关的部分。",
 "Version {0} is available": "版本 {0} 已发布",
@@ -3858,5 +3859,17 @@
 "Not answered: it refused.": "未作答：助手拒绝了。",
 "Not answered: it handed over to a person.": "未作答：已转交给人工。",
 "Not answered: no answer.": "未作答：没有回答。",
-"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "未作答：没有找到内容，或没有引用任何来源，按「洞察」的算法属于未回答的问题。"
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "未作答：没有找到内容，或没有引用任何来源，按「洞察」的算法属于未回答的问题。",
+"Personal data: {0}. It stays hidden when saved.": "个人信息：{0}。保存后仍保持遮盖。",
+"Too many to compare: all are hidden, also your organization's.": "数量太多，无法逐一比对：已全部遮盖，包括贵机构自己的。",
+"Not saved yet: check the texts, then save.": "尚未保存：请检查文字，然后再保存。",
+"Check names, addresses and ID numbers: they are not hidden.": "请检查姓名、地址和证件号码：它们不会被遮盖。",
+"E-mails, phone numbers, tax codes, IBANs, VAT and card numbers given in the conversation are hidden. Your organization's public contacts stay.": "对话中提供的邮箱、电话号码、税号、IBAN、增值税号和卡号会被遮盖。贵机构公开的联系方式会保留。",
+"Not checked: {0}. Check e-mails and numbers too.": "未检查：{0}。请同时检查邮箱和号码。",
+"part of the conversation, which is too long": "过长对话的一部分",
+"the pictures sent": "发送的图片",
+"the results of the assistant's actions": "助手操作的结果",
+"The answer is saved, but it is not yet {0}. Save again to finish.": "答案已保存，但尚未{0}。请再次保存以完成。",
+"used by {0}": "供{0}使用",
+"added to the test set {0}": "加入测试集{0}"
 }

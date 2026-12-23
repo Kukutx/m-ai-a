@@ -78,6 +78,9 @@ export function maskedText(text) {
   return String(text ?? "").replace(/\[(email|tax id|iban|vat|card|phone)\]/g, (_, kind) => words[kind]);
 }
 
+/** The way back: a text to save, its masked data in the server's markers, the same in every language. */
+export const inMarkers = (text) => Object.entries(MASKED()).reduce((x, [kind, words]) => x.replaceAll(words, `[${kind}]`), text);
+
 // ------------------------------------------------------------------ numbers
 /** A number in the console's language (1,234 / 1.234). */
 export const fmtNumber = (n) => Number(n ?? 0).toLocaleString(LANG);

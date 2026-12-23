@@ -1,0 +1,85 @@
+// «Correct this answer» in the new console, from a conversation whose visitor gave their contacts: as
+// corrections.spec.js has it in the classic one.
+import { allowConsoleError, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
+import { preview } from "./preview.js";
+import { question, unique, visitorConversation } from "./corrections-data.js";
+
+const key = () => seed(preview.state).adminKey;
+const admin = async (page, method, path, data) => {
+  const res = await page.request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${key()}` }, data });
+  expect(res.ok(), `${method} ${path}: ${res.status()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+};
+
+async function correct(page, word) {
+  await page.goto(`/console/conversations?q=e2e-${word}`);
+  const field = await nextKeyField(page);
+  await field.fill(key());
+  await field.press("Enter");
+  await page.getByRole("table", { name: "Conversations" }).getByRole("row").nth(1).getByRole("button").first().click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Correct this answer/ }).click();
+  return page.getByRole("dialog", { name: "Save as verified answer" });
+}
+
+for (const [name, size] of [["a laptop", { width: 1366, height: 900 }], ["a phone", { width: 390, height: 844 }]])
+  test(`${name}: a corrected answer and its test case are saved without the visitor's contacts, shown hidden first`, async ({ page }) => {
+    const word = unique();
+    const conv = await visitorConversation(word, seed(preview.state).widgetId, preview.database);
+    const source = await admin(page, "POST", "/sources", { name: `Corrected ${word}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+    const suite = await admin(page, "POST", "/evals", { name: `Cases ${word}`, assistantId: conv.assistantId });
+    try {
+      await page.setViewportSize({ width: 1366, height: 900 });
+      const dialog = await correct(page, word);
+      await page.setViewportSize(size);
+      const answer = dialog.getByRole("textbox", { name: "Answer" });
+      await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(question(word).replace("luca.verdi@example.com", "[e-mail hidden]"));
+      await expect(answer).toHaveValue("Scriveremo a [e-mail hidden]. L'anagrafe risponde al +39 000 111 2222, dalle 9 alle 12.");
+      await expect(dialog.getByText("Personal data: e-mail hidden. It stays hidden when saved.")).toBeVisible();
+      await expect(dialog.getByText("Check names, addresses and ID numbers: they are not hidden.")).toBeVisible();
+      await expect(dialog.getByText(/^Not checked/)).toHaveCount(0);
+      await expectAccessible(page, { include: "[role=dialog]" });
+      expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth), "the window scrolls sideways").toBeLessThanOrEqual(0);
+
+      await dialog.getByRole("combobox", { name: "Save in" }).selectOption(source.id);
+      await dialog.getByRole("combobox", { name: "Also add to a test set" }).selectOption(suite.id);
+      await answer.fill("Ufficio: +39 000 111 2222. Scritto a LUCA.VERDI@example.com.");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      const stopped = dialog.getByRole("status").filter({ hasText: "Personal data: e-mail hidden. It stays hidden when saved. Not saved yet: check the texts, then save." });
+      await expect(stopped).toBeFocused();
+      await expect(stopped).toBeInViewport();
+      await expect(answer).toHaveValue("Ufficio: +39 000 111 2222. Scritto a [e-mail hidden].");
+      expect(await admin(page, "GET", `/sources/${source.id}/answers`)).toEqual([]);
+
+      let refused = false;
+      allowConsoleError(page, /status of 503/);
+      await page.route("**/v1/admin/evals/*/cases", (route) => (refused ? route.fallback() : ((refused = true), route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "unavailable" } } }))));
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog.getByText(`The answer is saved, but it is not yet added to the test set ${suite.name}. Save again to finish.`)).toBeInViewport();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toBeHidden();
+
+      const saved = await admin(page, "GET", `/sources/${source.id}/answers`);
+      expect(saved.map((a) => a.answer)).toEqual(["Ufficio: +39 000 111 2222. Scritto a [email]."]);
+      const { items } = await admin(page, "GET", `/evals/${suite.id}/cases`);
+      expect(items).toHaveLength(1);
+      expect(JSON.stringify([saved, items])).not.toMatch(/luca\.verdi/i);
+    } finally {
+      await admin(page, "DELETE", `/evals/${suite.id}`);
+      await admin(page, "DELETE", `/sources/${source.id}`);
+      await conv.remove();
+    }
+  });
+
+test("a conversation too long, with a picture and an action's result, says what was not checked", async ({ page }) => {
+  const word = unique();
+  const conv = await visitorConversation(word, seed(preview.state).widgetId, preview.database, { long: true });
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const dialog = await correct(page, word);
+    await expect(
+      dialog.getByText("Not checked: part of the conversation, which is too long, the pictures sent, and the results of the assistant's actions. Check e-mails and numbers too."),
+    ).toBeVisible();
+  } finally {
+    await conv.remove();
+  }
+});

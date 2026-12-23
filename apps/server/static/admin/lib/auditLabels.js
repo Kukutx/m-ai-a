@@ -73,6 +73,8 @@ const NAMED = {
   "tenant.token-ceiling": tx("Daily token ceiling changed"),
   // Who asked the console's help and when: the question is not kept.
   "help.asked": tx("Question asked in Help"),
+  // A visitor's details looked for in an answer written from their conversation (1.0.59): the texts are not kept.
+  "conversations.without-visitor-data": tx("Personal data checked before saving an answer"),
   // Quick replies: the ready-made ones for a public office, the greeting when taking over, their order.
   "examples.create": tx("Ready-made quick replies added"),
   "greeting.upsert": `${tx("Greeting when taking over")}: ${tx("save")}`,

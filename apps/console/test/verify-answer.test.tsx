@@ -304,3 +304,186 @@ describe("what an answer is written for", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("an answer written from a conversation", () => {
+  type Check = { masked?: string[]; partial?: boolean; unchecked?: string[]; everyDetail?: boolean };
+  /** The visitor's e-mail and phone, which the server hides in what is saved; `more` is what else it says of each check. */
+  const hide = (text: string) => text.replaceAll("luca.verdi@example.com", "[email]").replaceAll("+39 000 000 0000", "[phone]");
+  function server(more: (n: number) => Check = () => ({}), o: { answers?: unknown[]; failing?: { use?: string; cases?: boolean } } = {}) {
+    const checks: Record<string, unknown>[] = [];
+    const puts: Record<string, unknown>[] = [];
+    const uses: string[] = [];
+    const cases: Record<string, unknown>[] = [];
+    const down = () => new ApiError(503, "unavailable", "unavailable", {}, "unavailable");
+    api.mockImplementation(async (path: string, opts: { method?: string; body?: Record<string, unknown> } = {}) => {
+      if (path === "/v1/admin/sources") return [{ id: "src_1", name: "FAQ", type: "answers" }];
+      if (path === "/v1/admin/assistants") return [{ id: "a1", name: "Front desk", sourceIds: [] }, { id: "a2", name: "Library", sourceIds: [] }];
+      if (path === "/v1/admin/evals") return { items: [{ id: "e1", name: "Basics" }] };
+      if (path === "/v1/admin/conversations/conv_1/without-visitor-data") {
+        checks.push(opts.body!);
+        const texts = opts.body!.texts as string[];
+        const all = texts.join("\n");
+        const masked = [...(all.includes("luca.verdi@example.com") ? ["email"] : []), ...(all.includes("+39 000 000 0000") ? ["phone"] : [])];
+        return { texts: texts.map(hide), masked, partial: false, unchecked: [], everyDetail: false, ...more(checks.length) };
+      }
+      if (path === ANSWERS && opts.method !== "PUT") return o.answers ?? [];
+      if (path === ANSWERS) {
+        puts.push(opts.body!);
+        return { ...stored(puts.length, String(opts.body!.question)), answer: opts.body!.answer, updatedAt: "2026-12-22T10:00:00Z", origin: { linked: true } };
+      }
+      const assistant = /^\/v1\/admin\/assistants\/(.+)\/sources$/.exec(path)?.[1];
+      if (assistant) {
+        uses.push(assistant);
+        if (o.failing?.use === assistant) throw down();
+        return { id: assistant, sourceIds: ["src_1"] };
+      }
+      if (path === "/v1/admin/evals/e1/cases") {
+        if (o.failing?.cases) throw down();
+        return cases.push(...(opts.body!.cases as Record<string, unknown>[])), {};
+      }
+      throw new Error(`unexpected ${opts.method ?? "GET"} ${path}`);
+    });
+    return { checks, puts, uses, cases, failing: o.failing ?? {} };
+  }
+  const value = async (label: string) => ((await screen.findByLabelText(label)) as HTMLTextAreaElement).value;
+  const save = () => fireEvent.submit(document.getElementById("verify-form")!);
+  const NOT_HIDDEN = "Check names, addresses and ID numbers: they are not hidden.";
+  const NOT_SAVED = "Not saved yet: check the texts, then save.";
+  const dialog = (over: Partial<React.ComponentProps<typeof VerifyAnswerDialog>> = {}) =>
+    show(<VerifyAnswerDialog question="When is the desk open?" answer="Mornings." conversationId="conv_1" fromVisitor onClose={noop} {...over} />);
+
+  it("opens with the visitor's details hidden, says which kinds and what is never hidden, and saves for that conversation", async () => {
+    const { checks, puts, cases } = server();
+    const onClose = vi.fn();
+    dialog({ question: "Write to luca.verdi@example.com", answer: "We will write to luca.verdi@example.com.", origin: { messageId: "m1" }, onClose });
+    expect(await value("Question")).toBe("Write to [e-mail hidden]");
+    expect(await value("Answer")).toBe("We will write to [e-mail hidden].");
+    expect(screen.getByText("Personal data: e-mail hidden. It stays hidden when saved.")).toBeTruthy();
+    expect(screen.getByText(NOT_HIDDEN)).toBeTruthy();
+    expect(screen.queryByText(/^Not checked/)).toBeNull();
+    expect(checks[0]).toEqual({ texts: ["Write to luca.verdi@example.com", "We will write to luca.verdi@example.com."], fromVisitor: true });
+    fireEvent.change(screen.getByLabelText("Also add to a test set"), { target: { value: "e1" } });
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(puts).toEqual([expect.objectContaining({ question: "Write to [email]", answer: "We will write to [email].", conversationId: "conv_1", fromVisitor: true, questionFromVisitor: true })]);
+    expect(cases).toEqual([expect.objectContaining({ expectedAnswer: "We will write to [email].", conversationId: "conv_1", fromVisitor: true })]);
+  });
+
+  it("stops a save whose text holds more of them: shown hidden first, saved the next time", async () => {
+    const { puts, checks } = server();
+    dialog();
+    fireEvent.change(await screen.findByLabelText("Answer"), { target: { value: "Call +39 000 000 0000 or the office, +39 000 111 2222." } });
+    expect(screen.queryByText(/^Personal data/)).toBeNull();
+    save();
+    const said = await screen.findByText(`Personal data: phone number hidden. It stays hidden when saved. ${NOT_SAVED}`);
+    await waitFor(() => expect(document.activeElement?.contains(said)).toBe(true));
+    expect(await value("Answer")).toBe("Call [phone number hidden] or the office, +39 000 111 2222.");
+    expect(puts).toEqual([]);
+    save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!["answer"]).toBe("Call [phone] or the office, +39 000 111 2222.");
+    // The texts just shown are not checked again.
+    expect(checks).toHaveLength(2);
+  });
+
+  it("checks an answer saved before, which the window opens on, too", async () => {
+    const { puts } = server(undefined, { answers: [{ ...stored(2, "When is the desk open?"), answer: "Ask luca.verdi@example.com." }] });
+    dialog();
+    expect(await value("Answer")).toBe("Ask luca.verdi@example.com.");
+    save();
+    expect(await screen.findByText(/^Personal data: e-mail hidden\./)).toBeTruthy();
+    expect(await value("Answer")).toBe("Ask [e-mail hidden].");
+    expect(puts).toEqual([]);
+  });
+
+  it("says what could not be checked, also when it came to be so before saving", async () => {
+    const line = (what: string) => `Not checked: ${what}. Check e-mails and numbers too.`;
+    const LONG = "part of the conversation, which is too long";
+    const ACTIONS = "the results of the assistant's actions";
+    for (const [more, words] of [
+      [{ partial: true }, LONG],
+      [{ unchecked: ["images"] }, "the pictures sent"],
+      [{ partial: true, unchecked: ["actions", "images"] }, `${LONG}, the pictures sent, and ${ACTIONS}`],
+    ] as const) {
+      server(() => ({ ...more, unchecked: [...("unchecked" in more ? more.unchecked : [])] }));
+      dialog();
+      expect(await screen.findByText(line(words)), words).toBeTruthy();
+      cleanup();
+    }
+    for (const [more, words] of [[{ partial: true }, LONG], [{ unchecked: ["actions"] }, ACTIONS]] as const) {
+      const { puts } = server((n) => (n > 1 ? { ...more } as Check : {}));
+      dialog();
+      await screen.findByLabelText("Answer");
+      expect(screen.queryByText(line(words))).toBeNull();
+      save();
+      expect(await screen.findByText(line(words)), words).toBeTruthy();
+      expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+      expect(puts).toEqual([]);
+      save();
+      await waitFor(() => expect(puts).toHaveLength(1));
+      cleanup();
+    }
+  });
+
+  it("says when every detail is hidden because there are too many to compare", async () => {
+    server(() => ({ masked: ["phone"], everyDetail: true }));
+    dialog();
+    expect(await screen.findByText("Personal data: phone number hidden. It stays hidden when saved. Too many to compare: all are hidden, also your organization's.")).toBeTruthy();
+  });
+
+  it("does not show the form when the check fails, and tries again", async () => {
+    server((n) => {
+      if (n === 1) throw new ApiError(503, "unavailable", "unavailable", {}, "unavailable");
+      return {};
+    });
+    dialog({ answer: "We will write to luca.verdi@example.com." });
+    expect(await screen.findByText("The conversation could not be loaded")).toBeTruthy();
+    expect(screen.queryByLabelText("Answer")).toBeNull();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await value("Answer")).toBe("We will write to [e-mail hidden].");
+  });
+
+  it("says nothing of it where there is no conversation behind the question", async () => {
+    const { checks } = server();
+    dialog({ conversationId: undefined });
+    expect(await value("Answer")).toBe("Mornings.");
+    expect(screen.queryByText(NOT_HIDDEN)).toBeNull();
+    save();
+    await waitFor(() => expect(api).toHaveBeenCalledWith(ANSWERS, expect.objectContaining({ method: "PUT" })));
+    expect(checks).toEqual([]);
+  });
+
+  it("says what a save that failed halfway did not do; saving again finishes it, repeating no step", async () => {
+    const { puts, uses, cases, failing } = server(undefined, { failing: { use: "a2" } });
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    dialog({ askedIn: ["a1", "a2"], onSaved, onClose });
+    fireEvent.change(await screen.findByLabelText("Also add to a test set"), { target: { value: "e1" } });
+    save();
+    expect(await screen.findByText("The answer is saved, but it is not yet used by Library and added to the test set Basics. Save again to finish.")).toBeTruthy();
+    expect([puts.length, uses, cases]).toEqual([1, ["a1", "a2"], []]);
+    delete failing.use;
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(puts.map((p) => p["id"])).toEqual([undefined, "ans_1"]);
+    expect(uses).toEqual(["a1", "a2", "a2"]);
+    expect(cases).toHaveLength(1);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith(expect.anything(), { inUse: true });
+  });
+
+  it("closed after such a save, tells the page of the answer that is saved", async () => {
+    server(undefined, { failing: { cases: true } });
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    dialog({ assistantId: "a1", onSaved, onClose });
+    fireEvent.change(await screen.findByLabelText("Also add to a test set"), { target: { value: "e1" } });
+    save();
+    expect(await screen.findByText("The answer is saved, but it is not yet added to the test set Basics. Save again to finish.")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((b) => b.dataset["variant"] === "outline")!);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSaved).toHaveBeenCalledWith({ sourceId: "src_1", answerId: "ans_1", at: "2026-12-22T10:00:00Z" }, { inUse: true });
+  });
+});

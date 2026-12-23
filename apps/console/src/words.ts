@@ -42,6 +42,9 @@ export function maskedText(t: I18n["t"], text: string | null | undefined): strin
   return String(text ?? "").replace(/\[(email|tax id|iban|vat|card|phone)\]/g, (_, kind: string) => t(MASKED[kind]!));
 }
 
+/** The way back: a text to save, its masked data in the server's markers, the same in every language. */
+export const inMarkers = (t: I18n["t"], text: string): string => Object.entries(MASKED).reduce((x, [kind, words]) => x.replaceAll(t(words), `[${kind}]`), text);
+
 /** Sentences one after the other: a space between them, none after Chinese or Japanese punctuation. */
 export function sentences(lang: Lang | string, ...parts: (string | null | undefined | false)[]): string {
   return parts.filter(Boolean).join(/^(zh|ja)/.test(lang) ? "" : " ");

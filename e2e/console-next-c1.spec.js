@@ -748,15 +748,15 @@ test.describe("Insights in the new console", () => {
       const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
       expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
 
-      // The answer rated not helpful, under the question it answered; its correction opens here, from the reply without
-      // its citation marks (the saves themselves: "Verified answers from Insights and Conversations" below).
+      // The answer rated not helpful, under the question it answered; its correction opens here, empty as the reply cites
+      // nothing (the saves themselves: "Verified answers from Insights and Conversations" below).
       const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `Not what I asked, ${tag}` });
       await expect(ratedRow).toContainText(question);
       const correct = ratedRow.getByRole("button", { name: `Correct this answer: ${question}`, exact: true });
       await correct.click();
       const fixing = page.getByRole("dialog", { name: "Save as verified answer" });
       await expect(fixing.getByRole("textbox", { name: "Question" })).toHaveValue(question);
-      await expect(fixing.getByRole("textbox", { name: "Answer" })).toHaveValue(answer.content.replace(/ ?\[\d{1,2}\]/g, "").trim());
+      await expect(fixing.getByRole("textbox", { name: "Answer" })).toHaveValue("");
       await page.keyboard.press("Escape");
       await expect(fixing).toBeHidden();
       await expect(correct).toBeFocused();
@@ -914,6 +914,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
   }
   /** A visitor's question with personal data in it, as stored when the assistant does not mask messages. */
   const personal = (what, tag) => `${what} ${tag}? Write to luca.verdi.${tag}@example.com or call 339 555 1234`;
+  /** The same in the correction's window, which hides them before saving. */
+  const hidden = (question) => question.replace(/\S+@example\.com/, "[e-mail hidden]").replace("339 555 1234", "[phone number hidden]");
   /** Saved masked by the server: neither the e-mail nor the phone number is kept, and the question is a visitor's words. */
   function expectMasked(saved, tag) {
     expect(saved, `a verified answer for ${tag}`).toBeTruthy();
@@ -991,7 +993,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     // The rated answer: the reply without its citation marks as the starting point.
     const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `identity card ${tag}` });
     await ratedRow.getByRole("button", { name: named("Correct this answer", ratedQuestion), exact: true }).click();
-    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(ratedQuestion);
+    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(hidden(ratedQuestion));
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("Book an appointment online and bring a photo.");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -1207,7 +1209,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expectWindowOk(page);
     await correct.click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
-    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
+    await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(hidden(question));
     const answer = dialog.getByRole("textbox", { name: "Answer" });
     if (!(await answer.inputValue())) await answer.fill("An identity document and the new address.");
     await expectWindowOk(page);
