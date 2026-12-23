@@ -50,7 +50,7 @@ export async function actions(main) {
                 h(
                   "tr",
                   { "data-id": x.id },
-                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
+                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", {}, address(x.name))), h("div", { class: "small muted", dir: "auto", text: x.description })),
                   h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
                   // On a phone, no «Rules» title over an empty cell. The chips are the cell's own, a gap apart by the styles
                   // (admin.css, two badges in a row): a phone's row then says «disabled» in its head and not again under it.

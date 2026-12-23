@@ -354,7 +354,7 @@ dialog[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
 dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space-3);border-bottom:1px solid var(--border);flex-wrap:nowrap}
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
-.dlg-body{--dlg-pad-x:var(--space-5);--dlg-pad-b:var(--space-5);flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-4) var(--dlg-pad-x) var(--dlg-pad-b)}
+.dlg-body{--dlg-pad-t:var(--space-4);--dlg-pad-x:var(--space-5);--dlg-pad-b:var(--space-5);flex:1 1 auto;min-height:0;overflow:auto;padding:var(--dlg-pad-t) var(--dlg-pad-x) var(--dlg-pad-b)}
 /* A field the browser or the console focuses (a refused save) stops with its name above it, not right under the
    dialog's head with its name hidden; a field already in view stays where it is, and a heading brought to the top
    stays at the top. The settings window keeps its own room (sf-main). */
@@ -1035,6 +1035,9 @@ fieldset.qs legend{font-weight:600;margin-bottom:8px;padding:0}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:8px}
 /* A refusal of the choice (none picked) on a line of its own above the cards, not a cell among them that moves each card. */
 .choices>[data-field-error]{grid-column:1/-1;order:-1}
+/* Brought into view above the choices, in a window: the room the window leaves above its first thing (its body's top
+   padding), not right under its head; a settings window keeps its own scroll padding. */
+dialog:not(.sf-dialog)>.dlg-body .choices>[data-field-error]{scroll-margin-top:var(--dlg-pad-t)}
 label.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--radius-control);padding:10px 12px;cursor:pointer;font-weight:400}
 label.choice:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
 label.choice input{flex:none;margin-top:3px}
@@ -1267,8 +1270,14 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
 @media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(5){display:none}table.ks-list .ks-when{display:block}}}
-/* Actions in a card narrower than a laptop's: a long code name wraps instead of passing under the row's pinned buttons. */
-@container (max-width:50rem){table.act-list td code{overflow-wrap:anywhere}}
+/* Actions and MCP servers in a card narrower than a laptop's: a long code name (an action's, a server's, a tool's)
+   wraps instead of widening the table, so it neither scrolls sideways nor passes under the row's pinned buttons. It
+   breaks after its «_» (address() in lib/ui.js) in a card narrower than 60rem (a tablet held sideways), and inside a
+   piece, in a card narrower than 50rem (a tablet held upright, a small window with larger text), only when that piece
+   is wider than the column. In a wider card (a laptop) it stays whole, as other code names do. */
+table:is(.act-list,.mcp-list) td code .addr wbr{display:none}
+@container (max-width:60rem){table:is(.act-list,.mcp-list) td code .addr wbr{display:inline}}
+@container (max-width:50rem){table:is(.act-list,.mcp-list) td code{overflow-wrap:anywhere}}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
 .row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;overflow-wrap:anywhere}

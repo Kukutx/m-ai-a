@@ -233,7 +233,7 @@ td.row,.row-acts{--row-action-h:2.25rem}
 dialog{border-radius:calc(var(--radius-base) * 1.6);border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xl)}
 dialog::backdrop{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
-.dlg-body{--dlg-pad-x:var(--space-6);--dlg-pad-b:var(--space-6);padding:var(--space-5) var(--dlg-pad-x) var(--dlg-pad-b)}
+.dlg-body{--dlg-pad-t:var(--space-5);--dlg-pad-x:var(--space-6);--dlg-pad-b:var(--space-6);padding:var(--dlg-pad-t) var(--dlg-pad-x) var(--dlg-pad-b)}
 
 /* ---------------------------------------------------------------- Inbox (on inbox.css) */
 .ib{border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
