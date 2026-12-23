@@ -1,6 +1,7 @@
 // Analisi's rings: small at the top right by the figure's name (as the classic tiles' icons), by its value in a tile too
-// narrow for a long word beside it (a phone with large text); never hidden and never over the name, whose words stay
-// whole; none on a share of 0, which reads as a radio button (pages/insights/InsightsPage.tsx).
+// narrow for a long word, its «?» and a ring beside them (two to a row on a phone, six on a laptop); never hidden, never
+// over the name, whose words stay whole, and never against its «?»; none on a share of 0, which reads as a radio button
+// (pages/insights/InsightsPage.tsx).
 import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -30,8 +31,11 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-const RINGED = ["Resolved by the assistant", "Answered from knowledge"];
-const EMPTY = "Satisfaction";
+const WORDS = {
+  en: { ringed: ["Resolved by the assistant", "Answered from knowledge"], empty: "Satisfaction" },
+  // The longest word of a name («dall'assistente») is on its second line, with the «?» after it.
+  it: { ringed: ["Risolte dall'assistente", "Risposte basate sulle fonti"], empty: "Soddisfazione" },
+};
 
 /** The period's figures, whatever the database holds: two shares above 0, and one of 0. */
 const shares = (page) =>
@@ -42,7 +46,7 @@ const shares = (page) =>
     await route.fulfill({ response: res, json: { ...body, conversations: 10, questions: 20, unanswered: 8, satisfaction: 0, feedbackUp: 0, feedbackDown: 2, resolution } });
   });
 
-/** What is off with each ringed figure's ring. */
+/** What is off with each ringed figure's ring, and with the «?» after its name. */
 const rings = (page, names, byValue) =>
   page.evaluate(({ names, byValue }) => {
     const wrong = [];
@@ -81,30 +85,42 @@ const rings = (page, names, byValue) =>
         if (w.rects.some((x) => x.right > r.left + 0.5 && x.left < r.right - 0.5 && x.bottom > r.top + 0.5 && x.top < r.bottom - 0.5))
           wrong.push(`«${title}»: «${w.word}» under the ring`);
       }
+      const help = card.querySelector("[data-slot=field-help]")?.getBoundingClientRect();
+      if (!help) continue;
+      const apart = Math.max(help.left - r.right, r.left - help.right, help.top - r.bottom, r.top - help.bottom);
+      if (apart < 4) wrong.push(`«${title}»: ${Math.round(apart * 10) / 10} px between its «?» and the ring`);
+      if (help.right > right + 0.5) wrong.push(`«${title}»: its «?» ${Math.round(help.right - right)} px over the tile's margin`);
     }
     return { seen, wrong };
   }, { names, byValue });
 
-for (const [width, height, text] of [
-  [390, 844, 1.25],
-  [768, 1024, 1],
-  [1024, 768, 1],
-  [1366, 768, 1],
-  [1920, 1080, 1],
-  [2576, 1354, 1],
+for (const [width, height, text, by, lang] of [
+  [390, 844, 1.25, "value", "en"],
+  [360, 780, 1, "value", "it"],
+  [390, 844, 1, "value", "it"],
+  [390, 844, 1.25, "value", "it"],
+  [768, 1024, 1, "name", "en"],
+  [950, 700, 1, "name", "it"],
+  [1024, 768, 1, "name", "en"],
+  [1366, 768, 1, "name", "it"],
+  [1526, 780, 1, "value", "it"],
+  [1920, 1080, 1, "name", "en"],
+  [2576, 1354, 1, "name", "en"],
 ]) {
-  test(`${width} px, text at ${text * 100} %: Analisi's rings at the right, by the ${text > 1 ? "value" : "name"}`, async ({ page }) => {
+  test(`${width} px, text at ${text * 100} %, ${lang}: Analisi's rings at the right, by the ${by}`, async ({ page }) => {
     test.setTimeout(120_000);
+    const { ringed, empty: none } = WORDS[lang];
+    await page.addInitScript((l) => localStorage.setItem("m-ai-a-console-lang", l), lang);
     await page.setViewportSize({ width, height });
     if (text !== 1)
       await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await signIn(page);
     await shares(page);
     await openFromMenu(page, "insights");
-    const { seen, wrong } = await rings(page, RINGED, text > 1);
-    expect(seen, "ringed figures were measured").toBe(RINGED.length);
+    const { seen, wrong } = await rings(page, ringed, by === "value");
+    expect(seen, "ringed figures were measured").toBe(ringed.length);
     expect(wrong).toEqual([]);
-    const empty = page.locator("main .tile-grid [data-slot=card]").filter({ hasText: EMPTY });
+    const empty = page.locator("main .tile-grid [data-slot=card]").filter({ hasText: none });
     await expect(empty).toContainText("0%");
     await expect(empty.locator("[data-slot=progress-ring]")).toHaveCount(0);
   });

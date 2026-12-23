@@ -53,8 +53,16 @@
   }
 }
 
-/* narrow-figure: a figure where a long name («Soddisfazione», «dall'assistente») leaves no room beside it: two to a row
-   on a phone with large text. What stands by the name elsewhere (a ring, a «?») goes where there is room. */
+/* slim-figure: a figure where a long word and its «?» («dall'assistente») leave no column for a ring beside them: six to
+   a row on a laptop, two on a phone. The ring goes by the value. */
+@custom-variant slim-figure {
+  @container figure (width < 12rem) {
+    @slot;
+  }
+}
+
+/* narrow-figure: a slimmer one, where the «?» has no room after that word either: two to a row on a phone with large
+   text. It goes to the top right. */
 @custom-variant narrow-figure {
   @container figure (width < 9.5rem) {
     @slot;

@@ -171,14 +171,15 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
     { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];
   return (
-    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll; one under the other
-    // where two would not hold their words (a phone at 150 % text or more: the page under 16rem, @3xs).
-    <div className="@container">
-      <ul className="grid grid-cols-1 gap-3 @3xs:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
+    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll. Where two would not hold
+    // their longest word («aggiornamento»: a phone at 125 % text, the page under 20rem, @xs) they are one under the
+    // other, each a line with its icon beside its words, as on a wider screen: no taller than two rows of two.
+    <div className="@container/summary">
+      <ul className="grid grid-cols-1 gap-3 @xs/summary:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
         {items.map((it) => (
           <li key={it.label} className="@container/figure">
             <Card size="sm" className="h-full">
-              <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
+              <div className="flex items-center gap-3 px-4 @xs/summary:max-sm:flex-col @xs/summary:max-sm:items-stretch sm:px-4.5">
                 <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
                   <it.icon className="size-5" />
                 </span>

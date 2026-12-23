@@ -144,29 +144,32 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
       <Card size="sm" className="h-full">
         <CardHeader>
           {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
-              at the top right by the name (as the classic tiles' icons), one line tall, so the name's next lines take
-              the tile's whole width. None at 0 or with nothing to share: an empty ring reads as a radio button. In a
-              tile where a long word leaves no room beside it (a phone with large text) the ring goes by the value, and
-              the «?», after the name elsewhere, to the top right. */}
-          <CardDescription className="relative">
+              at the top right by the name (as the classic tiles' icons), in a column of its own, so neither the name nor
+              its «?» meets it on a next line. None at 0 or with nothing to share: an empty ring reads as a radio button.
+              In a tile where a long word and its «?» leave it no column (slim-figure: six to a row on a laptop, two on a
+              phone) the ring goes by the value; where they do not fit even alone (narrow-figure: a phone with large
+              text) the «?», after the name elsewhere, goes to the top right. */}
+          <div className="flex items-start justify-between gap-2">
+            <CardDescription className="relative min-w-0 flex-1">
+              {/* The «?»'s place at the top right, kept free of the name. */}
+              {help ? <span aria-hidden="true" className="float-end ms-2 hidden size-5 narrow-figure:block" /> : null}
+              <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
+              {help ? (
+                <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
+                  <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} />
+                </span>
+              ) : null}
+            </CardDescription>
             {ring ? (
-              <span className="float-end ms-2 flex narrow-figure:hidden">
+              <span className="flex slim-figure:hidden">
                 <ProgressRing value={ring} className="size-5" />
               </span>
             ) : null}
-            {/* The «?»'s place at the top right, kept free of the name. */}
-            {help ? <span aria-hidden="true" className="float-end ms-2 hidden size-5 narrow-figure:block" /> : null}
-            <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
-            {help ? (
-              <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
-                <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} />
-              </span>
-            ) : null}
-          </CardDescription>
+          </div>
           <div className="flex items-center justify-between gap-2">
             <CardTitle variant="figure">{value}</CardTitle>
             {ring ? (
-              <span className="hidden narrow-figure:flex">
+              <span className="hidden slim-figure:flex">
                 <ProgressRing value={ring} className="size-5" />
               </span>
             ) : null}
@@ -365,8 +368,8 @@ interface GapAction {
   open: () => void;
 }
 
-/** A row's actions in a list of questions: beside a wide row's text they take half of it at most, and wrap. */
-const ACTIONS = "ms-auto justify-end @lg/list:max-w-1/2";
+/** A row's actions in a list of questions: at its end, beside a wide row's text. */
+const ACTIONS = "ms-auto justify-end";
 
 /**
  * What can be done with a gap: a question to write the answer of, or to add to a set of tests. Copies of a visitor's

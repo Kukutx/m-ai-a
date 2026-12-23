@@ -249,6 +249,7 @@ function AnswerList({
   const q = filter.trim().toLowerCase();
   const shown = q ? items.filter((a) => `${a.question}\n${a.answer}`.toLowerCase().includes(q)) : items;
   const num = formats(lang).num;
+  const file = useExport(s, !items.length);
   return (
     <>
       {gone ? (
@@ -257,21 +258,23 @@ function AnswerList({
           <AlertDescription>{t("This answer was deleted meanwhile.")}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      {/* One line from sm up: the search takes what the buttons leave, so a phone held sideways keeps its room for the list. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {/* The search of a list, as Conversations' (GitHub's and Linear's lists): a magnifier, no label above it. */}
-        <InputGroup icon={<Search />} className="sm:w-72">
+        <InputGroup icon={<Search />} className="min-w-0 sm:max-w-72 sm:flex-1">
           <Input type="search" aria-label={t("Search the answers")} placeholder={t("Search…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
         </InputGroup>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 sm:shrink-0 sm:flex-nowrap">
           {write ? (
             <Button data-focus="add" onClick={onAdd}>
               <Plus aria-hidden="true" />
               {t("Add an answer")}
             </Button>
           ) : null}
-          <ExportButton source={s} disabled={!items.length} />
+          {file.button}
         </div>
       </div>
+      {file.failed}
       <p className="text-sm text-muted-foreground" aria-live="polite">
         {q
           ? t("{0} of {1} answers match.", num(shown.length), num(items.length))
@@ -350,8 +353,11 @@ function AnswerList({
   );
 }
 
-/** The answers as a CSV file the server writes, with the separator and column names of the console's language. */
-function ExportButton({ source: s, disabled }: { source: KnowledgeSource; disabled: boolean }) {
+/**
+ * The answers as a CSV file the server writes, with the separator and column names of the console's language: its button,
+ * and why the last one could not be downloaded, which has the window's width under the buttons.
+ */
+function useExport(s: KnowledgeSource, disabled: boolean): { button: React.ReactNode; failed: React.ReactNode } {
   const { t, lang } = useI18n();
   const save = useMutation({
     mutationFn: () => {
@@ -359,16 +365,16 @@ function ExportButton({ source: s, disabled }: { source: KnowledgeSource; disabl
       return download(`/v1/admin/sources/${s.id}/answers/export?${query}`, "answers.csv");
     },
   });
-  return (
-    <div className="flex flex-col gap-2">
+  return {
+    button: (
       <Button variant="outline" disabled={disabled || save.isPending} onClick={() => save.mutate()}>
         {save.isPending ? <Spinner aria-hidden="true" /> : <Download aria-hidden="true" />}
         {t("Export CSV")}
       </Button>
-      {/* Stopped because the person changed: nothing failed for them to read. */}
-      {save.isError && (save.error as Error).name !== "AbortError" ? <ErrorNotice title={t("The file could not be downloaded")} error={save.error} /> : null}
-    </div>
-  );
+    ),
+    // Stopped because the person changed: nothing failed for them to read.
+    failed: save.isError && (save.error as Error).name !== "AbortError" ? <ErrorNotice title={t("The file could not be downloaded")} error={save.error} /> : null,
+  };
 }
 
 /** A file of answers, read by the server: what it saved, and each row it left out with its place and why. */

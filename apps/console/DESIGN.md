@@ -279,7 +279,7 @@ beside the actions and as wide as the row below them; a line that would wrap mor
 `w-max max-w-full` and goes under them. From 24rem of the row's own width the actions stand beside all of it; under 8rem
 (320 px with the text at 200 %) they go under the text. Insights' three
 lists of questions share one row: the question across, then a line with the date, the count and the actions at its end; in
-a wide list the actions stand beside the question and take half of the row at most.
+a wide list the actions stand beside the question.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.
