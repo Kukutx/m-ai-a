@@ -503,8 +503,8 @@ test.describe("an operator's way in", () => {
         await expect.poll(seen, { message: `${width}x${height}, ${form}` }).toEqual({ lines: 1, ends });
         await page.locator('[data-slot="sidebar-fold"]').click();
         await expect(page.locator('[data-slot="sidebar"]:not([data-mobile])')).toHaveAttribute("data-state", form === "open" ? "collapsed" : "expanded");
-        // The menu and the page beside it have moved, and another press is no second one of a double click.
-        await page.waitForTimeout(450);
+        // The menu and the page beside it have moved.
+        await page.waitForTimeout(300);
       }
     }
   });

@@ -9,11 +9,13 @@
 
 - **Folding the side menu no longer makes the account card bounce (both consoles).** Where the menu is as tall as the
   window, the card went down as the fold button took its line under «Help», and then up as the groups' titles closed. It
-  now goes straight to its new place, folding and opening, with the button, the keyboard or a pull, slow or fast. Its
-  height changes on the way, with the menu's width, and on the rail the picture is where it was before.
+  now goes straight to its new place, folding and opening, with the button, the keyboard or a pull, slow or fast, also
+  beside a page that has moved and gets longer or shorter meanwhile. Its height changes on the way, with the menu's width,
+  and on the rail the picture is where it was before.
 - **A double click on the button that folds the menu, or opens it, does that alone (both consoles).** The second press
-  landed on what had come under the pointer: on the Overview it opened the conversations. For 0.4 seconds after the first
-  one the pointer presses nothing else; the keyboard always does.
+  landed on what had come under the pointer: on the Overview it opened the conversations. In the same place and within 0.4
+  seconds of the one before it now goes nowhere, and so do the next ones, with a mouse and with a finger. A press on
+  anything else works at once, also while the menu moves.
 - **The menu's edge does not keep the keyboard after a pull with the pointer (both consoles).** The next key drew a frame as
   tall as the window, and an arrow meant for the page changed the menu's width. Who comes to the edge with Tab has both.
 - **Classic console, the hint «Help» no longer shows over the page while the menu folds.** After a press no hint shows until

@@ -8,13 +8,15 @@
 /* The menu's column is as tall as the page. In it the menu is at least as tall as the window with the frame's band in sight
    (or as the column), and its foot is never higher than the window's bottom. One taller than the window (data-moves) is
    never lower than with its top at the window's either, and goes from one edge to the other with the page. --side-h its
-   height, --side-at where it rests in the column: lib/menu.js. The place kept above it adds nothing to the column's height,
-   so to the page's. */
+   height, --side-at where it rests in the column; as it folds or opens (data-turns), --side-top is where its top is in the
+   window, however the browser moves the page: lib/menu.js. The place kept above it adds nothing to the column's height, so
+   to the page's. */
 @media (min-width:901px){
   .side-col{display:flex;flex-direction:column;overflow-anchor:none;background:var(--menu-ground);border-right:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
   .side-col::before{content:"";flex:none;height:max(0px,min(var(--side-at,0px),100% - var(--side-h,0px)))}
   .side{flex:none;position:sticky;top:calc(100dvh - var(--side-h,100dvh));min-height:min(100dvh - var(--cf-top,0px),100%)}
   .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
+  .side-col[data-turns]>.side{top:var(--side-top);bottom:calc(100dvh - var(--side-top) - var(--side-h))}
 }
 /* The mark keeps its size up to text of 125 % and then grows with it, as the menu's width does. */
 .side .brand{--mark:max(36px,1.8rem);gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}

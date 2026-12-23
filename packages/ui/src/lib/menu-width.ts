@@ -170,7 +170,7 @@ export function watchMenuEdge(
   edge.addEventListener(
     "dblclick",
     (e) => {
-      if (folded()) onlyOnce(e.timeStamp)
+      if (folded()) onlyOnce(e)
       choose(undefined)
       if (folded()) turn(false)
       say()

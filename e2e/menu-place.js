@@ -25,6 +25,18 @@ export const APP = {
 /** Makes the page, and those opened after it, 2400 px longer, so it scrolls at every window size. */
 export const longPage = (page, { main }) => page.locator(main).last().evaluate((el) => void (el.style.paddingBottom = "2400px"));
 
+/**
+ * Makes the page, and those opened after it, longer (text) or shorter (a picture) as the menu beside it takes more room, by
+ * some hundred px: at its end the browser moves such a page while the menu is on its way.
+ */
+export const livelyPage = (page, { main }, as) =>
+  page.locator(main).last().evaluate((el, as) => {
+    const part = document.createElement("div");
+    if (as === "longer") part.textContent = "A page with much to read has more lines where it is narrower. ".repeat(150);
+    else part.style.aspectRatio = "1 / 2";
+    el.append(part);
+  }, as);
+
 /** Before the sign-in: a person of an organisation, as the server could send them: their card has a line for each. */
 export const withPerson = (page, { name = "Maria Example", tenantName = "Comune di Esempio", ...rest } = {}) =>
   page.route("**/v1/admin/me", async (route) => {
@@ -98,19 +110,13 @@ export async function expectRowsStay(page, where, { label }) {
   await page.mouse.up();
 }
 
-/** Presses the button that folds the menu, as a person does who then goes on to something else: a press at once goes nowhere. */
-export async function pressFold(page, { fold }) {
-  await page.locator(fold).click();
-  await page.waitForTimeout(450);
-}
-
 /**
  * The account's card and the picture in it go, as the menu is folded and opened, by its button and pulled, from their first
  * place to their last and never past either, in every frame the browser draws; pulled narrower they stay where they are.
  * `speeds`: the pulls', in px at a time. `rail`: how far down the window the picture's middle is on the rail, at most, with
- * the page at its top. The same on a page that has moved, in its middle and at its end.
+ * the page at its top. The same on a page that has moved, in its middle and at its end. `label`: of the page beside it.
  */
-export async function expectCardGoesStraight(page, { card, fold, edge }, { speeds = [24], rail }) {
+export async function expectCardGoesStraight(page, { card, fold, edge }, { speeds = [24], rail, label = "" }) {
   const press = () => page.evaluate((fold) => document.querySelector(fold).click(), fold);
   // `by` px at a time, each drawn before the next.
   const pull = (to, by) => async () => {
@@ -156,7 +162,7 @@ export async function expectCardGoesStraight(page, { card, fold, edge }, { speed
     for (const [i, part] of ["the card's top", "the picture's middle"].entries()) {
       const at = places.map((p) => p[i]);
       const [first, last] = [at[0], at.at(-1)];
-      const said = `${way}, ${part}: ${at.map((t) => Math.round(t * 10) / 10).join(" ")}`;
+      const said = `${label}${way}, ${part}: ${at.map((t) => Math.round(t * 10) / 10).join(" ")}`;
       if (!to) expect(last, said).toBeCloseTo(first, 0);
       expect(Math.min(...at), said).toBeGreaterThanOrEqual(Math.min(first, last) - 0.5);
       expect(Math.max(...at), said).toBeLessThanOrEqual(Math.max(first, last) + 0.5);
@@ -184,14 +190,48 @@ export async function expectCardReached(page, where, { folded, tall, label }) {
   return height;
 }
 
-/** A double click on the button that folds the menu, and on the one that opens it, does that alone: what comes under the pointer is not pressed. */
-export async function expectOnePressOfTwo(page, where) {
+/** Presses the window at a place, with the mouse or with a finger. */
+const pressAt = (page, { x, y }, touch) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+
+/**
+ * Where a person presses a part of the menu, also on its way: its picture, as soon as nothing covers it. `goes`: the rows go
+ * "up" as the menu folds and "down" as it opens, less than their height; there they still are when the press comes.
+ */
+const place = async (page, selector, goes) => {
+  const found = await page.waitForFunction(
+    ([s, goes]) => {
+      const part = document.querySelector(s);
+      const [r, i] = [part, part.querySelector("svg, .avatar, [data-slot=avatar]") ?? part].map((el) => el.getBoundingClientRect());
+      const at = { x: i.left + i.width / 2, y: goes === "up" ? r.top + 7 : goes === "down" ? r.bottom - 7 : r.top + r.height / 2 };
+      return part.contains(document.elementFromPoint(at.x, at.y)) && at;
+    },
+    [selector, goes],
+    { timeout: 2000 },
+  );
+  return found.jsonValue();
+};
+
+/**
+ * Two presses in the same place, with the mouse or with a finger, on the button that folds the menu and on the one that opens
+ * it, do that alone, and so do three or four, each 0.22 s after the one before: what comes under the pointer is not pressed.
+ */
+export async function expectOnePressOfTwo(page, where, { touch = false } = {}) {
   const url = page.url();
   const button = page.locator(where.fold);
-  for (const [does, open] of [["folds", "false"], ["opens", "true"]]) {
+  for (const [does, open, run] of [["folds", "false"], ["opens", "true"], ["folds", "false", 3], ["opens", "true", 4]]) {
     await button.scrollIntoViewIfNeeded();
-    const { x, y, width, height } = await button.boundingBox();
-    await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 40 });
+    const { x, y } = await place(page, where.fold);
+    if (run)
+      for (let i = 0; i < run; i++) {
+        await pressAt(page, { x: x + 2 * i, y: y - i }, touch);
+        await page.waitForTimeout(220);
+      }
+    else if (touch) {
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(110);
+      // A finger does not come back to the same point.
+      await page.touchscreen.tap(x + 7, y - 6);
+    } else await page.mouse.dblclick(x, y, { delay: 40 });
     await page.waitForTimeout(500);
     await expect(button, does).toHaveAttribute("aria-expanded", open);
     expect(page.url(), does).toBe(url);
@@ -199,14 +239,47 @@ export async function expectOnePressOfTwo(page, where) {
     await expect(page.locator(where.menu), `${does}, the account's menu`).toBeHidden();
     expect(await page.evaluate(() => String(getSelection())), `${does}, no word selected`).toBe("");
   }
-  // The keyboard's is never taken, and the button's next one works.
+  // The button's next press works, at once where it has gone; and the keyboard's is never taken.
+  await pressAt(page, await place(page, where.fold), touch);
+  await expect(button, "folds").toHaveAttribute("aria-expanded", "false");
+  await pressAt(page, await place(page, where.fold), touch);
+  await expect(button, "a press at once where the button is now").toHaveAttribute("aria-expanded", "true");
+  await page.waitForTimeout(450);
   await button.click();
   await page.keyboard.press("Enter");
   await expect(button, "Enter at once").toHaveAttribute("aria-expanded", "true");
+}
+
+/**
+ * After the press that folds the menu, or opens it, the next one works at once wherever it lands but there, also while the
+ * menu moves: an entry opens its page (`entries`: selector and address of each), the account's card its menu. `touch`: with a
+ * finger; `keys`: the next one is Enter on the entry. The whole menu is in the window.
+ */
+export async function expectNextPressWorks(page, where, entries, { touch = false, keys = false } = {}) {
+  // (A press on the button just before is over.)
   await page.waitForTimeout(450);
-  await button.click();
-  await expect(button, "a later press").toHaveAttribute("aria-expanded", "false");
-  await page.waitForTimeout(450);
+  let turn = 0;
+  for (const wait of [0, 60, 150, 300])
+    for (const does of ["folded", "opened"]) {
+      const [entry, address] = entries[turn++ % entries.length];
+      const said = `${does}, then ${wait} ms later ${entry}`;
+      await expect(page.locator(where.fold), said).toHaveAttribute("aria-expanded", String(does === "folded"));
+      await pressAt(page, await place(page, where.fold), touch);
+      if (wait) await page.waitForTimeout(wait);
+      if (keys) await page.locator(entry).press("Enter");
+      else await pressAt(page, await place(page, entry, wait < 200 && (does === "folded" ? "up" : "down")), touch);
+      await expect(page, said).toHaveURL(address, { timeout: 2500 });
+      await page.waitForTimeout(450);
+    }
+  if (keys) return;
+  for (const does of ["folded", "opened"]) {
+    await pressAt(page, await place(page, where.fold), touch);
+    await pressAt(page, await place(page, where.card), touch);
+    await expect(page.locator(where.menu), `${does}, the account's menu`).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(where.menu)).toBeHidden();
+    await page.waitForTimeout(450);
+  }
 }
 
 /** The edge pulled and let go, or given up with Escape, leaves the focus where it was: the next keys neither draw a frame on it nor move it. */

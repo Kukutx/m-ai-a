@@ -2,7 +2,7 @@
 // console's (console-side.spec.js): by its edge, by its button and with the keyboard; one choice for both consoles, there
 // before the first paint; the page beside it never scrolls sideways, with the installation's frame on and off.
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, expectCardGoesStraight, expectCardReached, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectRowsStay, finger, fingerFaults, longPage, menuRows, pressFold, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
+import { APP, expectCardGoesStraight, expectCardReached, expectNextPressWorks, expectNoFocusOnEdge, expectNoTrembling, expectOnePiece, expectOnePressOfTwo, expectRowsStay, finger, fingerFaults, livelyPage, longPage, menuRows, textAt, withLongNames, withPerson, wordsRoom } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -192,7 +192,7 @@ for (const frame of [true, false]) {
     const read = () =>
       page.locator(`${APP.entries}, ${APP.help}`).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { name: el.querySelector("span").textContent, height: Math.round(r.height), top: r.top, bottom: r.bottom, left: el.querySelector("svg:not(.lucide-arrow-up-right)").getBoundingClientRect().left }; }));
     const open = await read();
-    await pressFold(page, APP);
+    await button(page).click();
     await expect(button(page)).toBeFocused();
     expect(await width(page)).toBe(RAIL);
     const rail = await read();
@@ -234,7 +234,7 @@ for (const frame of [true, false]) {
     await page.locator(APP.help).click();
     await expect(page.locator(APP.help)).toHaveAttribute("aria-expanded", "true");
     await page.locator(APP.help).click();
-    await pressFold(page, APP);
+    await button(page).click();
     expect(await width(page)).toBe(USUAL);
     // Open, the entries say their names themselves.
     await page.locator(APP.entries).nth(2).hover();
@@ -253,7 +253,7 @@ for (const frame of [true, false]) {
     for (const [w, h, menus] of [[1024, 768, [WIDE, "rail"]], [1366, 768, [NARROW, WIDE, "rail"]], [2576, 1290, [WIDE, "rail"]]]) {
       await page.setViewportSize({ width: w, height: h });
       for (const menu of menus) {
-        if ((await button(page).getAttribute("aria-expanded")) === "false") await pressFold(page, APP);
+        if ((await button(page).getAttribute("aria-expanded")) === "false") await button(page).click();
         await edge(page).press({ [NARROW]: "Home", [WIDE]: "End", rail: "Enter" }[menu]);
         const hrefs = await page.locator(`${APP.entries}[href^="/console"]`).evaluateAll((els) => els.map((el) => el.getAttribute("href")));
         for (const href of hrefs) {
@@ -308,7 +308,7 @@ for (const long of [false, true]) {
       await page.setViewportSize({ width: w, height: h });
       expect(await width(page)).toBe(USUAL);
       await expectRowsStay(page, APP, { label: `${w}x${h}` });
-      await pressFold(page, APP);
+      await button(page).click();
       expect(await width(page)).toBe(USUAL);
     }
   });
@@ -361,6 +361,13 @@ for (const [[w, h], places] of ON_RAIL)
     await signIn(page);
     await width(page);
     await expectCardGoesStraight(page, APP, { speeds: h === 790 ? [12, 24, 400] : [24], rail: places[0] });
+    // Beside a page that gets longer, or shorter, as the menu opens.
+    for (const as of ["longer", "shorter"]) {
+      await page.reload();
+      await width(page);
+      await livelyPage(page, APP, as);
+      await expectCardGoesStraight(page, APP, { speeds: [], rail: places[0], label: `a page that gets ${as}, ` });
+    }
     // A line for the organization under the role: on the rail the picture is where it is with two lines.
     await withPerson(page);
     await page.reload();
@@ -396,9 +403,11 @@ for (const text of [1, 1.25])
         await page.setViewportSize({ width: w, height: h });
         const label = `${w}x${h}, ${person ? (person.tenantName ?? "three lines") : "two lines"}`;
         await expectCardReached(page, APP, { label: `${label}, open` });
-        await pressFold(page, APP);
+        await button(page).click();
+        await width(page);
         tall = await expectCardReached(page, APP, { folded: true, tall, label: `${label}, folded` });
-        await pressFold(page, APP);
+        await button(page).click();
+        await width(page);
       }
     }
   });
@@ -411,6 +420,18 @@ test("a double click on the button folds the menu, or opens it, and presses noth
   await width(page);
   await expectOnePressOfTwo(page, APP);
 });
+
+/** Entries at the menu's head, in its middle and at its foot, as `expectNextPressWorks` takes them. */
+const ENTRIES = ["knowledge", "overview", "settings", "conversations", "usage"].map((name) => [`${APP.entries}[href="/console/${name}"]`, new RegExp(`/console/${name}`)]);
+for (const [how, options] of [["the mouse", {}], ["the keyboard", { keys: true }]])
+  test(`the menu folded or opened, the next press works at once on any entry: ${how}`, async ({ page, request }) => {
+    test.slow();
+    await setFrame(request, false);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    await width(page);
+    await expectNextPressWorks(page, APP, ENTRIES, options);
+  });
 
 test("after a pull with the pointer the next key is not the edge's", async ({ page, request }) => {
   await setFrame(request, false);
@@ -432,7 +453,7 @@ test("Escape gives a pull up", async ({ page, request }) => {
     expect(await kept(page)).toBeNull();
     await expect(button(page)).toHaveAttribute("aria-expanded", "true");
   }
-  await pressFold(page, APP);
+  await button(page).click();
   expect(await width(page)).toBe(RAIL);
   await pull(page, 260, { hold: true });
   await page.keyboard.press("Escape");
@@ -471,7 +492,7 @@ test("folding takes about 180 ms, and none for a person who asked for less motio
 test("under 1024 px the menu is the phone's drawer, whatever was chosen; wider again it is the rail", async ({ page, request }) => {
   await setFrame(request, false);
   await signIn(page);
-  await pressFold(page, APP);
+  await button(page).click();
   expect(await width(page)).toBe(RAIL);
   await page.setViewportSize({ width: 1000, height: 768 });
   await expect(page.locator(COLUMN)).toHaveCount(0);
@@ -509,6 +530,17 @@ test.describe("with a finger", () => {
     await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
     expect(await width(page)).toBe(280);
     expect(await kept(page)).toEqual({ width: 280 });
+  });
+
+  test("two taps on the button fold the menu, or open it, and press nothing else; the next tap works at once on any entry", async ({ page, request }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1024, height: 1366 });
+    await setFrame(request, false);
+    await page.addInitScript((k) => localStorage.setItem(k, "it"), APP.lang);
+    await signIn(page);
+    await width(page);
+    await expectOnePressOfTwo(page, APP, { touch: true });
+    await expectNextPressWorks(page, APP, ENTRIES, { touch: true });
   });
 
   test("everything in the menu is big enough, and the edge lies over no control, of the menu or of a page", async ({ page, request }) => {

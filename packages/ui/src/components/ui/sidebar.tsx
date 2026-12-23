@@ -348,7 +348,7 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
         aria-controls={menuId}
         tooltip={{ children: name, hidden: false }}
         onClick={(event) => {
-          if (event.detail) onlyOnce(event.timeStamp)
+          if (event.detail) onlyOnce(event)
           toggleSidebar()
         }}
         {...props}

@@ -16,8 +16,11 @@ const STEP = 10;
 /** Folding and opening by themselves, as look.css times them, and a little more than that. */
 const MOVE = { duration: 180, easing: "ease-out" };
 const MOVES = 200;
-/** How long after a press that folds or opens the menu the next one goes nowhere: ms. */
-const TWICE = 400;
+/**
+ * A press this soon after the one before (ms), and this near to the one that folds or opens the menu (px), is its double: a
+ * mouse stays where it is, a finger does not. The middle of what else may be pressed there is further away.
+ */
+const TWICE = { within: 400, mouse: 10, finger: 24 };
 /** A press that moves less than this is no pull. */
 const STILL = 3;
 /** How far beyond the middle between the rail and the smallest width the edge folds the menu, and opens it: a hand at rest there changes nothing. */
@@ -62,20 +65,24 @@ const chosen = (width, before) =>
   Math.abs(width - before) < 1 ? {} : { width: USUAL + Math.round(((width - px("--side-usual")) * REM) / parseFloat(getComputedStyle(root).fontSize)) };
 
 /**
- * After a press at `since` that folds or opens the menu something else is under the pointer: the second press of a double
- * click goes nowhere, wherever it lands, from its beginning to its end. The keyboard's presses (a click without a pointer)
- * go on.
+ * After the press `first`, that folds or opens the menu, something else is under the pointer: the second press of a double
+ * click, or the next ones of a run of them, in the same place, go nowhere, from their beginning to their end. A press on
+ * anything else works at once, also while the menu moves, and so do the keyboard's (a click without a pointer).
  */
-function onlyOnce(since) {
+function onlyOnce(first) {
   const over = new AbortController();
-  let second = false;
+  let [second, last] = [false, first.timeStamp];
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"])
     addEventListener(
       type,
       (e) => {
-        if (type === "pointerdown") second = e.timeStamp - since < TWICE;
+        if (type === "pointerdown") {
+          const near = e.pointerType === "mouse" ? TWICE.mouse : TWICE.finger;
+          second = e.timeStamp - last < TWICE.within && Math.hypot(e.clientX - first.clientX, e.clientY - first.clientY) < near;
+        }
         if (type === "pointerdown" && !second) return over.abort();
         if (!second || (type === "click" && !e.detail)) return;
+        last = e.timeStamp;
         e.preventDefault();
         e.stopImmediatePropagation();
       },
@@ -103,7 +110,7 @@ export function mountSide() {
   menu.id = "side-menu";
   const edge = h("div", { class: "side-edge" });
   const bar = h("div", { role: "separator", tabindex: "0", "aria-orientation": "vertical", "aria-label": tx("Menu width"), "aria-controls": menu.id });
-  const button = h("button", { class: "nav-item side-fold", type: "button", "aria-controls": menu.id, onclick: (e) => (e.detail && onlyOnce(e.timeStamp), fold()) });
+  const button = h("button", { class: "nav-item side-fold", type: "button", "aria-controls": menu.id, onclick: (e) => (e.detail && onlyOnce(e), fold()) });
   edge.append(bar);
   column.append(edge);
   menu.querySelector(".help-entry")?.append(button);
@@ -266,7 +273,7 @@ export function mountSide() {
     );
   });
   edge.addEventListener("dblclick", (e) => {
-    if (kept.rail) onlyOnce(e.timeStamp);
+    if (kept.rail) onlyOnce(e);
     choose({ width: undefined, rail: undefined });
     settle();
   });
