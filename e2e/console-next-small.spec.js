@@ -167,3 +167,31 @@ for (const [width, height] of [
     expect(await past(dialog.getByRole("list", { name: "Documenti da rimuovere" }))).toEqual([]);
     expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
   });
+
+test.describe("a finger", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("what folds a part away and stands alone answers over 44 px, however tall its words", async ({ page }) => {
+    await open(page, "/console/overview", { width: 390, height: 844, text: 1 });
+    /** How many pixels, up and down from its middle, answer for it. */
+    const tall = (summary) =>
+      summary.evaluate((el) => {
+        el.scrollIntoView({ block: "center" });
+        const r = el.getBoundingClientRect();
+        const [x, y] = [r.left + Math.min(r.width, 60) / 2, r.top + r.height / 2];
+        const mine = (dy) => el.contains(document.elementFromPoint(x, y + dy));
+        let [up, down] = [0, 0];
+        while (up < 40 && mine(-up - 1)) up++;
+        while (down < 40 && mine(down + 1)) down++;
+        return up + down + 1;
+      });
+    const types = page.locator("summary").filter({ hasText: "Tipi di modello" });
+    await expect(types).toBeVisible();
+    expect(await tall(types)).toBeGreaterThanOrEqual(43);
+    await page.evaluate(() => history.pushState({}, "", "/console/knowledge"));
+    await page.getByRole("button", { name: "Aggiungi una fonte" }).first().tap();
+    const more = page.getByRole("dialog").locator("summary").filter({ hasText: "Impostazioni avanzate" });
+    await expect(more).toBeVisible();
+    expect(await tall(more)).toBeGreaterThanOrEqual(43);
+  });
+});

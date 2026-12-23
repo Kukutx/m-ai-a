@@ -1041,6 +1041,42 @@ test.describe("the provider console's customers", () => {
     expect(await outside(), "open").toEqual([]);
   });
 
+  test("on a phone held sideways, text at 125 %, an operator's two kinds of verification stand whole inside their label", async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform/operators");
+    const badge = page.getByRole("table", { name: "Operatori del fornitore" }).locator("[data-slot=badge]").filter({ hasText: "App di autenticazione, Passkey" });
+    await expect(badge).toBeVisible();
+    // Every line of it inside the label's own margin.
+    const past = await badge.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents([...el.childNodes].findLast((n) => n.nodeType === Node.TEXT_NODE));
+      const [box, style] = [el.getBoundingClientRect(), getComputedStyle(el)];
+      return [...range.getClientRects()].map((r) => Math.round(r.right - (box.right - parseFloat(style.paddingRight)))).filter((n) => n > 0);
+    });
+    expect(past).toEqual([]);
+  });
+
+  test("the operators' roles come with the list above them, which never pushes them down", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    let answer;
+    const held = new Promise((go) => (answer = go));
+    await page.route("**/v1/platform/operators", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await go(page, "/console/platform/operators");
+    const roles = page.getByRole("heading", { name: "Ruoli" });
+    await expect(page.locator('main [role="status"][aria-label]')).toBeVisible();
+    await expect(roles).toHaveCount(0);
+    answer();
+    await expect(page.getByRole("table", { name: "Operatori del fornitore" })).toBeVisible();
+    await expect(roles).toBeVisible();
+  });
+
   test("on a phone a customer's name passes under the bar at the top of the page", async ({ page }) => {
     // A short window (a phone with its keyboard open), so the page scrolls whatever the list holds.
     await page.setViewportSize({ width: 390, height: 420 });

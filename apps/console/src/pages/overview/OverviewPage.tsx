@@ -593,7 +593,7 @@ function ModelAliases() {
   const name = (d: ModelAliasInfo["deployments"][number]) => (d.model === "extractive" ? t("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
   return (
     <details className="group flex flex-col gap-3">
-      <summary className="cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model types")}</summary>
+      <summary className="relative touch-target touch-icon cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model types")}</summary>
       <div className="mt-3 flex flex-col gap-3">
         <p className="max-w-prose text-sm text-muted-foreground">{t("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.")}</p>
         <DataTable
