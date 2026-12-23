@@ -181,14 +181,16 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
     await shown.locator(".ib-list").evaluate((l) => (l.scrollTop = 0));
     const next = await request(w, 90 * MIN, "Arrivata in vista");
     ids.push(next);
+    await readAgain(page);
     const seen = shown.locator(".ib-list .ib-item").filter({ hasText: "Arrivata in vista" });
-    await expect(seen).toHaveClass(/ib-new/, { timeout: 15_000 });
+    await expect(seen).toHaveClass(/ib-new/);
     await expect(shown.locator(".ib-list .ib-item").first()).toContainText("Arrivata in vista");
     await expect(pill).toBeHidden();
     // One that lands out of sight, at the end, then scrolled to by hand: the pill goes.
     const third = await request(w, 0, "Arrivata di nuovo");
     ids.push(third);
-    await expect(pill).toBeVisible({ timeout: 15_000 });
+    await readAgain(page);
+    await expect(pill).toBeVisible();
     await shown.locator(".ib-list .ib-item").filter({ hasText: "Arrivata di nuovo" }).scrollIntoViewIfNeeded();
     await expect(pill).toBeHidden();
   } finally {
