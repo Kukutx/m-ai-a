@@ -1,7 +1,7 @@
 // Overview's figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where five in
 // a row cut the Italian ones; the numbers of a row on one line whatever the length of their names; the chart's numbers and dates;
 // and one of something said as one.
-import { expect, openPage, signIn, test } from "./helpers.js";
+import { expect, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 /** The five figures; the page's other tiles (System health) are drawn the same way, with no icon. */
 const TILES = "section.page:not(.pending) .grid>.kpi";
@@ -312,4 +312,30 @@ test("Needs attention says a failing source and MCP server in the person's langu
   expect(text).not.toContain(sourceError);
   expect(text).not.toContain(mcpError);
   expect(text).not.toMatch(/ENOTFOUND|could not be reached|does not answer|nothing changed/);
+});
+
+// The server's own answer (1.0.59), nothing stubbed: why the MCP server does not connect is one sentence, on Overview as on
+// the page it leads to.
+test("Needs attention says why an MCP server does not connect, as its page does", async ({ page, request }) => {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const title = `Agenda ${Date.now().toString(36)}`;
+  const made = await request.post("/v1/admin/mcp-servers", { headers, data: { name: `agenda${Date.now() % 100000}`, title, url: "http://127.0.0.1:9/mcp" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = await made.json();
+  try {
+    await signIn(page, { lang: "it" });
+    const shown = page.locator("section.page:not(.pending)");
+    for (const [code, why] of [
+      ["timeout", "Il server di destinazione non ha risposto in tempo."],
+      ["tls", "La connessione sicura non è riuscita: il certificato del server di destinazione non è valido."],
+    ]) {
+      await withTestDatabase((sql) => sql`UPDATE mcp_servers SET last_error_code = ${code} WHERE id = ${id}`);
+      await openPage(page, "mcp");
+      await expect(shown.locator("tr", { hasText: title }).locator(".bad").first()).toContainText(why);
+      await openPage(page, "overview");
+      await expect(shown.locator(".attention>li", { hasText: title })).toContainText(why);
+    }
+  } finally {
+    await request.delete(`/v1/admin/mcp-servers/${id}`, { headers });
+  }
 });

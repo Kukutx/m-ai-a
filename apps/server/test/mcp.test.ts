@@ -324,6 +324,9 @@ describe.skipIf(!DB)("MCP (postgres)", () => {
     await admin("POST", "/mcp-servers", { name: "kb", title: "dup", url: legacyUrl }, 409);
     const broken = await admin("POST", "/mcp-servers", { name: "down", title: "Down", url: "http://127.0.0.1:1/mcp" }, 201);
     expect(broken.lastError).toBeTruthy();
+    // Overview says why with the same code (1.0.59): only the server that does not connect, only what the MCP page has too.
+    expect(broken.lastErrorCode).toBe("unreachable");
+    expect((await admin("GET", "/overview?days=7", undefined, 200)).attention.failedMcpServers).toEqual([{ id: broken.id, name: "Down", error: broken.lastError, code: broken.lastErrorCode }]);
     expect((await admin("POST", `/mcp-servers/${wx.id}/test`, { tool: "get_weather", arguments: { city: "Paris" } }, 200)).output).toBe("Sunny in Paris");
     // A person approves the tools as listed; get_weather, which the server marks read-only, set to run without asking.
     const approve = async (id: string, tools: { name: string; digest: string }[], confirm = true) => {

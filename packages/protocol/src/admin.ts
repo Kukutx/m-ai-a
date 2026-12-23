@@ -3430,6 +3430,10 @@ export const McpToolApprovalInput = z.object({
 });
 export type McpToolApprovalInput = z.infer<typeof McpToolApprovalInput>;
 
+/** Why an MCP server does not connect: `secret_unreadable`, its stored headers cannot be read; the others as for any call out. */
+export const McpServerErrorCode = z.enum(["unreachable", "timeout", "http_error", "tls", "blocked_address", "bad_response", "secret_unreadable"]);
+export type McpServerErrorCode = z.infer<typeof McpServerErrorCode>;
+
 export const McpServer = z.object({
   id: Id,
   /** Short slug; the model sees tools as `<name>__<tool>`. */
@@ -3455,7 +3459,7 @@ export const McpServer = z.object({
   serverName: z.string().nullable(),
   lastError: z.string().nullable(),
   /** Why the last connection failed (1.0.42), with `lastError`; null when it worked. */
-  lastErrorCode: z.enum(["unreachable", "timeout", "http_error", "tls", "blocked_address", "bad_response", "secret_unreadable"]).nullable().optional(),
+  lastErrorCode: McpServerErrorCode.nullable().optional(),
   refreshedAt: Timestamp.nullable(),
   /** See Revision (1.0.52). Refreshing the tool list and approving tools do not change it. */
   revision: Revision.default(0),
@@ -4215,8 +4219,11 @@ export const Overview = z.object({
     failedAnswers: z.number().int(),
     /** Knowledge sources whose last sync failed. */
     failedSources: z.array(z.object({ id: Id, name: z.string(), error: z.string().nullable() })),
-    /** Enabled MCP servers whose last connection failed. */
-    failedMcpServers: z.array(z.object({ id: Id, name: z.string(), error: z.string().nullable() })),
+    /**
+     * Enabled MCP servers whose last connection failed. `code` (1.0.59): why, as the server's own `lastErrorCode`; null when it
+     * is not known, absent before.
+     */
+    failedMcpServers: z.array(z.object({ id: Id, name: z.string(), error: z.string().nullable(), code: McpServerErrorCode.nullable().optional() })),
     /**
      * Enabled model connections whose `availableUntil` is within MODEL_EXPIRY_WARNING_DAYS or has passed,
      * soonest first. Absent before 1.0.43.
