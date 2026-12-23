@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ a source's documents: read, left out of the answers, used again
 import { allowed } from "../lib/auth.js";
-import { plural, tx } from "../lib/i18n.js";
-import { address, api, ApiError, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, icon, markField, modal, present, rowMenu, safely, srOnly } from "../lib/ui.js";
+import { LANG, plural, tx } from "../lib/i18n.js";
+import { address, api, ApiError, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, icon, markField, modal, present, rowMenu, safely, srOnly, viewerZone } from "../lib/ui.js";
 import { filterField } from "../lib/filters.js";
 import { field, row } from "../lib/form.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
@@ -12,6 +12,10 @@ import { clock, toast } from "../lib/saving.js";
 /** Rows asked at a time, and how long the search waits for the next letter. */
 const PAGE = 100;
 const SEARCH_WAIT_MS = 250;
+
+/** Days of answers in which the citations of each document are counted. */
+const PERIODS = () => [["30", tx("Last 30 days")], ["90", tx("Last 90 days")], ["365", tx("Last 12 months")]];
+const PERIOD = "90";
 
 /** Why a folder was refused (the server's `details.reason`), and what to do. */
 const folderProblem = (reason) =>
@@ -35,6 +39,7 @@ const pathOf = (url) => {
     return url;
   }
 };
+const day = (s) => new Date(s).toLocaleDateString(LANG, { day: "numeric", month: "numeric", year: "numeric" });
 const documents = (n) => plural(n, tx("1 document"), tx("{0} documents", fmtNumber(n)));
 const notUsed = (n) => plural(n, tx("1 not used"), tx("{0} not used", fmtNumber(n)));
 const oneByOne = (n) => (n ? plural(n, tx("1 document left out by itself stays out."), tx("{0} documents left out by themselves stay out.", fmtNumber(n))) : null);
@@ -59,16 +64,21 @@ export async function sourcePagesDialog(s) {
   let pages = 0;
   let leftOut = 0;
   let canChange = false;
+  /** The period the citations are counted in, with its answers (the server's `cited`). */
+  let cited = null;
+  let zone = viewerZone();
   let folders = s.leftOutFolders?.length ?? 0;
   let asked = 0;
 
   const search = h("input", { type: "search", placeholder: tx("Search titles and addresses"), maxlength: 200 });
-  const show = h("select", {}, h("option", { value: "all", text: tx("All") }), h("option", { value: "used", text: tx("In use") }), h("option", { value: "left_out", text: tx("Not used") }));
+  const show = h("select", {}, h("option", { value: "all", text: tx("All") }), h("option", { value: "used", text: tx("In use") }), h("option", { value: "left_out", text: tx("Not used") }), h("option", { value: "cited", text: tx("Cited, the most cited first") }), h("option", { value: "never_cited", text: tx("Never cited") }));
+  const period = h("select", {}, PERIODS().map(([value, text]) => h("option", { value, text, selected: value === PERIOD })));
   const foldersBtn = h("button", { class: "btn", type: "button", hidden: true, onclick: safely(() => openFolders()) });
-  const filters = h("div", { class: "row filters sp-filters" }, filterField(tx("Search titles and addresses"), search, { short: true }), filterField(tx("Show"), show), foldersBtn);
+  const filters = h("div", { class: "row filters sp-filters" }, filterField(tx("Search titles and addresses"), search, { short: true }), filterField(tx("Show"), show), filterField(tx("Answers"), period), foldersBtn);
   const count = h("p", { class: "small muted sp-count", "aria-live": "polite" });
+  const uses = h("p", { class: "small muted sp-count" });
   const rows = h("tbody");
-  const table = h("table", { class: "stacked fit" }, headRow(tx("Title"), tx("Updated"), ""), rows);
+  const table = h("table", { class: "stacked fit" }, headRow(tx("Title"), tx("Cited"), tx("Updated"), ""), rows);
   const empty = h("p", { class: "muted" });
   const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more"), onclick: safely(() => load(false)) });
 
@@ -76,6 +86,16 @@ export async function sourcePagesDialog(s) {
   const drawCounts = () => {
     count.textContent = [filtered() ? plural(total, tx("1 document found"), tx("{0} documents found", fmtNumber(total))) : documents(pages), leftOut ? notUsed(leftOut) : null].filter(Boolean).join(" · ");
     count.hidden = !pages;
+    uses.hidden = !pages || !cited;
+    if (cited)
+      uses.textContent = sentences(
+        cited.answers
+          ? tx("Answers from {0} to {1}: {2}. Answers that cite this source: {3}.", day(cited.from), day(cited.to), fmtNumber(cited.answers), fmtNumber(cited.citing))
+          : tx("No answers from {0} to {1}: there is nothing to count.", day(cited.from), day(cited.to)),
+        cited.yourSites ? tx("Only the answers given on your sites count.") : null,
+        cited.keptDays ? plural(cited.keptDays, tx("Conversations are kept for 1 day."), tx("Conversations are kept for {0} days.", fmtNumber(cited.keptDays))) : null,
+        cited.answers && show.value === "never_cited" ? tx("Never cited does not mean useless: perhaps nobody has asked about it yet.") : null,
+      );
     // A source with nothing in it has nothing to look for.
     filters.hidden = !pages && !folders;
     table.hidden = !items.length;
@@ -90,6 +110,14 @@ export async function sourcePagesDialog(s) {
     if (!p.leftOut) return null;
     const why = p.leftOut === "folder" ? tx("The folder {0} is not used.", p.folder ?? "") : !p.id ? tx("No longer at its source. If it comes back, it stays out of the answers.") : p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : null;
     return h("div", { class: "sp-state" }, h("span", { class: "badge warn", text: tx("not used") }), why ? h("span", { class: "small muted", text: why }) : null);
+  };
+
+  /** How many answers cite a document, and the last one's day; for one that had less time to be cited, since when. */
+  const citedOf = (p) => {
+    if (p.citedBy === null) return ["—"];
+    const since = !p.citedBy && cited && Date.parse(p.addedAt) > Date.parse(cited.from) ? tx("added on {0}", day(p.addedAt)) : null;
+    const last = p.lastCitedAt ? tx("last on {0}", day(p.lastCitedAt)) : since;
+    return present(h("div", { text: p.citedBy ? plural(p.citedBy, tx("in 1 answer"), tx("in {0} answers", fmtNumber(p.citedBy))) : tx("never") }), last ? h("div", { class: "muted", text: last }) : null);
   };
 
   /** The button that leaves a document out or uses it again; none while its folder leaves it out. */
@@ -107,6 +135,7 @@ export async function sourcePagesDialog(s) {
       const del = p.id && canChange ? { glyph: "trash", label: tx("Delete"), danger: true, run: (trigger) => safely(() => remove(p, tr))({ currentTarget: trigger }) } : null;
       tr.replaceChildren(
         h("td", { dir: "auto" }, h("strong", { class: "sp-title", text: p.title }), p.url ? h("div", { class: "small muted sp-addr" }, address(pathOf(p.url))) : null, stateOf(p)),
+        h("td", { class: "small", "data-label": tx("Cited") }, ...citedOf(p)),
         h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(p.updatedAt) }),
         h("td", { class: "row keep-line" }, ...present(p.id ? h("button", { class: "btn small", type: "button", "data-read": "", onclick: safely(() => openText(p, draw)) }, tx("Read"), srOnly(` «${p.title}»`)) : null, use, del ? rowMenu(tx("More actions for {0}", p.title), [del]) : null)),
       );
@@ -173,11 +202,17 @@ export async function sourcePagesDialog(s) {
   /** The first rows (reset) or the next ones; an answer to an older question is dropped. */
   const load = async (reset) => {
     const mine = ++asked;
-    const q = new URLSearchParams({ show: show.value, limit: String(PAGE), offset: String(reset ? 0 : items.length) });
+    const q = new URLSearchParams({ show: show.value, days: period.value, tz: zone, limit: String(PAGE), offset: String(reset ? 0 : items.length) });
     if (search.value.trim()) q.set("q", search.value.trim());
-    const page = await api("GET", `/sources/${s.id}/pages?${q}`);
+    const read = () => api("GET", `/sources/${s.id}/pages?${q}`);
+    // A zone the server does not know: its days in UTC, as in the Overview.
+    const page = await read().catch((err) => {
+      if (err?.status !== 400 || !(err.details ?? []).some?.((d) => d.reason === "time_zone")) throw err;
+      q.set("tz", (zone = "UTC"));
+      return read();
+    });
     if (mine !== asked) return;
-    ({ total, pages, leftOut, canChange } = page);
+    ({ total, pages, leftOut, canChange, cited } = page);
     foldersBtn.hidden = !page.hasFolders || (!canChange && !folders);
     const known = new Set(reset ? [] : items.map((p) => p.externalId));
     const fresh = page.items.filter((p) => !known.has(p.externalId));
@@ -191,7 +226,7 @@ export async function sourcePagesDialog(s) {
     clearTimeout(typing);
     typing = setTimeout(safely(() => load(true)), SEARCH_WAIT_MS);
   };
-  show.onchange = safely(() => load(true));
+  show.onchange = period.onchange = safely(() => load(true));
 
   /** Shows one of the other views in the dialog, from its top; `back` returns to the list, where the person was. */
   let from = null;
@@ -415,5 +450,5 @@ export async function sourcePagesDialog(s) {
     list.replaceChildren(errorNotice(err));
     return;
   }
-  list.replaceChildren(...present(filters, count, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
+  list.replaceChildren(...present(filters, count, uses, table, empty, moreBtn, !synced && allowed("knowledge:write") ? pushForm() : null));
 }

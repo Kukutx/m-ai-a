@@ -2611,7 +2611,7 @@ export const LeftOutResult = z.discriminatedUnion("kind", [
 export type LeftOutResult = z.infer<typeof LeftOutResult>;
 
 /** Which pages of a source to list: all, those answers use, or those left out. */
-export const SourcePageFilter = z.enum(["all", "used", "left_out"]);
+export const SourcePageFilter = z.enum(["all", "used", "left_out", "cited", "never_cited"]);
 export type SourcePageFilter = z.infer<typeof SourcePageFilter>;
 
 /** A page of a source as the list of its pages shows it (1.0.59). */
@@ -2623,11 +2623,16 @@ export const SourcePage = z.object({
   url: z.string().nullable(),
   /** When it was last read or received; null when the source no longer holds it. */
   updatedAt: Timestamp.nullable(),
+  /** When it was first read or received; null as `updatedAt`. */
+  addedAt: Timestamp.nullable(),
   leftOut: z.enum(["page", "folder"]).nullable(),
   /** The folder that leaves it out. */
   folder: z.string().nullable(),
   /** The address it was left out under, when it moved to this one since. */
   movedFrom: z.string().nullable(),
+  /** Answers of the period (the list's `cited`) that cite it. Null when none was asked, or the source no longer holds it. */
+  citedBy: z.number().int().nullable(),
+  lastCitedAt: Timestamp.nullable(),
 });
 export type SourcePage = z.infer<typeof SourcePage>;
 
@@ -2643,6 +2648,22 @@ export const SourcePageList = z.object({
   hasFolders: z.boolean(),
   /** The caller may leave pages and folders out and put them back. */
   canChange: z.boolean(),
+  /** What `citedBy` counts; null when no period was asked. */
+  cited: z
+    .object({
+      /** The days asked, and the time really counted: from later when conversations are kept for less, or there are none before. */
+      days: z.number().int(),
+      from: Timestamp,
+      to: Timestamp,
+      /** The assistants' finished answers in it, and those of them that cite the source. */
+      answers: z.number().int(),
+      citing: z.number().int(),
+      /** Only the answers given on the sites the caller is limited to. */
+      yourSites: z.boolean(),
+      /** The days conversations are kept, when that is what shortens the period. */
+      keptDays: z.number().int().nullable(),
+    })
+    .nullable(),
 });
 export type SourcePageList = z.infer<typeof SourcePageList>;
 

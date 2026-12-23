@@ -1,7 +1,7 @@
 // Knowledge: what the assistant has read of a document, and leaving documents and folders of a site out of the answers.
 // A small site of this test is read by a source; everything is done as a person does it, by mouse and by keyboard.
 import { createServer } from "node:http";
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { expect, expectAccessible, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const words = "The office answers by phone every morning and by appointment in the afternoon.";
@@ -97,6 +97,44 @@ test("a document is left out, found among those not used, and used again", async
     // The list of sources says how many are not used.
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(page.locator("section.page:not(.pending) tr", { hasText: source.name }).getByText("1 not used")).toBeVisible();
+  });
+});
+
+test("the documents say how often answers cite them, and which ones are never cited", async ({ page, request }) => {
+  await withSite(request, async (source) => {
+    const said = `e2e${Date.now().toString(36)}`;
+    // Two answers cite the fees, one of them half a year ago; one cites the home page.
+    await withTestDatabase(async (sql) => {
+      const [{ tenant_id: tenant }] = await sql`SELECT tenant_id FROM knowledge_sources WHERE id = ${source.id}`;
+      const [w] = await sql`SELECT id, assistant_id FROM widgets WHERE id = ${seed().widgetId}`;
+      const docs = Object.fromEntries((await sql`SELECT id, title FROM documents WHERE source_id = ${source.id}`).map((d) => [d.title, d.id]));
+      for (const [i, [title, days]] of [["Fees", 0], ["Fees", 180], ["Home", 2]].entries()) {
+        const id = `${said}${i}`;
+        await sql`INSERT INTO conversations (id, tenant_id, widget_id, assistant_id, subject_id, subject_kind, created_at) VALUES (${id}, ${tenant}, ${w.id}, ${w.assistant_id}, ${said}, 'anonymous', now() - make_interval(days => ${days}))`;
+        await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, citations, created_at)
+          VALUES (${id}, ${tenant}, ${id}, 'assistant', 'x', 'complete', ${sql.json([{ index: 1, documentId: docs[title], title, url: null }])}, now() - make_interval(days => ${days}))`;
+      }
+    });
+    try {
+      await signIn(page);
+      const dialog = await openDocuments(page, source);
+      const cell = (name) => dialog.getByRole("row", { name }).getByRole("cell").nth(1);
+      await expect(cell(/Fees/)).toHaveText(/^in 1 answerlast on \d/);
+      await expect(cell(/Archive 2019/)).toHaveText(/^neveradded on \d/);
+      await expect(dialog.getByText(/^Answers from .+ to .+: \d+\. Answers that cite this source: 2\.$/)).toBeVisible();
+      await dialog.getByLabel("Answers", { exact: true }).selectOption({ label: "Last 12 months" });
+      await expect(cell(/Fees/)).toHaveText(/^in 2 answers/);
+      const show = dialog.getByLabel("Show", { exact: true });
+      await show.selectOption({ label: "Cited, the most cited first" });
+      await expect(dialog.getByRole("row")).toHaveCount(3);
+      await expect(dialog.getByRole("row").nth(1)).toContainText("Fees");
+      await show.selectOption({ label: "Never cited" });
+      await expect(dialog.getByRole("row")).toHaveCount(4);
+      await expect(dialog.getByText("Never cited does not mean useless", { exact: false })).toBeVisible();
+      await expectAccessible(page, { include: "dialog[open]" });
+    } finally {
+      await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE subject_id = ${said}`);
+    }
   });
 });
 

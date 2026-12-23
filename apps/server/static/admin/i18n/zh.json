@@ -3934,5 +3934,20 @@
 "There is no assistant yet: create one in Assistants and choose this source there.": "还没有助手：请在「助手」中创建一个，并在那里选择此来源。",
 "{0} · assistants": "{0} · 助手",
 "“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.": "已添加“{0}”，但未能让助手使用它：请在来源旁边选择助手。",
-"No sources yet. Add your website, or upload documents (PDF, Word).": "还没有来源。请添加网站，或上传文档（PDF、Word）。"
+"No sources yet. Add your website, or upload documents (PDF, Word).": "还没有来源。请添加网站，或上传文档（PDF、Word）。",
+"Last 90 days": "最近 90 天",
+"Last 12 months": "最近 12 个月",
+"Cited, the most cited first": "被引用的，按引用次数排序",
+"Never cited": "从未引用",
+"Cited": "引用",
+"Answers from {0} to {1}: {2}. Answers that cite this source: {3}.": "{0} 至 {1} 的回答：{2} 条，其中引用此来源的：{3} 条。",
+"No answers from {0} to {1}: there is nothing to count.": "{0} 至 {1} 没有回答，暂无可统计的内容。",
+"Only the answers given on your sites count.": "只统计你负责的网站上的回答。",
+"Conversations are kept for 1 day.": "对话只保留 1 天。",
+"Conversations are kept for {0} days.": "对话只保留 {0} 天。",
+"Never cited does not mean useless: perhaps nobody has asked about it yet.": "从未引用不代表没用：可能还没有人问到。",
+"added on {0}": "添加于 {0}",
+"last on {0}": "最近一次：{0}",
+"in 1 answer": "1 条回答",
+"in {0} answers": "{0} 条回答"
 }

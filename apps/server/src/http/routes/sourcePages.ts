@@ -5,7 +5,7 @@
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { KnowledgeDocumentText, LeaveOutInput, LeftOutResult, SourceFolders, SourcePageFilter, SourcePageList } from "@m-ai-a/protocol";
+import { isTimeZone, KnowledgeDocumentText, LeaveOutInput, LeftOutResult, SourceFolders, SourcePageFilter, SourcePageList, TIME_ZONE_HINT } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { getSource, queueSourceSync, type SourceRow } from "../../db/store.js";
 import {
@@ -22,6 +22,7 @@ import {
   type PageLeftOut,
   type PageRef,
 } from "../../knowledge/leftOut.js";
+import { CITED_DAYS, pagesCited } from "../../knowledge/pagesCited.js";
 import { foldersOf, listPages, pageText } from "../../knowledge/sourcePages.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
 import { sourceChanged } from "../../suggestions/queue.js";
@@ -34,6 +35,9 @@ const PagesQuery = z.object({
   q: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
   offset: z.coerce.number().int().min(0).default(0),
+  /** Counts the answers of the last days that cite each page; whole days in `tz`. */
+  days: z.coerce.number().int().min(1).max(365).optional(),
+  tz: z.string().max(64).refine(isTimeZone, { message: TIME_ZONE_HINT, params: { reason: "time_zone" } }).default("UTC"),
 });
 const PutBackQuery = z.object({
   documentId: z.string().min(1).max(64).optional(),
@@ -94,12 +98,16 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/sources/{id}/pages", tag: A, summary: "List the pages of a source, with those left out",
       description:
         "By title, `limit` at a time. `show` lists all of them, those answers use, or those left out: these include pages the source no longer holds, " +
-        "whose mark stays until they are put back. 404 for a person limited to some sites when no assistant of theirs answers from the source.",
+        "whose mark stays until they are put back. With `days` each says how many answers of that period cite it and when the last did (`cited` gives the time really counted), " +
+        `and \`show\` also lists those cited, the most cited first, or those of the pages in use that were never cited (${CITED_DAYS} days when not given). ` +
+        "Only the assistants' finished answers to visitors count, each once; for a person limited to some sites, only those given there. 404 for a person limited to some sites when no assistant of theirs answers from the source.",
       auth: "admin", query: PagesQuery, response: { status: 200, schema: SourcePageList },
     },
     async (c, { query }) => {
       const { src, canChange } = await readable(c);
-      return c.json({ ...(await listPages(sql, tid(c), src, query)), hasFolders: hasFolders(src.type), canChange });
+      const days = query.days ?? (query.show === "cited" || query.show === "never_cited" ? CITED_DAYS : null);
+      const cited = days ? await pagesCited(sql, tid(c), src.id, { days, tz: query.tz, sites: c.get("actor").widgetScope ?? null, defaultRetentionDays: s.cfg.DEFAULT_RETENTION_DAYS }) : null;
+      return c.json({ ...(await listPages(sql, tid(c), src, query, cited)), hasFolders: hasFolders(src.type), canChange, cited: cited?.period ?? null });
     });
 
   route(app, {

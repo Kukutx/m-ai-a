@@ -17,6 +17,10 @@
   address in other sources follows, where the person may change them. The audit log says who and which.
 - **Knowledge: folders of a website or sitemap source can be left out** (*Do not use a folder*). Their pages leave the
   answers at once, are not read any more, do not count against *Max pages* and are never taken for a list that shrank.
+- **Knowledge: which documents the answers cite.** *Documents* says in how many answers each one was cited and when it
+  last was, over the last 30 days, 90 days or 12 months, with the dates really counted. *Show* lists the most cited first,
+  or those never cited: what to keep right, and what to correct or leave out. API: `days`, `tz` and the new values of
+  `show` on `GET /v1/admin/sources/{id}/pages`.
 - **Knowledge: a source no assistant uses says so.** Such a source is up to date and changes no answer: its row now reads
   *No assistant uses it*, with *Choose the assistant* beside it (or, for an editor, whom to ask), and *Add knowledge* asks
   which assistant should use it, chosen already when there is one only. API: `inUse` on a source.
@@ -45,6 +49,9 @@
   subito di usarla, anche nelle conversazioni già aperte, e continuano a non usarla dopo ogni aggiornamento, anche se la
   pagina cambia testo o indirizzo. **Usa di nuovo** la rimette, con il testo più recente. Vale anche per un'intera
   cartella del sito, ad esempio le notizie di anni fa.
+- **Base di conoscenza: si vede quali documenti sono citati.** In **Documenti**, la colonna **Citato** dice in quante
+  risposte compare ogni documento e quando l'ultima volta, negli ultimi 30 giorni, 90 giorni o 12 mesi. **Mostra** elenca
+  i più citati, oppure quelli mai citati: così si capisce che cosa tenere aggiornato e che cosa togliere.
 - **Base di conoscenza: una fonte che nessun assistente usa lo dice.** La sua riga mostra **Nessun assistente la usa** e il
   modo di rimediare; **Aggiungi una fonte** chiede subito quale assistente deve usarla.
 

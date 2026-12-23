@@ -360,6 +360,15 @@ While no assistant uses it, the row of the source says **No assistant uses it** 
 - **Read**, beside a document, shows the text the assistant answers from, without pictures, menus and layout, and the day it was read. What is missing there, the assistant does not know: when a page looks right on the site but is empty or incomplete here, its content probably appears only with JavaScript. **Open the original page** opens it on the site, to compare.
 - **Test search** (bottom of the page): pick an assistant, type a question as a visitor would, optionally add access groups, and press **Search**. You see the passages the assistant would read. If the right page is not among them, the assistant cannot answer well: fix the source first.
 
+### See which documents are cited
+
+Under **Documents**, the column **Cited** says in how many answers to visitors the assistant cited each document, and when it last did. **Answers** chooses the period (last 30 days, 90 days or 12 months); the line under the filters says from which day to which it was counted, how many answers there were and how many cite the source.
+
+- **Show: Cited, the most cited first** lists the pages your answers rest on: the first ones to keep right and up to date.
+- **Show: Never cited** lists those no answer of the period cited. They may be outdated pages to take out with **Do not use**, pages that were read badly (check with **Read**), or good pages nobody has asked about yet. A document added recently had less time: beside "never" is the day it was added.
+
+Only the assistant's finished answers to visitors count: not previews, tests or what operators write. An answer that cites the same document twice counts once. Deleted conversations no longer count: when your organization keeps them for 30 days, the period is 30 days. People who work only on some sites see the figures of those sites.
+
 ### Do not use a page or a folder
 
 A source also reads pages that are of no use or that confuse: news of years ago, rules since replaced, test pages. Under **Documents** you can take them out of the answers.

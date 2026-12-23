@@ -360,6 +360,15 @@ Finché nessun assistente la usa, la riga della fonte dice in arancione **Nessun
 - **Leggi**, accanto a un documento, mostra il testo da cui l'assistente risponde, senza immagini, menu e grafica, e il giorno in cui è stato letto. Quello che lì manca, l'assistente non lo sa: se una pagina si vede bene sul sito ma qui è vuota o incompleta, probabilmente il contenuto compare solo con JavaScript. **Apri la pagina originale** la apre sul sito, per confrontare.
 - **Prova la ricerca** (in fondo alla pagina): scegli un assistente, scrivi una domanda come la scriverebbe un visitatore, aggiungi se serve dei gruppi di accesso e premi **Cerca**. Vedi gli estratti che l'assistente leggerebbe. Se tra questi non c'è la pagina giusta, l'assistente non potrà rispondere bene: correggi prima la fonte.
 
+### Vedere quali documenti sono citati
+
+In **Documenti**, la colonna **Citato** dice in quante risposte ai visitatori l'assistente ha citato ogni documento, e quando è successo l'ultima volta. Con **Risposte** scegli il periodo (ultimi 30 giorni, 90 giorni o 12 mesi); la riga sotto i filtri dice da quale giorno a quale si è contato, quante risposte ci sono state e quante citano la fonte.
+
+- **Mostra: Citati, dal più citato** elenca le pagine su cui si reggono le risposte: sono le prime da tenere corrette e aggiornate.
+- **Mostra: Mai citati** elenca quelle che nessuna risposta del periodo ha citato. Possono essere pagine superate da togliere con **Non usare**, pagine lette male (controlla con **Leggi**), o pagine buone di cui nessuno ha ancora chiesto. Un documento aggiunto da poco ha avuto meno tempo: accanto a «mai» c'è il giorno in cui è stato aggiunto.
+
+Contano solo le risposte complete dell'assistente ai visitatori: non le anteprime, le prove, né i messaggi degli operatori. Una risposta che cita due volte lo stesso documento conta una volta. Le conversazioni cancellate non si contano più: se la tua organizzazione le conserva per 30 giorni, il periodo è di 30 giorni. Chi lavora solo su alcuni siti vede i numeri di quei siti.
+
 ### Non usare una pagina o una cartella
 
 Una fonte legge anche pagine che non servono o che confondono: notizie di anni fa, un regolamento superato, pagine di prova. In **Documenti** puoi toglierle dalle risposte.

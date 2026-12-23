@@ -3934,5 +3934,20 @@
 "There is no assistant yet: create one in Assistants and choose this source there.": "Non c'è ancora nessun assistente: creane uno in Assistenti e scegli lì questa fonte.",
 "{0} · assistants": "{0} · assistenti",
 "“{0}” was added, but an assistant could not be given it: choose the assistant beside the source.": "«{0}» è stata aggiunta, ma non è stato possibile farla usare a un assistente: scegli l'assistente accanto alla fonte.",
-"No sources yet. Add your website, or upload documents (PDF, Word).": "Ancora nessuna fonte. Aggiungi il sito, oppure carica documenti (PDF, Word)."
+"No sources yet. Add your website, or upload documents (PDF, Word).": "Ancora nessuna fonte. Aggiungi il sito, oppure carica documenti (PDF, Word).",
+"Last 90 days": "Ultimi 90 giorni",
+"Last 12 months": "Ultimi 12 mesi",
+"Cited, the most cited first": "Citati, dal più citato",
+"Never cited": "Mai citati",
+"Cited": "Citato",
+"Answers from {0} to {1}: {2}. Answers that cite this source: {3}.": "Risposte dal {0} al {1}: {2}. Risposte che citano questa fonte: {3}.",
+"No answers from {0} to {1}: there is nothing to count.": "Nessuna risposta dal {0} al {1}: non c'è nulla da contare.",
+"Only the answers given on your sites count.": "Contano solo le risposte date sui tuoi siti.",
+"Conversations are kept for 1 day.": "Le conversazioni si conservano per 1 giorno.",
+"Conversations are kept for {0} days.": "Le conversazioni si conservano per {0} giorni.",
+"Never cited does not mean useless: perhaps nobody has asked about it yet.": "Mai citato non vuol dire inutile: forse nessuno ha ancora fatto domande su quell'argomento.",
+"added on {0}": "aggiunto il {0}",
+"last on {0}": "l'ultima il {0}",
+"in 1 answer": "in 1 risposta",
+"in {0} answers": "in {0} risposte"
 }

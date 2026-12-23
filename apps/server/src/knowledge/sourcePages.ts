@@ -6,6 +6,7 @@ import type { KnowledgeDocumentText, SourceFolders, SourcePage, SourcePageFilter
 import type { Sql } from "../db/pool.js";
 import { iso } from "../lib/time.js";
 import { hasFolders, holdsStart, inFolder, type LeftOutBy } from "./leftOut.js";
+import type { PagesCited } from "./pagesCited.js";
 
 /** Characters of one page's text given at once: a long manual is read from its beginning. */
 export const PAGE_READ_MAX = 200_000;
@@ -95,46 +96,63 @@ const contains = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
 /**
  * A source's pages by title, those left out that it no longer holds included (their mark waits for the page to come
- * back); one that moved is listed once, at its new address.
+ * back); one that moved is listed once, at its new address. `cited` says how often answers cite each (without it none
+ * counts as cited); those cited are listed the most cited first.
  */
 export async function listPages(
   sql: Sql,
   tenantId: string,
   source: { id: string; left_out_folders?: string[] },
   o: { show: SourcePageFilter; q?: string | undefined; limit: number; offset: number },
+  cited: PagesCited | null = null,
 ): Promise<{ items: SourcePage[]; total: number; pages: number; leftOut: number }> {
   const q = o.q?.trim();
   const all = sql`
-    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.left_out, m.moved_from
+    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.created_at, d.left_out, m.moved_from
     FROM documents d LEFT JOIN left_out_pages m ON m.source_id = d.source_id AND m.external_id = d.external_id
     WHERE d.tenant_id = ${tenantId} AND d.source_id = ${source.id}
     UNION ALL
-    SELECT NULL, m.external_id, m.title, m.url, NULL, 'page', m.moved_from
+    SELECT NULL, m.external_id, m.title, m.url, NULL, NULL, 'page', m.moved_from
     FROM left_out_pages m
     WHERE m.tenant_id = ${tenantId} AND m.source_id = ${source.id}
       AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.external_id = m.external_id)
       AND NOT EXISTS (SELECT 1 FROM left_out_pages n WHERE n.source_id = m.source_id AND n.moved_from = m.external_id)`;
+  const listed = sql`(${all}) p LEFT JOIN unnest(${[...(cited?.pages.keys() ?? [])]}::text[]) WITH ORDINALITY AS c(id, rank) ON c.id = p.id`;
+  const shown = {
+    all: sql`true`,
+    used: sql`p.left_out IS NULL`,
+    left_out: sql`p.left_out IS NOT NULL`,
+    cited: sql`c.id IS NOT NULL`,
+    // Those answers could have used: one left out is out already.
+    never_cited: sql`c.id IS NULL AND p.left_out IS NULL`,
+  }[o.show];
   const matching = sql`
-    ${o.show === "used" ? sql`p.left_out IS NULL` : o.show === "left_out" ? sql`p.left_out IS NOT NULL` : sql`true`}
+    ${shown}
     ${q ? sql`AND (p.title ILIKE ${contains(q)} OR p.url ILIKE ${contains(q)} OR p.external_id ILIKE ${contains(q)})` : sql``}`;
   const [counts] = await sql<{ total: number; pages: number; left_out: number }[]>`
-    SELECT count(*) FILTER (WHERE ${matching})::int AS total, count(p.id)::int AS pages, count(*) FILTER (WHERE p.left_out IS NOT NULL)::int AS left_out FROM (${all}) p`;
-  const rows = await sql<{ id: string | null; external_id: string; title: string; url: string | null; updated_at: Date | null; left_out: LeftOutBy | null; moved_from: string | null }[]>`
-    SELECT p.* FROM (${all}) p WHERE ${matching} ORDER BY lower(p.title), p.external_id LIMIT ${o.limit} OFFSET ${o.offset}`;
+    SELECT count(*) FILTER (WHERE ${matching})::int AS total, count(p.id)::int AS pages, count(*) FILTER (WHERE p.left_out IS NOT NULL)::int AS left_out FROM ${listed}`;
+  const rows = await sql<
+    { id: string | null; external_id: string; title: string; url: string | null; updated_at: Date | null; created_at: Date | null; left_out: LeftOutBy | null; moved_from: string | null }[]
+  >`
+    SELECT p.* FROM ${listed} WHERE ${matching} ORDER BY ${o.show === "cited" ? sql`c.rank,` : sql``} lower(p.title), p.external_id LIMIT ${o.limit} OFFSET ${o.offset}`;
   const folderOf = inFolder(source.left_out_folders ?? []);
   return {
     items: rows.map((r) => {
       const folder = r.left_out ? folderOf(r.url ?? r.external_id) : null;
+      const uses = r.id ? cited?.pages.get(r.id) : undefined;
       return {
         id: r.id,
         externalId: r.external_id,
         title: r.title,
         url: r.url,
         updatedAt: r.updated_at ? iso(r.updated_at) : null,
+        addedAt: r.created_at ? iso(r.created_at) : null,
         // A page the source no longer holds has only its own mark: its folder says it is out too, when it is.
         leftOut: folder !== null ? ("folder" as const) : r.left_out,
         folder,
         movedFrom: r.moved_from,
+        citedBy: r.id && cited ? (uses?.citedBy ?? 0) : null,
+        lastCitedAt: uses?.lastCitedAt ?? null,
       };
     }),
     total: counts?.total ?? 0,
