@@ -2,7 +2,7 @@
 
 Questa guida è per chi prende in gestione l'assistente dopo l'installazione: amministratori, redattori dei contenuti e operatori. Non servono competenze tecniche. Quando un'attività richiede l'intervento di un tecnico, la guida lo indica con «rivolgiti all'assistenza tecnica», cioè alla persona o al fornitore che ha installato e gestisce il server.
 
-Indice: [Che cos'è](#che-cosè) · [Le parti del sistema](#le-parti-del-sistema-in-parole-semplici) · [Come nasce una risposta](#come-nasce-una-risposta) · [Ruoli](#ruoli) · [Accesso alla console](#accesso-alla-console) · [Primi passi](#primi-passi-dopo-linstallazione) · [Parole da conoscere](#parole-da-conoscere)
+Indice: [Che cos'è](#che-cosè) · [Le parti del sistema](#le-parti-del-sistema-in-parole-semplici) · [Le cose principali](#le-cose-principali-e-come-stanno-insieme) · [L'Aiuto](#che-cosa-può-fare-laiuto) · [Come nasce una risposta](#come-nasce-una-risposta) · [Ruoli](#ruoli) · [Accesso alla console](#accesso-alla-console) · [Primi passi](#primi-passi-dopo-linstallazione) · [Parole da conoscere](#parole-da-conoscere)
 
 ## Che cos'è
 
@@ -26,6 +26,45 @@ Che cosa non fa:
 | **Base di conoscenza** | Le fonti da cui nascono le risposte: pagine del sito, file caricati, elenchi prodotti dai tuoi sistemi (notizie, servizi, eventi, prodotti), risposte verificate dalla redazione. | Redattori |
 | **Modelli di IA** | Il modello linguistico che scrive le risposte. Può essere fornito da un servizio esterno che colleghi tu (ad esempio Anthropic o un servizio compatibile con l'interfaccia di OpenAI) oppure funzionare su un server dell'ente o dell'azienda («modello locale»). Senza modello l'assistente funziona lo stesso, ma si limita a citare brani delle fonti. | Amministratori, con l'assistenza tecnica |
 | **Server e database** | Dove tutto questo funziona e viene conservato. Appartengono alla tua organizzazione o al fornitore che gestisce il servizio per tuo conto. | Assistenza tecnica |
+
+## Le cose principali e come stanno insieme
+
+Una **fonte** contiene le informazioni, un **assistente** le usa per rispondere, un **widget** o un **canale** porta l'assistente alle persone. Quando serve una persona nasce una **richiesta**, che può andare a un **ufficio**.
+
+| Cosa | Che cos'è | Dove si trova |
+| --- | --- | --- |
+| **Fonte** | Un sito, un file o un elenco da cui l'assistente prende le informazioni | **Base di conoscenza** |
+| **Assistente** | Chi risponde: di che cosa si occupa, con quale tono, con quali fonti | **Assistenti** |
+| **Widget** | La finestra della chat su un sito: colori, testi, siti autorizzati. Usa un assistente | **Widget** |
+| **Canale** | Lo stesso assistente su un servizio di messaggistica, come WhatsApp o Telegram | **Canali** |
+| **Conversazione** | Tutto ciò che una persona e l'assistente si sono scritti | **Conversazioni** |
+| **Richiesta** | Una conversazione in cui la persona ha chiesto di parlare con qualcuno: risponde un operatore | **Richieste all'operatore** |
+| **Ufficio** (o gruppo) | Le persone che ricevono le richieste su certi argomenti | **Uffici** o **Gruppi** |
+
+Le cose che si confondono più spesso:
+
+- **Differenza tra assistente e widget.** L'assistente decide che cosa viene risposto; il widget decide dove e con quale aspetto compare la chat. Per correggere una risposta si lavora sulle fonti o sull'assistente, per cambiare l'aspetto della chat sul widget. Lo stesso assistente può stare in più widget.
+- **Differenza tra widget e canale.** Il widget sta sulle pagine di un sito, il canale in un'app di messaggi.
+- **Differenza tra conversazione e richiesta.** Ogni richiesta è anche una conversazione; la maggior parte delle conversazioni non diventa mai una richiesta.
+- **Differenza tra ruolo e ufficio.** Il ruolo dice che cosa una persona può fare nella console, l'ufficio quali richieste le arrivano.
+
+## Che cosa può fare l'Aiuto
+
+**Aiuto** spiega come si usa la console. Scrivi con parole tue che cosa vuoi fare, dalla pagina in cui ti trovi: la risposta viene da questa guida, nella versione installata.
+
+L'Aiuto può:
+
+- dire a che cosa serve la pagina aperta e come si fa una cosa, un passo dopo l'altro;
+- continuare il discorso: dopo una risposta puoi chiedere «e sul telefono?»;
+- aprire la pagina di cui parla. Se il tuo ruolo non la apre, o non può fare quella modifica, ti dice quali ruoli possono.
+
+L'Aiuto non può:
+
+- fare modifiche al posto tuo;
+- leggere i dati dell'organizzazione: non sa quante richieste sono aperte né che cosa ha scritto una persona;
+- rispondere su argomenti fuori dalla console, come leggi, scadenze o servizi al pubblico.
+
+Le domande e le risposte restano solo in quella scheda del browser, finché non premi **Nuova domanda**, ricarichi la pagina o esci: non vengono salvate.
 
 ## Come nasce una risposta
 
@@ -61,7 +100,7 @@ Ognuno accede con un account personale: con e-mail e password (proprietari e amm
 5. L'accesso resta solo in quella scheda del browser: chiudendo la scheda esci dalla console.
 6. Per cambiare la lingua della console o passare dal tema chiaro a quello scuro, apri il menu con il tuo nome in basso a sinistra: **Lingua**, **Tema** e, con un account personale, **Il mio account** (password, verifica in due passaggi, sessioni). Nello stesso menu trovi **Esci**. Finché non ne scegli una, la console usa la lingua del browser se la conosce (italiano, inglese o cinese), altrimenti quella dell'installazione, altrimenti l'inglese.
 
-Il menu a sinistra raggruppa le pagine: **Panoramica**; **Attività** (Richieste all'operatore, Conversazioni, Analisi); **Configurazione** (Assistenti, Modelli di IA, Base di conoscenza, Azioni, Procedure, Server MCP, Test di qualità); **Pubblicazione** (Widget, Webhook); **Amministrazione** (Utenti e accesso, Registro delle attività, Impostazioni).
+Il menu a sinistra raggruppa le pagine: **Panoramica**; **Attività** (Richieste all'operatore, Orari degli operatori, Gruppi o Uffici, Conversazioni, Analisi); **Configurazione** (Assistenti, Modelli di IA, Base di conoscenza, Azioni, Procedure, Server MCP, Test di qualità); **Pubblicazione** (Widget, Canali, Webhook); **Amministrazione** (Utenti e accesso, Registro delle attività, Impostazioni).
 
 Su un computer puoi dare più spazio alla pagina. Trascina il bordo del menu per allargarlo o restringerlo; un doppio clic sul bordo ripristina la larghezza iniziale. Se hai ingrandito il testo del browser, la larghezza iniziale può essere già la minima: puoi allargare il menu o ridurlo alle icone. Il pulsante accanto ad **Aiuto** (**Riduci il menu**) lascia solo le icone: il nome di ognuna compare quando ci passi sopra con il mouse, e lo stesso pulsante riapre il menu. Il menu si riduce anche trascinando il bordo fino in fondo verso sinistra. Con la tastiera, arriva al bordo con Tab: le frecce cambiano la larghezza, Invio riduce ed espande. La scelta resta in quel browser.
 

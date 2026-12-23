@@ -2,7 +2,7 @@
 
 This guide is for the people who take over the assistant once it is installed: administrators, content editors and operators. You do not need technical knowledge. Where a task needs someone technical, the guide says so ("ask technical support": the person or supplier who installed and runs the server).
 
-Contents: [What it is](#what-it-is) · [The pieces](#the-pieces-in-plain-words) · [How a question is answered](#how-a-question-is-answered) · [Roles](#roles) · [Signing in](#signing-in-to-the-console) · [First steps](#first-steps-after-installation) · [Words you will meet](#words-you-will-meet)
+Contents: [What it is](#what-it-is) · [The pieces](#the-pieces-in-plain-words) · [The main things](#the-main-things-and-how-they-fit-together) · [Help](#what-help-can-do) · [How a question is answered](#how-a-question-is-answered) · [Roles](#roles) · [Signing in](#signing-in-to-the-console) · [First steps](#first-steps-after-installation) · [Words you will meet](#words-you-will-meet)
 
 ## What it is
 
@@ -26,6 +26,45 @@ What it does not do:
 | **Knowledge** | Where answers come from: website pages, uploaded files, lists from your systems (news, services, products), verified answers written by your team. | Editors |
 | **AI models** | The language model that writes the answers. It runs at the AI model provider you connect (for example Anthropic, or a service compatible with the OpenAI interface) or on your own server ("local model"). Without a model the assistant still works, but only quotes passages from your sources. | Admins, with technical support |
 | **Server and database** | Where all of this runs and is stored. It belongs to your organization or to the supplier who runs it for you. | Technical support |
+
+## The main things and how they fit together
+
+A **source** holds the information, an **assistant** answers from it, a **widget** or a **channel** brings the assistant to people. When a person is needed, a **request** is made, which can go to an **office**.
+
+| Thing | What it is | Where it is |
+| --- | --- | --- |
+| **Source** | A website, a file or a list the assistant takes its information from | **Knowledge** |
+| **Assistant** | Who answers: what it covers, its tone, its sources | **Assistants** |
+| **Widget** | The chat window on a website: colors, texts, allowed sites. It uses one assistant | **Widgets** |
+| **Channel** | The same assistant on a messaging service, such as WhatsApp or Telegram | **Channels** |
+| **Conversation** | Everything a person and the assistant wrote to each other | **Conversations** |
+| **Request** | A conversation in which the person asked to talk to someone: an operator answers | **Inbox** |
+| **Office** (or group) | The people who receive the requests on certain topics | **Offices** or **Groups** |
+
+The things most often mixed up:
+
+- **Difference between assistant and widget.** The assistant decides what is answered; the widget decides where the chat appears and how it looks. To correct an answer, work on the sources or the assistant; to change how the chat looks, on the widget. One assistant can be in several widgets.
+- **Difference between widget and channel.** The widget is on the pages of a website, the channel in a messaging app.
+- **Difference between conversation and request.** Every request is also a conversation; most conversations never become a request.
+- **Difference between role and office.** The role says what a person can do in the console, the office which requests reach them.
+
+## What Help can do
+
+**Help** explains how to use the console. Write what you want to do in your own words, from the page you are on: the answer comes from this guide, as installed.
+
+Help can:
+
+- say what the page open is for and how something is done, step by step;
+- go on from an answer: you can then ask "and on the phone?";
+- open the page it speaks of. When your role does not open it, or cannot make that change, it says which roles can.
+
+Help cannot:
+
+- make changes for you;
+- read your organization's data: it does not know how many requests are open or what a person wrote;
+- answer on matters outside the console, such as laws, deadlines or public services.
+
+Questions and answers stay only in that browser tab, until you press **New question**, reload the page or sign out: they are not stored.
 
 ## How a question is answered
 
@@ -61,7 +100,7 @@ Everyone signs in with a personal account: with e-mail and password (owners and 
 5. You stay signed in only in that browser tab: closing the tab signs you out.
 6. To change the console language or switch between light and dark, open the menu with your name at the bottom left: **Language**, **Theme** and, with a personal account, **My account** (password, two-step verification, sessions). The same menu has **Sign out**. Until you choose one, the console speaks your browser's language if it has it (English, Italian or Chinese), else the installation's, else English.
 
-The menu on the left groups the pages: **Overview**; **Activity** (Inbox, Conversations, Insights); **Build** (Assistants, AI models, Knowledge, Actions, Playbooks, MCP servers, Quality tests); **Deploy** (Widgets, Webhooks); **Administration** (Team and sign-in, Audit log, Settings).
+The menu on the left groups the pages: **Overview**; **Activity** (Inbox, Operator hours, Groups or Offices, Conversations, Insights); **Build** (Assistants, AI models, Knowledge, Actions, Playbooks, MCP servers, Quality tests); **Deploy** (Widgets, Channels, Webhooks); **Administration** (Team and sign-in, Audit log, Settings).
 
 On a computer you can give the page more room. Drag the menu's edge to make it wider or narrower; a double click on the edge gives the first width back. If you have made the browser's text larger, the first width may already be the smallest: you can widen the menu or collapse it. The button beside **Help** (**Collapse the menu**) leaves only the icons: the name of each shows when you point at it, and the same button opens the menu again. Dragging the edge all the way to the left collapses it too. With the keyboard, reach the edge with Tab: the arrow keys change the width, Enter collapses and expands. The choice stays in that browser.
 
