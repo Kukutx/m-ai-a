@@ -256,6 +256,15 @@ describe("a case with nothing to compare", () => {
     expect(answered(result("  "), false)).toBe(false);
   });
 
+  it("does not pass a model's answer that opens by saying the sources lack it, whatever it cites: as Insights count it", () => {
+    const model = { id: "m", provider: "test", model: "m", key: "k" };
+    const lacking = "The sources do not say how long returns take [1].";
+    expect(answered(result(lacking, { model }), true, true)).toBe(false);
+    expect(answered(result("Returns take 30 days [1]. The sources do not say who pays for them.", { model }), true, true)).toBe(true);
+    // Quotes only: the opening is the server's own.
+    expect(answered(result(lacking, { model: { ...model, provider: "builtin" } }), true, true)).toBe(true);
+  });
+
   it("does not pass an answer that, from its sources only, searched again and still cites none: as Insights count it", () => {
     const apology = (facts: { earlier: number; searched: boolean; otherMaterial: boolean; passages?: number; courtesy?: boolean }, over: Record<string, unknown> = {}) =>
       result("I'm sorry, I could not find that.", { citations: [], facts: { passages: 1, courtesy: false, ...facts }, ...over });
