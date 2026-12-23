@@ -5,7 +5,6 @@
 import { LANG, tx } from "./i18n.js";
 import { answerNode, loadMarkdown } from "./markdown.js";
 import { onIdentityChange } from "./session.js";
-import { lendRoom } from "./side.js";
 import { announce, api, currentPage, errorText, h, icon, modal, notice, roleName, supportLine } from "./ui.js";
 
 const svg = (d) => {
@@ -42,8 +41,9 @@ let turns = [];
 let topics = [];
 /** The conversation open: ended by «New question» and by a sign-out, which drop the answers still on their way. */
 let talk = new AbortController();
-/** The console's pages (lib/pages.js), given by admin.js: imported here they would come round to this file. */
+/** The console's pages (lib/pages.js) and what folds the side menu (lib/side.js), given by admin.js: this file is read also where neither is. */
 let views = {};
+let lendRoom = () => {};
 /** The notice of what changed, until it is read or closed, and the page it is on: the one the console opens on. */
 let news = null;
 let home = null;
@@ -239,6 +239,9 @@ async function offer() {
   const { pageId } = pageOpen();
   if (box.dataset.page === pageId) return;
   box.dataset.page = pageId ?? "";
+  // The page looks them up by itself: sent once the click is over, so with a sign-in that ended Help opens and the question asks for it (ui.js personAsks).
+  await new Promise((done) => setTimeout(done));
+  if (!box.isConnected || box.dataset.page !== (pageId ?? "")) return;
   const list = await api("GET", `/help/starters?${new URLSearchParams({ lang: LANG, page: pageId ?? "" })}`).catch(() => null);
   if (box.dataset.page !== (pageId ?? "")) return;
   if (list) topics = list.topics;
@@ -391,9 +394,10 @@ function placeNews() {
 }
 window.addEventListener("hashchange", placeNews);
 
-/** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell, with its pages and the one this person's console opens on). */
-export function mountHelp(pages, first) {
+/** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell, with its pages, the one this person's console opens on, and what folds the side menu while `true`). */
+export function mountHelp(pages, first, lend = () => {}) {
   views = pages;
+  lendRoom = lend;
   home = first;
   const account = document.querySelector(".side .account");
   if (account && !document.querySelector(".side .help-open")) {

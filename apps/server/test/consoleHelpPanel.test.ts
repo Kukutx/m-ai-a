@@ -17,6 +17,8 @@ let requests: { method: string; url: string; body: unknown }[] = [];
 /** Requests answered at once, by path; the others wait for the test. */
 let auto: Record<string, unknown> = {};
 let phone = false;
+/** The window is wide enough for the panel beside the page, not for the menu's words too. */
+let tight = false;
 
 const PART = { id: "en/guide#add-a-website", guide: "Admin guide", path: ["Knowledge", "Add a website"], content: "Press **Add source**.\n\nThe rest of the part.", excerpt: "Press **Add source**.", lead: "Press **Add source**." };
 /** A «How to» entry: all of it is shown first. */
@@ -61,7 +63,7 @@ beforeAll(async () => {
   (window as unknown as Record<string, unknown>).fetch = stub;
   const media = (query: string) => ({
     get matches() {
-      return phone;
+      return phone || (tight && /901px|103rem/.test(query));
     },
     media: query,
     addEventListener() {},
@@ -88,6 +90,7 @@ beforeEach(() => {
   sent = [];
   requests = [];
   phone = false;
+  tight = false;
   auto = { "/me/whats-new": { version: "1.0.55", current: null, unseen: [] }, "/help/search": { parts: [PART] }, "/help/starters": { questions: ["How do I add a website?", "What is this page for?"], topics: TOPICS } };
   location.hash = "#/widgets";
   document.body.replaceChildren();
@@ -105,6 +108,8 @@ async function askAndAnswer(question: string, answer: unknown) {
     const open = $(".side .help-open")!;
     open.focus();
     open.click();
+    // The questions to start from and the topics are there before anyone has written theirs.
+    await settle();
   }
   sent = [];
   const box = $("#help-q") as HTMLTextAreaElement;
@@ -295,6 +300,24 @@ describe("the Help panel for the keyboard and screen readers", () => {
     // Signed out with it open on a phone: nothing stays inert.
     session.changeIdentity();
     expect(inert()).toEqual([false, false]);
+  });
+
+  it("beside the page in a narrow window folds the menu while it is open", () => {
+    const folded: boolean[] = [];
+    help.mountHelp(VIEWS, "widgets", (on: boolean) => folded.push(on));
+    const open = $(".side .help-open")!;
+    open.click();
+    expect(folded.at(-1)).toBe(false);
+    tight = true;
+    window.dispatchEvent(new Event("resize"));
+    expect(folded.at(-1)).toBe(true);
+    $(".help-close")!.click();
+    expect(folded.at(-1)).toBe(false);
+    // Signed out with it open: the next person's menu is as they left it.
+    open.click();
+    expect(folded.at(-1)).toBe(true);
+    session.changeIdentity();
+    expect(folded.at(-1)).toBe(false);
   });
 
   it("on a wide screen is beside the page, which stays usable", () => {

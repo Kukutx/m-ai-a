@@ -3,10 +3,10 @@
  * names of pages and buttons as the person reads them on the screen.
  */
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CATALOGS = fileURLToPath(new URL("../../static/admin/i18n/", import.meta.url));
+const CATALOGS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "static", "admin", "i18n");
 const cache = new Map<string, Record<string, string>>();
 
 /** A language's catalog, English text to its own; empty for English and for one the console has not. */

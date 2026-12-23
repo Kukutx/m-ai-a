@@ -22,7 +22,6 @@ beforeAll(async () => {
   const el = () => ({ setAttribute: (k: string) => void attributes.push(`set ${k}`), removeAttribute: (k: string) => void attributes.push(`remove ${k}`) });
   g.document = { documentElement: {}, visibilityState: "visible", getElementById: el, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
   g.window = { addEventListener() {} };
-  g.matchMedia = () => ({ matches: false, addEventListener() {} });
   g.location = { hash: "", pathname: "/admin/", reload() {} };
   session = await import("../static/admin/lib/session.js");
   await import("../static/admin/lib/help.js");

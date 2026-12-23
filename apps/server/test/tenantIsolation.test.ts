@@ -105,6 +105,7 @@ const NOT_AN_OBJECT: Record<string, string> = {
   "config.fields.id": "a path into the API's JSON (the field holding an item's id), not an id",
   "feed.fields.id": "a path into the feed's JSON (the field holding an item's id), not an id",
   "acceptShorterList.id": "the refused list's id, within the source named in the path",
+  pageId: "a page of the console, by its fixed name, the same for every organisation",
 };
 
 /** Path parameters that name nothing of an organisation's, as `METHOD path {param}`, with the reason. */
