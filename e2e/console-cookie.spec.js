@@ -1523,7 +1523,7 @@ test("Sign out pressed again because nothing happened: once signed out, the answ
   expect(await consoleCookie(context)).toBeUndefined();
 });
 
-test("a sign-in that never learns whether it moved to the new console changes nothing for whoever signed in after it in the tab", async ({ page, context, request, baseURL }) => {
+test("a sign-in that never learns whether it moved to the new console changes nothing for whoever signed in after it in the tab", async ({ page, request, baseURL }) => {
   const [first, second] = [await editorWithPassword(request, baseURL), await editorWithPassword(request, baseURL)];
   await english(page);
   await page.addInitScript(() => localStorage.setItem("m-ai-a-console", "new"));
