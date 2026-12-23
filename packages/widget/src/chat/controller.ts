@@ -30,9 +30,9 @@ export interface ChatView {
   busy(): void;
   /** Keep the new answer in view while it streams. */
   follow(): void;
-  /** A question that went nowhere: back in the input box, if it is empty. */
+  /** A question that went nowhere: back in the input box, before what was typed since (a suggestion's: only if it is empty). */
   restore(text: string): void;
-  /** A message the person on the team did not get: back in the input box. */
+  /** A message the person on the team did not get: back in the input box, likewise. */
   putBack(text: string): void;
   /** Read out by screen readers; parts each in their language. */
   announce(text: string | Part[]): void;

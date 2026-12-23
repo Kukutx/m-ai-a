@@ -417,7 +417,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the send button the page moved the focus to.
 // App 307 KB (2026-12-23, 1.0.58; measured 313,968 B, 3,349 B more than release 1.0.57's 310,619): an end for every request
 // that gets no answer (client.ts, bounded), Stop at once whatever is on its way, a question asked again by its key.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 307 * 1024, look: 27.5 * 1024 };
+// App 308 KB (2026-12-23, 1.0.58; measured 314,533 B, 565 B more): words that come back join what the visitor typed since,
+// in the order they were sent, with the caret and the files kept.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 308 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

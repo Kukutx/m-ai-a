@@ -1052,6 +1052,121 @@ describe("views", () => {
     expect(w.$(".ga-banner-text")!.textContent).toBe(IT.errorTryAgain);
   });
 
+  describe("words that come back while the visitor writes on (1.0.58)", () => {
+    /** The chat while a person has it: each message sent waits until the test refuses it. */
+    async function withPerson(features: Json = {}) {
+      vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+      const refuse: (() => void)[] = [];
+      const w = mount(undefined, {}, (path, method) => {
+        if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), ...features } });
+        if (path === "/v1/conversations/conv_1/events") return new Promise<Response>(() => {});
+        if (path === "/v1/conversations/conv_1/messages" && method === "POST") return new Promise<Response>((r) => refuse.push(() => r(json({ error: { code: "busy", message: "x" } }, 503))));
+        if (path === "/v1/conversations/conv_1/messages") return json({ items: [{ id: "m1", conversationId: "conv_1", role: "user", content: "Buongiorno", citations: [], status: "complete", feedback: null, createdAt: OLD }], nextCursor: null });
+        if (path === "/v1/conversations/conv_1") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, handoffRequestedAt: OLD, mode: "human", agentName: "Maria" });
+        if (path === "/v1/conversations/conv_1/attachments") return json({ id: `att_${Math.random()}`, mediaType: "text/plain", name: "a.txt", size: 1 }, 201);
+        return undefined;
+      });
+      w.handle.open();
+      await until(() => w.$(".ga-msg-user"));
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      const type = (text: string) => {
+        input.value = text;
+        input.dispatchEvent(new Event("input"));
+      };
+      const send = async (text: string) => {
+        const n = refuse.length;
+        type(text);
+        w.$<HTMLButtonElement>(".ga-send")!.click();
+        await until(() => refuse.length > n);
+      };
+      return { w, input, refuse, type, send };
+    }
+
+    it("a message the person did not get goes before what is in the box; the caret stays in its word", async () => {
+      const { w, input, refuse, type, send } = await withPerson();
+      await send("Primo");
+      type("Secondo");
+      input.focus();
+      input.setSelectionRange(3, 3);
+      refuse[0]!();
+      await until(() => w.$(".ga-banner"));
+      expect(input.value).toBe("Primo\nSecondo");
+      expect([input.selectionStart, input.selectionEnd]).toEqual([9, 9]);
+      expect(w.$$(".ga-msg-user")).toHaveLength(1);
+    });
+
+    for (const order of [[0, 1], [1, 0]])
+      it(`two messages refused, the ${order[0] ? "second" : "first"} one first: both back in the order they were sent, what is typed since after them`, async () => {
+        const { input, refuse, type, send } = await withPerson();
+        await send("Primo");
+        await send("Secondo");
+        refuse[order[0]!]!();
+        await until(() => input.value);
+        type(`${input.value}\nTerzo`);
+        refuse[order[1]!]!();
+        await until(() => input.value.includes("Primo") && input.value.includes("Secondo"));
+        expect(input.value).toBe("Primo\nSecondo\nTerzo");
+      });
+
+    it("sent again after it came back, it is not taken for words still in the box", async () => {
+      const { input, refuse, send } = await withPerson();
+      await send("Primo");
+      refuse[0]!();
+      await until(() => input.value === "Primo");
+      await send("Primo");
+      expect(input.value).toBe("");
+      refuse[1]!();
+      await until(() => input.value);
+      expect(input.value).toBe("Primo");
+    });
+
+    it("with files on both messages: both texts are back, and the visitor is told that not all the files fit", async () => {
+      const { w, input, refuse, type } = await withPerson({ attachmentsToPerson: true });
+      const pick = (...names: string[]) => {
+        const files = w.$<HTMLInputElement>("input[type=file]")!;
+        Object.defineProperty(files, "files", { configurable: true, value: names.map((n) => new File([n], n, { type: "text/plain" })) });
+        files.dispatchEvent(new Event("change"));
+      };
+      const all = () => w.$(".ga-footer")!.textContent!;
+      pick("uno.txt", "due.txt", "tre.txt");
+      await until(() => all().includes("tre.txt"));
+      type("Primo");
+      await until(() => (w.$<HTMLButtonElement>(".ga-send")!.click(), refuse.length === 1));
+      pick("quattro.txt", "cinque.txt");
+      await until(() => all().includes("cinque.txt"));
+      type("Secondo");
+      refuse[0]!();
+      await until(() => all().includes("uno.txt"));
+      expect(input.value).toBe("Primo\nSecondo");
+      for (const n of ["uno", "due", "tre", "quattro"]) expect(all()).toContain(`${n}.txt`);
+      expect(all()).not.toContain("cinque.txt");
+      expect(w.$(".ga-banner-text")!.textContent).toBe(IT.tooManyFiles.replace("{n}", "4"));
+    });
+  });
+
+  it("a question the server did not take goes before what the visitor typed since (1.0.58)", async () => {
+    let refuse: (() => void) | undefined;
+    const w = mount(undefined, {}, (path, method) =>
+      path === "/v1/conversations/conv_1/runs" && method === "POST"
+        ? new Promise<Response>((r) => (refuse = () => r(json({ error: { code: "privacy_ack_required", message: "x", details: { version: "v1", text: "Informativa", reaskDays: null } } }, 428))))
+        : undefined,
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    const type = (text: string) => {
+      input.value = text;
+      input.dispatchEvent(new Event("input"));
+    };
+    type("Quando aprite?");
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => refuse);
+    type("E il sabato?");
+    refuse!();
+    await until(() => !w.$(".ga-msg-user"));
+    expect(input.value).toBe("Quando aprite?\nE il sabato?");
+  });
+
   it("an error beside Retry says what happened in one sentence; a banner with no Retry says to try again (1.0.55)", async () => {
     const w = mount(undefined, {}, (path, method) =>
       path === "/v1/conversations/conv_1/runs" && method === "POST" ? json({ error: { code: "internal_error", message: "x" } }, 500) : undefined,

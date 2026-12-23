@@ -430,17 +430,49 @@ export class Composer {
     this.input.focus({ preventScroll: true });
   }
 
-  /** A question that went nowhere: back in the box, unless the visitor typed something else. */
-  restore(text: string) {
-    if (this.input.value) return;
-    this.input.value = text;
+  /** What went out from the box, in order; and the texts of it that came back and still open the box. */
+  private outbox: string[] = [];
+  private back: string[] = [];
+
+  /**
+   * A question or message that went nowhere: back in the box, on a line of its own before what the visitor typed since
+   * (never in its place), and after those sent before it that came back too. The caret stays in the words it was in.
+   */
+  putBack(text: string) {
+    const { input } = this;
+    const v = input.value;
+    const was = this.back.join("\n");
+    // Sent again or changed since: then all of it is the visitor's new text.
+    if (!was || (v !== was && !v.startsWith(`${was}\n`))) this.back = [];
+    const head = this.back.length ? was.length : 0;
+    const rest = head ? v.slice(head) : v && `\n${v}`;
+    const at = (t: string) => this.outbox.lastIndexOf(t);
+    this.back = [...this.back, text].sort((a, b) => at(a) - at(b));
+    const first = this.back.join("\n");
+    const moved = first.length + rest.length - v.length;
+    const [from, to] = [input.selectionStart, input.selectionEnd].map((n) => (n >= head ? n + moved : n));
+    input.value = first + rest;
+    if ((input.getRootNode() as ShadowRoot).activeElement === input) input.setSelectionRange(from!, to!);
+    this.typedWhileDictating();
     this.onInput();
   }
 
-  /** A message the person did not get: back in the box. */
-  putBack(text: string) {
-    this.input.value = text;
-    this.onInput();
+  /** A question that went nowhere: put back, but one not written in the box (a suggestion tapped) never joins what is written there. */
+  restore(text: string) {
+    if (!this.input.value || this.outbox.includes(text)) this.putBack(text);
+  }
+
+  /** Files back in the tray, before those picked since; more than a message takes, the last ones go and the visitor is told. */
+  private filesFirst(files: PendingFile[]) {
+    const all = [...files, ...this.pending];
+    this.pending = all.slice(0, ATTACHMENTS_PER_MESSAGE);
+    for (const p of all.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
+    if (all.length > ATTACHMENTS_PER_MESSAGE) this.tooMany();
+  }
+
+  private tooMany() {
+    const t = this.d.env.t;
+    this.d.banner((this.kinds().files ? t.tooManyFiles : t.tooManyImages).replace("{n}", String(ATTACHMENTS_PER_MESSAGE)));
   }
 
   /**
@@ -651,6 +683,7 @@ export class Composer {
     this.onInput();
     this.d.clearBanner();
     this.sentNow = true;
+    this.outbox.push(text);
     void chat.send(text, false, images);
   }
 
@@ -682,16 +715,12 @@ export class Composer {
    */
   filesBack(files: PendingFile[], text: string, off: boolean) {
     const t = this.d.env.t;
-    if (text) this.restore(text);
+    if (text) this.putBack(text);
     if (off) {
       this.filesOff = true;
       for (const p of files) this.revoke(p);
       this.d.banner(t.filesUnavailable);
-    } else {
-      const back = [...files, ...this.pending];
-      for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
-      this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
-    }
+    } else this.filesFirst(files);
     this.renderTray();
     this.syncAttach();
     this.syncSendButton();
@@ -754,7 +783,7 @@ export class Composer {
     const added: PendingFile[] = [];
     for (const file of files) {
       if (this.pending.length >= ATTACHMENTS_PER_MESSAGE) {
-        this.d.banner((f.files ? t.tooManyFiles : t.tooManyImages).replace("{n}", String(ATTACHMENTS_PER_MESSAGE)));
+        this.tooMany();
         break;
       }
       const name = (file as File).name || "";
@@ -830,9 +859,7 @@ export class Composer {
       return;
     }
     this.input.value = [d.text, this.input.value].filter((s) => s.trim()).join("\n");
-    const back = [...d.files, ...this.pending];
-    for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
-    this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
+    this.filesFirst(d.files);
     this.renderTray();
     this.onInput();
   }
@@ -842,6 +869,8 @@ export class Composer {
     this.stopVoice();
     this.unhold(false);
     this.input.value = "";
+    this.outbox = [];
+    this.back = [];
     this.clearPending();
     this.onInput();
   }
