@@ -92,6 +92,10 @@ class Server {
     this.state.set(conv, { ...this.state.get(conv), ...state });
     this.tell(conv, "conversation.updated", { conversation: this.conv(conv) });
   }
+  /** What another tab asked in conversation `conv`, or was answered there: stored, and on no stream of the conversation. */
+  store(conv: string, content: string, role?: "assistant") {
+    this.said.push({ conv, id: `p_${++this.n}`, content, createdAt: new Date().toISOString(), ...(role ? { role } : {}) });
+  }
   /** The streams of conversations open now. */
   get following() {
     return this.listeners.size;
@@ -220,7 +224,7 @@ let pages: ChatController[] = [];
 function page() {
   const client = newClient();
   const calls: [string, unknown[]][] = [];
-  const answers: Record<string, unknown> = { inChat: true, ackNeeded: false, ackGiven: false, ackVersion: null, pausedOnScreen: false, place: 0 };
+  const answers: Record<string, unknown> = { inChat: true, ackNeeded: false, ackGiven: false, ackVersion: null, pausedOnScreen: false, place: 0, atEnd: true, readPaused: Promise.resolve(null) };
   const view = new Proxy({}, { get: (_, k: string) => (...a: unknown[]) => (calls.push([k, a]), k in answers ? answers[k] : undefined) }) as ChatView;
   const ctx = { emit: () => {}, options: {}, tools: new Map() } as unknown as ChatDeps["ctx"];
   const chat = new ChatController({ client, ctx, env: { t: T }, ready: async () => {}, view }, {});
@@ -980,6 +984,83 @@ describe("another tab asks between two readings of this one", () => {
     });
 });
 
+describe("a 404 that is a proxy's, while the service behind it restarts", () => {
+  const proxys = () => new Response("404 page not found", { status: 404 });
+  /** The first `n` requests that `is` names get it. */
+  const restarting = (is: (r: Seen) => boolean, n: number) => (server.fate = (r) => (is(r) && n-- > 0 ? proxys() : undefined));
+
+  it("the answer being written goes on", async () => {
+    const p = page();
+    restarting((r) => r.path.includes("/v1/runs/") && r.path.endsWith("/events"), 3);
+    void p.chat.send("Q1");
+    await after(10_000);
+    expect(p.chat.messages.map((m) => [m.content, m.status])).toEqual([["Q1", "complete"], ["Answer to Q1", "complete"]]);
+  });
+
+  it("a question goes to the same conversation, not to a new one", async () => {
+    const p = page();
+    const conv = await p.chat.ensureConversation();
+    restarting((r) => r.path.endsWith("/runs"), 1);
+    void p.chat.send("Q1");
+    await after(1000);
+    expect(p.last()).toMatchObject({ status: "failed", retryText: "Q1" });
+    p.chat.retry(p.last());
+    await after(1000);
+    expect(server.asked("/conversations")).toHaveLength(1);
+    expect(server.questions).toMatchObject([{ conv, content: "Q1", status: "completed" }]);
+  });
+
+  it("a conversation opened meanwhile stays on the device; one the API says is gone does not", async () => {
+    const a = page();
+    const conv = await a.chat.ensureConversation();
+    server.said.push({ conv, id: "p_0", content: "Earlier" });
+    const p = page();
+    restarting((r) => r.method === "GET" && r.path.includes(conv), 2);
+    void p.chat.load(conv);
+    await after(1000);
+    expect(p.client.get("conversation")).toBe(conv);
+    expect(p.told("banner")).not.toContain(T.conversationGone);
+    void p.chat.load(conv);
+    await after(1000);
+    expect(p.chat.messages.map((m) => m.content)).toEqual(["Earlier"]);
+    server.fate = (r) => (r.path.includes(conv) ? refusal(404, "not_found") : undefined);
+    void p.chat.load(conv);
+    await after(1000);
+    expect(p.client.get("conversation")).toBeNull();
+    expect(p.told("banner")).toContain(T.conversationGone);
+  });
+
+  it("a person's reply comes once the conversation's stream is back", async () => {
+    const p = page();
+    p.chat.human.look(true);
+    const conv = await p.chat.ensureConversation();
+    void p.chat.send("Q1");
+    await after(1000);
+    restarting((r) => r.path.endsWith(`${conv}/events`), 2);
+    p.chat.human.unfollow();
+    p.chat.human.follow(conv);
+    await after(200);
+    server.write(conv, "Hello");
+    await after(10_000);
+    expect(p.last()).toMatchObject({ content: "Hello", author: "Anna" });
+  });
+
+  it("an id given up is not taken as ended: the server is told again", async () => {
+    const c = newClient() as unknown as { endIdentity(id: string, a: string): Promise<boolean> };
+    restarting((r) => r.path === "/v1/sessions/end", 1);
+    let ended: boolean | undefined;
+    void c.endIdentity("conv_1", "anon_1").then((x) => (ended = x));
+    await after(5000);
+    expect(server.asked("/sessions/end")).toHaveLength(2);
+    // The small server says 200 to it, which no server does: only what comes after the proxy's answer counts here.
+    server.fate = () => refusal(404, "not_found");
+    void c.endIdentity("conv_1", "anon_1").then((x) => (ended = x));
+    await after(5000);
+    expect(server.asked("/sessions/end")).toHaveLength(3);
+    expect(ended).toBe(true);
+  });
+});
+
 describe("Stop while the question is on its way", () => {
   it("works at once and the next question is answered; the first is never sent again", async () => {
     const p = page();
@@ -1528,6 +1609,38 @@ describe("what a person writes while the page has no position in the conversatio
     expect(theirs(p)).toEqual(["Meanwhile"]);
   });
 
+  it("asked in another tab before a person wrote: here too once they are done, as after a reload; not while the visitor reads further up", async () => {
+    await loaded();
+    await after(1000);
+    const texts = (x = p) => x.chat.messages.map((m) => m.content);
+    server.store(conv, "Asked there");
+    server.store(conv, "Answered there", "assistant");
+    server.update(conv, { mode: "human", agentName: "Anna" });
+    server.write(conv, "From Anna");
+    p.answers.atEnd = false;
+    await after(1000);
+    server.update(conv, { mode: "assistant", agentName: null, handoffEnded: "resolved" });
+    await after(1000);
+    const joined = T.agentJoined.replace("{name}", "Anna");
+    expect(texts()).toEqual(["Q1", joined, "From Anna", T.handoffClosed]);
+    const [shown, said] = [p.told("showChat").length, p.told("announce").length];
+    p.answers.atEnd = true;
+    void p.chat.catchUp();
+    await after(1000);
+    expect(texts()).toEqual(["Q1", joined, "Asked there", "Answered there", "From Anna", T.handoffClosed]);
+    expect(p.told("showChat")).toHaveLength(shown + 1);
+    expect(p.told("announce").slice(said)).toEqual([T.newMessages.replace("{n}", "2")]);
+    // Nothing more the next time.
+    void p.chat.catchUp();
+    await after(1000);
+    expect(p.told("showChat")).toHaveLength(shown + 1);
+    expect(p.told("announce")).toHaveLength(said + 1);
+    const again = page();
+    void again.chat.load(conv);
+    await after(1000);
+    expect(texts(again)).toEqual(texts());
+  });
+
   for (const reads of ["first", "last"])
     it(`a person joins while two tabs are open, one hears it and one reads it (${reads}): said once in each, and once after a reload`, async () => {
       await loaded();
@@ -1844,6 +1957,25 @@ describe("reading back in the chat while the server is slow or silent", () => {
       expect(texts(p).slice(4)).toEqual(asks ? ["Q1", "Answer to Q1"] : ["Asked there", "Answered there"]);
       server.questions = [];
     }
+  });
+
+  it("an answer stopped before its id was known is no new message", async () => {
+    const p = await loaded();
+    server.hold = true;
+    void p.chat.send("Q1");
+    await after(100);
+    void p.chat.stop();
+    await after(100);
+    server.hold = false;
+    void p.chat.send("Q2");
+    await after(1000);
+    const [q1, q2] = server.questions;
+    added = [item(`u_${q1!.run}`, "user", "Q1"), item("s1", "assistant", "", "cancelled"), item(`u_${q2!.run}`, "user", "Q2"), item(`a_${q2!.run}`, "assistant", "Answer to Q2")];
+    const before = [...p.chat.messages];
+    const said = p.told("announce").length;
+    await p.chat.catchUp();
+    expect(p.chat.messages).toEqual(before);
+    expect(p.told("announce")).toHaveLength(said);
   });
 
   /** Q1 taken, its stream lost for good; `named`: its answer had begun. */

@@ -855,7 +855,7 @@ export class Client {
    */
   private async endIdentity(id: string, a: string, next?: string): Promise<boolean> {
     const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id, nextAnonymousId: next });
-    const status = await insist(() => bounded((signal) => fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit", signal }).then((r) => r.status)));
+    const status = await insist(() => bounded((signal) => fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit", signal }).then(async (r) => (r.ok ? r.status : (await this.failure(r)).status))));
     return status === 204 || status === 404;
   }
 
@@ -1397,7 +1397,8 @@ export class Client {
       this.onSignInRequired?.();
     }
     const ra = Number(res.headers.get("retry-after"));
-    return new ApiError(res.status, code, message, Number.isFinite(ra) && ra > 0 ? ra : null, res.headers.get("x-request-id"), details);
+    // A 404 without the application's own code is a proxy's, while the service behind it restarts: not there now, as a 502 says.
+    return new ApiError(res.status === 404 && code !== "not_found" ? 502 : res.status, code, message, Number.isFinite(ra) && ra > 0 ? ra : null, res.headers.get("x-request-id"), details);
   }
 
   /** The visitor read the privacy notice of this version: recorded on the conversation (see PrivacyAck). */

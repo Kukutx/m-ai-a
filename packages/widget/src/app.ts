@@ -452,6 +452,7 @@ class App {
       },
       busy: () => this.composer.syncSendButton(),
       follow: (itself) => this.list.follow(itself),
+      atEnd: () => !this.list.away,
       earlier: (n) => this.built && this.list.earlier(n),
       restore: (text) => this.composer.restore(text),
       sendDraft: () => this.composer.sendDraft(),

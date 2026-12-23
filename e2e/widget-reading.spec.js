@@ -111,10 +111,13 @@ test("a message from the team leaves who reads further up where they are; a butt
   await expect(two).toBeHidden();
   // The visitor's own message goes to the end, from wherever they read.
   await scrollTo(page, 300);
+  const taken = page.waitForResponse((r) => r.request().method() === "POST" && /\/messages$/.test(r.url()));
   await panel.getByRole("textbox").fill("Grazie mille.");
   await panel.getByRole("textbox").press("Enter");
   await expect(panel.locator(".ga-msg-user", { hasText: "Grazie mille." })).toBeInViewport();
   await expect.poll(() => belowEnd(page)).toBeLessThan(2);
+  // On the server before the clean-up deletes the conversation.
+  await taken;
 });
 
 // "none": as browsers without scroll anchoring.
@@ -353,6 +356,28 @@ test("a person answered and closed, then another tab asked the assistant: shown 
   expect(stored).toEqual([2, 3, 4, 5, 6]);
   await expect.poll(() => order(panel)).toEqual(stored);
   await expect(panel.locator(".ga-msg")).toHaveCount(8);
+});
+
+test("another tab asked the assistant, then a person answered and closed: shown again, this one has it all in the same order", async ({ page, request }) => {
+  w = await handoffWidget(request);
+  const { panel, id } = await talk(page, w);
+  await turn(page, true);
+  const other = await page.context().newPage();
+  const { panel: there } = await openChat(other, w.widget.id);
+  await expect(there.locator(".ga-msg-assistant")).toBeVisible();
+  await there.getByRole("textbox").fill("Quando apre lo sportello?");
+  await there.getByRole("textbox").press("Enter");
+  await expect(there.locator(".ga-msg-assistant .ga-meta time")).toHaveCount(2, { timeout: 15_000 });
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, sono dell'ufficio." });
+  await expect(there.locator(".ga-msg-person")).toBeVisible();
+  await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
+  await expect(there.getByText("Richiesta chiusa.")).toBeVisible();
+  await turn(page, false);
+  const order = (p) => p.locator(".ga-msg").allTextContents().then((all) => ["Quando apre lo sportello?", "Risponde ", "Buongiorno, sono", "Richiesta chiusa."].map((x) => all.findIndex((m) => m.includes(x))));
+  expect(await order(there)).toEqual([2, 4, 5, 6]);
+  await expect.poll(() => order(panel)).toEqual([2, 4, 5, 6]);
+  await expect(panel.locator(".ga-msg")).toHaveCount(7);
+  await expect.poll(() => belowEnd(page)).toBeLessThan(2);
 });
 
 test("after a short message of another tab the end is still in view: the team's reply comes into view", async ({ page, request }) => {

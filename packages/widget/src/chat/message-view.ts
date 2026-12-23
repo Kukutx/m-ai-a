@@ -140,6 +140,11 @@ export class MessageView {
     return this.d.chat.messages.every((m) => m.role === "notice" && !m.proposal && !m.handoff && !m.contacts);
   }
 
+  /** The visitor reads further up. Not measured: a scroll to the end still under way counts as there. */
+  get away(): boolean {
+    return !this.atEnd || this.reading;
+  }
+
   /** The end of the conversation is in view. */
   private ended() {
     this.atEnd = true;
@@ -181,8 +186,7 @@ export class MessageView {
   add(vm: ViewMessage, news?: boolean | "kept") {
     const under = this.d.nav.view === "paused" ? this.body.querySelector(":scope > .ga-paused-under") : null;
     if (this.d.nav.view !== "chat" && !under) return;
-    // Not measured: a scroll to the end still under way counts as there.
-    const away = !this.atEnd || this.reading;
+    const { away } = this;
     const passive = !under && this.passiveOnly();
     // A question asked instead of answering "continue the previous conversation?" (1.0.50): the question goes.
     if (!passive) this.body.querySelector(":scope > .ga-resume")?.remove();
@@ -232,7 +236,7 @@ export class MessageView {
 
   /** The new answer is kept in view; one that goes on by itself (`itself`) only where the visitor is at the end. */
   follow(itself?: boolean) {
-    this.following = !itself || (this.atEnd && !this.reading);
+    this.following = !itself || !this.away;
   }
 
   /** To the first of the new messages, else to the end, which an answer being written then keeps in view. */

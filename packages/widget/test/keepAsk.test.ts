@@ -1028,7 +1028,8 @@ describe("the question at the first close whether to keep the conversation (keep
         const heard: unknown[] = [];
         handoffFails = true;
         const there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
-        there.onmessage = (e: MessageEvent) => void heard.push(e.data);
+        // The question asked first is told too (`n`).
+        there.onmessage = (e: MessageEvent<{ n?: string }>) => void (e.data.n || heard.push(e.data));
         let answer!: () => void;
         handoffGate = new Promise<void>((r) => (answer = r));
         const w = mount();

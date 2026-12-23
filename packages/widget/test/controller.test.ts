@@ -157,6 +157,7 @@ function setup(o: Setup = {}) {
     removed: vi.fn(),
     changed: vi.fn(),
     showChat: vi.fn(),
+    atEnd: vi.fn(() => true),
     inChat: vi.fn(() => true),
     place: vi.fn(() => 0),
     refreshHistory: vi.fn(),

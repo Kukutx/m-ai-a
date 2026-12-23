@@ -18,6 +18,8 @@ export interface ChatView {
   added(vm: ViewMessage, news?: boolean | "kept"): void;
   /** The first `n` messages of the list are new there: read as the visitor scrolled up to them. */
   earlier(n: number): void;
+  /** Whether the visitor is at the end of the conversation: nobody reads further up. */
+  atEnd(): boolean;
   /** A message was taken out of the list. */
   removed(vm: ViewMessage): void;
   /** A message changed: draw it again. */
@@ -468,8 +470,10 @@ export class ChatController {
    * What a person wrote comes with their stream, in its place between its notices; what came after it once they are done
    * (Human.updated).
    */
-  async catchUp() {
+  async catchUp(): Promise<void> {
     const id = this.conversationId;
+    const { env, view } = this.d;
+    const say = (n: number) => view.announce(n > 1 ? env.t.newMessages.replace("{n}", `${n}`) : env.t.newMessage);
     const talk = () => this.messages.filter((m) => m.role !== "notice");
     const busy = () => this.running || this.sendWaiting || this.pendingLoad || this.human.mode === "human" || last(talk().filter((m) => m.role === "user"))?.id === null;
     if (!id || !talk().length || busy()) return;
@@ -494,13 +498,20 @@ export class ChatController {
       const here = new Set(talk().map((m) => m.id));
       at = items.map((m) => here.has(m.id)).lastIndexOf(true);
     }
+    // Asked in another tab before a person wrote, whose words came first, with their stream: read again as a reload does. Not
+    // while the visitor reads further up, who would be moved: the next time.
+    const missed = items.filter((m, i) => i < at && !talk().some((x) => x.id === m.id));
+    if (missed.some((m) => m.role === "user") && view.atEnd()) {
+      say(missed.length);
+      return this.load(id, () => view.inChat());
+    }
     // An answer given up here (its stream was lost, a phone asleep) that the server has: that one, in its place.
     const given = last(talk())!;
     const theirs = given.status === "failed" && items.find((m, i) => m.role === "assistant" && (given.id ? m.id === given.id : i > 0 && items[i - 1]!.id === talk().slice(-2)[0]!.id));
     if (theirs && theirs.status !== "failed") {
       Object.assign(given, { retryText: undefined, retryKey: undefined, retryFiles: undefined, tools: [] }, fromMessage(theirs), { key: given.key });
       this.human.offers([given]);
-      this.d.view.changed(given);
+      view.changed(given);
       if (given.status === "complete") this.answered(given);
     }
     const added = items.slice(at + 1);
@@ -511,10 +522,9 @@ export class ChatController {
       const vm = fromMessage(m);
       this.append(vm, undefined, "kept");
       this.human.offers([vm]);
-      if (vm.proposal?.open) this.d.view.changed(vm);
+      if (vm.proposal?.open) view.changed(vm);
     }
-    const { t } = this.d.env;
-    if (added.length) this.d.view.announce(added.length > 1 ? t.newMessages.replace("{n}", `${added.length}`) : t.newMessage);
+    if (added.length) say(added.length);
     const latest = last(talk())!;
     let active: string | null = null;
     if (latest.role === "user") {
