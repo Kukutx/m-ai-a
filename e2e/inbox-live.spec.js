@@ -547,10 +547,13 @@ test("ticked requests: what comes in leaves the bar as it is, and the focus on i
   await ticks.nth(1).check();
   const resolve = shownIn(page).locator(".ib-bulk").getByRole("button", { name: "Resolve" });
   await resolve.focus();
+  const button = await resolve.elementHandle();
   const v = await visitor(request);
   await v.asks();
   await expect(row(page, v.id)).toBeVisible({ timeout: SOON });
   await expect(resolve).toBeFocused();
+  // The very same button, not another one in its place.
+  expect(await resolve.evaluate((b, was) => b === was, button)).toBe(true);
   await expect(shownIn(page).locator(".ib-bulk-n")).toHaveText("Selected: 2");
 });
 
@@ -978,7 +981,10 @@ test.describe("Conversations", () => {
     await waitingAlready(60, { handoff: false, minutes: 3000 });
     await signInAs(page, "agent");
     await open(page);
+    // Read again once its stream is open; and what was read less than two seconds ago is not read again when looked at.
+    await page.waitForTimeout(2200);
     await waitingAlready(120, { handoff: false, minutes: 200 });
+    await page.waitForTimeout(2200);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const more = shownIn(page).getByRole("button", { name: "Load more" });
     const listed = async () => (await rows(page).locator(".cv-title").allTextContents()).filter((t) => t.startsWith("Richiesta in lista")).length;

@@ -58,6 +58,7 @@ const see = (state: "visible" | "hidden") => ((seen = state), document.dispatchE
 let auth: any;
 let conversations: (main: HTMLElement) => Promise<void>;
 let inbox: (main: HTMLElement) => Promise<void>;
+let livePart: (el: HTMLElement, options?: { hold?: boolean }) => { el: HTMLElement; put: (next: HTMLElement) => void };
 beforeAll(async () => {
   localStorage.setItem("m-ai-a-admin-lang", "en");
   sessionStorage.setItem("m-ai-a-admin-key", "ga_cs_test");
@@ -97,6 +98,8 @@ beforeAll(async () => {
   ({ conversations } = await import("../static/admin/views/conversations.js"));
   // @ts-expect-error plain browser module without types
   ({ inbox } = await import("../static/admin/views/inbox.js"));
+  // @ts-expect-error plain browser module without types
+  ({ livePart } = await import("../static/admin/lib/live.js"));
 }, 60_000);
 
 let main: HTMLElement;
@@ -213,6 +216,28 @@ describe("Conversations, when more came than one page of the list holds", () => 
     server.takes = 0;
     await loadAll();
     expect(rows()).toEqual(whole());
+  });
+});
+
+describe("a part drawn again in its place", () => {
+  it("does not take a pressed link away, also when it waited for the pointer to go", async () => {
+    const link = (text: string) => Object.assign(document.createElement("a"), { href: "#/inbox", textContent: text });
+    const press = (type: string) => document.dispatchEvent(Object.assign(new Event(type), { pointerType: "mouse" }));
+    const el = link("5");
+    document.body.replaceChildren(el);
+    let over = true;
+    el.matches = () => over;
+    const part = livePart(el, { hold: true });
+    part.put(link("6"));
+    await pass(600);
+    // The pointer is somewhere else, and its button goes down.
+    over = false;
+    press("pointerdown");
+    await pass(900);
+    expect(document.body.textContent).toBe("5");
+    press("pointerup");
+    await pass(1100);
+    expect(document.body.textContent).toBe("6");
   });
 });
 
