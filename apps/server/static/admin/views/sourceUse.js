@@ -35,21 +35,19 @@ export const usedBy = (assistants) => tx("It is used by {0}.", listOf(assistants
 export const givenToast = (source, assistants) => toast(tx("“{0}” is now used by {1}.", source.name, listOf(assistants.map((a) => a.name))));
 
 /**
- * Under the status of a source no assistant uses, which is up to date and changes no answer: that nobody uses it, and
- * the way to choose who does, or whom to ask. Null for the others, and before the server says it (1.0.59).
+ * A source no assistant uses, which is up to date and changes no answer: the mark that says so (`mark`), the way to choose
+ * who does (`act`), or where or whom to ask (`hint`). Null for the others, and before the server says it (1.0.59).
  */
 export function unusedSource(s) {
   if (s.inUse !== false) return null;
   // A feed is not a source assistants answer from: its questions are chosen in the assistant.
   const feed = s.type === "suggestions";
-  return h(
-    "div",
-    { class: "status-line" },
-    h("span", { class: "badge warn", text: tx("No assistant uses it") }),
-    canGive() && !feed
-      ? h("div", {}, h("button", { class: "btn small", type: "button", text: tx("Choose the assistant"), onclick: opener((_, signal) => chooseAssistants(s, signal)) }))
-      : h("div", { class: "small", text: canGive() ? tx("Choose it in an assistant, under Suggested questions.") : tx("Ask an administrator to have an assistant use it.") }),
-  );
+  const give = canGive() && !feed;
+  return {
+    mark: h("span", { class: "badge warn", text: tx("No assistant uses it") }),
+    act: give ? h("button", { class: "btn text-act", type: "button", text: tx("Choose the assistant"), onclick: opener((_, signal) => chooseAssistants(s, signal)) }) : null,
+    hint: give ? null : h("div", { text: canGive() ? tx("Choose it in an assistant, under Suggested questions.") : tx("Ask an administrator to have an assistant use it.") }),
+  };
 }
 
 async function chooseAssistants(s, signal) {

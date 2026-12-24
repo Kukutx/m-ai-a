@@ -1140,7 +1140,6 @@
 "Signing secret (shown once)": "签名密钥（只显示一次）",
 "Your endpoint uses it to check that each delivery really comes from this server (Standard Webhooks signature). Store it with the endpoint's settings, never in browser code.": "你的端点用它来验证每次投递确实来自本服务器（Standard Webhooks 签名）。请把它保存在端点的配置中，切勿放在浏览器端代码里。",
 "Webhooks": "Webhook",
-"Website (follow links)": "网站（跟随链接）",
 "Weekly": "每周",
 "Weekly insights digest": "每周洞察摘要",
 "Console look": "控制台外观",
@@ -2162,7 +2161,6 @@
 "Hide": "隐藏",
 "Feed items and verified answers show only when the sources answer them. Hiding a feed's item hides it for every assistant that shows the feed.": "源中的条目和核定答案只有在来源能够回答时才显示。隐藏源中的某个条目，会对所有显示该源的助手隐藏它。",
 "suggested questions": "个推荐问题",
-"Suggested questions (feed)": "推荐问题（源）",
 "The same holds for feeds of suggested questions, whose items every visitor sees.": "推荐问题源也是如此，其条目每位访客都会看到。",
 "The address of a JSON list of suggested questions, such as a portal's most searched pages. Its items are never searched: an assistant shows them under Suggested questions, Also show, when its sources answer them.": "一个 JSON 推荐问题列表的地址，例如门户网站搜索最多的页面。其条目不会被检索：助手在“推荐问题：同时显示”中选择后，只在其来源能够回答时显示。",
 "no text": "没有文字",
@@ -4208,5 +4206,7 @@
 "taken over after {0}": "{0}后接手",
 "No conversation with an answer yet.": "还没有得到回答的对话。",
 "No ratings in this period.": "这段时间没有评价。",
-"Conversations are kept forever: set a period. 90–180 days is recommended.": "对话会永久保留：请设置期限，建议 90–180 天。"
+"Conversations are kept forever: set a period. 90–180 days is recommended.": "对话会永久保留：请设置期限，建议 90–180 天。",
+"every hour": "每小时",
+"every {0} hours": "每 {0} 小时"
 }

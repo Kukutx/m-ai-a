@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, srOnly, whenShown } from "../lib/ui.js";
+import { accessLabel, address, announce, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, errorText, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, markField, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction, shortWhen, srOnly, whenShown } from "../lib/ui.js";
 import { titleActions } from "../lib/filters.js";
 import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
@@ -12,7 +12,7 @@ import { answersDialog } from "./answers.js";
 import { sourcePagesDialog } from "./sourcePages.js";
 import { assistantPicker, assistantsToAsk, givenToast, giveSource, unusedSource, usedBy } from "./sourceUse.js";
 import { siteCheck } from "./siteCheck.js";
-import { allowReader, problemLines, problemText } from "./syncProblem.js";
+import { allowReader, problemText, syncProblem } from "./syncProblem.js";
 import { outboundProblem } from "./webhooks.js";
 
 /** The source just added: its row is brought in sight, once. */
@@ -48,8 +48,15 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions (lib/ui.js rowAction); Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
-  // card (a tablet) Upload and Sync join it there (below).
+  /** Its documents (its answers): what a press on the source's name opens. Null for a feed, which has none. */
+  const opens = (s) =>
+    s.type === "answers"
+      ? { glyph: "answers", label: tx("Answers"), run: () => answersDialog(s) }
+      : s.type === "suggestions" || !(canEdit() || s.access.includes("public"))
+        ? null // Whole texts of a source kept for some are for who works on it.
+        : { glyph: "document", label: tx("Documents"), run: () => sourcePagesDialog(s) };
+  // A row's actions (lib/ui.js rowAction): the one of every day as an icon, Sync or Upload, the others behind «⋯» in words
+  // (1.0.60), Delete last and asking first, as on Widgets and Conversations.
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
     const syncing = beingRead(s);
@@ -63,46 +70,45 @@ export async function knowledge(main) {
       await deleteItem(`/sources/${s.id}`);
       route();
     });
-    const main =
-      s.type === "answers"
-        ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
-        : s.type === "suggestions" || !(canEdit() || s.access.includes("public"))
-          ? null // Whole texts of a source kept for some are for who works on it.
-          : rowAction("document", tx("Documents"), { onclick: () => sourcePagesDialog(s) });
-    const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
-    const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
-    const del = canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
-    // A menu item runs with its «⋯» as the button it was asked from.
-    const menu = (items, cls) => {
-      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
-      box?.classList.add(cls);
-      return box;
-    };
-    // The main action and Edit always; Upload and Sync beside them in a wide card, under «⋯» with Delete in a narrow
-    // one (a tablet: admin.css .row-wide, .row-narrow), so the row's buttons never push its columns past the card.
-    // What only some rows have comes first: the row ends at the right, so the others keep one column down the list.
     return [
-      upload ? rowAction(upload.glyph, upload.label, { class: "row-wide", onclick: upload.run }) : null,
-      syncIt ? rowAction(syncIt.glyph, syncIt.label, { class: "row-wide", onclick: syncIt.run, disabled: syncIt.disabled }) : null,
-      main,
-      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
-      del ? menu([del], "row-wide") : null,
-      menu([upload, syncIt, del], "row-narrow"),
+      s.type === "manual" && canEdit() ? rowAction("upload", tx("Upload files"), { onclick: () => uploadDialog(s) }) : null,
+      sync ? rowAction("refresh", tx("Sync"), { onclick: runSync, disabled: syncing }) : null,
+      // A menu item runs with its «⋯» as the button it was asked from.
+      rowMenu(tx("More actions for {0}", s.name), [
+        opens(s),
+        editable ? { glyph: "edit", label: tx("Edit"), run: (more) => edit(s)({ currentTarget: more }) } : null,
+        canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (more) => remove({ currentTarget: more }) } : null,
+      ]),
     ];
   };
-  const badge = (src) => {
-    const s = src.status;
-    // Synced, but it kept what it did not reach: amber, as Overview says (the line under it says why and what to do).
-    const held = s === "succeeded" ? (src.shorterList ? (src.shorterList.outside ? tx("to confirm") : tx("list to accept")) : readInPart(src) ? tx("updated in part") : null) : null;
-    if (held) return h("span", { class: "badge warn", text: held });
-    return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
-  };
-  /** What the last sync did and why, in words, with the technical details under them. */
+  /**
+   * One state for a source, the first that asks for someone, with what to do about it beside it (1.0.60): what stopped it,
+   * what waits for a yes, that nobody uses it, what it read in part; else how the last sync went. Under it, in one line, why:
+   * it opens on the rest, what to do, the address, the other things to know and the server's own words.
+   */
   const statusCell = (s) => {
-    const line = (...x) => h("div", { class: "status-line" }, ...x);
-    const why = problemLines(s.syncError, s.type);
-    const details = s.lastError ? line(h("div", { class: "small muted" }, technicalDetails(s.lastError))) : null;
-    return h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, why ? line(why) : null, syncNotes(s), shorterList(s), details, unusedSource(s));
+    const list = s.status === "succeeded" && !beingRead(s) ? s.shorterList : null;
+    const held = list ? (list.outside ? tx("to confirm") : tx("list to accept")) : null;
+    const unused = unusedSource(s);
+    const first = s.status === "failed" || held || beingRead(s) ? null : unused;
+    const state = first
+      ? [first.mark, first.act]
+      : [
+          held
+            ? h("span", { class: "badge warn", text: held })
+            : s.status === "succeeded" && readInPart(s)
+              ? h("span", { class: "badge warn", text: tx("updated in part") })
+              : h("span", { class: `badge ${s.status === "succeeded" ? "ok" : s.status === "failed" ? "bad" : ""}`.trim(), text: SOURCE_STATUS[s.status] ?? s.status }),
+          acceptButton(s),
+        ];
+    const why = [syncProblem(s.syncError, s.type), shorterList(s), ...syncNotes(s)].filter(Boolean);
+    return h(
+      "td",
+      { "data-label": tx("Status") },
+      h("div", { class: "ks-state" }, state),
+      s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null,
+      because(why, [first ? first.hint : unused && h("div", { class: "ks-also" }, unused.mark, unused.act, unused.hint), technicalDetails(s.lastError)].filter(Boolean)),
+    );
   };
   // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
   // page above them: only these two cards go in columns.
@@ -116,7 +122,7 @@ export async function knowledge(main) {
         ? h(
             "table",
             { class: "stacked fit ks-list" },
-            headRow(tx("Source"), tx("Access"), tx("Status"), tx("Documents"), tx("Last update"), ""),
+            headRow(tx("Source"), tx("Status"), tx("Documents"), tx("Last update"), ""),
             h(
               "tbody",
               {},
@@ -127,13 +133,15 @@ export async function knowledge(main) {
                   h(
                     "td",
                     { "data-label": tx("Source") },
-                    h("strong", { dir: "auto", text: s.name }),
-                    h("div", { class: "muted small" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
-                    s.syncIntervalHours ? h("div", { class: "muted small", text: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)) }) : null,
+                    // Its name opens its documents, as a conversation's title opens the conversation.
+                    opens(s) ? h("button", { class: "btn cell-btn", type: "button", title: opens(s).label, onclick: opens(s).run }, h("strong", { dir: "auto", text: s.name })) : h("strong", { dir: "auto", text: s.name }),
+                    // Who may read it, when not everyone: that is the usual, said to screen readers only.
+                    s.access.includes("public") ? srOnly(` ${tx("Access")}: ${s.access.map(accessLabel).join(", ")}`) : [" ", h("span", { class: "badge as-is" }, tx("Access"), ": ", s.access.map(accessLabel).join(", "))],
+                    // What it is and its site; the whole address under the pointer, in Edit and in its documents.
+                    h("div", { class: "muted small ks-what", title: s.url ?? null }, h("span", { text: TYPE_NAMES()[s.type] ?? s.type }), s.url ? [" · ", h("bdi", { text: shortAddress(s.url) })] : null),
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
-                  h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
                   statusCell(s),
                   h(
                     "td",
@@ -143,7 +151,12 @@ export async function knowledge(main) {
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
                     s.leftOutPages ? h("div", { class: "muted small", text: plural(s.leftOutPages, tx("1 not used"), tx("{0} not used", fmtNumber(s.leftOutPages))) }) : null,
                   ),
-                  h("td", { class: "small", "data-label": tx("Last update"), "data-once": "", text: fmtDate(s.lastIngestedAt) }),
+                  h(
+                    "td",
+                    { class: "small", "data-label": tx("Last update") },
+                    shortWhen(s.lastIngestedAt),
+                    s.syncIntervalHours ? h("div", { class: "muted", title: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)), text: plural(s.syncIntervalHours, tx("every hour"), tx("every {0} hours", s.syncIntervalHours)) }) : null,
+                  ),
                   // One line of actions (admin.css td.row.keep-line, as Widgets and Assistants), the other columns wrapping first.
                   h("td", { class: "row keep-line" }, rowActions(s)),
                 ),
@@ -314,11 +327,24 @@ const addressLabel = (label) => (label ? `${label}${label.endsWith("：") ? "" :
 function syncNotes(s) {
   const notes = s.syncNotes ?? [];
   const goneRemoved = notes.some((n) => n.code === "gone_removed");
-  const lines = notes.map((n) => partialRead(n.code, s.type, n.params, goneRemoved)).filter(Boolean);
-  return lines.length
-    ? h("div", { class: "status-line" }, lines.map((l) => h("div", { class: "small" }, ...problemText(l), l.url ? h("div", { class: "muted" }, addressLabel(l.urlLabel), address(l.url)) : null)))
-    : null;
+  return notes.map((n) => partialRead(n.code, s.type, n.params, goneRemoved)).filter(Boolean);
 }
+
+/**
+ * Why a source is as it is, on one line, which opens on the rest: `lines` as syncProblem() and partialRead() say them
+ * (`said`, `todo`, the address), the first one's words on the line; `more`: elements under them. On a phone, where the
+ * row was opened to read it, it is open.
+ */
+function because(lines, more) {
+  const [first, ...others] = lines;
+  const about = (l) => (l.url ? h("div", { class: "muted" }, addressLabel(l.urlLabel), address(l.url)) : null);
+  if (!first) return more.length ? h("div", { class: "small ks-more" }, more) : null;
+  const rest = [first.todo ? h("div", {}, ...problemText({ todo: first.todo, reader: first.reader })) : null, about(first), ...others.map((l) => h("div", {}, ...problemText(l), about(l))), ...more].filter(Boolean);
+  return h("details", { class: "small ks-why", open: matchMedia("(max-width:760px)").matches }, h("summary", { title: first.said }, h("span", { text: first.said })), rest.length ? h("div", { class: "ks-more" }, rest) : null);
+}
+
+/** A site's address without what every one has: «www.example.com/uffici», not «http://www.example.com/uffici/». */
+const shortAddress = (url) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 /** The words of a refused list, by what the server says lists it (`listedBy`): an API's items, a sitemap's or llms.txt's pages, the pages found on a website. */
 export function listWords(l) {
@@ -423,14 +449,13 @@ function shorterList(s) {
   const l = s.shorterList;
   if (!l || beingRead(s)) return null;
   const w = listWords(l);
-  const said = l.items ? w.lists(l) : w.none(l);
-  return h(
-    "div",
-    { class: "status-line" },
-    h("div", { class: "small", text: said }),
-    canEdit() ? h("button", { class: "btn small status-line", type: "button", text: l.outside ? deleteWords(l.toRemove) : tx("Accept the shorter list"), onclick: () => acceptShorterList(s) }) : null,
-  );
+  return { said: l.items ? w.lists(l) : w.none(l) };
 }
+/** The way to accept it, beside the state. */
+const acceptButton = (s) =>
+  s.shorterList && !beingRead(s) && canEdit()
+    ? h("button", { class: "btn text-act", type: "button", text: s.shorterList.outside ? deleteWords(s.shorterList.toRemove) : tx("Accept the shorter list"), onclick: () => acceptShorterList(s) })
+    : null;
 
 /** Ties each acceptance dialog to its headline (aria-describedby). */
 let acceptDialogs = 0;
@@ -949,15 +974,6 @@ const TYPE_NAMES = () => ({
   manual: tx("Uploaded documents"),
   answers: tx("Verified answers"),
 });
-const SOURCE_TYPES = {
-  website: tx("Website (follow links)"),
-  sitemap: tx("Sitemap or llms.txt"),
-  url: tx("Single page"),
-  api: tx("API (JSON)"),
-  suggestions: tx("Suggested questions (feed)"),
-  manual: tx("Uploaded documents"),
-  answers: tx("Verified answers"),
-};
 const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
 /** A new source's name and address as examples, by type: what any organization would add. */
 const SOURCE_NAME_EXAMPLES = () => ({

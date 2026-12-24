@@ -1488,7 +1488,21 @@ dialog.sp-dialog{height:min(54rem,calc(100vh - 48px));--sp-under:max(24px,(100vh
 /* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
-@media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(5){display:none}table.ks-list .ks-when{display:block}}}
+@media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(4){display:none}table.ks-list .ks-when{display:block}}}
+/* A source's row on two lines (1.0.60): its name and what it is; its state with what to do about it, and why on one line that
+   opens on the rest (views/knowledge.js because()). */
+.ks-what{overflow-wrap:anywhere}
+.ks-state{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--space-3)}
+.ks-state>.badge.ok{padding-inline:0;background:none;color:inherit;font-weight:400;font-size:inherit}
+.ks-why,.ks-state+.ks-more{margin-top:2px}
+.ks-why{max-width:60ch}
+.ks-why:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-why[open]>summary{white-space:normal}
+.ks-more{display:grid;gap:var(--space-2);color:var(--muted)}
+.ks-why>.ks-more{padding:var(--space-1) 0 var(--space-1) 22px}
+.ks-also{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--space-3)}
+.row-name>.cell-btn:empty{display:none}
+@media (min-width:761px){.ks-what{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;contain:inline-size}}
 /* Actions and MCP servers in a card narrower than a laptop's: a long code name (an action's, a server's, a tool's)
    wraps instead of widening the table, so it neither scrolls sideways nor passes under the row's pinned buttons. It
    breaks after its «_» (address() in lib/ui.js) in a card narrower than 60rem (a tablet held sideways), and inside a
