@@ -423,3 +423,45 @@ for (const [width, height] of [
     await expect(figures).toHaveCount(0);
     await expect(page.getByRole("status").filter({ hasText: "Aggiornamento…" })).toHaveCount(0);
   });
+
+for (const [width, height] of [
+  [820, 1180],
+  [950, 700],
+  [1526, 780],
+])
+  test(`${width} px, text at 125 %: who may use a widget is said on one line, also beside a long name`, async ({ page }) => {
+    const long = { name: "Sportello per le pratiche edilizie e i servizi ai cittadini", allowedOrigins: ["https://servizi.example.org", "https://www.example.org"], access: "everyone" };
+    await answered(page, /\/v1\/admin\/widgets$/, (all) => all.map((w) => ({ ...w, ...long })));
+    await page.addInitScript(wordsIn);
+    await open(page, "/console/widgets", { width, height, text: 1.25 });
+    await expect(page.getByText(long.name).filter({ visible: true }).first()).toBeVisible();
+    const table = page.getByRole("table");
+    if (!(await table.isVisible())) return expect(page.getByRole("list", { name: "Widget" })).toBeVisible();
+    const column = await table.locator("tr > :nth-child(4)").evaluateAll((all) => all.map((cell) => ({ says: cell.textContent, lines: window.lines(cell) })));
+    expect(column[0].says).toBe("Chi può usarlo");
+    expect(column.filter((c) => c.lines > 1), JSON.stringify(column)).toEqual([]);
+  });
+
+test("«e-mail» stands on one line at every width of a phone", async ({ page }) => {
+  await open(page, "/console/settings", { width: 390, height: 844, text: 1.25 });
+  for (const screen of ["forgot", "sent"]) {
+    await page.goto(`/console/gallery/sign-in?screen=${screen}`);
+    await expect(page.locator("main, body").first().getByText(/e-\u2060?mail/).first()).toBeVisible();
+    for (let width = 320; width <= 440; width += 4) {
+      await page.setViewportSize({ width, height: 844 });
+      const cut = await page.evaluate(() => {
+        const out = [];
+        const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let node = texts.nextNode(); node; node = texts.nextNode())
+          for (const found of node.data.matchAll(/e-\u2060?mail/g)) {
+            const range = document.createRange();
+            range.setStart(node, found.index);
+            range.setEnd(node, found.index + found[0].length);
+            if (new Set([...range.getClientRects()].filter((r) => r.width > 0.5).map((r) => Math.round(r.top))).size > 1) out.push(node.data);
+          }
+        return out;
+      });
+      expect(cut, `${screen}, ${width} px`).toEqual([]);
+    }
+  }
+});

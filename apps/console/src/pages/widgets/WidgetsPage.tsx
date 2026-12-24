@@ -115,8 +115,11 @@ export function WidgetsPage() {
                     <TableCell className="max-w-72">
                       <Sites origins={w.allowedOrigins} />
                     </TableCell>
+                    {/* Two or three words a line at least: a column of one word a line stands beside room left empty. */}
                     <TableCell>
-                      <Access widget={w} />
+                      <div className="min-w-36">
+                        <Access widget={w} />
+                      </div>
                     </TableCell>
                     <TableCell>
                       <StatusBadge widget={w} />

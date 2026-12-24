@@ -1764,7 +1764,7 @@ test.describe("a refused code, on a phone with the text at 125 %", () => {
       ["entering a customer's console", "ten_e2e_1/overview", "Entra nella console", "Entra", {}],
       ["suspending", "ten_e2e_2/settings", "Sospendi", "Sospendi", {}],
       ["scheduling a deletion", "ten_e2e_5/settings", "Programma l'eliminazione", "Programma l'eliminazione", { "Scrivi il nome del cliente per confermare": "Ente parco di esempio", Motivo: "Contratto terminato" }],
-      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
+      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-\u2060mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
     ]) {
       test(`${name}: a wrong code is read above the buttons`, async ({ page }) => {
         await asOperator(page);
@@ -1883,4 +1883,34 @@ test("the provider's settings: nothing on the page moves when its answers come",
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
   const after = await places();
   expect(after.map((h, i) => ({ ...h, moved: Math.abs(h.top - before[i].top) > 4 })).filter((h) => h.moved)).toEqual([]);
+});
+
+test("a window that only asks for a yes has no empty room between its words and its buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await asOperator(page);
+  await signIn(page, "/console/");
+  for (const [id, opener] of [
+    ["ten_e2e_5", "Riattiva"],
+    ["ten_e2e_6", "Annulla l'eliminazione"],
+  ]) {
+    await go(page, `/console/platform/customers/${id}/settings`);
+    await page.locator("main").getByRole("button", { name: opener, exact: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await settled(page);
+    // The room between the two, as the window is and as it would be without its form, which asks nothing.
+    const [is, without] = await dialog.evaluate((el) => {
+      const [words, buttons, form] = ["[data-slot=dialog-description]", "[data-slot=dialog-footer]", "form"].map((part) => el.querySelector(part));
+      const room = () => Math.round(buttons.getBoundingClientRect().top - words.getBoundingClientRect().bottom);
+      const now = room();
+      const next = form.nextSibling;
+      form.remove();
+      const bare = room();
+      el.insertBefore(form, next);
+      return [now, bare];
+    });
+    expect(is, opener).toBe(without);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
 });

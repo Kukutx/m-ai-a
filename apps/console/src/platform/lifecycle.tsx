@@ -260,13 +260,14 @@ function StepFrame({
       <DialogContent size={confirms ? "default" : "reader"} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <span className="wrap-anywhere hyphens-auto">{title}</span>
+            <span className="wrap-anywhere">{title}</span>
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {/* A step that asks nothing has an empty form: it takes no room, nor the gap before it. */}
         <form
           id={id}
-          className="flex flex-col gap-5"
+          className="flex flex-col gap-5 empty:hidden"
           onSubmit={(e) => {
             e.preventDefault();
             if (ready && !pending) onSubmit();
@@ -551,7 +552,7 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
       ) : list.data.items.length ? (
         <ul className="flex flex-col divide-y rounded-lg border bg-card text-sm">
           {list.data.items.map((r) => (
-            <li key={r.id} className="flex flex-col gap-2 p-4">
+            <li key={r.id} className="flex flex-col gap-2 p-4 sm:px-4.5">
               <div className="flex flex-wrap items-center gap-2">
                 <RecoveryBadge r={r} />
                 <span className="font-medium wrap-anywhere"><LongText>{r.email}</LongText></span>
@@ -569,7 +570,7 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
                       {t("Approve")}
                     </Button>
                   ) : null}
-                  <Button wrap size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
+                  <Button wrap size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
                     {t("Cancel the recovery")}
                   </Button>
                 </div>

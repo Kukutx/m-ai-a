@@ -125,8 +125,15 @@ describe("the catalogues", () => {
   it("give each language every text of its files and of the kit", () => {
     for (const [file, catalog] of Object.entries(FILES)) {
       const lang = file.startsWith("ui/") ? file.slice(3, -5) : file.split("/")[0]!;
-      for (const [key, text] of Object.entries(catalog)) expect(CATALOGS[lang as "it"]?.[key], `${file}: ${key}`).toBe(text);
+      for (const [key, text] of Object.entries(catalog)) expect(CATALOGS[lang as "it"]?.[key], `${file}: ${key}`).toBe(text.replace(/(?<=[\s'’(«])e-(?=mail)/g, "e-\u2060"));
     }
+  });
+
+  it("never let a line end after the «e-» of «e-mail», and leave a mark that is saved as it is written", () => {
+    expect(CATALOGS.it!["Check your e-mail"]).toBe("Controlla la tua e-\u2060mail");
+    const cut = Object.values(CATALOGS.it!).filter((text) => /[\s'’(«]e-mail/.test(text));
+    expect(cut).toEqual([]);
+    expect(CATALOGS.it!["[e-mail hidden]"]).toBe("[e-mail oscurata]");
   });
 
   it("are not needed by a page: one with no file of its own is built and opens all the same", () => {
