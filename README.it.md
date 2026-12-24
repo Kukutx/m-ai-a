@@ -193,7 +193,7 @@ Ogni esecuzione scrive i propri eventi in Postgres e li annuncia con `NOTIFY`, c
 
 ## Sviluppo
 
-Requisiti: Node.js 24 o successivo (provato con le versioni 24 e 26), pnpm 10 (`npm install -g pnpm@10`, oppure `corepack enable` con Node.js 24 e precedenti), Docker (per Postgres).
+Requisiti: Node.js 24 o successivo (provato con le versioni 24 e 26), pnpm 12 (`npm install -g pnpm@12`, oppure `corepack enable` con Node.js 24 e precedenti), Docker (per Postgres).
 
 ```bash
 ./scripts/dev.sh          # Postgres in Docker, build, seed, server with auto-reload on :8787

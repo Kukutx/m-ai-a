@@ -6,6 +6,20 @@ packages:
 
 # Supply-chain hygiene: never install a package version younger than 7 days.
 minimumReleaseAge: 10080
+# Checked for what the lockfile holds too, at every install. Versions taken earlier, on purpose; each goes once it is 7 days old.
+minimumReleaseAgeExclude:
+  - hono@5.0.5 # 2026-12-22
+  - nodemailer@11.1.0 # 2026-12-22
+  - node-html-parser@9.0.23 # 2026-12-23
+
+# No dependency runs a script of its own at install; one not listed here stops the install until someone decides.
+# esbuild's only checks the program that comes in its package for each platform.
+allowBuilds:
+  esbuild: false
+  fsevents: false
+
+# A script runs with what is installed: no install starts by itself (the Docker build and the release install only a part).
+verifyDepsBeforeRun: false
 
 # Security fixes of development-only packages that come in through other tools (Dependabot alerts of
 # 2026-12-08: cross-spawn below 7.1.1, minimatch 11.0.6 to 11.0.9). Same major, so nothing else moves.

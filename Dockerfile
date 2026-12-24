@@ -43,18 +43,15 @@ COPY packages/widget packages/widget
 COPY packages/react packages/react
 COPY packages/tokens packages/tokens
 COPY apps/server apps/server
-COPY scripts/copy-patched.mjs scripts/copy-patched.mjs
 # The user guides: the console's help assistant answers from them and its update notice reads it/novita.md (GUIDE_DIR).
 COPY docs/guide docs/guide
 # pnpm also links each workspace package into node_modules/.pnpm/node_modules by its path here;
 # the server's own link points into /src, which the image does not have: drop links that leave /out.
-# `pnpm deploy` copies packages from the store without the fixes pnpm applied at install (patches/): each
-# package of patchedDependencies is copied (scripts/copy-patched.mjs) from the install above onto the one the
-# server resolves in /out, and the build stops if the HTML parser is not the fixed one.
+# `pnpm deploy` applies the fixes of patches/ to what it installs in /out; the build stops if the HTML parser is not the
+# fixed one.
 # The React package of this version is served next to the widget, at /widget/m-ai-a-react.tgz (docs/react.md).
 RUN pnpm -r build \
- && pnpm --filter ./apps/server deploy --prod --legacy /out \
- && node scripts/copy-patched.mjs /src/apps/server /out \
+ && pnpm --filter ./apps/server deploy --prod /out \
  && node -e "const { parse } = require('/out/node_modules/node-html-parser'); const r = parse('<div><main><section><div><span>x</div><p>y</p></section></main></div>', { closeAllByClosing: true }); if (!r.querySelector('main p')) { console.error('node-html-parser is not patched: see patches/'); process.exit(1); } console.log('patched parser OK');" \
  && find /out -type l -exec sh -c 'case "$(readlink -f "$1")" in /out/*) ;; *) rm "$1" ;; esac' _ {} \; \
  && cp -r packages/widget/dist /out/widget \
