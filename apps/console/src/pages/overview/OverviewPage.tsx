@@ -400,7 +400,8 @@ function Trend({ daily, f }: { daily: Overview["daily"]; f: Formats }) {
   return (
     <Card className="h-full">
       <CardHeader>
-        <CardTitle role="heading" aria-level={2}>
+        {/* A word longer than the card (a small phone with a very large text) breaks, instead of leaving it. */}
+        <CardTitle role="heading" aria-level={2} className="min-w-0">
           {t("Conversations per day")}
         </CardTitle>
         {/* Under the name where they have no room side by side. */}

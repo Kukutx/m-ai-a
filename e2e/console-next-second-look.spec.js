@@ -212,7 +212,8 @@ test.describe("on a phone", () => {
           return { one: Math.abs(support.getBoundingClientRect().top - ends.getBoundingClientRect().top) < 2, seen: at >= el.getBoundingClientRect().left || getComputedStyle(el).overflowX === "visible" };
         });
         expect(dot.seen).toBe(dot.one);
-        // And nothing under the line makes the page scroll sideways.
+        // And nothing under the line makes the page scroll sideways, once its figures are there.
+        await expect(page.getByRole("heading", { level: 2, name: "Conversations per day" })).toBeVisible();
         expect(await tooWide(page)).toEqual([]);
       });
 

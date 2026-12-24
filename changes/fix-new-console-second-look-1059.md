@@ -30,7 +30,7 @@
 - **The new console (preview): the platform log says every action in words.** Some read as codes, such as «auth.login».
 - **The new console (preview): on a phone the focus ring of the menu's button no longer lies on the logo.**
 - **The new console (preview): on a small phone with a very large text the Overview no longer scrolls sideways:** a button
-  longer than the page («Go to the requests», «Quick setup») goes on a second line.
+  or a card's title longer than the page («Go to the requests», «Conversations per day») goes on a second line.
 
 ## Per i clienti
 
