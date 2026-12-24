@@ -1448,6 +1448,7 @@
 "{0} pt": "{0} punto",
 "Needs attention": "Da controllare",
 "same as the previous {0} days": "come nei {0} giorni precedenti",
+"too few ratings to compare": "troppo poche valutazioni per un confronto",
 "{0} of {1} conversations with an answer": "{0} su {1} conversazioni con una risposta",
 "{0} of 1 conversation with an answer": "{0} su 1 conversazione con una risposta",
 "Knowledge sync failed: {0}": "Aggiornamento della fonte non riuscito: {0}",

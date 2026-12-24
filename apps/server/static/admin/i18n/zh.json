@@ -1448,6 +1448,7 @@
 "{0} pt": "{0} 个百分点",
 "Needs attention": "需要处理",
 "same as the previous {0} days": "与前 {0} 天持平",
+"too few ratings to compare": "评价太少，无法比较",
 "{0} of {1} conversations with an answer": "有回答的 {1} 个对话中解决了 {0} 个",
 "{0} of 1 conversation with an answer": "有回答的 1 个对话中解决了 {0} 个",
 "Knowledge sync failed: {0}": "知识库同步失败：{0}",

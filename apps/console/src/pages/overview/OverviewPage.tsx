@@ -339,6 +339,8 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
   const insights = can("analytics:read") ? { pageId: "insights", query: { days } } : null;
   const resolved = rate(cur.resolved, cur.engaged);
   const unanswered = rate(cur.unanswered, cur.questions);
+  // None without a share («—», «3 of 4»): an empty ring reads as 0 %.
+  const ring = (share: number | null, tone?: "attention") => (share === null ? null : <ProgressRing value={share} tone={tone} />);
   return (
     <TileGrid as="section" aria-label={t("The period's figures")}>
       <Figure
@@ -355,7 +357,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
         detail={withAnswerText({ t, lang }, f, cur.resolved, cur.engaged)}
         change={delta(w, resolved, rate(prev.resolved, prev.engaged), days, { points: true, better: 1 })}
         link={insights}
-        visual={<ProgressRing value={resolved} />}
+        visual={ring(resolved)}
       />
       <Figure
         title={t("Handed to a person")}
@@ -371,7 +373,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
         detail={unansweredText({ t, lang }, f, cur.unanswered, cur.questions)}
         change={delta(w, unanswered, rate(prev.unanswered, prev.questions), days, { points: true, better: -1 })}
         link={insights}
-        visual={<ProgressRing value={unanswered} tone="attention" />}
+        visual={ring(unanswered, "attention")}
       />
       <Figure
         title={t("Helpful ratings")}
@@ -379,7 +381,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
         detail={t("Helpful: {0} · not helpful: {1}", f.num(cur.feedbackUp), f.num(cur.feedbackDown))}
         change={helpfulDelta(w, cur, prev, days)}
         link={insights}
-        visual={<ProgressRing value={helpful(cur)} />}
+        visual={ring(helpful(cur))}
       />
     </TileGrid>
   );

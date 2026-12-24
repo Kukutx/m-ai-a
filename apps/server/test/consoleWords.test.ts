@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { accessChoice, accessTags, askParts, groupsProblem, helpfulShare, keyAccessTags, msToSeconds, nameList, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { accessChoice, accessTags, askParts, fewRatings, groupsProblem, helpfulShare, keyAccessTags, msToSeconds, nameList, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 /** A template as the console shows it in each language (the English text is the key). */
 const catalogs: Record<string, Record<string, string>> = Object.fromEntries(
@@ -26,6 +26,9 @@ describe("console words", () => {
     expect(splitQuestion("This cannot be undone.")).toEqual({ title: null, rest: "This cannot be undone." });
   });
 
+  it("compares a period's ratings with another's only when both have none or ten: Overview says why", () => {
+    expect([[0, 0], [3, 1], [9, 0], [8, 2]].map(([feedbackUp, feedbackDown]) => fewRatings({ feedbackUp: feedbackUp!, feedbackDown: feedbackDown! }))).toEqual([false, true, true, false]);
+  });
   it("shares out the ratings only from ten on: a few are said as counts", () => {
     expect(helpfulShare({ feedbackUp: 0, feedbackDown: 0 })).toBeNull();
     expect(helpfulShare({ feedbackUp: 8, feedbackDown: 1 })).toBeNull();

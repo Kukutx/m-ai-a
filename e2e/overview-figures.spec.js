@@ -210,7 +210,9 @@ test("a few ratings are counted, not shared out, and called neither better nor w
   const ratings = page.locator(FIGURE).last();
   await expect(ratings.locator(".k")).toHaveText("Valutazioni positive");
   await expect(ratings.locator(".v")).toHaveText("3 su 4");
-  await expect(ratings.locator(".delta")).toHaveCount(0);
+  // It says why, as the new console does.
+  await expect(ratings.locator(".delta")).toHaveText("troppo poche valutazioni per un confronto");
+  await expect(ratings.locator(".delta")).not.toHaveClass(/up|down/);
   const said = await page.locator(FIGURE).evaluateAll((tiles) => Object.fromEntries(tiles.map((t) => [t.querySelector(".k").textContent, t.querySelector(".v").textContent])));
   await ratings.click();
   await expect(page).toHaveURL(/#\/insights/);

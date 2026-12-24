@@ -246,6 +246,9 @@ test("Overview and Insights say the same figures by the same names, and a few ra
   await expect(ratings).toContainText("3 su 4");
   await expect(ratings).toContainText("troppo poche valutazioni per un confronto");
   await expect(ratings).not.toContainText("%");
+  // A ring draws a share: empty beside «3 su 4» it would read as 0 %.
+  await expect(ratings.locator("[data-slot=progress-ring]")).toHaveCount(0);
+  await expect(figures.locator("[data-slot=progress-ring]")).toHaveCount(2);
   const said = await read();
   expect(Object.keys(said)).toHaveLength(5);
   await page.getByRole("navigation", { name: "Pagine" }).getByRole("link", { name: "Analisi" }).click();

@@ -13,7 +13,7 @@ import { quickStart } from "./quickstart.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
-import { helpfulShare } from "../lib/words.js";
+import { fewRatings, helpfulShare } from "../lib/words.js";
 import { connectProblem } from "./mcp.js";
 
 /** How often the whole page is drawn again while it stays open. */
@@ -81,6 +81,9 @@ export async function overview(main) {
     const tone = !d || !better ? "" : d * better > 0 ? " up" : " down";
     return h("div", { class: `delta${tone}` }, h("span", { class: "arrow", "aria-hidden": "true", text: d > 0 ? "▲" : d < 0 ? "▼" : "●" }), " ", tx("{0} vs previous {1} days", label, days));
   };
+  // Out of a few ratings, now or then: no better and no worse, and it says why.
+  const ratingsDelta = (cur, prev) =>
+    [cur, prev].some(fewRatings) ? h("div", { class: "delta muted", text: tx("too few ratings to compare") }) : delta(helpfulShare(cur), helpfulShare(prev), { points: true, better: 1 });
   const kpi = (title, value, detail, change, href) =>
     h(
       href ? "a" : "div",
@@ -130,7 +133,7 @@ export async function overview(main) {
       delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
       `#/insights?days=${days}`,
     ),
-    kpi(tx("Helpful ratings"), helpfulText(cur, pct), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(helpfulShare(cur), helpfulShare(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+    kpi(tx("Helpful ratings"), helpfulText(cur, pct), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), ratingsDelta(cur, prev), `#/insights?days=${days}`),
   ];
   const tiles = tilesOf(ov);
   const chart = livePart(dailyChart(ov.daily), { hold: true });
