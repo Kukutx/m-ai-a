@@ -2,6 +2,8 @@
 // The browser's session as the console's tabs live it (ADR 0008): a reload and a new tab find it, a sign-out reaches
 // every tab, a tab learns that another person signed in before it reads or writes anything as them, and a tab inside a
 // customer's console is on its support session alone. Each tab is its own copy of the console's modules, on one cookie.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -127,6 +129,20 @@ describe("a tab of the console", () => {
     const tab = await open();
     expect(tab.session.state).toEqual({ status: "loading", failed: "open" });
     inFront = false;
+    await act(() => tab.session.retry());
+    expect(tab.session.state).toEqual(signedInAs("A"));
+  });
+
+  it.each([401, 404, 503, 508])("a front's %s in JSON, while the server is off, is no sign-out either: the server has too much to do", async (status) => {
+    const b = browser();
+    b.signIn("A");
+    const server = globalThis.fetch;
+    const front = readFileSync(join(import.meta.dirname, "../../../deploy/unavailable/unavailable.json"), "utf8");
+    let off = true;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => (off ? Promise.resolve(new Response(front, { status, headers: { "content-type": "application/json" } })) : server(path, init)));
+    const tab = await open();
+    expect(tab.session.state).toEqual({ status: "loading", failed: "busy" });
+    off = false;
     await act(() => tab.session.retry());
     expect(tab.session.state).toEqual(signedInAs("A"));
   });

@@ -115,7 +115,7 @@ const replacedSince = async (from: string | null): Promise<boolean> => {
 };
 
 /** Why the console could not be opened: the server, or what stands before it, has too much to do, or the connection. */
-const notOpened = (err: unknown) => (err instanceof ApiError && [429, 502, 503, 504].includes(err.status) ? "busy" : "open");
+const notOpened = (err: unknown) => (err instanceof ApiError && (err.code === "busy" || [429, 502, 503, 504].includes(err.status)) ? "busy" : "open");
 /** The server itself refuses the support session this tab asks for: it is over. */
 const refusedInside = (err: unknown): err is ApiError => err instanceof ApiError && (err.status === 401 || err.status === 403) && saidByServer(err);
 
