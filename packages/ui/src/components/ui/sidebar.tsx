@@ -4,8 +4,10 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { flushSync } from "react-dom"
 import { menuIcon } from "../../lib/menu-icon"
+import { footMoves } from "../../lib/menu-foot"
 import { keepMenu, menuFolded, watchMenuEdge } from "../../lib/menu-width"
-import { moveWithPage } from "../../lib/moving-menu"
+import { holdMenu, moveWithPage } from "../../lib/moving-menu"
+import { onlyOnce } from "../../lib/only-once"
 import { cn } from "../../lib/utils"
 import { kitText } from "../../i18n" // m-ai-a: the kit's few texts in the console's language
 import { Slot } from "radix-ui"
@@ -345,7 +347,10 @@ function SidebarFold({ className, ...props }: Omit<React.ComponentProps<typeof S
         aria-expanded={open}
         aria-controls={menuId}
         tooltip={{ children: name, hidden: false }}
-        onClick={toggleSidebar}
+        onClick={(event) => {
+          if (event.detail) onlyOnce(event)
+          toggleSidebar()
+        }}
         {...props}
         data-slot="sidebar-fold"
         className={cn("w-auto group-data-[collapsible=icon]:w-full pointer-coarse:group-data-[state=expanded]:px-3.25", className)}
@@ -443,15 +448,38 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
+/** Takes the foot from one form of the menu to the other (lib/menu-foot.ts), the menu held in its place meanwhile. A class: only one is told just before the page changes. */
+class FootMoves extends React.Component<{ state: string; foot: React.RefObject<HTMLDivElement | null> }> {
+  moves = footMoves()
+  override getSnapshotBeforeUpdate(was: { state: string }) {
+    const { state, foot } = this.props
+    if (was.state === state || !foot.current) return null
+    holdMenu(foot.current.closest("[data-slot=sidebar]"))
+    return this.moves(foot.current)
+  }
+  override componentDidUpdate(_was: unknown, _state: unknown, go: (() => void) | null) {
+    go?.()
+  }
+  override render() {
+    return null
+  }
+}
+
+function SidebarFooter({ className, children, ...props }: Omit<React.ComponentProps<"div">, "ref">) {
+  const { state, isMobile } = useSidebar()
+  const foot = React.useRef<HTMLDivElement>(null)
   return (
     // m-ai-a: after the pages; where there is room to spare it rests at the menu's foot.
     <div
+      ref={foot}
       data-slot="sidebar-footer"
       data-sidebar="footer"
       className={cn("flex shrink-0 grow flex-col justify-end gap-2 px-2 pt-1 pb-2", className)}
       {...props}
-    />
+    >
+      {children}
+      {isMobile ? null : <FootMoves state={state} foot={foot} />}
+    </div>
   )
 }
 
@@ -554,7 +582,7 @@ function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        "flex h-[calc(1lh+--spacing(1))] shrink-0 items-end overflow-hidden rounded-md px-2.5 py-0.5 text-2xs leading-normal font-medium tracking-wide text-muted-foreground opacity-(--menu-words,1) ring-sidebar-ring outline-hidden motion-safe:transition-[height,margin,padding,opacity] motion-safe:duration-180 motion-safe:ease-out in-data-pulling:transition-[height,margin,padding]! focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
+        "flex h-[calc(1lh+--spacing(1))] shrink-0 items-end overflow-hidden rounded-md px-2.5 py-0.5 text-2xs leading-normal font-medium tracking-wide text-muted-foreground opacity-(--menu-words,1) ring-sidebar-ring outline-hidden motion-safe:transition-[height,margin,padding,opacity] motion-safe:duration-180 motion-safe:ease-out motion-safe:in-data-pulling:transition-[height,margin,padding]! focus-visible:ring-(length:--focus-width) [&>svg]:size-4 [&>svg]:shrink-0",
         "group-data-[collapsible=icon]:mb-2 group-data-[collapsible=icon]:h-0 group-data-[collapsible=icon]:py-0 group-data-[collapsible=icon]:opacity-0",
         className
       )}
@@ -623,19 +651,19 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 // m-ai-a: on a touch screen an entry is as tall as a finger needs (--target-touch), as phones' own drawers; folded to
-// its icon it is as tall, and its name stays for screen readers (shadcn's is a square). A long name, or one with the
-// person's own text spacing, goes on to a second line; the page open now has the same weight as the others, so its name
-// takes no more room.
+// its icon it is as tall, and its name, which fades as the edge closes over it, stays for screen readers (shadcn's is a
+// square). A long name, or one with the person's own text spacing, goes on to a second line; the page open now has the
+// same weight as the others, so its name takes no more room.
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button pointer-coarse:min-h-(--target-touch) flex w-full items-center gap-2 rounded-lg px-2 py-1.25 text-left text-(length:--sidebar-text) leading-(--sidebar-leading) font-medium short-menu:py-1 ring-sidebar-ring outline-hidden group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-3 group-data-[collapsible=icon]:[&>span:last-child]:w-0 group-data-[collapsible=icon]:[&>span:last-child]:flex-none group-data-[collapsible=icon]:[&>span:last-child]:overflow-hidden group-data-[collapsible=icon]:[&>span:last-child]:whitespace-nowrap group-data-[collapsible=icon]:[&>span:last-child]:opacity-0 hover:bg-(--menu-hover) hover:text-sidebar-accent-foreground hover:[&>svg]:text-sidebar-foreground focus-visible:ring-(length:--focus-width) active:bg-(--menu-hover) active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(--menu-chosen) data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:min-w-0 [&>span:last-child]:wrap-break-word [&>span:last-child]:opacity-(--menu-words,1) motion-safe:[&>span:last-child]:transition-opacity motion-safe:[&>span:last-child]:duration-150 in-data-pulling:[&>span:last-child]:transition-none! [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-icon",
+  "peer/menu-button pointer-coarse:min-h-(--target-touch) flex w-full items-center gap-2 rounded-lg px-2 py-1.25 text-left text-(length:--sidebar-text) leading-(--sidebar-leading) font-medium short-menu:py-1 ring-sidebar-ring outline-hidden group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:px-3 motion-safe:group-data-[collapsible=icon]:transition-[padding] motion-safe:group-data-[collapsible=icon]:duration-180 motion-safe:group-data-[collapsible=icon]:ease-out group-data-[collapsible=icon]:[&>span:last-child]:flex-[1_1_0] group-data-[collapsible=icon]:[&>span:last-child]:overflow-x-clip group-data-[collapsible=icon]:[&>span:last-child]:whitespace-nowrap group-data-[collapsible=icon]:[&>span:last-child]:opacity-0 hover:bg-(--menu-hover) hover:text-sidebar-accent-foreground hover:[&>svg]:text-sidebar-foreground focus-visible:ring-(length:--focus-width) active:bg-(--menu-hover) active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(--menu-chosen) data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:min-w-0 [&>span:last-child]:wrap-break-word [&>span:last-child]:opacity-(--menu-words,1) motion-safe:[&>span:last-child]:transition-opacity motion-safe:[&>span:last-child]:duration-150 in-data-pulling:[&>span:last-child]:transition-none! [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-icon",
   {
     variants: {
       variant: {
         default: "",
         outline:
           "bg-background ring-1 ring-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:ring-sidebar-accent",
-        // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console.
-        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:shadow-none group-data-[collapsible=icon]:hover:bg-(--menu-hover) group-data-[collapsible=icon]:data-[state=open]:bg-(--menu-hover) group-data-[collapsible=icon]:[&>span:last-child]:h-0",
+        // m-ai-a: who is signed in, at the menu's foot: a card of its own, as in the classic console; on the rail its picture.
+        card: "group/card gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs hover:border-input hover:bg-card data-[state=open]:border-input data-[state=open]:bg-card short-menu:py-2 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:border-transparent! group-data-[collapsible=icon]:bg-transparent! group-data-[collapsible=icon]:shadow-none [&_[data-slot=avatar]]:ring-(--menu-hover) group-data-[collapsible=icon]:hover:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:data-[state=open]:[&_[data-slot=avatar]]:ring-5 group-data-[collapsible=icon]:[&>span:last-child]:h-0 group-data-[collapsible=icon]:[&>span:last-child]:content-center",
       },
       size: {
         default: "",
@@ -672,6 +700,7 @@ function SidebarMenuButton({
       data-slot="sidebar-menu-button"
       data-sidebar="menu-button"
       data-size={size}
+      data-variant={variant}
       data-active={isActive}
       className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
       {...props}

@@ -28,6 +28,7 @@ import { useQueryKey } from "../session/session";
 import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
+import { LongText } from "../shell/LongText";
 import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import { type Customer, SUSPENSION_REASON, StatusBadge } from "./health";
 import { usePlatformCan } from "./platformSession";
@@ -230,6 +231,7 @@ function StepFrame({
   ready,
   pending,
   destructive,
+  confirms,
   children,
   onSubmit,
 }: {
@@ -241,13 +243,15 @@ function StepFrame({
   ready: boolean;
   pending: boolean;
   destructive?: boolean;
+  /** Asks a yes, with a code at most: a card in the middle of a phone, where a form takes the whole screen. */
+  confirms?: boolean;
   children: React.ReactNode;
   onSubmit: () => void;
 }) {
   const { t } = useI18n();
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent size={confirms ? "default" : "reader"} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             <span className="wrap-anywhere hyphens-auto">{title}</span>
@@ -346,6 +350,7 @@ function ReactivateDialog({ customer: c, onClose }: { customer: Customer; onClos
   return (
     <StepFrame
       id="reactivate-form"
+      confirms
       title={t("Reactivate {0}", c.name)}
       description={t("Its sites answer again, its people can sign in and its keys work again. The suspension's reason is cleared.")}
       onClose={onClose}
@@ -405,6 +410,7 @@ function UndeleteDialog({ customer: c, onClose }: { customer: Customer; onClose:
   return (
     <StepFrame
       id="undelete-form"
+      confirms
       title={t("Cancel the deletion of {0}", c.name)}
       description={
         c.deletion
@@ -429,7 +435,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
   const [open, setOpen] = React.useState(false);
   const ceiling = c.dailyTokenCeiling;
   return (
-    <span className="flex w-max max-w-full items-center gap-1">
+    <span className="flex w-max max-w-full items-center gap-3">
       <span className="flex min-w-0 flex-col gap-1">
         <span>{ceiling ? t("{0} tokens a day", formats(lang).num(ceiling)) : t("None: each site's own daily budget applies")}</span>
         {ceiling ? used : null}
@@ -538,14 +544,14 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
             <li key={r.id} className="flex flex-col gap-2 p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <RecoveryBadge r={r} />
-                <span className="font-medium wrap-anywhere">{r.email}</span>
+                <span className="font-medium wrap-anywhere"><LongText>{r.email}</LongText></span>
                 {r.newAddress ? <Badge variant="neutral">{t("New address")}</Badge> : null}
               </div>
               <p className="text-muted-foreground wrap-anywhere">
-                {t("Started by {0} on {1}, ticket {2}: {3}", r.requestedBy, day(lang, r.requestedAt), r.ticket, r.reason)}
+                <LongText>{t("Started by {0} on {1}, ticket {2}: {3}", r.requestedBy, day(lang, r.requestedAt), r.ticket, r.reason)}</LongText>
               </p>
               {r.writtenRequest ? <p className="text-muted-foreground wrap-anywhere">{t("Written request: {0}", r.writtenRequest)}</p> : null}
-              {r.cancelledBy ? <p className="text-muted-foreground wrap-anywhere">{t("Cancelled by {0}", r.cancelledBy)}</p> : null}
+              {r.cancelledBy ? <p className="text-muted-foreground wrap-anywhere"><LongText>{t("Cancelled by {0}", r.cancelledBy)}</LongText></p> : null}
               {r.status === "waiting" || r.status === "awaiting_approval" ? (
                 <div className="flex flex-wrap gap-2">
                   {r.status === "awaiting_approval" ? (
@@ -647,6 +653,7 @@ export function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Reco
   return (
     <StepFrame
       id="approve-form"
+      confirms
       title={t("Approve the recovery to {0}", r.email)}
       description={t("Only an operator other than the one who started it approves. The wait starts now; then the address becomes an owner and gets its link.")}
       onClose={onClose}

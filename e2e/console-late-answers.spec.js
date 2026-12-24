@@ -1,8 +1,43 @@
 // What a person does while an answer is still on its way (1.0.56): a list filtered anew, a search left waiting, a rule
 // changed again while it is saved.
-import { allowConsoleError, expect, openPage, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const shown = (page) => page.locator("section.page:not(.pending)");
+
+test("conversations: once every row loaded is deleted, the next ones are read at once", async ({ page }) => {
+  const at = new Date().toISOString();
+  const row = (id) => ({ id, widgetId: seed().widgetId, assistantId: null, title: `Good morning ${id}`, messageCount: 2, createdAt: at, updatedAt: at, subjectId: `anon:${id}`, subjectKind: "anonymous", mode: "assistant", channel: null, handoffRequestedAt: null, handoffEnded: null });
+  let release;
+  const held = new Promise((ok) => (release = ok));
+  await page.route(/\/v1\/admin\/conversations\?/, async (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    if (q.has("handoff")) return route.fallback();
+    const older = q.get("cursor");
+    if (older) await held;
+    await route.fulfill({ json: older === "2.conv_made_2" ? { items: [row("conv_made_3")], nextCursor: null } : { items: [row("conv_made_1"), row("conv_made_2")], nextCursor: "2.conv_made_2" } }).catch(() => {});
+  });
+  await page.route(/\/v1\/admin\/conversations\/conv_made_/, (route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 204 }) : route.fallback()));
+  await signIn(page);
+  await openPage(page, "conversations");
+  const titles = shown(page).locator(".cv-list .cell-btn");
+  const none = shown(page).getByText("No conversations yet.");
+  const remove = async () => {
+    await shown(page).getByRole("button", { name: /^More actions for / }).first().click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  };
+  await remove();
+  await expect(titles).toHaveText(["Good morning conv_made_2"]);
+  await remove();
+  await expect(titles).toHaveCount(0);
+  await expect(none).toBeHidden();
+  release();
+  await expect(titles).toHaveText(["Good morning conv_made_3"]);
+  await expect(titles).toBeFocused();
+  await expect(shown(page).getByRole("button", { name: "Load more" })).toBeHidden();
+  await remove();
+  await expect(none).toBeVisible();
+});
 
 test("audit log: «Load more» right after a change of the filter adds nothing under the old entries", async ({ page }) => {
   const entry = (n, action) => ({ id: `made-${n}`, at: new Date(Date.now() - n * 60_000).toISOString(), action, status: 200, actor: { type: "key", id: "made", name: `Actor ${n}` }, target: { type: "source", id: `made-${n}` } });

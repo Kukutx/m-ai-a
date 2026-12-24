@@ -96,6 +96,7 @@ export function createServices(
       minSimilarity: cfg.RETRIEVAL_MIN_SIMILARITY,
       quotesMinRelevance: cfg.QUOTES_MIN_RELEVANCE,
       quotesMinSimilarity: cfg.QUOTES_MIN_SIMILARITY,
+      dailyTokenBudget: cfg.DEFAULT_DAILY_TOKEN_BUDGET,
       vectorSearch: { efSearch: cfg.RETRIEVAL_HNSW_EF_SEARCH, iterativeScan: cfg.RETRIEVAL_HNSW_ITERATIVE_SCAN },
       helperTimeouts: {
         guardrailMs: cfg.GUARDRAIL_TIMEOUT_MS,

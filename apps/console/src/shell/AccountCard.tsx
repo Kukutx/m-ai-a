@@ -7,6 +7,7 @@ import * as React from "react";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { SidebarMenuButton, SidebarWords } from "@m-ai-a/ui/components/sidebar";
 import { ChevronUp, UserRound } from "lucide-react";
+import { LongText } from "./LongText";
 
 interface Who {
   name: string;
@@ -20,7 +21,7 @@ interface Who {
 
 /** The words beside a mark or a picture in the menu: they fade as it folds to its icons, and stay for screen readers. */
 export const MENU_WORDS =
-  "opacity-(--menu-words,1) motion-safe:transition-opacity motion-safe:duration-150 in-data-pulling:transition-none! group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:overflow-hidden group-data-[collapsible=icon]:whitespace-nowrap group-data-[collapsible=icon]:opacity-0";
+  "opacity-(--menu-words,1) motion-safe:transition-opacity motion-safe:duration-150 in-data-pulling:transition-none! group-data-[collapsible=icon]:flex-[1_1_0] group-data-[collapsible=icon]:overflow-x-clip group-data-[collapsible=icon]:whitespace-nowrap group-data-[collapsible=icon]:opacity-0";
 
 /** A «·» goes to the next line with its word, never left at a line's end. */
 export const DOT = " ·\u00a0";
@@ -49,7 +50,7 @@ export function AccountDetails({ name, email }: { name: string; email?: string |
   return (
     <span className="grid leading-tight wrap-anywhere">
       <span>{name}</span>
-      {email && email !== name ? <span className="text-xs font-normal text-muted-foreground">{email}</span> : null}
+      {email && email !== name ? <span className="text-xs font-normal text-muted-foreground"><LongText>{email}</LongText></span> : null}
     </span>
   );
 }

@@ -228,8 +228,9 @@ function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformM
 }
 
 /**
- * The installation's mark and name (its sign-in page's), and "Provider console" under it. In the phone's bar (`compact`)
- * that line is smaller and goes on under itself: it is the only place of the screen that says whose console this is.
+ * The installation's mark and name (its sign-in page's), and "Provider console" under it, on one line in a menu of the usual
+ * width. In the phone's bar (`compact`) that line goes on under itself: it is the only place of the screen that says whose
+ * console this is.
  */
 function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
@@ -242,7 +243,7 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
         <span className={`${compact ? "truncate" : "wrap-anywhere"} font-heading text-lg font-bold text-heading`} title={name}>
           {compact ? name : <SidebarWords>{name}</SidebarWords>}
         </span>
-        <span className={`${compact ? "text-2xs" : "text-xs"} font-semibold wrap-anywhere tracking-label text-primary uppercase`} title={compact ? undefined : subtitle}>
+        <span className={`text-2xs font-semibold wrap-anywhere tracking-label text-primary uppercase`} title={compact ? undefined : subtitle}>
           {compact ? subtitle : <SidebarWords>{subtitle}</SidebarWords>}
         </span>
       </div>

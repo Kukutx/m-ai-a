@@ -141,7 +141,7 @@ export async function models(main) {
                     // A key saved with another server key (SECRET_KEY): the model does not answer, whatever its switch says.
                     x.enabled && x.apiKeyUnreadable
                       ? h("span", { class: "badge bad", text: tx("Key not readable") })
-                      : x.enabled && x.addressRefused
+                      : x.enabled && (x.addressRefused || x.loadFailed)
                         ? h("span", { class: "badge bad", text: tx("Needs attention") })
                         : h("span", { class: `badge ${x.enabled ? "ok" : ""}`, text: x.enabled ? tx("On") : tx("Off") }),
                     x.vision ? h("span", { class: "badge", text: tx("sees images") }) : null,
@@ -150,6 +150,7 @@ export async function models(main) {
                       : h("div", { class: "muted", text: x.hasApiKey ? tx("API key …{0}", x.apiKeyHint ?? "••••") : tx("No API key") }),
                     // Saved before AWS Bedrock's address rules (its key elsewhere, or over http): it answers no calls.
                     x.addressRefused ? h("div", { class: "bad", text: tx("Not used: an AWS Bedrock key goes only to AWS Bedrock's own address, over https. Correct the address or the key with Edit.") }) : null,
+                    x.loadFailed ? h("div", { class: "bad", text: tx("Not used: the server cannot load it. Check its details with Edit, or disconnect it and connect it again.") }) : null,
                     x.inputPricePerMillion != null || x.outputPricePerMillion != null
                       ? h("div", { class: "muted", text: tx("Price per million tokens: {0} in, {1} out", price(x.inputPricePerMillion), price(x.outputPricePerMillion)) })
                       : null,
