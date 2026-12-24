@@ -166,13 +166,13 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const mounted: { destroy(): void }[] = [];
 
 /** A tab with the chat UI, its panel open; `locale`: the interface's language asked for by the page. */
-function tab(locale: "it" | "en" = "it") {
+function tab(locale: "it" | "en" = "it", strings?: Json) {
   const host = document.createElement("div");
   host.setAttribute("data-m-ai-a", "");
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
   const handle = window.__mAiAMount!({
-    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale, launcher: false, open: false, pageContext: false } as never,
+    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale, strings, launcher: false, open: false, pageContext: false } as never,
     root,
     host,
     launcher: null,
@@ -2498,7 +2498,9 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       w.type("I want to talk to a person");
       await until(() => w.button(RUN_EN.leave));
       w.type("Orari dell'anagrafe?");
-      await until(() => !w.button(RUN_EN.leave) && w.$(".ga-msg-assistant .ga-content"));
+      // The answer written to its end: the next tab changes what the server says.
+      const answered = (t: Tab) => t.$$(".ga-msg-assistant").at(-1)?.querySelector(".ga-actions");
+      await until(() => !w.button(RUN_EN.leave) && answered(w));
       const past = w.$(".ga-msg-assistant .ga-propose")!;
       expect(past.querySelector(".ga-propose-q")!.textContent).toBe(RUN_EN.availability);
       expect(names(past)).toEqual([EN.contactPage, EN.contactCall, EN.contactMail]);
@@ -2510,7 +2512,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       v.person()!.click();
       await until(() => v.card());
       v.type("Orari dell'anagrafe?");
-      await until(() => !v.button(AWAY.leave) && v.$(".ga-msg-assistant .ga-content"));
+      await until(() => !v.button(AWAY.leave) && answered(v));
       expect(v.$(".ga-propose .ga-propose-q")!.textContent).toBe(NOBODY);
       expect(v.notices().join(" ")).not.toContain(HO.question);
       // After a reload (the stored message, the settings' texts): its heading, not the question.
@@ -3656,5 +3658,166 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => w.notices().includes(IT.agentJoined.replace("{name}", "Maria Rossi")));
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffWaitingSince: iso(-500), handoffExpiresAt: null, handoffTransfer: { at: iso(-500), team: null } });
     await until(() => w.notices().includes(IT.handoffMovedQueue));
+  });
+});
+
+describe("what the visitor sees as one step changes in one (1.0.59)", () => {
+  const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
+  const HANDOFF = "/v1/conversations/conv_1/handoff";
+  const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+  const waits = (): Json => ({ handoffRequestedAt: iso(-1000), handoffAskedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: iso(179_000) });
+  const joins = (): Json => ({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
+  const JOINED = IT.agentJoined.replace("{name}", "Maria Rossi");
+  const TALKS = IT.handoffWith.replace("{name}", "Maria Rossi");
+  const title = (w: Tab) => w.$(".ga-title h2")!.textContent;
+  /** A message of the person's, on every open stream. */
+  const says = (s: ReturnType<typeof server>, content: string) => {
+    const message = { id: "msg_p", conversationId: "conv_1", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: iso(0), author: { type: "human", name: "Maria Rossi" } };
+    for (const f of s.follows) f.push(`id: 900\ndata: ${JSON.stringify({ id: 900, conversationId: "conv_1", ts: OLD, type: "message.created", data: { message } })}\n\n`);
+  };
+
+  /** A stored conversation, a person asked for with the card, the server's answer to it still to come: `answer(status)` sends it. */
+  async function asking() {
+    let answer!: (status?: number) => void;
+    const answered = new Promise<number>((r) => (answer = (status = 200) => r(status)));
+    const s = server({
+      messages: [question],
+      route: (path, method) =>
+        path === HANDOFF && method === "POST"
+          ? answered.then((status) =>
+              status === 200 ? json({ message: "Un operatore ti risponderà qui.", url: null, requestedAt: iso(-1000), expiresAt: iso(179_000) }) : json({ error: { code: "internal", message: "no" } }, status),
+            )
+          : undefined,
+    });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(HO.yes));
+    w.button(HO.yes)!.click();
+    await until(() => s.handoffs().length === 1);
+    return { s, w, answer };
+  }
+
+  it("a request whose event comes before its answer: the card, its notice and the waiting line wait for the answer", async () => {
+    const { s, w, answer } = await asking();
+    s.update({ ...waits(), handoffWaitingSince: iso(-305_000) });
+    await tick(150);
+    expect([!!w.card(), w.waitBar().hidden, w.$(".ga-handoff")]).toEqual([true, true, null]);
+    answer();
+    await until(() => w.$(".ga-handoff"));
+    expect([w.card(), w.waitBar().hidden]).toEqual([null, false]);
+    // What the event says is there with it, not at the end of the time it is held.
+    expect(w.waitBar().textContent).toContain(IT.handoffWaitingFor.replace("{n}", "5"));
+  });
+
+  it("an answer that takes longer than a second does not hold the waiting line; its notice comes once", async () => {
+    const { s, w, answer } = await asking();
+    s.update(waits());
+    await until(() => !w.waitBar().hidden, 1500);
+    expect(w.$(".ga-handoff")).toBeNull();
+    answer();
+    await until(() => w.$(".ga-handoff"));
+    await tick(50);
+    expect([w.$$(".ga-handoff").length, w.card(), w.waitBar().hidden]).toEqual([1, null, false]);
+  });
+
+  it("a request that fails after its event: what the server said stands, the visitor waits", async () => {
+    const { s, w, answer } = await asking();
+    s.update(waits());
+    await tick(50);
+    answer(500);
+    await until(() => !w.waitBar().hidden, 1500);
+    expect(w.person()!.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a person who joins before the request's answer is there at once, and the wait is over for good", async () => {
+    const { s, w, answer } = await asking();
+    s.update(waits());
+    s.update(joins());
+    says(s, "Buongiorno, sono Maria.");
+    await until(() => title(w) === TALKS, 250);
+    answer();
+    await until(() => w.$(".ga-handoff"));
+    // Longer than any of them is held.
+    await tick(1100);
+    expect([w.waitBar().hidden, title(w), w.notices().filter((n) => n === JOINED).length]).toEqual([true, TALKS, 1]);
+  });
+
+  it("a person joins: the header, the notice and their greeting together, said once; the focus of the button that goes moves on", async () => {
+    const s = server({ conversation: conv(waits()), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && !w.waitBar().hidden);
+    listen(w);
+    w.person()!.focus();
+    s.update(joins());
+    await tick(100);
+    expect([title(w), w.waitBar().hidden, w.notices().includes(JOINED)]).toEqual(["Assistente del Comune", false, false]);
+    says(s, "Buongiorno, sono Maria.");
+    await until(() => w.$(".ga-msg-person"));
+    expect([title(w), w.waitBar().hidden, w.notices().includes(JOINED)]).toEqual([TALKS, true, true]);
+    // Seen: the name and who it is; the assistant's name and picture are back once they are done.
+    expect(w.$(".ga-title .ga-subtitle")!.textContent).toBe(IT.personTeam);
+    expect(w.$(".ga-avatar circle")!.getAttribute("r")).toBe("4");
+    expect(w.$(".ga-panel")!.getAttribute("aria-label")).toBe("Assistente del Comune");
+    expect(w.person()!.hidden).toBe(true);
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+    await tick(50);
+    // Heard: who joined, then their words, two sentences in one announcement.
+    expect(w.said.filter(Boolean)).toEqual([`${JOINED}. Maria Rossi: Buongiorno, sono Maria.`]);
+    s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => title(w) === "Assistente del Comune");
+    expect(w.$(".ga-avatar circle")?.getAttribute("r")).not.toBe("4");
+    expect(w.person()!.hidden).toBe(false);
+  });
+
+  it("a person who joins without a greeting is there within a moment", async () => {
+    const s = server({ conversation: conv(waits()), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && !w.waitBar().hidden);
+    s.update(joins());
+    await until(() => title(w) === TALKS && w.notices().includes(JOINED), 600);
+  });
+
+  it("the office closes the request: the header, the note under the box and the notice in one step, once the settings are read", async () => {
+    let settings: (() => void) | null = null;
+    let slow = false;
+    const s = server({
+      conversation: conv(joins()),
+      messages: [question],
+      route: (path) => (slow && path.endsWith("/config") ? new Promise<Response>((r) => (settings = () => r(json(config())))) : undefined),
+    });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1 && title(w) === TALKS);
+    slow = true;
+    // At every change of the page: the person gone from the header and no notice yet?
+    const halves: string[] = [];
+    let was = "";
+    const watch = setInterval(() => {
+      const now = `${title(w) === TALKS} ${w.notices().includes(IT.handoffClosed)}`;
+      if (now !== was) halves.push((was = now));
+    });
+    onTestFinished(() => clearInterval(watch));
+    s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+    await until(() => settings);
+    await tick(100);
+    expect(halves).toEqual(["true false"]);
+    settings!();
+    await until(() => w.notices().includes(IT.handoffClosed));
+    await tick();
+    expect(halves).toEqual(["true false", "false true"]);
+    expect(w.$(".ga-end-btn")).not.toBeNull();
+  });
+
+  it("a sentence without the name's place never says «undefined» in the header", async () => {
+    const s = server({ conversation: conv(joins()), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    // The page's own wording.
+    const w = tab("it", { handoffWith: "Risponde una persona" });
+    await until(() => s.follows.length === 1 && title(w)!.includes("Maria Rossi"));
+    expect(title(w)).toBe("Risponde una personaMaria Rossi");
   });
 });

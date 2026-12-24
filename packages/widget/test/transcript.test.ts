@@ -67,6 +67,13 @@ describe("transcript", () => {
     expect(text).toContain("Fonti:\n[1] Pagina 6 — https://www.example.com/p6\n[2] Pagina 3 — https://www.example.com/p3\n[3] Pagina 8 — https://www.example.com/p8");
   });
 
+  it("writes a stopped answer without the signs it was stopped in, as on screen", () => {
+    for (const [words, shown] of [["Serve **la carta", "Serve la carta"], ["Serve **la ", "Serve la"], ["Serve **la *carta", "Serve la carta"], ["Costa 22 €*, 10€** (IVA", "Costa 22 €*, 10€** (IVA"], ["Campi (*)", "Campi (*)"]]) {
+      const text = transcriptText({ t: IT, lang: "it", name: "Assistente", site: "www.example.com", messages: [localMessage("assistant", words!, { status: "cancelled" })], now: AT });
+      expect(text).toContain(`${shown}\nRisposta interrotta.`);
+    }
+  });
+
   it("leaves out the sources and their markers where the widget hides them, from the menu as from History", async () => {
     const off = transcriptText({ t: IT, lang: "it", name: "Assistente", site: "www.example.com", messages, now: AT, sources: false });
     expect(off).toContain("Scrivere a [dato oscurato] per altro.");
