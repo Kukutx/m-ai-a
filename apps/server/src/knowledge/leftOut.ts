@@ -67,28 +67,35 @@ export const hostKey = (host: string): string => host.toLowerCase().replace(/^ww
 const FOLDER_PAGES = ["index.html", "index.htm", "index.php", "index.asp", "index.aspx", "index.jsp", "default.html", "default.htm", "default.asp", "default.aspx"];
 const FOLDER_PAGE = new RegExp(`/(?:${FOLDER_PAGES.map((n) => n.replace(".", "\\.")).join("|")})$`, "i");
 
+/** The part of its page an address names (`#rates`), without a browser's own mark for a found text; "" for the whole page. */
+const partOf = (address: string): string => decoded(new URL(address).hash).replace(/:~:.*$/s, "").replace(/^#$/, "");
+
 /**
- * An address as pages are compared, however it is written: no scheme, `www.`, fragment, tracking, folder page or last
- * slash; its path decoded. Its letter case is kept, for whoever compares it. Another query is another page (`?id=55` on
- * many portals, `?lang=en`). Null for what is no address of a page.
+ * An address as pages are compared, however it is written: no scheme, `www.`, tracking, folder page or last slash; its
+ * path decoded. Its letter case is kept, for whoever compares it. Another query is another page (`?id=55` on many
+ * portals, `?lang=en`), and so is another part of a page (`/faq#rates`): an API may give each of its items one, while
+ * the pages a crawl reads never have it. Null for what is no address of a page.
  */
 export function pageAddress(address: string | null): string | null {
   const plain = address === null ? null : normalizeUrl(address);
   if (!plain) return null;
   const u = new URL(plain);
   dropParams(u, /^utm_/i);
-  return `${hostKey(u.host)}${withoutEndSlashes(decoded(u.pathname).normalize("NFC").replace(FOLDER_PAGE, "/"))}${u.search}`;
+  return `${hostKey(u.host)}${withoutEndSlashes(decoded(u.pathname).normalize("NFC").replace(FOLDER_PAGE, "/"))}${u.search}${partOf(address!)}`;
 }
 
 /** The ways an address can be stored, in lower case, to find the documents it may be; pageAddress says which it is. */
 function spellings(url: string): string[] {
   const out = new Set([url.toLowerCase()]);
-  for (const form of addressForms(url) ?? []) {
-    const parts = /^https?:\/\/(?:www\.)?([^?]*)(\?.*)?$/.exec(form.toLowerCase());
-    if (!parts) continue;
-    const path = withoutEndSlashes(parts[1]!.replace(FOLDER_PAGE, "/"));
+  const forms = addressForms(url) ?? [];
+  const parts = forms.length && partOf(url) ? [new URL(url).hash.toLowerCase(), partOf(url).toLowerCase()] : [""];
+  for (const form of forms) {
+    const read = /^https?:\/\/(?:www\.)?([^?]*)(\?.*)?$/.exec(form.toLowerCase());
+    if (!read) continue;
+    const path = withoutEndSlashes(read[1]!.replace(FOLDER_PAGE, "/"));
     for (const site of ["https://", "https://www.", "http://", "http://www."])
-      for (const end of ["", "/", ...FOLDER_PAGES.map((n) => `/${n}`)]) out.add(`${site}${path}${end}${parts[2] ?? ""}`);
+      for (const end of ["", "/", ...FOLDER_PAGES.map((n) => `/${n}`)])
+        for (const part of parts) out.add(`${site}${path}${end}${read[2] ?? ""}${part}`);
   }
   return [...out];
 }
@@ -276,7 +283,13 @@ interface NewDocument {
   externalId: string;
   title: string;
   url: string | null;
-  fingerprint: string;
+  fingerprint: string | null;
+}
+
+/** What a stored document says (pageFingerprint); null for one without a text. */
+async function storedPrint(tx: Tx, doc: { id: string; title: string; event_start: string | null; event_end: string | null }): Promise<string | null> {
+  const passages = await tx<{ content: string }[]>`SELECT content FROM chunks WHERE document_id = ${doc.id} ORDER BY ord`;
+  return passages.length ? pageFingerprint({ title: doc.title, eventStart: doc.event_start, eventEnd: doc.event_end }, passages) : null;
 }
 
 /**
@@ -286,11 +299,11 @@ interface NewDocument {
  * there when the page was left out is no new document, and stays in use; so does the page a removed one is sent to (the
  * home page: another title).
  */
-async function movedPage(tx: Tx, sourceId: string, doc: NewDocument, visited: string): Promise<{ external_id: string; created_by: string | null } | null> {
+async function movedPage(tx: Tx, sourceId: string, doc: NewDocument, visited: string): Promise<(MarkReach & { external_id: string; created_by: string | null }) | null> {
   const address = pageAddress(doc.url);
   const title = doc.title.trim();
-  const [from] = await tx<{ external_id: string; created_by: string | null }[]>`
-    SELECT external_id, created_by FROM left_out_pages
+  const [from] = await tx<(MarkReach & { external_id: string; created_by: string | null })[]>`
+    SELECT external_id, created_by, reach_sites, reach_open FROM left_out_pages
     WHERE source_id = ${sourceId} AND external_id <> ${doc.externalId}
       AND (fingerprint = ${doc.fingerprint}
         OR (md5(lower(address)) = md5(lower(${address}::text)) AND (address = ${address}::text OR btrim(title) = ${title}))
@@ -300,34 +313,49 @@ async function movedPage(tx: Tx, sourceId: string, doc: NewDocument, visited: st
   return from ?? null;
 }
 
-/** Whether another source of the organization leaves out the page at this address. Only where the address is one document's, there and here. */
-async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument): Promise<boolean> {
+/** Whether other documents or marks of a source have this address too: it is then no page's of its own (an API may give all its items one). */
+async function sharedAddress(tx: Tx, sourceId: string, page: { external_id: string; url: string | null }): Promise<boolean> {
+  const address = pageAddress(page.url);
+  const rows = await tx<{ url: string | null }[]>`
+    SELECT url FROM documents WHERE source_id = ${sourceId} AND external_id <> ${page.external_id} AND lower(url) = ANY(${spellings(page.url!)})
+    UNION ALL SELECT url FROM left_out_pages WHERE source_id = ${sourceId} AND external_id <> ${page.external_id} AND address = ${address}`;
+  return rows.some((r) => pageAddress(r.url) === address);
+}
+
+/**
+ * How far the mark of another source that leaves out the page at this address reaches, when it reaches this source: as
+ * far as the person who made it could, and no further. Null: none does. Only where the address is one document's, there and here.
+ */
+async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument): Promise<MarkReach | null> {
   const address = pageAddress(doc.url);
-  if (address === null || !hasPages(source.type)) return false;
-  const [found] = await tx`
-    SELECT 1 FROM left_out_pages m JOIN knowledge_sources s ON s.id = m.source_id
+  if (address === null || !hasPages(source.type)) return null;
+  const marks = await tx<(MarkReach & { source_id: string; external_id: string; url: string | null; type: string })[]>`
+    SELECT m.source_id, m.external_id, m.url, m.reach_sites, m.reach_open, s.type FROM left_out_pages m JOIN knowledge_sources s ON s.id = m.source_id
     WHERE m.tenant_id = ${source.tenant_id} AND m.source_id <> ${source.id}
       AND md5(lower(m.address)) = md5(lower(${address}::text)) AND (m.address = ${address}::text OR btrim(m.title) = ${doc.title.trim()})
-      AND (s.type IN ('website', 'sitemap', 'url') OR NOT EXISTS (
-        SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.url = m.url AND d.external_id <> m.external_id
-        UNION ALL SELECT 1 FROM left_out_pages n WHERE n.source_id = m.source_id AND n.url = m.url AND n.external_id <> m.external_id))
-    LIMIT 1`;
-  if (!found) return false;
-  return readsPages(source.type) || !(await tx`SELECT 1 FROM documents WHERE source_id = ${source.id} AND url = ${doc.url} AND external_id <> ${doc.externalId} LIMIT 1`).length;
+    ORDER BY m.created_at, m.source_id, m.external_id`;
+  if (!marks.length || (!readsPages(source.type) && (await sharedAddress(tx, source.id, { external_id: doc.externalId, url: doc.url })))) return null;
+  for (const m of marks) {
+    const may = (await rightsWithin(tx, source.tenant_id, [source.id], { sites: m.reach_sites, openOnly: m.reach_open })).get(source.id);
+    if (may?.edit && may.theirs && (readsPages(m.type) || !(await sharedAddress(tx, m.source_id, m)))) return m;
+  }
+  return null;
 }
 
 /**
  * A document stored for the first time that is a page left out: of this source, now at another address (`visited`: the
  * address a crawl asked for), or of another source of the organization (`shared`: the list it comes from gives its address
- * to other documents too, so it names none). It gets a mark of its own, with an entry in the audit log; the other source
- * is not named, for not everybody may see it. The caller has taken its turn (marksInTurn).
+ * to other documents too, so it names none). It gets a mark of its own, which reaches as far as the one it follows, with
+ * an entry in the audit log; nothing tells of the other source, for not everybody may open it. The caller has taken its
+ * turn (marksInTurn).
  */
 export async function followMark(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument, how: { visited?: string | undefined; shared?: boolean | undefined }): Promise<boolean> {
   const from = how.visited === undefined ? null : await movedPage(tx, source.id, doc, how.visited);
-  if (!from && (how.shared || !(await outElsewhere(tx, source, doc)))) return false;
+  const reach = from ?? (how.shared ? null : await outElsewhere(tx, source, doc));
+  if (!reach) return false;
   const added = await tx`
-    INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, moved_from, other_source, created_by)
-    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${doc.title}, ${doc.url}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${from?.external_id ?? null}, ${!from}, ${from?.created_by ?? null})
+    INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, moved_from, by_address, reach_sites, reach_open, created_by)
+    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${doc.title}, ${doc.url}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${from?.external_id ?? null}, ${!from}, ${reach.reach_sites}, ${reach.reach_open}, ${from?.created_by ?? null})
     ON CONFLICT (source_id, external_id) DO NOTHING RETURNING external_id`;
   if (added.length) {
     await recordAudit(tx, {
@@ -335,7 +363,7 @@ export async function followMark(tx: Tx, source: { id: string; tenant_id: string
       actor_type: "system",
       actor_id: null,
       actor_name: null,
-      action: from ? "sources.leave-out-moved" : "sources.leave-out-elsewhere",
+      action: from ? "sources.leave-out-moved" : "sources.leave-out-by-address",
       method: "POST",
       route: "/v1/admin/sources/{id}/left-out",
       target_type: "sources",
@@ -349,6 +377,37 @@ export async function followMark(tx: Tx, source: { id: string; tenant_id: string
     });
   }
   return true;
+}
+
+/**
+ * Once an assistant answers from more sources than it `had`, or on another site: the documents already stored there are out
+ * too where the mark of somebody limited to some sites reaches now. A source is mostly read first and given to an
+ * assistant later, and until then it is no site's. Marks without that limit were followed as each document was stored.
+ */
+export async function followSites(sql: Sql, tenantId: string, assistantId: string, had: readonly string[] = []): Promise<void> {
+  const gained = await sql<{ id: string }[]>`
+    SELECT s.id FROM knowledge_sources s JOIN assistants a ON a.tenant_id = s.tenant_id AND s.id = ANY(a.source_ids)
+    WHERE a.tenant_id = ${tenantId} AND a.id = ${assistantId} AND NOT (s.id = ANY(${[...had]}))
+      AND EXISTS (SELECT 1 FROM left_out_pages m WHERE m.tenant_id = a.tenant_id AND m.reach_sites IS NOT NULL)`;
+  if (!gained.length) return;
+  await sql.begin(async (tx) => {
+    await marksInTurn(tx, tenantId, true);
+    const marks = await tx<{ address: string }[]>`
+      SELECT DISTINCT lower(address) AS address FROM left_out_pages WHERE tenant_id = ${tenantId} AND reach_sites IS NOT NULL AND address IS NOT NULL`;
+    const out = new Set(marks.map((m) => m.address));
+    for (const source of await holdSources(tx, tenantId, gained.map((s) => s.id))) {
+      const docs = await tx<{ id: string; external_id: string; title: string; url: string; event_start: string | null; event_end: string | null }[]>`
+        SELECT id, external_id, title, url, event_start::text AS event_start, event_end::text AS event_end FROM documents d
+        WHERE source_id = ${source.id} AND url IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM left_out_pages m WHERE m.source_id = d.source_id AND m.external_id = d.external_id)`;
+      const followed: string[] = [];
+      for (const d of docs) {
+        if (!out.has(pageAddress(d.url)?.toLowerCase() ?? "")) continue;
+        if (await followMark(tx, source, { externalId: d.external_id, title: d.title, url: d.url, fingerprint: await storedPrint(tx, d) }, {})) followed.push(d.external_id);
+      }
+      if (followed.length) await settle(tx, source, followed);
+    }
+  });
 }
 
 /** A page as the audit log names it: its address without what may hold a secret. */
@@ -376,6 +435,21 @@ export interface PageLeftOut {
 /** Who asks, as far as sources go: support, whether they may change sources, and the sites a person is limited to (their widgets). */
 export type SourceCaller = Pick<Actor, "type" | "widgetScope" | "permissions">;
 
+/** How far somebody may work with sources: on these sites (null: every one), and only with what every visitor may read. */
+interface Reach {
+  sites: string[] | null;
+  openOnly: boolean;
+}
+
+/** How far whoever left a page out could, kept with the mark. */
+interface MarkReach {
+  reach_sites: string[] | null;
+  reach_open: boolean;
+}
+
+const reachOf = (who: SourceCaller): Reach => ({ sites: who.widgetScope ?? null, openOnly: who.type === "support" || !can(who, "knowledge:write") });
+const everywhere = (r: Reach): boolean => r.sites === null && !r.openOnly;
+
 /** What a caller may do with one source. */
 export interface SourceRights {
   /** Read its pages. For a person limited to some sites: an assistant of one of them answers from it, or no assistant does and it is public. */
@@ -394,10 +468,12 @@ export interface SourceRights {
  * site too, or on none (reached by MCP or the API), answers people outside them. Whatever touches or names a source
  * beside the one asked for asks here too.
  */
-export async function sourceRights(sql: Tx, tenantId: string, ids: readonly string[], who: SourceCaller): Promise<Map<string, SourceRights>> {
-  const openOnly = who.type === "support" || !can(who, "knowledge:write");
-  if (!who.widgetScope && !openOnly) return new Map(ids.map((id) => [id, { read: true, edit: true, theirs: true }]));
-  const scope = who.widgetScope ?? [];
+export const sourceRights = (sql: Tx, tenantId: string, ids: readonly string[], who: SourceCaller): Promise<Map<string, SourceRights>> => rightsWithin(sql, tenantId, ids, reachOf(who));
+
+/** The rights of whoever works this far (see sourceRights). */
+async function rightsWithin(sql: Tx, tenantId: string, ids: readonly string[], within: Reach): Promise<Map<string, SourceRights>> {
+  if (everywhere(within)) return new Map(ids.map((id) => [id, { read: true, edit: true, theirs: true }]));
+  const scope = within.sites ?? [];
   const rows = await sql<{ id: string; open: boolean; mine: number; other: number }[]>`
     SELECT s.id, 'public' = ANY(s.access) AS open,
       count(a.id) FILTER (WHERE a.on_mine)::int AS mine, count(a.id) FILTER (WHERE NOT a.on_mine OR a.on_other)::int AS other
@@ -410,8 +486,8 @@ export async function sourceRights(sql: Tx, tenantId: string, ids: readonly stri
     GROUP BY s.id, s.access`;
   return new Map(
     rows.map((r) => {
-      const shown = r.open || !openOnly;
-      if (!who.widgetScope) return [r.id, { read: shown, edit: shown, theirs: shown }];
+      const shown = r.open || !within.openOnly;
+      if (!within.sites) return [r.id, { read: shown, edit: shown, theirs: shown }];
       return [r.id, { read: shown && (r.mine > 0 || (r.other === 0 && r.open)), edit: shown && r.other === 0, theirs: shown && r.mine > 0 }];
     }),
   );
@@ -487,20 +563,22 @@ export async function leaveOutPage(sql: Sql, c: PageChange & { by: string | null
   return sql.begin(async (tx) => {
     const held = await holdPage(tx, c, false);
     if (!held) return null;
+    const reach = reachOf(c.who);
     const changed: string[] = [];
     let folder: string | null = null;
     for (const { source, externalId } of held.at) {
       // Read again under the lock: a sync may have changed or removed it meanwhile.
       const [doc] = await tx<{ id: string; title: string; url: string | null; event_start: string | null; event_end: string | null }[]>`
         SELECT id, title, url, event_start::text AS event_start, event_end::text AS event_end FROM documents WHERE source_id = ${source.id} AND external_id = ${externalId}`;
-      const passages = doc ? await tx<{ content: string }[]>`SELECT content FROM chunks WHERE document_id = ${doc.id} ORDER BY ord` : [];
-      const print = doc && passages.length ? pageFingerprint({ title: doc.title, eventStart: doc.event_start, eventEnd: doc.event_end }, passages) : null;
+      const print = doc ? await storedPrint(tx, doc) : null;
       const added = await tx`
-        INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, created_by)
-        VALUES (${source.id}, ${externalId}, ${c.tenantId}, ${doc?.title ?? held.page.title}, ${doc?.url ?? held.page.url}, ${pageAddress(doc?.url ?? held.page.url)}, ${print}, ${c.by})
+        INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, reach_sites, reach_open, created_by)
+        VALUES (${source.id}, ${externalId}, ${c.tenantId}, ${doc?.title ?? held.page.title}, ${doc?.url ?? held.page.url}, ${pageAddress(doc?.url ?? held.page.url)}, ${print}, ${reach.sites}, ${reach.openOnly}, ${c.by})
         ON CONFLICT (source_id, external_id) DO NOTHING RETURNING external_id`;
       await settle(tx, source, [externalId]);
       if (added.length) changed.push(source.id);
+      // Left out before by somebody who reaches less far.
+      else if (everywhere(reach)) await tx`UPDATE left_out_pages SET reach_sites = NULL, reach_open = false WHERE source_id = ${source.id} AND external_id = ${externalId}`;
       if (source.id === c.sourceId) folder = inFolder(source.left_out_folders)(held.page.url ?? held.page.external_id);
     }
     const others = held.at.map((x) => x.source.id).filter((id) => id !== c.sourceId);
@@ -667,7 +745,8 @@ export async function leftOutAddresses(sql: Tx, tenantId: string, sourceIds: rea
   return (address) => {
     const key = keyOf(address);
     if (key === null) return false;
-    return out.has(key) || folders.some((f) => f.hosts.has(key.split(/[/?]/)[0]!) && f.in(address) !== null);
+    // A part of a page left out whole is out with it.
+    return out.has(key) || out.has(keyOf(address.split("#")[0]!)!) || folders.some((f) => f.hosts.has(key.split(/[/?#]/)[0]!) && f.in(address) !== null);
   };
 }
 

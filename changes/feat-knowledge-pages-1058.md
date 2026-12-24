@@ -16,8 +16,10 @@
   it are no longer given back to the model. It holds through every sync, when the page's text changes, when its address is
   written in another way (a last slash, `index.html`), and when it moves to another address of its source with the same
   title and text. *Use again* puts it back with its current text. The same address in other sources follows, where the
-  person may change them, and a source that reads the page for the first time later leaves it out too and says so. An
-  address with another query (`?lang=en`) is another page. The audit log says who and which.
+  person may change them, and a source that reads the page for the first time later leaves it out too and says so: every
+  one, or those of their sites when it was left out by a person limited to some. An address with another query
+  (`?lang=en`) is another page, and so is each part of a page an API gives its items (`/faq#rates`). The audit log says who
+  and which.
 - **Knowledge: a file uploaded again after it was left out stays out, and the upload says so**: *saved, not used*, with
   *Use again* beside it. API: `leftOut` in the answers of an upload and of `PUT /v1/admin/sources/{id}/documents`.
 - **Knowledge: folders of a website or sitemap source can be left out** (*Do not use a folder*). Their pages leave the

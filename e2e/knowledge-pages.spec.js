@@ -222,14 +222,14 @@ test("a page left out is out in a source added later too, which says so, and in 
       const dialog = await openDocuments(page, source);
       const fees = dialog.getByRole("row", { name: /Fees/ });
       await expect(fees.getByText("not used", { exact: true })).toBeVisible();
-      await expect(fees.getByText("The page at this address is not used in another source either.")).toBeVisible();
+      await expect(fees.getByText("The page at this address was already left out of the answers.")).toBeVisible();
       // Which other pages it does not hold for is one tap away.
       await expect(dialog.getByText(/such as \?lang=en/)).toBeHidden();
       await dialog.locator(".help-block.sp-count").getByRole("button").click();
       await expect(dialog.getByText(/such as \?lang=en/)).toBeVisible();
       await expectAccessible(page, { include: "dialog[open]" });
       await fees.getByRole("button", { name: /^Read/ }).click();
-      await expect(dialog.getByText("The answers do not use it. Its text stays up to date. The page at this address is not used in another source either.")).toBeVisible();
+      await expect(dialog.getByText("The answers do not use it. Its text stays up to date. The page at this address was already left out of the answers.")).toBeVisible();
       await dialog.getByRole("button", { name: "All documents" }).press("Escape");
       await expect(dialog).toHaveCount(0);
     });

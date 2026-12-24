@@ -31,7 +31,7 @@ const targetName = (e, names) => {
   return typeof name === "string" && name.trim() ? name : null;
 };
 /** Which page or folder of a source was left out of the answers or used again: the target is the source. */
-const targetPart = (e) => (/^sources\.(?:leave-out(?:-moved|-elsewhere)?|put-back)$/.test(e.action) ? (e.changes?.title ?? e.changes?.folder ?? null) : null);
+const targetPart = (e) => (/^sources\.(?:leave-out(?:-moved|-by-address)?|put-back)$/.test(e.action) ? (e.changes?.title ?? e.changes?.folder ?? null) : null);
 /** What kind of thing was changed, in a word, when it has no name. */
 const targetType = (e) => RESOURCES[e.target.type] ?? null;
 const actorName = (a) => a.name ?? (a.type === "system" ? tx("System") : (a.id ?? a.type));
