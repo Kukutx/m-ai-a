@@ -5,13 +5,13 @@ import type { Sql } from "../db/pool.js";
 import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { tokensGone } from "../platform/tokenCeiling.js";
-import { emitWebhook } from "../webhooks/webhooks.js";
+import { emitWebhook, webhookFor } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { queueEscalation } from "../inbox/escalation.js";
-import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
+import { auxAlias, helperModels, summarizeForHandoff, summaryPoints } from "./assist.js";
 import { cutAfterSteps, interruptedNote, stepsLine, type ToolLogEntry } from "./steps.js";
 import { forModel, visitorTurns } from "./visitorText.js";
-import { addressOf, handoffShown, inTeamName, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
+import { addressOf, defaultLanguage, handoffShown, inTeamName, messages as texts, ownVersion, type Language, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, movedText, recordedText, withPresence, type HoursState } from "./hours.js";
@@ -322,14 +322,14 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_resolved_by = NULL, handoff_released_at = NULL,
           handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END,
-          handoff_contact = ${contact}, team_id = ${group?.id ?? null}, handoff_transferred_at = NULL
+          handoff_contact = ${contact}, handoff_summary = NULL, team_id = ${group?.id ?? null}, handoff_transferred_at = NULL
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.released) {
       // Back in the queue from the hand-back time, as the inbox shows it; the visitor waits from now (handoff_asked_at).
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = handoff_released_at, handoff_released_at = NULL, handoff_notified_at = now(), handoff_wait_ended_at = NULL,
-          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, handoff_contact = COALESCE(${contact}, handoff_contact),
+          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, handoff_contact = COALESCE(${contact}, handoff_contact), handoff_summary = NULL,
           team_id = ${p.teamId !== undefined ? (group?.id ?? null) : tx`COALESCE(${group?.id ?? null}, team_id)`}, handoff_transferred_at = NULL
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
@@ -490,16 +490,23 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   };
   const models = deps.models.forTenant(p.tenantId);
   const aux = auxAlias(models, p.assistant.model_alias);
-  const summary = (await paused()) || (await spent().catch(() => true)) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
+  // A webhook receives it in the visitor's language, as it always did; the console shows it in its own (1.0.60). One call
+  // writes both; without a webhook only the console's is asked for.
+  const consoleLanguage = defaultLanguage();
+  const hooked = await webhookFor(sql, p.tenantId, "handoff.requested").catch(() => true);
+  const written = (await paused()) || (await spent().catch(() => true)) ? null : await summarizeForHandoff(helperModels(models, p.assistant.model_alias, aux), {
     alias: aux,
     // The team's replies are masked like the visitor's messages.
     transcript: visitorTurns(p.assistant, messages.map((m) => ({ role: m.role, content: m.cut ? interruptedNote(m.cut) : m.content, author_name: m.author_name }))),
     reason: (open.handoff_reason ?? null) && forModel(p.assistant, open.handoff_reason!),
-    language: language.language,
+    language: hooked ? language.language : consoleLanguage,
+    also: consoleLanguage,
     beforeFailover: async () => {
       if (await paused()) throw new Error("widget paused");
     },
   }).catch(() => null);
+  const summary = written?.text ?? null;
+  if (written?.also) await keepSummary(sql, open, { points: summaryPoints(written.also), lang: consoleLanguage }).catch((err: unknown) => deps.log.warn({ err }, "request summary not kept"));
 
   await emitWebhook(sql, p.tenantId, "handoff.requested", {
     // The conversation's own, as its other webhooks and the Inbox: the site may have another assistant now.
@@ -518,6 +525,15 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     ...(open.handoff_contact ? { contact: open.handoff_contact } : {}),
   }).catch((err) => deps.log.warn({ err }, "handoff webhook enqueue failed"));
   return result(open.handoff_at);
+}
+
+/** Keeps the summary with the request it is about, unless the conversation was deleted or asked for a person anew meanwhile. */
+async function keepSummary(sql: Sql, open: ConversationRow, s: { points: string[]; lang: Language }): Promise<void> {
+  if (!s.points.length) return;
+  const request = open.handoff_at!.toISOString();
+  await sql`
+    UPDATE conversations SET handoff_summary = ${sql.json({ ...s, at: new Date().toISOString(), request } as never)}
+    WHERE tenant_id = ${open.tenant_id} AND id = ${open.id} AND date_trunc('milliseconds', handoff_at) = ${request}::timestamptz`;
 }
 
 /**

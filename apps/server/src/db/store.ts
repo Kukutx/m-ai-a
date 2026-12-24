@@ -16,6 +16,7 @@ import type {
   Conversation,
   HandoffConfig,
   HandoffContactLeft,
+  HandoffSummary,
   KnowledgeDocument,
   KnowledgeSource,
   SourceSyncError,
@@ -352,6 +353,8 @@ export interface ConversationRow {
   handoff_outside_at?: Date | null;
   /** 059: what the visitor left with the leave-a-contact form for the latest request (null: none). */
   handoff_contact?: HandoffContactLeft | null;
+  /** 114: what the model wrote for the team about a request, and that request's handoff_at (see requestSummary). */
+  handoff_summary?: { points: string[]; lang: string; at: string; request: string } | null;
   /** 056: when the visitor was told the widget answers only in its languages. */
   language_note_at?: Date | null;
   /** 057: the latest request ended at the wait limit / was cancelled by the visitor, while equal to handoff_resolved_at. */
@@ -1743,10 +1746,20 @@ export const assignmentOf = (r: Pick<ConversationRow, "mode" | "assignee_id" | "
 };
 
 /**
+ * The summary of the latest request (1.0.60); null when there is none, or it is about an earlier one (a server of an
+ * earlier version, beside this one during an upgrade, starts a new request without clearing it).
+ */
+export const requestSummary = (r: Pick<ConversationRow, "handoff_at" | "handoff_summary">): HandoffSummary | null => {
+  const s = r.handoff_summary;
+  return s && s.request === isoOrNull(r.handoff_at) ? { points: s.points, lang: s.lang, at: s.at } : null;
+};
+
+/**
  * `contact`: with the person's name and address on a channel and the contact a visitor left (1.0.54), for those who may
  * reply to visitors; the others see neither.
+ * `summary`: with the request's summary (1.0.60), for one conversation; a list goes without.
  */
-export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false): AdminConversation => ({
+export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false, summary = true): AdminConversation => ({
   id: r.id,
   assistantId: r.assistant_id,
   widgetId: r.widget_id,
@@ -1762,6 +1775,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
   ...(contact && r.handoff_contact ? { handoffContact: r.handoff_contact } : {}),
+  ...(summary && requestSummary(r) ? { handoffSummary: requestSummary(r)! } : {}),
   handoffEnded: handoffEnded(r),
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffWaitedSeconds: waitedSeconds(r),
@@ -1893,7 +1907,7 @@ export async function adminListConversations(
     ${waitingOldest ? sql`ORDER BY GREATEST(c.handoff_at, c.handoff_released_at), c.id` : sql`ORDER BY c.updated_at DESC, c.id DESC`}
     LIMIT ${limit + 1}`;
   const shown = rows.slice(0, limit);
-  return { items: shown.map((r) => toAdminConversation(r, !!filter.contact)), nextCursor: rows.length > limit ? pageCursor(shown.at(-1)!) : null };
+  return { items: shown.map((r) => toAdminConversation(r, !!filter.contact, false)), nextCursor: rows.length > limit ? pageCursor(shown.at(-1)!) : null };
 }
 
 /** How many requests each inbox view holds (1.0.51), with the list's site, assistant, search and scope filters. */

@@ -83,6 +83,10 @@ export async function deleteWebhook(sql: Tx, tenantId: string, id: string): Prom
   return (await sql`DELETE FROM webhooks WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`).length > 0;
 }
 
+/** Whether an enabled webhook takes this event. */
+export const webhookFor = async (sql: Tx, tenantId: string, type: WebhookEventType): Promise<boolean> =>
+  (await sql`SELECT 1 FROM webhooks WHERE tenant_id = ${tenantId} AND enabled AND ${type} = ANY(events) LIMIT 1`).length > 0;
+
 /**
  * Queue an event for every enabled webhook subscribed to it. The payload is
  * frozen now, so retries deliver identical bytes with the same `webhook-id`
