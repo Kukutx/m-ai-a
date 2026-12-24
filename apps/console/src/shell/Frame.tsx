@@ -7,6 +7,7 @@
 import * as React from "react";
 import type { ConsoleFrameShown } from "@m-ai-a/protocol";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { consoleVersion } from "./update";
 
 export type Frame = ConsoleFrameShown;
 
@@ -124,26 +125,16 @@ export function FrameBand({ frame, name, subtitle, marks }: { frame: Frame; name
   );
 }
 
-let version: Promise<string | null> | null = null;
-/** The server's version, for the footer: read once from the public readiness check, as the classic console does. */
-export function serverVersion(): Promise<string | null> {
-  version ??= fetch("/readyz")
-    .then((r) => r.json() as Promise<{ version?: unknown }>)
-    .then((j) => (typeof j.version === "string" ? j.version : null))
-    .catch(() => null);
-  return version;
-}
-
 /**
- * The footer: the frame's text and logo, then the server's version, the vendor's legal name and "Powered by" with the
- * maker's name (the sign-in page's settings).
+ * The footer: the frame's text and logo, then the version the console was opened with, the vendor's legal name and
+ * "Powered by" with the maker's name (the sign-in page's settings).
  */
 export function FrameFooter({ frame, poweredBy }: { frame: Frame; poweredBy: string | null }) {
   const { t } = useI18n();
   const [v, setV] = React.useState<string | null>(null);
   React.useEffect(() => {
     let on = true;
-    void serverVersion().then((n) => on && setV(n));
+    void consoleVersion().then((n) => on && setV(n));
     return () => {
       on = false;
     };
