@@ -21,6 +21,12 @@ export interface MailMessage {
 /** The address of a From value («Name <address>», or a bare address). */
 export const fromAddress = (from: string): string => (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim();
 
+/** The name of a From value («Name <address>»), without its quotes; "" for a bare address. */
+const fromName = (from: string): string => {
+  const name = (/^(.*)<[^<>]+>\s*$/s.exec(from)?.[1] ?? "").trim();
+  return /^".*"$/s.test(name) ? name.slice(1, -1).replace(/\\(.)/gs, "$1") : name;
+};
+
 /** A sender's name on one line (nodemailer quotes it as needed). */
 export const senderName = (name: string): string => name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 
@@ -79,10 +85,11 @@ export function createMailer(
   opts: { createTransport?: (o: Record<string, unknown>) => Transport; deadlineMs?: number } = {},
 ): Mailer {
   if (!cfg.SMTP_URL || !cfg.MAIL_FROM) return NO_MAIL;
-  const mailFrom = cfg.MAIL_FROM;
   // The address holds the password: it is never logged (nodemailer's own logger stays off).
   const smtp = transport ?? (opts.createTransport ?? createTransport)({ url: cfg.SMTP_URL, ...SMTP_TIMEOUTS });
-  const address = fromAddress(mailFrom);
+  // Name and address apart: read together, a bracket or a colon in the name can make nodemailer refuse every e-mail.
+  const address = fromAddress(cfg.MAIL_FROM);
+  const ownName = senderName(fromName(cfg.MAIL_FROM));
   const deadline = opts.deadlineMs ?? SEND_DEADLINE_MS;
   // Whether the mail server works, as last seen: by an e-mail or by a look.
   const seen = { works: true, at: -Infinity };
@@ -91,7 +98,7 @@ export function createMailer(
   return {
     configured: true,
     send: async (m) => {
-      const name = m.fromName ? senderName(m.fromName) : "";
+      const name = (m.fromName && senderName(m.fromName)) || ownName;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(Object.assign(new Error("the mail server did not answer in time"), { code: "EDEADLINE" })), deadline);
@@ -102,7 +109,7 @@ export function createMailer(
             to: m.to,
             subject: m.subject,
             text: m.text,
-            from: name ? { name, address } : mailFrom,
+            from: { name, address },
             ...(m.replyTo ? { replyTo: m.replyTo } : {}),
           }),
           late,
@@ -152,17 +159,22 @@ const SERVER_CODES = new Set(["ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS", "ET
 
 /**
  * Why a send failed, from nodemailer's error: "address", the mail server refused this address for good (a 5xx to its
- * RCPT TO, an address it cannot take, a 5xx naming it after the message); "server", the server or the set-up failed
- * whoever the e-mail is for (cannot be reached, times out, TLS, sign-in, sender refused, DATA refused, "421 closing");
+ * RCPT TO, a 5xx naming it after the message) or nodemailer did before sending (malformed: `rejectedErrors` lists it);
+ * "server", the server or the set-up failed whoever the e-mail is for (cannot be reached, times out, TLS, sign-in, sender
+ * refused by the server or by nodemailer, DATA refused, "421 closing");
  * "other", anything else (a 4xx to the address, the message refused without naming it, an unknown error).
  */
 export type SendFailure = "address" | "server" | "other";
 export function sendFailure(err: unknown, to: string): SendFailure {
-  const e = (err ?? {}) as { code?: unknown; command?: unknown; responseCode?: unknown; response?: unknown; message?: unknown };
+  const e = (err ?? {}) as { code?: unknown; command?: unknown; responseCode?: unknown; response?: unknown; message?: unknown; rejectedErrors?: unknown };
   const code = typeof e.responseCode === "number" ? e.responseCode : 0;
   const named = typeof e.response === "string" && e.response.toLowerCase().includes(to.toLowerCase());
   if (e.code === "EENVELOPE" && e.command === "RCPT TO") return code === 421 ? "server" : code >= 500 ? "address" : "other";
-  if (e.code === "EENVELOPE" && e.command === "API") return typeof e.message === "string" && e.message.startsWith("Invalid recipient") ? "address" : "other";
+  if (e.code === "EENVELOPE" && e.command === "API") {
+    const message = typeof e.message === "string" ? e.message : "";
+    if (message.startsWith("Invalid sender")) return "server";
+    return message.startsWith("Invalid recipient") || (Array.isArray(e.rejectedErrors) && e.rejectedErrors.length > 0) ? "address" : "other";
+  }
   if (code >= 500 && named) return "address";
   if (typeof e.code === "string" && SERVER_CODES.has(e.code)) return "server";
   if (e.code === "EENVELOPE" && (e.command === "MAIL FROM" || e.command === "DATA")) return "server";

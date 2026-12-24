@@ -5,12 +5,12 @@
  */
 import { createTransport } from "nodemailer";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMailer, mailOutcome, mailWorks, SMTP_TIMEOUTS, WORKS_HOLDS_MS, type MailMessage } from "../src/lib/mail.js";
+import { createMailer, mailOutcome, mailWorks, sendFailure, sendOrError, SMTP_TIMEOUTS, WORKS_HOLDS_MS, type MailMessage } from "../src/lib/mail.js";
 
 const MAIL_FROM = "Assistant console <no-reply@example.com>";
 
 /** The raw messages the mailer hands over, headers unfolded. */
-function capture() {
+function capture(from = MAIL_FROM) {
   const stream = createTransport({ streamTransport: true, buffer: true, newline: "unix" });
   const raw: string[] = [];
   const transport = {
@@ -20,7 +20,7 @@ function capture() {
       return info;
     },
   };
-  const mailer = createMailer({ SMTP_URL: "smtp://mail.example.com:25", MAIL_FROM }, transport as never);
+  const mailer = createMailer({ SMTP_URL: "smtp://mail.example.com:25", MAIL_FROM: from }, transport as never);
   const header = (i: number, name: string) => new RegExp(`^${name}: (.*)$`, "mi").exec(raw[i]!.split("\n\n")[0]!)?.[1] ?? null;
   return { mailer, raw, header };
 }
@@ -91,6 +91,43 @@ describe("createMailer", () => {
     expect(header(0, "From")).toBe('"Ufficio Bcc: someone@example.net" <no-reply@example.com>');
     expect(header(0, "Bcc")).toBeNull();
     expect(raw[0]).not.toMatch(/^Bcc:/m);
+  });
+
+  it.each([
+    ["Console: test (staging <no-reply@example.com>", "Console: test (staging"],
+    ["[Test] Console <no-reply@example.com>", "[Test] Console"],
+    ['"Offices, front desk" <no-reply@example.com>', "Offices, front desk"],
+    ['"The \\"new\\" desk" <no-reply@example.com>', 'The "new" desk'],
+    ["no-reply@example.com", ""],
+  ])("sends from MAIL_FROM whatever its name holds: %s", async (from, name) => {
+    const { mailer, header } = capture(from);
+    await mailer.send(base);
+    const said = header(0, "From")!;
+    expect(/<?([^<>\s]+)>?$/.exec(said)?.[1]).toBe("no-reply@example.com");
+    const shown = said.replace(/\s*<[^<>]+>$/, "");
+    expect(name ? shown.replace(/^"(.*)"$/, "$1").replace(/\\(.)/g, "$1") : shown).toBe(name || "no-reply@example.com");
+  });
+
+  // Each was repaired by nodemailer 10 or sent as it was; 11 sends none of them, and reaches no mail server for it.
+  it.each(["anna@example.org@example.net", "anna@exam ple.org", "anna@example.org bruno@example.net", '"anna@example.org"', "anna"])(
+    "refuses an address that is not one, for that person only: %s",
+    async (to) => {
+      const { mailer, raw } = capture();
+      const warned: unknown[] = [];
+      const err = await sendOrError(mailer, { warn: (o: unknown) => void warned.push(o) } as never, "test", { ...base, to });
+      expect(err).toMatchObject({ code: "EENVELOPE" });
+      expect([sendFailure(err, to), mailOutcome(err), mailWorks(mailer), warned.length]).toEqual(["address", "refused", true, 1]);
+      expect(raw).toEqual([]);
+      // The next person's e-mail goes.
+      await mailer.send(base);
+      expect(raw).toHaveLength(1);
+    },
+  );
+
+  it("counts a sender that is no address as the set-up failing, whoever the e-mail is for", async () => {
+    const { mailer } = capture("Console <no(reply@example.com>");
+    const err = await mailer.send(base).then(() => null, (e: unknown) => e);
+    expect([sendFailure(err, base.to), mailOutcome(err), mailWorks(mailer)]).toEqual(["server", "refused", false]);
   });
 
   it("sends nothing without SMTP_URL", async () => {

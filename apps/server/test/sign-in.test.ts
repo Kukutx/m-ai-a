@@ -5,10 +5,12 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorCode } from "@m-ai-a/protocol";
+import { createTransport } from "nodemailer";
 import { ApiError } from "../src/lib/errors.js";
 import { sha256 } from "../src/lib/crypto.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { createTenant } from "../src/db/store.js";
+import { createMailer } from "../src/lib/mail.js";
 import { HashQueue, PasswordHasher } from "../src/auth/password.js";
 import { metrics } from "../src/lib/metrics.js";
 import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
@@ -998,6 +1000,20 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       const [entry] = await t.sql<{ changes: unknown }[]>`SELECT changes FROM audit_log WHERE action = 'users.password-link' AND target_id = ${u.id} ORDER BY id DESC LIMIT 1`;
       expect(entry!.changes).toEqual({ purpose: "invite" });
       secrets.add(kept.body.url).add(failed.body.url);
+    });
+
+    it("hands the link to the admin when the person's address, as single sign-on gave it, is not one", async () => {
+      const u = await t.user("editor");
+      await t.sql`UPDATE console_users SET email = ${`${u.id}@example.org@example.net`} WHERE id = ${u.id}`;
+      const real = createMailer({ SMTP_URL: "smtp://mail.example.com:25", MAIL_FROM: "Console <no-reply@example.com>" }, createTransport({ streamTransport: true, buffer: true }) as never);
+      const send = vi.spyOn(t.mail, "send").mockImplementation((m) => real.send(m));
+      try {
+        const r = await t.admin("POST", `/users/${u.id}/password-link`, { purpose: "invite" });
+        expect([r.status, r.body.sent, typeof r.body.url, send.mock.calls.length]).toEqual([200, false, "string", 1]);
+        secrets.add(r.body.url);
+      } finally {
+        send.mockRestore();
+      }
     });
 
     it("gives a reset link only to someone with a password, and only by whoever manages them", async () => {

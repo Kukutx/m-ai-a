@@ -151,8 +151,8 @@ importers:
         specifier: ^9.0.22
         version: 9.0.22(patch_hash=e802fa1235b3ced56e835bfda7bddc770b3a33b76bf509c9a347d5f5073931d5)
       nodemailer:
-        specifier: ^10.6.4
-        version: 10.6.4
+        specifier: ^11.1.0
+        version: 11.1.0
       otpauth:
         specifier: ^9.6.0
         version: 9.6.0
@@ -2600,8 +2600,8 @@ packages:
     resolution: {integrity: sha512-d5F42lBs2joQkGNrIMVwWvM9wfSqvU/a3Lg+1GJMbNhflgOE6riYjwjkfCyNzNpvblWPeLIUn5Z78Rx6mAGXBg==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.4:
-    resolution: {integrity: sha512-uyC6SAynzDI8ANWhtOHb0crABGYgcCGXDLaavYYIH/NqL8upzRfAL/SW8LXPPx93JVFAqKMV6TFTPTc1HfRvxQ==}
+  nodemailer@11.1.0:
+    resolution: {integrity: sha512-Bg69Z1Pb+k6fYoeoyJsNLmRWflW+sINpDq8+Ad5QDyEOT32qk/NpH6elDIqkrcEe7PHLrlRN+RJZp6z0nDFN0w==}
     engines: {node: '>=20.0.0'}
 
   nth-check@3.0.1:
@@ -5240,7 +5240,7 @@ snapshots:
 
   node-releases@2.0.69: {}
 
-  nodemailer@10.6.4: {}
+  nodemailer@11.1.0: {}
 
   nth-check@3.0.1:
     dependencies:

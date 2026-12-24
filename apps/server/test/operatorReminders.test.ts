@@ -33,6 +33,7 @@ const SERVER_FAILURES = [
   smtpError("Invalid greeting", { code: "EPROTOCOL", command: "CONN", responseCode: 554, response: "554 5.3.2 Service unavailable" }),
   smtpError("Mail command failed: 553 5.7.1 Sender address rejected", { code: "EENVELOPE", command: "MAIL FROM", responseCode: 553, response: "553 5.7.1 <noreply@console.example.com>: Sender address rejected" }),
   smtpError("Recipient command failed: 421 4.3.2 Service shutting down", { code: "EENVELOPE", command: "RCPT TO", responseCode: 421, response: "421 4.3.2 Service shutting down" }),
+  smtpError('Invalid sender "no(reply@example.com"', { code: "EENVELOPE", command: "API" }),
   smtpError("Data command failed: 451 4.3.0 Try again later", { code: "EENVELOPE", command: "DATA", responseCode: 451, response: "451 4.3.0 Try again later" }),
 ];
 /** Neither: the address refused for now, the message refused without naming it, an unknown error. */
@@ -52,6 +53,9 @@ describe("why a send failed (lib/mail.ts sendFailure)", () => {
   it("the address refused for good, or one the server cannot take", () => {
     expect(sendFailure(addressRefused(to), to)).toBe("address");
     expect(sendFailure(smtpError('Invalid recipient "a\\nb"', { code: "EENVELOPE", command: "API" }), to)).toBe("address");
+    // Every recipient malformed: nodemailer 11 names them only in rejectedErrors.
+    const malformed = { rejected: ["a@b@c"], rejectedErrors: [smtpError('Invalid recipient "a@b@c"', { code: "EENVELOPE", command: "API" })] };
+    expect(sendFailure(smtpError("Can't send mail - none of the recipients is a valid address", { code: "EENVELOPE", command: "API", ...malformed }), to)).toBe("address");
     // Refused after the message, naming the address in another case (some relays check recipients only then).
     expect(sendFailure(smtpError("Message failed: 550 5.1.1", { code: "EMESSAGE", command: "DATA", responseCode: 550, response: "550 5.1.1 <anna@shop.example>: user unknown" }), to)).toBe("address");
   });

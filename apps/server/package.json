@@ -37,7 +37,7 @@
     "jose": "^6.3.0",
     "mammoth": "1.13.1",
     "node-html-parser": "^9.0.22",
-    "nodemailer": "^10.6.4",
+    "nodemailer": "^11.1.0",
     "otpauth": "^9.6.0",
     "pino": "^10.0.0",
     "postgres": "^4.2.0",
