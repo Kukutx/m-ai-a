@@ -51,6 +51,8 @@
 - **New console: after signing in again over a page, the tab has the page's title and colours again.**
 - **Signing out of the classic console reaches the new console's open tabs at once.**
 - **`PUBLIC_BASE_URL` written with `HTTPS://` counts as https** for the session's cookie, single sign-on and web push.
+- **New console: «Continue» after the recovery codes says why it cannot go on** when the server does not answer, and can be
+  pressed again. It said nothing, as did the page with how many codes are left.
 - **«Wait one minute»** where the sign-in said «1 minutes».
 
 ## Per i clienti

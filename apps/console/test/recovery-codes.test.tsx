@@ -182,6 +182,20 @@ describe("the recovery codes of a sign-in", () => {
     expect(shown()).toEqual(CODES);
   });
 
+  it("stay when the server cannot be asked who this is: the page says why, and Continue goes on once it can", async () => {
+    const { b } = await atTheCodes();
+    b.offline = true;
+    await goOn();
+    expect(screen.getByRole("alert").textContent).not.toBe("");
+    expect(shown()).toEqual(CODES);
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Continue" });
+    expect([button.disabled, document.activeElement]).toEqual([false, button]);
+    b.offline = false;
+    fireEvent.click(button);
+    await settle();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(ME.A.name);
+  });
+
   it("count as something not saved until they are said to be saved, and lead to the console then", async () => {
     await atTheCodes();
     expect(hasUnsavedChanges()).toBe(true);

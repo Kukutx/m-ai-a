@@ -596,6 +596,17 @@ describe("an answer that comes late", () => {
     expect(endedSessions()).toEqual([SESSION.id]);
   });
 
+  it("the page that says how many recovery codes are left says why it cannot go on, and goes on when pressed again", async () => {
+    let up = false;
+    await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION, recoveryCodesLeft: 3 }), "/v1/admin/me": () => (up ? refused(401, "session_ended") : json({}, 500)) });
+    await press("Continue");
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
+    expect(endedSessions()).toEqual([]);
+    up = true;
+    await press("Continue");
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+
   it("over the page that says how many recovery codes are left, a session that is over leads back to the sign-in", async () => {
     await toCodeStep({ "/auth/second-factor": () => json({ next: "done", session: SESSION, recoveryCodesLeft: 3 }), "/v1/admin/me": () => refused(401, "session_ended") });
     await press("Continue");

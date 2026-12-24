@@ -301,7 +301,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     case "codes":
       return <RecoveryCodesView codes={step.codes} onDone={() => enterAfterCodes(step.answer)} />;
     case "codes-left":
-      return <CodesLeftStep left={step.left} onContinue={() => void enterAfterCodes(step.answer)} />;
+      return <CodesLeftStep left={step.left} onContinue={() => enterAfterCodes(step.answer)} />;
   }
 }
 

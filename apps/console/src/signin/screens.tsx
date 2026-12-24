@@ -19,6 +19,7 @@ import { Clock, Info } from "lucide-react";
 import { UpdateLine } from "../shell/UpdateLine";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
+import { GoOn } from "./GoOn";
 import { KeyIcon } from "./icons";
 import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, SignInForm, StartAgain, passwordChecks } from "./parts";
 
@@ -678,16 +679,14 @@ export function LinkInvalidStep({ forgotPassword, onNew, onBack }: { forgotPassw
 }
 
 /** After a recovery code: how many are left, and where to make new ones. */
-export function CodesLeftStep({ left, onContinue }: { left: number; onContinue: () => void }) {
+export function CodesLeftStep({ left, onContinue }: { left: number; onContinue: () => Promise<void> | void }) {
   const { t } = useI18n();
   return (
     <AuthLayout title={t("You used a recovery code")}>
       <div className="flex flex-col gap-4">
         <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", left)}</p>
         <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
-        <Button wrap variant="flat" size="xl" className="w-full" onClick={onContinue}>
-          {t("Continue")}
-        </Button>
+        <GoOn onGo={onContinue} />
       </div>
     </AuthLayout>
   );
