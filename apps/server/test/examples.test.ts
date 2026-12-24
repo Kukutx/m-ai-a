@@ -594,6 +594,10 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       release();
       await Promise.all([other, noting]);
       expect(await kinds()).toEqual([]);
+      // Written of the widget alone, it holds for what answers there, also once nothing else shows it.
+      await a.sql`DELETE FROM conversations`;
+      await a.sql`DELETE FROM usage_ledger`;
+      expect(await kinds()).toEqual([]);
     }, 60_000);
 
     it("a list written by hand, or by no version of this server, is no reason to fail or to delete", async () => {
