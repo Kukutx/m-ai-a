@@ -469,6 +469,30 @@ for (const [width, height] of [
     expect(column.filter((c) => c.lines > 1), JSON.stringify(column)).toEqual([]);
   });
 
+test("950 px, text at 125 %: who may use a widget leaves the address beside it its room", async ({ page }) => {
+  // One with a long name and a long address among others with short ones.
+  const long = { name: "Sportello telematico dell'edilizia privata e delle attività produttive", allowedOrigins: ["https://sportello-telematico.comune.example.org", "https://www.example.org"], access: "everyone" };
+  await answered(page, /\/v1\/admin\/widgets$/, (all) => [all[0], { ...all[0], id: "wgt_room_long", ...long }, { ...all[0], id: "wgt_room_none", name: "Biblioteca", allowedOrigins: [], access: "signed-in" }]);
+  await page.addInitScript(wordsIn);
+  await open(page, "/console/widgets", { width: 950, height: 700, text: 1.25 });
+  const row = page.getByRole("table").getByRole("row").filter({ hasText: long.name });
+  await expect(row).toBeVisible();
+  const said = (r) => r.locator("td").evaluateAll((all) => all.slice(0, 4).map((cell) => window.lines(cell)));
+  const lines = await said(row);
+  // The name in three lines, the address in two with «and 1 other» under it, not one more for a fixed width beside them.
+  expect([lines[0] <= 3, lines[2] <= 3, lines[3]], lines.join(", ")).toEqual([true, true, 1]);
+  const other = page.getByRole("table").getByRole("row").filter({ hasText: "Solo visitatori autenticati" });
+  expect((await said(other))[3], "not a line for every word").toBeLessThanOrEqual(2);
+});
+
+test("820 px, text at 125 %: no column leaves a table that has room for it once its names wrap", async ({ page }) => {
+  await open(page, "/console/settings", { width: 820, height: 1180, text: 1.25 });
+  const keys = page.getByRole("table", { name: "Chiavi API" });
+  await expect(keys).toBeVisible();
+  await expect(keys.getByRole("columnheader")).toHaveText(["Nome", "Ambito", "Ultimo utilizzo"]);
+  await expect(keys.locator("dl")).toHaveCount(0);
+});
+
 test("«e-mail» stands on one line at every width of a phone", async ({ page }) => {
   await open(page, "/console/settings", { width: 390, height: 844, text: 1.25 });
   for (const screen of ["forgot", "sent"]) {

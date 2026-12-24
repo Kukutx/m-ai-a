@@ -136,5 +136,5 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
         ),
     },
   ];
-  return <DataTable label={t("Operators")} rows={rows} rowKey={(o) => o.id} columns={columns} />;
+  return <DataTable label={t("Operators")} rows={rows} rowKey={(o) => o.id} columns={columns} titles />;
 }

@@ -237,6 +237,20 @@ it("is as wide as its page, also with a few short columns on a very wide screen"
   expect([el.style.getPropertyValue("--spare"), el.matches(".w-auto"), el.closest(".rounded-lg")!.matches(".w-fit")]).toEqual(["800px", false, false]);
 });
 
+it("lets a name wrap before a column leaves the table, but not a title (`titles`), which keeps the width of its first words", () => {
+  // Every part 200 px: the table fits as it comes.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1_000);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1_000);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+  const held = (titles: boolean) => {
+    render(<DataTable label="Rows" rows={ROWS} rowKey={(r) => r.id} columns={COLUMNS} titles={titles} />);
+    const width = screen.getByRole("table", { name: "Rows" }).style.getPropertyValue("--name");
+    cleanup();
+    return width;
+  };
+  expect([held(false), held(true)]).toEqual(["", "200px"]);
+});
+
 it("is as wide as its content in a narrow card (`snug`)", () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1_000);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);

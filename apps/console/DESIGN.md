@@ -322,15 +322,22 @@ each other; else each ends with its own content, and what follows them on the pa
 fill a hole.
 
 **One left edge, one width.** The words of a notice, of a list of facts, of a table's first column and of a small card
-start at the same distance from their frame (`px-4`, `sm:px-4.5`), and a table is as wide as the other parts of its page
-at every width (`DataTable`); only one in a narrow card can be as wide as its content (`snug`). The values that stand under
-a table's row start where a column of the table does, when one is near. A button that starts a line has an edge or a
-ground: a `ghost` one looks further in than the words above it. A window that asks nothing keeps no room for fields.
+start at the same distance from their frame (`px-4`, `sm:px-4.5`), and a table is as wide as the other parts of its
+page at every width (`DataTable`); only one in a narrow card can be as wide as its content (`snug`). A column goes
+under the rows only when a name wrapped down to 10rem leaves it no room; names that are titles, or have lines under
+them, keep 14rem (`titles`). The values that stand under a table's row start where a column of the table does, when one
+is near. A button that starts a line has an edge or a ground: a `ghost` one looks further in than the words above it. A
+window that asks nothing keeps no room for fields.
 
-**An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width; the
-«?» of a figure in a tile opens it over the page (`popover.tsx`, `modal={false}`), so the tile, its row and what follows
-stay where they are and can still be read and scrolled; what is said of a table's row (an update that failed) goes on a
-line of its own under the row, as wide as the row.
+**A window says which button leaves things as they are.** «Cancel» does, but where the step itself cancels something (a
+deletion, a recovery) it would say either: there it is «Close». Two buttons side by side are as tall as each other and
+their words stand on one line, with an edge or without, with `wrap` or without.
+
+**An explanation has room for its words.** The «?» of a field opens it under the field, over the field's whole width;
+the «?» of a figure in a tile opens it over the page (`popover.tsx`, `modal={false}`), so the tile, its row and what
+follows stay where they are and can still be read and scrolled. Those words stay in the page's column (`within`) and
+stand on an opaque ground, since what they cover is words too; what is said of a table's row (an update that failed)
+goes on a line of its own under the row, as wide as the row.
 
 **A date and its time** (`packages/ui/src/lib/moment.ts`) never part at the end of a line: a page writes them with
 `dateWithTime`, or `unparted` for words of its own («ieri, 23:05»). The catalogue test fails on a page that does not.

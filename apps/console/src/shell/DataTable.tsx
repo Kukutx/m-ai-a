@@ -17,6 +17,9 @@
  * GitHub's and Polaris' tables and the classic console's `fit` tables. A table is as wide as its place, as the other parts
  * of its page: the room its content leaves goes after each of its columns alike. One in a narrow card can be as wide as its
  * content (`snug`): its name and `stack` columns then wrap from 24rem.
+ *
+ * A column leaves the table only when a name wrapped down to 10rem leaves it no room. Names that are titles, or have lines
+ * under them (`titles`: Conversations, Customers), keep 14rem: at 10rem a title takes a line for every word or two.
  */
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
@@ -116,16 +119,16 @@ interface Least {
  * the room to add after each column (px; none in a `snug` table), and where the columns start, measured again when the
  * box, the rows, the columns or the fonts loaded change.
  */
-function useRoom(rows: readonly unknown[], keys: string, columns: number, most: number, snug: boolean) {
+function useRoom(rows: readonly unknown[], keys: string, columns: number, most: number, snug: boolean, titles: boolean) {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
   const [fonts, setFonts] = React.useState(0);
   const [under, setUnder] = React.useState(0);
   // null: not measured yet, each part is drawn at its own least width.
   const [least, setLeast] = React.useState<Least | null>(null);
-  // Whether the least widths hold: only once the table, drawn as it comes, breaks a word or passes its box. Then names wrap
-  // at a few words, not at every one, before a column leaves the table.
-  const [tight, setTight] = React.useState(!snug);
+  // Whether the least widths hold: with `titles` from the start, else only once the table, drawn as it comes, breaks a word
+  // or passes its box. Then names wrap at a few words, not at every one, before a column leaves the table.
+  const [tight, setTight] = React.useState(titles);
   // null: not measured yet, the table is drawn as wide as its content.
   const [spare, setSpare] = React.useState<number | null>(null);
   const [starts, setStarts] = React.useState<Starts | null>(null);
@@ -140,7 +143,7 @@ function useRoom(rows: readonly unknown[], keys: string, columns: number, most: 
     // one is not drawn anew.
     if (measured.width !== width || measured.fonts !== fonts || measured.keys !== keys || measured.columns !== columns) {
       setUnder(0);
-      setTight(!snug);
+      setTight(titles);
     }
   }
   // The box is as wide as its place on the page whatever it holds (container-type: inline-size), so what is decided here
@@ -174,9 +177,9 @@ function useRoom(rows: readonly unknown[], keys: string, columns: number, most: 
       for (const el of parts) el.style.width = "";
       // A few words a line too, where there are as many: 10rem for a name, 7rem for the others.
       setLeast({ name: Math.ceil(whole[0] ?? 0), words: longest.map((word, i) => Math.max(word, Math.min(whole[i] ?? 0, (i ? 7 : 10) * rem))) });
-    } else if (!tight) {
-      const widths = Array.from(table.querySelector("tbody tr")?.querySelectorAll<HTMLElement>(PARTS) ?? [], (el) => el.offsetWidth);
-      if (past || widths.some((width, i) => width + 1 < (least.words[i] ?? 0))) setTight(true);
+    } else if (!tight && (past || Array.from(table.querySelector("tbody tr")?.querySelectorAll<HTMLElement>(PARTS) ?? []).some((el, i) => el.offsetWidth + 1 < (least.words[i] ?? 0)))) {
+      setTight(true);
+      setSpare(null);
     } else if (under < most && past) setUnder(under + 1);
     else if (!snug && spare === null) setSpare(Math.max(0, Math.floor((frame.clientWidth - table.offsetWidth) / Math.max(1, columns - under - 1))));
     else if (under) {
@@ -193,6 +196,7 @@ export function DataTable<T>({
   rowKey,
   columns,
   snug = false,
+  titles = false,
 }: {
   label: string;
   rows: readonly T[];
@@ -200,13 +204,15 @@ export function DataTable<T>({
   columns: readonly Column<T>[];
   /** The table is as wide as its content, not as its place: for one in a narrow card. */
   snug?: boolean;
+  /** Its names are titles, or have lines under them: they keep 14rem, and a column leaves the table sooner. */
+  titles?: boolean;
 }) {
   const [first, ...rest] = columns;
   const corner = rest.filter((c) => c.corner);
   const facts = rest.filter((c) => !c.corner);
   // The first to leave the table: what is not worth a glance, then the wide ones, each from the last.
   const leaving = [...facts].reverse().sort((a, b) => Number(Boolean(a.glance || a.wide)) - Number(Boolean(b.glance || b.wide)) || Number(Boolean(b.stack)) - Number(Boolean(a.stack)));
-  const { box, under, measured, name, spare, starts } = useRoom(rows, rows.map(rowKey).join("\n"), columns.length, leaving.length, snug);
+  const { box, under, measured, name, spare, starts } = useRoom(rows, rows.map(rowKey).join("\n"), columns.length, leaving.length, snug, titles);
   if (!first) return null;
   const moved = new Set(leaving.slice(0, under));
   const beside = columns.filter((c) => !moved.has(c));

@@ -309,7 +309,7 @@ function KeysSection() {
           <LoadError title={t("The platform keys could not be loaded")} error={q.error} retry={() => void q.refetch()} />
         )
       ) : q.data.items.length ? (
-        <DataTable label={t("Platform keys")} rows={q.data.items} rowKey={(k) => k.id} columns={columns} />
+        <DataTable label={t("Platform keys")} rows={q.data.items} rowKey={(k) => k.id} columns={columns} titles />
       ) : (
         <p className="text-sm text-muted-foreground">{t("No platform keys yet.")}</p>
       )}

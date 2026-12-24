@@ -101,25 +101,25 @@ export function WidgetsPage() {
                   <TableHead>{t("Name")}</TableHead>
                   <TableHead>{t("Assistant")}</TableHead>
                   <TableHead>{t("Sites")}</TableHead>
-                  <TableHead>{t("Who can use it")}</TableHead>
+                  <TableHead className="whitespace-nowrap">{t("Who can use it")}</TableHead>
                   <TableHead>{t("Status")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {widgets.data.map((w) => (
                   <TableRow key={w.id}>
-                    <TableCell>
+                    {/* A long name asks for the room of a few words, not of its whole line: what it asks for it takes from the
+                        addresses beside it. */}
+                    <TableCell className="max-w-104">
                       <span className="font-medium">{w.name}</span>
                     </TableCell>
                     <TableCell>{assistantName(w.assistantId)}</TableCell>
                     <TableCell className="max-w-72">
                       <Sites origins={w.allowedOrigins} />
                     </TableCell>
-                    {/* Two or three words a line at least: a column of one word a line stands beside room left empty. */}
-                    <TableCell>
-                      <div className="min-w-36">
-                        <Access widget={w} />
-                      </div>
+                    {/* As wide as its words, which are few; the longer ones wrap in two, not at every word. */}
+                    <TableCell className={w.access === "signed-in" ? "min-w-32" : "whitespace-nowrap"}>
+                      <Access widget={w} />
                     </TableCell>
                     <TableCell>
                       <StatusBadge widget={w} />

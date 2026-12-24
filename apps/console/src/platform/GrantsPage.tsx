@@ -170,7 +170,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
   ];
   return (
     <div className="flex flex-col gap-3">
-      <DataTable label={t("Support access")} rows={rows} rowKey={(g) => g.id} columns={columns} />
+      <DataTable label={t("Support access")} rows={rows} rowKey={(g) => g.id} columns={columns} titles />
       {list.hasNextPage ? (
         <Button variant="outline" className="self-start" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
           {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}

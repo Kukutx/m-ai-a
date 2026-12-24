@@ -213,6 +213,7 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
   const { t } = i18n;
   return (
     <DataTable
+      titles
       label={t("Knowledge sources")}
       rows={sources}
       rowKey={(s) => s.id}

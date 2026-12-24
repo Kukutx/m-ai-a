@@ -238,8 +238,8 @@ test("390 px, text at 125 %: a source and a topic say their name, state and one 
 
 /**
  * For each table: the least room between a row's name and its first value (after the longest name), what is left inside
- * its card after it, its share of the page and the room put after each column, by how much its names are held wider than
- * the words of the longest, and how many of its rows have values under them.
+ * its card after it, its share of the page, whether its names are held wide (only where it does not fit as it comes), and
+ * how many of its rows have values under them.
  */
 const spread = (page) =>
   page.evaluate(() => {
@@ -249,21 +249,9 @@ const spread = (page) =>
       const rects = [...r.getClientRects()].filter((x) => x.width);
       return rects.length ? { left: Math.min(...rects.map((x) => x.left)), right: Math.max(...rects.map((x) => x.right)) } : null;
     };
-    // The words alone: the box of a cell is as wide as it is held.
-    const words = (el) => {
-      const rects = [];
-      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-        const r = document.createRange();
-        r.selectNodeContents(node);
-        rects.push(...[...r.getClientRects()].filter((x) => x.width));
-      }
-      return rects.length ? Math.max(...rects.map((x) => x.right)) - Math.min(...rects.map((x) => x.left)) : 0;
-    };
     return [...document.querySelectorAll("main table")]
       .filter((t) => t.checkVisibility())
       .map((table) => {
-        const names = [...table.querySelectorAll("[data-slot=row-name]")];
         let least = Infinity;
         for (const tr of table.querySelectorAll(":scope>tbody>tr")) {
           const [name, ...rest] = [...tr.children].map(edges);
@@ -277,7 +265,7 @@ const spread = (page) =>
           least,
           after: Math.round(card.getBoundingClientRect().width - table.getBoundingClientRect().width),
           share: table.getBoundingClientRect().width / card.parentElement.getBoundingClientRect().width,
-          held: Math.round((parseFloat(getComputedStyle(names[0]).minWidth) || 0) - Math.max(...names.map(words))),
+          held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0,
           under: table.querySelectorAll(":scope>tbody>tr>td[colspan] dl").length,
         };
       });
@@ -304,9 +292,9 @@ for (const [width, height] of [
         if (t.share < 0.98) wrong.push(`${id} «${t.name}»: ${Math.round(t.share * 100)} % of the width`);
         // A long title and its values read as one line: the room after it is no more than after another column.
         if (id === "conversations" && t.least > 480) wrong.push(`${id} «${t.name}»: ${t.least} px between the longest name and its first value`);
-        // Short names, all of whose values fit beside them: held no wider than their words, and nothing under the rows.
+        // Short names, all of whose values fit beside them: not held wide, and nothing under the rows.
         if (id === "conversations") continue;
-        if (t.held > 2) wrong.push(`${id} «${t.name}»: its names held ${t.held} px wider than their words, though it fits`);
+        if (t.held) wrong.push(`${id} «${t.name}»: its names held wide, though it fits`);
         if (t.under) wrong.push(`${id} «${t.name}»: values under ${t.under} of its rows, though it fits`);
       }
     }

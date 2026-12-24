@@ -262,7 +262,7 @@ export function ConversationsPage() {
         ) : (
           <>
             {shown.length ? (
-              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} />
+              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} titles />
             ) : goesOn ? null : (
               <Empty variant="outline">
                 <EmptyHeader>
