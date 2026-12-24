@@ -198,6 +198,14 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     await change("source", "PATCH", `/sources/${sources[2]!.id}`, { name: "Orari" });
     await change("a document", "PUT", `/sources/${sources[3]!.id}/documents`, { externalId: "orari", title: "Orari", content: "Aperto il lunedì." }, 2);
     expect((await list("/assistants")).find((x) => x.id === assistants[3]!.id)!.example).toBeUndefined();
+    // A page left out of the answers, and theirs also once it is used again.
+    const pages = `/sources/${sources[4]!.id}/left-out`;
+    const [page] = await a.sql<{ external_id: string }[]>`SELECT external_id FROM documents WHERE source_id = ${sources[4]!.id} ORDER BY external_id LIMIT 1`;
+    await change("a page left out", "POST", pages, { externalId: page!.external_id }, 2);
+    expect(await a.sql`SELECT 1 FROM documents WHERE source_id = ${sources[4]!.id} AND left_out IS NOT NULL`).toHaveLength(1);
+    await change("a page used again", "DELETE", `${pages}?externalId=${encodeURIComponent(page!.external_id)}`, undefined, 0);
+    expect(await a.sql`SELECT 1 FROM documents WHERE source_id = ${sources[4]!.id} AND left_out IS NOT NULL`).toHaveLength(0);
+    expect((await list("/sources")).find((x) => x.id === sources[4]!.id)!.example).toBeUndefined();
     await change("suite", "PATCH", `/evals/${suites[2]!.id}`, { name: "Le nostre domande" });
     await change("a question added", "POST", `/evals/${suites[3]!.id}/cases`, { cases: [{ question: "A che ora aprite?" }] });
     const { body: cases } = await a.admin("GET", `/evals/${suites[4]!.id}/cases`);
@@ -358,6 +366,10 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       ["a widget saved", () => a.admin("PATCH", `/widgets/${widgets[1]!.id}`, { name: "Il nostro" })],
       ["an assistant saved", () => a.admin("PATCH", `/assistants/${assistants[2]!.id}`, { greeting: "Buongiorno" })],
       ["a page added", () => a.admin("PUT", `/sources/${sources[3]!.id}/documents`, { externalId: "orari", title: "Orari", content: "Aperto il lunedì." })],
+      ["a page left out of the answers", async () => {
+        const [page] = await a.sql<{ external_id: string }[]>`SELECT external_id FROM documents WHERE source_id = ${sources[9]!.id} ORDER BY external_id LIMIT 1`;
+        expect((await a.admin("POST", `/sources/${sources[9]!.id}/left-out`, { externalId: page!.external_id })).status).toBe(200);
+      }],
       ["a question changed", () => a.admin("POST", `/evals/${suites[4]!.id}/cases`, { cases: [{ question: "A che ora aprite?" }] })],
       ["a conversation", () => chat(widgets[0]!.id, assistants[0]!.id)],
       ["a second one", async () => (second = await chat(widgets[0]!.id, assistants[0]!.id, "visitor-000000000002"))],
@@ -399,9 +411,9 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     expect(by(widgets[5]!.id)).toBeUndefined();
     expect((await remove(examples!.revision)).status).toBe(200);
     // Theirs, the one a person works on, those of an assistant that became theirs or reads their page, the one visitors use.
-    expect((await list("/widgets")).map((x) => x.id).sort()).toEqual([1, 5, 2, 3, 7].map((i) => widgets[i]!.id).sort());
+    expect((await list("/widgets")).map((x) => x.id).sort()).toEqual([1, 5, 2, 3, 7, 9].map((i) => widgets[i]!.id).sort());
     expect((await a.sql`SELECT 1 FROM conversations WHERE id = ${handed!.id}`).length).toBe(1);
-    expect((await list("/sources")).map((x) => x.id)).toEqual(expect.arrayContaining([sources[0]!.id, sources[3]!.id, sources[5]!.id]));
+    expect((await list("/sources")).map((x) => x.id)).toEqual(expect.arrayContaining([sources[0]!.id, sources[3]!.id, sources[5]!.id, sources[9]!.id]));
   }, 180_000);
 
   it("a save that waits for the removal, or that it waits for, is never lost under it", async () => {

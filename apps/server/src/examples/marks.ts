@@ -96,11 +96,13 @@ interface State {
 
 /**
  * Each item with its state now. Pausing a widget and running a suite change nothing of theirs; a widget's new identity
- * secret does, which its revision does not count, hence the time of its last save. `day` reads every conversation of a
- * widget: not for a list a person opens.
+ * secret does, which its revision does not count, hence the time of its last save; nor does a source's count its pages
+ * left out of the answers, also when used again since (its folders are no matter: only sources of a website have them).
+ * `day` reads every conversation of a widget: not for a list a person opens.
  */
 const stateSql = (sql: Tx, tenantId: string, ids: string[], { day = false } = {}) => sql<State[]>`
-  SELECT 'source' AS kind, s.id, s.name, s.revision::text AS at,
+  SELECT 'source' AS kind, s.id, s.name, s.revision::text
+    || CASE WHEN EXISTS (SELECT 1 FROM left_out_pages p WHERE p.source_id = s.id) OR EXISTS (SELECT 1 FROM used_again_pages p WHERE p.source_id = s.id) THEN ' pages' ELSE '' END AS at,
     (SELECT count(*) || ' ' || CASE WHEN count(*) > ${MOST_PAGES} THEN 'more' ELSE md5(coalesce(string_agg(d.external_id || ' ' || d.content_hash, ',' ORDER BY d.external_id COLLATE "C"), '')) END
      FROM (SELECT external_id, content_hash FROM documents WHERE source_id = s.id LIMIT ${MOST_PAGES + 1}) d) AS docs,
     '{}'::text[] AS reads,
