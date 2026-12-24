@@ -13,6 +13,7 @@ import type postgres from "postgres";
 import { DEMO_DOCS } from "../cli/demoDocs.js";
 import type { Sql } from "../db/pool.js";
 import { LANGUAGE_FILES, LANGUAGES } from "../i18n/languages/index.js";
+import { seedQuestions } from "../lib/installation.js";
 import { documentHash } from "../knowledge/ingest.js";
 import { GALLERY_ACTOR, GALLERY_SITES, sourceName, suiteName, widgetName } from "../templates/gallery.js";
 import { daysOfUse, examplesRecorded, inUse, markExamples } from "./marks.js";
@@ -92,7 +93,7 @@ async function firstSetup(tx: Tx, tenantId: string): Promise<string[]> {
     out.push(...(await untouchedSources(tx, tenantId, { source: seedNames.source, docs: Object.values(DEMO_DOCS).flat(), by: null })).map((s) => s.id));
     const assistants = await tx<{ id: string }[]>`
       SELECT a.id FROM assistants a JOIN tenants t ON t.id = a.tenant_id
-      WHERE a.tenant_id = ${tenantId} AND a.name = ${seed.assistantName} AND a.greeting = ${seed.greeting} AND a.suggestions = ${tx.json(seed.suggestions)}
+      WHERE a.tenant_id = ${tenantId} AND a.name = ${seed.assistantName} AND a.greeting = ${seed.greeting} AND a.suggestions IN (${seedQuestions(tx, lang)})
         AND a.disclaimer IS NOT DISTINCT FROM ${seed.disclaimer} AND a.instructions = '' AND a.created_at <= t.created_at + ${SETUP}::interval
         AND EXISTS (SELECT 1 FROM assistant_versions v WHERE v.assistant_id = a.id AND v.version = 1 AND v.created_by IS NULL)
         AND (a.version = 1 OR (a.version = 2 AND EXISTS (${translated(tx)})))`;

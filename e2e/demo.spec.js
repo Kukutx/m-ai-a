@@ -14,7 +14,7 @@ test("the demo page and its widget work under the page's own policy", async ({ p
   expect(policy).toContain("script-src 'self';");
   expect(policy).toContain("frame-ancestors 'none'");
   // The page's own script ran (it writes the headline), and the widget's loaded and is styled.
-  await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+  await expect(page.locator("#headline")).toHaveText("A sample page with the assistant embedded");
   const launcher = page.getByRole("button", { name: "Virtual assistant" });
   await launcher.click();
   const input = page.getByRole("textbox").last();
@@ -37,14 +37,14 @@ test("one widget's page speaks the language its chat shows, with that language's
     const en = await town.widget(request, {});
     await page.goto(`/demo?widget=${en.id}`);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+    await expect(page.locator("#headline")).toHaveText("A sample page with the assistant embedded");
     await expect(page.locator("#ask button")).toHaveText(["Ask “How do I renew my identity card?”", "Ask “When is the registry office open?”"]);
     // A widget in Italian by default whose assistant suggests questions in English only, in an English browser: page,
     // chat and questions in English, never an Italian page and chat beside English questions, nor no questions at all.
     const it = await town.widget(request, {}, { defaultLocale: "it" });
     await page.goto(`/demo?widget=${it.id}`);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+    await expect(page.locator("#headline")).toHaveText("A sample page with the assistant embedded");
     await expect(page.getByRole("button", { name: "Virtual assistant" })).toBeVisible();
     await expect(page.locator("#ask button")).toHaveText(["Ask “How do I renew my identity card?”", "Ask “When is the registry office open?”"]);
     // Italian asked for (?locale=it): page and chat in Italian, with no questions, as it has none of its own.
@@ -124,7 +124,7 @@ test("without parameters the page shows the example sites the server has, each a
   });
   // This server has no gallery (e2e/start-server.mjs): the page says how to get one.
   await page.goto("/demo");
-  await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+  await expect(page.locator("#headline")).toHaveText("A sample page with the assistant embedded");
   await expect(page.locator("#warn")).toBeVisible();
   await expect(page.locator("#gallery")).toBeHidden();
 
@@ -154,7 +154,7 @@ test("without parameters the page shows the example sites the server has, each a
   expect(await tabs.first().getAttribute("href")).toContain("gallery=education");
   // A single widget shows the generic page, gallery installed or not.
   await page.goto(`/demo?widget=${seed().widgetId}`);
-  await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+  await expect(page.locator("#headline")).toHaveText("A sample page with the assistant embedded");
   await expect(page.locator("#gallery")).toBeHidden();
   expect(await page.evaluate(() => window.violations)).toEqual([]);
 });

@@ -9,7 +9,7 @@ import type { Sql } from "../db/pool.js";
 import { demoDocs } from "../cli/demoDocs.js";
 import { updateAssistant } from "../db/store.js";
 import { keepingExamples } from "../examples/marks.js";
-import { isLanguage, LANGUAGE_FILES, LANGUAGES, type Language } from "../i18n/languages/index.js";
+import { isLanguage, LANGUAGE_FILES, LANGUAGES, type Language, type ServerLanguage } from "../i18n/languages/index.js";
 import { defaultLanguage, setDefaultLanguage } from "../i18n/messages.js";
 import { ensureVectorIndex, prepareDocument, upsertDocument, type IngestDeps } from "../knowledge/ingest.js";
 import { sourceChanged } from "../suggestions/queue.js";
@@ -85,6 +85,12 @@ export async function setUpInstallation(deps: IngestDeps, tenantId: string, inpu
   return to;
 }
 
+/** The questions the seed gives its assistant in a language, as this version or an earlier one wrote them: one list a row. */
+export function seedQuestions(tx: Tx, language: Language) {
+  const { seed, earlierSeedSuggestions = [] }: ServerLanguage = LANGUAGE_FILES[language];
+  return tx`SELECT jsonb_array_elements(${tx.json([seed.suggestions, ...earlierSeedSuggestions])})`;
+}
+
 /**
  * The seed's texts in `from`, still as written, become the same texts in `to`, each only where it is unchanged: the
  * first assistant's (a new version of it, by `by`), the demo widget's name and language, the demo source's name.
@@ -94,7 +100,7 @@ async function seedTextsIn(tx: Tx, tenantId: string, from: Language, to: Languag
   const [a, b] = [LANGUAGE_FILES[from], LANGUAGE_FILES[to]];
   const assistants = await tx<{ id: string }[]>`
     SELECT id FROM assistants
-    WHERE tenant_id = ${tenantId} AND name = ${a.seed.assistantName} AND greeting = ${a.seed.greeting} AND suggestions = ${tx.json(a.seed.suggestions)}
+    WHERE tenant_id = ${tenantId} AND name = ${a.seed.assistantName} AND greeting = ${a.seed.greeting} AND suggestions IN (${seedQuestions(tx, from)})
       AND disclaimer IS NOT DISTINCT FROM ${a.seed.disclaimer} AND coalesce(main_language, ${from}) = ${from}
     FOR NO KEY UPDATE`;
   for (const { id } of assistants)

@@ -9,8 +9,8 @@ const params = new URLSearchParams(location.search);
 // The single page's own words, per language (English for another); its colour is the chat's, else demo.html's --accent.
 const PRODUCTS = {
   en: {
-    lang: "en", brand: "Your product", kind: "Any website or app", nav: ["Docs", "Pricing", "Support"],
-    headline: "A demo page with the assistant embedded",
+    lang: "en", brand: "Sample page", kind: "Any website or app", nav: ["Docs", "Pricing", "Support"],
+    headline: "A sample page with the assistant embedded",
     lead: "This page stands in for any existing website. The chat button in the corner comes from one script tag.",
     topics: [
       { title: "One script tag", summary: "Works with any framework, CMS or static site. The UI lives in a Shadow DOM and never clashes with page styles." },
@@ -19,7 +19,7 @@ const PRODUCTS = {
     ],
   },
   it: {
-    lang: "it", brand: "Sito di esempio", kind: "Qualsiasi sito o app", nav: ["Servizi", "Notizie", "Contatti"],
+    lang: "it", brand: "Pagina di prova", kind: "Qualsiasi sito o app", nav: ["Servizi", "Notizie", "Contatti"],
     headline: "Una pagina di prova con l’assistente inserito",
     lead: "Questa pagina sta al posto di un sito esistente. Il pulsante della chat nell’angolo arriva da un solo tag script.",
     topics: [

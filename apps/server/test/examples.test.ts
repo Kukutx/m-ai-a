@@ -273,6 +273,18 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     it.each(["it", "en", "zh"] as const)("%s", async (lang) => {
       a = await installed({ env: { DEFAULT_LANGUAGE: lang } });
       expect(await offered()).toEqual(expected(lang));
+      // One chat, as whoever tries it presses them: after another question too, in the order they stand and backwards.
+      const row = (await getAssistant(a.sql, a.tenant, (await first()).assistant.id))!;
+      for (const asked of [expected(lang), expected(lang).reverse()]) {
+        const history: { role: "user" | "assistant"; content: string }[] = [];
+        const answers: [string, string | undefined][] = [];
+        for (const [question] of asked) {
+          const r = await answerOnce({ sql: a.sql, models: a.s.models, log: a.s.log }, { tenantId: a.tenant, assistant: row, question: question!, access: [], history: [...history], locale: lang });
+          answers.push([question!, r.citations[0]?.title]);
+          history.push({ role: "user", content: question! }, { role: "assistant", content: r.answer });
+        }
+        expect(answers).toEqual(asked);
+      }
     }, 60_000);
 
     it("also in the language chosen on the first run, unless somebody wrote in its source", async () => {
@@ -844,6 +856,18 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
         expect((await items()).map((x) => x.split(" ")[0]), `${seeded} ${chosen}`).toEqual(["assistant", "source", "widget"]);
       }
     }, 120_000);
+
+    it("also with its questions as an earlier version worded them, which the first run's language still replaces", async () => {
+      const { recorded } = await earlier();
+      const [before] = LANGUAGE_FILES.it.earlierSeedSuggestions;
+      expect(before).not.toEqual(LANGUAGE_FILES.it.seed.suggestions);
+      await a.sql`UPDATE assistants SET suggestions = ${a.sql.json(before!)}`;
+      await markEarlierExamples(a.sql);
+      expect(await items()).toEqual(recorded);
+      expect((await a.admin("PUT", "/settings/installation", { language: "de", organization: "Ente di esempio" })).status).toBe(200);
+      expect((await a.sql<{ suggestions: string[] }[]>`SELECT suggestions FROM assistants`)[0]!.suggestions).toEqual(LANGUAGE_FILES.de.seed.suggestions);
+      expect(await items()).toHaveLength(3);
+    }, 60_000);
 
     it("leaves alone whatever somebody touched", async () => {
       const { recorded } = await earlier(["--demo-gallery"]);

@@ -110,7 +110,7 @@ Dopo il caricamento, window.MAiA offre open(), close(), toggle(), ask(domanda), 
 ## Visitatori anonimi
 Senza alcuna configurazione i visitatori sono anonimi: ricevono risposte solo dai contenuti pubblici e la cronologia della chat resta nel loro browser.
 
-## Come funzionano gli utenti autenticati
+## Come l'assistente riconosce gli utenti autenticati
 Per riconoscere un utente autenticato, il server del sito firma un breve JSON Web Token con il segreto di identità del widget (HS256). Contiene sub (l'identificativo dell'utente, obbligatorio), exp (la scadenza, obbligatoria, al massimo entro un'ora) e, se servono, name, email e groups.
 
 Alla chat si passa una funzione che restituisce un token nuovo: MAiA.identify(async () => (await fetch("/il-mio-server/token")).text()).
