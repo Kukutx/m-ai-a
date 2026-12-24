@@ -92,6 +92,11 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "m
   // A picture on another site in the widget editor's preview (1.0.55): a document with no script, sandboxed, that loads
   // only that picture, reads no cookie and is framed only by this server's pages (previewPicture.test.ts).
   "GET /admin/preview-picture": "page",
+  // The consoles as an app on a phone's Home screen (1.0.60): the manifests, and the icon, which as an SVG is a document
+  // that runs nothing and is never framed (consoleApp.test.ts).
+  "GET /admin/app.webmanifest": "json",
+  "GET /console/app.webmanifest": "json",
+  "GET /admin/app-icon/:size": "page",
   // The MCP endpoint: JSON-RPC with an admin key in Authorization.
   "GET /mcp": "mcp",
   "POST /mcp": "mcp",

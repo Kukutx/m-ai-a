@@ -176,6 +176,7 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     given["GET /v1/admin/conversations/{id}/channel"] = `/v1/admin/conversations/${onChannel.id}/channel`;
     // The brand fonts' stylesheet (1.0.51): the folder itself is not listed.
     given["GET /admin/fonts/*"] = "/admin/fonts/fonts.css";
+    given["GET /admin/app-icon/{size}"] = "/admin/app-icon/180";
     // Nothing still running writes while the GETs are walked (no worker takes queued jobs in this test).
     for (const path of [`/eval-runs/${evalRun.id}`, `/insights/topics/${firstOfList((await t.call(token, "GET", "/insights/topics")).body)}`]) {
       for (let i = 0; ; i++) {

@@ -57,7 +57,7 @@ beforeAll(() => {
 describe("the console's bundle", () => {
   it("leaves the page two files to ask for: its retry is written in it before them, theme.js between them", () => {
     const tags = page.split("\n").filter((line) => /^<(?:link|script)/.test(line)).map((line) => /(?:href|src)="\.\/([^"]+)"/.exec(line)?.[1] ?? line);
-    expect(tags).toEqual(["icon.svg", expect.stringContaining('addEventListener("error"'), css, expect.stringContaining("m-ai-a-admin-theme"), js]);
+    expect(tags).toEqual(["icon.svg", "app.webmanifest", "app-icon/180", expect.stringContaining('addEventListener("error"'), css, expect.stringContaining("m-ai-a-admin-theme"), js]);
     // The rest of the page is the source's.
     const source = readFileSync(join(SOURCE, "index.html"), "utf8").split("\n");
     const rest = [...source.slice(0, source.indexOf("<script>")), ...source.slice(source.indexOf("</script>") + 1)].filter((line) => !/^<(?:link rel="stylesheet"|script)/.test(line));

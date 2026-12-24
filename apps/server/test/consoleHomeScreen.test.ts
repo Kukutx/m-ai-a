@@ -5,6 +5,9 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+// The pages of the console are not needed here, and some load files only a server has.
+vi.mock("../static/admin/lib/pages.js", () => ({ GROUPS: () => [], VIEWS: {} }));
+
 let lib: any;
 const SAFARI = (os: string, version: string) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${os} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Mobile/15E148 Safari/604.1`;
 const CHROME = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.54 Mobile/15E148 Safari/604.1";
