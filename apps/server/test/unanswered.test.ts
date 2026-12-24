@@ -244,7 +244,8 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
 
     const o = await overview(sql, tenantId, 7, "UTC");
     expect(o.current).toMatchObject({ conversations: 9, engaged: 9, resolved: 4, questions: 10, unanswered: 5 });
-    expect(o.attention.knowledgeGaps).toBe(5);
+    // One question was asked of both assistants: it is one gap.
+    expect(o.attention.knowledgeGaps).toBe(4);
     expect(o.daily.reduce((n, d) => n + d.resolved, 0)).toBe(4);
 
     const ins = await admin("GET", "/insights?days=7", undefined, 200);
@@ -259,7 +260,7 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
     expect(done.summary).toMatchObject({ conversations: 9, questions: 10, resolutionRate: 4 / 9 });
     const [row] = await sql`SELECT * FROM topic_reports WHERE id = ${report.id}`;
     const { questions } = await collectQuestions(sql, row as never, s.models);
-    expect(questions.filter((x) => x.unanswered).map((x) => x.text).sort()).toEqual(["How do I ask the registry office, admits?", "When are the registry results out, searchless?", "When do the registry results come out, lacking?", "When do the registry results come out, lacking?", "zqxj wvut?"]);
+    expect(questions.filter((x) => x.unanswered).map((x) => x.text).sort()).toEqual(["How do I ask the registry office, admits?", "When are the registry results out, searchless?", "When do the registry results come out, lacking?", "zqxj wvut?"]);
   }, 300_000);
 
   it("counts runs of earlier versions, and runs that did not complete, as before", async () => {

@@ -5,7 +5,10 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-vi.mock("../static/admin/lib/auth.js", () => ({ allowed: () => true }));
+// The menu's pages are not needed here, nor is the widget editor, which loads the widget's look from the built widget:
+// a browser test environment cannot resolve that.
+vi.mock("../static/admin/lib/auth.js", () => ({ allowed: () => true, isOwner: () => false, me: null }));
+vi.mock("../static/admin/views/widgets.js", () => ({ widgets: () => {}, choice: () => null, disclosure: () => null, secretBox: () => null }));
 
 let notAnswered: (r: { outcome: string; answer: string; citations: unknown[] }) => string;
 
