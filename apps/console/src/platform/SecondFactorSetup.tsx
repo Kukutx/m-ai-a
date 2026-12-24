@@ -29,8 +29,11 @@ type Step =
   /** The password cannot confirm it: the account has none, or its only second factor is a passkey. */
   | { kind: "elsewhere"; why: "no-password" | "passkey" };
 
-/** `onDone`: the app is set up, ask the platform API again. */
-export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promise<unknown> }) {
+/**
+ * `onDone`: the app is set up, ask the platform API again. `letIn`: it lets this person in already (they set the app up in
+ * another tab), so nothing is left to do here (`onLetIn`), unless a key or codes are shown.
+ */
+export function SecondFactorSetup({ me, letIn, onLetIn, onDone }: { me: Me; letIn: boolean; onLetIn: () => void; onDone: () => Promise<unknown> }) {
   const { t } = useI18n();
   const { signOut } = useSession();
   const key = useQueryKey();
@@ -38,14 +41,20 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
   const [step, setStep] = React.useState<Step>({ kind: "password" });
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<React.ReactNode>(null);
-  const run = async (work: () => Promise<void>, refused: (err: unknown) => void) => {
+  const over = letIn && (step.kind === "password" || step.kind === "elsewhere");
+  React.useEffect(() => {
+    if (over) onLetIn();
+    // Once it is over, whatever function this render was given.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [over]);
+  const run = async (work: () => Promise<void>, refused: (err: unknown) => void | Promise<void>) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
       await work();
     } catch (err) {
-      refused(err);
+      await refused(err);
     } finally {
       setBusy(false);
     }
@@ -54,9 +63,12 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
   const start = (current: string) =>
     run(
       async () => setStep({ kind: "app", setup: await api<TotpSetup>("/v1/admin/me/totp", { method: "POST", body: { current } }) }),
-      (err) => {
+      async (err) => {
         const reason = err instanceof ApiError ? err.reason : undefined;
-        if (reason === "no_password" || reason === "passwords_off") setStep({ kind: "elsewhere", why: "no-password" });
+        const proofs = err instanceof ApiError ? err.details?.methods : undefined;
+        // The server asks for a code, not for the password: the app was set up meanwhile, in another tab.
+        if (reason === "step_up" && Array.isArray(proofs) && !proofs.includes("password")) await onDone();
+        else if (reason === "no_password" || reason === "passwords_off") setStep({ kind: "elsewhere", why: "no-password" });
         else if (reason === "confirm_unavailable") setStep({ kind: "elsewhere", why: "passkey" });
         else setError(reason === "step_up" ? t("The password is wrong.") : refusal(err, t));
       },
@@ -69,10 +81,10 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
         if (recoveryCodes?.length) setStep({ kind: "codes", codes: recoveryCodes });
         else await onDone();
       },
-      (err) => {
+      async (err) => {
+        // Finished in another tab: this key no longer counts, and there may be nothing left to do.
+        if (err instanceof ApiError && err.reason === "setup_missing") return void (await onDone());
         setError(refusal(err, t));
-        // Started again in another tab: this key no longer counts.
-        if (err instanceof ApiError && err.reason === "setup_missing") setStep({ kind: "password" });
       },
     );
 

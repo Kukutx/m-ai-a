@@ -77,4 +77,39 @@ describe("tabs", () => {
     expect(en!.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tabpanel").textContent).toBe("Text");
   });
+
+  /** happy-dom lays nothing out: a row 300 wide with 700 of tabs, scrolled to `left`. */
+  const sized = (list: HTMLElement, left: number) => {
+    for (const [name, value] of Object.entries({ clientWidth: 300, scrollWidth: 700, scrollLeft: left })) Object.defineProperty(list, name, { value, configurable: true });
+    act(() => void list.dispatchEvent(new Event("scroll")));
+  };
+
+  it("stay one row: each end that hides more has an arrow, for the pointer alone", () => {
+    const { container } = render(
+      <Tabs defaultValue="it">
+        <TabsList aria-label="Languages">
+          <TabsTrigger value="it">Italiano</TabsTrigger>
+          <TabsTrigger value="en">English</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+    const list = screen.getByRole("tablist");
+    const more = () => [...container.querySelectorAll<HTMLElement>("[data-slot=tabs-more]")].map((x) => x.dataset.side);
+    expect(more()).toEqual([]);
+    sized(list, 0);
+    expect(more()).toEqual(["end"]);
+    sized(list, 200);
+    expect(more()).toEqual(["start", "end"]);
+    sized(list, 400);
+    expect(more()).toEqual(["start"]);
+    // Not read, not a stop of the keyboard, and the focus stays where it is when it is pressed.
+    const arrow = container.querySelector<HTMLElement>("[data-slot=tabs-more]")!;
+    expect(arrow.getAttribute("aria-hidden")).toBe("true");
+    expect(arrow.hasAttribute("tabindex")).toBe(false);
+    expect(fireEvent.mouseDown(arrow)).toBe(false);
+    const scrollBy = vi.spyOn(list, "scrollBy").mockImplementation(() => undefined);
+    fireEvent.click(arrow);
+    expect(scrollBy).toHaveBeenCalledWith({ left: -300 });
+    expect(screen.getAllByRole("tab")[0]!.getAttribute("aria-selected")).toBe("true");
+  });
 });

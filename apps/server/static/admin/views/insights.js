@@ -2,14 +2,16 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
+import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction, headRow, periodPick } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
+import { helpfulText } from "./overview.js";
 import { cardColumns } from "../lib/columns.js";
-import { besideTitle, filterPanel } from "../lib/filters.js";
+import { besideTitle, filterAddress, filterPanel } from "../lib/filters.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
@@ -17,14 +19,12 @@ export async function insights(main) {
   // One site or assistant (1.0.51), kept in the URL with the period.
   const f = urlFilters();
   const go = (change) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ days, site: f.site, assistant: f.assistant, ...change })) if (v) p.set(k, v);
-    location.hash = `#/insights?${p}`;
+    location.hash = filterAddress("insights", { days: String(days), site: f.site, assistant: f.assistant }, change);
   };
   const narrow = new URLSearchParams();
   if (f.site) narrow.set("widgetId", f.site);
   if (f.assistant) narrow.set("assistantId", f.assistant);
-  const [ins, src] = await Promise.all([api("GET", `/insights?days=${days}${narrow.size ? `&${narrow}` : ""}`), sources()]);
+  const [ins, src] = await Promise.all([api("GET", `/insights?days=${days}${narrow.size ? `&${narrow}` : ""}`), sources(), loadMarkdown()]);
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
@@ -43,7 +43,12 @@ export async function insights(main) {
     );
   // On a phone the two filters are behind «Filters», at the end of the title's line: the period has the row to itself.
   const selects = sourceSelects(src, f, go, { channels: true });
-  const filtersBox = h("div", { class: "filter-panel" }, ...selects);
+  const filtersBox = h(
+    "div",
+    { class: "filter-panel" },
+    ...selects,
+    f.site || f.assistant ? h("button", { class: "btn ghost panel-clear", type: "button", text: tx("Clear filters"), onclick: () => (filtersControl.cleared(), go({ site: "", assistant: "" })) }) : null,
+  );
   const filtersControl = filterPanel(filtersBox, { page: "insights", count: [f.site, f.assistant].filter(Boolean).length });
   if (selects.length) besideTitle(main, filtersControl.button);
   main.append(...present(
@@ -59,9 +64,10 @@ export async function insights(main) {
       stat(tx("Conversations"), fmtNumber(ins.conversations)),
       ins.resolution ? stat(tx("Resolved by the assistant"), rate(ins.resolution.rate)) : null,
       stat(tx("Questions"), fmtNumber(ins.questions)),
-      stat(tx("Answered from knowledge"), pct(ins.questions - ins.unanswered, ins.questions)),
-      stat(tx("Handoffs to people"), `${fmtNumber(ins.handoffs)} (${pct(ins.handoffs, ins.conversations)})`),
-      stat(tx("Satisfaction"), rate(ins.satisfaction)),
+      // The names and the figures are Overview's: what a person reads there is found here.
+      stat(tx("Questions without an answer"), pct(ins.unanswered, ins.questions)),
+      stat(tx("Handed to a person"), `${fmtNumber(ins.handoffs)} (${pct(ins.handoffs, ins.conversations)})`),
+      stat(tx("Helpful ratings"), helpfulText(ins, rate)),
       stat(tx("Positive / negative ratings"), `${fmtNumber(ins.feedbackUp)} / ${fmtNumber(ins.feedbackDown)}`),
     ),
     ins.resolution?.engaged
@@ -131,7 +137,7 @@ function quoteLists(ins, { list, question, act }) {
             "td",
             {},
             h("strong", { class: "clamp", dir: "auto", title: d.question ? maskedText(d.question).slice(0, 1000) : undefined, text: d.question ? maskedText(d.question) : tx("(question not found)") }),
-            h("div", { class: "small muted clamp", dir: "auto", text: maskedText(d.answer) }),
+            h("div", { class: "small muted clamp", dir: "auto", text: plainAnswer(maskedText(d.answer)) }),
             d.comment ? h("div", { class: "small clamp", dir: "auto", title: d.comment.slice(0, 1000), text: `“${d.comment}”` }) : null,
             h("div", { class: "small muted", text: fmtDate(d.createdAt) }),
           ),
@@ -242,8 +248,8 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        // The icon of Quality tests, where a test set lives: «+» in this page adds a suggested question.
-        allowed("config:write") ? act("evals", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        // A list with a plus, as in the new console: a bubble with a plus adds a suggested question.
+        allowed("config:write") ? act("listplus", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);
@@ -255,7 +261,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
     h("h2", { text: tx("Knowledge gaps") }),
     helpLine(
       tx("Questions your knowledge does not answer: write or fix these documents."),
-      tx("Nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these documents improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back."),
+      tx("Nothing was found, nothing could be cited, or the answer itself says that the sources do not have it. Write or fix these documents: it is what improves answers the most. A question with a verified answer saved since moves to Answered; asked again without an answer, it comes back."),
     ),
     empty,
     allDone,

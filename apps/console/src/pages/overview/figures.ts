@@ -2,7 +2,7 @@
  * The Overview's figures as data (the classic console's views/overview.js): shares, the change against the previous
  * period, and what needs a person, one line per kind of problem (plan §21 C18).
  */
-import type { CapacityAlert, McpServer, Overview, OverviewPeriod, WidgetReadiness } from "@m-ai-a/protocol";
+import type { CapacityAlert, McpServer, McpServerErrorCode, Overview, OverviewPeriod, WidgetReadiness } from "@m-ai-a/protocol";
 import type { I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { isOne } from "../../words";
@@ -18,7 +18,22 @@ export const withAnswerText = ({ t, lang }: Words, f: Formats, resolved: number,
 /** "2 of 10 questions without an answer", likewise. */
 export const unansweredText = ({ t, lang }: Words, f: Formats, unanswered: number, questions: number): string =>
   isOne(lang, questions) ? t("{0} of 1 question without an answer", f.num(unanswered)) : t("{0} of {1} questions without an answer", f.num(unanswered), f.num(questions));
-export const helpful = (p: OverviewPeriod): number | null => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
+
+type Ratings = Pick<OverviewPeriod, "feedbackUp" | "feedbackDown">;
+
+/** Fewer ratings than these are said as counts: one more or one less would move a percentage by ten points and over. */
+export const FEW_RATINGS = 10;
+const rated = (p: Ratings): number => p.feedbackUp + p.feedbackDown;
+
+/** The share of helpful ratings; null when there are too few for a share to say anything. */
+export const helpful = (p: Ratings): number | null => (rated(p) < FEW_RATINGS ? null : rate(p.feedbackUp, rated(p)));
+
+/** The ratings as a figure, the same on Overview and Insights: a share, "3 of 4" for a few, a dash for none. */
+export function helpfulText({ t }: Pick<Words, "t">, f: Formats, p: Ratings): string {
+  const share = helpful(p);
+  if (share !== null) return f.share(share, 1);
+  return rated(p) ? t("{0} of {1}", f.num(p.feedbackUp), f.num(rated(p))) : "—";
+}
 
 export interface Delta {
   /** The change itself ("+5 pts", "−20%"); null when there is nothing to compare with. */
@@ -46,12 +61,43 @@ export function delta({ t, lang }: Words, now: number | null, before: number | n
     d = Math.round(((now - before) / before) * 100);
     label = `${sign(d)}%`;
   }
+  const tone = !d || !better ? "neutral" : d * better > 0 ? "better" : "worse";
   return {
     change: label,
-    text: t("vs previous {0} days", days),
-    tone: !d || !better ? "neutral" : d * better > 0 ? "better" : "worse",
+    // Said in the words too: the badge's colour alone would not tell a rise that is good from one that is not.
+    text: tone === "better" ? t("better than the previous {0} days", days) : tone === "worse" ? t("worse than the previous {0} days", days) : t("vs previous {0} days", days),
+    tone,
     arrow: d > 0 ? "up" : d < 0 ? "down" : "level",
   };
+}
+
+/** The ratings against the previous period: no better and no worse out of a few of them, now or then. */
+export function helpfulDelta(w: Words, now: Ratings, before: Ratings, days: number): Delta {
+  const few = [now, before].some((p) => rated(p) > 0 && rated(p) < FEW_RATINGS);
+  if (few) return { change: null, text: w.t("too few ratings to compare"), tone: "neutral", arrow: null };
+  return delta(w, helpful(now), helpful(before), days, { points: true, better: 1 });
+}
+
+/** Why an MCP server does not connect, by the server's code, in the classic console's words (views/mcp.js connectProblem); without a code (an older server), what is known. */
+export function mcpProblem(t: Words["t"], code: McpServerErrorCode | null | undefined): string {
+  switch (code) {
+    case "unreachable":
+      return t("The address could not be reached: check it, and that the server there is running.");
+    case "timeout":
+      return t("The server there did not answer in time.");
+    case "http_error":
+      return t("The server there answered with an error.");
+    case "tls":
+      return t("The secure connection failed: the certificate of the server there is not valid.");
+    case "blocked_address":
+      return t("This address is on a private or local network, which this server may not call. Ask whoever manages the server to allow it.");
+    case "bad_response":
+      return t("The answer of the server there could not be read.");
+    case "secret_unreadable":
+      return t("Headers not readable: enter them again.");
+    default:
+      return t("The server could not be reached, or it did not answer as an MCP server.");
+  }
 }
 
 /** One line of "Needs attention": how many ("!" for a state nothing counts), what, where it is dealt with, and a detail for one thing. */
@@ -80,6 +126,8 @@ export interface AttentionInput {
   alerts: CapacityAlert[] | null;
   can: (perm: string) => boolean;
   days: number;
+  /** The provider's support access: what is done on a page it does not open is said as the customer's own people's. */
+  support?: boolean;
 }
 
 /** Names in a line: up to three, then how many more. */
@@ -96,7 +144,8 @@ type Pause = { at: string; by: string | null; mode: string };
 
 export function attentionLines(w: Words & { pauseText: (p: Pause) => string; channelOffText: (p: Pause) => string; day: (iso: string) => string }, f: Formats, input: AttentionInput): AttentionLine[] {
   const { t, lang } = w;
-  const { attention: a, noAccount, notReady, toApprove, alerts, can, days } = input;
+  const { attention: a, noAccount, notReady, toApprove, alerts, can, days, support } = input;
+  const theirs = (text: string) => (support ? t("For the customer's own people: {0}", text) : text);
   const reads = can("conversations:read");
   const lines: AttentionLine[] = [];
   const one = (n: number) => isOne(lang, n);
@@ -157,7 +206,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       count: "!",
       text: t("With the console closed, nobody gets alerts of new requests"),
       link: { pageId: "team" },
-      detail: t("Those who answer can turn them on from their device; or check the office e-mail in Operator hours."),
+      detail: theirs(t("Those who answer can turn them on from their device; or check the office e-mail in Operator hours.")),
     });
 
   // A source the health report explains (what it means, what to do) is not listed twice on the page.
@@ -177,6 +226,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       count: a.failedMcpServers.length,
       text: t("MCP server not reachable: {0}", names(w, a.failedMcpServers.map((s) => s.name))),
       link: { pageId: "mcp" },
+      detail: a.failedMcpServers.length === 1 ? theirs(mcpProblem(t, a.failedMcpServers[0]!.code)) : null,
       technical: a.failedMcpServers.length === 1 ? a.failedMcpServers[0]!.error : null,
     });
   // New or changed tools are off until an Owner or Admin approves them as listed now.
@@ -205,7 +255,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
             : t("AI model available until {1}: {0}", first.name, w.day(first.availableUntil))
           : t("AI models near or past their end date: {0}", names(w, expiring.map((m) => m.name))),
       link: { pageId: "models" },
-      detail: t("Connect the next model before that date, then run the quality tests."),
+      detail: theirs(t("Connect the next model before that date, then run the quality tests.")),
     });
   }
   // Paused widgets answer nobody until someone resumes them. A channel is paused while it is off: it has a page of its

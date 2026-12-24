@@ -15,6 +15,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
   useSession: () => ({ state: { status: "signed-in", me: { tenantId: "t1", type: "user", id: "u1" } }, can: () => true }),
+  useSessionIfAny: () => null,
   useQueryKey: () => (...parts: unknown[]) => ["t1", "u1", ...parts],
 }));
 const { AddToTestSetDialog } = await import("../src/pages/insights/dialogs");

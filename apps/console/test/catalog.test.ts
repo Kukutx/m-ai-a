@@ -247,6 +247,10 @@ describe("the look lives in the tokens", () => {
     expect(scan((line) => /\bfont-family\s*:|\bfontFamily\b/.test(line) || named.test(line))).toEqual([]);
   });
 
+  it("cuts no word with a hyphen of its own: a word goes whole on the next line, and only one longer than a line breaks", () => {
+    expect(scan((line) => /\bhyphens-(?:auto|\[)/.test(line))).toEqual([]);
+  });
+
   it("loads no font from Google's servers: the fonts are served from the console", () => {
     // A plain search for the hosts anywhere in a line (a pattern would read as a URL check to code scanning).
     const hosts = ["fonts.googleapis.com", "fonts.gstatic.com"];

@@ -5,8 +5,9 @@
  */
 import * as React from "react";
 import type { AdminDefaults, WidgetReadiness } from "@m-ai-a/protocol";
+import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
+import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { ProgressRing, Sparkline, TrendChart, TrendLegend } from "@m-ai-a/ui/components/chart";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@m-ai-a/ui/components/field";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
@@ -73,6 +74,17 @@ export function SharedPieces() {
           <TabsContent value="privacy">
             <p className="text-sm">TabsContent · Privacy</p>
           </TabsContent>
+        </Tabs>
+      </Group>
+      <Group title="Tabs · a row longer than its place">
+        <Tabs defaultValue="Answers">
+          <TabsList>
+            {["Overview", "People", "Websites", "Answers", "Support access", "Conversations", "Notifications", "Settings"].map((x) => (
+              <TabsTrigger key={x} value={x}>
+                {x}
+              </TabsTrigger>
+            ))}
+          </TabsList>
         </Tabs>
       </Group>
       <Charts />
@@ -142,6 +154,9 @@ function Charts() {
       <Card>
         <CardHeader>
           <CardTitle>TrendChart</CardTitle>
+          <CardAction className="row-span-1">
+            <Badge variant="neutral">CardAction</Badge>
+          </CardAction>
           <TrendLegend series={series} />
         </CardHeader>
         <CardContent>
@@ -151,7 +166,7 @@ function Charts() {
             days={DAYS}
             formatCount={(n) => n.toLocaleString(lang)}
             describe={(i) => `${DAYS[i]}: ${CONVERSATIONS[i]} conversations, ${HANDOFFS[i]} handed to a person.`}
-            tip={(i) => ({ title: DAYS[i]!, lines: [`Conversations: ${CONVERSATIONS[i]}`, `Handed to a person: ${HANDOFFS[i]}`] })}
+            tip={(i) => ({ title: DAYS[i]!, lines: [`Conversations: ${CONVERSATIONS[i]}`, `Handed to a person: ${HANDOFFS[i]}`, `Neither: ${CONVERSATIONS[i]! - HANDOFFS[i]!}`] })}
           />
         </CardContent>
       </Card>

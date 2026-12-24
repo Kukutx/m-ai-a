@@ -268,7 +268,8 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     // Anagrafe's alert went to Aldo and Olga: the escalation goes to Otto, the administrator it did not reach.
     expect(await runDue()).toEqual(["/otto"]);
     const payload = browsers.otto!.open(received[0]!.body);
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Sito main", conversationId: conv, view: "waiting", event: `reminder:${conv}:${teams.anagrafe}:${job!.payload.since}`, who: `${tenantId}:${people.otto.id}` });
+    const [r] = await sql<{ number: number }[]>`SELECT number FROM request_numbers WHERE conversation_id = ${conv}`;
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: `n. ${r!.number} · Sito main`, conversationId: conv, view: "waiting", event: `reminder:${conv}:${teams.anagrafe}:${job!.payload.since}`, who: `${tenantId}:${people.otto.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Sent once: one done counts as queued.
@@ -307,7 +308,8 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     const moved = await alertsOf(conv);
     await admin("POST", `/conversations/${conv}/transfer`, { teamId: teams.anagrafe });
     const back = await alertsOf(conv);
-    expect(back.assignment).toBe(first.assignment);
+    // Each move counts as a change of the request: a page read before it cannot close it.
+    expect(new Set([first.assignment, moved.assignment, back.assignment]).size).toBe(3);
     expect(new Set([first.name, moved.name, back.name]).size).toBe(3);
   });
 
@@ -342,16 +344,18 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     expect(back.length).toBe(3);
     expect(back[2]!.payload.teamId).toBe(teams.tributi);
     expect(back[2]!.payload.since).not.toBe(back[0]!.payload.since);
-    // The group closed since (today is a closed day, it opens at midnight UTC): nothing.
-    const today = new Date().toISOString().slice(0, 10);
+    // The group closed since: nothing. Today and tomorrow are closed days, as shortly before midnight the reminder is due tomorrow.
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const [today, tomorrow] = [day(0), day(1)];
+    const closedOn = (date: string) => ({ date, yearly: false, ranges: [], note: null });
     const allDay = [{ from: "00:00", to: "23:59" }];
     const week = { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay, sat: allDay, sun: allDay };
-    await sql`UPDATE teams SET hours = ${sql.json({ timeZone: "UTC", weekly: week, exceptions: [{ date: today, yearly: false, ranges: [], note: null }] })} WHERE id = ${teams.tributi}`;
+    await sql`UPDATE teams SET hours = ${sql.json({ timeZone: "UTC", weekly: week, exceptions: [closedOn(today), closedOn(tomorrow)] })} WHERE id = ${teams.tributi}`;
     expect(await runDue()).toEqual([]);
     // A request that comes while it is closed is due the reminder time after it opens.
     const late = await waiting(teams.anagrafe);
     await admin("POST", `/conversations/${late.conv}/transfer`, { teamId: teams.tributi });
-    const opens = (Date.parse(`${today}T00:00:00Z`) + 86_400_000 - Date.now()) / 1000;
+    const opens = (Date.parse(`${tomorrow}T00:00:00Z`) + 86_400_000 - Date.now()) / 1000;
     const [, due] = await escalations(late.conv);
     expect(due!.payload.teamId).toBe(teams.tributi);
     expect(due!.due_in).toBeGreaterThan(opens + 14 * 60);

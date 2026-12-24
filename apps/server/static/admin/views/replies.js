@@ -83,7 +83,7 @@ export function quickReplies(input, vars) {
   // What the list says when it shows none: said again to screen readers when a reply is held back.
   let said = "";
   // On a narrow reply box only the icon shows, so the actions and Send fit on one row.
-  const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: tx("Or type / at the start of the reply") }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
+  const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: `${tx("Quick replies")}\n${tx("Or type / at the start of the reply")}` }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
 
   const select = (i) => {
     at = Math.max(0, Math.min(shown.length - 1, i));
@@ -424,8 +424,8 @@ export async function replies(main) {
         ? h(
             "div",
             { class: "rp-tools row-acts" },
-            h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
-            h("button", { class: "btn", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
+            rowAction("up", tx("Move up"), { disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
+            rowAction("down", tx("Move down"), { disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
             rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             rowAction("trash", tx("Delete"), {
               danger: true,

@@ -208,7 +208,7 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     const bytes = new Uint8Array(await r.arrayBuffer());
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const [head, ...rows] = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes).slice(1).split("\r\n");
-    expect(head).toBe("conversation_id;conversation_title;conversation_started_at;widget_id;assistant_id;visitor;visitor_kind;message_id;message_at;written_by;team_member;message;status;rating;rating_comment;offered_person");
+    expect(head).toBe("conversation_id;conversation_title;conversation_started_at;widget_id;assistant_id;visitor;visitor_kind;message_id;message_at;written_by;team_member;message;status;rating;rating_comment;offered_person;request_number");
     expect(rows.at(-1)).toBe("");
     expect(rows.some((row) => row.startsWith(`"${ids.oldA}";`))).toBe(true);
     expect(rows.join("\n")).not.toContain(ids.oldB);

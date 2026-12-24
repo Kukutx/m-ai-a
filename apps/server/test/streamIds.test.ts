@@ -5,7 +5,7 @@
  * organization, and the visitor's stream still resumes from the number a widget before 1.0.55 kept, but only as one of
  * the conversation's own events an earlier version could have given (migration 102 records up to which).
  */
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -65,6 +65,14 @@ describe("stream ids", () => {
     expect(before.read("ten_a", fresh)).toBeNull();
     // Event ids stay on the current key: the same as without previous keys.
     expect(rotated.event("ten_a", 5)).toBe(ids.event("ten_a", 5));
+  });
+
+  it("a mark is the same for the same role and sites in any order, and says neither", () => {
+    const one = ids.rights("ten_a", "agent", ["wgt_1", "wgt_2"]);
+    expect(one).toMatch(/^[\w-]{22}$/);
+    expect(ids.rights("ten_a", "agent", ["wgt_2", "wgt_1"])).toBe(one);
+    const others = [ids.rights("ten_b", "agent", ["wgt_1", "wgt_2"]), ids.rights("ten_a", "viewer", ["wgt_1", "wgt_2"]), ids.rights("ten_a", "agent", ["wgt_1"]), ids.rights("ten_a", "agent", []), ids.rights("ten_a", "agent", null)];
+    expect(new Set([one, ...others]).size).toBe(6);
   });
 
   it("an event's id is the same each time, of its organization only, and no number", () => {
@@ -406,12 +414,11 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
       expect((await sql`SELECT 1 FROM instance_settings WHERE key = 'stream-numbers-until'`).length).toBe(1);
     });
 
-    it("records nothing when the start fails, and records on the next one", async () => {
+    it("records nothing when it fails, and records on the next start", async () => {
       await beforeUpgrade();
       const dir = await mkdtemp(join(tmpdir(), "stream-numbers-"));
       try {
-        await copyFile(join(MIGRATIONS_DIR, MIGRATION), join(dir, MIGRATION));
-        await writeFile(join(dir, "103_fails.sql"), "SELECT 1 / 0;\n");
+        await writeFile(join(dir, MIGRATION), `${await readFile(join(MIGRATIONS_DIR, MIGRATION), "utf8")}\nSELECT 1 / 0;\n`);
         await expect(migrate(sql, dir)).rejects.toThrow();
       } finally {
         await rm(dir, { recursive: true, force: true });
