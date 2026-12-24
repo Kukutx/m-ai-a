@@ -240,7 +240,7 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const subtitle = t("Provider console");
   return (
     <div className={`flex min-w-0 gap-2 ${compact ? "me-auto items-center" : "items-start [--words-room:calc(var(--sidebar-usual)-(--spacing(16.75)))]"}`}>
-      <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
+      <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className={`size-8.5 shrink-0 ${compact ? "narrow-bar:hidden" : ""}`} />
       <div className={`grid min-w-0 leading-tight ${compact ? "" : MENU_WORDS}`}>
         <span className={`${compact ? "truncate" : "wrap-anywhere"} font-heading text-lg font-bold text-heading`} title={name}>
           {compact ? name : <SidebarWords>{name}</SidebarWords>}
