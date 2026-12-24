@@ -7,6 +7,7 @@ import { besideTitle, filterField } from "../lib/filters.js";
 import { keepCurrent, livePart } from "../lib/live.js";
 import { pausedUntil } from "../lib/pause.js";
 import { route } from "../lib/nav.js";
+import { withZone } from "../lib/zone.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
@@ -20,8 +21,6 @@ const WHOLE_EVERY = 10 * 60_000;
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
-  // The browser's IANA zone; the server refuses UTC offsets ("+02:00"), so anything else counts as UTC.
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The zone the page counts days in (the last one loaded): the export uses it too.
   let shownZone = "UTC";
   // What the page shows is asked for from here on.
@@ -36,13 +35,9 @@ export async function overview(main) {
       api("GET", `/capacity?days=${days}&tz=${encodeURIComponent(tz)}`).catch((err) => (err.status === 404 ? null : { error: err })),
     ]);
   };
-  // A zone the server does not know (an alias, a newer one): days in UTC, as before.
-  const unknownZone = (err) => err?.status === 400 && (err.details ?? []).some((d) => d.reason === "time_zone");
   // Whether anybody gets alerts waits for this computer, while it registers for them with a new sign-in; the page does not.
   const joining = registering();
-  const [ov, usage, models, cap] = zone && /^[A-Za-z]/.test(zone) && zone !== "UTC"
-    ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
-    : await load("UTC");
+  const [ov, usage, models, cap] = await withZone(load);
   const exportFrom = { from: ov.current.from, tz: shownZone };
   // A new installation asks its language and the organization's name first, once.
   const first = await firstRunCard();

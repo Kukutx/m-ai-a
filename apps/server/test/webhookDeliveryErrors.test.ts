@@ -17,7 +17,7 @@ import { JobWorker } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
-import { deliverWebhook, deliveryError, emitWebhook, shownDeliveryError } from "../src/webhooks/webhooks.js";
+import { deliverWebhook, deliveryError, emitWebhook, shownDeliveryError, WEBHOOK_DISABLED } from "../src/webhooks/webhooks.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 /** What the receiver answers with its error: never stored or shown. */
@@ -45,6 +45,8 @@ describe.skipIf(!DB)("webhook deliveries that fail (postgres)", () => {
   let viewer: string;
   let tenantId: string;
   let worker: JobWorker;
+  /** The addresses the receiver was called at. */
+  const got: string[] = [];
   /** What the server logged (the receiver's answer goes there only). */
   const logged: string[] = [];
 
@@ -61,7 +63,20 @@ describe.skipIf(!DB)("webhook deliveries that fail (postgres)", () => {
   beforeAll(async () => {
     receiver = createServer((rq, rs) => {
       rq.resume();
-      rq.on("end", () => rs.writeHead(500, { "content-type": "text/plain" }).end(ANSWER));
+      rq.on("end", () => {
+        got.push(rq.url!);
+        if (rq.url === "/long") rs.writeHead(200, { "content-type": "text/plain" }).end("x".repeat(200_000));
+        else if (rq.url === "/long-unsaid") {
+          // No length said, as a page written while it is made.
+          rs.writeHead(200, { "content-type": "text/plain" });
+          for (let i = 0; i < 20; i++) rs.write("x".repeat(10_000));
+          rs.end();
+        } else if (rq.url === "/breaks-off") {
+          rs.writeHead(200, { "content-type": "text/plain", "content-length": "500" });
+          rs.write("x", () => rs.destroy());
+        } else if (rq.url === "/long-error") rs.writeHead(503, { "content-type": "text/plain" }).end("x".repeat(200_000));
+        else rs.writeHead(500, { "content-type": "text/plain" }).end(ANSWER);
+      });
     });
     await new Promise<void>((r) => receiver.listen(0, "127.0.0.1", r));
     url = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/hook`;
@@ -116,6 +131,53 @@ describe.skipIf(!DB)("webhook deliveries that fail (postgres)", () => {
     const old = await call(viewer, "GET", `/webhooks/${hook.id}/deliveries`);
     expect(old.body[0].lastError).toBe("HTTP 500 Internal Server Error");
     expect(old.text).not.toContain("receiver-says");
+  });
+
+  /** A webhook at this path, one event sent to it, and the delivery as the console lists it. */
+  const sent = async (path: string, before?: (id: string) => Promise<unknown>) => {
+    await sql`DELETE FROM jobs WHERE type = 'deliver_webhook'`;
+    await sql`UPDATE webhooks SET enabled = false`;
+    got.length = 0;
+    const hook = (await call(adminKey, "POST", "/webhooks", { url: url.replace("/hook", path), events: ["handoff.requested"] })).body.webhook;
+    expect(await emitWebhook(sql, tenantId, "handoff.requested", { conversationId: "conv_1" })).toBe(1);
+    await before?.(hook.id);
+    expect(await worker.tick(["deliver_webhook"])).toBe(true);
+    expect(await worker.tick(["deliver_webhook"])).toBe(false);
+    return { hook, delivery: (await call(adminKey, "GET", `/webhooks/${hook.id}/deliveries`)).body[0] };
+  };
+
+  it("counts a 2xx as received whatever the answer holds: a long one, or one that breaks off", async () => {
+    for (const path of ["/long", "/long-unsaid", "/breaks-off"]) {
+      const { hook, delivery } = await sent(path);
+      expect(delivery, path).toMatchObject({ status: "succeeded", attempts: 1, lastError: null });
+      expect(got).toEqual([path]);
+      expect((await call(adminKey, "POST", `/webhooks/${hook.id}/test`)).body, path).toMatchObject({ ok: true, status: 200 });
+    }
+    // An error with a long answer is that error.
+    expect((await sent("/long-error")).delivery).toMatchObject({ status: "queued", attempts: 1, lastError: "HTTP 503 Service Unavailable" });
+  });
+
+  it("does not send what waits for a webhook switched off since, and says so instead of «delivered»", async () => {
+    const { hook, delivery } = await sent("/hook", (id) => call(adminKey, "PATCH", `/webhooks/${id}`, { enabled: false }));
+    expect(delivery).toMatchObject({ status: "failed", attempts: 1, lastError: WEBHOOK_DISABLED });
+    // Switched on again, the next events go out; that one does not.
+    await call(adminKey, "PATCH", `/webhooks/${hook.id}`, { enabled: true });
+    expect(await worker.tick(["deliver_webhook"])).toBe(false);
+    expect(got).toEqual([]);
+  });
+
+  it("tries again for about four hours", async () => {
+    await sent("/hook");
+    let waited = 0;
+    for (let i = 0; i < 40; i++) {
+      const [j] = await sql<{ status: string; secs: number }[]>`SELECT status, extract(epoch FROM run_after - now())::float8 AS secs FROM jobs WHERE type = 'deliver_webhook'`;
+      if (j!.status === "failed") break;
+      waited += j!.secs;
+      await sql`UPDATE jobs SET run_after = now() WHERE type = 'deliver_webhook'`;
+      expect(await worker.tick(["deliver_webhook"])).toBe(true);
+    }
+    expect(waited / 3600).toBeGreaterThan(3.9);
+    expect(waited / 3600).toBeLessThan(4.5);
   });
 
   it("answers 404 for a webhook that does not exist or is another organization's, as every route naming one", async () => {
