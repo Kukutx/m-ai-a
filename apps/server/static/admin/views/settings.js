@@ -267,7 +267,7 @@ function keysCard(keys) {
               : rowAction("trash", tx("Revoke"), {
                   danger: true,
                   onclick: safely(async () => {
-                    if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
+                    if (!(await confirmAction(ask(tx("Revoke \"{0}\"? What uses this key stops working at once."), k.name), tx("Revoke")))) return;
                     await deleteItem(`/keys/${k.id}`);
                     await reload();
                     toast(tx("Key revoked."));
@@ -357,7 +357,7 @@ function eraseCard() {
         busySubmit(e, async () => {
           // Erase exactly the visitor named in the question, even if the field changes meanwhile.
           const who = subject.value.trim();
-          if (!who || !(await confirmAction(ask(tx("Erase every conversation of {0}?"), who), tx("Erase")))) return;
+          if (!who || !(await confirmAction(ask(tx("Erase every conversation of {0}? What the assistants remember about this visitor is erased too. This cannot be undone."), who), tx("Erase")))) return;
           out.replaceChildren();
           try {
             const r = await api("DELETE", `/subjects/${encodeURIComponent(who)}`);

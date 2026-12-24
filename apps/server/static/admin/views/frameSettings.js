@@ -102,8 +102,9 @@ export function frameCard(view) {
   const code = h("input", { name: "bandColor", value: fr.bandColor ?? "", maxlength: 7, spellcheck: "false", autocapitalize: "off", readonly: ro, class: "mono color-code", "aria-label": tx("Color code") });
   // Empty where no styles are computed (a test's minimal DOM): the picker then starts from black.
   const themeColour = () => globalThis.getComputedStyle?.(document.documentElement).getPropertyValue("--fill-from").trim() ?? "";
-  const picker = h("input", { type: "color", value: fr.bandColor ?? (/^#[0-9a-f]{6}$/i.test(themeColour()) ? themeColour() : "#000000"), disabled: ro, "aria-label": tx("Pick a color") });
-  const reset = h("button", { class: "btn", type: "button", text: tx("Default"), disabled: ro, onclick: () => { code.value = ""; warn(); changed(reset); } });
+  const themeHex = () => (/^#[0-9a-f]{6}$/i.test(themeColour()) ? themeColour().toLowerCase() : "#000000");
+  const picker = h("input", { type: "color", value: fr.bandColor ?? themeHex(), disabled: ro, "aria-label": tx("Pick a color") });
+  const reset = h("button", { class: "btn", type: "button", text: tx("Default"), disabled: ro, onclick: () => { code.value = ""; picker.value = themeHex(); warn(); changed(code); } });
   const warning = h("p", { class: "notice warn small", hidden: true, role: "status" });
   const hex = () => (/^#[0-9a-f]{6}$/i.test(code.value.trim()) ? code.value.trim().toLowerCase() : null);
   // What is saved: empty, the theme's colour (null); anything else as typed, so one that is not a #rrggbb is refused by

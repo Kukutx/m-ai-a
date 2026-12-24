@@ -151,7 +151,7 @@ export async function mcpServers(main) {
                             label: tx("Remove"),
                             danger: true,
                             run: safely(async () => {
-                              if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
+                              if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"? Its tools are removed from every assistant."), x.title), tx("Remove")))) return;
                               await deleteItem(`/mcp-servers/${x.id}`);
                               route();
                             }),

@@ -2,7 +2,7 @@
 // problem, C18), the health report's alerts, and the getting-started steps.
 import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { CapacityAlertCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
+import { CapacityAlertCode, McpServerErrorCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
 import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
@@ -139,6 +139,22 @@ describe("what needs a person", () => {
     expect(byKind.models).toMatchObject({ text: "AI model available until day 2026-12-31: Cloud", link: { pageId: "models" } });
     expect(byKind.tools).toMatchObject({ count: 1, text: "1 tool to approve on Tickets", link: { pageId: "mcp", query: { tools: "x1" } } });
     expect(byKind.readiness!.text).toBe("1 widget not ready (1 item to complete)");
+  });
+
+  it("says why the one MCP server does not connect, by the server's code, in words; several: their names only", () => {
+    const line = (...codes: (McpServerErrorCode | null | undefined)[]) =>
+      attentionLines(lineWords, f, {
+        attention: { ...quiet, failedMcpServers: codes.map((code, i) => ({ id: `x${i}`, name: `Desk ${i}`, error: "fetch failed", ...(code === undefined ? {} : { code }) })) },
+        notReady: [], toApprove: [], alerts: [], can: every, days: 7,
+      }).find((l) => l.kind === "mcp")!;
+    expect(line("timeout")).toMatchObject({ text: "MCP server not reachable: Desk 0", detail: "The server there did not answer in time.", technical: "fetch failed" });
+    expect(line("secret_unreadable").detail).toBe("Headers not readable: enter them again.");
+    // Every code has words of its own; without one (an older server, or not known) the general sentence.
+    const general = "The server could not be reached, or it did not answer as an MCP server.";
+    for (const none of [null, undefined]) expect(line(none).detail).toBe(general);
+    const said = McpServerErrorCode.options.map((code) => line(code).detail);
+    expect(new Set([...said, general]).size).toBe(McpServerErrorCode.options.length + 1);
+    expect(line("timeout", "tls")).toMatchObject({ detail: null, technical: null });
   });
 
   it("says that nobody would be told of a request, opening the people's page; nothing when somebody would, or when it is not said", () => {
