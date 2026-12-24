@@ -2,6 +2,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
+import { loadMarkdown, plainAnswer } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction, headRow, periodPick } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
@@ -24,7 +25,7 @@ export async function insights(main) {
   const narrow = new URLSearchParams();
   if (f.site) narrow.set("widgetId", f.site);
   if (f.assistant) narrow.set("assistantId", f.assistant);
-  const [ins, src] = await Promise.all([api("GET", `/insights?days=${days}${narrow.size ? `&${narrow}` : ""}`), sources()]);
+  const [ins, src] = await Promise.all([api("GET", `/insights?days=${days}${narrow.size ? `&${narrow}` : ""}`), sources(), loadMarkdown()]);
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
@@ -131,7 +132,7 @@ function quoteLists(ins, { list, question, act }) {
             "td",
             {},
             h("strong", { class: "clamp", dir: "auto", title: d.question ? maskedText(d.question).slice(0, 1000) : undefined, text: d.question ? maskedText(d.question) : tx("(question not found)") }),
-            h("div", { class: "small muted clamp", dir: "auto", text: maskedText(d.answer) }),
+            h("div", { class: "small muted clamp", dir: "auto", text: plainAnswer(maskedText(d.answer)) }),
             d.comment ? h("div", { class: "small clamp", dir: "auto", title: d.comment.slice(0, 1000), text: `“${d.comment}”` }) : null,
             h("div", { class: "small muted", text: fmtDate(d.createdAt) }),
           ),
@@ -242,8 +243,8 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        // The icon of Quality tests, where a test set lives: «+» in this page adds a suggested question.
-        allowed("config:write") ? act("evals", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        // A list with a plus, as in the new console: a bubble with a plus adds a suggested question.
+        allowed("config:write") ? act("listplus", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);

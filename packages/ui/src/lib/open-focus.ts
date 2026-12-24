@@ -8,6 +8,8 @@
    optional note over «Conferma»); it opens on its title, and the keyboard comes when the person taps the field (Apple's
    HIG, Gmail). A page that opens a dialog to type (a search, a new answer's question) says so with autoFocus, which
    Radix keeps. With a mouse the first field takes the focus as above.
+   A dialog taller than its screen (a phone held sideways, large text) opens at its start, its name in sight
+   (fromTheStart).
    Radix calls this only when nothing inside has the focus yet, so an autoFocus that held is kept. */
 
 const FIELDS = 'input:not([type="hidden"]), select, textarea, [role="checkbox"], [role="radio"], [role="switch"], [role="combobox"]'
@@ -51,8 +53,28 @@ export function openingFocus(box: HTMLElement): HTMLElement | null {
   return field ? openOn(box, field) : firstOf(box, FOCUSABLE)
 }
 
-function place(target: HTMLElement) {
+/**
+ * A dialog that the focus scrolled as it opened goes back to its start: it is read from its name on, a confirmation most
+ * of all. What has the focus keeps it if it is in sight from there too (a button of the footer that stays in view); else
+ * the title takes it, and the first field is one Tab away.
+ */
+function fromTheStart(box: HTMLElement) {
+  if (box.scrollTop <= 0) return
+  box.scrollTop = 0
+  const now = document.activeElement
+  if (!now || now === box || !box.contains(now)) return
+  const frame = box.getBoundingClientRect()
+  const at = now.getBoundingClientRect()
+  // The scroll padding is the room of the footer that stays in view, over the content but not over its own buttons.
+  const under = now.closest('[data-slot="dialog-footer"]') ? 0 : parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0
+  if (at.top < frame.top || at.bottom > frame.bottom - under) (titleOf(box) ?? box).focus()
+}
+
+function place(box: HTMLElement, target: HTMLElement) {
+  const opening = box.scrollTop <= 0
   target.focus()
+  if (opening) fromTheStart(box)
+  if (document.activeElement !== target) return
   if (target instanceof HTMLInputElement && /^(text|search|url|email|tel|password|number)$/.test(target.type)) target.select?.()
 }
 
@@ -64,8 +86,9 @@ function place(target: HTMLElement) {
 export function focusOnOpen(own?: (e: Event) => void, opensOn: "field" | "title" = "field") {
   return (e: Event) => {
     own?.(e)
-    if (e.defaultPrevented || !(e.currentTarget instanceof HTMLElement)) return
+    if (!(e.currentTarget instanceof HTMLElement)) return
     const box = e.currentTarget
+    if (e.defaultPrevented) return fromTheStart(box)
     // A list with a form under it (a source's documents and «add a document»): the page says it opens to read.
     if (opensOn === "title") {
       e.preventDefault()
@@ -76,7 +99,7 @@ export function focusOnOpen(own?: (e: Event) => void, opensOn: "field" | "title"
     const target = field ? openOn(box, field) : firstOf(box, FOCUSABLE)
     if (target) {
       e.preventDefault()
-      place(target)
+      place(box, target)
     }
     if (field || typeof MutationObserver === "undefined") return
     const placed = document.activeElement
@@ -85,7 +108,7 @@ export function focusOnOpen(own?: (e: Event) => void, opensOn: "field" | "title"
       if (!box.isConnected) return stop()
       if (!arrived) return
       const now = document.activeElement
-      if (now === placed || now === box || now === document.body || !now) place(openOn(box, arrived))
+      if (now === placed || now === box || now === document.body || !now) place(box, openOn(box, arrived))
       stop()
     })
     const timer = setTimeout(() => stop(), 15_000)

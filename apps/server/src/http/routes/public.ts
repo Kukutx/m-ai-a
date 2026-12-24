@@ -30,8 +30,7 @@ import { ApiError, conflictBecause, notFound, requestWaiting, signInRequired } f
 import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
-import { budgetUsedUp } from "../../lib/rateLimit.js";
-import { tokenCeilingReached } from "../../platform/tokenCeiling.js";
+import { tokensGone } from "../../platform/tokenCeiling.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { chosenLists, loadChecks, loadItems } from "../../suggestions/lists.js";
 import { param, route } from "../define.js";
@@ -71,9 +70,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
     const now = Date.now();
     const seen = budgetChecks.get(widget.id);
     if (seen && now - seen.at < BUDGET_CHECK_MS) return seen.usedUp;
-    const usedUp =
-      (await budgetUsedUp(s.sql, s.cfg.DEFAULT_DAILY_TOKEN_BUDGET, { tenantId: widget.tenant_id, widgetId: widget.id, budget: widget.daily_token_budget })) !== null ||
-      (await tokenCeilingReached(s.sql, widget.tenant_id)) !== null;
+    const usedUp = await tokensGone(s.sql, s.cfg.DEFAULT_DAILY_TOKEN_BUDGET, { tenantId: widget.tenant_id, widgetId: widget.id, budget: widget.daily_token_budget });
     if (budgetChecks.size >= 10_000) for (const [id, c] of budgetChecks) if (now - c.at >= BUDGET_CHECK_MS) budgetChecks.delete(id);
     budgetChecks.set(widget.id, { at: now, usedUp });
     return usedUp;

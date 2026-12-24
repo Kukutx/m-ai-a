@@ -384,7 +384,7 @@ describe.skipIf(!DB)("e-mail to the office (postgres)", () => {
     await holding;
     const both = Promise.all([round(mail, sql), round(mail, sql2)]);
     const stopped = async () =>
-      Number((await sql2`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO handoff_mail_sent%'`)[0]!.n);
+      Number((await sql2`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO handoff_mail_sent%'`)[0]!.n);
     for (let i = 0; i < 100 && (await stopped()) === 0; i++) await new Promise((r) => setTimeout(r, 50));
     expect(await stopped()).toBe(1);
     // The other round has had time to read the row too (and, without the row's lock, to stop at the same insert).
