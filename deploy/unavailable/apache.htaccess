@@ -1,0 +1,47 @@
+# BEGIN m-ai-a: when the service does not answer
+# For a site whose application Apache runs with Passenger (a hosting panel's "Node.js application"). Copy unavailable.html
+# and unavailable.json into the site's folder, where its .htaccess is, and add these lines at the end of that .htaccess
+# (docs/operations.md, "When the service does not answer"). They act on what Apache itself answers: every address while
+# the application is switched off (404), the host's limit of requests at once (508), Apache's own errors. What the
+# application answers, its 404 and 503 included, passes as it is, as long as PassengerErrorOverride stays off (its
+# default). Do not add FallbackResource here: it would take the application's addresses.
+ErrorDocument 404 /unavailable.html
+ErrorDocument 500 /unavailable.html
+ErrorDocument 502 /unavailable.html
+ErrorDocument 503 /unavailable.html
+ErrorDocument 504 /unavailable.html
+ErrorDocument 508 /unavailable.html
+<IfModule mod_rewrite.c>
+RewriteEngine On
+# A folder's address, "/" the first, with the application off: Apache would refuse it (403) or list its files. The page is
+# the index it looks for, with 503 where the host has mod_actions (with 200 elsewhere). With the application on Passenger
+# answers these addresses, and Apache looks for no index.
+DirectoryIndex index.html /unavailable.html
+<IfModule mod_actions.c>
+Action m-ai-a-off /m-ai-a-off virtual
+RewriteCond %{IS_SUBREQ} =true
+RewriteRule ^unavailable\.html$ - [H=m-ai-a-off,L]
+RewriteRule ^m-ai-a-off(?:/|$) - [R=503,L]
+</IfModule>
+# Someone who opens the page's own address goes to the site.
+RewriteCond %{IS_SUBREQ} !=true
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteRule ^unavailable\.html$ / [R=302,L]
+# The page is for a person: a program gets JSON.
+RewriteCond %{HTTP:Accept} !text/html [OR]
+RewriteCond %{THE_REQUEST} "^\S+ /(?:v1/|mcp[/? ]|healthz|readyz|metrics|openapi\.json|\.well-known/)"
+RewriteRule ^unavailable\.html$ /unavailable.json [END]
+</IfModule>
+<IfModule mod_headers.c>
+<FilesMatch "^unavailable\.(?:html|json)$">
+Header always set Retry-After 5
+Header always set Cache-Control no-store
+Header always set X-Robots-Tag noindex
+</FilesMatch>
+# The chat on another site may read it: it names nothing.
+<Files "unavailable.json">
+Header always set Access-Control-Allow-Origin *
+Header always set Access-Control-Expose-Headers Retry-After
+</Files>
+</IfModule>
+# END m-ai-a: when the service does not answer
