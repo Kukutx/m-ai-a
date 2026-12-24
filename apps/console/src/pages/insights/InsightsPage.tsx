@@ -68,6 +68,7 @@ export function InsightsPage() {
   });
   const go = (change: PageSearch) =>
     void navigate({ to: "/$pageId", params: { pageId: "insights" }, search: (prev: PageSearch) => cleanSearch({ ...prev, days, ...change }) });
+  const [column, setColumn] = React.useState<HTMLElement | null>(null);
   // The topics cover every site's questions: people limited to some sites are told why they do not see them.
   const someSites = state.status === "signed-in" && Boolean(state.me.widgetScope);
 
@@ -107,8 +108,8 @@ export function InsightsPage() {
         ) : insights.isError && !insights.data ? (
           <LoadError title={t("The insights could not be loaded")} error={insights.error} retry={() => void insights.refetch()} />
         ) : (
-          <div aria-busy={insights.isPlaceholderData} className={`flex flex-col gap-6 ${UPDATING}`}>
-            <Figures ins={insights.data} f={f} />
+          <div ref={setColumn} aria-busy={insights.isPlaceholderData} className={`flex flex-col gap-6 ${UPDATING}`}>
+            <Figures ins={insights.data} f={f} within={column} />
             {someSites ? <p className="text-muted-foreground">{t("The topics of the questions cover every site: people with access to every site see them.")}</p> : <Topics days={days} />}
             <Lists ins={insights.data} f={f} assistant={filters.assistant || undefined} />
           </div>
@@ -139,9 +140,10 @@ function Loading() {
 /**
  * One figure of the period: its name, the value, a ring for a share, and a line that explains it. `help`: how it is
  * counted, behind «?» after the name. It opens over the page, not in the tile: a tile is too narrow for a sentence, and
- * its row and all that follows would move. The page stays in reach beside it.
+ * its row and all that follows would move. The page stays in reach beside it. `within`: the column of the page it stays in.
  */
-function Figure({ title, value, ring, tone, detail, help }: { title: string; value: string; ring?: number | null; tone?: "attention"; detail?: string; help?: string }) {
+function Figure(props: { title: string; value: string; ring?: number | null; tone?: "attention"; detail?: string; help?: string; within?: HTMLElement | null }) {
+  const { title, value, ring, tone, detail, help, within } = props;
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
   // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
@@ -161,8 +163,9 @@ function Figure({ title, value, ring, tone, detail, help }: { title: string; val
                   <PopoverTrigger asChild>
                     <FieldHelp data-slot="field-help" label={t("More about {0}", title)} />
                   </PopoverTrigger>
-                  {/* Nothing in it to press: Tab goes back to the «?», and on from there. */}
-                  <PopoverContent align="start" aria-label={title} onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
+                  {/* Nothing in it to press: Tab goes back to the «?», and on from there. On an opaque ground: a sentence is
+                      read, and what it covers are words and figures. */}
+                  <PopoverContent align="start" within={within} aria-label={title} className="[--float-share:100%]" onKeyDown={(e) => e.key === "Tab" && setOpen(false)}>
                     <p>{help}</p>
                   </PopoverContent>
                 </Popover>
@@ -191,7 +194,7 @@ function Figure({ title, value, ring, tone, detail, help }: { title: string; val
   );
 }
 
-function Figures({ ins, f }: { ins: Insights; f: Formats }) {
+function Figures({ ins, f, within }: { ins: Insights; f: Formats; within: HTMLElement | null }) {
   const { t, lang } = useI18n();
   const pct = (r: number | null | undefined) => (r === null || r === undefined ? "—" : f.share(r, 1));
   const unanswered = rate(ins.unanswered, ins.questions);
@@ -206,6 +209,7 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
           ring={r.rate}
           // Nothing to share out: the dash says it, not «0 of 0».
           detail={r.engaged ? withAnswerText({ t, lang }, f, r.resolved, r.engaged) : undefined}
+          within={within}
           help={t("Resolved: the last question got an answer, nobody asked for a person and no answer was rated not helpful.")}
         />
       ) : null}

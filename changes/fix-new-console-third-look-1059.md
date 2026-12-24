@@ -10,7 +10,7 @@
   smaller.
 - **The new console (preview): how a figure of Insights is counted opens over the page.** The «?» opened its words inside
   the narrow figure, in six short lines, and the whole row grew. Now nothing else moves and the page still scrolls; Escape
-  or a press elsewhere closes them.
+  or a press elsewhere closes them. On a phone they keep to the page's margins.
 - **The new console (preview): in Knowledge, why an update did not go through stands under its row,** as wide as the
   table. It was squeezed in the column of the state, up to eight lines of a few words.
 - **The same figure has the same name on Overview and on Insights, in both consoles.** Insights now says **Questions without an answer** (it said **Answered from knowledge**, the other half of the same count), **Handed to a person** and **Helpful ratings** (it said **Satisfaction**), as Overview does. Under ten ratings both pages say how many were helpful («3 of 4») instead of a percentage, and Overview says they are too few to compare, not better or worse than before. The names in the API stay.

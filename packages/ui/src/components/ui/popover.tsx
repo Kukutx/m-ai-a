@@ -24,15 +24,21 @@ function PopoverContent({
   className,
   align = "end",
   sideOffset = 4,
-  collisionPadding = FLOAT.margin,
+  within,
+  collisionBoundary = within ?? undefined,
+  collisionPadding = within ? { top: FLOAT.margin, bottom: FLOAT.margin } : FLOAT.margin,
   ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+}: React.ComponentProps<typeof PopoverPrimitive.Content> & {
+  /** The page's column it stays in, from edge to edge at most, as the cards under it; without it, the window less a small margin. */
+  within?: HTMLElement | null
+}) {
   return (
     <PopoverPrimitive.Portal container={usePortalContainer()}>
       <PopoverPrimitive.Content
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
+        collisionBoundary={collisionBoundary}
         collisionPadding={collisionPadding}
         className={cn(
           "z-50 float-surface max-md:bg-popover float-in w-72 max-sm:w-(--radix-popover-content-available-width) max-w-(--radix-popover-content-available-width) rounded-lg p-3 text-sm outline-none",

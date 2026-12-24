@@ -166,6 +166,17 @@ for (const [width, height, text] of [
     });
     expect(place.inside).toBe(true);
     expect(place.lines).toBeLessThanOrEqual(5);
+    // In the page's column, as the cards under them, and on an opaque ground: nothing shows through a sentence.
+    const [said, column] = [await words.boundingBox(), await region.boundingBox()];
+    expect(said.x, "from the column's start").toBeGreaterThanOrEqual(column.x - 0.5);
+    expect(said.x + said.width, "to its end at most").toBeLessThanOrEqual(column.x + column.width + 0.5);
+    const cover = await words.evaluate((el) => {
+      const dot = document.createElement("canvas").getContext("2d");
+      dot.fillStyle = getComputedStyle(el).backgroundColor;
+      dot.fillRect(0, 0, 1, 1);
+      return dot.getImageData(0, 0, 1, 1).data[3];
+    });
+    expect(cover, "opaque").toBe(255);
     // The page is still read and scrolled beside them, and they go with their figure.
     await expect(region).toBeVisible();
     const apart = async () => Math.round((await words.boundingBox()).y - (await help.boundingBox()).y);
