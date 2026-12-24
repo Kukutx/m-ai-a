@@ -9,11 +9,11 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { telegram } from "../src/channels/adapters/telegram.js";
-import { reachFingerprint } from "../src/channels/store.js";
+import { connectionDeps, reachFingerprint, registerConnection, registerIfStale } from "../src/channels/store.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, insertAdminKey, type WidgetRow } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
@@ -356,6 +356,31 @@ describe.skipIf(!DB)("channels: what Telegram holds against what is saved", () =
       expect(setWebhooks()).toBe(before + 1);
     } finally {
       t.close();
+    }
+  });
+
+  it("sets a channel's address with one database connection, and leaves it free after a register that breaks off", async () => {
+    const t = bots();
+    const port = await t.start();
+    const one = createSql(DB!, 1);
+    try {
+      const a = await onChannel(t, port, "699000111:AAH-first-token-abcdefghijklmnopq", "one connection, first");
+      const b = await onChannel(t, port, "699000222:AAH-first-token-abcdefghijklmnopq", "one connection, second");
+      const [first, second] = await Promise.all([a.id, b.id].map(async (id) => (await sql<WidgetRow[]>`SELECT * FROM widgets WHERE id = ${id}`)[0]!));
+      const signal = AbortSignal.timeout(10_000);
+      const deps = connectionDeps(s);
+      const inTime = <T>(p: Promise<T>) => Promise.race([p, new Promise<"waits for ever">((r) => setTimeout(() => r("waits for ever"), 8_000))]);
+      // The same channel twice and another one, all at once.
+      expect(await inTime(Promise.all([first!, first!, second!].map((w) => registerConnection(one, deps, w, telegram, signal))))).toMatchObject([{ ok: true }, { ok: true }, { ok: true }]);
+      expect(await inTime(registerIfStale(one, deps, first!, signal))).toBeNull();
+      // A register that breaks off gives back both the connection and the channel's turn.
+      const broken = { ...telegram, register: () => Promise.reject(new Error("broke off")) };
+      await expect(inTime(registerConnection(one, deps, first!, broken, signal))).rejects.toThrow("broke off");
+      expect(await inTime(registerConnection(sql, deps, first!, telegram, signal))).toMatchObject({ ok: true });
+      expect(await inTime(one`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()`)).toEqual([{ n: 0 }]);
+    } finally {
+      t.close();
+      await one.end({ timeout: 1 });
     }
   });
 
