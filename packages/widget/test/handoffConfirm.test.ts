@@ -3670,12 +3670,16 @@ describe("groups to write to (1.0.55)", () => {
     ];
     for (const [line, now, event] of ways) {
       const gone = conv({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffExpiresAt: null, ...now });
+      let refused = false;
       const s: ReturnType<typeof server> = server({
         config: withTeams(),
         conversation: conv(taken()),
         messages: [question],
         route: (path, method) => {
+          // The settings, read again before the end is told, take their time.
+          if (refused && path.endsWith("/config")) return new Promise((r) => setTimeout(() => r(json(withTeams())), 200));
           if (path !== "/v1/conversations/conv_1/messages" || method !== "POST") return undefined;
+          refused = true;
           // Refused first; the event comes a moment later, or never.
           if (event) setTimeout(() => s.update(gone), 60);
           else s.state.conversation = gone;
@@ -3690,10 +3694,40 @@ describe("groups to write to (1.0.55)", () => {
       input.dispatchEvent(new Event("input"));
       w.$<HTMLButtonElement>(".ga-send")!.click();
       await until(() => s.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
-      expect(w.notices()).toContain(line);
+      // Told above the message it was written with, not under the answer to it.
+      await until(() => w.notices().includes(line));
+      const order = w.$$(".ga-system, .ga-msg-user").map((n) => n.textContent ?? "");
+      expect(order.findIndex((x) => x === line)).toBeLessThan(order.findIndex((x) => x.includes("Ci sono novità?")));
       expect(w.notices()).not.toContain(IT.backToAssistant);
       for (const handle of mounted.splice(0)) handle.destroy();
     }
+  });
+
+  it("a message that finds another person has the chat goes to them, and nobody says that the assistant is back", async () => {
+    const person = (name: string) => conv({ mode: "human", agentName: name, handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null });
+    let posts = 0;
+    const s: ReturnType<typeof server> = server({
+      config: withTeams(),
+      conversation: person("Maria Rossi"),
+      messages: [{ id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD }],
+      route: (path, method, body) => {
+        if (path !== "/v1/conversations/conv_1/messages" || method !== "POST") return undefined;
+        if (++posts > 1) return json({ id: "msg_2", conversationId: "conv_1", role: "user", content: (body as Json).content, citations: [], status: "complete", feedback: null, createdAt: iso(0) }, 201);
+        // Handed back and taken by somebody else in the same moment; neither is heard on the stream.
+        s.state.conversation = person("Luigi Bianchi");
+        return json({ error: { code: "conflict", message: "assistant mode", details: { reason: "assistant_mode" } } }, 409);
+      },
+    });
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    w.type("Ci sono novità?");
+    await until(() => posts === 2);
+    await tick();
+    expect(w.notices()).toContain(IT.agentJoined.replace("{name}", "Luigi Bianchi"));
+    expect(w.notices()).not.toContain(IT.backToAssistant);
+    expect(s.sent.some((r) => r.path === "/v1/conversations/conv_1/runs")).toBe(false);
+    expect(w.$$(".ga-msg-user").filter((n) => n.textContent!.includes("Ci sono novità?"))).toHaveLength(1);
   });
 });
 
