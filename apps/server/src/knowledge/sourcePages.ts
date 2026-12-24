@@ -75,9 +75,9 @@ export async function pageText(
   who: SourceCaller,
 ): Promise<Omit<KnowledgeDocumentText, "canChange"> | null> {
   const [d] = await sql<
-    { id: string; external_id: string; title: string; url: string | null; updated_at: Date; published_at: string | null; modified_at: string | null; left_out: LeftOutBy | null; moved_from: string | null; other_source: boolean | null }[]
+    { id: string; external_id: string; title: string; url: string | null; updated_at: Date; published_at: string | null; modified_at: string | null; left_out: LeftOutBy | null; moved_from: string | null; by_address: boolean | null }[]
   >`
-    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.published_at, d.modified_at, d.left_out, m.moved_from, m.other_source
+    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.published_at, d.modified_at, d.left_out, m.moved_from, m.by_address
     FROM documents d LEFT JOIN left_out_pages m ON m.source_id = d.source_id AND m.external_id = d.external_id
     WHERE d.tenant_id = ${tenantId} AND d.source_id = ${source.id} AND d.id = ${documentId}`;
   if (!d) return null;
@@ -96,18 +96,24 @@ export async function pageText(
     modifiedAt: d.modified_at,
     folder: d.left_out === "folder" ? inFolder(source.left_out_folders ?? [])(d.url ?? d.external_id) : null,
     movedFrom: d.moved_from,
-    otherSource: d.other_source ?? false,
+    byAddress: d.by_address ?? false,
     verifiedAnswers: await verifiedAnswersTo(sql, tenantId, d.url, who),
   };
 }
 
-/** `%…%` for ILIKE, the pattern characters taken literally. */
-const contains = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+/** The words of a search as patterns for LIKE, the pattern characters taken literally: small letters, no accents, one kind of apostrophe. */
+export const searchWords = (q: string): string[] =>
+  q.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/\s+/).filter(Boolean).map((w) => `%${w.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
+
+/** What a search of a page looks at, its title and address, written as searchWords writes the words. */
+const searched = (sql: Sql) =>
+  sql`translate(lower(regexp_replace(normalize(concat_ws(' ', p.title, p.url, p.external_id), NFD), '[\\u0300-\\u036f]', '', 'g')), '\u2018\u2019', '''''')`;
 
 /**
  * A source's pages by title, those left out that it no longer holds included (their mark waits for the page to come
- * back); one that moved is listed once, at its new address. `cited` says how often answers cite each (without it none
- * counts as cited); those cited are listed the most cited first.
+ * back); one that moved is listed once, at its new address. `q` finds those with every word of it in their title or
+ * address. `cited` says how often answers cite each (without it none counts as cited); those cited are listed the most
+ * cited first.
  */
 export async function listPages(
   sql: Sql,
@@ -116,13 +122,13 @@ export async function listPages(
   o: { show: SourcePageFilter; q?: string | undefined; limit: number; offset: number },
   cited: PagesCited | null = null,
 ): Promise<{ items: SourcePage[]; total: number; pages: number; leftOut: number }> {
-  const q = o.q?.trim();
+  const words = searchWords(o.q ?? "");
   const all = sql`
-    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.created_at, d.left_out, m.moved_from, m.other_source
+    SELECT d.id, d.external_id, d.title, d.url, d.updated_at, d.created_at, d.left_out, m.moved_from, m.by_address
     FROM documents d LEFT JOIN left_out_pages m ON m.source_id = d.source_id AND m.external_id = d.external_id
     WHERE d.tenant_id = ${tenantId} AND d.source_id = ${source.id}
     UNION ALL
-    SELECT NULL, m.external_id, m.title, m.url, NULL, NULL, 'page', m.moved_from, m.other_source
+    SELECT NULL, m.external_id, m.title, m.url, NULL, NULL, 'page', m.moved_from, m.by_address
     FROM left_out_pages m
     WHERE m.tenant_id = ${tenantId} AND m.source_id = ${source.id}
       AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.external_id = m.external_id)
@@ -138,11 +144,11 @@ export async function listPages(
   }[o.show];
   const matching = sql`
     ${shown}
-    ${q ? sql`AND (p.title ILIKE ${contains(q)} OR p.url ILIKE ${contains(q)} OR p.external_id ILIKE ${contains(q)})` : sql``}`;
+    ${words.length ? sql`AND ${searched(sql)} LIKE ALL(${words}::text[])` : sql``}`;
   const [counts] = await sql<{ total: number; pages: number; left_out: number }[]>`
     SELECT count(*) FILTER (WHERE ${matching})::int AS total, count(p.id)::int AS pages, count(*) FILTER (WHERE p.left_out IS NOT NULL)::int AS left_out FROM ${listed}`;
   const rows = await sql<
-    { id: string | null; external_id: string; title: string; url: string | null; updated_at: Date | null; created_at: Date | null; left_out: LeftOutBy | null; moved_from: string | null; other_source: boolean | null }[]
+    { id: string | null; external_id: string; title: string; url: string | null; updated_at: Date | null; created_at: Date | null; left_out: LeftOutBy | null; moved_from: string | null; by_address: boolean | null }[]
   >`
     SELECT p.* FROM ${listed} WHERE ${matching} ORDER BY ${o.show === "cited" ? sql`c.rank,` : sql``} lower(p.title), p.external_id LIMIT ${o.limit} OFFSET ${o.offset}`;
   const folderOf = inFolder(source.left_out_folders ?? []);
@@ -161,7 +167,7 @@ export async function listPages(
         leftOut: folder !== null ? ("folder" as const) : r.left_out,
         folder,
         movedFrom: r.moved_from,
-        otherSource: r.other_source ?? false,
+        byAddress: r.by_address ?? false,
         citedBy: r.id && cited ? (uses?.citedBy ?? 0) : null,
         lastCitedAt: uses?.lastCitedAt ?? null,
       };

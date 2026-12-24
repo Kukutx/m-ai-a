@@ -45,7 +45,7 @@ const notUsed = (n) => plural(n, tx("1 not used"), tx("{0} not used", fmtNumber(
 const oneByOne = (n) => (n ? plural(n, tx("1 document left out by itself stays out."), tx("{0} documents left out by themselves stay out.", fmtNumber(n))) : null);
 
 /** Why a document is out, when nobody chose this very one: the page moved here, or another source leaves its address out. */
-const whyOut = (p) => (p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : p.otherSource ? tx("The page at this address is not used in another source either.") : null);
+const whyOut = (p) => (p.movedFrom ? tx("It was at {0} before.", pathOf(p.movedFrom)) : p.byAddress ? tx("The page at this address was already left out of the answers.") : null);
 
 /**
  * The documents of a source: what the assistant has read of each, and which ones the answers use. Three views in one
@@ -87,7 +87,7 @@ export async function sourcePagesDialog(s) {
   const uses = h("p", { class: "small muted sp-count" });
   const forGood = helpLine(
     tx("Pages not used stay out for good, also when their text or address changes."),
-    tx("They stay out of the sources you add later too. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it."),
+    tx("They stay out of sources added later too, when whoever left them out works on every site. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it."),
   );
   forGood.classList.add("sp-count");
   const rows = h("tbody");
@@ -188,7 +188,7 @@ export async function sourcePagesDialog(s) {
     p.leftOut = r.leftOut;
     p.folder = r.folder;
     // Its mark is gone with where it came from.
-    if (!out) Object.assign(p, { movedFrom: null, otherSource: false });
+    if (!out) Object.assign(p, { movedFrom: null, byAddress: false });
     leftOut += Number(!!p.leftOut) - Number(was);
     // A page its source no longer holds has only its mark: used again, it leaves the list.
     if (!p.id && !p.leftOut) {
@@ -290,7 +290,7 @@ export async function sourcePagesDialog(s) {
   const openText = async (p, redraw) => {
     const [d] = await Promise.all([api("GET", `/sources/${s.id}/documents/${p.id}`), loadMarkdown()]);
     opened = p.id;
-    Object.assign(p, { leftOut: d.leftOut, folder: d.folder, movedFrom: d.movedFrom, otherSource: d.otherSource, title: d.title, updatedAt: d.updatedAt });
+    Object.assign(p, { leftOut: d.leftOut, folder: d.folder, movedFrom: d.movedFrom, byAddress: d.byAddress, title: d.title, updatedAt: d.updatedAt });
     const heading = h("h3", { class: "sp-heading", dir: "auto", text: d.title });
     const state = h("div", { class: "sp-now", "aria-live": "polite" });
     const actions = h("div", { class: "row" });

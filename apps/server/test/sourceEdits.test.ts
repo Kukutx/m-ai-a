@@ -199,14 +199,15 @@ describe.skipIf(!DB)("a source whose settings change (postgres)", () => {
     expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: null });
   });
 
-  it("asks nothing when the site only has another name: its pages are found again at the same paths", async () => {
+  it("keeps the old pages until somebody confirms also when the new site has the same paths, as the save said", async () => {
     site.answers = pages("/a/", 3);
     const id = await create({ url: `${base}/a/` });
     expect(await save(id, { url: `${other}/a/` })).toMatchObject({ reread: "queued", outside: 4 });
     expect(await readAll()).toBe(1);
+    expect(await get(id)).toMatchObject({ status: "succeeded", documentCount: 8 });
+    expect((await confirmed(id, 4)).every((d) => d.startsWith(other))).toBe(true);
     expect(await get(id)).toMatchObject({ status: "succeeded", shorterList: null, documentCount: 4 });
-    expect((await docs(id)).every((d) => d.startsWith(other))).toBe(true);
-    // Nor do the next reads, whatever goes from the site then.
+    // The next reads ask nothing, whatever goes from the site then.
     delete site.answers["/a/p3"];
     site.answers["/a/"] = { links: ["/a/p1", "/a/p2"] };
     await admin("POST", `/sources/${id}/sync`, undefined, 202);

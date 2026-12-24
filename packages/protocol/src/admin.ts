@@ -2625,8 +2625,8 @@ export const KnowledgeDocumentText = KnowledgeDocument.extend({
   folder: z.string().nullable(),
   /** The address it was left out under, when it moved to this one since. */
   movedFrom: z.string().nullable(),
-  /** Left out by itself when it was stored: another source of the organization leaves out the page at its address. */
-  otherSource: z.boolean(),
+  /** Left out by itself when it was stored: the page at its address was left out already. */
+  byAddress: z.boolean(),
   /** Verified answers whose text links to this page: they stay in use when the page is left out. */
   verifiedAnswers: z.number().int(),
   /** The caller may leave it out and put it back. */
@@ -2691,8 +2691,8 @@ export const SourcePage = z.object({
   folder: z.string().nullable(),
   /** The address it was left out under, when it moved to this one since. */
   movedFrom: z.string().nullable(),
-  /** Left out by itself when it was stored: another source of the organization leaves out the page at its address. */
-  otherSource: z.boolean(),
+  /** Left out by itself when it was stored: the page at its address was left out already. */
+  byAddress: z.boolean(),
   /** Answers of the period (the list's `cited`) that cite it. Null when none was asked, or the source no longer holds it. */
   citedBy: z.number().int().nullable(),
   lastCitedAt: Timestamp.nullable(),

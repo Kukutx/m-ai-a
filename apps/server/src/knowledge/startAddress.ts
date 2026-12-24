@@ -5,7 +5,7 @@
  */
 import type { Sql } from "../db/pool.js";
 import { crawlScope, inScope } from "./crawl.js";
-import { hostKey, pageAddress } from "./leftOut.js";
+import { hostKey } from "./leftOut.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -56,8 +56,8 @@ export interface MayLose {
  * all of them when the start page led nowhere (`alone`).
  *
  * `corrected`: a person changed the start address and documents were outside the new one. All count then, and `outside`
- * says how many of them go with this read, when somebody has to confirm it: when some were not found again, not even
- * their path on another site it leads to (a site that changed its name keeps its pages).
+ * says how many of them go with this read, which somebody has to confirm: the save said that they stay. The same paths on
+ * another site prove nothing, for many sites are built alike.
  */
 export function pagesToLose(before: readonly HeldPage[], start: string, found: ReadonlySet<string>, gone: ReadonlySet<string>, o: { alone: boolean; corrected: boolean }): MayLose {
   const scope = crawlScope(start);
@@ -70,9 +70,5 @@ export function pagesToLose(before: readonly HeldPage[], start: string, found: R
   };
   const held = before.filter((d) => counts(d) && stays(d)).length;
   if (!o.corrected) return { held, outside: 0 };
-  const pathOf = (address: string) => pageAddress(address)?.replace(/^[^/?]*/, "").toLowerCase();
-  const paths = new Set([...found].filter((u) => URL.canParse(u)).map(pathOf));
-  const outside = outsideStart(before, start).filter((d) => stays(d) && !found.has(d.external_id));
-  const lost = outside.some((d) => !addressesOf(d).some((u) => new URL(u).origin !== scope.origin && paths.has(pathOf(u))));
-  return { held, outside: lost ? outside.length : 0 };
+  return { held, outside: outsideStart(before, start).filter((d) => stays(d) && !found.has(d.external_id)).length };
 }

@@ -279,6 +279,12 @@ interface NewDocument {
   fingerprint: string;
 }
 
+/** What somebody decided when they left a page out, handed on with its mark: whether for every source, and when. */
+interface Decision {
+  everywhere: boolean;
+  decided: string;
+}
+
 /**
  * The page left out of this source that a document read from it for the first time is, now at another address: at that
  * address written otherwise (pageAddress; in another letter case under the same title), saying the same under the same
@@ -286,12 +292,12 @@ interface NewDocument {
  * there when the page was left out is no new document, and stays in use; so does the page a removed one is sent to (the
  * home page: another title).
  */
-async function movedPage(tx: Tx, sourceId: string, doc: NewDocument, visited: string): Promise<{ external_id: string; created_by: string | null } | null> {
+async function movedPage(tx: Tx, sourceId: string, doc: NewDocument, visited: string, after: string | null): Promise<(Decision & { external_id: string; created_by: string | null }) | null> {
   const address = pageAddress(doc.url);
   const title = doc.title.trim();
-  const [from] = await tx<{ external_id: string; created_by: string | null }[]>`
-    SELECT external_id, created_by FROM left_out_pages
-    WHERE source_id = ${sourceId} AND external_id <> ${doc.externalId}
+  const [from] = await tx<(Decision & { external_id: string; created_by: string | null })[]>`
+    SELECT external_id, created_by, everywhere, created_at::text AS decided FROM left_out_pages
+    WHERE source_id = ${sourceId} AND external_id <> ${doc.externalId} AND (${after}::timestamptz IS NULL OR created_at > ${after}::timestamptz)
       AND (fingerprint = ${doc.fingerprint}
         OR (md5(lower(address)) = md5(lower(${address}::text)) AND (address = ${address}::text OR btrim(title) = ${title}))
         OR (btrim(title) = ${title} AND external_id IN (
@@ -300,34 +306,77 @@ async function movedPage(tx: Tx, sourceId: string, doc: NewDocument, visited: st
   return from ?? null;
 }
 
-/** Whether another source of the organization leaves out the page at this address. Only where the address is one document's, there and here. */
-async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument): Promise<boolean> {
+/** The part of its page an address names (`#rates`), without a browser's own mark for a found text; "" for the whole page. */
+const partOf = (address: string): string => decoded(new URL(address).hash).replace(/:~:.*$/s, "").replace(/^#$/, "");
+
+/** Whether two addresses of one page may name the same: not when each names a part of its own, as an API gives its items. */
+const samePart = (a: string, b: string): boolean => partOf(a) === partOf(b) || !partOf(a) || !partOf(b);
+
+/**
+ * The decision of another source of the organization that leaves out the page this document is, by somebody who may change
+ * every source. Between sources read page by page the address says so. An API or a person may give many documents one
+ * address: there the title has to be the same too, and the text as well when the source left it out of holds more documents
+ * with that title and address.
+ */
+async function outElsewhere(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument, after: string | null): Promise<Decision | null> {
   const address = pageAddress(doc.url);
-  if (address === null || !hasPages(source.type)) return false;
-  const [found] = await tx`
-    SELECT 1 FROM left_out_pages m JOIN knowledge_sources s ON s.id = m.source_id
-    WHERE m.tenant_id = ${source.tenant_id} AND m.source_id <> ${source.id}
-      AND md5(lower(m.address)) = md5(lower(${address}::text)) AND (m.address = ${address}::text OR btrim(m.title) = ${doc.title.trim()})
-      AND (s.type IN ('website', 'sitemap', 'url') OR NOT EXISTS (
-        SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.url = m.url AND d.external_id <> m.external_id
-        UNION ALL SELECT 1 FROM left_out_pages n WHERE n.source_id = m.source_id AND n.url = m.url AND n.external_id <> m.external_id))
-    LIMIT 1`;
-  if (!found) return false;
-  return readsPages(source.type) || !(await tx`SELECT 1 FROM documents WHERE source_id = ${source.id} AND url = ${doc.url} AND external_id <> ${doc.externalId} LIMIT 1`).length;
+  if (address === null || !hasPages(source.type)) return null;
+  const title = doc.title.trim();
+  const marks = await tx<(Decision & { title: string; url: string; fingerprint: string | null; type: string; twin: boolean })[]>`
+    SELECT m.everywhere, m.created_at::text AS decided, m.title, m.url, m.fingerprint, s.type, EXISTS (
+        SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.url = m.url AND d.title = m.title AND d.external_id <> m.external_id
+        UNION ALL SELECT 1 FROM left_out_pages n WHERE n.source_id = m.source_id AND n.url = m.url AND n.title = m.title AND n.external_id <> m.external_id) AS twin
+    FROM left_out_pages m JOIN knowledge_sources s ON s.id = m.source_id
+    WHERE m.tenant_id = ${source.tenant_id} AND m.source_id <> ${source.id} AND m.everywhere AND (${after}::timestamptz IS NULL OR m.created_at > ${after}::timestamptz)
+      AND md5(lower(m.address)) = md5(lower(${address}::text)) AND (m.address = ${address}::text OR btrim(m.title) = ${title})
+    ORDER BY m.created_at DESC`;
+  const same = marks.find(
+    (m) =>
+      (readsPages(source.type) && readsPages(m.type)) ||
+      (m.title.trim() === title && samePart(m.url, doc.url!) && (readsPages(m.type) || !m.twin || m.fingerprint === doc.fingerprint)),
+  );
+  return same ?? null;
+}
+
+/** When a page was last used again on purpose: known by its id, what it says or, where an address is one page, its address. Null: never. */
+async function usedAgainAt(tx: Tx, source: { id: string; type: string }, doc: NewDocument): Promise<string | null> {
+  const address = readsPages(source.type) ? pageAddress(doc.url) : null;
+  const [again] = await tx<{ at: string | null }[]>`
+    SELECT max(created_at)::text AS at FROM used_again_pages
+    WHERE source_id = ${source.id} AND (external_id = ${doc.externalId} OR lower(address) = lower(${address}::text) OR fingerprint = ${doc.fingerprint})`;
+  return again?.at ?? null;
+}
+
+/** Keeps that a page stored for the first time is one used again, at the address and with the text it has now. */
+async function stillUsedAgain(tx: Tx, source: { id: string; tenant_id: string }, doc: NewDocument, at: string): Promise<void> {
+  await tx`
+    INSERT INTO used_again_pages (source_id, external_id, tenant_id, address, fingerprint, created_at)
+    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${at}::timestamptz)
+    ON CONFLICT (source_id, external_id) DO UPDATE SET address = EXCLUDED.address, fingerprint = EXCLUDED.fingerprint`;
+}
+
+/** Keeps what a page used again says now, so it is still recognised when it moves later. */
+export async function refreshUsedAgain(tx: Tx, sourceId: string, externalId: string, page: { url: string | null; fingerprint: string }): Promise<void> {
+  await tx`UPDATE used_again_pages SET address = ${pageAddress(page.url)}, fingerprint = ${page.fingerprint} WHERE source_id = ${sourceId} AND external_id = ${externalId}`;
 }
 
 /**
  * A document stored for the first time that is a page left out: of this source, now at another address (`visited`: the
- * address a crawl asked for), or of another source of the organization (`shared`: the list it comes from gives its address
- * to other documents too, so it names none). It gets a mark of its own, with an entry in the audit log; the other source
- * is not named, for not everybody may see it. The caller has taken its turn (marksInTurn).
+ * address a crawl asked for), or of another source of the organization. It gets a mark of its own with the same decision,
+ * and an entry in the audit log; nothing tells of the other source, for not everybody may open it. What somebody used
+ * again since stays in use. The caller has taken its turn (marksInTurn).
  */
-export async function followMark(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument, how: { visited?: string | undefined; shared?: boolean | undefined }): Promise<boolean> {
-  const from = how.visited === undefined ? null : await movedPage(tx, source.id, doc, how.visited);
-  if (!from && (how.shared || !(await outElsewhere(tx, source, doc)))) return false;
+export async function followMark(tx: Tx, source: { id: string; tenant_id: string; type: string }, doc: NewDocument, visited?: string): Promise<boolean> {
+  const after = await usedAgainAt(tx, source, doc);
+  const from = visited === undefined ? null : await movedPage(tx, source.id, doc, visited, after);
+  const decision = from ?? (await outElsewhere(tx, source, doc, after));
+  if (!decision) {
+    if (after) await stillUsedAgain(tx, source, doc, after);
+    return false;
+  }
   const added = await tx`
-    INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, moved_from, other_source, created_by)
-    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${doc.title}, ${doc.url}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${from?.external_id ?? null}, ${!from}, ${from?.created_by ?? null})
+    INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, moved_from, by_address, everywhere, created_at, created_by)
+    VALUES (${source.id}, ${doc.externalId}, ${source.tenant_id}, ${doc.title}, ${doc.url}, ${pageAddress(doc.url)}, ${doc.fingerprint}, ${from?.external_id ?? null}, ${!from}, ${decision.everywhere}, ${decision.decided}::timestamptz, ${from?.created_by ?? null})
     ON CONFLICT (source_id, external_id) DO NOTHING RETURNING external_id`;
   if (added.length) {
     await recordAudit(tx, {
@@ -335,7 +384,7 @@ export async function followMark(tx: Tx, source: { id: string; tenant_id: string
       actor_type: "system",
       actor_id: null,
       actor_name: null,
-      action: from ? "sources.leave-out-moved" : "sources.leave-out-elsewhere",
+      action: from ? "sources.leave-out-moved" : "sources.leave-out-by-address",
       method: "POST",
       route: "/v1/admin/sources/{id}/left-out",
       target_type: "sources",
@@ -482,11 +531,15 @@ async function holdPage(tx: Tx, c: PageChange, marks: boolean): Promise<{ page: 
 
 const named = async (tx: Tx, ids: string[]): Promise<AlsoIn[]> => (ids.length ? tx<AlsoIn[]>`SELECT id, name FROM knowledge_sources WHERE id = ANY(${ids}) ORDER BY name, id` : []);
 
-/** Leaves a page out of the answers, here and in the caller's other sources with the same address. Null: no such page. */
+/**
+ * Leaves a page out of the answers, here and in the caller's other sources with the same address. Sources that store it
+ * later follow only somebody who may change every source: nobody decides for sources they may not change. Null: no such page.
+ */
 export async function leaveOutPage(sql: Sql, c: PageChange & { by: string | null }): Promise<PageLeftOut | null> {
   return sql.begin(async (tx) => {
     const held = await holdPage(tx, c, false);
     if (!held) return null;
+    const everywhere = !c.who.widgetScope && c.who.type !== "support" && can(c.who, "knowledge:write");
     const changed: string[] = [];
     let folder: string | null = null;
     for (const { source, externalId } of held.at) {
@@ -496,11 +549,13 @@ export async function leaveOutPage(sql: Sql, c: PageChange & { by: string | null
       const passages = doc ? await tx<{ content: string }[]>`SELECT content FROM chunks WHERE document_id = ${doc.id} ORDER BY ord` : [];
       const print = doc && passages.length ? pageFingerprint({ title: doc.title, eventStart: doc.event_start, eventEnd: doc.event_end }, passages) : null;
       const added = await tx`
-        INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, created_by)
-        VALUES (${source.id}, ${externalId}, ${c.tenantId}, ${doc?.title ?? held.page.title}, ${doc?.url ?? held.page.url}, ${pageAddress(doc?.url ?? held.page.url)}, ${print}, ${c.by})
+        INSERT INTO left_out_pages (source_id, external_id, tenant_id, title, url, address, fingerprint, everywhere, created_at, created_by)
+        VALUES (${source.id}, ${externalId}, ${c.tenantId}, ${doc?.title ?? held.page.title}, ${doc?.url ?? held.page.url}, ${pageAddress(doc?.url ?? held.page.url)}, ${print}, ${everywhere}, clock_timestamp(), ${c.by})
         ON CONFLICT (source_id, external_id) DO NOTHING RETURNING external_id`;
       await settle(tx, source, [externalId]);
       if (added.length) changed.push(source.id);
+      // Left out already, maybe by somebody who may change fewer sources, or before it was used again elsewhere.
+      else if (everywhere) await tx`UPDATE left_out_pages SET everywhere = true, created_at = clock_timestamp() WHERE source_id = ${source.id} AND external_id = ${externalId}`;
       if (source.id === c.sourceId) folder = inFolder(source.left_out_folders)(held.page.url ?? held.page.external_id);
     }
     const others = held.at.map((x) => x.source.id).filter((id) => id !== c.sourceId);
@@ -516,7 +571,8 @@ export async function leaveOutPage(sql: Sql, c: PageChange & { by: string | null
 }
 
 /**
- * Uses a page again, with the access its source has now, here and in the caller's other sources with the same address.
+ * Uses a page again, with the access its source has now, here and in the caller's other sources with the same address. No
+ * later read takes it out again, whatever other sources leave out (used_again_pages): only somebody who leaves it out anew.
  * A page in a folder left out stays out with its folder. Null: neither a page nor a mark of that name.
  */
 export async function putBackPage(sql: Sql, c: PageChange): Promise<PageLeftOut | null> {
@@ -527,14 +583,18 @@ export async function putBackPage(sql: Sql, c: PageChange): Promise<PageLeftOut 
     let folder: string | null = null;
     for (const { source, externalId } of held.at) {
       // With the marks it moved from whose page is gone: left there, they would take the page out again when it is stored anew.
-      const gone = await tx<{ external_id: string }[]>`
+      const gone = await tx`
         WITH RECURSIVE trail AS (
           SELECT external_id, moved_from FROM left_out_pages WHERE source_id = ${source.id} AND external_id = ${externalId}
-          UNION SELECT m.external_id, m.moved_from FROM left_out_pages m JOIN trail t ON m.external_id = t.moved_from WHERE m.source_id = ${source.id})
-        DELETE FROM left_out_pages m USING trail t
-        WHERE m.source_id = ${source.id} AND m.external_id = t.external_id
-          AND (m.external_id = ${externalId} OR NOT EXISTS (SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.external_id = m.external_id))
-        RETURNING m.external_id`;
+          UNION SELECT m.external_id, m.moved_from FROM left_out_pages m JOIN trail t ON m.external_id = t.moved_from WHERE m.source_id = ${source.id}),
+        gone AS (
+          DELETE FROM left_out_pages m USING trail t
+          WHERE m.source_id = ${source.id} AND m.external_id = t.external_id
+            AND (m.external_id = ${externalId} OR NOT EXISTS (SELECT 1 FROM documents d WHERE d.source_id = m.source_id AND d.external_id = m.external_id))
+          RETURNING m.source_id, m.external_id, m.tenant_id, m.address, m.fingerprint)
+        INSERT INTO used_again_pages (source_id, external_id, tenant_id, address, fingerprint, created_at) SELECT *, clock_timestamp() FROM gone
+        ON CONFLICT (source_id, external_id) DO UPDATE SET address = EXCLUDED.address, fingerprint = EXCLUDED.fingerprint, created_at = EXCLUDED.created_at
+        RETURNING external_id`;
       await settle(tx, source, [externalId]);
       if (gone.length) changed.push(source.id);
       if (source.id === c.sourceId) folder = inFolder(source.left_out_folders)(held.page.url ?? held.page.external_id);

@@ -67,10 +67,9 @@ describe("the pages outside a start address", () => {
     expect(lose(`${S}/it/`, pages.map((d) => d.external_id))).toEqual({ held: 4, outside: 0 });
     expect(lose(`${S}/it/`, [`${S}/it/`], { gone: new Set([`${S}/en/`, `${S}/en/b`]) })).toEqual({ held: 2, outside: 0 });
     expect(lose(`${S}/it/`, [`${S}/it/`], { from: pages.map((d) => (d.url!.includes("/en/") ? { ...d, left_out: "page" } : d)) }).outside).toBe(0);
-    // Another name of the site, with the same paths; with one missing, they all wait.
+    // The same paths on another site prove nothing: it may be another office's, built alike.
     const N = "https://new-name.example";
-    expect(lose(`${N}/`, ["/it/", "/it/a", "/en", "/en/b/"].map((p) => N + p)).outside).toBe(0);
-    expect(lose(`${N}/`, ["/it/", "/it/a", "/en"].map((p) => N + p)).outside).toBe(4);
+    expect(lose(`${N}/`, ["/it/", "/it/a", "/en/", "/en/b"].map((p) => N + p)).outside).toBe(4);
     // On the site itself another path is another page.
     expect(lose(`${S}/new/`, ["/new/", "/new/a"].map((p) => S + p)).outside).toBe(4);
     // Nobody corrected it: as before, those outside go unasked.

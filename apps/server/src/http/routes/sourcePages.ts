@@ -32,7 +32,7 @@ import type { AppEnv, Services } from "../env.js";
 
 const PagesQuery = z.object({
   show: SourcePageFilter.default("all"),
-  /** Words in the title or the address. */
+  /** Every word is in the title or the address. */
   q: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
   offset: z.coerce.number().int().min(0).default(0),
@@ -98,7 +98,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/sources/{id}/pages", tag: A, summary: "List the pages of a source, with those left out",
       description:
         "By title, `limit` at a time. `show` lists all of them, those answers use, or those left out: these include pages the source no longer holds, " +
-        "whose mark stays until they are put back. With `days` each says how many answers of that period cite it and when the last did (`cited` gives the time really counted), " +
+        "whose mark stays until they are put back. `q` keeps those with every word of it in the title or the address, in any order, whatever the capitals and accents. With `days` each says how many answers of that period cite it and when the last did (`cited` gives the time really counted), " +
         `and \`show\` also lists those cited, the most cited first, or those of the pages in use that were never cited (${CITED_DAYS} days when not given). ` +
         "Only the assistants' finished answers to visitors count, each once; for a person limited to some sites, only those given there. 404 for a person limited to some sites when no assistant of theirs answers from the source, " +
         "and, for a role that may not change sources and for a support session, when not every visitor may read it.",
@@ -141,7 +141,7 @@ export function sourcePageRoutes(app: Hono<AppEnv>, s: Services): void {
         "(an earlier answer that cited it stays in the visitor's chat, but is not given back to the model). " +
         "A page is still read by the syncs, so its text is current when it is put back; it is not erased (DELETE the document for that). When it moves to another address of the " +
         "source with the same title and text, it stays out. The same address, however it is written, in the organization's other sources is left out there too, where the caller may change them: " +
-        "`alsoIn` names them. A source that reads it for the first time later leaves it out by itself (`otherSource` in the list; `sources.leave-out-elsewhere` in the audit log). " +
+        "`alsoIn` names them. A source that reads it for the first time later leaves it out by itself when whoever left it out may change every source (`byAddress` in the list; `sources.leave-out-by-address` in the audit log). " +
         "A folder (`website` and `sitemap` sources; its path or its address) is no longer read: its pages are out at once and are removed by the next sync, and count neither against the page " +
         "limit nor as lost for the shorter-list protection. 400 with `details.reason`: `not_a_folder`, `is_a_page`, `other_site`, `whole_site`, `holds_start`, `nothing_left`, `too_long`, " +
         "`too_many`, `no_folders`, `no_pages`. 403 `site_scope` for a person limited to some sites when an assistant outside them uses the source. Sending it again changes nothing. " +

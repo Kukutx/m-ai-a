@@ -4072,10 +4072,14 @@
 "This document had been left out of the answers, and stays out.": "该文档之前已设为不用于回答，现在仍不使用。",
 "The knowledge source \"{0}\" has a new address, and documents outside it": "知识来源“{0}”有了新地址，部分文档不在其范围内",
 "In Knowledge, confirm that they are removed only if the new address is right; otherwise correct it.": "在知识库中，仅在新地址正确时确认删除；否则请更正地址。",
-"left out here too": "此处也不使用",
-"The page at this address is not used in another source either.": "该地址的页面在另一个来源中也设为不使用。",
+"left out as its address already was": "其地址已设为不使用，同样不使用",
+"The page at this address was already left out of the answers.": "该地址的页面此前已设为不使用。",
 "Pages not used stay out for good, also when their text or address changes.": "未使用的页面会一直排除，即使文本或地址改变。",
-"They stay out of the sources you add later too. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it.": "在您以后添加的来源中也同样排除。“?”后内容不同的地址（例如 ?lang=en）是另一个页面：如果回答不应使用它，请也将其设为不使用。",
+"They stay out of sources added later too, when whoever left them out works on every site. An address with something else after its «?» (such as ?lang=en) is another page: leave it out as well if the answers should not use it.": "如果是由负责所有网站的人设置的，在以后添加的来源中也同样排除。“?”后内容不同的地址（例如 ?lang=en）是另一个页面：如果回答不应使用它，请也将其设为不使用。",
 "Saved, but it stays out of the answers.": "已保存，但回答仍不使用它。",
-"The documents of this source are not for you to read, or the source was deleted meanwhile. Ask whoever manages the knowledge.": "您无权阅读此来源的文档，或该来源已被删除。请询问知识库的管理者。"
+"The documents of this source are not for you to read, or the source was deleted meanwhile. Ask whoever manages the knowledge.": "您无权阅读此来源的文档，或该来源已被删除。请询问知识库的管理者。",
+"in use": "使用中",
+"not in use": "未使用",
+"Marked «not in use» below.": "见下方标有“未使用”的文件夹。",
+"No longer at its source. If it comes back, the answers use it.": "来源中已没有它；如果再次出现，回答会使用它。"
 }
