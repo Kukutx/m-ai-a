@@ -192,6 +192,7 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
   let adminKey: string;
   let token: string;
   let assistantId: string;
+  let sourceId: string;
   let ignoring: { assistantId: string; token: string };
   let circling: { assistantId: string; token: string };
   let leaking: { assistantId: string; token: string };
@@ -231,6 +232,7 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
     await insertAdminKey(sql, tenantId, "ci", k.hash, k.prefix);
     adminKey = k.key;
     const src = await admin("POST", "/sources", { name: "Sito", type: "manual" }, 201);
+    sourceId = src.id;
     await admin("PUT", `/sources/${src.id}/documents`, { title: "Carta d'identità", content: "La carta d'identità elettronica si chiede all'ufficio anagrafe del Comune, su appuntamento." }, 200);
     const a = await admin("POST", "/assistants", { name: "Comune", sourceIds: [src.id], agenticSearch: true, followUps: false, queryRewrite: false }, 201);
     assistantId = a.id;
@@ -244,8 +246,7 @@ describe.skipIf(!DB)("the last step of a tool loop (postgres)", () => {
 
   /** An assistant on `alias`, with a widget and a session of its own. */
   const assistantOn = async (alias: string) => {
-    const [src] = (await admin("GET", "/sources")).items;
-    const a = await admin("POST", "/assistants", { name: alias, modelAlias: alias, sourceIds: [src.id], agenticSearch: true, followUps: false, queryRewrite: false }, 201);
+    const a = await admin("POST", "/assistants", { name: alias, modelAlias: alias, sourceIds: [sourceId], agenticSearch: true, followUps: false, queryRewrite: false }, 201);
     const w = await admin("POST", "/widgets", { assistantId: a.id, name: alias, allowedOrigins: [ORIGIN] }, 201);
     return { assistantId: a.id as string, token: (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: `step-${alias}-abcdefghijklmnop` } }), 201)).token as string };
   };
