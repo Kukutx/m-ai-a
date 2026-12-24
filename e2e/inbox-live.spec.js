@@ -3,7 +3,7 @@
 // requests; a tab shown again, a connection that is back and a dialog that closes read at once; Overview and Conversations
 // follow in place. Nothing moves under what one reads, types, points at or has the focus on; signed out, nothing is asked,
 // and a server that refuses is asked less and less.
-import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 test.use({ viewport: { width: 1526, height: 790 } });
 
@@ -883,6 +883,30 @@ test("Overview's figures and «Needs attention» follow, in place: nothing else 
   await next.asks();
   await expect.poll(said, { timeout: FIGURES }).toBe(before + 2);
   await expect(waiting.getByRole("link")).toBeFocused();
+});
+
+test("Overview is drawn again whole every ten minutes while the focus rests on the menu's button it was opened with, not while it is on the page", async ({ page }) => {
+  await page.clock.install();
+  await signInAs(page, "analyst");
+  await openPage(page, "conversations");
+  await openPage(page, "overview");
+  await expect(page.locator(".nav [data-view=overview]")).toBeFocused();
+  let whole = 0;
+  page.on("request", (r) => /\/v1\/admin\/usage\b/.test(r.url()) && whole++);
+  // In steps shorter than a minute: at every minute the figures alone are read, and the page looks at the rest in between.
+  const minutes = async (n) => {
+    for (let i = 0; i < 3 * n; i++) {
+      await page.clock.fastForward(20_000);
+      await page.waitForTimeout(300);
+    }
+  };
+  await minutes(12);
+  expect(whole).toBeGreaterThan(0);
+  await expect(page.locator(".nav [data-view=overview]")).toBeFocused();
+  await shownIn(page).locator(".figures a.kpi").first().focus();
+  whole = 0;
+  await minutes(12);
+  expect(whole).toBe(0);
 });
 
 test.describe("Conversations", () => {

@@ -56,26 +56,49 @@ export const consoleThemeView = (s: StoredConsoleTheme, editable: boolean, viewe
 
 /**
  * The theme for the consoles' pages, which every page load asks for: read at most every THEME_TTL_MS per instance (other
- * instances show a change within that time; this one at once, see forgetConsoleTheme). A failed read gives the default
- * this time and is not kept.
+ * instances show a change within that time; this one at once, see forgetConsoleTheme). A page never waits for the
+ * database longer than THEME_WAIT_MS: with a read that takes longer, or fails, it has the theme last read here (the
+ * default before the first), and the console itself says that the server is busy. A failed read is not kept.
  */
 const THEME_TTL_MS = 10_000;
+export const THEME_WAIT_MS = 1_000;
+let lastRead: string = DEFAULT_THEME;
+/** The reads begun, and the newest of them that lastRead is as recent as. */
+let reads = 0;
+let upTo = 0;
 let cached: { at: number; name: Promise<string> } | null = null;
-export function pageTheme(sql: Tx, now = Date.now()): Promise<string> {
-  if (cached && now - cached.at >= 0 && now - cached.at < THEME_TTL_MS) return cached.name;
-  const entry: { at: number; name: Promise<string> } = { at: now, name: Promise.resolve(DEFAULT_THEME) };
-  entry.name = readConsoleTheme(sql).then(
-    (t) => t.name,
-    () => {
-      if (cached === entry) cached = null;
-      return DEFAULT_THEME;
-    },
-  );
-  cached = entry;
-  return entry.name;
+export async function pageTheme(sql: Tx, now = Date.now()): Promise<string> {
+  if (!cached || now < cached.at || now - cached.at >= THEME_TTL_MS) cached = themeRead(sql, now);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(lastRead), THEME_WAIT_MS);
+  });
+  try {
+    return await Promise.race([cached.name, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-/** After a change here: this instance's pages show it at once. */
-export function forgetConsoleTheme(): void {
+function themeRead(sql: Tx, at: number): { at: number; name: Promise<string> } {
+  const entry: { at: number; name: Promise<string> } = { at, name: Promise.resolve(lastRead) };
+  const read = ++reads;
+  entry.name = readConsoleTheme(sql).then(
+    (t) => {
+      // Not a read from before a change here (forgetConsoleTheme), nor one a later read has overtaken.
+      if (read > upTo) [upTo, lastRead] = [read, t.name];
+      return t.name;
+    },
+    () => {
+      if (cached === entry) cached = null;
+      return lastRead;
+    },
+  );
+  return entry;
+}
+
+/** After a change here to `name`: this instance's pages show it at once, also while the database does not answer. */
+export function forgetConsoleTheme(name = lastRead): void {
   cached = null;
+  [upTo, lastRead] = [reads, name];
 }

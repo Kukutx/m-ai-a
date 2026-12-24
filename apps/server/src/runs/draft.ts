@@ -14,6 +14,7 @@ import { latestLanguage, messages as texts } from "../i18n/messages.js";
 import { assistantForms, teamAddress } from "../inbox/greeting.js";
 import { cutAfterSteps, interruptedNote, type ToolLogEntry } from "./steps.js";
 import { visitorTurns } from "./visitorText.js";
+import { sourceUrl } from "./prompt.js";
 import { voiceProblems, withoutWrongVoice } from "./draftVoice.js";
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -152,5 +153,5 @@ export async function draftReply(
   if (out && voiceProblems(out, a.name).length) ({ text: out, removed } = withoutWrongVoice(out, a.name));
   if (!out) throw new DraftUnavailable(operator.draftFailed, "draft_failed", true);
   const draft = out.trim();
-  return { draft, sources: passages.map((d) => ({ title: d.title, url: d.url })), toFill: partsToFill(draft), ...(removed ? { removed } : {}) };
+  return { draft, sources: passages.map((d) => ({ title: d.title, url: sourceUrl(d) })), toFill: partsToFill(draft), ...(removed ? { removed } : {}) };
 }

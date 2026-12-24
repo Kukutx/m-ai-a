@@ -375,6 +375,10 @@ export async function runChecks(opts) {
       const a = await http.call(new URL(app, loader).href, { headers: { origin: page } });
       if (a.status !== 200) f.fail(`${app}, which loader.js loads, answered ${answered(a)}`, "loader.js and the chat UI file come from different versions: purge the proxy or CDN cache of /widget/");
       else scriptProblems(f, app, a, page);
+      // The server gives today's file under an earlier name too, for pages opened before an upgrade: the chat works, but an old loader.js in a cache stays.
+      if (a.status === 200 && manifest?.version === report.version && typeof manifest?.app === "string" && manifest.app !== app) {
+        f.warn(`loader.js is an older one: it loads ${app}, and the chat UI file is now ${manifest.app}`, "A cache or CDN serves an old loader.js: purge it, or wait until it expires");
+      }
     }
     if (typeof manifest?.version === "string" && report.version && manifest.version !== report.version) {
       f.warn(`the widget files are version ${manifest.version}, the server ${report.version}`, "A cache or CDN serves old widget files: purge it, or wait until it expires");

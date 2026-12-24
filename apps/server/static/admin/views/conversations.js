@@ -5,7 +5,7 @@ import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js"
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
-import { besideTitle, filterField, filterPanel } from "../lib/filters.js";
+import { besideTitle, filterAddress, filterField, filterPanel, onTyped } from "../lib/filters.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 import { HAND_LOOK, handAt, keepCurrent } from "../lib/live.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
@@ -64,6 +64,9 @@ const inboxTab = (c) => (c.waitingSince && c.mode !== "human" ? "waiting" : c.mo
 const PERIODS = () => [["", tx("Any time")], ["1", tx("Today")], ["7", tx("Last 7 days")], ["30", tx("Last 30 days")]];
 const DAY = 86_400_000;
 
+/** The wait before what is typed in the search is looked for: one, also across a list drawn again meanwhile. */
+let typing;
+
 export async function conversations(main) {
   // Read-only roles get no buttons that would be refused.
   const canDelete = allowed("conversations:delete");
@@ -77,21 +80,44 @@ export async function conversations(main) {
   // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
   // the period filters what is loaded.
   const f = urlFilters();
+  // The period is in the URL too (1.0.59), so another filter, which draws the page again, keeps it.
+  const days = PERIODS().some(([v]) => v === f.params.get("days")) ? f.params.get("days") : "";
   const src = await sources();
+  const address = (change) => filterAddress("conversations", { site: f.site, assistant: f.assistant, q: "", days: period.value }, { q: search.value.trim(), ...change });
   const go = (change) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: search.value.trim(), ...change })) if (v) p.set(k, v);
-    location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
-  };
-  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people") });
-  let typing;
-  search.addEventListener("input", () => {
+    // What is typed goes with it.
     clearTimeout(typing);
-    // Not once this page has gone: who went elsewhere meanwhile is not brought back.
-    typing = setTimeout(() => search.isConnected && go({}), 500);
+    search.dataset.again = search.value;
+    location.hash = address(change);
+  };
+  // The words searched are part of the address: who goes on typing does so in the page drawn with them (admin.js keepAgain).
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "data-again": f.q || true });
+  onTyped(search, {
+    soon: () => {
+      clearTimeout(typing);
+      // Looked for already: Android's keyboard also ends a word it only took up again, when the search is left (Back).
+      if (search.value === search.dataset.again) return;
+      // Who went to another page meanwhile is not brought back; a list drawn again meanwhile still gets the words.
+      typing = setTimeout(() => location.hash.startsWith("#/conversations") && go({}), 500);
+    },
+    now: () => go({}),
+    stop: () => clearTimeout(typing),
   });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({})));
-  const period = h("select", { onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
+  // A period filters what is loaded: nothing is read again, so the address follows without a new page. Not while another
+  // list is being read or words wait to be searched: then the page drawn next has them all.
+  const choosePeriod = () => {
+    const page = main.closest(".page");
+    if (page.dataset.route !== location.hash || page.parentElement.querySelector(":scope>.pending") || search.value.trim() !== f.q) return go({ days: period.value });
+    filtersControl.stays();
+    history.replaceState(history.state, "", address({ days: period.value }));
+    page.dataset.route = location.hash;
+    filter();
+  };
+  const period = h(
+    "select",
+    { onchange: choosePeriod },
+    PERIODS().map(([v, t]) => h("option", { value: v, text: t, selected: v === days })),
+  );
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });
   const empty = h("tr", {}, emptyCell);
@@ -344,14 +370,17 @@ export async function conversations(main) {
     // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
     h(
       "button",
-      { class: `btn ghost cv-clear${f.query ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) },
+      { class: `btn ghost cv-clear${f.query || days ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => ((search.value = ""), filtersControl.cleared(), go({ site: "", assistant: "", days: "" })) },
       h("span", { class: "cv-clear-x", "aria-hidden": "true", text: "×" }),
       h("span", { class: "cv-clear-text", text: tx("Clear filters") }),
     ),
   );
   const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
   const filtersControl = filterPanel(filtersBox, { page: "conversations", count: filtersOn() });
-  period.addEventListener("change", () => filtersControl.setCount(filtersOn()));
+  period.addEventListener("change", () => {
+    filtersControl.setCount(filtersOn());
+    filtersBox.querySelector(".cv-clear").classList.toggle("idle", !(f.query || period.value));
+  });
   const canExport = allowed("conversations:export");
   // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
   await load();

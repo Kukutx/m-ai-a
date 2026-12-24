@@ -40,8 +40,8 @@ export interface ChatView {
   restore(text: string): void;
   /** A message the person on the team did not get: back in the input box, likewise. */
   putBack(text: string): void;
-  /** Read out by screen readers; parts each in their language. */
-  announce(text: string | Part[]): void;
+  /** Read out by screen readers; parts each in their language. `after`: after what is about to be read out, not in its place. */
+  announce(text: string | Part[], after?: boolean): void;
   /** An error above the composer. */
   banner(text: string): void;
   /** The handoff button and the header subtitle. */
@@ -67,9 +67,10 @@ export interface ChatView {
   paused(keep?: boolean): void;
   /**
    * The settings read again from the server now (else as last known), the view following them: null when the widget is
-   * not paused, else what the paused view says ("" when it is not on screen, or its text has the focus).
+   * not paused, else what the paused view says ("" when it is not on screen, or its text has the focus). `read`: they
+   * are being read already, or just were: not again.
    */
-  readPaused(): Promise<string | null>;
+  readPaused(read?: Promise<unknown>): Promise<string | null>;
   /** The paused view is on screen: nothing can be asked. */
   pausedOnScreen(): boolean;
   /** The server took a question: a pause the widget assumed from a refusal or a stopped answer is over. */

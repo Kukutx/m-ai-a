@@ -153,7 +153,7 @@ export function fewNames(names, draw = (text) => text) {
 /** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
  * the page has its figures. */
 export function periodPick(days, pick) {
-  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), onclick: (e) => pick(d, e) }));
+  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), "data-again": true, onclick: (e) => pick(d, e) }));
   const el = h("div", { class: "period", role: "group", "aria-label": tx("Period") }, buttons);
   return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
 }
