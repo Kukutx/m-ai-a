@@ -15,7 +15,7 @@
 - **«New conversation» is in view when the office closes the request**, for whoever is at the end of the conversation; it was
   just below it. Whoever reads further up is not moved.
 - **The words of the menu start on one line.**
-- The chat's file is 3 KB larger (312 KB).
+- The chat's file is 3.5 KB larger (its limit is 313 KB).
 
 ## Per i clienti
 
