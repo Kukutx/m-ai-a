@@ -2,7 +2,8 @@
  * The examples of an installation made by an earlier version, which nothing recorded: found once, at the first start of a server
  * that knows them, in the installation's first organization (where the seed works). An item is one only where its words
  * are this version's, or where the times show that nobody wrote it after the installer did; in doubt it stays the
- * organization's: an example not marked costs a line in a list, a person's words marked as one could be deleted.
+ * organization's: an example not marked costs a line in a list, a person's words marked as one could be deleted. So
+ * does what strangers may have used, with what answers there (perhapsUsed).
  *
  * What the times rest on, in every version that had them: the installer writes a site in one go and in one order
  * (source, pages, assistant, widget, test set, its questions), and version 1 of its assistant says who made it (nobody
@@ -14,7 +15,7 @@ import type { Sql } from "../db/pool.js";
 import { LANGUAGE_FILES, LANGUAGES } from "../i18n/languages/index.js";
 import { documentHash } from "../knowledge/ingest.js";
 import { GALLERY_ACTOR, GALLERY_SITES, sourceName, suiteName, widgetName } from "../templates/gallery.js";
-import { examplesRecorded, markExamples } from "./marks.js";
+import { daysOfUse, examplesRecorded, inUse, markExamples } from "./marks.js";
 
 type Tx = postgres.TransactionSql<{}>;
 
@@ -23,14 +24,32 @@ const SETUP = "10 minutes";
 /** What follows the assistant (widget, test set) needs no model: a moment. */
 const MOMENT = "1 minute";
 
-export async function markEarlierExamples(sql: Sql): Promise<void> {
+/** `defaultDays`: how many days conversations are kept where the organization sets nothing (DEFAULT_RETENTION_DAYS; 0 = for ever). */
+export async function markEarlierExamples(sql: Sql, defaultDays = 0): Promise<void> {
   if (await examplesRecorded(sql)) return;
   // One snapshot: an item saved while this runs has another state than the one recorded, and is nobody's example.
   await sql.begin("isolation level repeatable read", async (tx) => {
     const [tenant] = await tx<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at, id LIMIT 1`;
     if (!tenant || (await examplesRecorded(tx))) return;
-    await markExamples(tx, tenant.id, [...(await firstSetup(tx, tenant.id)), ...(await exampleSites(tx, tenant.id))]);
+    const found = [...(await firstSetup(tx, tenant.id)), ...(await exampleSites(tx, tenant.id))];
+    const used = await perhapsUsed(tx, tenant.id, defaultDays);
+    await markExamples(tx, tenant.id, found.filter((id) => !used.has(id)));
   });
+}
+
+/**
+ * The widgets strangers may have used, with the assistant that answers there and the sources it reads: something was asked
+ * on a later day than the one the widget was made on, or a conversation went to a person; and those older than the days
+ * conversations are kept, as what showed it may be gone.
+ */
+async function perhapsUsed(tx: Tx, tenantId: string, defaultDays: number): Promise<ReadonlySet<string>> {
+  const rows = await tx<{ ids: string[] }[]>`
+    SELECT ARRAY[w.id, a.id] || a.source_ids AS ids
+    FROM widgets w JOIN tenants t ON t.id = w.tenant_id JOIN assistants a ON a.id = w.assistant_id
+    WHERE w.tenant_id = ${tenantId} AND (${inUse(tx)}
+      OR EXISTS (SELECT 1 FROM (${daysOfUse(tx)}) x WHERE x.day > to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))
+      OR (coalesce(t.retention_days, ${defaultDays}) > 0 AND w.created_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))))`;
+  return new Set(rows.flatMap((r) => r.ids));
 }
 
 interface Site {

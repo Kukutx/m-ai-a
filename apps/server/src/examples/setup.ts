@@ -15,6 +15,11 @@ import { examplesOf, inUse, type ExampleItem, type Examples } from "./marks.js";
 
 type Tx = Sql | postgres.TransactionSql<{}>;
 
+/** The organizations whose first steps have ended (in instance_settings, `{ <tenant id>: true }`): for good, also once what showed it is deleted. */
+const ENDED = "first-steps";
+/** A deleted organization's part of it. */
+export const forgetSteps = (tx: Tx, tenantId: string) => tx`UPDATE instance_settings SET value = value - ${tenantId}::text WHERE key = ${ENDED} AND value ? ${tenantId}`;
+
 /** An address that only the person's own computer opens: a widget allowed only there is on no site yet. */
 const localOrigin = (o: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o);
 
@@ -43,8 +48,9 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
   const examples = await examplesOf(sql, tenantId);
   const example = [...examples.ids];
   const [[facts], assistants, widgets] = await Promise.all([
-    sql<{ account: boolean; knowledge: boolean; asked: boolean; people: number; heard: boolean }[]>`
+    sql<{ account: boolean; knowledge: boolean; asked: boolean; people: number; heard: boolean; ended: boolean }[]>`
       SELECT
+        EXISTS (SELECT 1 FROM instance_settings WHERE key = ${ENDED} AND value ? ${tenantId}) AS ended,
         EXISTS (SELECT 1 FROM console_users u WHERE u.tenant_id = ${tenantId} AND NOT u.disabled AND u.role IN ('owner', 'admin') AND u.last_login_at IS NOT NULL) AS account,
         EXISTS (SELECT 1 FROM documents d JOIN knowledge_sources s ON s.id = d.source_id WHERE s.tenant_id = ${tenantId} AND s.id <> ALL(${[...examples.exampleDocuments]}::text[])) AS knowledge,
         -- A question to an example was a try, also once it is deleted; one that somebody made theirs counts.
@@ -88,6 +94,9 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
   // A site allowed is not one to publish yet: what its check has open, read only while there are steps to show.
   const checks = sites.length && SETUP_STEPS.some((id) => !done[id]) ? await widgetReadiness(d.readiness, tenantId, { sites: o.sites }) : [];
   const unready = sites.map((w) => checks.find((r) => r.widgetId === w.id)).find((r) => r && !r.ready);
+  const used = [...sites, ...channels].some((w) => w.used);
+  if (used && !facts!.ended)
+    await sql`INSERT INTO instance_settings AS i (key, value) VALUES (${ENDED}, ${sql.json({ [tenantId]: true })}) ON CONFLICT (key) DO UPDATE SET value = i.value || EXCLUDED.value`;
   const step = (id: SetupStepId) => ({
     id,
     done: done[id],
@@ -99,7 +108,7 @@ export async function setupState(d: SetupDeps, tenantId: string, o: { mayRemove:
   const plan = o.mayRemove && examples.items.length ? await removal(sql, tenantId, examples) : null;
   return {
     steps: SETUP_STEPS.map(step),
-    inUse: [...sites, ...channels].some((w) => w.used),
+    inUse: used || facts!.ended,
     quickSetup: !(done.assistant && done.website),
     examples: plan?.remove.length ? { ...plan, offered: !examples.keep } : null,
   };

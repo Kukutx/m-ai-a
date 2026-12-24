@@ -13,14 +13,16 @@ import { migrate } from "../src/db/migrate.js";
 import { createSql } from "../src/db/pool.js";
 import { createConversation, getAssistant } from "../src/db/store.js";
 import { markEarlierExamples } from "../src/examples/earlier.js";
-import { examplesOf, markExamples } from "../src/examples/marks.js";
+import { examplesOf, markExamples, noteUse } from "../src/examples/marks.js";
 import { setupState } from "../src/examples/setup.js";
 import { purgeExpired } from "../src/lib/retention.js";
 import { healthDeps, tenantHealth } from "../src/platform/health.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { pushKeys } from "../src/inbox/alerts.js";
 import type { JobRow } from "../src/knowledge/jobs.js";
 import { answerOnce } from "../src/runs/answer.js";
+import { requestHandoff } from "../src/runs/handoff.js";
 import { checkSuggestionsJob } from "../src/suggestions/check.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
@@ -74,7 +76,15 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
   /** The first widget and its assistant, and what a visitor's question there leaves: a conversation and its day's count. */
   const first = async () => ({ widget: (await list("/widgets"))[0]!, assistant: (await list("/assistants"))[0]! });
   const ledger = (widgetId: string, day: string) => a.sql`INSERT INTO usage_ledger (tenant_id, widget_id, day, runs) VALUES (${a.tenant}, ${widgetId}, ${day}, 1) ON CONFLICT DO NOTHING`;
-  const today = () => new Date().toISOString().slice(0, 10);
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  const today = () => day(0);
+  /** What was asked on a widget that many days ago leaves: a conversation and its day's count. */
+  const visit = async (widgetId: string, assistantId: string, ago: number, subjectId?: string) => {
+    const { id } = await chat(widgetId, assistantId, subjectId);
+    await a.sql`UPDATE conversations SET created_at = now() - make_interval(days => ${ago}), updated_at = now() - make_interval(days => ${ago}) WHERE id = ${id}`;
+    await ledger(widgetId, day(ago));
+    return id;
+  };
   const testRun = (suiteId: string, assistantId: string) =>
     a.sql`INSERT INTO eval_runs (id, tenant_id, suite_id, assistant_id, assistant_version, status) VALUES (${`evr_${suiteId}`}, ${a.tenant}, ${suiteId}, ${assistantId}, 1, 'completed')`;
   const remove = (revision: string, token = a.owner) => a.call(token, "DELETE", `/examples?revision=${encodeURIComponent(revision)}`);
@@ -442,7 +452,6 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
     }, 60_000);
 
     it("once somebody writes on a later day, whether the conversations or their count say so", async () => {
-      const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
       const cases: [string, (w: string, as: string) => Promise<unknown>][] = [
         ["two conversations", async (w, as) => {
           await a.sql`UPDATE conversations SET created_at = now() - interval '1 day' WHERE id = ${(await chat(w, as)).id}`;
@@ -490,14 +499,101 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       expect(await items()).toEqual(before);
     }, 120_000);
 
+    it("also where each visit is deleted before the next one comes", async () => {
+      a = await installed();
+      const { widget, assistant } = await first();
+      // Days of its own are still a try.
+      await visit(widget.id, assistant.id, 100);
+      expect(await purgeExpired(a.sql, 30)).toBe(1);
+      expect(await a.sql`SELECT 1 FROM usage_ledger`).toHaveLength(0);
+      expect((await kinds()).length).toBe(3);
+      await visit(widget.id, assistant.id, 0);
+      expect(await kinds()).toEqual([]);
+      expect((await setup()).examples).toBeNull();
+      // Also once that one is gone too, and through a change the installation makes to its examples.
+      await purgeExpired(a.sql, 30);
+      await a.sql`DELETE FROM conversations`;
+      await a.sql`DELETE FROM usage_ledger`;
+      expect((await a.admin("PUT", "/settings/installation", { language: "de", organization: "Ente di esempio" })).status).toBe(200);
+      expect(await kinds()).toEqual([]);
+    }, 60_000);
+
+    it("and once a person answered there, whoever deletes that conversation, and at once", async () => {
+      a = await installed();
+      const { widget, assistant } = await first();
+      const colleague = await a.user("owner", "collega@example.org", a.tenant);
+      const row = (await getAssistant(a.sql, a.tenant, assistant.id))!;
+      const taken = (id: string) => a.call(colleague.token, "POST", `/conversations/${id}/assign`, {}).then((r) => expect(r.status, JSON.stringify(r.body)).toBe(200));
+      const asked = (id: string, subject: string) =>
+        requestHandoff(a.s, { tenantId: a.tenant, conversationId: id, assistant: row, reason: null, trigger: "visitor", subject: { id: subject, kind: "anonymous", name: null }, locales: ["it"] });
+      const byHand = (id: string) => a.admin("DELETE", `/conversations/${id}`).then((r) => expect(r.status).toBe(204));
+      const erased = (_id: string, subject: string) => a.admin("DELETE", `/subjects/${subject}`).then((r) => expect(r.body).toMatchObject({ deletedConversations: 1 }));
+      for (const [what, person, gone] of [["taken over, deleted by hand", taken, byHand], ["asked for, erased", asked, erased]] as const) {
+        const subject = `visitor-${what.length.toString().padStart(12, "0")}`;
+        const id = await visit(widget.id, assistant.id, 0, subject);
+        expect((await kinds()).length, what).toBe(3);
+        await person(id, subject);
+        await gone(id, subject);
+        expect(await a.sql`SELECT 1 FROM conversations`, what).toHaveLength(0);
+        expect(await kinds(), what).toEqual([]);
+        await a.sql`UPDATE instance_settings SET value = value - 'used' WHERE key = 'examples'`;
+      }
+    }, 60_000);
+
+    it("two servers that write it down at once lose nothing of it", async () => {
+      a = await installed();
+      const { widget, assistant } = await first();
+      await visit(widget.id, assistant.id, 0);
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      const other = a.sql.begin(async (tx) => {
+        await tx`UPDATE instance_settings SET value = value || ${tx.json({ used: { [widget.id]: true } })} WHERE key = 'examples'`;
+        await held;
+      });
+      const noting = noteUse(a.sql);
+      await lockWaiters(a.sql, 1);
+      release();
+      await Promise.all([other, noting]);
+      expect(await kinds()).toEqual([]);
+    }, 60_000);
+
     it("a list written by hand, or by no version of this server, is no reason to fail or to delete", async () => {
       a = await installed();
-      const { widget } = await first();
+      const { widget, assistant } = await first();
       for (const list of [[], { [widget.id]: null }, { [widget.id]: "x" }, { [widget.id]: {} }, "x", null]) {
         await a.sql`UPDATE instance_settings SET value = ${a.sql.json({ tenantId: a.tenant, items: list } as never)} WHERE key = 'examples'`;
         expect((await setup()).examples, JSON.stringify(list)).toBeNull();
         await purgeExpired(a.sql, 30);
       }
+      await visit(widget.id, assistant.id, 0);
+      await a.sql`DELETE FROM instance_settings WHERE key = 'examples'`;
+      await markExamples(a.sql, a.tenant, [widget.id]);
+      for (const used of [[], "x", null, 1, { [widget.id]: {} }]) {
+        await a.sql`UPDATE instance_settings SET value = value || ${a.sql.json({ used } as never)} WHERE key = 'examples'`;
+        await setup();
+        await noteUse(a.sql);
+      }
+    }, 60_000);
+
+    it("the first steps ended for an organization do not come back when its visitors' conversations go", async () => {
+      a = await installed();
+      const { body: own } = await a.admin("POST", "/assistants", { name: "Sportello" });
+      const { body: site } = await a.admin("POST", "/widgets", { assistantId: own.id, name: "Sito", allowedOrigins: ["https://www.example.org"] });
+      const [other] = await a.sql<{ id: string }[]>`INSERT INTO tenants (id, name) VALUES ('ten_other', 'Altro ente') RETURNING id`;
+      const theirs = await a.user("owner", "altro@example.org", other!.id);
+      await visit(site.widget.id, own.id, 50);
+      expect((await setup()).inUse).toBe(false);
+      await visit(site.widget.id, own.id, 40, "visitor-000000000002");
+      expect((await setup()).inUse).toBe(true);
+      expect(await purgeExpired(a.sql, 30)).toBe(2);
+      expect((await setup()).inUse).toBe(true);
+      expect((await setup(theirs.token)).inUse).toBe(false);
+      // Nothing is kept of an organization that is deleted.
+      const kept = () => a.sql<{ value: unknown }[]>`SELECT value FROM instance_settings WHERE key = 'first-steps'`;
+      expect((await kept())[0]!.value).toEqual({ [a.tenant]: true });
+      await a.sql`UPDATE tenants SET status = 'suspended' WHERE id = ${a.tenant}`;
+      expect(await deleteTenant(a.sql, a.tenant)).toBe("deleted");
+      expect((await kept())[0]!.value).toEqual({});
     }, 60_000);
   });
 
@@ -844,6 +940,46 @@ describe.skipIf(!DB)("the installation's examples and the first steps (postgres)
       await markEarlierExamples(a.sql);
       expect(await items()).toEqual(recorded.filter((x) => !x.startsWith("assistant ")));
     }, 60_000);
+
+    it("what strangers may have used is not one, nor what answers there; old and untouched, it is", async () => {
+      const { recorded, forget } = await earlier(["--demo-gallery"]);
+      const { widget, assistant } = await first();
+      const sites = await list("/widgets");
+      // Made a year ago, all of it.
+      const year = a.sql`interval '365 days'`;
+      for (const table of ["tenants", "assistants", "assistant_versions", "documents"]) await a.sql`UPDATE ${a.sql(table)} SET created_at = created_at - ${year}`;
+      for (const table of ["knowledge_sources", "widgets", "documents", "eval_suites", "eval_cases"]) await a.sql`UPDATE ${a.sql(table)} SET updated_at = updated_at - ${year}`;
+      for (const table of ["knowledge_sources", "widgets", "eval_suites", "eval_cases"]) await a.sql`UPDATE ${a.sql(table)} SET created_at = created_at - ${year}`;
+      const found = async (defaultDays?: number) => {
+        await forget();
+        await markEarlierExamples(a.sql, defaultDays);
+        return items();
+      };
+      expect(await found()).toEqual(recorded);
+      // Tried on the day it was made, and never again.
+      const id = await visit(widget.id, assistant.id, 365);
+      expect(await found()).toEqual(recorded);
+      // Of all its visits, only one day's are still kept: a later one.
+      await a.sql`UPDATE conversations SET created_at = now() - interval '3 days' WHERE id = ${id}`;
+      await a.sql`DELETE FROM usage_ledger`;
+      const others = recorded.filter((x) => !["widget Widget di prova", `assistant ${assistant.name}`, "source Guida introduttiva (prova)"].includes(x));
+      expect(others).toHaveLength(recorded.length - 3);
+      expect(await found()).toEqual(others);
+      await a.sql`DELETE FROM conversations`;
+      await ledger(widget.id, day(3));
+      expect(await found()).toEqual(others);
+      await a.sql`DELETE FROM usage_ledger`;
+      expect(await found()).toEqual(recorded);
+      // Where conversations are deleted by days, its first ones may be gone: whether it was used cannot be told.
+      const kept = recorded.filter((x) => x.startsWith("suite "));
+      expect(await found(30)).toEqual(kept);
+      expect(await found(400)).toEqual(recorded);
+      await a.sql`UPDATE tenants SET retention_days = 90 WHERE id = ${a.tenant}`;
+      expect(await found(400)).toEqual(kept);
+      await a.sql`UPDATE tenants SET retention_days = 0 WHERE id = ${a.tenant}`;
+      expect(await found(30)).toEqual(recorded);
+      expect(sites).toHaveLength(15);
+    }, 180_000);
 
     it("a description somebody gave to the first source makes it theirs", async () => {
       const { recorded } = await earlier();

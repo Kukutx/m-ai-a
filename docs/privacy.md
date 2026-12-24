@@ -33,6 +33,11 @@ per widget and day: no identifier of a visitor and nothing of what was asked. On
 widget, that day's totals are their use, so someone who knows from other records who it was can link the numbers
 to them.
 
+**Two notes about use outlive the conversations too**, so that a retention period or an erasure never turns a site in
+use back into an example: for each trial widget the installation made, the first day something was asked on it and
+whether visitors use it, and for each organization, that visitors use a site or a channel of its own. They hold no
+person, no number and nothing of what was asked.
+
 **Masking.** With *Mask personal data* on (per assistant, under *Behavior*; off by default), e-mail addresses
 (also with accented letters or other alphabets), Italian tax codes (*codice
 fiscale*, also with letters in place of digits), Italian VAT numbers
