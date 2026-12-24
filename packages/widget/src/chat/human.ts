@@ -889,6 +889,7 @@ export class Human {
         view.changed(user);
       }
     } catch (err) {
+      if (errIs(err, 409) && !left()) await this.personGone(conv);
       chat.remove(user);
       if (left()) return;
       if (err instanceof UploadFailed) {
@@ -899,7 +900,6 @@ export class Human {
       if (errIs(err, 409)) {
         // The person handed the conversation back in the meantime: to the assistant, unless another message went there
         // already, or the widget is paused (the paused view shows): then it stays, marked as not sent, its text in the box.
-        this.setMode("assistant", null, true);
         if (view.pausedOnScreen()) {
           user.unsent = true;
           chat.append(user);
@@ -914,6 +914,18 @@ export class Human {
     } finally {
       this.sending.delete(user);
     }
+  }
+
+  /**
+   * The server says that no person has the chat any more: how that came (closed, handed back, moved to another group) is
+   * told by its event, on its way as this answer came, else read; when neither says, only that the assistant is back.
+   */
+  private async personGone(id: string) {
+    const untold = () => this.mode === "human" && id === this.chat.conversationId;
+    for (let i = 0; i < 4 && untold() && !this.held; i++) await new Promise((go) => setTimeout(go, 100));
+    if (untold() && this.held) this.release();
+    if (untold()) await this.reread().catch(() => {});
+    if (untold()) this.setMode("assistant", null, true);
   }
 
   /** The messages to the person on their way, with their files. */

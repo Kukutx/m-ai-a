@@ -3659,6 +3659,42 @@ describe("groups to write to (1.0.55)", () => {
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffWaitingSince: iso(-500), handoffExpiresAt: null, handoffTransfer: { at: iso(-500), team: null } });
     await until(() => w.notices().includes(IT.handoffMovedQueue));
   });
+
+  it("a message that finds nobody any more: how that came is told as its event says, or as the conversation reads, then the message goes to the assistant", async () => {
+    const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
+    const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    const taken = (): Json => ({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null });
+    const ways: [string, Json, boolean][] = [
+      [IT.handoffMoved.replace("{team}", "Tributi"), { handoffWaitingSince: iso(-1000), handoffTransfer: { at: iso(-1000), team: "Tributi" } }, true],
+      [IT.handoffClosed, { handoffWaitingSince: null, handoffEnded: "resolved" }, false],
+    ];
+    for (const [line, now, event] of ways) {
+      const gone = conv({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-60_000), handoffExpiresAt: null, ...now });
+      const s: ReturnType<typeof server> = server({
+        config: withTeams(),
+        conversation: conv(taken()),
+        messages: [question],
+        route: (path, method) => {
+          if (path !== "/v1/conversations/conv_1/messages" || method !== "POST") return undefined;
+          // Refused first; the event comes a moment later, or never.
+          if (event) setTimeout(() => s.update(gone), 60);
+          else s.state.conversation = gone;
+          return json({ error: { code: "conflict", message: "assistant mode", details: { reason: "assistant_mode" } } }, 409);
+        },
+      });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => s.follows.length === 1);
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      input.value = "Ci sono novità?";
+      input.dispatchEvent(new Event("input"));
+      w.$<HTMLButtonElement>(".ga-send")!.click();
+      await until(() => s.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+      expect(w.notices()).toContain(line);
+      expect(w.notices()).not.toContain(IT.backToAssistant);
+      for (const handle of mounted.splice(0)) handle.destroy();
+    }
+  });
 });
 
 describe("what the visitor sees as one step changes in one (1.0.59)", () => {
