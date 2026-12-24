@@ -468,8 +468,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       .then(async (res) => {
         if (!res.ok) {
           const err = new Error(`config ${res.status}`);
-          // Refused, not a failure that may pass (the network, the server, too many requests).
-          if (res.status < 500 && res.status != 429) refused = err;
+          // Refused, not a failure that may pass (the network, the server, too many requests, a proxy's own 404).
+          if (res.status < 500 && res.status != 429 && (res.status != 404 || /not_found/.test(await res.text()))) refused = err;
           throw err;
         }
         type Texts = { launcherLabel?: string | null; teaser?: string | null };
@@ -489,7 +489,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
         applyBaseTheme(root, themeFor(theme));
         if (launcher && !app?.isOpen()) renderLauncher(launcher, resolveLook(options, theme), false);
         // Paused with the chat hidden: no button (the chat UI shows it for a request for a person still open).
-        const hide = (cfg.paused || {}).mode == "hide";
+        const hide = cfg.paused?.mode == "hide";
         // The button styles and hints of 1.0.47 are a file of their own, for the widgets the server marks; the button
         // waits for it (else it would change its look on screen), 3 seconds at most.
         const look = launcher && cfg.launcherLook;

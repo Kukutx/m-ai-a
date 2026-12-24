@@ -6,6 +6,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
 import { preview } from "./preview.js";
 
+/** The text of the page as it is printed, or saved as a PDF. */
+export async function printed(page) {
+  const { extractText, getDocumentProxy } = await import(pathToFileURL(createRequire(join(import.meta.dirname, "..", "apps", "server", "package.json")).resolve("unpdf")).href);
+  return (await extractText(await getDocumentProxy(new Uint8Array(await page.pdf())), { mergePages: true })).text;
+}
+
 /** What e2e/start-server.mjs seeded: the admin key and the demo widget (of the preview server with "preview"). */
 export const seed = (state) => JSON.parse(readFileSync(join(import.meta.dirname, state ? `.seed-${state}.json` : ".seed.json"), "utf8"));
 const adminKey = () => seed().adminKey;
@@ -78,6 +84,9 @@ export function allowConsoleError(page, pattern) {
 const clearPageLoadLimits = (database) =>
   withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key LIKE 'auth:methods:%' OR key LIKE 'auth:console-probe:%'`, database);
 const filesStarted = new Set();
+let current;
+/** The page of the test under way. */
+export const testPage = () => current;
 
 export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
@@ -92,6 +101,7 @@ export const test = base.extend({
     // below are tried in them, which is no error of the page.
     const framed = (msg) => /^Blocked script execution in '[^']*\/admin\/preview-picture\?/.test(msg.text());
     page.on("console", (msg) => msg.type() === "error" && !framed(msg) && errors.push(`console: ${msg.text()} ${msg.location().url}`));
+    current = page;
     await use(page);
     const expected = expectedErrors.get(page) ?? [];
     expect(errors.filter((e) => !expected.some((re) => re.test(e))), "script errors in the console").toEqual([]);
