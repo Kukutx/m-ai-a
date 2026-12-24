@@ -17,7 +17,7 @@ Contents: [Before you start](#before-you-start) · [Overview](#overview) · [Ass
 
 What is on the page, from top to bottom:
 
-1. **Getting started** (only until the setup is complete): five steps marked "to do" or "done", and the **Quick setup** button until an assistant has a widget allowed on your site.
+1. **Getting started** (only until the setup is complete): five steps marked "to do" or "done", and the **Quick setup** button until an assistant has a widget allowed on your site. Once people use the chat, the steps left are one line that opens.
 2. **Five key figures**, each a link to its details:
    - **Conversations**, with the number of questions;
    - **Resolved by the assistant**: the share of conversations with an answer that the assistant handled alone (nobody asked for a person, no answer rated not helpful, the last question got an answer);
@@ -162,7 +162,7 @@ Next to the form, the **Try it** panel answers with the settings in the form, sa
 
 ## Widgets
 
-**What it is for.** A widget is the chat as it appears on one or more sites: which assistant answers, where it may appear, who may use it, how it looks, its start screen, its daily budget and its features. The list shows **Name** (with the widget id `wgt_…`), **Assistant** and **Allowed websites** ("none (blocked everywhere)" in red when empty), with **Embed**, **Try**, **Edit**, **Pause** (**Resume** while it is paused, see [Pause the chat](#pause-the-chat)), **Rotate secret** and **Delete** (**Delete** for an **Owner** only).
+**What it is for.** A widget is the chat as it appears on one or more sites: which assistant answers, where it may appear, who may use it, how it looks, its start screen, its daily budget and its features. The list shows **Name** (with the widget id `wgt_…`), **Assistant** and **Allowed websites** ("none (blocked everywhere)" in red when empty). In each row, **Edit** (and **Resume** beside the name of a paused widget, see [Pause the chat](#pause-the-chat)); the **⋯** menu at the end of the row holds **Embed**, **Try**, **Pause**, **Rotate secret** and **Delete** (**Delete** for an **Owner** only).
 
 ### Create a widget
 
@@ -214,8 +214,8 @@ Choose the second option for assistants that deal with personal data or reserved
 
 ### Get the code, try it
 
-- **Embed** shows the line of code for the site, with a **Copy** button. See [website integration](website-integration.md).
-- **Try** opens a sample page on the assistant server with this widget, so you can test before the site has the code. The page uses the widget's default language or, if none is set, the console's.
+- **Embed** (in the **⋯** menu of the widget's row) shows the line of code for the site, with a **Copy** button. See [website integration](website-integration.md).
+- **Try** (same menu) opens a sample page on the assistant server with this widget, so you can test before the site has the code. The page uses the widget's default language or, if none is set, the console's.
 
 **What you should see.** Every live widget has at least one allowed website; **Try** shows the chat with your look and answers with sources.
 
@@ -227,7 +227,7 @@ The package is downloaded from the assistant server at `/widget/m-ai-a-react.tgz
 
 ### Pause the chat
 
-To stop the chat at once, for example during an incident, while a knowledge source gives wrong answers, or until a problem with an AI model is fixed, press **Pause** in the widget's row (or at the top of **Edit**). Only an **Owner** or an **Admin** can pause and resume. The pause stops this widget only: other widgets of the same assistant, and AI tools that use a **Knowledge for AI tools (MCP)** key, keep getting answers, so pause each widget that should stop. Choose what visitors see:
+To stop the chat at once, for example during an incident, while a knowledge source gives wrong answers, or until a problem with an AI model is fixed, press **Pause** in the **⋯** menu of the widget's row (or at the top of **Edit**). Only an **Owner** or an **Admin** can pause and resume. The pause stops this widget only: other widgets of the same assistant, and AI tools that use a **Knowledge for AI tools (MCP)** key, keep getting answers, so pause each widget that should stop. Choose what visitors see:
 
 - **Hide the chat** (the default): pages loaded from then on show no chat button (within a minute). If the site opens the chat from its own button or link, visitors read "The assistant is paused for now. Please try again later." in their language.
 - **Show a notice instead**: the button stays, without the hint message, and the chat shows the same sentence instead of the input box. Choose it when visitors need to know where else to get help.
@@ -334,7 +334,7 @@ Requests from a channel show the channel (for example **Telegram**) and, to thos
 | **Uploaded documents** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 25 files and 100 MB at a time, 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
 | **Verified answers** | Questions with the answer your team wrote | When you save |
 
-The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part**, **list to accept** or **to confirm** in amber when the last sync kept what it could not read, or when a much shorter list or a changed address waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed**, with the reason and what to do; the server's own words are under **Technical details**), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
+The list shows **Source** (with who can read it, when that is not everyone), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part**, **list to accept** or **to confirm** in amber when the last sync kept what it could not read, or when a much shorter list or a changed address waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed**, with the reason and what to do; the server's own words are under **Technical details**), **Documents** and **Last update**. In each row, **Sync** (**Upload files** for uploaded documents); the **⋯** menu at the end of the row holds **Documents** (or **Answers**), **Edit** and **Delete**. The source's name opens its documents, or its answers, too. At the bottom, **Test search**.
 
 ### Add a website
 

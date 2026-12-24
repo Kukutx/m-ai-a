@@ -17,7 +17,7 @@ Indice: [Prima di cominciare](#prima-di-cominciare) · [Panoramica](#panoramica)
 
 Dall'alto verso il basso trovi:
 
-1. **Primi passi** (solo finché la configurazione non è completa): cinque passaggi contrassegnati «da fare» o «completato» e il pulsante **Configurazione rapida**, finché un assistente non ha un widget autorizzato sul tuo sito.
+1. **Primi passi** (solo finché la configurazione non è completa): cinque passaggi contrassegnati «da fare» o «completato» e il pulsante **Configurazione rapida**, finché un assistente non ha un widget autorizzato sul tuo sito. Quando le persone usano già la chat, i passaggi che restano sono una sola riga, che si apre.
 2. **Cinque indicatori principali**, ognuno con il collegamento al dettaglio:
    - **Conversazioni**, con il numero di domande;
    - **Risolte dall'assistente**: la quota di conversazioni con almeno una risposta che l'assistente ha gestito da solo (nessuna richiesta di un operatore, nessuna risposta valutata non utile, l'ultima domanda ha avuto risposta);
@@ -162,7 +162,7 @@ Accanto al modulo, il riquadro **Prova** risponde con le impostazioni presenti n
 
 ## Widget
 
-**A che cosa serve.** Il widget è la chat così come appare su uno o più siti: quale assistente risponde, dove può comparire, chi può usarla, l'aspetto, la schermata iniziale, il limite giornaliero e le funzioni disponibili. L'elenco mostra **Nome** (con l'identificativo `wgt_…`), **Assistente** e **Siti autorizzati** (in rosso «nessuno (bloccato ovunque)» se l'elenco è vuoto), con i pulsanti **Incorpora**, **Apri la prova**, **Modifica**, **Sospendi** (**Riprendi** mentre è sospeso, vedi [Sospendere la chat](#sospendere-la-chat)), **Rigenera il segreto** ed **Elimina** (**Elimina** solo per il **Proprietario**).
+**A che cosa serve.** Il widget è la chat così come appare su uno o più siti: quale assistente risponde, dove può comparire, chi può usarla, l'aspetto, la schermata iniziale, il limite giornaliero e le funzioni disponibili. L'elenco mostra **Nome** (con l'identificativo `wgt_…`), **Assistente** e **Siti autorizzati** (in rosso «nessuno (bloccato ovunque)» se l'elenco è vuoto). In ogni riga c'è **Modifica** (e **Riprendi** accanto al nome di un widget sospeso, vedi [Sospendere la chat](#sospendere-la-chat)); nel menu **⋯** in fondo alla riga ci sono **Incorpora**, **Apri la prova**, **Sospendi**, **Rigenera il segreto** ed **Elimina** (**Elimina** solo per il **Proprietario**).
 
 ### Creare un widget
 
@@ -214,8 +214,8 @@ Scegli la seconda opzione per gli assistenti che trattano dati personali o servi
 
 ### Ottenere il codice e provare
 
-- **Incorpora** mostra la riga di codice da inserire nel sito, con il pulsante **Copia**. Vedi [integrazione nel sito](integrazione-sito.md).
-- **Apri la prova** apre una pagina di esempio, ospitata sul server dell'assistente, con questo widget: puoi provarlo prima che il codice sia nel sito. La pagina usa la lingua predefinita del widget o, se non è impostata, quella della console.
+- **Incorpora** (nel menu **⋯** della riga del widget) mostra la riga di codice da inserire nel sito, con il pulsante **Copia**. Vedi [integrazione nel sito](integrazione-sito.md).
+- **Apri la prova** (stesso menu) apre una pagina di esempio, ospitata sul server dell'assistente, con questo widget: puoi provarlo prima che il codice sia nel sito. La pagina usa la lingua predefinita del widget o, se non è impostata, quella della console.
 
 **Che cosa dovresti vedere.** Ogni widget pubblicato ha almeno un sito autorizzato; **Apri la prova** mostra la chat con l'aspetto scelto e risposte corredate di fonti.
 
@@ -227,7 +227,7 @@ Il pacchetto si scarica dal server dell'assistente, all'indirizzo `/widget/m-ai-
 
 ### Sospendere la chat
 
-Per fermare subito la chat, per esempio durante un problema, mentre una fonte della base di conoscenza dà risposte sbagliate o finché non è risolto un problema di un modello di IA, premi **Sospendi** nella riga del widget (o in cima a **Modifica**). Solo un **Proprietario** o un **Amministratore** può sospendere e riprendere. La sospensione ferma solo questo widget: gli altri widget dello stesso assistente, e gli strumenti di IA che usano una chiave **Contenuti per strumenti di IA (MCP)**, continuano a ricevere risposte, quindi sospendi ogni widget che deve fermarsi. Scegli che cosa vedono i visitatori:
+Per fermare subito la chat, per esempio durante un problema, mentre una fonte della base di conoscenza dà risposte sbagliate o finché non è risolto un problema di un modello di IA, premi **Sospendi** nel menu **⋯** della riga del widget (o in cima a **Modifica**). Solo un **Proprietario** o un **Amministratore** può sospendere e riprendere. La sospensione ferma solo questo widget: gli altri widget dello stesso assistente, e gli strumenti di IA che usano una chiave **Contenuti per strumenti di IA (MCP)**, continuano a ricevere risposte, quindi sospendi ogni widget che deve fermarsi. Scegli che cosa vedono i visitatori:
 
 - **Nascondi la chat** (la scelta predefinita): le pagine aperte da quel momento non mostrano il pulsante della chat (entro un minuto). Se il sito apre la chat da un suo pulsante o link, il visitatore legge «L'assistente è sospeso per il momento. Riprovare più tardi.» nella sua lingua.
 - **Mostra un avviso**: il pulsante resta, senza il messaggio di invito, e la chat mostra la stessa frase al posto della casella di testo. Sceglilo quando i visitatori devono sapere dove trovare aiuto.
@@ -334,7 +334,7 @@ Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per c
 | **Documenti caricati** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 25 file e 100 MB alla volta, 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
 | **Risposte verificate** | Domande con la risposta scritta dalla redazione | Quando salvi |
 
-L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte**, **elenco da accettare** o **da confermare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere, o quando un elenco molto più corto o un indirizzo cambiato attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito**, con il motivo e che cosa fare; le parole del server sono in **Dettagli tecnici**), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
+L'elenco mostra **Fonte** (con chi può leggerla, quando non sono tutti), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte**, **elenco da accettare** o **da confermare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere, o quando un elenco molto più corto o un indirizzo cambiato attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito**, con il motivo e che cosa fare; le parole del server sono in **Dettagli tecnici**), **Documenti** e **Ultimo aggiornamento**. In ogni riga c'è **Aggiorna ora** (**Carica file** per i documenti caricati); nel menu **⋯** in fondo alla riga ci sono **Documenti** (o **Risposte**), **Modifica** ed **Elimina**. Anche il nome della fonte apre i suoi documenti o le sue risposte. In fondo alla pagina c'è **Prova la ricerca**.
 
 ### Aggiungere un sito web
 
