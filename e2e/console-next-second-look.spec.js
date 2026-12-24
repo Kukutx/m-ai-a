@@ -144,6 +144,7 @@ test.describe("on a phone", () => {
     await expect(whole).toContainText(`Support access to ${CUSTOMER}`);
     await expect(whole).toContainText("You act as Example Operator for Example Provider");
     expect(await solid(whole)).toBe(true);
+    await expect.poll(async () => { const p = await whole.boundingBox(); return Math.abs(p.x - (PHONE.width - p.x - p.width)); }).toBeLessThanOrEqual(1);
     expect(await noSideScroll(page)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(whole).toBeHidden();
@@ -192,6 +193,8 @@ test.describe("on a phone", () => {
     await expect(panel.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
     expect((await new AxeBuilder({ page }).include("[role=dialog]").analyze()).violations).toEqual([]);
     expect(await solid(panel)).toBe(true);
+    // As far from one side of the screen as from the other.
+    await expect.poll(async () => { const p = await panel.boundingBox(); return Math.abs(p.x - (360 - p.x - p.width)); }).toBeLessThanOrEqual(1);
     // Closed without a choice: it is still there, with the focus.
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
