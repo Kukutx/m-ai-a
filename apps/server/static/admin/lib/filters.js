@@ -1,7 +1,8 @@
 // The filters above a list (1.0.56, admin.css «Filters above a list»). On a wide screen they share a row, and a filter
 // says what it is by its first choice or its placeholder. On a phone its name stands over it, and the field is as wide
 // as the list below. A page marks its row «filters» and names each filter here; nothing else is its own.
-import { h } from "./ui.js";
+import { tx } from "./i18n.js";
+import { currentPage, fmtNumber, h, whenShown } from "./ui.js";
 
 /**
  * A filter with its name, for a row marked `filters`. `short`: its placeholder shows whole on a phone, so the name comes
@@ -10,4 +11,102 @@ import { h } from "./ui.js";
 export function filterField(name, control, { short = false } = {}) {
   control.setAttribute("aria-label", name);
   return h("label", { class: short ? "filter filter-short" : "filter" }, h("span", { class: "filter-name", text: name }), control);
+}
+
+/** A panel of filters whose choice opens the page again: it is open there too, with the focus where it was. */
+let chosen = null;
+let panels = 0;
+/** Another page meanwhile (the phone's Back): the panel is closed when the first one opens again. */
+const elsewhere = () => {
+  if (chosen && chosen.page !== currentPage()) chosen = null;
+};
+
+/**
+ * «Filters», one control on every page (1.0.58): the button says how many are on, and opens the panel over the list, which
+ * does not move; a press elsewhere or Escape closes it. The Inbox has it on every screen (its panel is `hidden`); on the
+ * other pages the panel is part of the row on a wide screen, and a phone has the button (admin.css .filter-panel).
+ *
+ * `page`: the panel's name where a choice in it opens the page again; `count`: how many filters are on; `open`: open from
+ * the start; `onShow(open)`: told of every change. `listen()` once the panel is in its page.
+ */
+export function filterPanel(panel, { page = null, count = 0, open = false, onShow = null, cls = "" } = {}) {
+  const inRow = panel.matches(".filter-panel");
+  const isOpen = () => (inRow ? panel.classList.contains("open") : !panel.hidden);
+  panel.id ||= `filters-${++panels}`;
+  const button = h("button", { class: `btn ghost ${cls || "filters-btn"}`, type: "button", "aria-controls": panel.id });
+  button.onclick = (e) => {
+    chosen = null;
+    show(!isOpen());
+    // Opened with the keyboard, its first field is next: on some pages the panel does not come right after the button.
+    if (inRow && isOpen() && !e.detail) fields()[0]?.focus({ preventScroll: true });
+  };
+  const setCount = (n) => {
+    button.textContent = n ? tx("Filters ({0})", fmtNumber(n)) : tx("Filters");
+    button.classList.toggle("on", n > 0);
+  };
+  const show = (on) => {
+    if (inRow) panel.classList.toggle("open", on);
+    else panel.hidden = !on;
+    button.setAttribute("aria-expanded", String(on));
+    onShow?.(on);
+  };
+  // A press that begins in the panel (a name selected with the mouse) is no click outside it, wherever it ends.
+  let pressedIn = false;
+  const pressFrom = (e) => (pressedIn = panel.contains(e.target));
+  const outside = (e) => {
+    if (!panel.isConnected) {
+      document.removeEventListener("click", outside, true);
+      document.removeEventListener("mousedown", pressFrom, true);
+      return document.removeEventListener("keydown", outside);
+    }
+    if (!isOpen() || panel.closest(".pending")) return;
+    if (e.target.closest?.("dialog")) return;
+    if (e.type === "click" ? panel.contains(e.target) || button.contains(e.target) || (e.detail && pressedIn) : e.key !== "Escape" || e.defaultPrevented) return;
+    const inside = panel.contains(document.activeElement);
+    chosen = null;
+    show(false);
+    // Over the list (a phone), the tap that closes the panel opens nothing under the finger. The console's own menu, a page's
+    // title line and the keyboard are left alone.
+    if (e.type === "click" && e.detail && matchMedia("(max-width:600px)").matches && panel.closest(".page")?.contains(e.target) && !e.target.closest(".page-head")) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (inside && e.type === "keydown") button.focus({ preventScroll: true });
+  };
+  setCount(count);
+  button.setAttribute("aria-expanded", String(isOpen()));
+  if (open !== isOpen()) show(open);
+  const fields = () => [...panel.querySelectorAll("select,input")];
+  if (page)
+    panel.addEventListener("change", (e) => {
+      if (!isOpen()) return;
+      chosen = { page, field: fields().indexOf(e.target), at: Date.now() };
+      addEventListener("hashchange", elsewhere);
+    }, true);
+  return {
+    button,
+    show,
+    setCount,
+    listen: () => {
+      document.addEventListener("click", outside, true);
+      document.addEventListener("mousedown", pressFrom, true);
+      document.addEventListener("keydown", outside);
+      const back = page && chosen?.page === page && Date.now() - chosen.at < 10_000 ? chosen : null;
+      if (!back) return;
+      show(true);
+      whenShown(panel, () => {
+        if (chosen !== back) return;
+        chosen = null;
+        if (!document.activeElement || document.activeElement === document.body) fields()[back.field]?.focus({ preventScroll: true });
+      });
+    },
+  };
+}
+
+/** On a phone, `el` at the end of the page's title line (admin.css .head-acts): what a row under it has no room for. */
+export function besideTitle(main, el) {
+  const head = main.closest(".page")?.querySelector(".page-head");
+  // A page may draw itself again under the same title.
+  head?.querySelector(".head-acts")?.remove();
+  if (el) head?.append(h("div", { class: "head-acts" }, el));
 }

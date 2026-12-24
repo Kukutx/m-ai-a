@@ -32,7 +32,8 @@
   the new console all the same, the sign-in page names and links it (`/console/`).
 - **Both consoles: a page in the place of the server's answer ends nobody's sign-in**, also while somebody works: a `401`
   or `403` counts only when it carries the server's own error code. So it is for a customer's tab of the provider console,
-  and right after a right password, a recovery code or an admin key.
+  and right after a right password, a recovery code or an admin key. The live updates of the Inbox are asked for again
+  too, where one such page ended them until a reload.
 - **Classic console: a sign-in that is refused after the right password** says «This sign-in has expired. Start again.»
   instead of «error 401», and the text of the page that waits is read out by screen readers.
 - **Provider console: a customer's tab is not lost in the moment between two sign-ins of the same operator.** What it asks

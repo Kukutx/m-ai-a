@@ -1512,12 +1512,14 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: "Grazie" } }), 201);
     const read = (res: Response, until: (e: { event: string; data: { kind?: string } | null }[]) => boolean, ms = 6000) => readEvents(res, until, ms);
     const ea = await read(sa, (e) => e.some((x) => x.data?.kind === "message"));
-    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string; messageId?: string });
+    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string; request: boolean; messageId?: string });
     expect(changes.every((c) => c.conversationId === r.id && c.widgetId === widgetId)).toBe(true);
     // The message by its id, as the alert by push names it; the other changes name none.
     const [thanks] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${r.id} AND content = 'Grazie'`;
     expect(changes.at(-1)).toMatchObject({ kind: "message", messageId: thanks!.id });
     expect(changes.slice(0, -1).filter((c) => "messageId" in c)).toEqual([]);
+    // Asked for and taken over: the requests changed (1.0.58); written in: only a message came.
+    expect(changes.map((c) => c.request)).toEqual([true, true, false]);
     expect(JSON.stringify(ea)).not.toContain("Grazie");
     // Bruno works on another site: told of a request there, never of the one on Anna's site; the stranger, in another
     // organization, of nothing.
@@ -1537,6 +1539,66 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
     await json(req("POST", `/v1/admin/conversations/${there.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
+
+  it("tells an open inbox of a conversation deleted, whoever deletes it and on whichever server, only where its person sees it", async () => {
+    const anna = await person("anna58@shop.example", "agent", [widgetId]);
+    const bruno = await person("bruno58@shop.example", "agent", [otherWidget]);
+    const [mine, theirs, erased, there] = [await request(), await request(), await request(), await request(otherWidget)];
+    // Written in, and nobody asked for in it.
+    const t = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "alerts-58-abcdefghijklmnop" } }), 201)).token;
+    const plain = (await json(req("POST", "/v1/conversations", { token: t, body: {} }), 201)).id as string;
+    const [{ subject_id: subject }] = (await sql<{ subject_id: string }[]>`SELECT subject_id FROM conversations WHERE id = ${erased.id}`) as [{ subject_id: string }];
+    const [sa, sb] = await Promise.all([anna, bruno].map((p) => req("GET", "/v1/admin/conversations/events", { token: p.token })));
+    // By a colleague, by the visitor, with all the visitor's data, and on another server.
+    for (const id of [theirs.id, there.id, plain]) expect((await req("DELETE", `/v1/admin/conversations/${id}`, { token: adminKey })).status).toBe(204);
+    expect((await req("DELETE", `/v1/conversations/${mine.id}`, { token: mine.token })).status).toBe(204);
+    await json(req("DELETE", `/v1/admin/subjects/${encodeURIComponent(subject)}`, { token: adminKey }), 200);
+    const far = (tenant: string, id: string) => ({ id, tenantId: tenant, widgetId, request: true });
+    await sql`SELECT pg_notify('ga_conversations_gone', ${JSON.stringify({ i: "another", c: [far("tenant_x", "conv_elsewhere"), far(tenantId, "conv_far")] })})`;
+    await sql`SELECT pg_notify('ga_conversations_gone', 'not one of ours')`;
+    type Told = { conversationId: string; widgetId: string; request: boolean; kind: string };
+    const told = async (res: Response, last: string) =>
+      (await readEvents<Told>(res, (e) => e.some((x) => x.data?.conversationId === last), 6000)).filter((x) => x.event === "changed").map((x) => x.data!);
+    const a = await told(sa!, "conv_far");
+    expect(a.map((x) => x.conversationId).sort()).toEqual([mine.id, theirs.id, erased.id, plain, "conv_far"].sort());
+    expect(a.every((x) => x.kind === "update" && x.widgetId === widgetId && x.request === (x.conversationId !== plain))).toBe(true);
+    expect((await told(sb!, there.id)).map((x) => x.conversationId)).toEqual([there.id]);
+  });
+
+  it("tells of no conversation deleted once its person's sites changed: the stream ends instead", async () => {
+    const [bruno, carla] = [await person("bruno60@shop.example", "agent", [widgetId]), await person("carla60@shop.example", "agent", [widgetId])];
+    const r = await request();
+    const [sb, sc] = await Promise.all([bruno, carla].map((p) => req("GET", "/v1/admin/conversations/events", { token: p.token })));
+    await sql`UPDATE console_users SET widget_scope = ${[otherWidget]} WHERE id = ${bruno.id}`;
+    expect((await req("DELETE", `/v1/admin/conversations/${r.id}`, { token: adminKey })).status).toBe(204);
+    const at = Date.now();
+    const read = async (res: Response) => (await readEvents<{ conversationId: string }>(res, (e) => e.some((x) => x.event), 6000)).filter((x) => x.event).map((x) => x.data!.conversationId);
+    const [b, c] = await Promise.all([read(sb!).then((told) => ({ told, after: Date.now() - at })), read(sc!)]);
+    expect(c).toEqual([r.id]);
+    expect(b.told).toEqual([]);
+    // Ended, not merely quiet.
+    expect(b.after).toBeLessThan(5000);
+  });
+
+  it("ends a stream with nothing to tell soon after its person's sites changed, so the page reads its list again", async () => {
+    const bruno = await person("bruno59@shop.example", "agent", [otherWidget]);
+    const carla = await person("carla59@shop.example", "agent", [otherWidget]);
+    const open = (token: string) => req("GET", "/v1/admin/conversations/events", { token });
+    const [sb, sc] = await Promise.all([open(bruno.token), open(carla.token)]);
+    await sql`UPDATE console_users SET widget_scope = ${[widgetId]} WHERE id = ${bruno.id}`;
+    const at = Date.now();
+    const lasts = async (res: Response) => (await readEvents(res, () => false, 18_000), Date.now() - at);
+    const [ended, goes] = await Promise.all([lasts(sb), lasts(sc)]);
+    expect(ended).toBeLessThan(17_000);
+    expect(goes).toBeGreaterThanOrEqual(17_500);
+    // Opened again: the mark says whether the person sees something else now, however the last stream ended.
+    const mark = (res: Response) => res.headers.get("x-stream-rights");
+    const [again, same] = await Promise.all([open(bruno.token), open(carla.token)]);
+    expect(mark(sb)).toMatch(/^[\w-]{22}$/);
+    expect(mark(again)).not.toBe(mark(sb));
+    expect(mark(same)).toBe(mark(sc));
+    for (const res of [again, same]) await res.body?.cancel();
+  }, 30_000);
 
   it("ends an open stream before the next event once its sign-in, key, role or sites changed", async () => {
     const anna = await person("anna15@shop.example", "agent");

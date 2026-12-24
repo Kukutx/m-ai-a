@@ -1,6 +1,6 @@
 {
   "name": "@m-ai-a/react",
-  "version": "1.0.57",
+  "version": "1.0.58",
   "description": "React component and hook for the m-ai-a assistant: put it in your own admin panel or app, inline or as a button.",
   "license": "Apache-2.0",
   "type": "module",

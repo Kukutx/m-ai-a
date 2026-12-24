@@ -216,6 +216,20 @@ export async function openPage(page, view) {
   await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
 }
 
+/**
+ * The Inbox on screen has read its list and its numbers again, as when a person comes back to the window (lib/live.js; what
+ * was read a moment ago is not read again): for what a test writes straight to the database, which no event tells of.
+ * Not for a sign-in that ended: whichever request is refused first, the Inbox asks nothing after it.
+ */
+export async function readAgain(page) {
+  let done = false;
+  const read = page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/counts"), { timeout: 20_000 }).then(() => (done = true));
+  while (!done) {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await Promise.race([read, page.waitForTimeout(500)]);
+  }
+}
+
 /** Every page in the menu, as the signed-in key sees it. */
 export const menuViews = (page) => page.locator(".nav [data-view]").evaluateAll((els) => els.map((el) => el.dataset.view));
 

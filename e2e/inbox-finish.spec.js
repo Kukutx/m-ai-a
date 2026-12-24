@@ -2,7 +2,7 @@
 // handles a request is said, a request that comes in is shown, «/word» is held once and then sent as typed, and what
 // the review asked to keep tested is.
 import { randomBytes } from "node:crypto";
-import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, readAgain, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const id = (prefix) => `${prefix}_E2EFIN${randomBytes(8).toString("hex").toUpperCase()}`;
@@ -94,8 +94,9 @@ test("«Prendi in carico» keeps the list where it was: the request keeps its ro
     expect(await titles(shown)).toEqual(before);
     await expect(shown.locator(".ib-list .ib-item.current .badge.ok")).toBeVisible();
     await expect(shown.locator('.ib-view[data-view="mine"] .ib-count')).toHaveText(String(mine + 1));
-    // Through a refresh of the list too.
-    await page.waitForTimeout(9000);
+    // Through the list read again too.
+    await readAgain(page);
+    await page.waitForTimeout(300);
     expect(await titles(shown)).toEqual(before);
     // Another request opened: the one taken leaves «In attesa».
     await shown.locator(".ib-list .ib-item").nth(2).locator(".ib-open").click();
@@ -163,8 +164,9 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
     // The newest waits least: last in «In attesa», under the fold.
     const late = await request(w, 0, "Appena arrivata");
     ids.push(late);
+    await readAgain(page);
     const row = shown.locator(".ib-list .ib-item").filter({ hasText: "Appena arrivata" });
-    await expect(row).toHaveClass(/ib-new/, { timeout: 15_000 });
+    await expect(row).toHaveClass(/ib-new/);
     await expect(pill).toBeVisible();
     await expect(pill).toHaveText("1 nuova richiesta ↓");
     await pill.click();
@@ -175,18 +177,23 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
       const box = r.closest(".ib-list").getBoundingClientRect();
       return b.top >= box.top - 1 && b.bottom <= box.bottom + 1;
     })).toBe(true);
-    // At the top of the list, one that waited longest lands first, in sight: it lights up and no pill shows.
+    // At the top of the list, one that waited longest lands first, in sight: it lights up and no pill shows. With nobody
+    // at the rows: under the pointer, or with the focus in one, they stay where they are (inbox-live.spec.js).
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => document.activeElement.blur());
     await shown.locator(".ib-list").evaluate((l) => (l.scrollTop = 0));
     const next = await request(w, 90 * MIN, "Arrivata in vista");
     ids.push(next);
+    await readAgain(page);
     const seen = shown.locator(".ib-list .ib-item").filter({ hasText: "Arrivata in vista" });
-    await expect(seen).toHaveClass(/ib-new/, { timeout: 15_000 });
+    await expect(seen).toHaveClass(/ib-new/);
     await expect(shown.locator(".ib-list .ib-item").first()).toContainText("Arrivata in vista");
     await expect(pill).toBeHidden();
     // One that lands out of sight, at the end, then scrolled to by hand: the pill goes.
     const third = await request(w, 0, "Arrivata di nuovo");
     ids.push(third);
-    await expect(pill).toBeVisible({ timeout: 15_000 });
+    await readAgain(page);
+    await expect(pill).toBeVisible();
     await shown.locator(".ib-list .ib-item").filter({ hasText: "Arrivata di nuovo" }).scrollIntoViewIfNeeded();
     await expect(pill).toBeHidden();
   } finally {
@@ -403,8 +410,9 @@ test("bulk «Segna come risolta» leaves out a request that changed hands after 
     const shown = await inboxAt(page, `#/inbox?tab=active&site=${w.id}`);
     const row = (t) => shown.locator(".ib-list .ib-item").filter({ hasText: t });
     for (const t of ["Chiusa con l'altra", "Passata a un collega"]) await row(t).locator(".ib-check").check();
-    // Picked while an integration handled both; then a colleague takes the second over, and the list's refresh draws it.
+    // Picked while an integration handled both; then a colleague takes the second over, and the list read again draws it.
     await withTestDatabase((sql) => sql`UPDATE conversations SET assignee_name = 'Collega', assigned_at = now() + interval '1 second' WHERE id = ${ids[1]}`);
+    await readAgain(page);
     await expect(row("Passata a un collega").locator(".badge.ok")).toHaveText("Collega", { timeout: 20_000 });
     await expect(row("Passata a un collega").locator(".ib-check")).toBeChecked();
     await shown.locator(".ib-bulk").getByRole("button", { name: "Segna come risolta" }).click();

@@ -67,17 +67,28 @@ export function forgetKept() {
 /**
  * A request of whoever is signed in now, its answer read with `read`: resolves to { res, data } (res null: no answer at
  * all; data null: nothing read). When they change before the answer is read, it is cancelled and never resolves. `once`:
- * for a page that asks again by itself (nextAsk).
+ * for a page that waits for a busy server (nextAsk). `background`: asked by the page itself, once whatever the answer
+ * (pause.js says when again); its `signal` gives it up.
  */
-export async function requestAs(url, init, read, once = false) {
+export async function requestAs(url, init, read, { once = false, background = null } = {}) {
   const signal = identity.signal;
   let res = null;
   let data = null;
+  const over = background ? new AbortController() : null;
+  if (over) {
+    for (const s of [signal, background.signal]) {
+      if (s?.aborted) over.abort();
+      else s?.addEventListener("abort", () => over.abort(), { once: true, signal: over.signal });
+    }
+  }
   try {
-    res = once ? await fetchOnce(url, init, signal) : await ((init?.method ?? "GET") === "GET" ? fetchRead : fetch)(url, { ...init, signal });
+    if (once) res = await fetchOnce(url, init, signal);
+    else res = await ((init?.method ?? "GET") === "GET" && !over ? fetchRead : fetch)(url, { ...init, signal: over?.signal ?? signal });
     data = await read(res);
   } catch {
     // No answer, an answer that could not be read, or cancelled.
+  } finally {
+    over?.abort();
   }
   if (signal.aborted) return NEVER;
   return { res, data };
