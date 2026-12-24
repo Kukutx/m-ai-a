@@ -59,7 +59,8 @@ for (const [locale, heading, lang] of [
       await expect(page.getByRole("heading")).toHaveText([heading]);
       await expect(page).toHaveTitle(heading);
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
-      await expect(page.locator(".brand")).toBeHidden();
+      // No name written in the page: its line leaves no gap either.
+      await expect(page.locator(".brand")).toHaveCSS("display", "none");
       for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         await expectAccessible(page);
@@ -102,7 +103,8 @@ test("it asks at growing intervals, and loads the address again only once the se
   await expect.poll(() => seen.page).toBe(3);
   const asked = seen.readyz;
   await expect.poll(() => seen.readyz).toBeGreaterThan(asked + 2);
-  expect(new Set((await waits()).slice(9))).toEqual(new Set([30]));
+  // Each time up to 3 seconds after it heard so, not together with every other page that did.
+  expect(new Set((await waits()).slice(9))).toEqual(new Set([30, 1.5]));
 
   back();
   ready = 1;

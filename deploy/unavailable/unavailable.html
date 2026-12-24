@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- What a person reads while the service does not answer. The front in front of it (Caddy, Apache, an ingress) gives this
-     file: docs/operations.md, "When the service does not answer". Everything is in it: nothing else is loaded. -->
+     file: docs/operations.md, "When the service does not answer". Everything is in it: nothing else is loaded. A front
+     that adds a Content-Security-Policy of its own must let this script run, or the page does not come back by itself. -->
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Torniamo subito · Back soon</title>
@@ -96,7 +97,8 @@ section+section{margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--
       .then(function (ready) {
         clearTimeout(late);
         asking = false;
-        if (ready) reload();
+        // Many pages may hear it at the same moment, from a front that held their question until then.
+        if (ready) timer = setTimeout(reload, 3000 * Math.random());
         else next();
       });
   }
