@@ -2,11 +2,13 @@
 // organization's name; opened from there it starts on the requests for who answers them; on an iPhone, where a browser
 // gives no notifications, the alerts panel says how to add it. The icons' drawing: apps/server/test/consoleApp.test.ts.
 // Only a real phone shows the icon on its Home screen and the notifications that arrive there.
-import { expect, expectAccessible, seed, signIn, signInAs, test, title } from "./helpers.js";
+import { clearSignInLimits, expect, expectAccessible, seed, signInAs, test, title } from "./helpers.js";
 import { readManifest } from "./manifest.js";
 
 // The full Chromium: the headless shell knows nothing of installing.
 test.use({ channel: "chromium" });
+
+test.beforeEach(() => clearSignInLimits());
 
 const NAME = "Ente di Esempio";
 const settings = (request, brand) => request.patch("/v1/admin/settings", { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { brand } });
@@ -48,11 +50,20 @@ test("and on the first page for who does not", async ({ page }) => {
   await expect(title(page)).toBeVisible();
 });
 
-test("the address stays the console's own through the sign-in", async ({ page }) => {
+test("signing in there, with a password, goes on to the requests", async ({ page, request, baseURL }) => {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const [email, password] = [`home-${Date.now()}@example.com`, "una frase lunga per la prova 42"];
+  const user = await (await request.post("/v1/admin/users", { headers, data: { email, name: "Ada Example", role: "agent" } })).json();
+  const link = await (await request.post(`/v1/admin/users/${user.id}/password-link`, { headers, data: { purpose: "invite", send: false } })).json();
+  const token = new URL(link.url.replace("#/", "")).searchParams.get("token");
+  expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password } })).status()).toBe(200);
+  // As the icon opens it the first time: nobody is signed in.
   await page.goto("/admin/#/app");
-  await expect(page.locator(".login")).toBeVisible();
-  expect(new URL(page.url()).hash).toBe("#/app");
-  await signIn(page);
+  await page.locator(".login input[type=email]").first().fill(email);
+  await page.locator('.login input[autocomplete="current-password"]').fill(password);
+  await page.locator(".login form").first().locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(/#\/inbox$/);
+  await expect(page.locator('section.page:not(.pending)[data-route="#/inbox"]')).toBeVisible();
 });
 
 test.describe("on an iPhone", () => {
