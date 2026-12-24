@@ -182,17 +182,30 @@ const UNREAD_GROUP: Record<UnreadKind, "audio" | "image" | "file" | "other"> = {
   other: "other",
 };
 
-const STOP_WORDS = new Set(LANGUAGES.flatMap((l) => LANGUAGE_FILES[l].messages.channel.stopWords.map((w: string) => w.toLowerCase())));
-/** A whole message that asks to receive nothing more ("STOP", "Stop."). */
-export const isStopWord = (text: string | null) => !!text && STOP_WORDS.has(text.trim().toLowerCase().replace(/(?<![\s.!?。！？])[\s.!?。！？]+$/u, "").trim());
+/**
+ * The words of a whole message: in small letters, full-width or composed any way, without characters nobody sees, and
+ * without what stands around them (the quotes, stars or slash of «write "STOP"», a full stop, an emoji). Read from both
+ * ends, so a long row of signs costs its length and no more.
+ */
+export function asWords(text: string | null): string {
+  const s = (text ?? "").normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase();
+  const from = s.search(/[\p{L}\p{N}]/u);
+  if (from < 0) return "";
+  let to = s.length;
+  while (to > from && !/[\p{L}\p{N}\p{M}]/u.test(s[to - 1]!)) to--;
+  return s.slice(from, to).replace(/\s+/g, " ");
+}
+
+const STOP_WORDS = new Set(LANGUAGES.flatMap((l) => LANGUAGE_FILES[l].messages.channel.stopWords.map((w: string) => asWords(w))));
+/** A whole message that asks to receive nothing more ("STOP", "Stop.", «STOP»). */
+export const isStopWord = (text: string | null) => !!text && STOP_WORDS.has(asWords(text));
 
 /** Whole messages asking for a copy of the person's conversations, or their erasure, in any language (1.0.55). */
 const wordsOf = (pick: (m: ChannelMessages["more"]) => string[]) =>
-  new Set(LANGUAGES.flatMap((l) => pick(LANGUAGE_FILES[l].messages.channel.more).map((w: string) => w.toLowerCase())));
+  new Set(LANGUAGES.flatMap((l) => pick(LANGUAGE_FILES[l].messages.channel.more).map((w: string) => asWords(w))));
 const EXPORT_WORDS = wordsOf((m) => m.exportWords);
 const ERASE_WORDS = wordsOf((m) => m.eraseWords);
 const NO_WORDS = wordsOf((m) => m.noWords);
-const asWords = (text: string | null) => (text ?? "").trim().toLowerCase().replace(/^\//, "").replace(/(?<![\s.!?。！？])[\s.!?。！？]+$/u, "").replace(/\s+/g, " ").trim();
 export const isExportWord = (text: string | null) => !!text && EXPORT_WORDS.has(asWords(text));
 export const isEraseWord = (text: string | null) => !!text && ERASE_WORDS.has(asWords(text));
 /** A no longer than this, or with a question, says something else too. */

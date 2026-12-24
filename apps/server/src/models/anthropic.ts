@@ -162,7 +162,7 @@ export class AnthropicChat implements ChatModel {
           max_tokens: req.maxOutputTokens,
           // Stable instructions first and marked cacheable; sources travel in the user turn.
           system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
-          messages: withCacheMarkers(toAnthropicMessages(req.messages)),
+          messages: withCacheMarkers(toAnthropicMessages(req.messages, this.id)),
           ...(req.tools?.length
             ? {
                 tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as never })),
@@ -218,6 +218,9 @@ export class AnthropicChat implements ChatModel {
               break;
           }
         }
+        // No stop reason: the SDK ends quietly when the connection closes in the middle of the answer, and when the call is
+        // stopped while the caller is busy. Only the caller's own stop is an end: a cut answer never passes for a whole one.
+        if (stopReason === null && !req.signal.aborted) throw deadline.expired(emitted) ?? new ModelError("stream ended before the answer was finished", !emitted);
         // Read in full: no stall while the caller handles the tool calls below.
         deadline.done();
         if (stopReason === "tool_use") {
@@ -236,7 +239,7 @@ export class AnthropicChat implements ChatModel {
         throw toModelError(err, emitted, deadline);
       }
       reported = true;
-      // No message_delta: the SDK ended the stream quietly (a stop while the caller was busy), so the final count never came.
+      // Stopped by the caller while it was busy (see above): the final count never came.
       if (billed && stopReason === null) outputTokens = Math.max(outputTokens, estimateTokens(wrote));
       yield { type: "usage", inputTokens, outputTokens };
     } finally {
@@ -270,8 +273,11 @@ export function webResultsOf(content: unknown): WebResult[] | { error: string } 
   return out;
 }
 
-/** Provider-neutral transcript -> Messages API. Tool results travel in user turns. */
-export function toAnthropicMessages(turns: ChatTurn[]): { role: "user" | "assistant"; content: never }[] {
+/**
+ * Provider-neutral transcript -> Messages API. Tool results travel in user turns. `deployment`: the one that reads it; the
+ * content another one wrote (its signed thinking) is not sent to it as it was, and an account may refuse another's.
+ */
+export function toAnthropicMessages(turns: ChatTurn[], deployment?: string): { role: "user" | "assistant"; content: never }[] {
   const out: { role: "user" | "assistant"; content: unknown }[] = [];
   for (const t of turns) {
     if (t.role === "user") {
@@ -282,7 +288,7 @@ export function toAnthropicMessages(turns: ChatTurn[]): { role: "user" | "assist
           : t.content,
       });
     } else if (t.role === "assistant") {
-      if (t.raw?.provider === "anthropic") out.push({ role: "assistant", content: t.raw.content });
+      if (t.raw?.provider === "anthropic" && t.raw.deployment === deployment) out.push({ role: "assistant", content: t.raw.content });
       else if (t.toolCalls?.length) {
         out.push({
           role: "assistant",
