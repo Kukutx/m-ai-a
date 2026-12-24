@@ -1416,14 +1416,12 @@ export class Client {
     if (made) return made;
     const body = ack ? { privacyAckVersion: ack } : {};
     // Not an id that reaches another conversation, where a person was asked for: the next question would go there.
-    const own = this.isolated && this.ownsOne();
-    await this.ensureSession();
-    const a = this.get("anon");
+    const a = this.isolated && this.ownsOne() && this.anonymousId();
     try {
       return await this.request<Conversation>("POST", "/v1/conversations", body);
     } catch (err) {
       // Nor the id of one opened meanwhile.
-      if (own && errIs(err, "timeout") && a === this.get("anon")) this.newId = a;
+      if (a && errIs(err, "timeout") && a === this.get("anon")) this.newId = a;
       // This visitor id is closed to the conversation kept with it (close-identity): the new one under a new id.
       if (reasonOf(err) !== "identity_closed") throw err;
       this.newVisitor();

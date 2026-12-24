@@ -494,6 +494,20 @@ describe("a request without an answer", () => {
       expect((await c.createConversation()).id).not.toBe(first);
     });
 
+    it("opened from History while the session of the creation was still starting", async () => {
+      const { c, first } = await withFirst();
+      c.set("conversation", null);
+      server.fate = (r) => (making(r) ? "lost" : r.path.endsWith("/sessions") ? wait(20) : undefined);
+      const lost = c.createConversation().catch((err: unknown) => err);
+      await after(10_000);
+      expect(c.takeUp(first)).toBe(true);
+      await after(ANSWER_MS + 60_000);
+      expect(await lost).toMatchObject({ code: "timeout" });
+      server.fate = () => undefined;
+      c.set("conversation", null);
+      expect((await c.createConversation()).id).not.toBe(first);
+    });
+
     it("made all the same, and opened from History before the next one", async () => {
       const { c } = await withFirst();
       c.set("conversation", null);
@@ -516,7 +530,7 @@ describe("a request without an answer", () => {
       c.set("conversation", null);
       expect((await ends(c.createConversation()))?.err).toMatchObject({ code: "timeout" });
       await kept;
-      expect(c.keptIds()).toEqual([first]);
+      expect(c.holdsKept()).toBe(true);
       server.fate = () => undefined;
       expect((await c.createConversation()).id).not.toBe(first);
     });
