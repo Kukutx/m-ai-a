@@ -27,7 +27,8 @@ ${P} .ga-avatar.ga-avatar-img{padding:0;background:transparent;box-shadow:inset 
 ${P} .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}
 ${P} .ga-avatar-own .ga-look-img{--ga-mark-colour:var(--ga-header-fg)}
 
-/* start screen: no fade, the picture above the greeting, rows */
+/* start screen: no fade, the picture above the greeting, rows; the questions at the end side, but from the start where
+   their row scrolls sideways (safe: what overflows at the start could not be scrolled to) */
 ${P} .ga-body>.ga-welcome:first-child::before{content:none}
 ${P} .ga-welcome{gap:14px;padding:14px 4px 8px}
 ${P} .ga-welcome h2{margin:0 0 2px}
@@ -49,7 +50,7 @@ ${P} .ga-msg-notice+.ga-welcome{padding-top:4px}
 ${P} .ga-start.ga-started{padding:0}
 ${P} .ga-start .ga-greet h2{margin:0}
 ${P} .ga-start .ga-section{margin-top:0}
-${P} .ga-start .ga-suggestions{justify-content:flex-end;gap:6px}
+${P} .ga-start .ga-suggestions{justify-content:safe flex-end;gap:6px}
 ${P} .ga-greet.ga-with-icon~.ga-suggestions{margin-inline-start:0}
 ${P} .ga-start .ga-suggestion,${P} .ga-followup{min-height:auto;font-weight:400;background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;box-shadow:none}
 @media (hover:hover){${P} .ga-start .ga-suggestion:hover,${P} .ga-followup:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent))}}

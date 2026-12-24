@@ -112,14 +112,18 @@ test("a conversation's title and its «⋯» stand on one line on a phone", asyn
     const json = await response.json();
     const at = new Date().toISOString();
     const row = { id: "conv_e2e_line", title: "Good morning", messageCount: 2, createdAt: at, updatedAt: at, lastMessageAt: at, subjectId: "anon:e2e-line", subjectKind: "anonymous" };
-    await route.fulfill({ response, json: { ...json, items: [{ ...(json.items?.[0] ?? {}), ...row }] } });
+    const other = { ...row, id: "conv_e2e_line_2", title: "Good evening" };
+    await route.fulfill({ response, json: { ...json, items: [row, other].map((x) => ({ ...(json.items?.[0] ?? {}), ...x })) } });
   });
   await signIn(page);
   await goTo(page, "conversations");
-  const row = shown(page).locator("tbody tr").filter({ hasText: "Good morning" });
-  await expect(row).toHaveCount(1);
   const middle = (el) => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; };
-  expect(Math.abs((await row.locator(".cell-btn").evaluate(middle)) - (await row.locator("td.row .btn").last().evaluate(middle)))).toBeLessThan(1.1);
+  // The first row has no room of its own above, the others do.
+  for (const title of ["Good morning", "Good evening"]) {
+    const row = shown(page).locator("tbody tr").filter({ hasText: title });
+    await expect(row).toHaveCount(1);
+    expect(Math.abs((await row.locator(".cell-btn").evaluate(middle)) - (await row.locator("td.row .btn").last().evaluate(middle))), title).toBeLessThan(1.1);
+  }
 });
 
 test("the bar at the bottom of a phone's screen is one row, the state and Save; what else a form offers is at its end, and an error takes a third of the screen at most", async ({ page }) => {

@@ -286,6 +286,17 @@ describe("chunkText on large documents", () => {
     expect(performance.now() - t).toBeLessThan(5000);
     expect(chunkText(doc(2), "T").map((c) => c.heading)).toEqual(["T › P0", "T › P0 › a0", "T › P0 › b0", "T › P1", "T › P1 › a1", "T › P1 › b1"]);
   });
+
+  it("reads headings with long runs of spaces in linear time", () => {
+    // About a millisecond here: the limit leaves room for a slower machine.
+    const spaces = " ".repeat(100_000);
+    const t = performance.now();
+    const chunks = chunkText(`#${spaces}Orari\n\nAperto.\n\n##${spaces}a\u2028b\n\nChiuso.`, "T");
+    expect(performance.now() - t).toBeLessThan(2000);
+    // A line with a line separator inside is text, not a heading.
+    expect([...new Set(chunks.map((c) => c.heading))]).toEqual(["Orari"]);
+    expect(chunks.map((c) => c.content).join(" ")).toMatch(/Aperto\.[^]*a\u2028b[^]*Chiuso\./);
+  });
 });
 
 describe("chunkText on an extreme heading", () => {
