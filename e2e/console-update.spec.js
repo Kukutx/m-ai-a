@@ -362,6 +362,14 @@ test("the menu folded: the account's menu begins with the new version, which rel
   // «Reload» ends where the fields under it end.
   const end = async (el) => (({ x, width }) => x + width)(await el.boundingBox());
   expect(Math.abs((await end(entry.locator("span").last())) - (await end(menu.locator("select").first())))).toBeLessThanOrEqual(0.5);
+  // Its focus ring is inside the menu, off the menu's own border.
+  const ring = await entry.evaluate((el) => {
+    const [b, m, s] = [el.getBoundingClientRect(), el.closest(".account-menu").getBoundingClientRect(), getComputedStyle(el)];
+    const by = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+    return { style: s.outlineStyle, start: b.left - by - m.left, end: m.right - b.right - by };
+  });
+  expect(ring.style).toBe("solid");
+  expect(Math.min(ring.start, ring.end)).toBeGreaterThanOrEqual(1);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(card(page)).toBeFocused();
